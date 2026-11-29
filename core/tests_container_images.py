@@ -213,3 +213,30 @@ class DwgConverterImageTests(SimpleTestCase):
 
     def test_a_local_vendor_folder_stays_out_of_the_image(self):
         self.assertIn("vendor", (ROOT / ".dockerignore").read_text().split())
+
+
+class RegistryOverrideTests(SimpleTestCase):
+    """docker-compose.ghcr.yml runs the published images (#543): every service
+    docker-compose.prod.yml builds gets the image the release workflow pushes
+    for its build target."""
+
+    TARGET_IMAGE = {"runtime": "danbyte-app", "frontend": "danbyte-frontend", "web": "danbyte-web"}
+
+    def load(self, name):
+        return yaml.load((ROOT / name).read_text(), Loader=yaml.SafeLoader)
+
+    def test_every_built_service_pulls_its_release_image(self):
+        prod = self.load("docker-compose.prod.yml")["services"]
+        ghcr = self.load("docker-compose.ghcr.yml")["services"]
+        built = {name: svc["build"]["target"] for name, svc in prod.items() if "build" in svc}
+        self.assertEqual(set(ghcr), set(built))
+        for name, target in built.items():
+            self.assertEqual(
+                ghcr[name]["image"],
+                f"ghcr.io/danbyte-net/{self.TARGET_IMAGE[target]}:${{DANBYTE_IMAGE_TAG:-latest}}",
+                name)
+
+    def test_the_workflow_pushes_those_images(self):
+        workflow = (ROOT / ".github" / "workflows" / "container.yml").read_text()
+        for image in self.TARGET_IMAGE.values():
+            self.assertIn(f"image: {image}", workflow)

@@ -13,7 +13,7 @@ name: Container images
 #   ghcr.io/<owner>/danbyte-web       (nginx reverse proxy + TLS)
 #   ghcr.io/<owner>/danbyte-frontend  (vite preview SSR server)
 #
-# Pull them with docker-compose.prod.yml by setting the image: fields, or run
+# Run them with docker-compose.prod.yml plus docker-compose.ghcr.yml, or run
 # `docker pull ghcr.io/<owner>/danbyte-app:<tag>`. See
 # docs/getting-started/docker.md. Images are public if the repo/org package
 # visibility is set to public (ghcr defaults to private).

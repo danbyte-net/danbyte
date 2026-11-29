@@ -465,14 +465,30 @@ ghcr.io/danbyte-net/danbyte-web:<version>       # nginx + TLS
 ghcr.io/danbyte-net/danbyte-frontend:<version>  # vite preview (SSR)
 ```
 
-To run from the registry instead of building locally, set the `image:` fields
-in `docker-compose.prod.yml` to the ghcr paths (and drop the `build:` blocks),
-or keep a small override file. `latest` tracks the newest release.
+The images are public: no login is needed to pull them. A tag is the release
+version without the `v` (`0.21.0`); `latest` tracks the newest release.
+
+To run from the registry instead of building locally, add
+`docker-compose.ghcr.yml` on top of the production file. It points every
+service at its release image:
+
+```sh
+# Pin the release in .env (or leave it out for latest)
+echo "DANBYTE_IMAGE_TAG=0.21.0" >> .env
+
+docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
+```
+
+`--no-build` keeps Compose from building the images itself. To upgrade,
+change `DANBYTE_IMAGE_TAG` and run the same two commands; the backend applies
+migrations as it starts. With Podman, use `podman-compose` and the same files.
 
 !!! info "Where to host"
     **ghcr.io** is the default - it ships with the GitHub repo, authenticates
-    with the built-in `GITHUB_TOKEN`, and is free for public images (make the
-    package public in the repo's *Packages* settings). Docker Hub, Quay, or a
+    with the built-in `GITHUB_TOKEN`, and is free for public images. In a
+    fork, make each package public in its *Package settings*, or ghcr refuses
+    anonymous pulls. Docker Hub, Quay, or a
     self-hosted **Harbor** work identically - change the `registry`/image
     prefix in the workflow. For fully **air-gapped** installs, prefer the
     offline tarball from the [release workflow](upgrading.md) over a registry.

@@ -1,0 +1,24 @@
+# Run the release images from GitHub Container Registry instead of building
+# them. Use it on top of docker-compose.prod.yml:
+#
+#   DANBYTE_IMAGE_TAG=0.21.0 docker compose \
+#     -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
+#   DANBYTE_IMAGE_TAG=0.21.0 docker compose \
+#     -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
+#
+# Put DANBYTE_IMAGE_TAG in .env to keep it. Without it, `latest` (the newest
+# release) is used. A tag is a release version without the "v".
+
+x-app-image: &app-image
+  image: ghcr.io/danbyte-net/danbyte-app:${DANBYTE_IMAGE_TAG:-latest}
+
+services:
+  backend: *app-image
+  ws: *app-image
+  workers: *app-image
+  fastlane: *app-image
+  scheduler: *app-image
+  frontend:
+    image: ghcr.io/danbyte-net/danbyte-frontend:${DANBYTE_IMAGE_TAG:-latest}
+  web:
+    image: ghcr.io/danbyte-net/danbyte-web:${DANBYTE_IMAGE_TAG:-latest}
