@@ -159,7 +159,9 @@ def expand_github_dir(url: str, get, *, exts=(".yaml", ".yml")) -> list[str]:
 
 # Leading slot digit of a slash-numbered component name. Only 0 or 1 qualify -
 # they're what standalone hardware ships as (Cisco counts from 1, Juniper 0).
-_SLOT_RE = re.compile(r"^([A-Za-z\-]*)([01])(/)")
+# Allied Telesis spells it with dots, member.module.port (``port1.0.1``);
+# a dot counts only before two more numbers, so ``vlan1.10`` stays as it is.
+_SLOT_RE = re.compile(r"^([A-Za-z\-]*)([01])(/|\.(?=\d+\.\d+$))")
 
 
 def to_raw_url(url: str) -> str:
@@ -224,7 +226,8 @@ def elevation_image_base(repo: str) -> str:
 
 def positionize(name: str) -> str:
     """``GigabitEthernet1/0/1`` → ``GigabitEthernet{position}/0/1``;
-    ``xe-0/0/0`` → ``xe-{position:0}/0/0``. Names without a leading slot
+    ``xe-0/0/0`` → ``xe-{position:0}/0/0``; ``port1.0.1`` →
+    ``port{position}.0.1``. Names without a leading slot
     segment come back unchanged."""
 
     def _sub(m: re.Match) -> str:

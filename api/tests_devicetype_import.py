@@ -84,6 +84,10 @@ class HelperTests(APITestCase):
         self.assertEqual(positionize("xe-0/0/0"), "xe-{position:0}/0/0")
         # No leading slot segment → untouched.
         self.assertEqual(positionize("con0"), "con0")
+        # Allied Telesis: member.module.port, with dots.
+        self.assertEqual(positionize("port1.0.27"), "port{position}.0.27")
+        self.assertEqual(positionize("vlan1.10"), "vlan1.10")
+        self.assertEqual(positionize("eth0"), "eth0")
         self.assertEqual(positionize("Ethernet48"), "Ethernet48")
 
     def test_to_raw_url(self):

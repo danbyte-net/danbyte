@@ -127,6 +127,8 @@ members. A device type is **stackable** when:
 On import, new or matched, a stackable type whose templates don't use the
 token yet takes it, as the manual import's **Stack positions** option names
 them: `GigabitEthernet1/0/1` becomes `GigabitEthernet{position}/0/1`.
+Allied Telesis' dotted member.module.port names work the same:
+`port1.0.1` becomes `port{position}.0.1`.
 
 - Interface and power-port templates only, and only their leading member
   number in the type's own spelling (the token most of its interfaces take):

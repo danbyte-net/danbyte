@@ -169,6 +169,21 @@ class StackableRuleTests(_Stack):
                              for n in again.notes), again.notes)
 
 
+    def test_dot_numbered_stack_ports_take_the_token(self):
+        # Allied Telesis spells member.module.port with dots and stacks over
+        # two front SFP+ ports marked stack.
+        doc = {"manufacturer": "Allied Telesis", "model": "AT-x530-28GSX",
+               "part_number": "AT-x530-28GSX", "u_height": 1,
+               "interfaces": [*({"name": f"port1.0.{i}", "type": "1000base-x-sfp"}
+                                for i in range(1, 3)),
+                              {"name": "port1.0.27", "type": "10gbase-x-sfpp", "stack": True},
+                              {"name": "eth0", "type": "1000base-t", "mgmt_only": True}]}
+        self.run_pack({"AT-x530-28GSX": doc})
+        self.assertEqual(sorted(self.dt("AT-x530-28GSX").interface_templates.values_list(
+            "name", flat=True)), ["eth0", "port{position}.0.1", "port{position}.0.2",
+                                  "port{position}.0.27"])
+
+
 class KitStackEndToEndTests(_Stack):
     """Import → three members → each its own names → the kits' ports cabled."""
 
