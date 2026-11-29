@@ -469,7 +469,17 @@ off.
 | `modules.status` | The worst status of the modules installed in the bays that match a glob: `"modules.status: PS-*"`, or `{source: modules.status, bays: ["PS-*"]}`. For a chassis' front PSU and FAN lights. |
 | `interface.oper_status` | A `port:<name>` light: the interface's state from the last SNMP poll. Up is green, testing is amber, anything else is off, and so is a poll that went stale. A device SNMP doesn't poll at all shows what Danbyte records: green for an enabled port that is cabled or marked connected. |
 | `device.locate` | The [locate beacon](devices.md#locate): blinking blue while it is on. |
+| `device.stack_number` | One segment of a seven-segment stack ID display: lit while the digit of the device's stack member number uses it. The entry names its `segment` (`a` top, `b` top right, `c` bottom right, `d` bottom, `e` bottom left, `f` top left, `g` middle) and may give its `color` (green unless it says otherwise). A switch in no stack shows 0; a member without a number, or above 9, shows nothing. |
 | `none` | A light Danbyte doesn't drive. Always off. |
+
+A stack ID display is seven lights, one per segment:
+
+```yaml
+leds:
+  ID_a: { source: device.stack_number, segment: a }
+  ID_b: { source: device.stack_number, segment: b }
+  # … through ID_g
+```
 
 An entry may add `only: [red]` (any of `green`, `amber`, `red`, `blue`) so
 the light is lit only in those states. A PSU's FAIL light is

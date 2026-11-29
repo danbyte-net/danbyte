@@ -24,6 +24,7 @@ from .led_state import (
     device_status_led,
     monitoring_verdict,
     port_led,
+    stack_segment,
     validate_bindings,
     validate_model_leds,
     worst,
@@ -41,6 +42,7 @@ from .models import (
     Rack,
     Site,
     Status,
+    VirtualChassis,
 )
 
 CHASSIS_LEDS = {
@@ -105,6 +107,38 @@ class BindingTests(SimpleTestCase):
         self.assertEqual(binding_for(b, "port:Gi0/0"), {"source": "none"})
         self.assertEqual(binding_for(b, "port:Te1/0/1")["source"], "interface.oper_status")
         self.assertIsNone(binding_for(b, "SYS"))
+
+
+class StackNumberTests(SimpleTestCase):
+    def test_the_binding_names_its_segment(self):
+        clean, notes = validate_bindings({
+            "ID_a": {"source": "device.stack_number", "segment": "a"},
+            "ID_g": {"source": "device.stack_number", "segment": "g", "color": "amber"},
+            "ID_x": {"source": "device.stack_number", "segment": "h"},
+            "ID_y": {"source": "device.stack_number"},
+            "SYS": {"source": "device.status", "segment": "a"},
+        })
+        self.assertEqual(clean, {
+            "ID_a": {"source": "device.stack_number", "segment": "a", "color": "green"},
+            "ID_g": {"source": "device.stack_number", "segment": "g", "color": "amber"},
+        })
+        self.assertEqual(len(notes), 3)
+
+    def test_segments_draw_the_member_number(self):
+        class Dev:
+            def __init__(self, vc, pos):
+                self.virtual_chassis_id, self.vc_position = vc, pos
+
+        def lit(dev):
+            return "".join(s for s in "abcdefg" if stack_segment(dev, s, "green") == "green")
+
+        self.assertEqual(lit(Dev(1, 1)), "bc")
+        self.assertEqual(lit(Dev(1, 2)), "abdeg")
+        self.assertEqual(lit(Dev(1, 8)), "abcdefg")
+        # Standalone shows 0; a member without a number, or above 9, nothing.
+        self.assertEqual(lit(Dev(None, None)), "abcdef")
+        self.assertEqual(lit(Dev(1, None)), "")
+        self.assertEqual(lit(Dev(1, 12)), "")
 
 
 class SourceTests(SimpleTestCase):
@@ -334,6 +368,19 @@ class PayloadTests(_Base):
         self.assertEqual(len(out), 6)
         self.assertEqual(len(six), len(one))
         self.assertLessEqual(len(six), 20)
+
+
+class StackNumberPayloadTests(_Base):
+    def test_a_member_lights_its_number(self):
+        leds = {f"ID_{c}": {"source": "device.stack_number", "segment": c}
+                for c in "abcdefg"}
+        DeviceType.objects.filter(pk=self.dt.pk).update(
+            model_leds=leds, model_anchors={**self.dt.model_anchors,
+                                            **_anchors(*leds)} | {"bays": {}})
+        vc = VirtualChassis.objects.create(tenant=self.tenant, name="stack")
+        Device.objects.filter(pk=self.dev.pk).update(virtual_chassis=vc, vc_position=2)
+        d = self._leds(self.dev)[str(self.dev.id)]
+        self.assertEqual(d["leds"], {f"ID_{c}": "green" for c in "abdeg"})
 
 
 class ScopeTests(_Base):
