@@ -156,6 +156,12 @@ The group's icons are found by what they stand for too: type `firewall` or
 `ups`. **Clear** sets it back to blank. Nothing is pre-filled; every icon is
 optional.
 
+!!! tip "3D model packs"
+    **Install pack…** on the Device types page installs a Danbyte
+    [model pack](model-packs.md#installing-in-the-app): types with their 3D
+    models, photos, photo ports and LEDs. It opens the same dialog as
+    **Settings → Device library**, and shows for users who may install packs.
+
 ### Importing from the NetBox devicetype-library
 
 You rarely have to type a hardware model in by hand. The community

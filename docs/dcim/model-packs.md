@@ -516,7 +516,8 @@ validated again on save.
 **Settings → Device library → 3D model packs** lists the packs installed in
 the tenant, grouped under the [bundle](#bundles) they came from: name,
 version, licence, author, how many types they brought, and when and by whom
-they were installed. **Install pack…** adds one:
+they were installed. **Install pack…** adds one; the same button is on the
+**Device types** list:
 
 1. **Upload** a `.zip` of the pack or of a [bundle](#bundles) (the way in
    for an airgapped install),

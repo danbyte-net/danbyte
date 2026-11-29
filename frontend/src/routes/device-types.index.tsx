@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
 
-import { type DeviceType } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { DeviceType, ModelPackLimits } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
@@ -18,6 +19,7 @@ import {
 import { DeviceTypeBulkBar } from "@/components/device-type-bulk-bar"
 import { DeviceTypeDeleteDialog } from "@/components/device-type-delete-dialog"
 import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
+import { ModelPackInstallDialog } from "@/components/model-pack-install-dialog"
 import { DeviceTypeReimportImagesDialog } from "@/components/device-type-reimport-images-dialog"
 import { useMe, objCan } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -37,6 +39,13 @@ function DeviceTypesPage() {
   const [importing, setImporting] = useState(false)
   const [importingBundle, setImportingBundle] = useState(false)
   const [reimportingImages, setReimportingImages] = useState(false)
+  const [installingPack, setInstallingPack] = useState(false)
+  // Same gate as Settings → Device library: the server says who may install.
+  const packLimits = useQuery({
+    queryKey: ["model-packs", "limits"],
+    queryFn: () => api<ModelPackLimits>("/api/model-packs/limits/"),
+    enabled: canAdd,
+  })
 
   const query = useQuery({
     queryKey: ["device-types", q],
@@ -147,6 +156,17 @@ function DeviceTypesPage() {
               </Button>
             </>
           )}
+          {/* A 3D model pack brings types with models, photos and ports;
+              the same dialog as Settings → Device library. */}
+          {packLimits.data?.can_install && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setInstallingPack(true)}
+            >
+              Install pack…
+            </Button>
+          )}
           {/* Recovery tool - rewrites image fields on EXISTING types, so it
               rides the `change` grant, not `add`. */}
           {canEdit && (
@@ -183,6 +203,10 @@ function DeviceTypesPage() {
         />
       )}
       <DeviceTypeImportDialog open={importing} onOpenChange={setImporting} />
+      <ModelPackInstallDialog
+        open={installingPack}
+        onOpenChange={setInstallingPack}
+      />
       <ImportBundleDialog
         open={importingBundle}
         onOpenChange={setImportingBundle}
