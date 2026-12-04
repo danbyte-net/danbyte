@@ -1323,7 +1323,7 @@ the next import, field by field:
 
 Templates (interfaces, console and console-server ports, power ports and
 outlets, front and rear ports, module bays, device bays; a module type's
-interfaces and power ports), by name - a new interface or power port is
+interfaces, power ports, rear and front ports), by name - a new interface or power port is
 `{position}`-named on a type whose interfaces are
 ([Stack members](#stack-members)):
 

@@ -415,7 +415,7 @@ Each installed module (a PSU, fan tray, network module) and each empty
 bay's cover is pickable: a click outlines it and shows the bay, the module
 type, its status, serial and position; a right-click offers, on a module, **Open
 module type**, **Edit…** (status and serial), **Replace…** (another module
-type - the device's interfaces and power ports are re-stamped, and dropping
+type - the device's interfaces, power, rear and front ports are re-stamped, and dropping
 any asks again)
 and **Remove from bay…**, and on an empty bay **Install module…**. Its
 picker lists the bay's [suggested modules](device-catalog.md#suggested-modules)
@@ -664,7 +664,7 @@ On a **photo faceplate** (a type with
 [photo ports](device-catalog.md#photo-ports)), the markers are work surfaces
 too, permissions allowing. An **empty module bay** takes a click to seat a
 module - the same install dialog as Components → Hardware, stamping the module
-type's interfaces and power ports onto the device (with **Adopt existing
+type's interfaces, power, rear and front ports onto the device (with **Adopt existing
 components** when they clash with ports it already has - see
 [Adopting existing components](device-catalog.md#adopting-existing-components)),
 and the bay marker flips to occupied on save. The same works in the

@@ -1132,6 +1132,10 @@ to a PDU's power outlet like any other, and it counts towards the rack's
 power. RBAC object type: **Module power port templates**
 (`modulepowerporttemplate`).
 
+A module type can carry **rear and front port templates** as well - the
+ports of a patch-panel insert. See [Patch panels with
+inserts](#patch-panels-with-inserts).
+
 The workflow:
 
 1. Give a device type **module bay** templates (Components → Module bays) -
@@ -1150,10 +1154,11 @@ The workflow:
    scrap or RMA, or deleted. **Install…** can also take a module **From
    stock**. See [Inventory & stock](stock.md).
 
-A module **owns** the interfaces and power ports it creates (`module_id` on
-each interface and power port in the API; null for the device's own ports).
+A module **owns** the interfaces, power ports, rear and front ports it
+creates (`module_id` on each in the API; null for the device's own ports).
 Ownership survives renaming the component, and decides what goes when the
-module does. Power ports follow every rule below exactly as interfaces do:
+module does. Power ports, rear and front ports follow every rule below
+exactly as interfaces do:
 
 - **Install** refuses a module whose component names the device already
   uses - its own ports or another module's - unless you
@@ -1178,6 +1183,92 @@ module does. Power ports follow every rule below exactly as interfaces do:
   Imports cannot set or clear an interface's module either.
 - A **default module** whose interface names clash with the device's is not
   seated.
+
+### Patch panels with inserts
+
+A modular patch panel is a panel with empty slots that take inserts - LC or
+MPO cassettes, copper modules, or single keystone jacks. Model it as:
+
+- A **device type** for the panel itself, with one **module bay** template
+  per slot. The bay's **position** is what the insert's port names number
+  from: `1`, `2`, `3` for a three-slot panel.
+- A **module type** per insert, carrying **rear port templates** (the trunk
+  side: `type`, `positions`, `is_splitter`) and **front port templates**
+  (the jacks: `type`, the rear port template, `rear_port_position`,
+  `positions`), with `description` on both. A front port maps onto a rear
+  port of the **same** module type, and its positions must fit that rear
+  port and not overlap a sibling, as on device types.
+
+Installing an insert into a bay stamps its rear ports first, then its front
+ports, each on the rear port its own module stamped. They are ordinary
+device rear and front ports: they show on the panel's **Front ports** and
+**Rear ports** tabs, cable and trace like any other, and carry the
+module's `module_id`. Removing, moving or replacing the insert follows the
+rules above: a bay move renames them in place and keeps their cables;
+removing it deletes them, and a cable left with no port on that end goes.
+
+The naming convention Danbyte uses (and its pack follows): front port
+`{module}-N`, and the rear port behind it `{module}-N-R` when each jack has
+its own, or one `{module}-MPO` (or `{module}-R`) for a cassette's trunk. A
+six-port LC insert in bay 2 gives the panel front ports `2-1` … `2-6` on
+rear ports `2-1-R` … `2-6-R`; an MPO-12 cassette in bay 1 gives `1-1` …
+`1-12` on positions 1-12 of `1-MPO`.
+
+A **keystone panel** is the same with one-port inserts: a device type with
+one bay per keystone hole (position `1` … `24`), and a module type per
+keystone kind (Cat6 coupler, LC duplex, HDMI…) with one front port `{module}`
+on one rear port `{module}-R`. Snapping a Cat6 keystone into hole 7 gives
+the panel front port `7` on rear port `7-R`.
+
+The module type page lists **Rear port templates** and **Front port
+templates** under its power ports, with the same columns and dialog as a
+device type's (`[1-6]` ranges take consecutive rear positions). API:
+`/api/module-rear-port-templates/?module_type=<id>` and
+`/api/module-front-port-templates/?module_type=<id>` (`rear_port_template_id`
+must name a rear port template of the same module type in the current
+tenant). RBAC object types: **Module rear port templates**
+(`modulerearporttemplate`) and **Module front port templates**
+(`modulefrontporttemplate`); site roles read them as part of the module
+catalog.
+
+The NetBox device-type library's module-type YAML and [model
+packs](model-packs.md) read `rear-ports` and `front-ports` on a module type,
+with a front port's rear port either on the port (`rear_port`,
+`rear_port_position`) or in the top-level `port-mappings`:
+
+```yaml
+manufacturer: Generic
+model: LC-6 insert
+rear-ports:
+  - name: "{module}-1-R"
+    type: lc
+  # … {module}-2-R to {module}-6-R
+front-ports:
+  - name: "{module}-1"
+    type: lc
+    rear_port: "{module}-1-R"
+    rear_port_position: 1
+  # … {module}-2 to {module}-6
+---
+manufacturer: Generic
+model: MPO-12 cassette
+rear-ports:
+  - name: "{module}-MPO"
+    type: mpo
+    positions: 12
+front-ports:
+  - name: "{module}-1"
+    type: lc
+  # … {module}-2 to {module}-12
+port-mappings:
+  - front_port: "{module}-1"
+    rear_port: "{module}-MPO"
+    rear_port_position: 1
+  # … one mapping per front port
+```
+
+A front port that names no rear port, or one the module type lacks, is left
+out with a note.
 
 ### Adopting existing components
 
@@ -1227,11 +1318,11 @@ the module type, changing it **change**.
 
 ### Re-stamping a module
 
-Each module interface and power port remembers the template it was stamped
-from. On a bay move or type change (`PATCH /api/modules/<id>/` with
-`module_bay_id` or `module_type_id`), every one is matched to its successor
-(interfaces against interface templates, power ports against power port
-templates):
+Each module interface, power port, rear and front port remembers the
+template it was stamped from. On a bay move or type change (`PATCH
+/api/modules/<id>/` with `module_bay_id` or `module_type_id`), every one is
+matched to its successor (interfaces against interface templates, power
+ports against power port templates, and so on):
 
 - **Same type, new bay**: each template continues as itself. The interface
   is renamed to the template's new rendering (`Te1/1/1` → `Te1/2/1`).
@@ -1243,8 +1334,9 @@ templates):
   longer be traced (renamed before 0.18, or its template deleted) is left
   as it is.
 
-Removing an interface that carries a **cable or an IP address**, or a power
-port that carries a cable, needs `"confirm_remove": true` in the request. Without it the change is refused
+Removing an interface that carries a **cable or an IP address**, or a power,
+rear or front port that carries a cable, needs `"confirm_remove": true` in
+the request. Without it the change is refused
 with a `confirm_remove` error naming those interfaces, and nothing changes.
 With it, the usual interface delete rules apply. A name clash with a
 component the module does not own refuses the change unless
@@ -1254,7 +1346,10 @@ as it was.
 
 The response carries what happened under `interfaces`: `kept`, `renamed`
 (`{"from", "to"}`), `created` and `removed` for the interfaces, the same
-four under `interfaces.power_ports`, and `interfaces.adopted`.
+four under `interfaces.power_ports`, `interfaces.rear_ports` and
+`interfaces.front_ports`, and `interfaces.adopted`. A kept front port
+follows its successor's rear port; one whose rear port the change removes
+is removed and made again on the new one.
 
 A **default module** only decides what's *pre-seated* - it never locks a bay.
 Sync-from-type fills empty matching bays with the default but **never

@@ -73,7 +73,7 @@ device's Hardware tab, or a bay in the 3D viewer) asks where it goes:
 - **Delete** (modules only): removes the module and its record, as Remove
   did before.
 
-Taking a module out removes the interfaces and power ports it brought, as
+Taking a module out removes the interfaces, power, rear and front ports it brought, as
 before; their cables and addresses follow the usual
 [module rules](device-catalog.md#module-types). The stock item keeps the
 module's type, serial, asset tag, description and tags, and the custom
