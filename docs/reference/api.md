@@ -151,9 +151,11 @@ cap, as their schema entries say. The script SDK's
 ## Sorting and facets on the big lists
 
 The device (`/api/devices/`), interface (`/api/interfaces/`), cable
-(`/api/cables/`) and virtual machine (`/api/virtual-machines/`) lists sort,
-filter and count on the server - the web app pages them this way. Every
-parameter here is optional, and a request without them answers as before.
+(`/api/cables/`), virtual machine (`/api/virtual-machines/`), prefix
+(`/api/prefixes/`), VLAN (`/api/vlans/`), circuit (`/api/circuits/`) and
+rack (`/api/racks/`) lists sort, filter and count on the server - the web
+app pages them this way. Every parameter here is optional, and a request
+without them answers as before.
 
 | Parameter | What it does |
 |---|---|
@@ -161,8 +163,8 @@ parameter here is optional, and a request without them answers as before.
 | `f_<facet>=a,b` | Rows in any of the listed buckets of one facet (`f_status=<id>,<id>`, `f_tags=core`, `f_manufacturer=Acme`). `__none__` is the empty bucket (the interface list's status uses `none`, which reads as Active). A comma inside a value is written `\,`. Facets combine with AND. An unknown facet is a `400`. |
 | `f_<facet>=min..max` | A range facet (the device list's `f_ips=2..10`); either side may be left out. |
 | `expr=<json>` | The Advanced filter as its JSON tree (`{"kind": "cmp", "field": "status.name", "cmp": "=", "value": "active"}`, groups as `{"kind": "group", "op": "and", "terms": [...]}`). Strings compare without case. A field the list does not have is a `400`. |
-| `view=table` | The slim row: only what the web app's table reads. The default row stays the full one. |
-| `include=a,b` | With `view=table`: add these fields of the full row. |
+| `view=table` | The slim row: only what the web app's table reads. The default row stays the full one. The prefix, VLAN, circuit and rack lists answer their full row either way. |
+| `include=a,b` | With `view=table`: add these fields of the full row. The rack list also reads `ports` here, as without `view=table`. |
 
 `GET <list>/facets/` takes the same filters and answers the rail:
 `{"facets": {"<facet>": [{"value", "label", "count", "color", "text_color"}]}, "sortable": [...]}`.
@@ -191,6 +193,28 @@ The facets per list:
 - **Virtual machines**: `cluster` and `group` (by name), `status`, `power`,
   `synced_from`, `site`, `role`, `platform`, `eol`, `software_version`,
   `software_target`, `tags`.
+- **Prefixes**: `family` (`4`, `6`), `status`, `dhcp` (`scope`, `__none__`),
+  `vlan`, `zone`, `site`, `utilisation` (range, percent), `vrfName` (the VRF;
+  `__global__` is the global table), `tags`, and `cf_<key>` for each custom
+  field: `GET /api/prefixes/facets/?cf_facets=owner,rack_row` counts those,
+  and `f_cf_owner=net` filters by the value as the table shows it (`Yes` /
+  `No` for a boolean, a list joined with `, `). Sorts `cidr` (by address),
+  `status`, `dhcp`, `vlan`, `zone`, `site`, `utilisation`, `vrfName`, `tags`,
+  `updated`. With `view=table` and no `ordering` the list comes global table
+  first, then each VRF by name, each in address order - the order the web
+  app nests by; without `view=table` it keeps its address order.
+  Utilisation sorts and filters by the network's fill even where a prefix
+  allocates from its ranges, whose figure the row reports.
+- **VLANs**: `status`, `vlan_id` (range), `site`, `vrf` (`__global__`: no
+  VRF), `zone`, `tags`. Sorts `vlan_id`, `name`, `status`, `site`, `group`,
+  `vrf`, `zone`, `prefixes`, `tags`, `updated`.
+- **Circuits**: `provider`, `type`, `status`, `tags`. Sorts `cid`,
+  `provider`, `type`, `status`, `commit`, `tags`, `updated`.
+- **Racks**: `site`, `role`, `status`, `cooling` (the capability;
+  `__none__`: not recorded), `tags`. Sorts `name`, `site`, `role`, `status`,
+  `height`, `devices`, `utilisation` (units used over height), `tags`,
+  `updated`. Power, cooling and port figures are worked out for the page's
+  racks only, so they do not sort.
 
 - **Port utilization** (`/api/port-utilization/`): `site`, `rack` (ids),
   `role`, `type` (names); sorts `name`, `site`, `rack`, `role`, `type`,

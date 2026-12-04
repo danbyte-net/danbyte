@@ -154,8 +154,18 @@ part of a long list says so under the table - *Searching the first 500 of
 
 ## Very long lists
 
-A list page loads up to 10,000 rows, 1,000 a request, and 1,000 in all for
-IP addresses. When the tenant holds more, the page says so:
+The biggest lists - devices, interfaces, cables, virtual machines, prefixes,
+VLANs, circuits, racks, MAC addresses, port utilization and the lifecycle
+view - load one page at a time. The server sorts them, counts the filter
+rail over every row and answers **Select all N** with every matching id (up
+to 50,000), so
+a page costs the same at 50 rows or 50,000, and **Download** walks every
+matching row. A column whose figure comes from another request for the
+page's rows (monitoring, SLA, a rack's power, cooling and ports) shows on
+the page but does not sort or filter.
+
+Other list pages load up to 10,000 rows, 1,000 a request, and 1,000 in all
+for IP addresses. When the tenant holds more, the page says so:
 
 - the count beside the title reads *1,000 of 40,960*, in amber;
 - a notice over the table reads *Showing the first 1,000 of 40,960 - search to
@@ -165,8 +175,11 @@ IP addresses. When the tenant holds more, the page says so:
   menu and on the HTML and print page.
 
 The header search runs on the server, so it reaches every row; the filter rail
-and the advanced filter refine the rows that arrived. This applies to IP
-addresses, interfaces, cables, devices, prefixes, VLANs and virtual machines.
+and the advanced filter refine the rows that arrived.
+
+!!! note "Changed in 0.21"
+    Prefixes, VLANs, circuits and racks page on the server too (#549). They
+    loaded the first 10,000 rows, and their rail counted only those.
 
 ## Sorting
 

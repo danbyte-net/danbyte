@@ -907,8 +907,8 @@ in W below 1 kW) and turns red when over; a rack drawing power with neither
 a feed nor a PDU rating says *No feed*. The floor plan's tile popover and
 rack panel read the same figure, and so does the racks list's **Power**
 column, with a bar in front: it is offered in the list's **Columns** menu,
-hidden until you tick it, and sorts by how much of the supply the demand
-takes.
+hidden until you tick it. The list pages on the server, which works the
+figure out for the page's racks only, so the column does not sort.
 
 The rack's **Power feeds** tab lists the feeds delivered to it, the same rows
 as the feeds list; tick them to edit or delete several at once (see
@@ -925,8 +925,8 @@ immersion hardware the rack takes - air-cooled gear goes in any rack - and a
 device it does not take is refused. See [Cooling](../features/cooling.md).
 
 The racks list offers **Ports** and **Panel ports** the same way - hidden
-until ticked, each a bar and *in use / counted* (`46 / 48`), sorting by the
-share in use and opening the Port utilization page on the rack. Counting
+until ticked, each a bar and *in use / counted* (`46 / 48`), opening the
+Port utilization page on the rack; like **Power**, neither sorts. Counting
 ports costs the list a few queries, so it asks for them
 (`?include=ports`) only while one of the two is shown.
 
