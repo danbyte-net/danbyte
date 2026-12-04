@@ -5,6 +5,8 @@ Inventory list over items and modules, and the reader's and writer's
 scope - tenant and site - on every path."""
 from __future__ import annotations
 
+import uuid
+
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -490,6 +492,29 @@ class SiteScopeTests(_Base):
 
 
 # ── the inventory report ────────────────────────────────────────────────────
+
+    def test_a_hidden_bay_reads_as_missing(self):
+        # #548: a bay at a site the caller can't see answers as an id that
+        # doesn't exist, whether it holds a module or not, and isn't named.
+        mt = ModuleType.objects.create(tenant=self.tenant, name="PSU", manufacturer=self.mfr,
+                                       part_number="PSU-X")
+        busy = ModuleBay.objects.create(device=self.sw2, name="zz34", position="1")
+        Module.objects.create(device=self.sw2, module_bay=busy, module_type=mt)
+        empty = ModuleBay.objects.create(device=self.sw2, name="zz35", position="2")
+        item = InventoryItem.objects.create(site=self.ams, name="spare psu", module_type=mt)
+        self._grant(["inventoryitem", "module", "modulebay", "device", "interface"],
+                    ["view", "add", "change", "delete"], sites=[self.ams])
+        self._login(self.user)
+        answers = []
+        for bay_id in (busy.id, empty.id, uuid.uuid4()):
+            res = self.client.post(f"{ITEMS}{item.id}/install-module/",
+                                   {"module_bay_id": str(bay_id)}, format="json")
+            self.assertEqual(res.status_code, 400, res.content)
+            self.assertNotIn("zz3", res.content.decode())
+            answers.append(res.json()["module_bay_id"][0].split('"')[0])
+        self.assertEqual(len(set(answers)), 1, answers)
+        item.refresh_from_db()
+        self.assertEqual((item.site, item.device), (self.ams, None))
 
 class InventoryReportTests(_Base):
     URL = "/api/inventory/report/"

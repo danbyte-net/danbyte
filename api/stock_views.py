@@ -67,9 +67,25 @@ class StockPlaceSerializer(serializers.Serializer):
         return attrs
 
 
+class _ViewableBayField(TenantScopedPrimaryKeyRelatedField):
+    """A module bay the caller may view: a hidden bay answers as one that
+    doesn't exist, before anything else looks at it (#548)."""
+
+    def get_queryset(self):
+        from auth_api import rbac
+
+        from .views import _get_active_tenant
+
+        qs = super().get_queryset()
+        request = self.context.get("request") if self.context else None
+        if request is None or qs is None or request.user.is_superuser:
+            return qs
+        return rbac.restrict_queryset(qs, request.user, _get_active_tenant(request),
+                                      "modulebay", "view")
+
+
 class InstallModuleSerializer(serializers.Serializer):
-    module_bay_id = TenantScopedPrimaryKeyRelatedField(
-        source="module_bay", queryset=ModuleBay.objects.all())
+    module_bay_id = _ViewableBayField(source="module_bay", queryset=ModuleBay.objects.all())
     status_id = _fk(Status, "status")
     adopt_components = serializers.BooleanField(required=False, default=False)
 
