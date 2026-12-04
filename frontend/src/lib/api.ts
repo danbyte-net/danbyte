@@ -346,6 +346,8 @@ export interface VLANMini {
 }
 
 export interface Prefix {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   cidr: string
@@ -965,6 +967,8 @@ export interface RIROption {
 }
 
 export interface Aggregate {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   prefix: string
@@ -1052,6 +1056,8 @@ export interface PrefixMini {
 }
 
 export interface IPAddress {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   ip_address: string
@@ -6651,6 +6657,8 @@ export interface BulkUpdateFields {
 // ─── VLAN (full read+write shape, separate from VLANOption picker shape) ─
 
 export interface VLAN {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   vlan_id: number
@@ -6890,6 +6898,8 @@ export interface BusinessHoursReads {
 }
 
 export interface Contact extends BusinessHoursReads {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -6987,6 +6997,8 @@ export interface RouteTargetMini {
 }
 
 export interface VRF {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -7392,6 +7404,8 @@ export type ClusterStatus =
   "active" | "planned" | "staging" | "offline" | "decommissioning"
 
 export interface Cluster {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -7456,6 +7470,8 @@ export interface VirtualMachineGroupWritePayload {
 }
 
 export interface VirtualMachine {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -8878,6 +8894,8 @@ export interface ServiceTemplateWritePayload {
 // ─── Tenant (full read+write + switch) ───────────────────────────────────
 
 export interface Tenant {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   name: string
   slug: string
@@ -11772,6 +11790,11 @@ export interface TenantSettings {
   /** A cable's way through a rack: proposed until accepted, or recorded
    * straight away (api.cable_ways). */
   cable_ways_mode: "propose" | "record"
+  /** Extensions a document may have on top of the built-in list (#545),
+   * lowercase without the dot. Executables and scripts are refused. */
+  document_extra_extensions: string[]
+  /** The built-in list, read only. */
+  document_builtin_extensions: string[]
   /** The PDF report cover's look (api/report_cover.py): its full-page
    * background and the wave background's horizon, wave and crest colours
    * (a plain background is the horizon colour). The image itself goes
@@ -12275,6 +12298,8 @@ export interface ProviderOption {
 }
 
 export interface Provider extends BusinessHoursReads {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -12356,6 +12381,8 @@ export interface ProviderNetworkOption {
 }
 
 export interface ProviderNetwork {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -12433,6 +12460,8 @@ export interface CircuitTerminationWritePayload {
 }
 
 export interface Circuit {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   cid: string
@@ -12667,6 +12696,8 @@ export interface PowerPanelOption {
 }
 
 export interface PowerPanel {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string
@@ -12695,6 +12726,8 @@ export type PowerSupply = "ac" | "dc"
 export type PowerPhase = "single" | "three"
 
 export interface PowerFeed {
+  /** Documents attached; detail reads only (#545). */
+  document_count?: number
   id: string
   numid: number | null
   name: string

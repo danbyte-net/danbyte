@@ -118,7 +118,7 @@ def vm_annotations() -> dict:
     VirtualMachineSerializer."""
     from monitoring.models import CertificateAssignment
 
-    from .models import VirtualMachine
+    from .models import Document, VirtualMachine
 
     return {
         "interface_count_annotated": _rev(VirtualMachine, "interfaces"),
@@ -128,6 +128,7 @@ def vm_annotations() -> dict:
         "certificate_count_annotated": _labelled(
             CertificateAssignment, "api.virtualmachine", text=True,
         ),
+        "document_count_annotated": _labelled(Document, "api.virtualmachine", text=False),
     }
 
 

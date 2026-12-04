@@ -40,6 +40,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { VMInterfacesPane } from "@/components/vm-interfaces-pane"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import { VmSnmpCard } from "@/components/vm-snmp-card"
@@ -166,6 +167,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
     | "config"
     | "packages"
     | "vulnerabilities"
+    | "documents"
     | "journal"
     | "history"
   >("overview")
@@ -363,6 +365,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               },
             ]
           : []),
+        { value: "documents", label: "Documents", count: vm.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -484,6 +487,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           <VulnerabilitiesTab kind="virtual_machine" id={vm.id} />
         </DetailTab>
       )}
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.virtualmachine" objectId={vm.id} />
+      </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.virtualmachine" objectId={vm.id} />
       </DetailTab>

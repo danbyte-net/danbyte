@@ -61,6 +61,15 @@ const DEVICE_FIELDS: { key: string; label: string; hint: string }[] = [
   { key: "longitude", label: "Longitude", hint: "GPS coordinates (for maps)" },
 ]
 
+/** "DWG, .bin" → ["bin", "dwg"], the shape the server stores. */
+function parseExtensions(text: string): string[] {
+  const out = text
+    .split(",")
+    .map((e) => e.trim().replace(/^\./, "").toLowerCase())
+    .filter(Boolean)
+  return [...new Set(out)].sort()
+}
+
 function TenantGeneralPage() {
   const timezoneOptions = useTimezoneOptions()
   const { canManage, isLoading } = useMe()
@@ -72,8 +81,12 @@ function TenantGeneralPage() {
   })
 
   const [form, setForm] = useState<TenantSettings | null>(null)
+  const [extText, setExtText] = useState("")
   useEffect(() => {
-    if (q.data) setForm(q.data)
+    if (q.data) {
+      setForm(q.data)
+      setExtText((q.data.document_extra_extensions ?? []).join(", "))
+    }
   }, [q.data])
 
   const save = useMutation({
@@ -348,6 +361,33 @@ function TenantGeneralPage() {
             onChange={(v) =>
               set("coverage_warning_days", v === "" ? 0 : Number(v))
             }
+          />
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Document file types"
+        description="File types documents may have besides the built-in ones."
+        layout="plain"
+        onSave={() =>
+          save.mutate({ document_extra_extensions: parseExtensions(extText) })
+        }
+        dirty={
+          !!server &&
+          parseExtensions(extText).join(",") !==
+            (server.document_extra_extensions ?? []).join(",")
+        }
+        saving={save.isPending}
+        saveLabel="Save file types"
+      >
+        <div className="grid gap-4 sm:max-w-md">
+          <FormText
+            label="Extra extensions"
+            info={`Comma-separated. Built in: ${(server?.document_builtin_extensions ?? []).join(", ")}. Executables, scripts, HTML and SVG are never allowed.`}
+            placeholder="dwg, bin"
+            mono
+            value={extText}
+            onChange={setExtText}
           />
         </div>
       </SettingsCard>

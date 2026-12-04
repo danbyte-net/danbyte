@@ -12099,6 +12099,35 @@ class DocumentCategoryViewSet(TenantScopedViewSet):
     pagination_class = StandardPagination
 
 
+def _in_tenant(label, object_id, tenant) -> bool:
+    """True when the ``(label, id)`` target belongs to ``tenant``: its own
+    tenant, a shared (tenant-less) catalog row, or its site's tenant. The view
+    gate already implies this for everyone but a superuser, whose grant spans
+    tenants - a document is stored in the active tenant, so its target must be
+    there too."""
+    from django.apps import apps as django_apps
+
+    from auth_api.site_paths import site_path_for, site_tenant_q
+
+    try:
+        model = django_apps.get_model(label)
+    except (LookupError, ValueError):
+        return False
+    if model._meta.label_lower == "core.tenant":
+        return str(object_id) == str(tenant.pk)
+    qs = model._default_manager.filter(pk=object_id)
+    field = next((f for f in model._meta.fields if f.name == "tenant"), None)
+    if field is not None:
+        q = Q(tenant=tenant)
+        if field.null:
+            q |= Q(tenant__isnull=True)
+        return qs.filter(q).exists()
+    sp = site_path_for(model._meta.model_name, tenant)
+    if sp and sp != "id":
+        return qs.filter(site_tenant_q(sp, tenant)).exists()
+    return False
+
+
 class DocumentViewSet(TenantScopedViewSet):
     """Files / external links attached to any object.
 
@@ -12177,12 +12206,15 @@ class DocumentViewSet(TenantScopedViewSet):
 
         otype = serializer.validated_data.get("object_type")
         oid = serializer.validated_data.get("object_id")
-        if not _can_view_object(self.request, otype, str(oid)):
+        tenant = self._tenant_or_403()
+        if not _can_view_object(self.request, otype, str(oid)) or not _in_tenant(
+            otype, oid, tenant
+        ):
             raise PermissionDenied(
                 "You can't attach a document to an object you can't view."
             )
         serializer.save(
-            tenant=self._tenant_or_403(),
+            tenant=tenant,
             object_site_id=_object_site_id(otype, str(oid)),
         )
 
@@ -12225,9 +12257,18 @@ class DocumentViewSet(TenantScopedViewSet):
             raise Http404("The stored file is missing.") from exc
         import os
 
-        return FileResponse(
-            fh, as_attachment=True, filename=os.path.basename(doc.file.name)
+        from .document_files import download_type
+
+        name = os.path.basename(doc.file.name)
+        # Always a download, never a page on this origin: an attachment,
+        # nosniff, a sandbox policy, and octet-stream for any type the browser
+        # has no business opening.
+        resp = FileResponse(
+            fh, as_attachment=True, filename=name, content_type=download_type(name)
         )
+        resp["X-Content-Type-Options"] = "nosniff"
+        resp["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return resp
 
 
 # ─── Floor plans ─────────────────────────────────────────────────────────────

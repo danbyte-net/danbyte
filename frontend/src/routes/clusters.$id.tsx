@@ -31,6 +31,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/clusters/$id")({
@@ -60,7 +61,13 @@ function ClusterDetailBody({ cluster: c }: { cluster: Cluster }) {
   const canDelete = canDo("cluster", "delete")
   const canAddGroup = canDo("virtualmachinegroup", "add")
   const [tab, setTab] = useUrlTab<
-    "overview" | "vms" | "groups" | "devices" | "journal" | "history"
+    | "overview"
+    | "vms"
+    | "groups"
+    | "devices"
+    | "documents"
+    | "journal"
+    | "history"
   >("overview")
   const nav = useNavigate()
   const devices = useQuery({
@@ -106,6 +113,7 @@ function ClusterDetailBody({ cluster: c }: { cluster: Cluster }) {
         { value: "vms", label: "Virtual machines", count: c.vm_count },
         { value: "groups", label: "VM groups", count: groupCount },
         { value: "devices", label: "Hosts", count: deviceCount },
+        { value: "documents", label: "Documents", count: c.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -137,6 +145,9 @@ function ClusterDetailBody({ cluster: c }: { cluster: Cluster }) {
       </DetailTab>
       <DetailTab value="devices">
         <ClusterDevicesPane clusterId={c.id} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.cluster" objectId={c.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.cluster" objectId={c.id} />

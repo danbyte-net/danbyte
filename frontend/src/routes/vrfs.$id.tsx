@@ -53,6 +53,7 @@ import {
 } from "@/components/embedded-tables"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/vrfs/$id")({ component: VrfDetail })
@@ -83,6 +84,7 @@ function VrfDetailBody({ vrf: v }: { vrf: VRF }) {
     | "vlans"
     | "bgp-sessions"
     | "static-routes"
+    | "documents"
     | "journal"
     | "history"
   >("overview")
@@ -154,6 +156,7 @@ function VrfDetailBody({ vrf: v }: { vrf: VRF }) {
           label: "Static routes",
           count: v.static_route_count,
         },
+        { value: "documents", label: "Documents", count: v.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -185,6 +188,9 @@ function VrfDetailBody({ vrf: v }: { vrf: VRF }) {
           omit={["vrf"]}
           emptyText="No static route in this VRF."
         />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.vrf" objectId={v.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.vrf" objectId={v.id} />

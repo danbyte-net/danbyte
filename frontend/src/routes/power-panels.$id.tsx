@@ -19,6 +19,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { AffectedPanel } from "@/components/feed-affected-panel"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { CustomFieldValues } from "@/components/custom-field-display"
@@ -47,7 +48,7 @@ function PowerPanelDetail() {
 
 function Body({ panel: p }: { panel: PowerPanel }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "feeds" | "affected" | "journal" | "history"
+    "overview" | "feeds" | "affected" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -85,6 +86,7 @@ function Body({ panel: p }: { panel: PowerPanel }) {
         { value: "overview", label: "Overview" },
         { value: "feeds", label: "Feeds", count: p.feed_count },
         { value: "affected", label: "Affected" },
+        { value: "documents", label: "Documents", count: p.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -106,6 +108,9 @@ function Body({ panel: p }: { panel: PowerPanel }) {
       </DetailTab>
       <DetailTab value="affected">
         <AffectedPanel kind="powerpanel" id={p.id} name={p.name} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.powerpanel" objectId={p.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.powerpanel" objectId={p.id} />

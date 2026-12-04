@@ -1376,6 +1376,15 @@ class TenantSettings(TimestampedModel):
         help_text="Propose a cable's way through a rack, or record it automatically.",
     )
 
+    # ─── document file types (#545) ─────────────────────────────────────────
+    # Extensions a document upload may have on top of the built-in list
+    # (api.document_files), lowercase without the dot. Tenant only. A refused
+    # type (executables, scripts, HTML, SVG) is never accepted, listed or not.
+    document_extra_extensions = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="File extensions documents may have besides the built-in ones.",
+    )
+
     # ─── first-run onboarding ──────────────────────────────────────────────
     # Per-tenant bookkeeping (like digest_last_run) - not an inheritable
     # override. Set once the first-run wizard is completed or skipped, so it

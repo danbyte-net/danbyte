@@ -52,6 +52,13 @@ without a row; Settings → Floor plans → Cable lengths;
 [way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or
 is recorded when the cable's ends are set (Settings → Floor plans → Cable
 ways).
+`document_extra_extensions` is the tenant's own list of
+[document file types](../features/documents.md#file-types) on top of the
+built-in ones (tenant only, empty without a row; Settings → Tenant policy →
+Document file types). `api.document_files.allowed_extensions(tenant)` reads it
+and drops any refused type, so a row written past the serializer's validation
+still never lets an executable or script in. The GET payload carries the
+built-in list as `document_builtin_extensions`.
 The PDF report cover's look is per tenant only (no deployment layer):
 `report_cover_style` (`waves`/`plain`/`upload`/`none`; `upload` needs an
 image), the colours `report_cover_horizon`, `report_cover_wave` and

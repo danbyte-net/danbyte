@@ -16,6 +16,7 @@ import { TenantDeleteDialog } from "@/components/tenant-delete-dialog"
 import { KvCard, type KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 
@@ -42,9 +43,9 @@ function TenantDetail() {
 }
 
 function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
-  const [tab, setTab] = useUrlTab<"overview" | "journal" | "history">(
-    "overview"
-  )
+  const [tab, setTab] = useUrlTab<
+    "overview" | "documents" | "journal" | "history"
+  >("overview")
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Tenant | null>(null)
   const qc = useQueryClient()
@@ -137,6 +138,7 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        { value: "documents", label: "Documents", count: t.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -145,6 +147,9 @@ function TenantDetailBody({ tenant: t }: { tenant: Tenant }) {
     >
       <DetailTab value="overview">
         <TenantOverview tenant={t} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="core.tenant" objectId={t.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="core.tenant" objectId={t.id} />

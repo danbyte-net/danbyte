@@ -31,6 +31,7 @@ import { VlanDeleteDialog } from "@/components/vlan-delete-dialog"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/vlans/$id")({ component: VlanDetail })
@@ -56,7 +57,7 @@ function VlanDetail() {
 
 function VlanDetailBody({ vlan: v }: { vlan: VLAN }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "prefixes" | "l2vpns" | "journal" | "history"
+    "overview" | "prefixes" | "l2vpns" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo, humanIds } = useMe()
@@ -114,6 +115,7 @@ function VlanDetailBody({ vlan: v }: { vlan: VLAN }) {
         { value: "overview", label: "Overview" },
         { value: "prefixes", label: "Prefixes", count: v.prefix_count },
         { value: "l2vpns", label: "L2VPNs", count: v.l2vpn_count },
+        { value: "documents", label: "Documents", count: v.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -132,6 +134,9 @@ function VlanDetailBody({ vlan: v }: { vlan: VLAN }) {
           omit={["terminations"]}
           emptyText="No L2VPN terminates on this VLAN."
         />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.vlan" objectId={v.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.vlan" objectId={v.id} />

@@ -67,7 +67,7 @@ DEVICE_COUNTS = (
 )
 VM_COUNTS = (
     "interface_count", "ip_count", "disk_count", "service_count", "certificate_count",
-    "routing_count", "install_count",
+    "routing_count", "install_count", "document_count",
 )
 
 

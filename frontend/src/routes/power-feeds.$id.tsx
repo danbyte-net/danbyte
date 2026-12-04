@@ -19,6 +19,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { AffectedPanel } from "@/components/feed-affected-panel"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { CustomFieldValues } from "@/components/custom-field-display"
@@ -56,7 +57,12 @@ function PanelLink({ panel }: { panel: { id: string; name: string } }) {
 
 function Body({ feed: f }: { feed: PowerFeed }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "terminations" | "affected" | "journal" | "history"
+    | "overview"
+    | "terminations"
+    | "affected"
+    | "documents"
+    | "journal"
+    | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -103,6 +109,7 @@ function Body({ feed: f }: { feed: PowerFeed }) {
         { value: "overview", label: "Overview" },
         { value: "terminations", label: "Terminations", count: f.cable_count },
         { value: "affected", label: "Affected" },
+        { value: "documents", label: "Documents", count: f.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -124,6 +131,9 @@ function Body({ feed: f }: { feed: PowerFeed }) {
       </DetailTab>
       <DetailTab value="affected">
         <AffectedPanel kind="powerfeed" id={f.id} name={f.name} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.powerfeed" objectId={f.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.powerfeed" objectId={f.id} />

@@ -17,6 +17,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/aggregates/$id")({
@@ -43,7 +44,7 @@ function AggregateDetail() {
 
 function Body({ aggregate: a }: { aggregate: Aggregate }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "prefixes" | "journal" | "history"
+    "overview" | "prefixes" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<Aggregate | null>(null)
@@ -103,6 +104,7 @@ function Body({ aggregate: a }: { aggregate: Aggregate }) {
           label: "Prefixes",
           count: children.data?.count,
         },
+        { value: "documents", label: "Documents", count: a.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -118,6 +120,9 @@ function Body({ aggregate: a }: { aggregate: Aggregate }) {
           rows={children.data?.results ?? []}
           loading={children.isLoading}
         />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.aggregate" objectId={a.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.aggregate" objectId={a.id} />

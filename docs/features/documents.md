@@ -4,27 +4,76 @@ icon: lucide/paperclip
 
 # Documents
 
-Attach **documents** to any object - a device, rack, site, location, or any other
-record. A document is either an **uploaded file** (a datasheet, a runbook, a
-warranty PDF) or an **external link** (a wiki page, a vendor portal). Both live
-together on the object's **Documents** tab.
+Attach **documents** to any object - a device, rack, site, circuit, prefix, or
+any other record. A document is either an **uploaded file** (a datasheet, a
+contract, a router configuration) or an **external link** (a wiki page, a vendor
+portal). Both live together on the object's **Documents** tab, whose count
+shows how many are attached.
 
 On a **device**, the Documents tab also holds the device's
 [images](../dcim/devices.md#images), in their own section above the documents;
 the tab's count covers both. Racks, cabinets, rooms, sites and locations keep
 their image gallery on the Overview.
 
+## Where the Documents tab is
+
+| Area | Objects |
+| --- | --- |
+| DCIM | devices, device types, module types, racks, cabinets, sites, locations |
+| Power | power panels, power feeds |
+| Circuits | circuits, providers, provider networks |
+| IPAM | prefixes, IP addresses, aggregates, VLANs, VRFs |
+| Virtualization | clusters, virtual machines |
+| Organization | tenants, contacts, support contracts |
+
+The API takes a document on any object type under permissions
+(`object_type` as an `app.model` label such as `api.circuit`, or the bare
+type such as `circuit`); the table lists the pages that show the tab.
+
 ## Adding a document
 
 On an object's detail page, open the **Documents** tab:
 
 - **Add file** - upload a file with a name, an optional description, and a
-  category. Files are size-limited and restricted to a safe set of types
-  (PDF, text/CSV, images, common office formats, archives). Scriptable types
-  (e.g. SVG, executables) are rejected.
+  category. A file may be up to 50 MB and must be one of the
+  [allowed file types](#file-types).
 - **Add link** - record an external URL instead of a file. The URL is validated
   when you save (it must resolve to a public address - internal/loopback URLs are
   refused), and a background check flags it if it later goes dead.
+
+## File types
+
+Uploads are checked against an allow-list by their extension. Built in:
+
+| Kind | Extensions |
+| --- | --- |
+| Documents and text | `pdf` `txt` `text` `csv` `md` `rst` `log` `json` `yaml` `yml` `rtf` `doc` `docx` `xls` `xlsx` `ppt` `pptx` `odt` `ods` `odp` |
+| Images | `png` `jpg` `jpeg` `gif` `webp` `bmp` `tiff` |
+| Archives | `zip` `tar` `gz` `tgz` `7z` |
+| Configuration | `lcf` (LANCOM) `cfg` `conf` `cnf` `rsc` (MikroTik) `ini` `xml` `toml` |
+| Packet captures | `pcap` `pcapng` |
+| Diagrams | `vsd` `vsdx` `drawio` |
+| Mail | `eml` `msg` |
+| Certificates | `crt` `cer` `pem` |
+
+**Certificates are public certificates only.** A `crt`, `cer` or `pem` file that
+holds a private key (`-----BEGIN … PRIVATE KEY-----`) is refused, and key
+stores (`key`, `p12`, `pfx`, `jks`) are not built in: a document is readable
+by everyone who can view its object, which is the wrong place for a key.
+
+A tenant admin can allow more under **Settings → Tenant policy → Document
+file types** (`document_extra_extensions` on the tenant settings, a list of
+lowercase letters and digits, at most 50). Some types are **never allowed**,
+listed there or not, because an operating system, a shell, an interpreter or a
+browser runs them: executables and installers (`exe`, `dll`, `msi`, `com`,
+`scr`, `apk`, `dmg`, `deb`, `rpm`, …), scripts (`bat`, `cmd`, `ps1`, `sh`,
+`js`, `vbs`, `py`, `php`, `jar`, …) and web pages (`html`, `htm`, `svg`,
+`xhtml`, `mht`, …). The full lists live in `api/document_files.py`.
+
+Every download is an attachment the browser saves, never a page it opens: it
+carries `X-Content-Type-Options: nosniff` and a sandboxing
+`Content-Security-Policy`, and only PDFs, images and plain text keep their own
+content type - everything else is served as `application/octet-stream`.
 
 ## Device-type documents carry to every device
 
@@ -67,7 +116,8 @@ to probe internal addresses.
 
 - Documents are **tenant-scoped** and follow the object they're attached to:
   you can only attach a document to - or see documents on - an object you're
-  allowed to view, and site separation applies.
+  allowed to view, and site separation applies. The object must belong to the
+  active tenant, superusers included.
 - Uploaded files are served through an **authenticated download** endpoint, not a
   public media URL, so a file can't be pulled by guessing its address.
 - Managing documents needs the **Documents** permission (view / add / change /

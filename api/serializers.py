@@ -91,6 +91,12 @@ from .capacity import (
     used_units,
 )
 from .detail_counts import annotated
+from .document_files import (
+    DOCUMENT_MAX_BYTES,
+    allowed_extensions,
+    extension_of,
+    holds_private_key,
+)
 # The far-end helpers moved to api.port_state (#248); re-exported here for
 # the imports that predate the move.
 from .port_state import (
@@ -199,6 +205,33 @@ def detail_only(default=None):
         return wrapper
 
     return decorate
+
+
+class DocumentCountSerializerMixin(serializers.Serializer):
+    """A detail-only ``document_count``: the documents attached to the object
+    (#545), superseded versions included, as the Documents tab lists them.
+
+    Counted only on a single-object read or write - these serializers also
+    render many rows from nested actions (a device's IPs, a cluster's VMs),
+    where a query per row would cost more than the tab count is worth. Any
+    other read uses a ``document_count_annotated`` value or reads 0."""
+
+    _DOCUMENT_COUNT_ACTIONS = frozenset({"retrieve", "create", "update", "partial_update"})
+
+    document_count = serializers.SerializerMethodField()
+
+    def get_document_count(self, obj) -> int:
+        n = getattr(obj, "document_count_annotated", None)
+        if n is not None:
+            return n
+        view = self.context.get("view")
+        if getattr(view, "action", None) not in self._DOCUMENT_COUNT_ACTIONS:
+            return 0
+        return Document.objects.filter(
+            object_type=obj._meta.label_lower, object_id=obj.pk
+        ).count()
+
+    get_document_count.detail_only = True  # kept out of the list-column catalog
 
 
 def _changes(instance, attrs, *fields, norm=None) -> bool:
@@ -788,7 +821,7 @@ class TenantGroupSerializer(serializers.ModelSerializer):
                             "created_at", "updated_at"]
 
 
-class TenantSerializer(NumIdModelSerializer):
+class TenantSerializer(DocumentCountSerializerMixin, NumIdModelSerializer):
     """Full read+write tenant. Stat counts come back so the list page can
     show rollups without an extra round trip."""
 
@@ -826,7 +859,7 @@ class TenantSerializer(NumIdModelSerializer):
             "id", "name", "slug", "color", "description", "is_active",
             "group", "group_id",
             "site_count", "prefix_count", "vlan_count", "ip_count",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "document_count",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -1000,7 +1033,7 @@ class StatusSerializerMixin(serializers.Serializer):
         return offered_status(value, self.Meta.model, self.instance)
 
 
-class VLANSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class VLANSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write VLAN. Mirror PrefixSerializer's flat write payload."""
 
     cf_model = "vlan"
@@ -1137,7 +1170,7 @@ class VLANSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin, Taggabl
             "tags", "tag_ids",
             "prefix_count", "l2vpn_count",
             "custom_fields",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "document_count",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -1365,7 +1398,7 @@ class RouteTargetSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixi
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class VRFSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class VRFSerializer(DocumentCountSerializerMixin, OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write VRF. Same flat-write pattern as PrefixSerializer."""
 
     cf_model = "vrf"
@@ -1427,7 +1460,7 @@ class VRFSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Custo
             "prefix_count", "ip_count", "vlan_count", "static_route_count",
             "bgp_session_count",
             "custom_fields",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "document_count",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -1481,7 +1514,7 @@ def prefix_descendant_counts(prefixes, request=None) -> dict:
     return out
 
 
-class PrefixSerializer(StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write shape for the /prefixes list page in v2.
 
     Nested mini-serializers on read so the React table can render names
@@ -1888,7 +1921,7 @@ class PrefixSerializer(StatusSerializerMixin, ObjectPermsSerializerMixin, Custom
             "tags",
             "custom_fields",
             "permissions",
-            "created_at", "updated_at"]
+            "created_at", "updated_at", "document_count"]
         # scan_exempt: set through /api/discovery/exempt/ (#451).
         read_only_fields = ["id", "numid", "scan_exempt", "created_at", "updated_at"]
 
@@ -2048,7 +2081,7 @@ class HiddenRelatedFieldsMixin(PermissionHiddenFieldsMixin):
         return out
 
 
-class IPAddressSerializer(HiddenRelatedFieldsMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class IPAddressSerializer(DocumentCountSerializerMixin, HiddenRelatedFieldsMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "ipaddress"
     # The rows an address names: each only when the caller may view it (#413).
     # The table lives in core.hidden_fields, which templates read too.
@@ -2408,7 +2441,7 @@ class IPAddressSerializer(HiddenRelatedFieldsMixin, ObjectPermsSerializerMixin, 
             "custom_fields",
             "tags", "tag_ids",
             "permissions",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "document_count",
         ]
         read_only_fields = [
             "id", "numid", "last_seen", "discovered", "created_at", "updated_at",
@@ -3346,20 +3379,6 @@ class ImageAttachmentSerializer(serializers.ModelSerializer):
                             "created_at", "updated_at"]
 
 
-# Document uploads: cap size and restrict to a safe extension allowlist. Files
-# are served privately (as an attachment, never inline), so this is a
-# defence-in-depth gate against obviously-hostile uploads rather than the only
-# control. SVG is deliberately excluded (scriptable markup).
-DOCUMENT_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
-DOCUMENT_ALLOWED_EXTENSIONS = frozenset({
-    "pdf", "txt", "csv", "md", "rst", "log", "json", "yaml", "yml",
-    "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff",
-    "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-    "odt", "ods", "odp",
-    "zip", "tar", "gz", "tgz", "7z",
-})
-
-
 class DocumentCategorySerializer(serializers.ModelSerializer):
     """An editable per-tenant document category catalog (ships empty)."""
 
@@ -3435,17 +3454,26 @@ class DocumentSerializer(serializers.ModelSerializer):
         return label
 
     def validate_file(self, value):
-        import os
-
         if value is None:
             return value
         if value.size > DOCUMENT_MAX_BYTES:
             mb = DOCUMENT_MAX_BYTES // (1024 * 1024)
             raise serializers.ValidationError(f"File exceeds the {mb} MB limit.")
-        ext = os.path.splitext(value.name)[1].lstrip(".").lower()
-        if ext not in DOCUMENT_ALLOWED_EXTENSIONS:
+        # Built in plus the active tenant's own list, never a refused type.
+        ext = extension_of(value.name)
+        request = self.context.get("request")
+        tenant = None
+        if request is not None:
+            from api.views import _get_active_tenant
+
+            tenant = _get_active_tenant(request)
+        if ext not in allowed_extensions(tenant):
             raise serializers.ValidationError(
                 f"File type '.{ext or '?'}' is not allowed."
+            )
+        if holds_private_key(value):
+            raise serializers.ValidationError(
+                "This file holds a private key. Upload the certificate only."
             )
         return value
 
@@ -7491,7 +7519,7 @@ class ClusterMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "status"]
 
 
-class ClusterSerializer(StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class ClusterSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     type = ClusterTypeMiniSerializer(read_only=True)
     type_id = TenantScopedPrimaryKeyRelatedField(
         source="type", queryset=ClusterType.objects.all(), write_only=True
@@ -7525,7 +7553,7 @@ class ClusterSerializer(StatusSerializerMixin, TaggableSerializerMixin, NumIdMod
                   "site", "site_id", "apply_site_to_vms",
                   "status", "status_id",  "description",
                   "vm_count", "tags", "tag_ids", "custom_fields",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "vm_count", "created_at", "updated_at"]
 
 
@@ -7689,7 +7717,7 @@ class VirtualMachineGroupSerializer(TaggableSerializerMixin, NumIdModelSerialize
                             "created_at", "updated_at"]
 
 
-class VirtualMachineSerializer(TableSerializerMixin, StatusSerializerMixin, CustomFieldsSerializerMixin,
+class VirtualMachineSerializer(DocumentCountSerializerMixin, TableSerializerMixin, StatusSerializerMixin, CustomFieldsSerializerMixin,
                                TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "virtualmachine"
     # Its own column, Next end of life (vm-columns.tsx).
@@ -7972,7 +8000,7 @@ class VirtualMachineSerializer(TableSerializerMixin, StatusSerializerMixin, Cust
                   "ip_count",
                   "device_profiles", "primary_ip", "primary_ip_id", "description",
                   "tags", "tag_ids", "custom_fields", "prtg_sync", "prtg_plan", "prtg_host",
-                  "scan_exempt", "created_at", "updated_at"]
+                  "scan_exempt", "created_at", "updated_at", "document_count"]
         # scan_exempt: set through /api/discovery/exempt/ (#451).
         read_only_fields = ["id", "power_state", "power_state_at", "scan_exempt",
                             "synced_from", "synced_from_id", "drift_count",
@@ -9555,7 +9583,7 @@ class RIRSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "aggregate_count", "created_at", "updated_at"]
 
 
-class AggregateSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class AggregateSerializer(DocumentCountSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "aggregate"
 
     rir = RIRMiniSerializer(read_only=True)
@@ -9615,7 +9643,7 @@ class AggregateSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
         fields = ["id", "prefix", "family", "utilisation_pct",
                   "rir", "rir_id", "date_added", "description",
                   "tags", "tag_ids", "custom_fields",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
@@ -10009,7 +10037,7 @@ class BusinessHoursSerializerMixin(serializers.Serializer):
         return attrs
 
 
-class ContactSerializer(
+class ContactSerializer(DocumentCountSerializerMixin, 
     BusinessHoursSerializerMixin, CustomFieldsSerializerMixin,
     TaggableSerializerMixin, NumIdModelSerializer,
 ):
@@ -10037,7 +10065,7 @@ class ContactSerializer(
         fields = ["id", "name", "title", "phone", "email", "address", "link",
                   "comments", "group", "group_id", "assignment_count",
                   *BusinessHoursSerializerMixin.BUSINESS_HOURS_FIELDS,
-                  "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
+                  "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "assignment_count", "business_hours_display",
                             "open_now", "created_at", "updated_at"]
 
@@ -10085,7 +10113,7 @@ class ProviderMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color"]
 
 
-class ProviderSerializer(
+class ProviderSerializer(DocumentCountSerializerMixin, 
     BusinessHoursSerializerMixin, CustomFieldsSerializerMixin,
     TaggableSerializerMixin, NumIdModelSerializer,
 ):
@@ -10124,7 +10152,7 @@ class ProviderSerializer(
                   *BusinessHoursSerializerMixin.BUSINESS_HOURS_FIELDS,
                   "comments", "circuit_count", "network_count",
                   "tags", "tag_ids",
-                  "custom_fields", "created_at", "updated_at"]
+                  "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "circuit_count", "network_count",
                             "business_hours_display",
                             "open_now", "created_at", "updated_at"]
@@ -10157,7 +10185,7 @@ class ProviderNetworkMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name"]
 
 
-class ProviderNetworkSerializer(
+class ProviderNetworkSerializer(DocumentCountSerializerMixin, 
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
 ):
     cf_model = "providernetwork"
@@ -10196,7 +10224,7 @@ class ProviderNetworkSerializer(
         fields = ["id", "name", "provider", "provider_id", "service_id",
                   "description", "color", "effective_color", "comments",
                   "circuit_count", "tags", "tag_ids", "custom_fields",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "effective_color", "created_at", "updated_at"]
 
 
@@ -10323,7 +10351,7 @@ class CircuitTerminationSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class CircuitSerializer(StatusSerializerMixin,
+class CircuitSerializer(DocumentCountSerializerMixin, StatusSerializerMixin,
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
 ):
     cf_model = "circuit"
@@ -10354,7 +10382,7 @@ class CircuitSerializer(StatusSerializerMixin,
                   "status", "status_id",  "install_date", "termination_date",
                   "commit_rate_kbps", "terminations", "description",
                   "comments", "tags", "tag_ids", "custom_fields",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "document_count"]
         read_only_fields = ["id",  "created_at", "updated_at"]
 
 
@@ -10365,7 +10393,7 @@ class PowerPanelMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name"]
 
 
-class PowerPanelSerializer(
+class PowerPanelSerializer(DocumentCountSerializerMixin, 
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
 ):
     cf_model = "powerpanel"
@@ -10414,11 +10442,11 @@ class PowerPanelSerializer(
     class Meta:
         model = PowerPanel
         fields = ["id", "name", "site", "site_id", "location", "location_id", "comments",
-                  "feed_count", "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
+                  "feed_count", "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "feed_count", "created_at", "updated_at"]
 
 
-class PowerFeedSerializer(StatusSerializerMixin, 
+class PowerFeedSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, 
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
 ):
     cf_model = "powerfeed"
@@ -10458,7 +10486,7 @@ class PowerFeedSerializer(StatusSerializerMixin,
                   "supply", "supply_display", "phase", "phase_display",
                   "voltage", "amperage", "max_utilization", "comments",
                   "cable_count",
-                  "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
+                  "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id",  "type_display",
                             "supply_display", "phase_display", "cable_count",
                             "created_at", "updated_at"]

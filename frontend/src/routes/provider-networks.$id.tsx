@@ -15,6 +15,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EmbeddedCircuitTable } from "@/components/embedded-tables"
 import { useMe } from "@/lib/use-me"
@@ -43,7 +44,7 @@ function ProviderNetworkDetail() {
 
 function Body({ network: n }: { network: ProviderNetwork }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "circuits" | "journal" | "history"
+    "overview" | "circuits" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -94,6 +95,7 @@ function Body({ network: n }: { network: ProviderNetwork }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "circuits", label: "Circuits", count: n.circuit_count },
+        { value: "documents", label: "Documents", count: n.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -108,6 +110,9 @@ function Body({ network: n }: { network: ProviderNetwork }) {
           filter={{ provider_network: n.id }}
           emptyText="No circuits terminate on this network yet."
         />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.providernetwork" objectId={n.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.providernetwork" objectId={n.id} />
