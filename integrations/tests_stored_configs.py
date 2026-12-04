@@ -230,6 +230,61 @@ class DriftTests(_Base):
         self.assertEqual(state.intended_config, "ntp 1.1.1.1")
 
 
+class ConfigTextGateTests(_Base):
+    """The drift state and history carry config text: view_config, as the
+    stored versions themselves."""
+
+    def setUp(self):
+        super().setUp()
+        DeviceConfigState.objects.create(
+            tenant=self.tenant, device=self.dev, status="drift",
+            intended_config="ntp 1.1.1.1", actual_config="enable secret s3cret",
+            diff="-ntp 1.1.1.1\n+enable secret s3cret", source="manual",
+        )
+        from integrations.models import DeviceConfigSnapshot
+        DeviceConfigSnapshot.objects.create(tenant=self.tenant, device=self.dev,
+                                            status="drift", diff="+enable secret s3cret")
+
+    def state(self):
+        return self.client.get(f"/api/devices/{self.dev.id}/config-state/").json()
+
+    def history(self):
+        return self.client.get("/api/config-snapshots/", {"device": str(self.dev.id)}).json()
+
+    def test_without_view_config_only_the_status_shows(self):
+        self.login(self.member((["device"], ["view"], None),
+                               (["deviceconfigsnapshot"], ["view"], None)))
+        body = self.state()
+        self.assertEqual(body["status"], "drift")
+        self.assertTrue(body["config_hidden"])
+        self.assertEqual((body["actual_config"], body["intended_config"], body["diff"]),
+                         ("", "", ""))
+        rows = self.history()["results"]
+        self.assertEqual(rows[0]["diff"], "")
+        self.assertTrue(rows[0]["config_hidden"])
+
+    def test_with_view_config_the_text_shows(self):
+        self.login(self.member((["device"], ["view", "view_config"], None),
+                               (["deviceconfigsnapshot"], ["view"], None)))
+        body = self.state()
+        self.assertEqual(body["actual_config"], "enable secret s3cret")
+        self.assertNotIn("config_hidden", body)
+        self.assertIn("s3cret", self.history()["results"][0]["diff"])
+
+
+class UnchangedTests(_Base):
+    def test_the_same_text_again_adds_no_version(self):
+        self.login()
+        first = self.store("hostname sw1\n")
+        self.assertEqual(first.status_code, 201)
+        again = self.store("hostname sw1\n", note="again")
+        self.assertEqual(again.status_code, 200)
+        self.assertTrue(again.json()["unchanged"])
+        self.assertEqual(again.json()["id"], first.json()["id"])
+        self.assertEqual(DeviceConfigVersion.objects.filter(device=self.dev).count(), 1)
+        self.assertEqual(self.store("hostname sw2\n").status_code, 201)
+
+
 class RetentionTests(_Base):
     def make(self, device, ages_days):
         """Versions ``ages_days`` old, oldest first in the list given."""

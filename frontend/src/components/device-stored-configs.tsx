@@ -400,14 +400,22 @@ function AddConfigDialog({
         const fd = new FormData()
         fd.append("file", file)
         if (note.trim()) fd.append("note", note.trim())
-        return api<DeviceConfigVersion>(base, { method: "POST", body: fd })
+        return api<DeviceConfigVersion & { unchanged?: boolean }>(base, {
+          method: "POST",
+          body: fd,
+        })
       }
-      return api<DeviceConfigVersion>(base, {
+      return api<DeviceConfigVersion & { unchanged?: boolean }>(base, {
         method: "POST",
         body: JSON.stringify({ config: text, note: note.trim() }),
       })
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      if (saved?.unchanged) {
+        toast.info("Same as the current version - nothing stored")
+        onSaved()
+        return
+      }
       void qc.invalidateQueries({ queryKey: ["stored-configs", deviceId] })
       void qc.invalidateQueries({
         queryKey: ["device-config-state", deviceId],

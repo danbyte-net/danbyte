@@ -13854,6 +13854,8 @@ export interface DeviceConfigState {
   template_name: string | null
   reported_at: string | null
   updated_at: string
+  /** The reader lacks view_config: the config text and diff are blank. */
+  config_hidden?: boolean
 }
 
 // Light row from the tenant-wide drift list (/api/config-states/) - no blobs.
@@ -13933,6 +13935,8 @@ export interface DeviceConfigSnapshot {
   diff: string
   source: string
   created_at: string
+  /** The reader lacks view_config: the diff is blank. */
+  config_hidden?: boolean
 }
 
 // Collaborative presence - who else is viewing/editing an object.

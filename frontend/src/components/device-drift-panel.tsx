@@ -117,7 +117,12 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
                 <span>· template {q.data.template_name}</span>
               )}
             </div>
-            {q.data.status === "drift" ? (
+            {q.data.status === "drift" && q.data.config_hidden ? (
+              <p className="text-sm text-muted-foreground">
+                Drifted from the intended config. Viewing the config needs the
+                View config permission.
+              </p>
+            ) : q.data.status === "drift" ? (
               <FileViewer
                 text={q.data.actual_config}
                 filename="actual-config.txt"

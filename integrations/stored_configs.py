@@ -336,6 +336,12 @@ class DeviceConfigVersionsView(_StoredConfigView):
             raise ValidationError({"note": "Text."})
         if len(note) > 255:
             raise ValidationError({"note": "At most 255 characters."})
+        # The same text as the newest version adds nothing to the history:
+        # answer with that version, marked unchanged.
+        latest = DeviceConfigVersion.objects.filter(device=device).order_by("-created_at").first()
+        if latest is not None and latest.sha256 == hashlib.sha256(text.encode("utf-8")).hexdigest():
+            return Response({**DeviceConfigVersionDetailSerializer(latest).data,
+                             "unchanged": True}, status=200)
         version = create_version(
             device, text, source=source, user=request.user, file_name=file_name,
             note=note.strip(),

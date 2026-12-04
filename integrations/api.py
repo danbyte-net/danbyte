@@ -510,10 +510,33 @@ class DeviceConfigStateViewSet(TenantScopedViewSet):
 
 
 class DeviceConfigSnapshotSerializer(serializers.ModelSerializer):
+    """A drift transition. Its diff is config text: shown only to a reader
+    with view_config on the device, as the device's drift state."""
+
     class Meta:
         model = DeviceConfigSnapshot
         fields = ["id", "device", "status", "diff", "source", "created_at"]
         read_only_fields = fields
+
+    def _may_see_config(self, device) -> bool:
+        from auth_api import rbac
+        from api.views import _get_active_tenant
+
+        request = self.context.get("request")
+        if request is None:
+            return False
+        seen = self.context.setdefault("_view_config", {})
+        if device.pk not in seen:
+            seen[device.pk] = bool(rbac.can_act_on(
+                request.user, _get_active_tenant(request), "device", "view_config", device))
+        return seen[device.pk]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if data.get("diff") and not self._may_see_config(instance.device):
+            data["diff"] = ""
+            data["config_hidden"] = True
+        return data
 
 
 class DeviceConfigSnapshotViewSet(TenantScopedViewSet):
@@ -521,7 +544,7 @@ class DeviceConfigSnapshotViewSet(TenantScopedViewSet):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device"}
 
-    queryset = DeviceConfigSnapshot.objects.all().order_by("-created_at")
+    queryset = DeviceConfigSnapshot.objects.select_related("device").order_by("-created_at")
     serializer_class = DeviceConfigSnapshotSerializer
     http_method_names = ["get"]
 

@@ -42,6 +42,9 @@ An optional **note** (up to 255 characters) says why the version was stored.
 - A file with a NUL byte is refused as binary, a file that is not UTF-8 is
   refused with a message saying so, and an empty config is refused.
 
+Storing the same text as the newest version adds no version: Danbyte says
+the config is unchanged.
+
 ## Who can see and store configs
 
 Running configs carry passwords, keys and community strings, so stored
@@ -61,6 +64,11 @@ config*, and **Add config** without *change*.
 The [change log](change-log.md) records each version added (who, when, source,
 file name, note, size and hash) and each one retention deletes. The config
 text itself is written as `•••`, as for other secrets.
+
+The same rule covers the config text elsewhere: the **Drift** panel and the
+drift history show the device's actual and intended config and their diff
+only with **View config** on the device. Without it they show the drift
+status (in sync or drifted) and no text.
 
 ## Drift
 
