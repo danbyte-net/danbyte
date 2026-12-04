@@ -819,7 +819,15 @@ class UrlInstallTests(_AppBase):
                     "https://evil.example.com/a.zip",
                     "https://packs.example.com/other/a.zip",
                     "https://user:pw@packs.example.com/releases/a.zip",
-                    "https://cdn.example.net/a.zip"):
+                    "https://cdn.example.net/a.zip",
+                    # Dot segments the HTTP client would collapse out from
+                    # under the source path (#547), plain and encoded.
+                    "https://packs.example.com/releases/../../other/a.zip",
+                    "https://packs.example.com/releases/./../other/a.zip",
+                    "https://packs.example.com/releases/%2e%2e/other/a.zip",
+                    "https://mirror.example.org/x/../a.zip",
+                    # A sibling path that only starts with the source's text.
+                    "https://packs.example.com/releases-evil/a.zip"):
             r, g = self.post(url)
             self.assertEqual(r.status_code, 400, url)
             self.assertIn("url", r.json())

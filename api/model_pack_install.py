@@ -37,7 +37,7 @@ import logging
 import posixpath
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from django.conf import settings
 from django.utils import timezone
@@ -141,13 +141,19 @@ def url_refusal(url: str, *, redirect: bool = False) -> str | None:
         return "Only https URLs."
     if parts.username or parts.password or not parts.hostname:
         return "Not a URL Danbyte downloads from."
+    # A "." or ".." segment is collapsed by the HTTP client before the
+    # request, so the path checked here would not be the one fetched (#547).
+    # Percent-encoded ones too: refuse them rather than guess.
+    if any(unquote(seg) in (".", "..") for seg in parts.path.split("/")):
+        return "A URL with . or .. in its path isn't accepted."
     host = parts.hostname.lower()
     base = source_url()
     if base:
         b = urlsplit(base)
+        prefix = (b.path or "/").rstrip("/") + "/"
         if (b.scheme == "https" and b.hostname and host == b.hostname.lower()
                 and (parts.port or 443) == (b.port or 443)
-                and parts.path.startswith(b.path or "/")):
+                and (parts.path + "/").startswith(prefix)):
             return None
     if host in allowed_hosts():
         return None

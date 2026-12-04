@@ -522,7 +522,8 @@ they were installed. **Install pack…** adds one; the same button is on the
 1. **Upload** a `.zip` of the pack or of a [bundle](#bundles) (the way in
    for an airgapped install),
    or give its **URL**. A URL must be `https`, under the configured pack
-   source or on an allowed host; see
+   source (whole path segments, no `.` or `..` in the path) or on an
+   allowed host; see
    [the settings](../reference/settings.md#3d-model-packs-model_pack_).
 2. Danbyte **checks** it in the background: it downloads it, refuses an
    unsafe archive, runs the [pack checker](#checking-a-pack) and a **dry
