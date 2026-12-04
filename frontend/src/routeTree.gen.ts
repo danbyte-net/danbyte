@@ -55,6 +55,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as InterfacesRouteImport } from './routes/interfaces'
+import { Route as InventoryRouteImport } from './routes/inventory'
 import { Route as IpRangesRouteImport } from './routes/ip-ranges'
 import { Route as IpRolesRouteImport } from './routes/ip-roles'
 import { Route as IpStatusesRouteImport } from './routes/ip-statuses'
@@ -861,6 +862,11 @@ const ImportRoute = ImportRouteImport.update({
 const InterfacesRoute = InterfacesRouteImport.update({
   id: '/interfaces',
   path: '/interfaces',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InventoryRoute = InventoryRouteImport.update({
+  id: '/inventory',
+  path: '/inventory',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IpRangesRoute = IpRangesRouteImport.update({
@@ -3806,6 +3812,7 @@ export interface FileRoutesByFullPath {
   '/groups': typeof GroupsRouteWithChildren
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
+  '/inventory': typeof InventoryRoute
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -4397,6 +4404,7 @@ export interface FileRoutesByTo {
   '/fiber': typeof FiberRoute
   '/fiber-cables': typeof FiberCablesRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/inventory': typeof InventoryRoute
   '/ip-statuses': typeof IpStatusesRoute
   '/lifecycle': typeof LifecycleRoute
   '/login': typeof LoginRoute
@@ -4975,6 +4983,7 @@ export interface FileRoutesById {
   '/groups': typeof GroupsRouteWithChildren
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
+  '/inventory': typeof InventoryRoute
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -5602,6 +5611,7 @@ export interface FileRouteTypes {
     | '/groups'
     | '/import'
     | '/interfaces'
+    | '/inventory'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -6193,6 +6203,7 @@ export interface FileRouteTypes {
     | '/fiber'
     | '/fiber-cables'
     | '/forgot-password'
+    | '/inventory'
     | '/ip-statuses'
     | '/lifecycle'
     | '/login'
@@ -6770,6 +6781,7 @@ export interface FileRouteTypes {
     | '/groups'
     | '/import'
     | '/interfaces'
+    | '/inventory'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -7396,6 +7408,7 @@ export interface RootRouteChildren {
   GroupsRoute: typeof GroupsRouteWithChildren
   ImportRoute: typeof ImportRouteWithChildren
   InterfacesRoute: typeof InterfacesRouteWithChildren
+  InventoryRoute: typeof InventoryRoute
   IpRangesRoute: typeof IpRangesRouteWithChildren
   IpRolesRoute: typeof IpRolesRouteWithChildren
   IpStatusesRoute: typeof IpStatusesRoute
@@ -7942,6 +7955,13 @@ declare module '@tanstack/react-router' {
       path: '/interfaces'
       fullPath: '/interfaces'
       preLoaderRoute: typeof InterfacesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inventory': {
+      id: '/inventory'
+      path: '/inventory'
+      fullPath: '/inventory'
+      preLoaderRoute: typeof InventoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ip-ranges': {
@@ -13526,6 +13546,7 @@ const rootRouteChildren: RootRouteChildren = {
   GroupsRoute: GroupsRouteWithChildren,
   ImportRoute: ImportRouteWithChildren,
   InterfacesRoute: InterfacesRouteWithChildren,
+  InventoryRoute: InventoryRoute,
   IpRangesRoute: IpRangesRouteWithChildren,
   IpRolesRoute: IpRolesRouteWithChildren,
   IpStatusesRoute: IpStatusesRoute,

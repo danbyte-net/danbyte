@@ -392,6 +392,56 @@ function TenantGeneralPage() {
         </div>
       </SettingsCard>
 
+      <SettingsCard
+        title="Stored configs"
+        description="How long stored device config versions are kept."
+        layout="plain"
+        onSave={() =>
+          save.mutate({
+            config_retention_days: form.config_retention_days || null,
+            config_retention_versions: form.config_retention_versions || null,
+          })
+        }
+        dirty={
+          !!server &&
+          ((form.config_retention_days || null) !==
+            server.config_retention_days ||
+            (form.config_retention_versions || null) !==
+              server.config_retention_versions)
+        }
+        saving={save.isPending}
+        saveLabel="Save retention"
+      >
+        <div className="grid gap-4 sm:max-w-md sm:grid-cols-2">
+          <FormText
+            label="Keep for"
+            hint="days"
+            info="Versions older than this are deleted each night. Empty keeps them all. A device's newest version is always kept."
+            type="number"
+            min={1}
+            max={36500}
+            placeholder="Forever"
+            value={String(form.config_retention_days ?? "")}
+            onChange={(v) =>
+              set("config_retention_days", v === "" ? null : Number(v))
+            }
+          />
+          <FormText
+            label="Keep at most"
+            hint="versions"
+            info="Per device, the newest first. Empty keeps them all."
+            type="number"
+            min={1}
+            max={10000}
+            placeholder="All"
+            value={String(form.config_retention_versions ?? "")}
+            onChange={(v) =>
+              set("config_retention_versions", v === "" ? null : Number(v))
+            }
+          />
+        </div>
+      </SettingsCard>
+
       <VulnerabilityPolicyCard />
 
       {server && <ReportCoverCard settings={server} />}

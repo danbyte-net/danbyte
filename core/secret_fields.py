@@ -24,6 +24,9 @@ _SECRET_MODEL_FIELDS = {
     # Free-text extra request headers routinely carry Authorization / X-Api-Key
     # tokens - treat as secret for export / audit / any snapshot.
     "integrations.webhook": {"additional_headers"},
+    # A device's running config carries passwords, keys and community
+    # strings; its readers need view_config on the device.
+    "integrations.deviceconfigversion": {"config"},
 }
 
 

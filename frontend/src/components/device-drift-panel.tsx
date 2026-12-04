@@ -83,7 +83,7 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
           </Badge>
         ) : undefined
       }
-      description="intended vs. actual, as reported by the runner"
+      description="intended vs. actual"
       actions={
         q.data?.source ? (
           <span className="text-[11px] text-muted-foreground">
@@ -96,8 +96,8 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
         {q.isLoading && <Loading />}
         {!q.isLoading && q.data === null && (
           <p className="text-sm text-muted-foreground">
-            No config state reported yet. Have your runner POST the device's
-            actual config to{" "}
+            No config state reported yet. Store a config above, or have your
+            runner POST the device's actual config to{" "}
             <span className="font-mono text-[12px]">
               /api/devices/{deviceId}/config-state/
             </span>{" "}
@@ -127,6 +127,7 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
                 defaultView="diff"
                 storageKey="config-drift"
                 label="Actual config"
+                pickLanguage
               />
             ) : q.data.status === "in_sync" ? (
               <p className="text-sm text-emerald-700 dark:text-emerald-300">

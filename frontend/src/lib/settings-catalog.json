@@ -452,6 +452,20 @@
       ]
     },
     {
+      "key": "tenant.stored-configs",
+      "label": "Stored configs",
+      "description": "How long stored device config versions are kept",
+      "page": "tenant-policy",
+      "keywords": [
+        "config",
+        "running config",
+        "retention",
+        "versions",
+        "backup",
+        "prune"
+      ]
+    },
+    {
       "key": "tenant.vuln-priority",
       "label": "Vulnerability priority",
       "description": "When a matched record reads as Fix first, High or Medium",

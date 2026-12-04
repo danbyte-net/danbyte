@@ -1385,6 +1385,19 @@ class TenantSettings(TimestampedModel):
         help_text="File extensions documents may have besides the built-in ones.",
     )
 
+    # ─── stored device configs (integrations.DeviceConfigVersion) ──────────
+    # How long a device's stored config versions are kept. Either, both or
+    # neither; empty keeps everything. The newest version per device is never
+    # deleted. Tenant only. Applied daily by ``prune_stored_configs``.
+    config_retention_days = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(36500)],
+        help_text="Delete stored config versions older than this many days.",
+    )
+    config_retention_versions = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(10000)],
+        help_text="Keep at most this many stored config versions per device.",
+    )
+
     # ─── first-run onboarding ──────────────────────────────────────────────
     # Per-tenant bookkeeping (like digest_last_run) - not an inheritable
     # override. Set once the first-run wizard is completed or skipped, so it

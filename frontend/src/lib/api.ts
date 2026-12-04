@@ -11830,6 +11830,10 @@ export interface TenantSettings {
   document_extra_extensions: string[]
   /** The built-in list, read only. */
   document_builtin_extensions: string[]
+  /** Stored device config retention: days, and versions per device. Null
+   * keeps everything; the newest version always stays. */
+  config_retention_days: number | null
+  config_retention_versions: number | null
   /** The PDF report cover's look (api/report_cover.py): its full-page
    * background and the wave background's horizon, wave and crest colours
    * (a plain background is the horizon colour). The image itself goes
@@ -17619,6 +17623,27 @@ export interface OxidizedDiff {
   added: number
   removed: number
 }
+
+// ─── Stored device configs (/api/devices/<id>/stored-configs/) ─────────────
+
+/** One stored version of a device's config. The list omits `config`. */
+export interface DeviceConfigVersion {
+  id: string
+  device: string
+  source: "upload" | "manual"
+  file_name: string
+  note: string
+  /** Bytes of UTF-8 text. */
+  size: number
+  sha256: string
+  created_by: number | null
+  created_by_name: string
+  created_at: string
+  config?: string
+}
+
+/** A diff between two stored versions; same shape as the Oxidized one. */
+export type DeviceConfigVersionDiff = OxidizedDiff
 
 // ─── PRTG monitoring ────────────────────────────────────────────────────────
 

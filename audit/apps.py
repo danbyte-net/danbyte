@@ -268,6 +268,9 @@ AUDITED_MODELS = [
     "integrations.DhcpScope",
     "integrations.DhcpReservation",
     "integrations.DnsZone",
+    # Stored device configs: who added a version, and what retention deleted.
+    # The text itself is scrubbed (core.secret_fields).
+    "integrations.DeviceConfigVersion",
     # Governance config.
     "compliance.ComplianceRule",
     "compliance.ComplianceTriage",

@@ -194,6 +194,7 @@ import {
 } from "@/components/device-dependencies/device-dependencies-tab"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
+import { DeviceStoredConfigs } from "@/components/device-stored-configs"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
@@ -672,6 +673,7 @@ function Body({ device: d }: { device: Device }) {
             roleId={d.role?.id}
             bound={d.config_template}
           />
+          <DeviceStoredConfigs deviceId={d.id} deviceName={d.name} />
           <DeviceConfigBackups deviceId={d.id} />
           <ConfigContextPanel endpoint="devices" id={d.id} />
           <DeviceInventoryPanel deviceId={d.id} />

@@ -140,6 +140,11 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
+from integrations.stored_configs import (
+    DeviceConfigVersionDiffView,
+    DeviceConfigVersionsView,
+    DeviceConfigVersionView,
+)
 from integrations.virt_api import (
     VirtChangeViewSet,
     VirtNetworkViewSet,
@@ -789,6 +794,13 @@ urlpatterns = [
     path("monitoring/", include("monitoring.api_urls")),
     path("zabbix/", include("zabbix.api_urls")),
     path("oxidized/", include("oxidized.api_urls")),
+    # Configs a person stores on a device (integrations.stored_configs).
+    path("devices/<uuid:device_id>/stored-configs/", DeviceConfigVersionsView.as_view(),
+         name="device-stored-configs"),
+    path("devices/<uuid:device_id>/stored-configs/diff/",
+         DeviceConfigVersionDiffView.as_view(), name="device-stored-config-diff"),
+    path("devices/<uuid:device_id>/stored-configs/<uuid:version_id>/",
+         DeviceConfigVersionView.as_view(), name="device-stored-config"),
     path("prtg/", include("prtg.api_urls")),
     # Device profiles: /api/device-profiles/ and /api/device-profile-assignments/.
     path("", include("profiles.api_urls")),

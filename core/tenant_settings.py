@@ -104,6 +104,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             # document file types on top of the built-in list (#545)
             "document_extra_extensions",
             "document_builtin_extensions",
+            # stored device config retention (integrations.stored_configs)
+            "config_retention_days",
+            "config_retention_versions",
             # report cover page (api/reports/cover.py)
             "report_cover_style",
             "report_cover_horizon",

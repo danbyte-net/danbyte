@@ -59,6 +59,14 @@ Document file types). `api.document_files.allowed_extensions(tenant)` reads it
 and drops any refused type, so a row written past the serializer's validation
 still never lets an executable or script in. The GET payload carries the
 built-in list as `document_builtin_extensions`.
+`config_retention_days` and `config_retention_versions` (tenant only, both
+null without a row or when cleared - keep everything; Settings → Tenant
+policy → Stored configs) bound the
+[stored device config](../features/stored-configs.md#retention) versions:
+older than N days, beyond N per device, or either. `prune_stored_configs`
+(in the nightly `danbyte-prune` unit) reads them per tenant through
+`integrations.stored_configs.prune`, and never deletes a device's newest
+version.
 The PDF report cover's look is per tenant only (no deployment layer):
 `report_cover_style` (`waves`/`plain`/`upload`/`none`; `upload` needs an
 image), the colours `report_cover_horizon`, `report_cover_wave` and
