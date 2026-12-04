@@ -123,6 +123,20 @@ rack_mount:
   ear_mm: 2        # optional
 ```
 
+Next to it, a type may give its body size and rack width:
+
+```yaml
+width_mm: 310.6     # the body, not the ears
+height_mm: 28.9
+depth_mm: 205.7
+rack_width: half    # full (default) or half
+```
+
+A desktop or half-width unit is drawn and framed by this size: without it a
+1U type is drawn the full rack width. The import sets them on new and matched
+types alike; a rack width change waits while devices of the type are racked,
+and is reported.
+
 A block that can't be used is dropped and reported. The API carries the
 block as `rack_mount` on the type, and on a device `ear_position` plus a
 read-only `rack_mount`: `{ears, position, offset_mm, shift_mm, rails,

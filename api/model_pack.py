@@ -808,6 +808,47 @@ def apply_rack_mount(dt, data: dict) -> list[str]:
     return notes
 
 
+#: The body-size keys a pack's device type YAML may carry (Danbyte's own,
+#: next to rack_mount): what a desktop or half-width unit is drawn and
+#: framed by. Without them a 1U type is drawn the full rack width.
+BODY_SIZE_KEYS = ("width_mm", "height_mm", "depth_mm")
+
+
+def apply_body_size(dt, data: dict) -> list[str]:
+    """Set a device type's body size and rack width from its YAML. A key the
+    YAML leaves out keeps the type's own value; a rack width change waits
+    while devices of the type are racked (their slot might not fit)."""
+    from decimal import Decimal, InvalidOperation
+
+    notes: list[str] = []
+    fields: list[str] = []
+    for key in BODY_SIZE_KEYS:
+        if key not in data or data[key] in (None, ""):
+            continue
+        try:
+            value = Decimal(str(data[key])).quantize(Decimal("0.1"))
+        except (InvalidOperation, ValueError):
+            notes.append(f"{key}: {data[key]!r} is not a number - skipped.")
+            continue
+        if not Decimal("1") <= value <= Decimal("5000"):
+            notes.append(f"{key}: {value} mm is out of range - skipped.")
+            continue
+        if getattr(dt, key) != value:
+            setattr(dt, key, value)
+            fields.append(key)
+    width = data.get("rack_width")
+    if width in ("full", "half") and width != dt.rack_width:
+        if dt.device_set.exclude(rack=None).exists():
+            notes.append(f"rack_width: {width} - devices of this type are racked; kept.")
+        else:
+            dt.rack_width = width
+            fields.append("rack_width")
+    if fields:
+        dt.save(update_fields=[*fields, "updated_at"])
+        notes.append(f"size: {', '.join(fields)} set.")
+    return notes
+
+
 def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                 replace_photos: bool = False, overwrite: bool = False, label: str = "",
                 progress=None) -> PackResult:
@@ -932,6 +973,8 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                         continue
                     obj = model_cls.objects.get(pk=rep["id"])
                     tr.action = "created"
+                    if kind == "device-type":
+                        tr.notes += apply_body_size(obj, data)
                     # Front ports it left out, update_type reports again.
                     tr.notes += [n for n in rep.get("skipped") or []
                                  if not n.startswith(("model3d:", "front_image:",
@@ -941,6 +984,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                     tr.name = obj.name
                     if kind == "device-type":
                         tr.notes += apply_rack_mount(obj, data)
+                        tr.notes += apply_body_size(obj, data)
                 # Templates, bay module lists, lifecycle and links follow the
                 # YAML; what was changed here stays (api.model_pack_update).
                 upd = update_type(obj, data, kind=kind, pack=pack, overwrite=overwrite)
