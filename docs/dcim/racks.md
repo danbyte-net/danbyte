@@ -170,6 +170,17 @@ is applied. Syncing twice does nothing the second time.
 (`apply`, plus `dims` / `accessories` to narrow it); without `apply` it is
 a dry run that returns the diff.
 
+## Work on several racks at once
+
+Tick racks in the **Racks** list to bring up the selection bar:
+
+- **Print labels**: one label per rack, from a rack
+  [label template](../features/label-templates.md). Shown when a rack template exists.
+- **Export**: the selected racks as CSV, JSON or YAML.
+- **Delete**: Danbyte first shows what would go. A rack that still holds
+  devices is skipped with the reason, as when you delete one rack; remove
+  or move its devices first.
+
 ## Move a rack to another site
 
 **More ▸ Move to site…** on the rack page moves the rack and every device in it to

@@ -8579,12 +8579,13 @@ RACK_INCLUDE_PARAMETER = OpenApiParameter(
     ]),
     retrieve=extend_schema(parameters=[RACK_INCLUDE_PARAMETER]),
 )
-class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
+class RackViewSet(SafeBulkDeleteMixin, ImageAttachmentMixin, TenantScopedViewSet):
     queryset = Rack.objects.all().order_by(natural("site__name"), NATURAL_NAME)
     serializer_class = RackSerializer
     pagination_class = StandardPagination
     # A PDF of the elevation is a way of looking at the rack.
-    rbac_action_map = {"export_pdf": "view", "export_pdf_file": "view"}
+    rbac_action_map = {"export_pdf": "view", "export_pdf_file": "view",
+                       "bulk_delete": "delete"}
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -9064,6 +9065,16 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 status=drf_status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
+
+    def bulk_blockers(self, rows) -> dict:
+        """The single delete's rule, for all the rows in one query: a rack
+        that still holds devices stays."""
+        from django.db.models import Count
+
+        held = dict(Rack.objects.filter(pk__in=[r.pk for r in rows])
+                    .annotate(n=Count("devices")).filter(n__gt=0).values_list("pk", "n"))
+        return {pk: f"{n} device{'s' if n != 1 else ''} are racked here - remove them first."
+                for pk, n in held.items()}
 
 
 # ─── Device roles + platforms ────────────────────────────────────────────────

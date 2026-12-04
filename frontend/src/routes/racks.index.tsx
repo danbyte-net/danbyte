@@ -12,6 +12,9 @@ import { buildRackColumns } from "@/components/columns/rack-columns"
 import { ListPageShell } from "@/components/list-page-shell"
 import { useUrlTableFilters } from "@/components/table-filters"
 import { RackDeleteDialog } from "@/components/rack-delete-dialog"
+import { SafeBulkDeleteBar } from "@/components/safe-bulk-delete-bar"
+import { PrintLabelButton } from "@/components/print-label-button"
+import { BulkExport } from "@/components/bulk-export"
 import { WITH_PORTS } from "@/lib/port-utilization"
 import { useMe } from "@/lib/use-me"
 import { layoutShows, useTablePreference } from "@/lib/use-table-preference"
@@ -22,6 +25,7 @@ export const Route = createFileRoute("/racks/")({ component: RacksPage })
 function RacksPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Rack | null>(null)
+  const [selectedRows, setSelectedRows] = useState<Rack[]>([])
   const { canDo, humanIds } = useMe()
   const canAdd = canDo("rack", "add")
   const canEdit = canDo("rack", "change")
@@ -110,8 +114,30 @@ function RacksPage() {
       <DataTable
         data={filteredRows}
         columns={wiredColumns}
+        onSelectedRowsChange={setSelectedRows}
         flexColumn="description"
         tableId="racks"
+      />
+      {/* The server re-checks every row: a rack that still holds devices
+          stays, as with a single delete. */}
+      <SafeBulkDeleteBar
+        selected={selectedRows}
+        endpoint="/api/racks/"
+        noun={["rack", "racks"]}
+        invalidate={[["racks"], ["racks-picker"]]}
+        onCleared={() => setSelectedRows([])}
+        canDelete={canDelete}
+        actions={
+          <>
+            <PrintLabelButton
+              objectType="rack"
+              ids={selectedRows.map((r) => r.id)}
+              label={`Print labels (${selectedRows.length})`}
+              variant="ghost"
+            />
+            <BulkExport ioType="rack" ids={selectedRows.map((r) => r.id)} />
+          </>
+        }
       />
       <RackDeleteDialog
         rack={deleting}
