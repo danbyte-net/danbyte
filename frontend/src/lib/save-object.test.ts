@@ -51,6 +51,10 @@ const UNMIGRATED_FORMS = new Set<string>([
   // and seats the new one - several writes in sequence, not one object's
   // form, and no plan path leads to the interface page's Transceiver row.
   "components/transceiver-dialog.tsx",
+  // Moves a part between a device and stock: takes it out of its bay or
+  // port and files it at a site, or the reverse - several writes in
+  // sequence, not one object's form.
+  "components/stock-place.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and
   // editing floor-plan tiles both write positions as you move things.
   "components/floorplan3d/scene.tsx",

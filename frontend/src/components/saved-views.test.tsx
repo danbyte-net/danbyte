@@ -151,9 +151,10 @@ describe("a list's pinned view", () => {
     ]
     mount()
     await waitFor(() => expect(state().q).toBe("sw"))
-    expect(screen.getByTestId("default-view-chip").textContent).toContain(
-      "Mine"
-    )
+    // The chip follows the applied view a render later.
+    expect(
+      (await screen.findByTestId("default-view-chip")).textContent
+    ).toContain("Mine")
   })
 
   it("falls back to the tenant's pin", async () => {

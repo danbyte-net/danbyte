@@ -226,6 +226,9 @@ const ROWS: Row[] = [
   ["device-front-ports", "Device · Front ports", "DCIM", "/api/front-ports/", sub],
   ["device-rear-ports", "Device · Rear ports", "DCIM", "/api/rear-ports/", sub],
   ["device-inventory", "Device · Inventory", "DCIM", "/api/inventory-items/", sub],
+  ["inventory", "Inventory", "DCIM", "/api/inventory/"],
+  ["inventory-stock", "Inventory · In stock", "DCIM", "/api/inventory/", sub],
+  ["inventory-counts", "Inventory · Counts", "DCIM", null, sub],
   ["floorplan-racks", "Floor plan · Racks", "DCIM", "/api/racks/", sub],
 
   // ─── Power & circuits ──────────────────────────────────────────────────
