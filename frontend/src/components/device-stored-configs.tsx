@@ -470,7 +470,7 @@ function AddConfigDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent size="5xl">
         <DialogHeader>
           <DialogTitle>{from ? "Edit config" : "Add config"}</DialogTitle>
         </DialogHeader>

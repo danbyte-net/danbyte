@@ -326,7 +326,7 @@ function ImagePreview({ doc }: { doc: Document }) {
         />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-4xl">
+        <DialogContent size="5xl">
           <DialogHeader>
             <DialogTitle>{doc.name}</DialogTitle>
           </DialogHeader>
