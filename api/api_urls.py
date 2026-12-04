@@ -320,6 +320,8 @@ from .viewsets import (
     ModuleBayViewSet,
     ModuleInterfaceTemplateViewSet,
     ModulePowerPortTemplateViewSet,
+    ModuleRearPortTemplateViewSet,
+    ModuleFrontPortTemplateViewSet,
     ModuleTypeViewSet,
     ModuleViewSet,
     NATRuleViewSet,
@@ -572,6 +574,8 @@ router.register(
 router.register(r"cable-routes", CableRouteViewSet, basename="cable-route")
 router.register(r"module-interface-templates", ModuleInterfaceTemplateViewSet, basename="module-interface-template")
 router.register(r"module-power-port-templates", ModulePowerPortTemplateViewSet, basename="module-power-port-template")
+router.register(r"module-rear-port-templates", ModuleRearPortTemplateViewSet, basename="module-rear-port-template")
+router.register(r"module-front-port-templates", ModuleFrontPortTemplateViewSet, basename="module-front-port-template")
 router.register(r"modules", ModuleViewSet, basename="module")
 router.register(r"cables",        CableViewSet,       basename="cable")
 # Device dependencies and their media catalog (#450).

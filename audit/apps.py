@@ -92,6 +92,8 @@ AUDITED_MODELS = [
     "api.RackKit",
     "api.ModuleInterfaceTemplate",
     "api.ModulePowerPortTemplate",
+    "api.ModuleRearPortTemplate",
+    "api.ModuleFrontPortTemplate",
     "api.Module",
     "api.ConsoleServerPortTemplate",
     "api.PowerPortTemplate",

@@ -331,6 +331,10 @@ def port_index(dt, rows: list[dict]) -> dict:
                            lambda n, pos=pos: render_module_name(n, pos)))
             owners.append(("power-port", mt.power_port_templates.all(),
                            lambda n, pos=pos: render_module_name(n, pos)))
+            owners.append(("front-port", mt.front_port_templates.all(),
+                           lambda n, pos=pos: render_module_name(n, pos)))
+            owners.append(("rear-port", mt.rear_port_templates.all(),
+                           lambda n, pos=pos: render_module_name(n, pos)))
     return _port_index_of(owners)
 
 
@@ -363,6 +367,10 @@ def type_payload(dt, user=None, tenant=None) -> dict:
             owners.append(("interface", mt.interface_templates.all(),
                            lambda n, pos=pos: render_module_name(n, pos)))
             owners.append(("power-port", mt.power_port_templates.all(),
+                           lambda n, pos=pos: render_module_name(n, pos)))
+            owners.append(("front-port", mt.front_port_templates.all(),
+                           lambda n, pos=pos: render_module_name(n, pos)))
+            owners.append(("rear-port", mt.rear_port_templates.all(),
                            lambda n, pos=pos: render_module_name(n, pos)))
         bays.append({
             "name": r["name"], "position": r["position"], "installed": part is not None,

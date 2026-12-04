@@ -39,7 +39,13 @@ MODULE_FIELDS = {
     "interfaces": ("interfaces", ("type", "enabled", "mgmt_only", "poe_mode", "poe_type",
                                   "description")),
     "power-ports": ("power_ports", ("type", "maximum_draw", "allocated_draw", "description")),
+    # A patch-panel insert's (#544): rear ports before the front ports on them.
+    "rear-ports": ("rear_ports", ("type", "positions", "is_splitter", "description")),
+    "front-ports": ("front_ports", ("type", "rear_port", "rear_port_position", "description")),
 }
+#: Module kind key -> the module type's template relation.
+MODULE_RELS = {"interfaces": "interface_templates", "power-ports": "power_port_templates",
+               "rear-ports": "rear_port_templates", "front-ports": "front_port_templates"}
 #: Template reference -> the component's: the value is the template's name.
 REFS = {"power_port": "power_port", "rear_port": "rear_port"}
 #: Stamping a module's interface doesn't copy PoE: an empty value there is
@@ -122,7 +128,7 @@ def _components(owner, key: str, names, *, module: bool):
         return
     dev_rel = MODULE_FIELDS[key][0]
     model = getattr(Device, dev_rel).rel.related_model
-    rel = "interface_templates" if key == "interfaces" else "power_port_templates"
+    rel = MODULE_RELS[key]
     tmpls = {t.pk: t for t in getattr(owner, rel).filter(name__in=list(names))}
     if not tmpls:
         return
@@ -132,11 +138,23 @@ def _components(owner, key: str, names, *, module: bool):
     if not modules:
         return
     prime_member_tokens([m.device for m in modules.values()])
+
+    def render_of(m):
+        # A reference (a front port's rear port) names the module's template;
+        # on the device it is the name that template renders to there.
+        token = device_member_token(m.device)
+        return (lambda raw: render_module_component(
+            raw, m.module_bay.position, m.device.vc_position, token))
+
+    refs = [r for r in REFS if any(f.name == r for f in model._meta.fields)]
     seen = set()
-    for c in model.objects.filter(module_id__in=list(modules), module_template_id__in=list(
-            tmpls)):
+    qs = model.objects.filter(module_id__in=list(modules), module_template_id__in=list(tmpls))
+    if refs:
+        qs = qs.select_related(*refs)
+    for c in qs:
         seen.add(c.pk)
-        yield c, tmpls[c.module_template_id].name, modules[c.module_id].device.name, None
+        m = modules[c.module_id]
+        yield c, tmpls[c.module_template_id].name, m.device.name, render_of(m)
     # Ports stamped before modules recorded their template: the rendered name.
     by_name = {}
     for m in modules.values():
@@ -148,7 +166,8 @@ def _components(owner, key: str, names, *, module: bool):
                                   name__in={k[1] for k in by_name}):
         n = by_name.get((c.module_id, c.name))
         if n is not None and c.pk not in seen:
-            yield c, n, modules[c.module_id].device.name, None
+            m = modules[c.module_id]
+            yield c, n, m.device.name, render_of(m)
 
 
 def _value(c, attr):

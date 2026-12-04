@@ -117,6 +117,7 @@ from .models import (
     TopologyView,
     Module,
     ModuleBay, ModuleBayTemplate, ModuleInterfaceTemplate, ModulePowerPortTemplate,
+    ModuleFrontPortTemplate, ModuleRearPortTemplate,
     ModuleType,
     NATRule,
     ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
@@ -181,6 +182,8 @@ from .serializers import (
     ModuleBayTemplateSerializer,
     ModuleInterfaceTemplateSerializer,
     ModulePowerPortTemplateSerializer,
+    ModuleFrontPortTemplateSerializer,
+    ModuleRearPortTemplateSerializer,
     ModuleSerializer,
     ModuleTypeMiniSerializer,
     TopologyDefaultViewSerializer,
@@ -823,6 +826,7 @@ def _is_module_ownership(field) -> bool:
     module template it came from - set by install only, never copied."""
     return field.is_relation and field.related_model in (
         Module, ModuleInterfaceTemplate, ModulePowerPortTemplate,
+        ModuleRearPortTemplate, ModuleFrontPortTemplate,
     )
 
 
@@ -7331,6 +7335,38 @@ class ModulePowerPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
     serializer_class = ModulePowerPortTemplateSerializer
 
 
+class ModuleRearPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
+    """Rear port templates on a MODULE type (a patch-panel insert's trunk
+    side, #544) - scoped and range-expanded as its interface templates;
+    ?module_type=."""
+
+    queryset = (
+        ModuleRearPortTemplate.objects.select_related("module_type").order_by(NATURAL_NAME)
+    )
+    serializer_class = ModuleRearPortTemplateSerializer
+
+
+class ModuleFrontPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
+    """Front port templates on a MODULE type, each on one of the type's own
+    rear port templates (#544); ?module_type=. A ranged name fans out over
+    consecutive rear positions, as device-type front port templates do."""
+
+    queryset = (
+        ModuleFrontPortTemplate.objects
+        .select_related("module_type", "rear_port_template").order_by(NATURAL_NAME)
+    )
+    serializer_class = ModuleFrontPortTemplateSerializer
+
+    def _range_row(self, data, base, i) -> None:
+        from .serializers import check_front_port_template_mapping
+
+        width = base.get("positions") or 1
+        rear = data.get("rear_port_template")
+        step = 0 if rear is not None and rear.is_splitter else i * width
+        data["rear_port_position"] = (base.get("rear_port_position") or 1) + step
+        check_front_port_template_mapping(rear, data["rear_port_position"], width)
+
+
 class ModuleBayViewSet(_DevicePortViewSet):
     # Bays have no `type` field - the shared port base declares one for
     # front/rear ports, and bulk-updating `type` here used to 500 inside
@@ -7422,6 +7458,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         if resp.status_code == 201 and rep is not None:
             resp.data["created_interfaces"] = rep["created"]["interfaces"]
             resp.data["created_power_ports"] = rep["created"]["power_ports"]
+            resp.data["created_rear_ports"] = rep["created"]["rear_ports"]
+            resp.data["created_front_ports"] = rep["created"]["front_ports"]
             resp.data["adopted"] = rep["adopted"]
             module = getattr(self, "_created_module", None)
             if module is not None:

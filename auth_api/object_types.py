@@ -301,6 +301,8 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.ModuleBayTemplate", "Module bay templates", "DCIM"),
     ("api.ModuleInterfaceTemplate", "Module interface templates", "DCIM"),
     ("api.ModulePowerPortTemplate", "Module power port templates", "DCIM"),
+    ("api.ModuleRearPortTemplate", "Module rear port templates", "DCIM"),
+    ("api.ModuleFrontPortTemplate", "Module front port templates", "DCIM"),
     ("api.InventoryItem", "Inventory items", "DCIM"),
     ("api.InventoryItemTemplate", "Inventory item templates", "DCIM"),
     # ─── Virtualization ─────────────────────────────────────────────

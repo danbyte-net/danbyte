@@ -19,7 +19,8 @@ nearly 1:1:
 
 Module-type files (``module-types/<Manufacturer>/*.yaml`` - line cards whose
 port names carry ``{module}``) are auto-detected (no ``u_height``/``slug``)
-and import as :class:`ModuleType` + interface and power port templates. Rack-type files
+and import as :class:`ModuleType` + interface, power port, rear and front
+port templates (a patch-panel insert's, both front port forms). Rack-type files
 (``rack-types/<Manufacturer>/*.yaml``) carry ``form_factor``/``width``, which
 no device type has, and import as :class:`RackType`. Everything Danbyte
 doesn't model (device-bays, inventory-items) is *skipped and reported*, never
@@ -50,8 +51,10 @@ from .models import (
     InterfaceTemplate,
     Manufacturer,
     ModuleBayTemplate,
+    ModuleFrontPortTemplate,
     ModuleInterfaceTemplate,
     ModulePowerPortTemplate,
+    ModuleRearPortTemplate,
     ModuleType,
     PowerOutletTemplate,
     PowerPortTemplate,
@@ -801,10 +804,71 @@ def add_module_power_ports(mt, data: dict) -> int:
     return len(made)
 
 
+def add_module_panel_ports(mt, data: dict) -> tuple[int, int, list[str]]:
+    """Rear and front port templates from a module-types YAML's
+    ``rear-ports:`` / ``front-ports:`` (a patch-panel insert, #544;
+    ``{module}`` kept) that ``mt`` lacks by name. Front ports read both
+    library forms - ``rear_port`` / ``rear_port_position`` on the port, or
+    the top-level ``port-mappings`` (:func:`with_port_mappings`) - and must
+    name one of the type's own rear ports. Returns ``(rear ports, front
+    ports, notes)``; a re-import adds what a type is missing, never edits."""
+    data, notes = with_port_mappings(data)
+
+    def rows(key):
+        val = data.get(key)
+        return [r for r in val if isinstance(r, dict)] if isinstance(val, list) else []
+
+    def count(value):
+        try:
+            n = int(value or 1)
+        except (TypeError, ValueError):
+            return 1
+        return n if 0 < n <= 32767 else 1
+
+    have = set(mt.rear_port_templates.values_list("name", flat=True))
+    made, seen = [], set()
+    for r in rows("rear-ports"):
+        name = str(r.get("name") or "").strip()[:64]
+        if not name or name in have or name in seen:
+            continue
+        seen.add(name)
+        made.append(ModuleRearPortTemplate(
+            module_type=mt, name=name, type=str(r.get("type") or "")[:64],
+            positions=count(r.get("positions")),
+            is_splitter=bool(r.get("is_splitter")),
+            description=str(r.get("description") or "")[:255],
+        ))
+    ModuleRearPortTemplate.objects.bulk_create(made)
+    rears = {t.name: t for t in mt.rear_port_templates.all()}
+    have = set(mt.front_port_templates.values_list("name", flat=True))
+    fronts, seen = [], set()
+    for r in rows("front-ports"):
+        name = str(r.get("name") or "").strip()[:64]
+        if not name or name in have or name in seen:
+            continue
+        if r.get("rear_port") in (None, ""):
+            notes.append(no_mapping_note(name))
+            continue
+        rear = rears.get(str(r.get("rear_port")).strip())
+        if rear is None:
+            notes.append(f"front port {name}: unknown rear port {r.get('rear_port')!r}")
+            continue
+        seen.add(name)
+        fronts.append(ModuleFrontPortTemplate(
+            module_type=mt, name=name, type=str(r.get("type") or "")[:64],
+            rear_port_template=rear,
+            rear_port_position=count(r.get("rear_port_position")),
+            positions=count(r.get("positions")),
+            description=str(r.get("description") or "")[:255],
+        ))
+    ModuleFrontPortTemplate.objects.bulk_create(fronts)
+    return len(made), len(fronts), notes
+
+
 def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
                            comment_links: bool = True) -> dict:
-    """Create a ModuleType (+ interface and power port templates) from a
-    module-types YAML doc. Port names keep their ``{module}`` token - it
+    """Create a ModuleType (+ interface, power port, rear and front port
+    templates) from a module-types YAML doc. Port names keep their ``{module}`` token - it
     resolves to the bay position at install time. Same report shape as the
     device-type importer; a ``model3d:`` block and ``comments`` links are
     handled as there."""
@@ -850,22 +914,25 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
     ModuleInterfaceTemplate.objects.bulk_create(made)
 
     power = add_module_power_ports(mt, data)
+    rear, front, port_notes = add_module_panel_ports(mt, data)
 
-    # Module types carry interfaces and power ports - report the rest.
+    # Module types carry interfaces, power ports, rear and front ports -
+    # report the rest.
     skipped = [
         f"{key}: not modelled on module types - skipped"
         for key in ("console-ports", "console-server-ports",
-                    "power-outlets", "front-ports", "rear-ports",
-                    "port-mappings", "module-bays")
+                    "power-outlets", "module-bays")
         if data.get(key)
     ]
+    skipped += port_notes
     skipped += comment_notes
     skipped += _model3d(mt, data, files)
     return {
         "ok": True,
         "name": mt.name,
         "id": str(mt.id),
-        "created": {"interfaces": len(made), "power_ports": power},
+        "created": {"interfaces": len(made), "power_ports": power,
+                    "rear_ports": rear, "front_ports": front},
         "skipped": skipped,
         "error": None,
     }

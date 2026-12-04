@@ -149,6 +149,14 @@ MODULE_KINDS = [
          {"type": _text("type", 64), "enabled": _flag("enabled", True),
           "mgmt_only": _flag("mgmt_only", False), "poe_mode": _text("poe_mode", 8),
           "poe_type": _text("poe_type", 32)}),
+    # A patch-panel insert's ports (#544): rear ports before the front
+    # ports on them.
+    Kind("rear-ports", "rear_port_templates", "ModuleRearPortTemplate", "rear port",
+         {"type": _text("type", 64), "positions": _count("positions", 1),
+          "is_splitter": _flag("is_splitter", False)}),
+    Kind("front-ports", "front_port_templates", "ModuleFrontPortTemplate", "front port",
+         {"type": _text("type", 64), "rear_port_position": _count("rear_port_position", 1)},
+         refs={"rear_port": ("rear_port", "rear-ports", "rear_port_template")}),
 ]
 
 #: How a field reads in a note.
@@ -293,8 +301,13 @@ def _in_use(owner, kind: Kind, t, module: bool, leaving: set, marked) -> bool:
     """Whether removing template ``t`` would break something left behind."""
     m = _models()
     if module:
-        comp = m.Interface if kind.key == "interfaces" else m.PowerPort
-        return comp.objects.filter(module_template=t).exists()
+        comp = {"interfaces": m.Interface, "power-ports": m.PowerPort,
+                "rear-ports": m.RearPort, "front-ports": m.FrontPort}[kind.key]
+        if comp.objects.filter(module_template=t).exists():
+            return True
+        if kind.key == "rear-ports":
+            return t.front_port_templates.exclude(pk__in=leaving).exists()
+        return False
     if t.name in marked.get(kind.dev_rel, ()):
         return True
     if kind.key == "rear-ports":
@@ -353,8 +366,7 @@ def sync_templates(owner, data: dict, state, *, module: bool, overwrite: bool,
     stacked = _stacked(owner, module)
     prev = state if isinstance(state, dict) else None
     notes: list[str] = []
-    if not module:
-        data, notes = with_port_mappings(data)
+    data, notes = with_port_mappings(data)
     snapshot: dict = {}
     have_by_kind: dict[str, dict] = {}
 

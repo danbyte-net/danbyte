@@ -204,15 +204,16 @@ def prime(devices) -> None:
 #: The port-like template kinds besides interfaces a ``port:`` anchor may
 #: name, in the order they are tried, with each owner's relation: a device
 #: type's (``"dt"``) and a module type's (``"mt"``; it carries power ports
-#: only). The marker kinds api.face_ports resolves.
+#: and a patch-panel insert's front and rear ports). The marker kinds
+#: api.face_ports resolves.
 OTHER_PORT_KINDS = (
     ("power-port", "power_port_templates", "power_port_templates"),
     ("console-port", "console_port_templates", None),
     ("console-server-port", "console_server_port_templates", None),
     ("aux-port", "aux_port_templates", None),
     ("power-outlet", "power_outlet_templates", None),
-    ("front-port", "front_port_templates", None),
-    ("rear-port", "rear_port_templates", None),
+    ("front-port", "front_port_templates", "front_port_templates"),
+    ("rear-port", "rear_port_templates", "rear_port_templates"),
 )
 
 

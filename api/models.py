@@ -1271,6 +1271,62 @@ class ModulePowerPortTemplate(_ComponentTemplate):
         return f"{self.module_type.name}:{self.name}"
 
 
+class ModuleRearPortTemplate(_ComponentTemplate):
+    """Rear port a module type contributes to its host device when
+    installed - a patch-panel insert's trunk side (a cassette's MPO, an LC
+    insert's rear row, a keystone's back). Names may carry ``{module}`` and
+    ``{position}`` as interface templates do (#544)."""
+
+    module_type = models.ForeignKey(
+        ModuleType, on_delete=models.CASCADE,
+        related_name="rear_port_templates",
+    )
+    type = models.CharField(max_length=64, blank=True, default="")
+    positions = models.PositiveSmallIntegerField(
+        default=1, help_text="Number of strands / front-port positions."
+    )
+    is_splitter = models.BooleanField(
+        default=False,
+        help_text="Optical splitter: every front port fans out from "
+        "position 1 and carries the same signal (PON). Requires positions=1.",
+    )
+
+    class Meta:
+        unique_together = ("module_type", "name")
+        ordering = [natural("name")]
+
+    def __str__(self) -> str:
+        return f"{self.module_type.name}:{self.name}"
+
+
+class ModuleFrontPortTemplate(_ComponentTemplate):
+    """Front port a module type contributes to its host device when
+    installed, mapped onto one of the SAME module type's rear ports - so the
+    installed front port lands on the rear port its own module stamped
+    (#544)."""
+
+    module_type = models.ForeignKey(
+        ModuleType, on_delete=models.CASCADE,
+        related_name="front_port_templates",
+    )
+    type = models.CharField(max_length=64, blank=True, default="")
+    rear_port_template = models.ForeignKey(
+        ModuleRearPortTemplate, on_delete=models.CASCADE,
+        related_name="front_port_templates",
+    )
+    rear_port_position = models.PositiveSmallIntegerField(default=1)
+    positions = models.PositiveSmallIntegerField(
+        default=1, help_text="Fibre strands the connector carries."
+    )
+
+    class Meta:
+        unique_together = ("module_type", "name")
+        ordering = [natural("name")]
+
+    def __str__(self) -> str:
+        return f"{self.module_type.name}:{self.name}"
+
+
 # ─── Position-aware component names ─────────────────────────────────────────
 #
 # Template names may carry a ``{position}`` token that resolves to the
@@ -1395,6 +1451,7 @@ def sync_positional_interface_names(device, old_position, new_position) -> int:
         return 0
     token = device_member_token(device)
     rows: dict = {Interface: [], PowerPort: []}
+    rows.update({k.model: [] for k in _module_kinds() if k.model not in rows})
     for model, rel in ((Interface, "interface_templates"), (PowerPort, "power_port_templates")):
         for t in getattr(dt, rel).all():
             if POSITION_TOKEN_RE.search(t.name):
@@ -1931,7 +1988,7 @@ def diff_device_components(device) -> dict[str, dict[str, list[str]]]:
     # Installed modules' interfaces and power ports belong to the modules, not the type: they
     # are never extras (#333). Owned ones are matched by FK; the rendered
     # names also cover module interfaces from before ownership was recorded.
-    module_names: dict[str, set[str]] = {"interfaces": set(), "power_ports": set()}
+    module_names: dict[str, set[str]] = {k.key: set() for k in _module_kinds()}
     for module in device.modules.select_related(
         "device", "module_bay", "module_type"
     ):
@@ -1988,7 +2045,7 @@ def sync_device_components(device, *, remove_extra: bool = False) -> dict:
             names = diff.get(dev_rel, {}).get("extra", [])
             if names:
                 qs = getattr(device, dev_rel).filter(name__in=names)
-                if dev_rel in ("interfaces", "power_ports"):
+                if dev_rel in ("interfaces", "power_ports", "rear_ports", "front_ports"):
                     qs = qs.filter(module__isnull=True)
                 qs.delete()
                 removed[dev_rel] = len(names)
@@ -2179,10 +2236,13 @@ def _render_module_template(name: str, bay_position: str, vc_position,
 
 # ─── Installed-module components ─────────────────────────────────────────────
 #
-# A module stamps two kinds of component onto its host device: interfaces
-# (ModuleInterfaceTemplate → Interface) and power inlets, a PSU's
-# (ModulePowerPortTemplate → PowerPort). Both record ``module`` and
-# ``module_template`` and follow the same install, re-stamp and remove rules.
+# A module stamps four kinds of component onto its host device: interfaces
+# (ModuleInterfaceTemplate → Interface), power inlets, a PSU's
+# (ModulePowerPortTemplate → PowerPort), and a patch-panel insert's rear and
+# front ports (ModuleRearPortTemplate → RearPort, ModuleFrontPortTemplate →
+# FrontPort, #544). All record ``module`` and ``module_template`` and follow
+# the same install, re-stamp and remove rules. Rear ports come before front
+# ports: a front port lands on the rear port its own module stamped.
 
 
 class _ModuleKind:
@@ -2198,8 +2258,22 @@ class _ModuleKind:
         self.ip = ip  # IP addresses assign to it
 
     def build(self, module, t, name):
+        """The unsaved component ``t`` stamps as ``name``; None when it
+        can't be (a front port whose rear port the module lacks)."""
         if self.model is Interface:
             return _module_interface(module, t, name)
+        if self.model is RearPort:
+            return RearPort(device=module.device, module=module, module_template=t,
+                            name=name, type=t.type, positions=t.positions,
+                            is_splitter=t.is_splitter, description=t.description)
+        if self.model is FrontPort:
+            rear = _module_rear_port(module, t)
+            if rear is None:
+                return None
+            return FrontPort(device=module.device, module=module, module_template=t,
+                             name=name, type=t.type, rear_port=rear,
+                             rear_port_position=t.rear_port_position,
+                             positions=t.positions, description=t.description)
         return PowerPort(device=module.device, module=module, module_template=t,
                          name=name, type=t.type, maximum_draw=t.maximum_draw,
                          allocated_draw=t.allocated_draw, description=t.description)
@@ -2210,6 +2284,33 @@ class _ModuleKind:
             return {"type": t.type, "virtual": t.type in VIRTUAL_INTERFACE_TYPES}
         return {"type": t.type}
 
+    def relink(self, module, component, old_t, t) -> dict:
+        """The columns a component re-stamped or adopted from ``t`` takes
+        besides its name: a front port's rear port (the one ``module``
+        stamped from ``t``'s rear port template) and mapping, and a rear
+        port's positions when the template changed."""
+        out = {}
+        if self.model is FrontPort:
+            rear = _module_rear_port(module, t)
+            if rear is not None and rear.pk != component.rear_port_id:
+                out["rear_port"] = rear
+            for f in ("rear_port_position", "positions"):
+                if getattr(component, f) != getattr(t, f):
+                    out[f] = getattr(t, f)
+        elif self.model is RearPort and (old_t is None or old_t.pk != t.pk):
+            for f in ("positions", "is_splitter"):
+                if getattr(component, f) != getattr(t, f):
+                    out[f] = getattr(t, f)
+        return out
+
+
+def _module_rear_port(module, t):
+    """The rear port ``module`` stamped (or adopted) from front port
+    template ``t``'s rear port template."""
+    return RearPort.objects.filter(
+        module=module, module_template_id=t.rear_port_template_id
+    ).first()
+
 
 def _module_kinds() -> tuple:
     return (
@@ -2217,6 +2318,10 @@ def _module_kinds() -> tuple:
                     ModuleInterfaceTemplate, "interface_id", True),
         _ModuleKind("power_ports", "power port", PowerPort, "power_port_templates",
                     ModulePowerPortTemplate, "power_port_id", False),
+        _ModuleKind("rear_ports", "rear port", RearPort, "rear_port_templates",
+                    ModuleRearPortTemplate, "rear_port_id", False),
+        _ModuleKind("front_ports", "front port", FrontPort, "front_port_templates",
+                    ModuleFrontPortTemplate, "front_port_id", False),
     )
 
 
@@ -2242,7 +2347,7 @@ def _module_interface_names(module) -> list[str]:
 
 def module_component_names(module) -> dict:
     """``{kind key: [rendered names]}`` - every component the module
-    contributes, interfaces and power ports."""
+    contributes: interfaces, power ports, rear and front ports."""
     return {k.key: list(_module_template_names(module, k).values())
             for k in _module_kinds()}
 
@@ -2313,14 +2418,15 @@ def _adopt(module, kind, component, t) -> None:
     updates = {"module": module, "module_template": t}
     if component.type in PLACEHOLDER_TYPES and t.type not in PLACEHOLDER_TYPES:
         updates.update(kind.retype(t))
+    updates.update(kind.relink(module, component, None, t))
     for k, v in updates.items():
         setattr(component, k, v)
     component.save(update_fields=[*updates, "updated_at"])
 
 
 def install_module_report(module, *, adopt=False) -> dict:
-    """Stamp the module type's interfaces and power ports onto the host
-    device, owned by the module. Components the module already owns are
+    """Stamp the module type's interfaces, power ports, rear and front ports
+    onto the host device, owned by the module. Components the module already owns are
     skipped. A name the device uses for another component raises
     :class:`ModuleInstallConflict` (#333) - unless ``adopt`` and every such
     component is adoptable (:func:`_adoptable`): those are taken over
@@ -2336,14 +2442,18 @@ def install_module_report(module, *, adopt=False) -> dict:
             raise ModuleInstallConflict(
                 [c.name for _k, c, t in found if not _adoptable(c, t)], adopting=True)
     adopted = []
-    for k, c, t in found:
-        _adopt(module, k, c, t)
-        adopted.append(c.name)
     created = {}
+    # Kind by kind: a front port adopted or made here lands on the rear
+    # port the module took over or made just before.
     for k in kinds:
+        for kk, c, t in found:
+            if kk is k:
+                _adopt(module, k, c, t)
+                adopted.append(c.name)
         have = set(k.model.objects.filter(module=module).values_list("name", flat=True))
         made = [k.build(module, t, n)
                 for t, n in _module_template_names(module, k).items() if n not in have]
+        made = [c for c in made if c is not None]
         k.model.objects.bulk_create(made)
         created[k.key] = len(made)
     _ports_changed(module.device)
@@ -2365,10 +2475,13 @@ def _module_interface(module, t, name) -> "Interface":
 
 
 def uninstall_module(module) -> int:
-    """Remove the interfaces and power ports this module created or adopted
-    (``module``), and nothing else - a device component that merely shares
-    a rendered name is never touched. Cables and IP assignments follow the
-    delete rules. Returns the deleted interface count."""
+    """Remove the interfaces, power ports, front and rear ports this module
+    created or adopted (``module``), and nothing else - a device component
+    that merely shares a rendered name is never touched. Cables and IP
+    assignments follow the delete rules. Returns the deleted interface
+    count."""
+    FrontPort.objects.filter(module=module).delete()
+    RearPort.objects.filter(module=module).delete()
     PowerPort.objects.filter(module=module).delete()
     _, per_model = Interface.objects.filter(module=module).delete()
     return per_model.get(Interface._meta.label, 0)
@@ -2537,6 +2650,8 @@ def reinstall_module(module, before=None, *, confirm_remove=False, adopt=False) 
             "device_id": module.device_id,
         }
     plans = [_restamp_plan(module, before, k, adopt) for k in _module_kinds()]
+    by_key = {p["kind"].key: p for p in plans}
+    _front_ports_follow_rear(by_key["rear_ports"], by_key["front_ports"], module)
     clash = set().union(*(p["clash"] for p in plans))
     if clash:
         if adopt:
@@ -2565,22 +2680,43 @@ def reinstall_module(module, before=None, *, confirm_remove=False, adopt=False) 
         if busy:
             raise ModuleRemovalUnconfirmed(sorted(busy))
 
-    report = _plan_report(plans[0])
-    report["power_ports"] = _plan_report(plans[1])
+    report = _plan_report(by_key["interfaces"])
+    for key in ("power_ports", "rear_ports", "front_ports"):
+        report[key] = _plan_report(by_key[key])
     report["adopted"] = sorted(c.name for p in plans for c, _ in p["adopted"])
     for p in plans:
         kind = p["kind"]
         if p["removed"]:
             kind.model.objects.filter(pk__in=[i.pk for i in p["removed"]]).delete()
-        _apply_module_renames(p["plan"], kind)
+        _apply_module_renames(p["plan"], kind, module)
         for c, t in p["adopted"]:
             _adopt(module, kind, c, t)
-        kind.model.objects.bulk_create([kind.build(module, t, n) for t, n in p["created"]])
+        made = [kind.build(module, t, n) for t, n in p["created"]]
+        kind.model.objects.bulk_create([c for c in made if c is not None])
     _ports_changed(module.device, before.get("device_id"))
     return report
 
 
-def _apply_module_renames(plan, kind=None) -> None:
+def _front_ports_follow_rear(rear, front, module) -> None:
+    """A kept front port whose rear port the re-stamp deletes would go with
+    it (the rear port cascades): it is removed and made again instead, on
+    the rear port that replaces it."""
+    gone = {i.pk for i in rear["removed"]}
+    if not gone:
+        return
+    names = _module_template_names(module, front["kind"])
+    keep = []
+    for row in front["plan"]:
+        i, _t, nt, _target = row
+        if i.rear_port_id in gone:
+            front["removed"].append(i)
+            front["created"].append((nt, names[nt]))
+        else:
+            keep.append(row)
+    front["plan"] = keep
+
+
+def _apply_module_renames(plan, kind=None, module=None) -> None:
     """Rename and re-link kept module components with a per-row ``save()``,
     so the change log, search index and other save signals see each one.
     (device, name) is unique, so a rename waits until no other pending
@@ -2594,6 +2730,8 @@ def _apply_module_renames(plan, kind=None) -> None:
             updates["name"] = target
         if nt.type != t.type:
             updates.update(kind.retype(nt))
+        if module is not None:
+            updates.update(kind.relink(module, i, t, nt))
         pending[i.pk] = (i, updates)
     while pending:
         # Recomputed each pass: a saved rename frees the name it left.
@@ -4774,6 +4912,19 @@ class RearPort(TimestampedModel, CustomFieldsMixin, TaggableMixin):
     device = models.ForeignKey(
         Device, on_delete=models.CASCADE, related_name="rear_ports"
     )
+    # The installed module (a patch-panel insert) that created or adopted
+    # this port; null for the device's own. Set only by install/reinstall,
+    # as on Interface (#544).
+    module = models.ForeignKey(
+        "Module", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="rear_ports", editable=False,
+        help_text="Installed module that created this rear port; null for "
+                  "the device's own rear ports.",
+    )
+    module_template = models.ForeignKey(
+        "ModuleRearPortTemplate", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+", editable=False,
+    )
     name = models.CharField(max_length=64)
     # The real-world name when it differs from the (template-matching) name -
     # a panel keeps generic "Port 1..N" ports so photo markers resolve, and
@@ -4826,6 +4977,19 @@ class FrontPort(TimestampedModel, CustomFieldsMixin, TaggableMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     device = models.ForeignKey(
         Device, on_delete=models.CASCADE, related_name="front_ports"
+    )
+    # The installed module (a patch-panel insert) that created or adopted
+    # this port; null for the device's own. Set only by install/reinstall,
+    # as on Interface (#544).
+    module = models.ForeignKey(
+        "Module", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="front_ports", editable=False,
+        help_text="Installed module that created this front port; null for "
+                  "the device's own front ports.",
+    )
+    module_template = models.ForeignKey(
+        "ModuleFrontPortTemplate", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+", editable=False,
     )
     name = models.CharField(max_length=64)
     # The real-world name when it differs from the (template-matching) name -

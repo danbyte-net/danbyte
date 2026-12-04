@@ -61,6 +61,7 @@ from .models import (
     TopologyView,
     Module,
     ModuleBay, ModuleBayTemplate, ModuleInterfaceTemplate, ModulePowerPortTemplate,
+    ModuleFrontPortTemplate, ModuleRearPortTemplate,
     ModuleType,
     NATRule,
     NumIdMixin, Platform, PlatformGroup, PortReservation,
@@ -421,6 +422,7 @@ _PARENT_TENANT_PATH = {
     "CoolingIntakeTemplate": "device_type__tenant",
     "PowerPortTemplate": "device_type__tenant",
     "RearPortTemplate": "device_type__tenant",
+    "ModuleRearPortTemplate": "module_type__tenant",
     "AuxPort": "device__tenant",
     "DinRail": "cabinet__tenant",
     "FloorPlanArea": "floor_plan__tenant",
@@ -5195,7 +5197,9 @@ def check_front_port_template_mapping(rear_template, start, positions, pk=None) 
         )
     if rear_template.is_splitter:
         return
-    siblings = FrontPortTemplate.objects.filter(rear_port_template=rear_template)
+    # Device-type and module-type rear port templates both name their front
+    # port templates ``front_port_templates``.
+    siblings = rear_template.front_port_templates.all()
     if pk is not None:
         siblings = siblings.exclude(pk=pk)
     for sib in siblings:
@@ -5218,6 +5222,9 @@ class RearPortSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, N
         return obj
 
     device = DeviceMiniSerializer(read_only=True)
+    # The installed module (a patch-panel insert) that created this port;
+    # null for the device's own (#544). Set by module install only.
+    module_id = serializers.UUIDField(read_only=True, allow_null=True)
     tags = TagSerializer(many=True, read_only=True)
     cable = serializers.SerializerMethodField()
     reservation = serializers.SerializerMethodField()
@@ -5276,7 +5283,7 @@ class RearPortSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, N
 
     class Meta:
         model = RearPort
-        fields = ["id", "device", "device_id", "name", "label", "positions",
+        fields = ["id", "device", "device_id", "module_id", "name", "label", "positions",
                   "is_splitter", "type", "mark_connected", "description",
                   "tags", "tag_ids", "cable", "reservation",
                   "front_port_count", "custom_fields",
@@ -5338,7 +5345,7 @@ class FrontPortSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
 
     class Meta:
         model = FrontPort
-        fields = ["id", "device", "device_id", "name", "label", "rear_port",
+        fields = ["id", "device", "device_id", "module_id", "name", "label", "rear_port",
                   "rear_port_id", "rear_port_position", "positions", "type",
                   "mark_connected",
                   "description", "tags", "tag_ids", "cable", "reservation",
@@ -6161,6 +6168,84 @@ class ModulePowerPortTemplateSerializer(serializers.ModelSerializer):
         model = ModulePowerPortTemplate
         fields = ["id", "module_type_id", "name", "type", "maximum_draw",
                   "allocated_draw", "description", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class ModuleRearPortTemplateSerializer(ModulePowerPortTemplateSerializer):
+    """A module type's rear port - a patch-panel insert's trunk side
+    (#544). ``{module}`` / ``{position}`` in the name resolve at install."""
+
+    type = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        splitter = attrs.get(
+            "is_splitter", self.instance.is_splitter if self.instance else False
+        )
+        positions = attrs.get(
+            "positions", self.instance.positions if self.instance else 1
+        )
+        if splitter and (positions or 1) != 1:
+            raise serializers.ValidationError(
+                {"positions": "A splitter has exactly 1 input position - "
+                 "its front ports are the outputs."}
+            )
+        if self.instance is not None and "positions" in attrs:
+            _refuse_unmapping(self.instance.front_port_templates.all(), positions)
+        return attrs
+
+    class Meta:
+        model = ModuleRearPortTemplate
+        fields = ["id", "module_type_id", "name", "type", "positions",
+                  "is_splitter", "description", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class ModuleFrontPortTemplateSerializer(ModulePowerPortTemplateSerializer):
+    """A module type's front port, mapped onto one of the same module
+    type's rear port templates (#544)."""
+
+    type = serializers.CharField(required=False, allow_blank=True)
+    rear_port_template = serializers.SerializerMethodField()
+    rear_port_template_id = TenantScopedPrimaryKeyRelatedField(
+        source="rear_port_template", queryset=ModuleRearPortTemplate.objects.all(),
+        write_only=True,
+    )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_rear_port_template(self, obj):
+        t = obj.rear_port_template
+        return {"id": str(t.id), "name": t.name}
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        rpt = attrs.get("rear_port_template") or (
+            self.instance.rear_port_template if self.instance else None
+        )
+        mt = attrs.get("module_type") or (
+            self.instance.module_type if self.instance else None
+        )
+        if rpt is not None and mt is not None and rpt.module_type_id != mt.id:
+            raise serializers.ValidationError(
+                {"rear_port_template_id": "Pick a rear-port template on the same module type."}
+            )
+
+        def val(field, default):
+            if field in attrs:
+                return attrs[field]
+            return getattr(self.instance, field, default) if self.instance else default
+
+        check_front_port_template_mapping(
+            rpt, val("rear_port_position", 1), val("positions", 1),
+            pk=self.instance.pk if self.instance is not None else None,
+        )
+        return attrs
+
+    class Meta:
+        model = ModuleFrontPortTemplate
+        fields = ["id", "module_type_id", "name", "type", "rear_port_template",
+                  "rear_port_template_id", "rear_port_position", "positions",
+                  "description", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
 
 

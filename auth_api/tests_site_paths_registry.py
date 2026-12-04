@@ -238,6 +238,9 @@ PATHWAYS = importlib.import_module(
 CABLE_WAYS = importlib.import_module(
     "auth_api.migrations.0058_site_roles_cable_ways"
 )
+MODULE_PANEL_PORTS = importlib.import_module(
+    "auth_api.migrations.0059_site_roles_module_front_rear_ports"
+)
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -429,6 +432,7 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + ROUTING_ROWS.NEW_CATALOGS + RPKI.NEW_CATALOGS
                 + SENSITIVITY.NEW_CATALOGS + DEPENDENCIES.NEW_CATALOGS
                 + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
+                + MODULE_PANEL_PORTS.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -1009,4 +1013,33 @@ class SiteRoleCableWayUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         self.assertIn("cableway", view.object_types)
         self.assertIn("cableway", edit.object_types)
         self.assertEqual(len(edit.object_types), len(set(edit.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleModulePanelPortUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0059 gives the viewers and the editors' catalog view module front and
+    rear port templates (#544); editors do not write them."""
+
+    def test_roles_gain_module_front_rear_port_templates(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS):
+            mod.forwards(django_apps, None)
+        MODULE_PANEL_PORTS.forwards(django_apps, None)
+        MODULE_PANEL_PORTS.forwards(django_apps, None)
+        for perm in (view, edit, catalog, custom):
+            perm.refresh_from_db()
+        for slug in ("modulefrontporttemplate", "modulerearporttemplate"):
+            self.assertIn(slug, view.object_types)
+            self.assertNotIn(slug, edit.object_types)
+            self.assertIn(slug, catalog.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
         self.assertEqual(custom.object_types, ["device", "prefix"])
