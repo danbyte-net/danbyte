@@ -1,16 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { TableActions } from "@/components/table-actions"
-import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
 
 import { type Rack } from "@/lib/api"
-import { apiAll } from "@/lib/api-all"
+import { useServerList } from "@/lib/server-list"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { buildRackColumns } from "@/components/columns/rack-columns"
 import { ListPageShell } from "@/components/list-page-shell"
-import { useUrlTableFilters } from "@/components/table-filters"
+import { wireFacetColumns } from "@/components/table-filters"
 import { RackDeleteDialog } from "@/components/rack-delete-dialog"
 import { SafeBulkDeleteBar } from "@/components/safe-bulk-delete-bar"
 import { PrintLabelButton } from "@/components/print-label-button"
@@ -21,6 +20,13 @@ import { layoutShows, useTablePreference } from "@/lib/use-table-preference"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/racks/")({ component: RacksPage })
+
+/** The rail's facets, counted and filtered by the server over every rack
+ * (api/list_specs.py). */
+const RACK_FACETS = ["site", "role", "status", "cooling", "tags"]
+// "width"/"used" are the embedded rack pane's compact pair; this page shows
+// the fuller height / devices / utilisation trio instead.
+const OMIT = ["width", "used"] as const
 
 function RacksPage() {
   const [q, setQ] = useUrlSearch()
@@ -36,59 +42,54 @@ function RacksPage() {
   const layout = useTablePreference("racks")
   const withPorts =
     layoutShows(layout, "ports") || layoutShows(layout, "panel_ports")
-  const query = useQuery({
-    queryKey: withPorts ? ["racks", q, WITH_PORTS] : ["racks", q],
-    queryFn: () =>
-      apiAll<Rack>(
-        `/api/racks/?${new URLSearchParams({
-          search: q,
-          ...(withPorts ? { include: "ports" } : {}),
-        }).toString()}`
-      ),
-    // Ticking Ports keeps the rows on screen while they come back with it.
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === q ? prev : undefined,
+
+  // One page at a time from the server (#549).
+  const facetColumns = useMemo(
+    () => buildRackColumns<Rack>({ omit: [...OMIT] }),
+    []
+  )
+  const list = useServerList<Rack>({
+    endpoint: "/api/racks/",
+    queryKey: "racks",
+    columns: facetColumns,
+    facets: RACK_FACETS,
+    savedViews: "rack",
+    include: withPorts ? ["ports"] : undefined,
+    pageKeyTail: withPorts ? WITH_PORTS : undefined,
   })
+  const { query, rows, selectedValues, toggleValue } = list
 
   const handleDelete = useCallback((r: Rack) => setDeleting(r), [])
   const columns = useMemo<ColumnDef<Rack>[]>(
     () =>
-      buildRackColumns({
-        // "width"/"used" are the embedded rack pane's compact pair; this page
-        // shows the fuller height / devices / utilisation trio instead.
-        omit: ["width", "used"],
-        selection: true,
-        humanIds,
-        actions: {
-          editTo: "/racks/$id/edit",
-          editParams: (r) => ({ id: r.id }),
-          canEdit: () => canEdit,
-          onDelete: handleDelete,
-          canDelete: () => canDelete,
-        },
-      }),
-    [handleDelete, canEdit, canDelete, humanIds]
+      wireFacetColumns(
+        buildRackColumns<Rack>({
+          omit: [...OMIT],
+          selection: true,
+          humanIds,
+          actions: {
+            editTo: "/racks/$id/edit",
+            editParams: (r) => ({ id: r.id }),
+            canEdit: () => canEdit,
+            onDelete: handleDelete,
+            canDelete: () => canDelete,
+          },
+        }),
+        selectedValues,
+        toggleValue
+      ),
+    [handleDelete, canEdit, canDelete, humanIds, selectedValues, toggleValue]
   )
-
-  const allRows = query.data?.results ?? []
-  const {
-    rail,
-    filteredRows,
-    snapshot,
-    restore,
-    activeCount,
-    columns: wiredColumns,
-  } = useUrlTableFilters(columns, allRows)
+  // A rack ticked on another page comes up as its id alone (Select all):
+  // every bulk action reads the ids.
+  const ids = useMemo(() => selectedRows.map((r) => r.id), [selectedRows])
 
   return (
     <ListPageShell
       title="Racks"
-      count={query.data ? filteredRows.length : undefined}
-      rail={rail}
-      savedViews={{
-        objectType: "rack",
-        filters: { snapshot, restore, activeCount },
-      }}
+      count={query.data ? list.total : undefined}
+      rail={list.rail}
+      savedViews={list.savedViews}
       search={{
         value: q,
         onChange: setQ,
@@ -112,9 +113,11 @@ function RacksPage() {
       query={query}
     >
       <DataTable
-        data={filteredRows}
-        columns={wiredColumns}
+        data={rows}
+        columns={columns}
+        {...list.tableProps}
         onSelectedRowsChange={setSelectedRows}
+        selectedRows={selectedRows}
         flexColumn="description"
         tableId="racks"
       />
@@ -131,11 +134,11 @@ function RacksPage() {
           <>
             <PrintLabelButton
               objectType="rack"
-              ids={selectedRows.map((r) => r.id)}
-              label={`Print labels (${selectedRows.length})`}
+              ids={ids}
+              label={`Print labels (${ids.length})`}
               variant="ghost"
             />
-            <BulkExport ioType="rack" ids={selectedRows.map((r) => r.id)} />
+            <BulkExport ioType="rack" ids={ids} />
           </>
         }
       />

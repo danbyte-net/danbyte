@@ -839,7 +839,8 @@ export function DataTable<T>({
     !serverAllSelected &&
     rowTotal > data.length &&
     data.length > 0 &&
-    table.getIsAllPageRowsSelected()
+    // Grouped (the prefix list's VRFs): the page's data rows, not banners.
+    pageSelectionState(table) === true
   const selectEverything = async () => {
     if (!serverAll) return
     setSelectingAll(true)

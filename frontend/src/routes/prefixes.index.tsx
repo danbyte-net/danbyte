@@ -1,13 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { TableActions } from "@/components/table-actions"
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { LayoutList } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { BulkStatusEntry, Paginated, Prefix } from "@/lib/api"
-import { apiAll } from "@/lib/api-all"
+import { useServerList } from "@/lib/server-list"
 import { annotateNesting, contains, parseCidr } from "@/lib/prefix-tree"
 import type { NestedPrefix } from "@/lib/prefix-tree"
 import {
@@ -28,10 +28,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildPrefixColumns } from "@/components/columns/prefix-columns"
-import {
-  useUrlTableFilters,
-  wireFacetColumns,
-} from "@/components/table-filters"
+import { wireFacetColumns } from "@/components/table-filters"
 import { useCustomFieldDefs } from "@/components/custom-field-display"
 import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { useViolationMap } from "@/components/compliance/violation-badge"
@@ -75,9 +72,25 @@ export const Route = createFileRoute("/prefixes/")({
 })
 
 // Stable empty fallback so `columns` (which depends on `monitoring`) keeps a
-// constant identity while the status query loads - otherwise facets/filteredRows
-// churn every render and DataTable's selection effect loops (see useTableFilters).
+// constant identity while the status query loads - otherwise the columns
+// churn every render and DataTable's selection effect loops.
 const EMPTY_MON: Record<string, BulkStatusEntry> = {}
+
+/** The rail's facets, counted and filtered by the server over every prefix
+ * (api/list_specs.py), with one per custom field. Monitoring and SLA come
+ * from other requests for the page's rows, so they stay out of the rail and
+ * their headers don't sort. */
+const PREFIX_FACETS = [
+  "family",
+  "status",
+  "dhcp",
+  "vlan",
+  "zone",
+  "site",
+  "utilisation",
+  "vrfName",
+  "tags",
+]
 
 // A list page with the free blocks of its parents (GET ?free=1).
 type FreePage = Paginated<Prefix> & {
@@ -93,7 +106,7 @@ function PrefixesPage() {
   const canDelete = canDo("prefix", "delete")
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Prefix | null>(null)
-  const [selectedRows, setSelectedRows] = useState<Prefix[]>([])
+  const [selectedRows, setSelectedRows] = useState<ListRow[]>([])
 
   // Free space (lib/prefix-free): `?free=1`, a size (`size=29`), Next
   // available (`next=1`) and a scope (`scope=10.20.0.0/19`), all in the URL.
@@ -128,95 +141,16 @@ function PrefixesPage() {
   // tree open, its VRF narrows the list on the server.
   const treeRail = usePrefixTreeRail("prefixes")
   const scopeParams = treeRail.scopeParams
-  const query = useQuery({
-    queryKey: ["prefixes", q, freeParams, scopeParams],
-    queryFn: () =>
-      apiAll<Prefix>(
-        `/api/prefixes/?${new URLSearchParams({ search: q, ...freeParams, ...scopeParams }).toString()}`,
-        { join: ["free", "free_totals"] }
-      ) as Promise<FreePage>,
-    placeholderData: keepPreviousData,
-  })
-  const allRows = useMemo(() => query.data?.results ?? [], [query.data])
-
-  // "+ N more free": the rest of one parent's blocks, fetched on demand.
-  // Parents whose "+ N more free" row is open. View state, not a filter:
-  // it resets with the free-space settings and is not worth a URL.
-  const [expandedIds, setExpandedIds] = useState<readonly string[]>([])
-  useEffect(() => setExpandedIds([]), [freeParams])
-  const expanded = useMemo(() => new Set(expandedIds), [expandedIds])
-  const extraQueries = useQueries({
-    queries: expandedIds.map((id) => ({
-      queryKey: ["prefix-available", id, freeParams],
-      queryFn: () =>
-        api<FreeBlock[]>(
-          `/api/prefixes/available/?${new URLSearchParams({
-            within: id,
-            limit: "256",
-            ...(freeParams.length ? { length: freeParams.length } : {}),
-            ...(freeParams.scope ? { scope: freeParams.scope } : {}),
-          }).toString()}`
-        ),
-    })),
-  })
-  const extraSig = extraQueries.map((x) => x.dataUpdatedAt).join(",")
-  const freeBlocks = useMemo(() => {
-    const map = blocksByParent(query.data?.free ?? [])
-    expandedIds.forEach((id, i) => {
-      const got = extraQueries[i]?.data
-      if (got) map.set(id, got)
-    })
-    return map
-    // extraSig stands in for the fetched blocks' identity.
-  }, [query.data, expandedIds, extraSig])
-  const freeTotals = useMemo(() => query.data?.free_totals ?? {}, [query.data])
 
   const cfQuery = useCustomFieldDefs("prefix")
   const cfDefs = useMemo(() => cfQuery.data?.results ?? [], [cfQuery.data])
+  const cfKeys = useMemo(() => cfDefs.map((d) => d.key), [cfDefs])
 
-  // Monitoring roll-up status for every listed prefix (separate query so the
-  // api app stays decoupled from the monitoring app). Merged into the table
-  // as a status column and into the rail as a facet - fetched for all rows,
-  // not the filtered ones, so filtering on the rollup can't starve itself.
-  const prefixIds = useMemo(() => allRows.map((r) => r.id), [allRows])
-  // Create under a parent only where the server would accept it: a
-  // site-limited creator gets no Create under shared or another site's space.
-  const canCreateIn = useCallback(
-    (parentId: string) => {
-      const parent = allRows.find((r) => r.id === parentId)
-      return canAdd && objCan(parent, "add_child", true)
-    },
-    [allRows, canAdd]
-  )
-  const monQuery = useQuery({
-    queryKey: ["prefix-mon-status", prefixIds],
-    // POST - a page of UUIDs makes a URL longer than proxy request-line
-    // limits (gunicorn 400s at ~110 ids), which blanked the whole column.
-    // Batched to the server's bound (#430).
-    queryFn: () => fetchPrefixStatuses(prefixIds),
-    enabled: prefixIds.length > 0,
-  })
-  const monitoring = monQuery.data?.statuses ?? EMPTY_MON
-  const sla = useSlaStatus("prefix", prefixIds)
-
-  // The filter rail derives from the factory's facet metadata (status, VLAN,
-  // site, VRF, utilisation, tags + one facet per tenant custom field), so a
-  // new facetable column - or a new custom field - shows up automatically.
-  // These facet-source columns are never rendered; the render columns below
-  // add the interactive extras (selection, tag-chip wiring, actions).
-  const facetColumns = useMemo<ColumnDef<Prefix>[]>(
-    () =>
-      buildPrefixColumns<Prefix>({
-        omit: ["vrf"],
-        cfDefs,
-        monitoring,
-        vrfGroupColumn: true,
-      }),
-    [cfDefs, monitoring]
-  )
-  // Sizes that fit somewhere on the page, and the parents a scope can be.
+  // The rail's suggestions read the page the server answered, which the
+  // rail is built before: kept from the last answer.
+  const [freePage, setFreePage] = useState<FreePage | undefined>()
   const sizeSuggestions = useMemo(() => {
-    const blocks = query.data?.free ?? []
+    const blocks = freePage?.free ?? []
     const out: string[] = []
     for (const fam of [4, 6] as const) {
       const lens = blocks
@@ -228,15 +162,14 @@ function PrefixesPage() {
       for (let n = top; n <= Math.min(end, top + 12); n++) out.push(`/${n}`)
     }
     return [...new Set(out)]
-  }, [query.data])
-  const scopeSuggestions = useMemo(
-    () =>
-      allRows
-        .filter((p) => (freeTotals[p.id] ?? 0) > 0)
-        .slice(0, 50)
-        .map((p) => p.cidr),
-    [allRows, freeTotals]
-  )
+  }, [freePage])
+  const scopeSuggestions = useMemo(() => {
+    const totals = freePage?.free_totals ?? {}
+    return (freePage?.results ?? [])
+      .filter((p) => (totals[p.id] ?? 0) > 0)
+      .slice(0, 50)
+      .map((p) => p.cidr)
+  }, [freePage])
   const sizeError =
     sizeText.trim() && parseSize(sizeText) === null
       ? "A length, e.g. /29."
@@ -268,51 +201,129 @@ function PrefixesPage() {
       />
     </>
   )
-  const {
-    rail,
-    filteredRows,
-    toggleValue,
-    selectedValues,
-    snapshot,
-    restore,
-    activeCount,
-  } = useUrlTableFilters(facetColumns, allRows, { railExtras })
-  const tagSelection = selectedValues("tags")
 
   // Saved views keep the free-space switches with the facets.
-  const viewSnapshot = useCallback((): FilterSnapshot => {
-    const out = snapshot()
-    if (showFree) out.__free = "1"
-    if (showFree && sizeUrl) out.__free_size = sizeUrl
-    if (showFree && nextOnly) out.__free_next = "1"
-    if (showFree && scopeUrl) out.__free_scope = scopeUrl
-    return out
-  }, [snapshot, showFree, sizeUrl, nextOnly, scopeUrl])
-  const viewRestore = useCallback(
-    (saved: FilterSnapshot | null | undefined) => {
-      restore(saved)
-      const text = (k: string) => {
-        const v = saved?.[k]
-        return typeof v === "string" ? v : undefined
-      }
-      writeSearch((prev) => ({
-        ...prev,
-        free: text("__free"),
-        size: text("__free_size"),
-        next: text("__free_next"),
-        scope: text("__free_scope"),
-      }))
-    },
-    [restore, writeSearch]
+  const viewExtras = useMemo(
+    () => ({
+      save: (): FilterSnapshot => {
+        const out: FilterSnapshot = {}
+        if (showFree) out.__free = "1"
+        if (showFree && sizeUrl) out.__free_size = sizeUrl
+        if (showFree && nextOnly) out.__free_next = "1"
+        if (showFree && scopeUrl) out.__free_scope = scopeUrl
+        return out
+      },
+      restore: (saved: FilterSnapshot | null | undefined) => {
+        const text = (k: string) => {
+          const v = saved?.[k]
+          return typeof v === "string" ? v : undefined
+        }
+        writeSearch((prev) => ({
+          ...prev,
+          free: text("__free"),
+          size: text("__free_size"),
+          next: text("__free_next"),
+          scope: text("__free_scope"),
+        }))
+      },
+    }),
+    [showFree, sizeUrl, nextOnly, scopeUrl, writeSearch]
   )
 
-  // Filter → annotate with nesting depth → keep Global VRF on top. The
-  // annotation runs on the filtered set so a hidden parent doesn't push
-  // its visible children to depth 0 (they'd otherwise float at the root
-  // and look unrelated to the rest of their subnet).
+  // The rail's facet sources: the factory's columns, one per custom field.
+  const facetColumns = useMemo<ColumnDef<ListRow>[]>(
+    () =>
+      buildPrefixColumns<ListRow>({
+        omit: ["vrf"],
+        cfDefs,
+        vrfGroupColumn: true,
+      }),
+    [cfDefs]
+  )
+  // One page at a time from the server (#549), with the free blocks of its
+  // parents when free space is on.
+  const list = useServerList<ListRow>({
+    endpoint: "/api/prefixes/",
+    queryKey: "prefixes",
+    columns: facetColumns,
+    facets: [...PREFIX_FACETS, ...cfKeys.map((k) => `cf_${k}`)],
+    customFacets: cfKeys,
+    params: { ...freeParams, ...scopeParams },
+    savedViews: "prefix",
+    railExtras,
+    viewExtras,
+  })
+  const { query, selectedValues, toggleValue } = list
+  const data = query.data as FreePage | undefined
+  useEffect(() => setFreePage(data), [data])
+  const pageRows = list.rows
+
+  // "+ N more free": the rest of one parent's blocks, fetched on demand.
+  // Parents whose "+ N more free" row is open. View state, not a filter:
+  // it resets with the free-space settings and is not worth a URL.
+  const [expandedIds, setExpandedIds] = useState<readonly string[]>([])
+  useEffect(() => setExpandedIds([]), [freeParams])
+  const expanded = useMemo(() => new Set(expandedIds), [expandedIds])
+  const extraQueries = useQueries({
+    queries: expandedIds.map((id) => ({
+      queryKey: ["prefix-available", id, freeParams],
+      queryFn: () =>
+        api<FreeBlock[]>(
+          `/api/prefixes/available/?${new URLSearchParams({
+            within: id,
+            limit: "256",
+            ...(freeParams.length ? { length: freeParams.length } : {}),
+            ...(freeParams.scope ? { scope: freeParams.scope } : {}),
+          }).toString()}`
+        ),
+    })),
+  })
+  const extraSig = extraQueries.map((x) => x.dataUpdatedAt).join(",")
+  const freeBlocks = useMemo(() => {
+    const map = blocksByParent(data?.free ?? [])
+    expandedIds.forEach((id, i) => {
+      const got = extraQueries[i]?.data
+      if (got) map.set(id, got)
+    })
+    return map
+    // extraSig stands in for the fetched blocks' identity.
+  }, [data, expandedIds, extraSig])
+  const freeTotals = useMemo(() => data?.free_totals ?? {}, [data])
+
+  // Monitoring roll-up status for the page's prefixes (separate query so the
+  // api app stays decoupled from the monitoring app), merged into the table
+  // as a status column.
+  const prefixIds = useMemo(() => pageRows.map((r) => r.id), [pageRows])
+  // Create under a parent only where the server would accept it: a
+  // site-limited creator gets no Create under shared or another site's space.
+  const canCreateIn = useCallback(
+    (parentId: string) => {
+      const parent = pageRows.find((r) => r.id === parentId)
+      return canAdd && objCan(parent, "add_child", true)
+    },
+    [pageRows, canAdd]
+  )
+  const monQuery = useQuery({
+    queryKey: ["prefix-mon-status", prefixIds],
+    // POST - a page of UUIDs makes a URL longer than proxy request-line
+    // limits (gunicorn 400s at ~110 ids), which blanked the whole column.
+    // Batched to the server's bound (#430).
+    queryFn: () => fetchPrefixStatuses(prefixIds),
+    enabled: prefixIds.length > 0,
+  })
+  const monitoring = monQuery.data?.statuses ?? EMPTY_MON
+  const sla = useSlaStatus("prefix", prefixIds)
+  const tagSelection = selectedValues("tags")
+
+  // In the list's own order the server sends the global table, then each
+  // VRF by name, each in address order: the page nests by containment
+  // within it and groups by VRF. Sorted by a column, the rows stay flat.
+  const nested = list.defaultOrder
   const rows = useMemo<NestedPrefix[]>(() => {
-    const nested = annotateNesting(filteredRows)
-    return nested.sort((a, b) => {
+    if (!nested)
+      return pageRows.map((p) => ({ ...p, _depth: 0, _parentId: null }))
+    const out = annotateNesting(pageRows)
+    return out.sort((a, b) => {
       const av = a.vrf ? 1 : 0
       const bv = b.vrf ? 1 : 0
       if (av !== bv) return av - bv // Global first
@@ -323,7 +334,7 @@ function PrefixesPage() {
       // depth-first parent→child order within each VRF.
       return 0
     })
-  }, [filteredRows])
+  }, [pageRows, nested])
 
   // Free rows between the real ones; never selected, exported or counted.
   const listRows = useMemo<ListRow[]>(
@@ -340,10 +351,6 @@ function PrefixesPage() {
         : rows,
     [showFree, rows, freeBlocks, freeTotals, expanded, size, nextOnly]
   )
-  const shownCount = useMemo(
-    () => listRows.filter((r) => !isFreeRow(r)).length,
-    [listRows]
-  )
 
   // "Plan subnets…" in the toolbar when one parent is in scope: the most
   // specific listed parent holding the scope, else the only root row.
@@ -352,7 +359,7 @@ function PrefixesPage() {
     if (scope) {
       const s = parseCidr(scope)
       let best: { p: Prefix; len: number } | null = null
-      for (const p of allRows) {
+      for (const p of pageRows) {
         const c = parseCidr(p.cidr)
         if (!s || !c) continue
         const same =
@@ -368,20 +375,21 @@ function PrefixesPage() {
     return roots.length === 1 && (freeTotals[roots[0].id] ?? 0) > 0
       ? roots[0]
       : null
-  }, [showFree, scope, allRows, rows, freeTotals])
+  }, [showFree, scope, pageRows, rows, freeTotals])
   const [planning, setPlanning] = useState(false)
 
   const violations = useViolationMap()
-  // The PDF report of the rows the list shows now.
+  // The PDF report of every prefix the list's filters match, on any page.
+  const { allIds, total } = list
   const report = useObjectReport("prefix")
   const reportItem = reportExport(
     report.openReport,
-    () => ({
-      ids: rows.map((p) => p.id),
+    async () => ({
+      ids: await allIds(),
       filters: q ? { search: q } : undefined,
       scope: "filtered",
     }),
-    rows.length === 0
+    total === 0
   )
 
   const columns = useMemo<ColumnDef<ListRow>[]>(
@@ -443,30 +451,22 @@ function PrefixesPage() {
     <>
       <ListPageShell
         title="Prefixes"
-        count={query.data ? shownCount : undefined}
-        /* Filter rail - derived from the columns' facet metadata - or the
-           prefix tree. */
+        count={query.data ? total : undefined}
+        /* Filter rail - counted by the server - or the prefix tree. */
         rail={
           <TreeOrFilterRail
             rail={treeRail}
-            filterRail={rail}
-            activeFilters={activeCount}
+            filterRail={list.rail}
+            activeFilters={list.activeCount}
           />
         }
         narrowRail={narrowTreeRail({
           rail: treeRail,
-          filterRail: rail,
-          activeFilters: activeCount,
+          filterRail: list.rail,
+          activeFilters: list.activeCount,
         })}
         summary={treeRail.within ? <WithinChip rail={treeRail} /> : undefined}
-        savedViews={{
-          objectType: "prefix",
-          filters: {
-            snapshot: viewSnapshot,
-            restore: viewRestore,
-            activeCount,
-          },
-        }}
+        savedViews={list.savedViews}
         search={{
           value: q,
           onChange: setQ,
@@ -508,11 +508,11 @@ function PrefixesPage() {
           </>
         }
         query={query}
-        page={query.data}
       >
         <DataTable
           data={listRows}
           columns={columns}
+          {...list.tableProps}
           groupBy="vrfName"
           renderGroupHeader={renderVrfGroupHeader}
           isPlaceholderRow={isFreeRow}
@@ -537,6 +537,7 @@ function PrefixesPage() {
           onSelectedRowsChange={(picked) =>
             setSelectedRows(picked.filter((r) => !isFreeRow(r)))
           }
+          selectedRows={selectedRows}
           initialColumnVisibility={{ vrfName: false }}
           tableId="prefixes"
         />

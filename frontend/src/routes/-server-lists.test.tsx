@@ -24,12 +24,17 @@ import { Route as Cables } from "./cables.index"
 import { Route as Vms } from "./virtual-machines.index"
 import { Route as PortUtil } from "./port-utilization"
 import { Route as Lifecycle } from "./lifecycle"
+import { Route as Prefixes } from "./prefixes.index"
+import { Route as Vlans } from "./vlans.index"
+import { Route as Circuits } from "./circuits.index"
+import { Route as Racks } from "./racks.index"
 import { mountRoute, stubDom } from "./-bulk-list-test-utils"
 
 // The Devices, Interfaces, Cables and Virtual machines lists page on the
-// server (#482): one request per page in the slim row, the sort and the rail
-// sent as params, the rail's counts from <list>/facets/, "Select all N" from
-// <list>/table-ids/ and a Download that walks every matching row.
+// server (#482), and Prefixes, VLANs, Circuits and Racks (#549): one request
+// per page, the sort and the rail sent as params, the rail's counts from
+// <list>/facets/, "Select all N" from <list>/table-ids/ and a Download that
+// walks every matching row.
 
 const { apiMock, exported } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
@@ -64,6 +69,7 @@ vi.mock("@/components/list-page-shell", () => ({
   ),
 }))
 vi.mock("@/components/table-actions", () => ({ TableActions: () => null }))
+vi.mock("@/components/site-map/mini-map", () => ({ MiniMap: () => null }))
 vi.mock("@/lib/table-export", async (orig) => ({
   ...(await orig<object>()),
   exportTable: (_t: unknown, _f: unknown, _o: unknown, rows?: unknown[]) => {
@@ -270,6 +276,119 @@ const CASES: ListCase[] = [
     sort: { header: "Object", id: "object" },
     first: "lc-1",
   },
+  {
+    // #549: the prefix list, nested and grouped by VRF within the page.
+    name: "prefixes",
+    path: "/prefixes",
+    endpoint: "/api/prefixes/",
+    component: (
+      Prefixes as unknown as { options: { component: RouteComponent } }
+    ).options.component,
+    row: (i) => ({
+      id: `id-${i}`,
+      numid: i,
+      cidr: `10.0.${i}.0/24`,
+      family: 4,
+      status,
+      vrf: null,
+      vlan: null,
+      site: null,
+      dhcp: false,
+      gateway: null,
+      utilisation_pct: 10,
+      tags: [],
+      custom_fields: {},
+      description: "",
+      updated_at: "2026-11-01T00:00:00Z",
+    }),
+    facet: { id: "status", value: "st-p", label: "Planned" },
+    sort: { header: "Prefix", id: "cidr" },
+    first: "10.0.1.0/24",
+  },
+  {
+    name: "VLANs",
+    path: "/vlans",
+    endpoint: "/api/vlans/",
+    component: (Vlans as unknown as { options: { component: RouteComponent } })
+      .options.component,
+    row: (i) => ({
+      id: `id-${i}`,
+      numid: i,
+      vlan_id: i,
+      name: `vlan-${i}`,
+      color: "",
+      status,
+      site: null,
+      group: null,
+      vrf: null,
+      zone: null,
+      prefix_count: 0,
+      tags: [],
+      custom_fields: {},
+      description: "",
+      updated_at: "2026-11-01T00:00:00Z",
+    }),
+    facet: { id: "status", value: "st-p", label: "Planned" },
+    sort: { header: "Name", id: "name" },
+    first: "vlan-1",
+  },
+  {
+    name: "circuits",
+    path: "/circuits",
+    endpoint: "/api/circuits/",
+    component: (
+      Circuits as unknown as { options: { component: RouteComponent } }
+    ).options.component,
+    row: (i) => ({
+      id: `id-${i}`,
+      numid: i,
+      cid: `C-${i}`,
+      provider: { id: "p1", name: "Zeta", color: "" },
+      type: null,
+      status,
+      terminations: [],
+      commit_rate_kbps: null,
+      tags: [],
+      custom_fields: {},
+      description: "",
+      updated_at: "2026-11-01T00:00:00Z",
+    }),
+    facet: { id: "provider", value: "p2", label: "Acme" },
+    sort: { header: "Circuit ID", id: "cid" },
+    first: "C-1",
+  },
+  {
+    // #546's selection bar, across server pages.
+    name: "racks",
+    path: "/racks",
+    endpoint: "/api/racks/",
+    component: (Racks as unknown as { options: { component: RouteComponent } })
+      .options.component,
+    row: (i) => ({
+      id: `id-${i}`,
+      numid: i,
+      name: `R${i}`,
+      site: { id: "s1", name: "Alpha" },
+      role: null,
+      status,
+      u_height: 42,
+      width: 19,
+      device_count: 0,
+      used_units: 0,
+      power: null,
+      cooling: null,
+      cooling_capability: "",
+      ports: null,
+      panel_ports: null,
+      tags: [],
+      custom_fields: {},
+      description: "",
+      updated_at: "2026-11-01T00:00:00Z",
+    }),
+    facet: { id: "status", value: "st-p", label: "Planned" },
+    sort: { header: "Name", id: "name" },
+    first: "R1",
+  },
 ]
 
 function answer(c: ListCase, path: string): unknown {
@@ -427,6 +546,36 @@ describe.each(CASES)(
     })
   }
 )
+
+// The rack list's selection bar (#546) acts on every rack ticked, on any
+// page: "Select all" hands it the server's ids.
+describe("the rack list's selection bar", { timeout: 20_000 }, () => {
+  const c = CASES.find((x) => x.name === "racks")!
+  beforeEach(() => {
+    apiMock.mockReset()
+    apiMock.mockImplementation(async (path) => answer(c, path))
+  })
+
+  it("deletes the racks ticked across pages", async () => {
+    mountRoute(c.path, c.component)
+    await screen.findByText(c.first, undefined, { timeout: 8000 })
+    await settle()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Select all ${TOTAL}` })
+    )
+    await screen.findAllByText(`${TOTAL} selected`)
+    // The bar comes after the table and its row actions.
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!)
+    // The dry run names every rack, the ones on other pages too.
+    await waitFor(() => {
+      const sent = apiMock.mock.calls
+        .filter(([p, init]) => p.startsWith(c.endpoint) && init?.body)
+        .map(([, init]) => JSON.parse(String(init?.body)) as { ids: string[] })
+      expect(sent.flatMap((b) => b.ids)).toContain(`id-${TOTAL}`)
+    })
+  })
+})
 
 // A pinned saved view (#523): a bare visit waits for it and asks for the
 // filtered page first; a link that carries a search or filter wins.
