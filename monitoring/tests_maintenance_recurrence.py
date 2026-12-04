@@ -123,10 +123,13 @@ class RecurrenceApiTests(_RecurBase):
         self.assertIn(cph(2026, 11, 23, 21, 55).astimezone(UTC).isoformat(), starts)
         self.assertEqual(len({e["key"] for e in events}), len(events))
         self.assertTrue(all(e["recurrence_summary"] for e in events))
-        ics = self.client.get(
-            "/api/planning/calendar.ics",
-            {"token": self._token(), "start": "2026-11-23", "end": "2026-11-24"},
-        )
+        # The feed covers a window round today (a week back, 60 days on),
+        # not the dates asked for: a series round today shows in it.
+        today = timezone.localdate()
+        first = cph(today.year, today.month, today.day)
+        self.nightly(name="Nightly power-off, this week", starts_at=first.isoformat(),
+                     ends_at=(first + timedelta(days=5)).isoformat())
+        ics = self.client.get("/api/planning/calendar.ics", {"token": self._token()})
         self.assertEqual(ics.status_code, 200)
         uids = [ln for ln in ics.content.decode().splitlines() if ln.startswith("UID:event-")]
         self.assertGreater(len(uids), 1)
