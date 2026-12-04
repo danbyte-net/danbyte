@@ -142,8 +142,9 @@ const coolingCols: ColumnDef<AnyTemplate>[] = [
   },
 ]
 
-// Per-kind middle columns, spliced between Name and Description.
-const EXTRA_COLUMNS: Record<TemplateKind, ColumnDef<AnyTemplate>[]> = {
+// Per-kind middle columns, spliced between Name and Description. The module
+// type page reuses the rear- and front-port ones for its inserts (#544).
+export const EXTRA_COLUMNS: Record<TemplateKind, ColumnDef<AnyTemplate>[]> = {
   interface: [
     typeCol,
     {

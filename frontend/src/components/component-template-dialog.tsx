@@ -149,6 +149,40 @@ export type AnyTemplate = ComponentTemplateBase &
     intake_template: { id: string; name: string } | null
   }> // cooling intake / outflow
 
+/** Template kinds a MODULE type carries besides interfaces and power ports:
+ * a patch-panel insert's rear and front ports (#544). Served at
+ * ``/api/module-<kind>-templates/``, filtered by ``?module_type=``. */
+export type ModuleTemplateKind = "rear-port" | "front-port"
+
+export const MODULE_TEMPLATE_QUERY_KEY: Record<ModuleTemplateKind, string> = {
+  "rear-port": "mt-rear-port-templates",
+  "front-port": "mt-front-port-templates",
+}
+
+/** Endpoint, query key and owner filter of a template kind on its owner: a
+ * device type, or a module type (``moduleTypeId``). */
+export function templateOwner(
+  kind: TemplateKind,
+  ownerId: string,
+  moduleType = false
+) {
+  if (moduleType) {
+    return {
+      endpoint: `/api/module-${TEMPLATE_ENDPOINT[kind]}/`,
+      queryKey: [
+        MODULE_TEMPLATE_QUERY_KEY[kind as ModuleTemplateKind],
+        ownerId,
+      ] as const,
+      filter: `module_type=${ownerId}`,
+    }
+  }
+  return {
+    endpoint: `/api/${TEMPLATE_ENDPOINT[kind]}/`,
+    queryKey: [TEMPLATE_QUERY_KEY[kind], ownerId] as const,
+    filter: `device_type=${ownerId}`,
+  }
+}
+
 const FEED_LEG_OPTIONS = [
   { value: "A", label: "Leg A" },
   { value: "B", label: "Leg B" },
@@ -157,7 +191,10 @@ const FEED_LEG_OPTIONS = [
 
 export interface ComponentTemplateDialogProps {
   kind: TemplateKind
+  /** The owner's id: a device type's, or a module type's with `moduleType`. */
   deviceTypeId: string
+  /** The owner is a module type (rear and front ports only, #544). */
+  moduleType?: boolean
   /** Present → edit mode; absent → create. */
   template?: AnyTemplate | null
   open: boolean
@@ -176,10 +213,13 @@ export interface ComponentTemplateDialogProps {
 export function ComponentTemplateDialog({
   kind,
   deviceTypeId,
+  moduleType = false,
   template,
   open,
   onOpenChange,
 }: ComponentTemplateDialogProps) {
+  const owner = templateOwner(kind, deviceTypeId, moduleType)
+  const rearOwner = templateOwner("rear-port", deviceTypeId, moduleType)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const choices = useDcimChoices()
@@ -325,11 +365,9 @@ export function ComponentTemplateDialog({
     staleTime: 10 * 60_000,
   })
   const rearPorts = useQuery({
-    queryKey: [TEMPLATE_QUERY_KEY["rear-port"], deviceTypeId],
+    queryKey: rearOwner.queryKey,
     queryFn: () =>
-      apiAll<RearPortTemplate>(
-        `/api/rear-port-templates/?device_type=${deviceTypeId}`
-      ),
+      apiAll<RearPortTemplate>(`${rearOwner.endpoint}?${rearOwner.filter}`),
     enabled: open && kind === "front-port",
   })
   // Module types to offer as a bay's pre-seated default.
@@ -345,7 +383,9 @@ export function ComponentTemplateDialog({
   const mutation = useMutation({
     mutationFn: () => {
       const payload: ComponentTemplateWritePayload = {
-        device_type_id: deviceTypeId,
+        ...(moduleType
+          ? { module_type_id: deviceTypeId }
+          : { device_type_id: deviceTypeId }),
         name: name.trim(),
         description: description.trim(),
       }
@@ -410,7 +450,7 @@ export function ComponentTemplateDialog({
         payload.rear_port_template_id = rearPortTemplateId
         payload.rear_port_position = Number(rearPortPosition || 1)
       }
-      const base = `/api/${TEMPLATE_ENDPOINT[kind]}/`
+      const base = owner.endpoint
       if (editing) {
         return api<AnyTemplate>(`${base}${template!.id}/`, {
           method: "PATCH",
@@ -447,9 +487,7 @@ export function ComponentTemplateDialog({
       return posts.then((saved) => ({ saved, count: names.length }))
     },
     onSuccess: ({ saved, count }) => {
-      qc.invalidateQueries({
-        queryKey: [TEMPLATE_QUERY_KEY[kind], deviceTypeId],
-      })
+      qc.invalidateQueries({ queryKey: owner.queryKey })
       toast.success(
         editing
           ? `Updated ${saved.name}`
@@ -500,14 +538,20 @@ export function ComponentTemplateDialog({
             onChange={setName}
             mono
             placeholder={
-              kind === "interface"
-                ? "GigabitEthernet{position}/0/[1-24]"
-                : "port-[1-24]"
+              moduleType
+                ? "{module}-[1-6]"
+                : kind === "interface"
+                  ? "GigabitEthernet{position}/0/[1-24]"
+                  : "port-[1-24]"
             }
-            hint="[1-24] creates one template per port · {position} follows the stack member number (1 when standalone, {position:0} for 0-based vendors)"
+            hint={
+              moduleType
+                ? "{module} → bay position at install · {position} → stack member · [1-6] → one per port"
+                : "[1-24] creates one template per port · {position} follows the stack member number (1 when standalone, {position:0} for 0-based vendors)"
+            }
             error={fieldErrors.name}
           />
-          <NamePreview name={name} editing={editing} />
+          <NamePreview name={name} editing={editing} module={moduleType} />
 
           {/* Type - grouped combobox where the backend serves a choice list,
               free text for the panel-port kinds. */}
@@ -902,15 +946,37 @@ export function ComponentTemplateDialog({
 
 /** Live feedback under the Name field: how many templates a [a-b] range
  * creates, and what a {position} token renders as per stack member. */
-function NamePreview({ name, editing }: { name: string; editing: boolean }) {
+function NamePreview({
+  name,
+  editing,
+  module = false,
+}: {
+  name: string
+  editing: boolean
+  module?: boolean
+}) {
   const trimmed = name.trim()
   if (!trimmed) return null
   const names = editing ? [trimmed] : expandNameRange(trimmed)
   const hasRange = !editing && names.length > 1
   const hasToken = /\{position(?::\d+)?\}/.test(trimmed)
-  if (!hasRange && !hasToken) return null
+  const hasModule = module && trimmed.includes("{module}")
+  if (!hasRange && !hasToken && !hasModule) return null
   const render = (n: string, pos: number) =>
-    n.replace(/\{position(?::\d+)?\}/g, String(pos))
+    n.replace(/\{module\}/g, "1").replace(/\{position(?::\d+)?\}/g, String(pos))
+  if (hasModule)
+    return (
+      <p className="-mt-2 font-mono text-[11px] text-muted-foreground">
+        {hasRange && (
+          <>
+            Creates {names.length} templates: {names[0]} …{" "}
+            {names[names.length - 1]}
+            <br />
+          </>
+        )}
+        Installed in bay 1: {render(names[0], 1)}
+      </p>
+    )
   return (
     <p className="-mt-2 font-mono text-[11px] text-muted-foreground">
       {hasRange && (

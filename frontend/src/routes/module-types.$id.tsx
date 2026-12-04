@@ -4,7 +4,8 @@ import { useUrlTab } from "@/lib/use-url-tab"
 import { plainDescription } from "@/lib/description-links"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, Plus, Trash2 } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import type { ColumnDef } from "@tanstack/react-table"
 import { toast } from "sonner"
 
 import {
@@ -31,6 +32,16 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ScrollFrame } from "@/components/table-scroll"
+import { DataTable } from "@/components/data-table"
+import {
+  ComponentTemplateDialog,
+  templateOwner,
+} from "@/components/component-template-dialog"
+import type {
+  AnyTemplate,
+  ModuleTemplateKind,
+} from "@/components/component-template-dialog"
+import { EXTRA_COLUMNS } from "@/components/device-type-components-pane"
 import {
   FormCheckbox,
   FormCombobox,
@@ -183,6 +194,12 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
         </div>
         <div className="mt-6">
           <PowerPortTemplatesPane moduleTypeId={m.id} />
+        </div>
+        <div className="mt-6">
+          <PanelPortTemplatesPane moduleTypeId={m.id} kind="rear-port" />
+        </div>
+        <div className="mt-6">
+          <PanelPortTemplatesPane moduleTypeId={m.id} kind="front-port" />
         </div>
       </DetailTab>
       <DetailTab value="faceplate">
@@ -453,6 +470,157 @@ function PowerPortTemplatesPane({ moduleTypeId }: { moduleTypeId: string }) {
 
       <ModulePowerPortTemplateDialog
         moduleTypeId={moduleTypeId}
+        template={editing}
+        open={adding || !!editing}
+        onOpenChange={(o) => {
+          if (!o) {
+            setAdding(false)
+            setEditing(null)
+          }
+        }}
+      />
+    </section>
+  )
+}
+
+const PANEL_PORT_SECTION: Record<
+  ModuleTemplateKind,
+  { title: string; empty: string }
+> = {
+  "rear-port": {
+    title: "Rear port templates",
+    empty: "No rear port templates.",
+  },
+  "front-port": {
+    title: "Front port templates",
+    empty: "No front port templates. Each maps to a rear-port position.",
+  },
+}
+
+/** A patch-panel insert's rear or front ports (#544) - stamped onto the
+ * panel when the module is installed, each front port on the rear port its
+ * own module stamped. Same columns and dialog as a device type's. */
+function PanelPortTemplatesPane({
+  moduleTypeId,
+  kind,
+}: {
+  moduleTypeId: string
+  kind: ModuleTemplateKind
+}) {
+  const { canDo } = useMe()
+  const canWrite = canDo("moduletype", "change")
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState<AnyTemplate | null>(null)
+  const [adding, setAdding] = useState(false)
+  const owner = templateOwner(kind, moduleTypeId, true)
+  const fronts = templateOwner("front-port", moduleTypeId, true)
+
+  const q = useQuery({
+    queryKey: owner.queryKey,
+    queryFn: () => apiAll<AnyTemplate>(`${owner.endpoint}?${owner.filter}`),
+  })
+  const del = useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`${owner.endpoint}${id}/`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: owner.queryKey })
+      // A rear port takes its front ports with it.
+      if (kind === "rear-port")
+        qc.invalidateQueries({ queryKey: fronts.queryKey })
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+
+  const columns = useMemo<ColumnDef<AnyTemplate>[]>(
+    () => [
+      {
+        id: "name",
+        header: "Name",
+        cell: ({ row }) => (
+          <span className="font-mono font-medium">{row.original.name}</span>
+        ),
+      },
+      ...EXTRA_COLUMNS[kind],
+      {
+        id: "description",
+        header: "Description",
+        cell: ({ row }) =>
+          row.original.description ? (
+            <span className="text-xs text-muted-foreground">
+              {row.original.description}
+            </span>
+          ) : (
+            dash
+          ),
+      },
+      {
+        id: "actions",
+        header: "",
+        enableHiding: false,
+        cell: ({ row }) =>
+          canWrite ? (
+            <div className="flex justify-end gap-1">
+              <IconTip label="Edit">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  onClick={() => setEditing(row.original)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Button>
+              </IconTip>
+              <IconTip label="Delete">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 text-destructive hover:text-destructive"
+                  onClick={() => del.mutate(row.original.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </IconTip>
+            </div>
+          ) : null,
+      },
+    ],
+    [kind, canWrite, del]
+  )
+  const rows = q.data?.results ?? []
+  const section = PANEL_PORT_SECTION[kind]
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+          {section.title}
+        </h3>
+        {canWrite && (
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus className="h-3.5 w-3.5" /> Add
+          </Button>
+        )}
+      </div>
+      {q.isError ? (
+        <QueryError error={q.error} />
+      ) : q.isLoading ? (
+        <Loading />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{section.empty}</p>
+      ) : (
+        <DataTable
+          data={rows}
+          total={q.data?.count}
+          columns={columns}
+          flexColumn="description"
+          embedded
+        />
+      )}
+
+      <ComponentTemplateDialog
+        kind={kind}
+        deviceTypeId={moduleTypeId}
+        moduleType
         template={editing}
         open={adding || !!editing}
         onOpenChange={(o) => {

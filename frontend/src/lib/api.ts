@@ -4304,6 +4304,9 @@ export interface InterfaceWritePayload {
 export interface RearPort {
   id: string
   device: { id: string; name: string }
+  /** The installed module (a patch-panel insert) that made it; null for the
+   * device's own. */
+  module_id?: string | null
   name: string
   label?: string
   positions: number
@@ -4334,6 +4337,9 @@ export interface RearPortWritePayload {
 export interface FrontPort {
   id: string
   device: { id: string; name: string }
+  /** The installed module (a patch-panel insert) that made it; null for the
+   * device's own. */
+  module_id?: string | null
   name: string
   label?: string
   rear_port: {
@@ -4616,6 +4622,33 @@ export interface ModulePowerPortTemplate {
   type: string
   maximum_draw: number | null
   allocated_draw: number | null
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+/** A module type's rear port - a patch-panel insert's trunk side (#544),
+ * stamped onto the host device as a rear port when the module is installed. */
+export interface ModuleRearPortTemplate {
+  id: string
+  name: string
+  type: string
+  positions: number
+  is_splitter: boolean
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+/** A module type's front port, mapped onto one of the same module type's
+ * rear port templates (#544). */
+export interface ModuleFrontPortTemplate {
+  id: string
+  name: string
+  type: string
+  rear_port_template: { id: string; name: string }
+  rear_port_position: number
+  positions: number
   description: string
   created_at: string
   updated_at: string
@@ -5144,7 +5177,9 @@ export interface FrontPortTemplate extends ComponentTemplateBase {
 }
 
 export interface ComponentTemplateWritePayload {
-  device_type_id: string
+  /** The owner: a device type, or a module type (its rear/front ports). */
+  device_type_id?: string
+  module_type_id?: string
   name: string
   type?: string
   description?: string
