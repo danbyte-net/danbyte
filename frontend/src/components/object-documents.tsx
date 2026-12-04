@@ -293,6 +293,54 @@ export function ObjectDocuments({
 
 // ─── One document row ──────────────────────────────────────────────────────
 
+// Files the list can show as a picture: a browser draws these from the
+// auth-checked download link.
+const PREVIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
+
+export function isImageDoc(doc: Document): boolean {
+  return (
+    !doc.url &&
+    !!doc.download_url &&
+    PREVIEWABLE_IMAGE.test(doc.file_name ?? "")
+  )
+}
+
+/** An image document's thumbnail: loaded only when it scrolls into view,
+ * opening the full picture in a dialog. */
+function ImagePreview({ doc }: { doc: Document }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className="block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        onClick={() => setOpen(true)}
+        aria-label={`Preview ${doc.name}`}
+      >
+        <img
+          src={doc.download_url ?? undefined}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover"
+        />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{doc.name}</DialogTitle>
+          </DialogHeader>
+          <img
+            src={doc.download_url ?? undefined}
+            alt={doc.name}
+            className="max-h-[75vh] w-full rounded-md object-contain"
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
 function DocumentRow({
   doc,
   superseded = false,
@@ -316,13 +364,17 @@ function DocumentRow({
   return (
     <li className="rounded-lg border border-border bg-card p-3">
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 shrink-0 text-muted-foreground">
-          {isLink ? (
-            <Link2 className="h-4 w-4" />
-          ) : (
-            <Download className="h-4 w-4" />
-          )}
-        </div>
+        {isImageDoc(doc) ? (
+          <ImagePreview doc={doc} />
+        ) : (
+          <div className="mt-0.5 shrink-0 text-muted-foreground">
+            {isLink ? (
+              <Link2 className="h-4 w-4" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13px] font-medium">{doc.name}</span>
