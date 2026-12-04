@@ -1167,7 +1167,9 @@ def _tag_params_filter(qs, params):
     return qs
 
 
-class PrefixViewSet(PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
+class PrefixViewSet(
+    TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
+):
     # Mirrors what this viewset's own bulk_update action already accepts, so
     # api.editable_fields can describe prefixes without a second list. The
     # bespoke action stays the enforcer; a test asserts the two agree.
@@ -1183,6 +1185,8 @@ class PrefixViewSet(PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, Tenan
         .all()
     )
     serializer_class = PrefixSerializer
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.PREFIX_TABLE
     rbac_action_map = {
         "bulk_delete": "delete", **object_report.RBAC_ACTIONS,
         **PrefixSpaceMixin.space_rbac_actions, "tree": "view",
@@ -2475,7 +2479,7 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return Response({"updated": updated_count}, status=drf_status.HTTP_200_OK)
 
 
-class VLANViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
+class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
     # Mirrors this viewset's own bulk_update action (see PrefixViewSet).
     editable_str_fields = ("description",)
     editable_fk_fields = {"site_id": Site, "zone_id": Zone, "vrf_id": VRF, "status_id": Status}
@@ -2485,6 +2489,8 @@ class VLANViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
     )
     serializer_class = VLANSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.VLAN_TABLE
     rbac_action_map = {"bulk_delete": "delete"}
     # The VID (vlan_id) + name are the identity; carry site/group/description.
     clone_fields = ("site", "group", "description")
@@ -8627,10 +8633,12 @@ RACK_INCLUDE_PARAMETER = OpenApiParameter(
     ]),
     retrieve=extend_schema(parameters=[RACK_INCLUDE_PARAMETER]),
 )
-class RackViewSet(SafeBulkDeleteMixin, ImageAttachmentMixin, TenantScopedViewSet):
+class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, TenantScopedViewSet):
     queryset = Rack.objects.all().order_by(natural("site__name"), NATURAL_NAME)
     serializer_class = RackSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.RACK_TABLE
     # A PDF of the elevation is a way of looking at the rack.
     rbac_action_map = {"export_pdf": "view", "export_pdf_file": "view",
                        "bulk_delete": "delete"}
@@ -10060,11 +10068,13 @@ class CircuitTypeViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return f"In use: {n} circuit{'s' if n != 1 else ''}." if n else None
 
 
-class CircuitViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
+class CircuitViewSet(TableListMixin, SafeBulkDeleteMixin, TenantScopedViewSet):
     rbac_action_map = {"bulk_delete": "delete"}
     queryset = Circuit.objects.all().order_by(natural("cid"))
     serializer_class = CircuitSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.CIRCUIT_TABLE
 
     def get_queryset(self):
         qs = (

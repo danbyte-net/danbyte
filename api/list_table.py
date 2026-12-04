@@ -1,10 +1,11 @@
 """Server-side paging, sorting and filtering for the big lists (#482, #487).
 
 The Devices, Interfaces, Cables and Virtual machines lists page on the
-server: the SPA asks for one page at a time and the API sorts, filters and
-counts. A viewset opts in with :class:`TableListMixin` and a
-:class:`TableSpec`; every parameter below is ignored by every other action,
-so API clients and detail views see the list exactly as before.
+server, and since #549 Prefixes, VLANs, Circuits and Racks: the SPA asks for
+one page at a time and the API sorts, filters and counts. A viewset opts in
+with :class:`TableListMixin` and a :class:`TableSpec`; every parameter below
+is ignored by every other action, so API clients and detail views see the
+list exactly as before.
 
 ``GET <list>/?…``
 
@@ -21,7 +22,10 @@ so API clients and detail views see the list exactly as before.
   compiled to SQL here with the client's semantics.
 * ``view=table`` - the slim row: only what the table's columns, custom
   columns and row actions read (:attr:`TableSpec.fields`). ``include=a,b``
-  adds full-row fields a catalog column (#243) shows.
+  adds full-row fields a catalog column (#243) shows. A spec without
+  ``fields`` answers the whole row.
+* ``f_cf_<key>=a`` - a custom field's facet, where the spec has
+  ``custom_facets``; ``facets/?cf_facets=a,b`` counts those fields.
 
 ``GET <list>/facets/?…`` - the rail: ``{facets: {id: [{value, label, color,
 text_color, count}]}, sortable: [...]}``. Each facet counts the rows every
@@ -340,6 +344,17 @@ def ordering_annotations(qs) -> list[str]:
             name = e.name
         elif isinstance(e, Ref):
             name = e.refs
+        elif isinstance(e, Q):
+            # A condition in the order (``When(vrf__isnull=True)``): the
+            # annotations its lookups and values name.
+            for child in e.children:
+                if isinstance(child, tuple):
+                    walk(child[0].split("__")[0])
+                    if hasattr(child[1], "get_source_expressions"):
+                        walk(child[1])
+                else:
+                    walk(child)
+            return
         else:
             for s in e.get_source_expressions():
                 if s is not None:
@@ -458,6 +473,69 @@ def value(field: str, *, labels: Mapping[str, str] | None = None,
 
 TAGS_FACET = Facet(kind="tags")
 
+#: Custom-field facets one rail request counts at most.
+MAX_CF_FACETS = 50
+#: Distinct values of one custom field a filter resolves its ticks against.
+_CF_VALUES = 5000
+
+
+def _js_text(v) -> str:
+    """``String(v)`` in the SPA, for a value decoded from JSON."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, (dict, list)):
+        return json.dumps(v)
+    return str(v)
+
+
+def cf_bucket(v) -> str | None:
+    """A custom field's value as its facet bucket - ``cfFacetKey`` in
+    components/columns/auto-columns.tsx: Yes/No, a list joined, else its
+    text; no value is no bucket."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if isinstance(v, list):
+        return ", ".join(_js_text(x) for x in v)
+    return _js_text(v)
+
+
+def custom_field_facet(key: str) -> Facet:
+    """The facet of the custom field ``key`` (#549): values grouped in SQL
+    and named in Python as the SPA names them; a tick matches the stored
+    values that read as it."""
+
+    def stored(qs):
+        return qs.annotate(_cfv=KeyTransform(key, "custom_fields"))
+
+    def filter_fn(qs, request, wanted):
+        values = (
+            stored(qs).filter(_cfv__isnull=False).order_by()
+            .values_list("_cfv", flat=True).distinct()[:_CF_VALUES]
+        )
+        want = set(wanted)
+        q = Q(pk__in=[])
+        for raw in values:
+            if cf_bucket(raw) in want:
+                q |= Q(_cfv=raw)
+        return stored(qs).filter(q)
+
+    def count_fn(qs, request, selected):
+        grouped = stored(qs).order_by().values("_cfv")
+        merged: dict[str, dict] = {}
+        for r in grouped.annotate(_n=Count("pk", distinct=fans_out(grouped))):
+            b = cf_bucket(r["_cfv"])
+            if b is None:
+                continue
+            got = merged.setdefault(b, {"value": b, "label": None, "count": 0})
+            got["count"] += r["_n"]
+        return _cap(_by_count(merged.values()), selected)
+
+    return Facet(kind="custom", filter_fn=filter_fn, count_fn=count_fn)
+
 
 # ─── Sorting ─────────────────────────────────────────────────────────────────
 
@@ -495,7 +573,8 @@ class TableSpec:
     facets: Mapping[str, Facet] = field(default_factory=dict)
     #: Column id → Sort. Catalog keys resolve from the model by themselves.
     sorts: Mapping[str, Sort] = field(default_factory=dict)
-    #: The slim row's serializer fields (``view=table``).
+    #: The slim row's serializer fields (``view=table``). Empty: the table
+    #: reads the whole row, as the plain list answers it (#549).
     fields: tuple[str, ...] = ()
     #: Full-row fields ``include`` may add without the full queryset, and
     #: what each needs on the queryset: ``(qs) -> qs`` or None.
@@ -508,6 +587,12 @@ class TableSpec:
     #: ``expr_prepare(qs, request)`` before the filter applies.
     expr_fields: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     expr_prepare: Callable | None = None
+    #: Custom fields facet too: ``f_cf_<key>`` filters, and the rail asks
+    #: for their counts with ``facets/?cf_facets=a,b`` (#549).
+    custom_facets: bool = False
+    #: The table's order when the request names none (``view=table`` and
+    #: Select all); None keeps the list's own.
+    default_sort: Sort | None = None
 
 
 def _catalog_sort(model, key: str, serializer_cls) -> Sort | None:
@@ -820,7 +905,7 @@ class TableListMixin:
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
-        if self.is_table_view():
+        if self.is_table_view() and self.table_spec.fields:
             include = self.table_include()
             ctx["table_fields"] = frozenset({*self.table_spec.fields, *include})
             ctx["table_include"] = frozenset(include)
@@ -849,7 +934,7 @@ class TableListMixin:
             if not key.startswith("f_"):
                 continue
             fid = key[2:]
-            facet = facets.get(fid)
+            facet = facets.get(fid) or self.table_cf_facet(fid)
             if facet is None:
                 raise ValidationError({key: f"Unknown filter: {fid}."})
             if fid == skip:
@@ -888,7 +973,14 @@ class TableListMixin:
     def apply_table_ordering(self, qs):
         raw = (self._params().get("ordering") or "").strip()
         if not raw:
-            return qs
+            default = self.table_spec.default_sort
+            if default is None or not (
+                self.is_table_view() or getattr(self, "action", None) == "table_ids"
+            ):
+                return qs
+            if default.prepare:
+                qs = default.prepare(qs, self.request)
+            return qs.order_by(*_order_terms(default, False), "pk")
         desc = raw.startswith("-")
         column = raw.lstrip("-")
         sort = self.table_sort(column) if column else None
@@ -904,7 +996,13 @@ class TableListMixin:
     def paginate_queryset(self, queryset):
         if not self.page_ids_first or getattr(self, "action", None) != "list":
             return super().paginate_queryset(queryset)
-        return page_by_ids(queryset, super().paginate_queryset)
+        rows = page_by_ids(queryset, super().paginate_queryset)
+        # The paginator's page holds the rows rather than the ids it was cut
+        # from, for a list that reads it afterwards (prefix free space).
+        page = getattr(getattr(self, "paginator", None), "page", None)
+        if rows is not None and page is not None:
+            page.object_list = rows
+        return rows
 
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)
@@ -930,7 +1028,22 @@ class TableListMixin:
             qs = self.apply_table_filters(base, skip=fid)
             selected = decode_list(params.get(f"f_{fid}"))
             out[fid] = facet.count(qs, request, selected)
+        if self.table_spec.custom_facets:
+            for key in decode_list(params.get("cf_facets"))[:MAX_CF_FACETS]:
+                fid = f"cf_{key}"
+                facet = self.table_cf_facet(fid)
+                if facet is None or fid in out:
+                    continue
+                qs = self.apply_table_filters(base, skip=fid)
+                out[fid] = facet.count(qs, request, decode_list(params.get(f"f_{fid}")))
         return Response({"facets": out, "sortable": self.table_sortable()})
+
+    def table_cf_facet(self, fid: str) -> Facet | None:
+        """``cf_<key>``: a custom field's facet, where the list has them."""
+        if not self.table_spec.custom_facets or not fid.startswith("cf_"):
+            return None
+        key = fid[3:]
+        return custom_field_facet(key) if _CF_KEY.match(key) else None
 
     def table_sortable(self) -> list[str]:
         """The column ids and catalog keys this list sorts by."""

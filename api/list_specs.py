@@ -1,6 +1,6 @@
-"""What the Devices, Interfaces, Cables and Virtual machines tables sort,
-filter and show when they page on the server (#482, #487) - one
-:class:`api.list_table.TableSpec` per list.
+"""What the Devices, Interfaces, Cables, Virtual machines, Prefixes, VLANs,
+Circuits and Racks tables sort, filter and show when they page on the server
+(#482, #487, #549) - one :class:`api.list_table.TableSpec` per list.
 
 Facet and column ids are the SPA's (``frontend/src/components/columns``):
 a facet's bucket key is exactly what the column's ``facet.get`` returns for
@@ -14,7 +14,9 @@ from __future__ import annotations
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import (
     Case,
+    Count,
     DateField,
+    Exists,
     F,
     IntegerField,
     OuterRef,
@@ -534,5 +536,242 @@ VM_TABLE = TableSpec(
 )
 
 
-__all__ = ["CABLE_TABLE", "DEVICE_TABLE", "INTERFACE_TABLE", "VM_TABLE",
+# ─── Prefixes, VLANs, Circuits, Racks (#549) ─────────────────────────────────
+#
+# These four read the whole row (no ``fields``): their pages are the plain
+# list's rows, one page at a time.
+
+def _dhcp_buckets(request):
+    from .models import Prefix
+
+    scopes = Prefix._meta.get_field("dhcp_scopes").related_model.objects.filter(
+        prefix_id=OuterRef("pk"))
+    return {"scope": Q(Exists(scopes)), "__none__": ~Q(Exists(scopes))}
+
+
+def _prefix_family(qs, request):
+    from django.db.models.expressions import RawSQL
+
+    if "_family" in qs.query.annotations:
+        return qs
+    return qs.annotate(_family=RawSQL('family("api_prefix"."cidr"::inet)', (),
+                                      output_field=IntegerField()))
+
+
+def _vlan_label(qs, request):
+    """``<vid> · <name>``, the VLAN column's wording."""
+    from django.db.models import CharField
+    from django.db.models.functions import Cast, Concat
+
+    if "_vlan_label" in qs.query.annotations:
+        return qs
+    return qs.annotate(_vlan_label=Concat(
+        Cast("vlan__vlan_id", CharField()), Value(" · "), "vlan__name",
+        output_field=CharField()))
+
+
+#: Assignable hosts of the prefix - ``usable_host_count`` (api.models): an
+#: IPv4 /30 or shorter less its network and broadcast, /31 two, /32 one; an
+#: enumerable IPv6 prefix (4,096 addresses at most) less its anycast, /127
+#: two, /128 one; NULL for a larger IPv6 prefix, which has no utilisation.
+_HOSTS_SQL = """CASE
+  WHEN family("api_prefix"."cidr"::inet) = 4 THEN CASE
+    WHEN masklen("api_prefix"."cidr"::inet) <= 30
+      THEN power(2, 32 - masklen("api_prefix"."cidr"::inet)) - 2
+    WHEN masklen("api_prefix"."cidr"::inet) = 31 THEN 2 ELSE 1 END
+  WHEN masklen("api_prefix"."cidr"::inet) >= 116 THEN CASE
+    WHEN masklen("api_prefix"."cidr"::inet) <= 126
+      THEN power(2, 128 - masklen("api_prefix"."cidr"::inet)) - 1
+    WHEN masklen("api_prefix"."cidr"::inet) = 127 THEN 2 ELSE 1 END
+END"""
+
+
+def _prefix_util(qs, request):
+    """``_util``: the Utilisation column's percentage in SQL - the page's
+    ``utilisation_pct`` from the list's own ``ip_n``. None for a container
+    and a large IPv6 prefix. A prefix that allocates from its ranges reads
+    its ranges' fill on the page; here it sorts and filters by its network's
+    (``Prefix.utilisation_with``)."""
+    from django.db.models import ExpressionWrapper, FloatField
+    from django.db.models.expressions import RawSQL
+    from django.db.models.functions import Round
+
+    if "_util" in qs.query.annotations:
+        return qs
+    hosts = RawSQL(_HOSTS_SQL, (), output_field=FloatField())
+    # NULL hosts leave the figure NULL: LEAST() would skip a NULL.
+    qs = qs.annotate(_util_raw=Round(ExpressionWrapper(
+        F("ip_n") * Value(100.0) / hosts, output_field=FloatField())))
+    return qs.annotate(_util=Case(
+        When(status__slug="container", then=Value(None)),
+        When(_util_raw__gt=100, then=Value(100.0)),
+        default=F("_util_raw"), output_field=FloatField(),
+    ))
+
+
+def _prefix_util_between(qs, request, lo, hi):
+    qs = _prefix_util(qs, request)
+    if lo is not None:
+        qs = qs.filter(_util__gte=lo)
+    if hi is not None:
+        qs = qs.filter(_util__lte=hi)
+    return qs
+
+
+PREFIX_TABLE = TableSpec(
+    facets={
+        "family": value("_family", prepare=_prefix_family),
+        "status": fk("status", color="color", none_label="No status", text=True),
+        "dhcp": Facet(kind="buckets", buckets=_dhcp_buckets,
+                      labels={"scope": "DHCP scope", "__none__": "-"}),
+        "vlan": Facet(field="vlan_id", label="_vlan_label", prepare=_vlan_label,
+                      none_label="No VLAN", uuid=True),
+        "zone": fk("vlan__zone", none_label="No zone"),
+        "site": fk("site", none_label="No site"),
+        "utilisation": Facet(kind="range", between=_prefix_util_between),
+        "vrfName": fk("vrf", color="color", none_key="__global__", none_label="Global"),
+        "tags": TAGS_FACET,
+    },
+    sorts={
+        "cidr": by("_net"),
+        "status": nat("status__name"),
+        "dhcp": by("dhcp_scope_n"),
+        "vlan": Sort(("vlan__vlan_id", natural("vlan__name"))),
+        "zone": nat("vlan__zone__name"),
+        "site": nat("site__name"),
+        "utilisation": Sort(("_util",), _prefix_util),
+        "vrf": nat("vrf__name"),
+        "vrfName": nat("vrf__name"),
+        "tags": _tags_sort(),
+        "updated": by("updated_at"),
+    },
+    custom_facets=True,
+    # The page groups by VRF and nests each VRF's prefixes by address: the
+    # global table first, then each VRF by name, each in address order.
+    default_sort=Sort((
+        Case(When(vrf__isnull=True, then=Value(0)), default=Value(1),
+             output_field=IntegerField()),
+        natural("vrf__name"),
+        "_net",
+    )),
+)
+
+
+def _vlan_id_between(qs, request, lo, hi):
+    if lo is not None:
+        qs = qs.filter(vlan_id__gte=lo)
+    if hi is not None:
+        qs = qs.filter(vlan_id__lte=hi)
+    return qs
+
+
+VLAN_TABLE = TableSpec(
+    facets={
+        "status": fk("status", color="color", none_label="No status", text=True),
+        "vlan_id": Facet(kind="range", between=_vlan_id_between),
+        "site": fk("site", none_label="No site"),
+        "vrf": fk("vrf", color="color", none_key="__global__", none_label="-"),
+        "zone": fk("zone", none_label="No zone"),
+        "tags": TAGS_FACET,
+    },
+    sorts={
+        "status": nat("status__name"),
+        "vlan_id": by("vlan_id"),
+        "name": nat("name"),
+        "site": nat("site__name"),
+        "group": nat("group__name"),
+        "vrf": nat("vrf__name"),
+        "zone": nat("zone__name"),
+        # The list's own visible-prefix count subquery (#448).
+        "prefixes": by("prefix_n"),
+        "tags": _tags_sort(),
+        "updated": by("updated_at"),
+    },
+)
+
+
+CIRCUIT_TABLE = TableSpec(
+    facets={
+        "provider": fk("provider", color="color", none_label="None"),
+        "type": fk("type", color="color", none_label="None"),
+        "status": fk("status", color="color", none_label="No status", text=True),
+        "tags": TAGS_FACET,
+    },
+    sorts={
+        "cid": nat("cid"),
+        "provider": nat("provider__name"),
+        "type": nat("type__name"),
+        "status": nat("status__name"),
+        "commit": by("commit_rate_kbps"),
+        "tags": _tags_sort(),
+        "updated": by("updated_at"),
+    },
+)
+
+
+def _rack_devices(qs, request):
+    from .models import Device
+
+    n = (Device.objects.filter(rack_id=OuterRef("pk")).order_by()
+         .values("rack_id").annotate(n=Count("pk")).values("n"))
+    return qs.annotate(_device_n=Coalesce(Subquery(n, output_field=IntegerField()), 0))
+
+
+#: Distinct units the rack's devices occupy - ``capacity.used_units``: a
+#: placed device of a type that counts, its type's height from its position
+#: (no type: one unit; a 0U type: none).
+_USED_UNITS_SQL = """(
+  SELECT COUNT(DISTINCT u) FROM "api_device" d
+  LEFT JOIN "api_devicetype" t ON t."id" = d."device_type_id"
+  CROSS JOIN LATERAL generate_series(
+    d."position", d."position" + COALESCE(t."u_height", 1) - 1) AS u
+  WHERE d."rack_id" = "api_rack"."id" AND d."position" IS NOT NULL
+    AND NOT COALESCE(t."exclude_from_utilization", false)
+    AND COALESCE(t."u_height", 1) > 0
+)"""
+
+
+def _rack_used(qs, request):
+    """``_used``: units used over the rack's height, the Used column's bar."""
+    from django.db.models import FloatField
+    from django.db.models.expressions import RawSQL
+
+    if "_used" in qs.query.annotations:
+        return qs
+    return qs.annotate(_used=RawSQL(
+        f'{_USED_UNITS_SQL}::float / NULLIF("api_rack"."u_height", 0)', (),
+        output_field=FloatField()))
+
+
+def _cooling_labels():
+    from .dcim_choices import COOLING_CAPABILITY_CHOICES
+
+    return {k: str(v) for k, v in COOLING_CAPABILITY_CHOICES}
+
+
+RACK_TABLE = TableSpec(
+    facets={
+        "site": fk("site", none_label="No site"),
+        "role": fk("role", color="color", none_label="No role"),
+        "status": fk("status", color="color", none_label="No status", text=True),
+        "cooling": Facet(field="cooling_capability", blank=True, labels=_cooling_labels,
+                         none_label="Not recorded"),
+        "tags": TAGS_FACET,
+    },
+    sorts={
+        "name": nat("name"),
+        "site": Sort((natural("site__name"), natural("name"))),
+        "role": nat("role__name"),
+        "status": nat("status__name"),
+        "height": by("u_height"),
+        "devices": Sort(("_device_n",), _rack_devices),
+        "utilisation": Sort(("_used",), _rack_used),
+        "tags": _tags_sort(),
+        "updated": by("updated_at"),
+    },
+)
+
+
+__all__ = ["CABLE_TABLE", "CIRCUIT_TABLE", "DEVICE_TABLE", "INTERFACE_TABLE",
+           "PREFIX_TABLE", "RACK_TABLE", "VLAN_TABLE", "VM_TABLE",
            "device_table_rows", "interface_table_rows"]
