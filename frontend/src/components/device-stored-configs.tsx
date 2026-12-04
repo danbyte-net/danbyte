@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus } from "lucide-react"
+import { Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -96,7 +96,11 @@ function StoredConfigs({
     queryFn: () => api<{ results: DeviceConfigVersion[]; count: number }>(base),
   })
   const [view, setView] = useState<View>("current")
-  const [adding, setAdding] = useState(false)
+  // "new" opens an empty editor; a version opens it on that text, and
+  // saving stores the edit as the next version.
+  const [adding, setAdding] = useState<false | "new" | DeviceConfigVersion>(
+    false
+  )
   const [viewing, setViewing] = useState<DeviceConfigVersion | null>(null)
   const [pair, setPair] = useState<{ from: string | null; to: string | null }>({
     from: null,
@@ -111,9 +115,24 @@ function StoredConfigs({
       count={rows.length || undefined}
       actions={
         canAdd && (
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Add config
-          </Button>
+          <div className="flex items-center gap-2">
+            {latest && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setAdding(latest)}
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setAdding("new")}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add config
+            </Button>
+          </div>
         )
       }
     >
@@ -174,6 +193,7 @@ function StoredConfigs({
         <AddConfigDialog
           base={base}
           deviceId={deviceId}
+          from={adding === "new" ? null : adding}
           onClose={() => setAdding(false)}
           onSaved={() => {
             setAdding(false)
@@ -374,11 +394,14 @@ type Mode = "paste" | "upload"
 function AddConfigDialog({
   base,
   deviceId,
+  from,
   onClose,
   onSaved,
 }: {
   base: string
   deviceId: string
+  /** The version to edit: its text is loaded into the editor. */
+  from: DeviceConfigVersion | null
   onClose: () => void
   onSaved: () => void
 }) {
@@ -386,6 +409,17 @@ function AddConfigDialog({
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [mode, setMode] = useState<Mode>("paste")
   const [text, setText] = useState("")
+  const source = useQuery({
+    queryKey: ["stored-config", base, from?.id],
+    queryFn: () => api<DeviceConfigVersion>(`${base}${from!.id}/`),
+    enabled: !!from,
+    staleTime: Infinity,
+  })
+  const [loaded, setLoaded] = useState(false)
+  if (from && !loaded && source.data?.config !== undefined) {
+    setLoaded(true)
+    setText(source.data.config)
+  }
   const [file, setFile] = useState<File | null>(null)
   const [note, setNote] = useState("")
   const [language, setLanguage] = useState<Highlight | "auto">("auto")
@@ -438,7 +472,7 @@ function AddConfigDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Add config</DialogTitle>
+          <DialogTitle>{from ? "Edit config" : "Add config"}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -447,15 +481,23 @@ function AddConfigDialog({
           }}
           className="grid min-w-0 gap-4"
         >
-          <SegmentedTabs<Mode>
-            value={mode}
-            onValueChange={setMode}
-            items={[
-              { value: "paste", label: "Paste" },
-              { value: "upload", label: "Upload" },
-            ]}
-          />
-          {mode === "paste" ? (
+          {!from && (
+            <SegmentedTabs<Mode>
+              value={mode}
+              onValueChange={setMode}
+              items={[
+                { value: "paste", label: "Paste" },
+                { value: "upload", label: "Upload" },
+              ]}
+            />
+          )}
+          {from && !loaded ? (
+            source.isError ? (
+              <QueryError error={source.error} />
+            ) : (
+              <Loading />
+            )
+          ) : mode === "paste" ? (
             <Field label="Config" error={fieldErrors.config}>
               <div className="space-y-2">
                 <LanguagePicker

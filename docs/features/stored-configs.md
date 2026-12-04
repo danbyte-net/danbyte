@@ -34,6 +34,9 @@ old ones go only through [retention](#retention).
 - **Upload** - a text file: `.cfg`, `.conf`, `.lcf`, `.lcs`, `.rsc`, `.txt`
   and similar are offered first, any UTF-8 text file is accepted.
 
+**Edit** opens the newest version in the same editor; saving stores the
+edited text as the next version, so the history keeps both.
+
 An optional **note** (up to 255 characters) says why the version was stored.
 
 ### What is accepted
@@ -59,7 +62,7 @@ Both are checked against the device itself, so a grant narrowed to sites or
 by constraints reaches only those devices: a site editor stores configs at
 their own sites only. A device you cannot see answers 404; one you can see
 without *view config* answers 403. The section is hidden without *view
-config*, and **Add config** without *change*.
+config*, and **Add config** and **Edit** without *change*.
 
 The [change log](change-log.md) records each version added (who, when, source,
 file name, note, size and hash) and each one retention deletes. The config

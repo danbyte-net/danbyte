@@ -272,6 +272,19 @@ class ConfigTextGateTests(_Base):
         self.assertIn("s3cret", self.history()["results"][0]["diff"])
 
 
+class ConfigTextExportTests(ConfigTextGateTests):
+    """The drift history's export reads the same rule: no diff text in a file
+    for a reader without view_config."""
+
+    def test_the_export_leaves_the_diff_out(self):
+        self.login(self.member((["device"], ["view"], None),
+                               (["deviceconfigsnapshot"], ["view"], None)))
+        r = self.client.get("/api/io/deviceconfigsnapshot/export/?fmt=csv")
+        body = b"".join(r.streaming_content) if r.streaming else r.content
+        self.assertEqual(r.status_code, 200, body[:300])
+        self.assertNotIn(b"s3cret", body)
+
+
 class UnchangedTests(_Base):
     def test_the_same_text_again_adds_no_version(self):
         self.login()

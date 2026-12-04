@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
+from core.hidden_fields import PermissionHiddenFieldsMixin
 from scripting.models import Script
 
 from .models import DeviceConfigSnapshot, DeviceConfigState, Webhook
@@ -509,31 +510,39 @@ class DeviceConfigStateViewSet(TenantScopedViewSet):
         return qs
 
 
-class DeviceConfigSnapshotSerializer(serializers.ModelSerializer):
+class DeviceConfigSnapshotSerializer(PermissionHiddenFieldsMixin, serializers.ModelSerializer):
     """A drift transition. Its diff is config text: shown only to a reader
-    with view_config on the device, as the device's drift state."""
+    with view_config on the device, as the device's drift state. Declared
+    through ``hidden_fields`` so the export hides it the same way. Asked
+    once for a whole export file (no device), only a superuser sees it."""
 
     class Meta:
         model = DeviceConfigSnapshot
         fields = ["id", "device", "status", "diff", "source", "created_at"]
         read_only_fields = fields
 
-    def _may_see_config(self, device) -> bool:
+    def hidden_fields(self, obj) -> set[str]:
         from api.views import _get_active_tenant
         from auth_api import rbac
 
         request = self.context.get("request")
-        if request is None:
-            return False
+        user = getattr(request, "user", None)
+        if user is None:
+            return {"diff"}
+        if getattr(user, "is_superuser", False):
+            return set()
+        device = getattr(obj, "device", None) if getattr(obj, "device_id", None) else None
+        if device is None:
+            return {"diff"}
         seen = self.context.setdefault("_view_config", {})
         if device.pk not in seen:
             seen[device.pk] = bool(rbac.can_act_on(
-                request.user, _get_active_tenant(request), "device", "view_config", device))
-        return seen[device.pk]
+                user, _get_active_tenant(request), "device", "view_config", device))
+        return set() if seen[device.pk] else {"diff"}
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if data.get("diff") and not self._may_see_config(instance.device):
+        if "diff" not in data:
             data["diff"] = ""
             data["config_hidden"] = True
         return data
