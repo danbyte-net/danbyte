@@ -519,8 +519,8 @@ class DeviceConfigSnapshotSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def _may_see_config(self, device) -> bool:
-        from auth_api import rbac
         from api.views import _get_active_tenant
+        from auth_api import rbac
 
         request = self.context.get("request")
         if request is None:
