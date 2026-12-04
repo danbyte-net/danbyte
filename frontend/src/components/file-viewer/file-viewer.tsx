@@ -97,6 +97,8 @@ export interface FileViewerProps {
   marks?: readonly number[]
   /** A language menu in the toolbar, over the detected colouring. */
   pickLanguage?: boolean
+  /** Buttons in the toolbar before Copy and Download - an Edit. */
+  actions?: ReactNode
   label?: string
   className?: string
 }
@@ -207,6 +209,7 @@ export function FileViewer({
   emptyText = "(empty)",
   marks,
   pickLanguage = false,
+  actions,
   label,
   className,
 }: FileViewerProps) {
@@ -695,6 +698,7 @@ export function FileViewer({
                   onChange={setPicked}
                 />
               )}
+              {actions}
               <Button
                 type="button"
                 size="sm"

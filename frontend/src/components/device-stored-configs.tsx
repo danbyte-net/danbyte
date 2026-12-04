@@ -115,24 +115,9 @@ function StoredConfigs({
       count={rows.length || undefined}
       actions={
         canAdd && (
-          <div className="flex items-center gap-2">
-            {latest && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setAdding(latest)}
-              >
-                <Pencil className="h-3.5 w-3.5" /> Edit
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setAdding("new")}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add config
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={() => setAdding("new")}>
+            <Plus className="h-3.5 w-3.5" /> Add config
+          </Button>
         )
       }
     >
@@ -159,7 +144,12 @@ function StoredConfigs({
             ]}
           />
           {view === "current" && (
-            <VersionText base={base} version={latest} deviceName={deviceName} />
+            <VersionText
+              base={base}
+              version={latest}
+              deviceName={deviceName}
+              onEdit={canAdd ? () => setAdding(latest) : undefined}
+            />
           )}
           {view === "history" &&
             (viewing ? (
@@ -168,6 +158,7 @@ function StoredConfigs({
                 version={viewing}
                 deviceName={deviceName}
                 onBack={() => setViewing(null)}
+                onEdit={canAdd ? () => setAdding(viewing) : undefined}
               />
             ) : (
               <History
@@ -211,11 +202,14 @@ function VersionText({
   version,
   deviceName,
   onBack,
+  onEdit,
 }: {
   base: string
   version: DeviceConfigVersion
   deviceName: string
   onBack?: () => void
+  /** Open this version's text in the editor; saving stores the next version. */
+  onEdit?: () => void
 }) {
   const q = useQuery({
     queryKey: ["stored-config", base, version.id],
@@ -245,6 +239,14 @@ function VersionText({
         label="Stored config"
         storageKey="stored-config"
         pickLanguage
+        actions={
+          onEdit && (
+            <Button type="button" size="sm" variant="outline" onClick={onEdit}>
+              <Pencil className="size-3.5" />
+              Edit
+            </Button>
+          )
+        }
       />
     </div>
   )
@@ -470,7 +472,7 @@ function AddConfigDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="5xl">
+      <DialogContent size="6xl">
         <DialogHeader>
           <DialogTitle>{from ? "Edit config" : "Add config"}</DialogTitle>
         </DialogHeader>
@@ -509,7 +511,7 @@ function AddConfigDialog({
                   value={text}
                   onChange={setText}
                   language={language === "auto" ? detected : language}
-                  height="22rem"
+                  height="min(60vh, 40rem)"
                   placeholder="Paste the running config"
                 />
               </div>

@@ -34,8 +34,10 @@ old ones go only through [retention](#retention).
 - **Upload** - a text file: `.cfg`, `.conf`, `.lcf`, `.lcs`, `.rsc`, `.txt`
   and similar are offered first, any UTF-8 text file is accepted.
 
-**Edit** opens the newest version in the same editor; saving stores the
-edited text as the next version, so the history keeps both.
+**Edit**, in the viewer's toolbar next to Copy and Download, opens the
+version shown in the same editor; saving stores the edited text as the next
+version, so the history keeps both. Editing an older version from
+**History** is how to bring it back.
 
 An optional **note** (up to 255 characters) says why the version was stored.
 
