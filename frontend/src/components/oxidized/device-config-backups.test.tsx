@@ -13,7 +13,9 @@ describe("ConfigText", () => {
     )
     expect(out).not.toContain("<script>")
     expect(out).not.toContain("<img")
-    expect(out).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+    // Coloured in runs, but every run is text.
+    expect(out).toContain("&lt;script&gt;alert(")
+    expect(out).toContain(")&lt;/script&gt;&lt;img src=x onerror=")
   })
 
   it("keeps a large config whole", () => {

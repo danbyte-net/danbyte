@@ -4,16 +4,20 @@ import { python } from "@codemirror/lang-python"
 import { linter, lintGutter } from "@codemirror/lint"
 import type { Diagnostic } from "@codemirror/lint"
 import { EditorView } from "@codemirror/view"
-import { oneDark } from "@codemirror/theme-one-dark"
+import { oneDark, oneDarkTheme } from "@codemirror/theme-one-dark"
 
 import { api } from "@/lib/api"
 import type { TemplateCheck } from "@/lib/api"
 
 import { useTheme } from "@/components/theme-provider"
+import { useSyntax } from "@/components/file-viewer/languages"
+import type { Highlight } from "@/components/file-viewer/highlight"
 import { useFieldControl } from "@/components/ui/field-control"
 import { cn } from "@/lib/utils"
 
-export type CodeLanguage = "python" | "plain"
+/** `plain` is no colouring; any viewer language colours the same way here
+ * (network configs, JSON, YAML, shell, …), its package loaded on first use. */
+export type CodeLanguage = "python" | "plain" | Highlight
 
 /** Check the text while typing (#465): `POST url` with `{[field]: text}`,
  * answered `{ok, error: {message, line}}` - the save-time Jinja check. */
@@ -63,9 +67,11 @@ function checkSource(check: CodeCheck, report: (e: CheckError) => void) {
 
 type CheckError = { line: number; message: string } | null
 
-/** The one code field in the product: scripts, and any template that used to
- * hand-roll a monospace textarea. Line numbers and Python highlighting, the
- * editor's own theme following the app's. */
+/** The one code field in the product: scripts, stored configs, and any
+ * template that used to hand-roll a monospace textarea. Line numbers and
+ * syntax colouring, the editor's own theme following the app's. Python keeps
+ * the editor theme's colours; every other language uses the app's syntax
+ * tokens, as the file viewer does. */
 export function CodeEditor({
   value,
   onChange,
@@ -95,6 +101,8 @@ export function CodeEditor({
   // (#461).
   const field = useFieldControl()
   const [error, setError] = useState<CheckError>(null)
+  const ownColours = language !== "python" && language !== "plain"
+  const syntax = useSyntax(ownColours ? language : "text", "edit")
   const checkUrl = check?.url
   const checkField = check?.field
   const extensions = useMemo(() => {
@@ -115,8 +123,9 @@ export function CodeEditor({
         }),
         lintGutter()
       )
-    return language === "python" ? [python(), ...base] : base
-  }, [language, ariaLabel, field, checkUrl, checkField])
+    if (language === "python") return [python(), ...base]
+    return ownColours ? [syntax, ...base] : base
+  }, [language, ownColours, syntax, ariaLabel, field, checkUrl, checkField])
 
   const editor = (
     <div
@@ -128,7 +137,9 @@ export function CodeEditor({
       <CodeMirror
         value={value}
         height={height}
-        theme={theme === "dark" ? oneDark : "light"}
+        theme={
+          theme === "dark" ? (ownColours ? oneDarkTheme : oneDark) : "light"
+        }
         extensions={extensions}
         editable={!readOnly}
         readOnly={readOnly}

@@ -26,6 +26,15 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { DiffLine } from "@/components/device-drift-panel"
+import { LanguagePicker } from "@/components/file-viewer"
+import type { Highlight } from "@/components/file-viewer"
+import {
+  BUILTIN_HIGHLIGHT_OPTIONS,
+  highlightLines,
+  isBuiltin,
+  pickHighlight,
+  styleClass,
+} from "@/components/file-viewer/highlight"
 
 type View = "current" | "history" | "diff"
 
@@ -274,8 +283,30 @@ function CurrentConfig({
   )
 }
 
-/** Monospace config with a line filter, copy and download. The text is
- * rendered as React text, never as markup. */
+/** Colouring stops past this many lines; the text stays whole. */
+const HIGHLIGHT_MAX_LINES = 5000
+
+/** One config line in colour, as React text runs. */
+function Line({ runs }: { runs: [string, string | null][] }) {
+  return (
+    <>
+      {runs.map(([tok, style], i) => {
+        const cls = styleClass(style)
+        return cls ? (
+          <span key={i} className={cls}>
+            {tok}
+          </span>
+        ) : (
+          tok
+        )
+      })}
+    </>
+  )
+}
+
+/** Monospace config with a line filter, copy and download, coloured by the
+ * detected or picked language. The text is rendered as React text, never as
+ * markup. */
 export function ConfigText({
   text,
   meta,
@@ -288,7 +319,20 @@ export function ConfigText({
   fileName: string
 }) {
   const [needle, setNeedle] = useState("")
+  const [picked, setPicked] = useState<Highlight | "auto">("auto")
   const lines = useMemo(() => text.split("\n"), [text])
+  const detected = useMemo(
+    () => pickHighlight({ name, text, fallback: "netconf" }),
+    [name, text]
+  )
+  const lang = picked === "auto" ? detected : picked
+  const coloured = useMemo(
+    () =>
+      isBuiltin(lang) && lines.length <= HIGHLIGHT_MAX_LINES
+        ? highlightLines(lang, text)
+        : null,
+    [lang, text, lines.length]
+  )
   const shown = useMemo(() => {
     const n = needle.trim().toLowerCase()
     if (!n) return null
@@ -319,6 +363,12 @@ export function ConfigText({
         )}
         {meta}
         <div className="ml-auto flex items-center gap-2">
+          <LanguagePicker
+            value={picked}
+            detected={detected}
+            onChange={setPicked}
+            options={BUILTIN_HIGHLIGHT_OPTIONS}
+          />
           {actions}
           <Button
             size="sm"
@@ -347,10 +397,19 @@ export function ConfigText({
                 <span className="mr-3 inline-block w-12 text-right text-muted-foreground select-none">
                   {r.no}
                 </span>
-                {r.line}
+                {coloured ? <Line runs={coloured[r.no - 1]} /> : r.line}
               </div>
             ))
-          : text || "(empty)"}
+          : !text
+            ? "(empty)"
+            : coloured
+              ? coloured.map((runs, i) => (
+                  <div key={i}>
+                    <Line runs={runs} />
+                    {runs.length === 0 && "\n"}
+                  </div>
+                ))
+              : text}
       </pre>
     </div>
   )

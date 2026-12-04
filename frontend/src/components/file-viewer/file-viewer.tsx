@@ -43,8 +43,10 @@ import {
   sideBySide,
 } from "./diff"
 import type { DiffRow } from "./diff"
-import { pickHighlight, syntaxFor } from "./highlight"
+import { pickHighlight } from "./highlight"
 import type { Highlight } from "./highlight"
+import { LanguagePicker } from "./language-picker"
+import { useSyntax } from "./languages"
 import { jsonSectionsOf, sectionsOf } from "./sections"
 import type { Section } from "./sections"
 import { clearHeight, readHeight, writeHeight } from "./storage"
@@ -93,6 +95,8 @@ export interface FileViewerProps {
   /** Lines to flag in the file view (1-based): a `!` in the gutter and the
    * warning tint. The caller lists the messages. */
   marks?: readonly number[]
+  /** A language menu in the toolbar, over the detected colouring. */
+  pickLanguage?: boolean
   label?: string
   className?: string
 }
@@ -172,7 +176,7 @@ function CheckLabel({
 
 /** Languages with `[Section]`, `interface …` and `### FILE:` structure. */
 function isConfig(lang: Highlight): boolean {
-  return lang === "netconf" || lang === "ini"
+  return lang === "netconf" || lang === "cisco" || lang === "ini"
 }
 
 function sectionsFor(text: string, lang: Highlight): Section[] {
@@ -202,6 +206,7 @@ export function FileViewer({
   defaultWrap = false,
   emptyText = "(empty)",
   marks,
+  pickLanguage = false,
   label,
   className,
 }: FileViewerProps) {
@@ -232,7 +237,8 @@ export function FileViewer({
     if (storageKey) setDragged(readHeight(user, storageKey))
   }, [user, storageKey])
 
-  const hl = useMemo(
+  const [picked, setPicked] = useState<Highlight | "auto">("auto")
+  const detected = useMemo(
     () =>
       pickHighlight({
         language: language === "config" ? "auto" : language,
@@ -242,7 +248,8 @@ export function FileViewer({
       }),
     [language, filename, path, text]
   )
-  const syntax = useMemo(() => syntaxFor(hl), [hl])
+  const hl = picked === "auto" ? detected : picked
+  const syntax = useSyntax(hl)
   const sections = useMemo(() => sectionsFor(text, hl), [text, hl])
   const outline = useMemo(
     () =>
@@ -681,6 +688,13 @@ export function FileViewer({
               </CheckLabel>
             )}
             <span className="ml-auto flex items-center gap-1.5">
+              {pickLanguage && (
+                <LanguagePicker
+                  value={picked}
+                  detected={detected}
+                  onChange={setPicked}
+                />
+              )}
               <Button
                 type="button"
                 size="sm"
