@@ -262,6 +262,7 @@ class GeneratedTypeTests(_Base):
     def setUp(self):
         super().setUp()
         self.panel = DeviceType.objects.create(tenant=self.tenant, name="Panel 24",
+                                               model_3d_generate=True,
                                                u_height=1, manufacturer=self.mfr)
         for i in range(1, 25):
             rp = RearPortTemplate.objects.create(device_type=self.panel, name=f"R{i}",
@@ -297,7 +298,8 @@ class GeneratedTypeTests(_Base):
         self.assertTrue(gen.generates(self.panel))
 
     def test_other_tenants_type_is_not_served(self):
-        theirs = DeviceType.objects.create(tenant=self.other, name="Theirs", u_height=1)
+        theirs = DeviceType.objects.create(tenant=self.other, name="Theirs", u_height=1,
+                                           model_3d_generate=True)
         bob = User.objects.create_user("bob", "b@x", "x")
         UserProfile.objects.create(user=bob, role="admin").tenants.add(self.tenant)
         self._login(bob)
@@ -341,17 +343,22 @@ class GeneratedTypeTests(_Base):
         self.assertFalse(st["pending"])
 
 
-class OnlyRackGearTests(_Base):
-    """Not every device is rack gear: only types with rack units get a
-    generated model; desktop, 0U and other devices draw as before."""
+class GenerateTickTests(_Base):
+    """A generated model is opt-in: only a type with Generate 3D model
+    ticked gets one; a 0U type also needs a recorded size."""
 
-    def test_rack_units_decide(self):
-        rack = DeviceType.objects.create(tenant=self.tenant, name="SW", u_height=1)
+    def test_the_tick_decides(self):
+        plain = DeviceType.objects.create(tenant=self.tenant, name="SW", u_height=1)
+        ticked = DeviceType.objects.create(tenant=self.tenant, name="SW2", u_height=1,
+                                           model_3d_generate=True)
         desk = DeviceType.objects.create(tenant=self.tenant, name="Desk router", u_height=0,
-                                         width_mm=250, height_mm=40, depth_mm=180)
-        phone = DeviceType.objects.create(tenant=self.tenant, name="Phone", u_height=0)
-        self.assertTrue(gen.generates(rack))
-        self.assertFalse(gen.generates(desk))
+                                         width_mm=250, height_mm=40, depth_mm=180,
+                                         model_3d_generate=True)
+        phone = DeviceType.objects.create(tenant=self.tenant, name="Phone", u_height=0,
+                                          model_3d_generate=True)
+        self.assertFalse(gen.generates(plain))
+        self.assertTrue(gen.generates(ticked))
+        self.assertTrue(gen.generates(desk))
         self.assertFalse(gen.generates(phone))
 
 
@@ -361,6 +368,7 @@ class GeneratedModuleTests(_Base):
     def setUp(self):
         super().setUp()
         self.host = DeviceType.objects.create(tenant=self.tenant, name="Insert panel",
+                                              model_3d_generate=True,
                                               u_height=1, manufacturer=self.mfr)
         for i in (1, 2, 3):
             ModuleBayTemplate.objects.create(device_type=self.host, name=f"Slot {i}",
@@ -425,7 +433,8 @@ class GeneratedModuleTests(_Base):
         self.assertEqual(bad.status_code, 404)
 
     def test_switch_lights_bind_to_their_ports(self):
-        sw = DeviceType.objects.create(tenant=self.tenant, name="SW8", u_height=1)
+        sw = DeviceType.objects.create(tenant=self.tenant, name="SW8", u_height=1,
+                                       model_3d_generate=True)
         for i in range(1, 9):
             InterfaceTemplate.objects.create(device_type=sw, name=f"Gi1/0/{i}",
                                              type="1000base-t")

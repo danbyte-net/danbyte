@@ -3346,6 +3346,7 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
                   "rack_mount",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
+                  "model_3d_generate",
                   "custom_fields",
                   *LIFECYCLE_FIELDS,
                   "tags", "tag_ids", "device_count", "component_count", "component_counts",

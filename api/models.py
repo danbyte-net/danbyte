@@ -602,6 +602,14 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
                    "half-U ToR switch like the Mellanox SN2010) mounts two "
                    "side-by-side in the same U."),
     )
+    # Opt-in: draw a 3D model generated from the templates when the type has
+    # no uploaded model (api.model_generated). Off by default - not every
+    # device is something to draw.
+    model_3d_generate = models.BooleanField(
+        "generate 3D model", default=False,
+        db_default=models.Value(False),
+        help_text="Draw a 3D model built from the type's ports and bays while it has none.",
+    )
     topology_photo_size = models.CharField(
         max_length=4, choices=TOPOLOGY_PHOTO_SIZE_CHOICES, blank=True,
         default="", db_default="",

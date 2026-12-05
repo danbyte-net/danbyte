@@ -225,8 +225,7 @@ _GEO_BLANK = {
     "has_faceplate": False, "image_ports": None, "power_ports": [],
     "power_outlets": [], "power_legs": {}, "power_feed_type": "",
     # The device's 3D model (api.model_3d.effective), added with racks
-    # drawing models; none of the fixture's types has one (the generated
-    # ones are checked in _without_ways).
+    # drawing models; none of the fixture's types has one.
     "model": None,
     # Ears and the faceplate's offset (api.rack_mount): none recorded.
     "rack_mount": {"ears": True, "position": "front", "offset_mm": 0, "shift_mm": 0,
@@ -304,19 +303,6 @@ def _without_ways(test, rack: dict) -> dict:
         if p["kind"] == "vertical":
             test.assertLess(p["geo"]["x0"], p["geo"]["x1"])
             test.assertLess(p["geo"]["z0"], p["geo"]["z1"])
-    # Racked gear without a model draws its generated one (#544, added
-    # since the pin); the unmeasured 0U strips stay without.
-    devices = []
-    for d in rack["devices"]:
-        d = dict(d)
-        model = d.pop("model")
-        if d["u_height"]:
-            test.assertTrue(model["generated"], d["name"])
-            test.assertIn("/model-generated/", model["url"])
-        else:
-            test.assertIsNone(model, d["name"])
-        devices.append({**d, "model": None})
-    rack["devices"] = devices
     return rack
 
 

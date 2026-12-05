@@ -49,6 +49,9 @@ Fields:
   A change to the height, width or full depth that would put a racked device
   of the type over another or past the top of its rack is refused, naming the
   devices.
+- **Generate 3D model** - draw a 3D model built from the type's ports and
+  bays while it has none ([generated models](model-packs.md#generated-models)).
+  Off by default.
 - **Rack mounting** - its rack ears and where they fit
   (`rack_mount`, see [Rack mounting](#rack-mounting))
 - **Airflow**, **weight** - hardware facts (airflow also exists per device as

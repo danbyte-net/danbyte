@@ -89,14 +89,15 @@ class FrameAndTokenTests(_Studio):
         self.assertTrue(model_studio.pending(self.dt))
 
     def test_no_model_is_never_pending(self):
-        # 0U with no size: nothing generated either (#544).
-        other = DeviceType.objects.create(tenant=self.tenant, name="Plain", u_height=0)
-        self.assertFalse(model_studio.pending(other))
-        self.assertEqual(model_studio.token(other), "")
-        # A generated model has a token, and no images are never pending.
-        made = DeviceType.objects.create(tenant=self.tenant, name="Made", u_height=1)
+        other = DeviceType.objects.create(tenant=self.tenant, name="Plain")
+        # A type with Generate 3D model ticked has a token for its generated
+        # model, and images never read as pending (#544).
+        made = DeviceType.objects.create(tenant=self.tenant, name="Made", u_height=1,
+                                         model_3d_generate=True)
         self.assertTrue(model_studio.token(made))
         self.assertFalse(model_studio.pending(made))
+        self.assertFalse(model_studio.pending(other))
+        self.assertEqual(model_studio.token(other), "")
 
     def test_payload_lists_bays_ports_and_leds(self):
         self.dt.model_reference = {"FAN 1": str(self.mt.id)}

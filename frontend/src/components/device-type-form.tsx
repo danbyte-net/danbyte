@@ -100,6 +100,7 @@ export function DeviceTypeForm({
   const [subdeviceRole, setSubdeviceRole] = useState<string | null>(
     src?.subdevice_role || null
   )
+  const [generate3d, setGenerate3d] = useState(src?.model_3d_generate ?? false)
   const [excludeUtil, setExcludeUtil] = useState(
     src?.exclude_from_utilization ?? false
   )
@@ -144,6 +145,7 @@ export function DeviceTypeForm({
     setWeightUnit(deviceType.weight_unit || "kg")
     setSubdeviceRole(deviceType.subdevice_role || null)
     setExcludeUtil(deviceType.exclude_from_utilization ?? false)
+    setGenerate3d(deviceType.model_3d_generate ?? false)
     setWidthMm(mmText(deviceType.width_mm))
     setHeightMm(mmText(deviceType.height_mm))
     setDepthMm(mmText(deviceType.depth_mm))
@@ -189,6 +191,7 @@ export function DeviceTypeForm({
         weight_unit: String(weight).trim() === "" ? "" : weightUnit,
         subdevice_role: subdeviceRole ?? "",
         exclude_from_utilization: excludeUtil,
+        model_3d_generate: generate3d,
         width_mm: mmOrNull(widthMm),
         height_mm: mmOrNull(heightMm),
         depth_mm: mmOrNull(depthMm),
@@ -479,6 +482,12 @@ export function DeviceTypeForm({
                 hint="blanking panels, cable management"
                 checked={excludeUtil}
                 onChange={setExcludeUtil}
+              />
+              <FormCheckbox
+                label="Generate 3D model"
+                hint="from its ports and bays, while it has no model"
+                checked={generate3d}
+                onChange={setGenerate3d}
               />
             </div>
           </FormSection>

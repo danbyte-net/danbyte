@@ -190,17 +190,16 @@ class PreviewPanelTests(_Panels):
 
     def test_no_model_no_preview_model(self):
         self.dt.model_3d.delete(save=True)
-        # 0U with no size: no generated model either (#544).
-        self.dt.u_height = 0
-        self.dt.width_mm = None
-        self.dt.save()
         self.admin()
         prev = self.tile_panel(self.far_tile).json()["preview"]
         self.assertIsNone(prev["model"])
         self.assertIsNone(prev["model_ports"])
 
-    def test_no_model_previews_the_generated_one(self):
+    def test_a_ticked_type_previews_its_generated_model(self):
+        # Generate 3D model ticked: the preview draws the generated one (#544).
         self.dt.model_3d.delete(save=True)
+        self.dt.model_3d_generate = True
+        self.dt.save()
         self.admin()
         prev = self.tile_panel(self.far_tile).json()["preview"]
         self.assertTrue(prev["model"]["generated"])

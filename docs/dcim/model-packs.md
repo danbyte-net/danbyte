@@ -284,13 +284,13 @@ them (`/api/devices/{id}/module-model/{module id}/`).
 
 ## Generated models {#generated-models}
 
-Rack gear with no uploaded model is still drawn as one: for a device type
-of one rack unit or more, and the module types fitted into it, Danbyte
-**generates** the model from what the type records, so a patch panel, a
-keystone panel or a modular switch you made yourself shows up in 3D with no
-Blender step. Define 24 front ports and you get a 24-port panel. Other
-devices - phones, cameras, desktop and 0U units - are not rack gear and
-draw as they always did.
+Tick **Generate 3D model** on a device type and, while it has no uploaded
+model, Danbyte **generates** one from what the type records - and for the
+module types fitted into its bays - so a patch panel, a keystone panel or a
+modular switch you made yourself shows up in 3D with no Blender step.
+Define 24 front ports and you get a 24-port panel. It is off by default:
+not every device is something to draw, and a type without it draws as it
+always did. A 0U type also needs its width, height or depth recorded.
 
 **The body.** The type's **Width**, **Height** and **Depth** where they are
 recorded, else the rack face: a 440 mm body by its rack units (44.45 mm

@@ -80,8 +80,7 @@ class ResolutionTests(_Base):
         self.assertIn("ports", body)
         # The photo-or-model preview leads a device's built-in layout.
         self.assertEqual(body["layout"]["items"][0], {"field": "preview"})
-        # No uploaded model: the generated one (#544).
-        self.assertTrue(body["preview"]["model"]["generated"])
+        self.assertIsNone(body["preview"]["model"])
 
     def test_preview_is_a_device_block(self):
         self.assertIn("preview", panel_layouts.FIELDS["device"])

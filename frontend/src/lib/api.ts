@@ -1767,6 +1767,8 @@ export interface DeviceType extends LifecycleInfo {
   image_ports: ImagePorts | null
   /** Occupies both rack faces (hatched on the opposite face in elevations). */
   is_full_depth: boolean
+  /** Draw a 3D model generated from its ports and bays while it has none. */
+  model_3d_generate?: boolean
   airflow: string
   /** How the hardware is cooled (#434); "" reads as air. */
   cooling_method: string
@@ -1825,6 +1827,7 @@ export interface DeviceTypeWritePayload {
   faceplate?: FaceplateDoc | null
   image_ports?: ImagePorts | null
   is_full_depth?: boolean
+  model_3d_generate?: boolean
   airflow?: string
   cooling_method?: string
   heat_output_w?: number | null
