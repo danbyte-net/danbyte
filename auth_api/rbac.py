@@ -157,6 +157,15 @@ def has_action(user, tenant, slug: str, action: str) -> bool:
     return action in effective_actions(user, tenant).get(slug, set())
 
 
+def has_unscoped_action(user, tenant, slug: str, action: str) -> bool:
+    """Whether a grant of ``(slug, action)`` reaches the user without a site
+    limit - for tenant-wide settings a site-limited editor must not change,
+    whether or not ``slug`` itself is scoped by site."""
+    if _is_super(user):
+        return True
+    return any(not perm.sites.all() for perm in _granting_perms(user, tenant, slug, action))
+
+
 def constraints_for(user, tenant, slug: str, action: str):
     """Constraint dicts for (slug, action), or ``None`` if not granted at all.
 

@@ -514,3 +514,74 @@ class SplitterTests(_Base):
         graph, names = self._trace_names(("interface", olt_if))
         self.assertFalse(graph["complete"])
         self.assertNotIn("ont-1", names)
+
+
+class FiberAndTenantGroupWriteRbacTests(APITestCase):
+    """#552: saving the fibre palette and adding tenant groups need a grant;
+    tenant membership or view rights alone are refused."""
+
+    def setUp(self):
+        from auth_api.models import UserProfile
+
+        from .models import Site
+
+        self.org = Organization.objects.create(name="Acme", slug="acme")
+        self.tenant = Tenant.objects.create(org=self.org, name="Acme", slug="acme")
+        self.site = Site.objects.create(tenant=self.tenant, name="s1")
+        self.user = User.objects.create_user("member", password="x")
+        UserProfile.objects.create(user=self.user).tenants.add(self.tenant)
+        self.client.force_login(self.user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+
+    def _grant(self, types, actions, sites=None):
+        from auth_api.models import ObjectPermission
+
+        g = ObjectPermission.objects.create(
+            name="g" + str(ObjectPermission.objects.count()),
+            object_types=types, actions=actions,
+        )
+        g.users.add(self.user)
+        if sites:
+            g.sites.set(sites)
+        return g
+
+    def _save_palette(self):
+        return self.client.post(
+            "/api/fiber-settings/",
+            {"colors": [{"name": "X", "hex": "#111111"}]}, format="json",
+        )
+
+    def test_member_without_grant_cannot_save_palette(self):
+        self.assertEqual(self._save_palette().status_code, 403)
+        self.assertEqual(self.client.get("/api/fiber-settings/").status_code, 200)
+        self.assertNotEqual(FiberSettings.for_tenant(self.tenant).colors[0]["name"], "X")
+
+    def test_viewer_cannot_save_palette(self):
+        self._grant(["*"], ["view"])
+        self.assertEqual(self._save_palette().status_code, 403)
+
+    def test_site_limited_cable_change_cannot_save_palette(self):
+        self._grant(["cable"], ["view", "change"], sites=[self.site])
+        self.assertEqual(self._save_palette().status_code, 403)
+
+    def test_cable_change_saves_palette(self):
+        self._grant(["cable"], ["change"])
+        self.assertEqual(self._save_palette().status_code, 200)
+        self.assertEqual(FiberSettings.for_tenant(self.tenant).colors[0]["name"], "X")
+
+    def test_member_and_viewer_cannot_add_tenant_group(self):
+        from core.models import TenantGroup
+
+        url = "/api/tenant-groups/"
+        self.assertEqual(self.client.post(url, {"name": "g1"}, format="json").status_code, 403)
+        self._grant(["*"], ["view"])
+        self.assertEqual(self.client.post(url, {"name": "g2"}, format="json").status_code, 403)
+        self.assertFalse(TenantGroup.objects.exists())
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_tenantgroup_add_creates_group(self):
+        self._grant(["tenantgroup"], ["view", "add"])
+        resp = self.client.post("/api/tenant-groups/", {"name": "g1"}, format="json")
+        self.assertEqual(resp.status_code, 201, resp.content)

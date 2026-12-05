@@ -39,6 +39,8 @@ own ancestor. Deleting a group nulls its children's `parent` and its tenants'
 
 Manage groups on the **Tenants** page, where each tenant can be dropped into a
 group on its form. NetBox `tenantgroup` hierarchies import losslessly.
+Every member can read the tree; adding, editing or deleting a group needs
+the matching right on **Tenant groups** (`tenantgroup`).
 
 ## Deleting a tenant
 

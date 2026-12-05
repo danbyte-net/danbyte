@@ -16,6 +16,7 @@ import { FiberMap } from "@/components/fiber/fiber-map"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
 import { usePageTitle } from "@/lib/page-title"
+import { useMe } from "@/lib/use-me"
 
 const MODELLING: { value: StrandModelling; label: string; blurb: string }[] = [
   {
@@ -40,6 +41,8 @@ export const Route = createFileRoute("/fiber")({ component: FiberSettingsPage })
 function FiberSettingsPage() {
   usePageTitle("Fibre colours")
   const qc = useQueryClient()
+  // Saving needs change on cables tenant-wide; the server enforces it.
+  const canEdit = useMe().canDo("cable", "change")
   const q = useQuery({
     queryKey: ["fiber-settings"],
     queryFn: () => api<FiberSettings>("/api/fiber-settings/"),
@@ -88,24 +91,26 @@ function FiberSettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 lg:px-6">
         <h1 className="text-base font-semibold">Fibre colours</h1>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            onClick={() => setColors(TIA_598C)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" /> Reset to TIA-598-C
-          </Button>
-          <Button
-            size="sm"
-            className="h-8 text-xs"
-            disabled={!dirty || save.isPending}
-            onClick={() => save.mutate()}
-          >
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-        </div>
+        {canEdit && (
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => setColors(TIA_598C)}
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset to TIA-598-C
+            </Button>
+            <Button
+              size="sm"
+              className="h-8 text-xs"
+              disabled={!dirty || save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        )}
       </header>
 
       <div className="min-h-0 flex-1 overflow-auto p-4 lg:p-6">

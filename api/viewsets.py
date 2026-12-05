@@ -2898,6 +2898,16 @@ class TenantGroupViewSet(viewsets.ModelViewSet):
     queryset = TenantGroup.objects.select_related("parent").order_by(NATURAL_NAME)
     serializer_class = TenantGroupSerializer
 
+    def get_permissions(self):
+        # Reads stay open to members; writes need the tenantgroup right,
+        # as tenants themselves do (#552).
+        perms = super().get_permissions()
+        if self.request and self.request.method in permissions.SAFE_METHODS:
+            return perms
+        from auth_api.drf import RBACObjectPermission
+
+        return [*perms, RBACObjectPermission()]
+
     def get_queryset(self):
         qs = super().get_queryset()
         if not self.request:
@@ -6703,8 +6713,16 @@ class FiberSettingsViewSet(viewsets.ViewSet):
         return Response(FiberSettingsSerializer(self._obj()).data)
 
     def create(self, request):
+        # The palette colours every cable in the tenant, so saving it needs
+        # change on cables tenant-wide: a site-limited grant does not reach
+        # it (#552).
+        from auth_api import rbac
+
+        tenant = _get_active_tenant(request)
+        if not rbac.has_unscoped_action(request.user, tenant, "cable", "change"):
+            raise PermissionDenied("Changing the fibre palette needs change on cables.")
         ser = FiberSettingsSerializer(
-            self._obj(), data=request.data, partial=True
+            FiberSettings.for_tenant(tenant), data=request.data, partial=True
         )
         ser.is_valid(raise_exception=True)
         ser.save()

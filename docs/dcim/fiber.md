@@ -89,6 +89,10 @@ ring on each further wrap) always applies on top of whatever colours you choose.
 Every fibre map in the app - cable pages and (later) the trace views - uses this
 palette.
 
+Every member can read the palette. Saving it needs **change** on **Cables**
+with no site limit, since the palette colours every cable in the tenant; the
+Save and Reset buttons are hidden for everyone else.
+
 ## Tracing a strand end-to-end
 
 On a **trunk** cable (both ends on patch-panel rear ports), strand *k* is a
