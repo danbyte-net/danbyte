@@ -90,7 +90,7 @@ def host_sync_command() -> str:
 _NGINX_BACKUPS = """\
 location ^~ /api/backups/ {
     proxy_pass http://127.0.0.1:8000;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -135,7 +135,7 @@ _NGINX_ACME = """\
 # in the :80 server, before the redirect:
 location /.well-known/acme-challenge/ {
     proxy_pass http://127.0.0.1:8000;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
 }
 # then: sudo nginx -t && sudo systemctl reload nginx"""
 
@@ -144,7 +144,7 @@ _NGINX_MEDIA = """\
 # in /etc/nginx/sites-available/danbyte.conf, replace the /media/ block:
 location /media/ {
     proxy_pass http://127.0.0.1:8000;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     access_log off;
 }
@@ -469,7 +469,7 @@ limit_req_zone $binary_remote_addr zone=danbyte_csp:10m rate=2r/s;
         limit_req zone=danbyte_auth burst=5 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -479,7 +479,7 @@ limit_req_zone $binary_remote_addr zone=danbyte_csp:10m rate=2r/s;
         limit_req_status 429;
         client_max_body_size 16k;
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;

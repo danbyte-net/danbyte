@@ -205,6 +205,11 @@ bug.
 so browsers that force HTTPS still connect (one-time cert warning). Put a real
 TLS terminator in front for production and set `DANBYTE_HTTPS=True`.
 
+The stack's nginx passes `Host` on as the browser sent it (`$http_host`), port
+included, so opened directly on `https://<host>:8443/` the links Danbyte
+builds (SSO callbacks, spec sheets, labels) keep `:8443`. Images and the
+favicon are same-origin paths and work on any port.
+
 The documentation is built into the `web` image (`zensical build` in the
 Dockerfile's `docs` stage) and served as static files at **`/docs/`** on the
 same ports, e.g. `http://localhost:8080/docs/`. The in-app Docs links point
@@ -301,7 +306,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 3600s;
     }
@@ -309,14 +314,15 @@ server {
     location / {
         proxy_pass https://danbyte_stack;
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 }
 ```
 
-`Host $host` is what makes Django see the public name, so `.env` needs:
+`Host $http_host` is what makes Django see the public name, with its port
+when it has one, so `.env` needs:
 
 ```ini
 ALLOWED_HOSTS=danbyte.example.com

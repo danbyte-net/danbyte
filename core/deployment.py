@@ -186,19 +186,13 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",
                         "login_logo_url", "upgrade_notes_done"]
 
+    # Same-origin paths: an absolute URL built from the request loses a
+    # non-443 port behind nginx (#557).
     def get_favicon_url(self, obj) -> str | None:
-        if not obj.favicon:
-            return None
-        url = obj.favicon.url
-        request = self.context.get("request")
-        return request.build_absolute_uri(url) if request else url
+        return obj.favicon.url if obj.favicon else None
 
     def get_login_logo_url(self, obj) -> str | None:
-        if not obj.login_logo:
-            return None
-        url = obj.login_logo.url
-        request = self.context.get("request")
-        return request.build_absolute_uri(url) if request else url
+        return obj.login_logo.url if obj.login_logo else None
 
     def validate_ssrf_allowlist(self, value):
         """Each entry must parse as an address/CIDR - a typo that silently

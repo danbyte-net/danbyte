@@ -110,10 +110,15 @@ def power_feed_types(racks) -> dict:
 
 
 def image_url(request):
-    """An image field → its absolute URL, or None when it is empty."""
+    """An image field → its URL, or None when it is empty.
+
+    A same-origin path, not an absolute URL: one built from the request
+    loses a non-443 port behind nginx, and the page's ``img-src 'self'``
+    then refuses it (#557). ``request`` stays for the callers' signature.
+    """
 
     def img(f):
-        return request.build_absolute_uri(f.url) if f else None
+        return f.url if f else None
 
     return img
 

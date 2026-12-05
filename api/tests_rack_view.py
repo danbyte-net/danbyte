@@ -402,6 +402,21 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
             resp = self.client.get(f"/api/racks/{theirs.id}/{path}/")
             self.assertEqual(resp.status_code, 404, path)
 
+    def test_device_photos_keep_a_non_443_port(self):
+        # Opened on :8443 (Docker's default), the photos are same-origin
+        # paths, not https://host/... without the port (#557).
+        self.dt_switch.front_image.name = "device-type-images/front-sw.webp"
+        self.dt_switch.rear_image.name = "device-type-images/rear-sw.webp"
+        self.dt_switch.save()
+        with self.settings(ALLOWED_HOSTS=["danbyte.test"]):
+            resp = self.client.get(
+                f"/api/racks/{self.rack.id}/scene/", HTTP_HOST="danbyte.test:8443"
+            )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        sw = next(d for d in resp.json()["devices"] if d["name"] == "sw-front")
+        self.assertEqual(sw["front_image"], "/media/device-type-images/front-sw.webp")
+        self.assertEqual(sw["rear_image"], "/media/device-type-images/rear-sw.webp")
+
 
 def _set_count_virtual(on: bool) -> None:
     from core.models import DeploymentSettings

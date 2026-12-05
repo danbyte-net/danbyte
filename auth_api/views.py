@@ -180,14 +180,10 @@ def me_json(request):
             "is_authenticated": False,
             "perms": [],
             "deployment_name": ds.deployment_name,
-            "favicon_url": (
-                request.build_absolute_uri(ds.favicon.url)
-                if ds.favicon else None
-            ),
-            "login_logo_url": (
-                request.build_absolute_uri(ds.login_logo.url)
-                if ds.login_logo else None
-            ),
+            # Same-origin paths: an absolute URL built from the request
+            # loses a non-443 port behind nginx (#557).
+            "favicon_url": ds.favicon.url if ds.favicon else None,
+            "login_logo_url": ds.login_logo.url if ds.login_logo else None,
             # The login page needs this before anyone signs in; it reveals
             # only "this install prefers SSO", which the provider list at
             # /api/auth/sso/providers/ says anyway.
@@ -259,14 +255,10 @@ def me_json(request):
         "deployment_name": ds.deployment_name,
         # Custom browser-tab icon (Admin → Identity); null = the Danbyte
         # default. The SPA swaps the <link rel=icon> href to this at runtime.
-        "favicon_url": (
-            request.build_absolute_uri(ds.favicon.url) if ds.favicon else None
-        ),
+        # A same-origin path, so it works on any port (#557).
+        "favicon_url": ds.favicon.url if ds.favicon else None,
         # Custom login-page logo; null = the bundled Danbyte logo.
-        "login_logo_url": (
-            request.build_absolute_uri(ds.login_logo.url)
-            if ds.login_logo else None
-        ),
+        "login_logo_url": ds.login_logo.url if ds.login_logo else None,
         # Whether the SPA should surface per-tenant human-readable numbers (numid).
         "human_ids_enabled": ui.human_ids_enabled,
         # Faceplates light up ports that are only marked connected.
