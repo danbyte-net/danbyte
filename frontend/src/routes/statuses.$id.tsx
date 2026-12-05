@@ -103,10 +103,10 @@ function Body({ status: s }: { status: Status }) {
         <EmbeddedIpTable filter={{ status: s.id }} />
       </DetailTab>
       <DetailTab value="journal">
-        <JournalPanel objectType="api.ipstatus" objectId={s.id} />
+        <JournalPanel objectType="api.status" objectId={s.id} />
       </DetailTab>
       <DetailTab value="history">
-        <ChangeLogPanel objectType="api.ipstatus" objectId={s.id} />
+        <ChangeLogPanel objectType="api.status" objectId={s.id} />
       </DetailTab>
 
       <IpStatusDeleteDialog

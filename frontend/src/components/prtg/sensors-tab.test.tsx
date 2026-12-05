@@ -163,6 +163,8 @@ const CHANNELS: PrtgChannels = {
 beforeEach(() => {
   apiMock.mockReset()
   apiMock.mockImplementation((path, init) => {
+    if (path === "/api/integrations/enabled/")
+      return Promise.resolve({ prtg: true })
     if (path.startsWith("/api/prtg/links/"))
       return Promise.resolve({
         count: 1,

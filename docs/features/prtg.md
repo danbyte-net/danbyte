@@ -30,7 +30,8 @@ devices and sensors in PRTG (see [Writing to PRTG](#writing-to-prtg)).
 1. **Settings → Integrations → PRTG monitoring**. Off by default, per tenant,
    like every other integration. On, it adds **PRTG** under *Integrations* in
    the sidebar; off, the page is hidden and the API answers 404. Opened by
-   link, the page says PRTG is off.
+   link, the page says PRTG is off. Device, VM, address and service pages
+   then ask no PRTG endpoint at all.
 2. In PRTG, create an **API key** for the user Danbyte should act as (*Setup →
    Account Settings → API Keys*). Reading needs read access. Acknowledging
    alarms and pausing devices for maintenance need a user that may do both

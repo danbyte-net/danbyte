@@ -215,9 +215,12 @@ class TaskViewSet(TenantScopedViewSet):
                 oid = uuid.UUID(str(p.get("object_id") or ""))
             except ValueError:
                 oid = None
+            # No early return: the filters below still read their params, or
+            # the strict query check refuses them as unknown (#553).
             if label is None or oid is None:
-                return qs.none()
-            qs = qs.filter(links__object_type=label, links__object_id=oid)
+                qs = qs.none()
+            else:
+                qs = qs.filter(links__object_type=label, links__object_id=oid)
         if p.get("assignee"):
             # "me" so a dashboard widget needs no user id - and no user.view.
             # "My work" includes the team queue: tasks assigned to one of my

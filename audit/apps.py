@@ -105,7 +105,7 @@ AUDITED_MODELS = [
     "api.Cable",
     "api.PortReservation",
     "api.FiberSettings",
-    "api.IPStatus",
+    "api.Status",
     "api.IPRole",
     "api.SensitivityLabel",
     "api.ClusterType",

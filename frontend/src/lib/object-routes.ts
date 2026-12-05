@@ -124,6 +124,10 @@ export function objectDetailRoute(objectType: string): string | undefined {
   return OBJECT_DETAIL_ROUTES[objectType]
 }
 
+// Old labels kept above only so old change-log rows still link; a page is
+// never one of them (the status page is api.status, #553).
+const LEGACY_LABELS = new Set(["api.ipstatus"])
+
 /** `/devices/<uuid>` → `{ objectType: "api.device", id }`, by inverting the
  * detail-route table. Null on anything that isn't an object detail page. */
 export function objectForPath(
@@ -133,7 +137,8 @@ export function objectForPath(
   if (!m) return null
   const route = `/${m[1]}/$id`
   for (const [label, to] of Object.entries(OBJECT_DETAIL_ROUTES)) {
-    if (to === route) return { objectType: label, id: m[2] }
+    if (to === route && !LEGACY_LABELS.has(label))
+      return { objectType: label, id: m[2] }
   }
   return null
 }
