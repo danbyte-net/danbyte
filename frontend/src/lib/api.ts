@@ -1754,6 +1754,13 @@ export interface DeviceType extends LifecycleInfo {
   model_3d_far?: string | null
   /** What the model's named anchors hold (detail reads only). */
   model_3d_scan?: ModelScan | null
+  /** The model Danbyte generates while the type has none (#544, detail
+   * reads only): its URL, the ports it places and its slot count. */
+  model_3d_generated?: {
+    url: string
+    model_ports: ModelPortsDoc | null
+    bays?: number
+  } | null
   /** Saved front-panel layout (drag-and-drop builder); null = auto layout. */
   faceplate: FaceplateDoc | null
   /** Port markers anchored on the front/rear photo; null = none placed. */
@@ -1969,6 +1976,8 @@ export interface Model3DEffective {
   fit: Model3DFit
   up: Model3DUp
   front: Model3DFront
+  /** Danbyte generated it from the type's components (#544). */
+  generated?: boolean
   /** The device's module bays when the model names bays, else empty. */
   bays?: ModelBay[]
   empty_mode?: ModelEmptyMode
@@ -2017,6 +2026,8 @@ export interface DeviceTypeStudio {
     up: Model3DUp
     front: Model3DFront
     empty_mode: ModelEmptyMode
+    /** The type's generated model (#544). */
+    generated?: boolean
   } | null
   size_mm: {
     width_mm: number | null
@@ -4582,6 +4593,9 @@ export interface ModuleType {
   model_3d_front?: Model3DFront
   model_3d_far?: string | null
   model_3d_scan?: ModelScan | null
+  /** The model Danbyte generates while it has none (#544), at its own
+   * size (detail reads only). */
+  model_3d_generated?: { url: string } | null
   description: string
   custom_fields: Record<string, unknown>
   tags: Tag[]

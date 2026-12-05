@@ -14,6 +14,7 @@ import { useStacksMode } from "@/lib/stacks-pref"
 
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
+import { buildGeneratedModel, isGeneratedDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
@@ -21,7 +22,8 @@ import { modelRotation, modelScale } from "./world"
 import type { SceneModel } from "./world"
 
 /**
- * Uploaded device models (binary glTF) in the room.
+ * Uploaded device models (binary glTF) in the room - and generated ones
+ * (#544), whose URL answers their layout as JSON (model-generated).
  *
  * One download and one parse per URL, shared by every device that wears it:
  * each placed device draws a `clone(true)`, which copies the node tree but
@@ -224,11 +226,16 @@ function load(url: string, slot: CacheSlot) {
     slot.listeners.forEach((fn) => fn())
   }
   fetch(url, { credentials: "same-origin" })
-    .then((r) => {
+    .then(async (r) => {
       if (!r.ok) throw new Error(String(r.status))
-      return r.arrayBuffer()
+      // A generated model (#544) comes as its layout, built here.
+      if ((r.headers.get("content-type") ?? "").includes("json")) {
+        const doc: unknown = await r.json()
+        if (!isGeneratedDoc(doc)) throw new Error("Not a model.")
+        return buildGeneratedModel(doc)
+      }
+      return parseModel(await r.arrayBuffer())
     })
-    .then((buf) => parseModel(buf))
     .then((scene) => {
       done({
         status: "ready",

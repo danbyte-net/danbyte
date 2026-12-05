@@ -16,7 +16,7 @@ export type PreviewScope = "device" | "panel"
 const KEY = (scope: PreviewScope) => `danbyte.preview.${scope}`
 
 export function previewKind(
-  obj: { photo?: unknown; model?: unknown },
+  obj: { photo?: unknown; model?: unknown; modelLeads?: boolean },
   remembered?: PreviewKind | null
 ): PreviewKind {
   const photo = !!obj.photo
@@ -24,7 +24,8 @@ export function previewKind(
   if (photo && model && (remembered === "photo" || remembered === "model"))
     return remembered
   if (photo) return "photo"
-  if (model) return "model"
+  // A model that doesn't lead (a generated one) waits to be picked.
+  if (model && obj.modelLeads !== false) return "model"
   return "icon"
 }
 
@@ -53,7 +54,13 @@ export function rememberPreview(scope: PreviewScope, kind: PreviewKind) {
  */
 export function usePreviewKind(
   scope: PreviewScope,
-  obj: { photo?: unknown; model?: unknown; other?: unknown }
+  obj: {
+    photo?: unknown
+    model?: unknown
+    other?: unknown
+    /** False: the model is offered but never the default. */
+    modelLeads?: boolean
+  }
 ): [PreviewKind, (kind: PreviewKind) => void] {
   const [chosen, setChosen] = useState<PreviewKind | null>(() =>
     rememberedPreview(scope)

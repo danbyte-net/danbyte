@@ -1498,7 +1498,15 @@ function DeviceOverview({
         farUrl={d.model_3d_far ?? null}
         scan={d.model_3d_scan ?? null}
         inherited={
-          d.model_3d_effective?.source === "type" ? d.model_3d_effective : null
+          d.model_3d_effective?.source === "type" &&
+          !d.model_3d_effective.generated
+            ? d.model_3d_effective
+            : null
+        }
+        generated={
+          d.model_3d_effective?.generated
+            ? { url: d.model_3d_effective.url }
+            : null
         }
         fit={d.model_3d_fit ?? "auto"}
         up={d.model_3d_up ?? "y"}
@@ -1749,6 +1757,8 @@ function DeviceFrontPanel({
   const [lead, setLead] = usePreviewKind("device", {
     photo: hasTypeImage,
     model,
+    // A generated model (#544) is offered, never the first view.
+    modelLeads: !model?.generated,
     // The Rendered schematic is a view beside the model too.
     other: device.interface_count > 0,
   })
@@ -1860,7 +1870,13 @@ function DeviceFrontPanel({
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
             }}
-            note={model.source === "type" ? "From type" : "Own model"}
+            note={
+              model.generated
+                ? "Generated"
+                : model.source === "type"
+                  ? "From type"
+                  : "Own model"
+            }
           />
           <FaceplateLegend
             className="border-t border-border px-4 py-2"

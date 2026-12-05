@@ -176,6 +176,19 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
               }}
             />
           )}
+          {!m.model_3d && m.model_3d_generated && (
+            <ModelViewerCard
+              sourceLabel="Generated"
+              source={{
+                model: {
+                  url: m.model_3d_generated.url,
+                  fit: "native",
+                  up: "y",
+                  front: "-z",
+                },
+              }}
+            />
+          )}
           <Model3DCard
             kind="module-types"
             id={m.id}
@@ -187,6 +200,7 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
             front={m.model_3d_front ?? "+z"}
             canEdit={canDo("moduletype", "change")}
             queryKey={["module-type", m.id]}
+            generated={m.model_3d_generated ?? null}
           />
         </div>
         <div className="mt-6">

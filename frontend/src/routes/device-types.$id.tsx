@@ -449,7 +449,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
         )}
       </div>
       <div className="grid gap-6">
-        {d.model_3d && (
+        {d.model_3d ? (
           <ModelViewerCard
             source={{
               model: {
@@ -462,6 +462,21 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
               templatePorts: d.model_ports ?? null,
             }}
           />
+        ) : (
+          d.model_3d_generated && (
+            <ModelViewerCard
+              sourceLabel="Generated"
+              source={{
+                model: {
+                  url: d.model_3d_generated.url,
+                  fit: "native",
+                  up: "y",
+                  front: "-z",
+                },
+                templatePorts: d.model_3d_generated.model_ports,
+              }}
+            />
+          )
         )}
         <KvCard title="Usage" rows={usage} />
         <KvCard title="Monitoring" rows={monitoring} />
@@ -483,6 +498,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
           canEdit={objCan(d, "change", canDo("devicetype", "change"))}
           queryKey={["device-type", d.id]}
           typeId={d.id}
+          generated={d.model_3d_generated ?? null}
           studio={{
             pending: !!d.images_pending,
             generated: !!(d.front_image || d.rear_image || d.iso_image),

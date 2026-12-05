@@ -80,6 +80,7 @@ export function Model3DCard({
   ownImagePorts,
   studio,
   deviceModel,
+  generated = null,
 }: {
   kind: Model3DOwnerKind
   id: string
@@ -117,6 +118,9 @@ export function Model3DCard({
   }
   /** A device: what it draws, to render its own faces from. */
   deviceModel?: Model3DEffective | null
+  /** The model Danbyte generates while there is none (#544): its URL and
+   * slot count. */
+  generated?: { url: string; bays?: number } | null
 }) {
   const qc = useQueryClient()
   const [uploading, setUploading] = useState<"full" | "far" | null>(null)
@@ -149,7 +153,14 @@ export function Model3DCard({
           front: inherited.front,
           fit: inherited.fit ?? "auto",
         }
-      : null
+      : generated
+        ? {
+            url: generated.url,
+            up: "y" as Model3DUp,
+            front: "-z" as Model3DFront,
+            fit: "native" as Model3DFit,
+          }
+        : null
   // A module type's ports come from its model's anchors only.
   const mapsPorts = kind !== "module-types"
   const ports = useQuery({
@@ -158,7 +169,9 @@ export function Model3DCard({
     enabled: !!shown && mapsPorts,
   })
   const drawn =
-    kind === "devices" ? ports.data?.effective : ports.data?.model_ports
+    kind === "devices"
+      ? ports.data?.effective
+      : (ports.data?.effective ?? ports.data?.model_ports)
   const mappedN = drawn?.ports.length ?? 0
   const rows: KvRow[] = [
     {
@@ -166,7 +179,13 @@ export function Model3DCard({
       value: (
         <div className="flex flex-wrap items-center gap-2">
           <span>
-            {own ? "Uploaded" : inherited ? "From device type" : dash}
+            {own
+              ? "Uploaded"
+              : inherited
+                ? "From device type"
+                : generated
+                  ? "Generated"
+                  : dash}
           </span>
           {canEdit && (
             <>
@@ -257,64 +276,65 @@ export function Model3DCard({
     )
     if (scan)
       rows.push({ label: "Anchors", value: <ScanSummary scan={scan} /> })
-    if (studio) {
-      const refN = Object.keys(studio.reference ?? {}).length
-      if ((scan?.counts.bays ?? 0) > 0)
-        rows.push({
-          label: "Modules",
-          value: (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>
-                {refN ? (
-                  <>
-                    <span className="num">{refN}</span> in the images
-                  </>
-                ) : (
-                  "Covers"
-                )}
-              </span>
-              {canEdit && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7"
-                  onClick={() => setReferencing(true)}
-                >
-                  Edit
-                </Button>
-              )}
-            </div>
-          ),
-        })
+  }
+  // Images from the model - an uploaded one, or the generated one (#544).
+  if (studio && (own || generated)) {
+    const refN = Object.keys(studio.reference ?? {}).length
+    if ((own ? (scan?.counts.bays ?? 0) : (generated?.bays ?? 0)) > 0)
       rows.push({
-        label: "Images",
+        label: "Modules",
         value: (
           <div className="flex flex-wrap items-center gap-2">
-            {studio.pending && <Badge variant="warning">Pending</Badge>}
-            {studio.source !== undefined ? (
-              <span>{imagesSourceLabel(studio.source) ?? dash}</span>
-            ) : (
-              !studio.pending && (
-                <span>{studio.generated ? "Generated" : dash}</span>
-              )
-            )}
-            {studio.source?.pack?.note && (
-              <InfoTip>{studio.source.pack.note}</InfoTip>
-            )}
+            <span>
+              {refN ? (
+                <>
+                  <span className="num">{refN}</span> in the images
+                </>
+              ) : (
+                "Covers"
+              )}
+            </span>
             {canEdit && (
               <Button
                 size="sm"
                 variant="outline"
                 className="h-7"
-                onClick={() => setGenerating(true)}
+                onClick={() => setReferencing(true)}
               >
-                Generate images
+                Edit
               </Button>
             )}
           </div>
         ),
       })
-    }
+    rows.push({
+      label: "Images",
+      value: (
+        <div className="flex flex-wrap items-center gap-2">
+          {studio.pending && <Badge variant="warning">Pending</Badge>}
+          {studio.source !== undefined ? (
+            <span>{imagesSourceLabel(studio.source) ?? dash}</span>
+          ) : (
+            !studio.pending && (
+              <span>{studio.generated ? "Generated" : dash}</span>
+            )
+          )}
+          {studio.source?.pack?.note && (
+            <InfoTip>{studio.source.pack.note}</InfoTip>
+          )}
+          {canEdit && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => setGenerating(true)}
+            >
+              Generate images
+            </Button>
+          )}
+        </div>
+      ),
+    })
   }
   if (deviceModel && canEdit)
     rows.push({

@@ -182,6 +182,8 @@ export interface SceneModel {
   fit: "auto" | "native"
   up: "y" | "z"
   front: "+z" | "-z" | "+x" | "-x"
+  /** Danbyte generated it from the type's components (#544). */
+  generated?: boolean
   /** The device's module bays when the model names bays: what to pose at
    * each `bay:` node (lib/model-assembly). */
   bays?: ModelBay[]
