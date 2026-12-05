@@ -88,6 +88,32 @@ describe("port box sizes", () => {
     expect(portBoxKind("front-port", "lc")).toBe("lc")
     expect(portBoxKind("interface", "")).toBe("other")
   })
+  it("never draws stacking, copper or punch-down ports as fibre (#562)", () => {
+    const want: [string, string, string][] = [
+      ["interface", "cisco-stackwise-480", "stack"],
+      ["interface", "cisco-flexstack-plus", "stack"],
+      ["interface", "hpe-2930-stacking", "stack"],
+      ["interface", "dell-stacking", "stack"],
+      ["interface", "extreme-summitstack-512", "stack"],
+      ["power-port", "cisco-stackpower", "stack"],
+      ["front-port", "8p6c", "rj45"],
+      ["front-port", "8p4c", "rj45"],
+      ["front-port", "8p2c", "rj45"],
+      ["front-port", "gg45", "rj45"],
+      ["front-port", "tera-4p", "rj45"],
+      ["front-port", "mrj21", "mrj21"],
+      ["front-port", "f", "coax"],
+      ["rear-port", "110-punch", "punch"],
+      ["front-port", "other", "other"],
+      ["front-port", "sc-apc", "lc"],
+      ["front-port", "st", "lc"],
+      ["front-port", "mtrj", "lc"],
+      ["interface", "sonet-oc192", "other"],
+      ["power-outlet", "iec-60320-c19", "iec_c20"],
+    ]
+    for (const [kind, type, box] of want)
+      expect(portBoxKind(kind, type), `${kind} ${type}`).toBe(box)
+  })
   it("keeps every box a plausible face size", () => {
     for (const [w, h] of Object.values(PORT_BOX_MM)) {
       expect(w).toBeGreaterThan(3)

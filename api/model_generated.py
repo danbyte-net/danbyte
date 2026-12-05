@@ -105,8 +105,14 @@ _GLYPHS = {
     "coax": ("rim_metal", "round"),
     "iec": ("rim_dark", "inlet"),
     "iec_c20": ("rim_dark", "inlet"),
+    "stack": ("rim_metal", "slit"),
+    "mrj21": ("rim_metal", "slit"),
+    "punch": ("rim_dark", "strip"),
     "other": ("rim_dark", "cage"),
 }
+#: A punch-down port is a strip of its positions side by side, up to this
+#: many (one patch panel row).
+PUNCH_MAX_POSITIONS = 24
 
 #: The faces each component kind goes on, by owner kind.
 FRONT = "front"
@@ -162,8 +168,11 @@ def spec_of(owner) -> dict:
                 continue
             if kind == "aux-port" and t == "grounding":
                 continue
-            ports.append({"kind": kind, "name": r.name, "type": t, "face": face,
-                          "mgmt": bool(getattr(r, "mgmt_only", False))})
+            port = {"kind": kind, "name": r.name, "type": t, "face": face,
+                    "mgmt": bool(getattr(r, "mgmt_only", False))}
+            if kind in ("front-port", "rear-port"):
+                port["positions"] = int(getattr(r, "positions", 1) or 1)
+            ports.append(port)
     if module:
         return {"kind": "module", "ports": ports, "bays": []}
     bays = sorted(owner.module_bay_templates.all(), key=lambda b: natural_key(b.name))
@@ -240,21 +249,26 @@ def _mm(v: float) -> float:
 
 # ── port blocks ─────────────────────────────────────────────────────────────
 
-def _box_of(kind: str, type_: str) -> tuple[str, float, float]:
+def _box_of(kind: str, type_: str, positions: int = 1) -> tuple[str, float, float]:
+    """A port's opening and its size (mm). A punch-down block's box is one
+    position: the strip is as wide as its positions."""
     from .model_projection import port_box_kind, table
 
     box = port_box_kind(kind, type_)
     w, h = table()["port_box_mm"][box]
+    if box == "punch":
+        w *= min(max(int(positions or 1), 1), PUNCH_MAX_POSITIONS)
     return box, float(w), float(h)
 
 
 def _groups(ports: list[dict], panel: bool) -> list[dict]:
-    """Ports in blocks: one per component kind and opening, in kind order
-    then first appearance; management interfaces in their own block."""
+    """Ports in blocks: one per component kind and opening (and strip
+    length), in kind order then first appearance; management interfaces in
+    their own block."""
     out: dict = {}
     for p in ports:
-        box, w, h = _box_of(p["kind"], p["type"])
-        key = (p["kind"], box, p["mgmt"])
+        box, w, h = _box_of(p["kind"], p["type"], p.get("positions", 1))
+        key = (p["kind"], box, w, p["mgmt"])
         g = out.get(key)
         if g is None:
             g = out[key] = {"kind": p["kind"], "box": box, "w": w, "h": h,
@@ -411,6 +425,11 @@ def _mouths(glyph: str, w: float, h: float) -> list[tuple[float, float, float, f
         return [(0, 0, w * 0.78, h * 0.6)]
     if glyph == "inlet":
         return [(0, 0, w * 0.72, h * 0.66)]
+    if glyph == "strip":
+        # A slot per position, each as wide as the box is tall.
+        n = max(1, round(w / (h * 13 / 8)))
+        pitch = w / n
+        return [(-w / 2 + pitch * (i + 0.5), 0, pitch * 0.6, h * 0.36) for i in range(n)]
     inset = min(1.6, w * 0.15, h * 0.15)
     return [(0, 0, w - 2 * inset, h - 2 * inset)]
 

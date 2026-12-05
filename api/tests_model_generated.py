@@ -221,6 +221,42 @@ class LayoutTests(SimpleTestCase):
         self.assertInside(front, doc["box"])
         self.assertLess(doc["ports"]["1"]["s"][0], 0.014)
 
+    def test_stacking_copper_and_punch_down_openings(self):
+        """#562: the reporter's type - no stacking port, StackPower or
+        copper jack drawn as an LC adapter; a punch-down rear port is one
+        strip as wide as its positions."""
+        spec = _spec(
+            _ports("interface", 1, "1000base-t", fmt="Gi1/0/{}")
+            + _ports("interface", 1, "cisco-stackwise-480", fmt="StackPort{}")
+            + _ports("power-port", 1, "cisco-stackpower", "rear", "StackPower{}")
+            + _ports("front-port", 1, "8p6c", fmt="F{}")
+            + [{"kind": "front-port", "name": "F2", "type": "gg45", "face": "front",
+                "mgmt": False},
+               {"kind": "front-port", "name": "F3", "type": "mrj21", "face": "front",
+                "mgmt": False},
+               {"kind": "rear-port", "name": "R1", "type": "110-punch", "face": "rear",
+                "mgmt": False, "positions": 24},
+               {"kind": "rear-port", "name": "R2", "type": "110-punch", "face": "rear",
+                "mgmt": False, "positions": 4}])
+        doc = gen.layout(spec)
+        boxes = {name: p["box"] for name, p in doc["ports"].items()}
+        self.assertEqual(boxes, {"Gi1/0/1": "rj45", "StackPort1": "stack",
+                                 "StackPower1": "stack", "F1": "rj45", "F2": "rj45",
+                                 "F3": "mrj21", "R1": "punch", "R2": "punch"})
+        self.assertEqual(doc["ports"]["F1"]["s"], [0.014, 0.012])
+        # Strips: 13 mm a position, the longer one in its own block.
+        self.assertEqual(doc["ports"]["R1"]["s"], [0.312, 0.008])
+        self.assertEqual(doc["ports"]["R2"]["s"], [0.052, 0.008])
+        rear = _rims(doc, "rear")
+        self.assertNoOverlaps(rear)
+        self.assertInside(rear, doc["box"])
+        # A slot drawn per position.
+        r1 = doc["ports"]["R1"]
+        mouths = [b for b in doc["boxes"] if b[0] == "mouth" and b[3] > 0.0
+                  and abs((b[2] + b[5]) / 2 - r1["p"][1]) < 1e-6
+                  and r1["p"][0] - 0.156 < b[1] < r1["p"][0] + 0.156]
+        self.assertEqual(len(mouths), 24)
+
     def test_one_port(self):
         doc = gen.layout(_spec(_ports("interface", 1, "1000base-t")))
         self.assertEqual(len(doc["ports"]), 1)

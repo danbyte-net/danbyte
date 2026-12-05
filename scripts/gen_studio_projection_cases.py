@@ -84,6 +84,16 @@ types = [
     ("power-port", "nema-5-15p"), ("power-outlet", ""), ("front-port", "lc"),
     ("front-port", "mpo"), ("rear-port", ""), ("front-port", "bnc"),
     ("interface", "Te-SFP+"), ("aux-port", "8p8c"),
+    # #562: stacking, StackPower, RJ-style copper, MRJ21, F, punch-down.
+    ("interface", "cisco-stackwise-480"), ("interface", "cisco-stackwise"),
+    ("interface", "cisco-flexstack-plus"), ("interface", "hpe-2930-stacking"),
+    ("interface", "dell-stacking"), ("interface", "extreme-summitstack-512"),
+    ("power-port", "cisco-stackpower"), ("front-port", "8p6c"), ("front-port", "8p4c"),
+    ("front-port", "8p2c"), ("front-port", "gg45"), ("front-port", "tera-4p"),
+    ("front-port", "mrj21"), ("front-port", "f"), ("front-port", "f-type"),
+    ("rear-port", "110-punch"), ("front-port", "110-punch"), ("front-port", "other"),
+    ("front-port", "sc-apc"), ("front-port", "st"), ("front-port", "mtrj"),
+    ("interface", "sonet-oc192"), ("power-outlet", "iec-60320-c19"),
 ]
 kinds = [[k, t, mp.port_box_kind(k, t)] for k, t in types]
 

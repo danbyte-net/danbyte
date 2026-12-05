@@ -71,6 +71,60 @@ class ProjectionParityTests(SimpleTestCase):
         for kind, type_, want in self.cases["port_box_kind"]:
             self.assertEqual(mp.port_box_kind(kind, type_), want, f"{kind} {type_}")
 
+    def test_port_box_kind_by_connector(self):
+        """#562: stacking and punch-down never read as fibre, RJ-style copper
+        as RJ45 (the cases above hold these too, for the SPA)."""
+        want = {
+            ("interface", "1000base-t"): "rj45",
+            ("interface", "cisco-stackwise-480"): "stack",
+            ("interface", "cisco-stackwise"): "stack",
+            ("interface", "cisco-flexstack-plus"): "stack",
+            ("interface", "hpe-2930-stacking"): "stack",
+            ("interface", "dell-stacking"): "stack",
+            ("interface", "extreme-summitstack-512"): "stack",
+            ("power-port", "cisco-stackpower"): "stack",
+            ("front-port", "8p6c"): "rj45",
+            ("front-port", "8p4c"): "rj45",
+            ("front-port", "8p2c"): "rj45",
+            ("front-port", "gg45"): "rj45",
+            ("front-port", "tera-4p"): "rj45",
+            ("front-port", "mrj21"): "mrj21",
+            ("front-port", "f"): "coax",
+            ("front-port", "f-type"): "coax",
+            ("rear-port", "110-punch"): "punch",
+            ("front-port", "110-punch"): "punch",
+            ("front-port", "other"): "other",
+            ("front-port", "lc-apc-duplex"): "lc",
+            ("front-port", "sc-apc"): "lc",
+            ("front-port", "st"): "lc",
+            ("front-port", "mtrj"): "lc",
+            ("front-port", "mpo-12"): "mpo",
+            ("interface", "sonet-oc192"): "other",
+            ("power-outlet", "iec-60320-c19"): "iec_c20",
+        }
+        for (kind, type_), box in want.items():
+            self.assertEqual(mp.port_box_kind(kind, type_), box, f"{kind} {type_}")
+
+    def test_only_fibre_types_draw_fibre_adapters(self):
+        """Every connector type Danbyte offers: an LC adapter only for a
+        fibre connector."""
+        from . import dcim_choices as c
+
+        for kind, choices in (("interface", c.INTERFACE_TYPE_CHOICES),
+                              ("front-port", c.FRONT_PORT_TYPE_CHOICES),
+                              ("rear-port", c.FRONT_PORT_TYPE_CHOICES),
+                              ("console-port", c.CONSOLE_PORT_TYPE_CHOICES),
+                              ("power-port", c.POWER_PORT_TYPE_CHOICES),
+                              ("power-outlet", c.POWER_OUTLET_TYPE_CHOICES),
+                              ("aux-port", c.AUX_PORT_TYPE_CHOICES)):
+            for group, opts in choices:
+                for value, _label in opts:
+                    got = mp.port_box_kind(kind, value)
+                    if group.startswith("Fibre - simplex"):
+                        self.assertEqual(got, "lc", value)
+                    else:
+                        self.assertNotEqual(got, "lc", f"{kind} {value} ({group})")
+
     def test_fit(self):
         for c in self.cases["fit"]:
             f = mp.Fit(c["box"], c["up"], c["front"], c["fit"], c["target"])

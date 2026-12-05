@@ -305,8 +305,14 @@ powder coat, other gear mid grey.
 **The openings.** Every component that takes a cable gets one, at the size
 of its connector - the port boxes the [photo ports](#generated-images) use:
 an RJ45 jack's housing, an SFP, QSFP or OSFP cage, an LC or MPO adapter, a
-USB port, an IEC inlet. Interfaces without a physical port (virtual,
-wireless, cellular) are left out.
+USB port, an IEC inlet. Every 8-position copper jack (8P8C, 8P6C, 8P4C,
+8P2C, GG45, TERA) is an RJ45 opening; stacking ports and StackPower have a
+stacking connector of their own, MRJ21 its wide telco connector, F and BNC
+a coax socket. A 110 punch-down port is a strip as wide as its positions
+(up to 24), a slot per position. Only fibre connectors (LC, SC, ST, FC,
+MT-RJ and the like) are LC adapters; a type the table doesn't know gets a
+plain opening. Interfaces without a physical port (virtual, wireless,
+cellular) are left out.
 
 | Component | Where | Laid out |
 |---|---|---|
