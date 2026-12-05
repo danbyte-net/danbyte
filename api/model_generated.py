@@ -536,6 +536,11 @@ def _finish(spec: dict) -> str:
     kinds = {p["kind"] for p in spec["ports"]}
     if "interface" not in kinds and kinds & {"front-port", "rear-port"}:
         return "panel"
+    # A modular panel's ports all come with its inserts: a chassis of bays
+    # with no interface, console or power port of its own is a panel. A
+    # modular switch has at least a management port, console or inlet.
+    if not kinds and spec.get("bays"):
+        return "panel"
     return "switch"
 
 

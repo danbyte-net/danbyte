@@ -133,6 +133,8 @@ class LayoutTests(SimpleTestCase):
 
     def test_insert_panel_slots(self):
         doc = gen.layout(_spec(bays=[("Slot 1", "1"), ("Slot 2", "2"), ("Slot 3", "3")]))
+        # Bays and no port of its own: a modular patch panel, drawn as one.
+        self.assertEqual(doc["finish"], "panel")
         self.assertEqual(list(doc["bays"]), ["Slot 1", "Slot 2", "Slot 3"])
         self.assertEqual(list(doc["covers"]), ["Slot 1", "Slot 2", "Slot 3"])
         slots = [doc["bays"][f"Slot {i}"]["slot"] for i in (1, 2, 3)]
@@ -164,7 +166,10 @@ class LayoutTests(SimpleTestCase):
         self.assertEqual(mod["ports"]["{module}/R"]["n"], [0.0, 0.0, 1.0])
 
     def test_modular_switch_with_sfp_module(self):
-        host = gen.layout(_spec(bays=[(f"NM{i}", str(i)) for i in range(1, 5)], u=2))
+        host = gen.layout(_spec(_ports("interface", 1, "1000base-t", fmt="mgmt{}"),
+                                bays=[(f"NM{i}", str(i)) for i in range(1, 5)], u=2))
+        # A management port makes the chassis a switch, not a panel.
+        self.assertEqual(host["finish"], "switch")
         slots = {b: v["slot"] for b, v in host["bays"].items()}
         self.assertEqual(len(slots), 4)
         # Four slots in two rows of two in 2U, none overlapping.

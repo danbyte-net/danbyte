@@ -296,7 +296,8 @@ each, a little shorter), half that for half-width gear. Rack ears span the
 [rack mounting](device-catalog.md#rack-mounting) says so, or, with none
 recorded, it is full-width rack gear. Without a depth: 100 mm for a patch
 panel, 350 mm for other 1U gear, 500 mm from 2U up, 200 mm for 0U and
-desktop gear. A patch panel (front or rear ports, no interfaces) is dark
+desktop gear. A patch panel (front or rear ports, no interfaces; or module bays and no
+port of its own, as a panel whose ports come with its inserts) is dark
 powder coat, other gear mid grey.
 
 **The openings.** Every component that takes a cable gets one, at the size
