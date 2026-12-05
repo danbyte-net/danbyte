@@ -283,6 +283,8 @@ class FrontPortPositionsTests(_Base):
         vals = {c["value"] for c in data["front_port_types"]}
         self.assertIn("lc-duplex", vals)
         self.assertIn("mpo-12", vals)
+        # A copper panel's punch-down rear, as NetBox names it.
+        self.assertIn("110-punch", vals)
         self.assertEqual(data["connector_fibers"]["lc-duplex"], 2)
         self.assertEqual(data["connector_fibers"]["mpo-12"], 12)
 

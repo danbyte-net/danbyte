@@ -619,6 +619,7 @@ FRONT_PORT_TYPE_CHOICES: GroupedChoices = [
         ("8p2c", "8P2C"),
         ("gg45", "GG45"),
         ("tera-4p", "TERA 4P"),
+        ("110-punch", "110 punch-down"),
         ("bnc", "BNC"),
         ("f", "F connector"),
         ("mrj21", "MRJ21"),
