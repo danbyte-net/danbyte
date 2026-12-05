@@ -156,7 +156,8 @@ The rules every summary keeps:
   are no running deltas to drift. A write that may change one *marks* it
   (`ListSummaryDirty`, in the writer's transaction - the model signals in
   `api/summary_hooks.py`, the audited bulk updates through
-  `audit.bulk.bulk_updated`, a poll's learned MACs, an OUI change), and the
+  `audit.bulk.bulk_updated`, a poll's learned MACs, an OUI change, the cable
+  ends the cable API writes with `bulk_create`), and the
   marked rows are rebuilt by a job after the commit and by the list before it
   reads. The nightly `list_summaries` reconcile puts right anything a writer
   missed.

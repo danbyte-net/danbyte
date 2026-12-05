@@ -262,6 +262,27 @@ def _point_changed(sender, instance, raw=False, **kwargs):
         port_stats.touch(tid, [did])
 
 
+def touch_points(terminations) -> None:
+    """Cable ends written with ``bulk_create`` (the cable serializer), which
+    sends no ``post_save``: mark the devices of their ports (#551)."""
+    from . import port_stats
+    from .models import Device
+
+    devices = set()
+    for t in terminations:
+        ports = [_cached(t, f) for f in ("interface", "front_port")
+                 if getattr(t, f"{f}_id", None)]
+        if all(p is not None for p in ports):
+            devices |= {p.device_id for p in ports}
+        else:
+            devices |= _point_devices(t)
+    by_tenant: dict = {}
+    for tid, did in Device.objects.filter(pk__in=devices).values_list("tenant_id", "pk"):
+        by_tenant.setdefault(tid, set()).add(did)
+    for tid, dids in by_tenant.items():
+        port_stats.touch(tid, dids)
+
+
 def _cable_devices_qs(cable_ids):
     from django.db.models import F
     from django.db.models.functions import Coalesce

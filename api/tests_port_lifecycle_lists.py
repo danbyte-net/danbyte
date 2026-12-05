@@ -278,6 +278,41 @@ class PortStatsFollowWritesTests(_Base):
         self.devs[3].delete()
         self._assert_true()
 
+    def test_cables_written_through_the_api(self):
+        """The serializer writes cable ends with bulk_create, which sends no
+        post_save: create, move and bulk-create still mark the ports'
+        devices (#551)."""
+        a, b, c = self.devs[1], self.devs[2], self.devs[3]
+        free = [Interface.objects.create(device=d, name=f"free{i}")
+                for i, d in enumerate((a, b, c, a, b))]
+        rp = RearPort.objects.create(device=c, name="rp-free", positions=1)
+        fp = FrontPort.objects.create(device=c, name="fp-free", rear_port=rp,
+                                      rear_port_position=1)
+        self._assert_true()
+
+        def end(kind, obj):
+            return [{"kind": kind, "id": str(obj.pk)}]
+
+        r = self.client.post("/api/cables/", {"a": end("interface", free[0]),
+                                              "b": end("interface", free[1])}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(list_summaries.reconcile(port_stats.KIND, self.tenant, fix=False), 0)
+        self._assert_true()
+
+        r = self.client.patch(f"/api/cables/{r.json()['id']}/",
+                              {"b": end("front_port", fp)}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(list_summaries.reconcile(port_stats.KIND, self.tenant, fix=False), 0)
+        self._assert_true()
+
+        r = self.client.post("/api/cables/bulk-create/", {"cables": [
+            {"a": end("interface", free[2]), "b": end("interface", free[3])},
+            {"a": end("interface", free[4]), "b": end("interface", free[1])},
+        ]}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(list_summaries.reconcile(port_stats.KIND, self.tenant, fix=False), 0)
+        self._assert_true()
+
     def test_bulk_update_and_template_instantiation(self):
         from audit.bulk import log_bulk_update
 

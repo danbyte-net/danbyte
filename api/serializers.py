@@ -7313,8 +7313,12 @@ class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusS
         ]
         CableTermination.objects.bulk_create(rows)
         # bulk_create skips save(), so the placeholders a cable retires
-        # (mark_connected, port reservations) must be cleared explicitly.
+        # (mark_connected, port reservations) must be cleared explicitly,
+        # and the ports' devices marked for their stored counts (#551).
         retire_port_placeholders(rows)
+        from . import summary_hooks
+
+        summary_hooks.touch_points(rows)
 
     @transaction.atomic
     def create(self, validated_data):
