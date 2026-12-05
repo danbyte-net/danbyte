@@ -1,0 +1,944 @@
+"""Generated 3D models (#544): a device or module type without an uploaded
+model drawn from what the type records.
+
+A type whose ``model_3d`` is empty still draws as a model: its body at its
+real size (``width_mm`` / ``height_mm`` / ``depth_mm``, else the rack face -
+19 inches by its units), rack ears where it has them, and on its faces an
+opening for every component that takes a cable, laid out in tidy blocks as a
+faceplate is. Module bays become slots with a blank plate; an installed
+module without a model of its own is generated to fit its slot.
+
+The layout is worked out here, once, so the server and the browser agree on
+it: ``layout`` turns a plain spec (``spec_of``) into the doc the browser
+draws (frontend floorplan3d/model-generated: every part is an axis-aligned
+box) and ``anchors`` into the same anchors doc a scanned model stores
+(api.model_anchors): ``port:<name>`` with its opening size, ``bay:<name>``
+and ``empty:<name>``. Everything that reads anchors - the room's port
+markers and cable ends (api.model_ports), the face-ports payload, plugs in
+cabled ports, the assembly of installed modules, the studio's photo ports -
+treats a generated model as any other.
+
+The frame is a model's: metres, Y up, the front face on z = 0 facing -Z,
+the body running back to z = depth, centred on X. A module's origin is its
+mount point, the middle of its front face's bottom edge.
+
+Openings are the studio table's port boxes (lib/studio-projection.json,
+api.model_projection) - an RJ45 jack's housing, an SFP cage, an IEC inlet.
+When a face is too small for its ports at their size they close up first,
+then shrink together; the anchors carry the size drawn.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import threading
+import time
+
+GENERATOR_VERSION = 1
+#: A generated model is fitted as authored: its own size, in metres.
+OPTIONS = {"fit": "native", "up": "y", "front": "-z"}
+
+# ── rack geometry (mm) ──────────────────────────────────────────────────────
+RACK_FACE_MM = 482.6
+RACK_BODY_MM = 440.0
+HALF_BODY_MM = 217.0
+U_MM = 44.45
+#: A unit's gear is this much shorter than its pitch.
+U_CLEARANCE_MM = 0.8
+EAR_MM_DEFAULT = 2.0
+#: Desktop / 0U gear with no recorded size.
+DESKTOP_H_MM = 44.0
+DESKTOP_MIN_W_MM = 160.0
+#: Default depths by what the type is.
+DEPTH_PANEL_MM = 100.0
+DEPTH_1U_MM = 350.0
+DEPTH_TALL_MM = 500.0
+DEPTH_DESKTOP_MM = 200.0
+DEPTH_MODULE_MM = 150.0
+#: A module with no slot to fill.
+MODULE_H_MM = 40.0
+MODULE_MIN_W_MM = 80.0
+
+# ── faceplate details (mm) ──────────────────────────────────────────────────
+#: How far a port's housing and its mouth stand out of their face.
+RIM_PROUD = 0.6
+MOUTH_PROUD = 0.7
+#: A slot's frame, its blank plate, and how far an installed module's face
+#: stands out (so its ports end where the frame does).
+FRAME_PROUD = 1.0
+FRAME_MM = 1.0
+PLATE_PROUD = 0.8
+MODULE_SET_OUT = 0.3
+LABEL_MM = 2.0
+#: A port or status light (w x h) and how far it stands out.
+LED_MM = (2.4, 1.4)
+LED_PROUD = 0.3
+LABEL_BAND_MM = 3.2
+#: Horizontal gap between ports, the gap between blocks and the extra gap
+#: every six columns on a patch panel - loose, tight and tightest.
+GAP_LEVELS = ((2.0, 8.0, 3.0), (1.0, 5.0, 0.0), (0.4, 3.0, 0.0))
+ROW_GAP_MM = 1.0
+BAY_GAP_MM = 2.0
+BAY_MIN_W_MM = 30.0
+BAY_MIN_H_MM = 12.0
+#: The bays' share of a face shared with ports: at least this wide each.
+BAY_WANT_W_MM = 50.0
+
+#: Interface types with no opening on the box.
+_NO_OPENING_GROUPS = ("Wireless", "Cellular")
+
+#: Per opening kind: the mouth inside the housing, as shares of its size,
+#: and the housing's material.
+_GLYPHS = {
+    "rj45": ("rim_dark", "rj45"),
+    "sfp": ("rim_metal", "cage"),
+    "qsfp": ("rim_metal", "cage"),
+    "osfp": ("rim_metal", "cage"),
+    "cfp": ("rim_metal", "cage"),
+    "usb": ("rim_metal", "cage"),
+    "usbc": ("rim_metal", "pill"),
+    "serial": ("rim_metal", "serial"),
+    "lc": ("rim_fiber", "duplex"),
+    "mpo": ("rim_fiber", "slit"),
+    "coax": ("rim_metal", "round"),
+    "iec": ("rim_dark", "inlet"),
+    "iec_c20": ("rim_dark", "inlet"),
+    "other": ("rim_dark", "cage"),
+}
+
+#: The faces each component kind goes on, by owner kind.
+FRONT = "front"
+REAR = "rear"
+_DEVICE_KINDS = (
+    ("interface", "interface_templates", FRONT),
+    ("front-port", "front_port_templates", FRONT),
+    ("console-port", "console_port_templates", FRONT),
+    ("console-server-port", "console_server_port_templates", FRONT),
+    ("aux-port", "aux_port_templates", FRONT),
+    ("power-outlet", "power_outlet_templates", FRONT),
+    ("rear-port", "rear_port_templates", REAR),
+    ("power-port", "power_port_templates", REAR),
+)
+_MODULE_KINDS = (
+    ("interface", "interface_templates", FRONT),
+    ("front-port", "front_port_templates", FRONT),
+    ("power-port", "power_port_templates", FRONT),
+    ("rear-port", "rear_port_templates", REAR),
+)
+_KIND_ORDER = {k: i for i, (k, _r, _f) in enumerate(_DEVICE_KINDS)}
+
+_TRAILING = re.compile(r"(\d+)\D*$")
+
+
+def _no_opening_types() -> frozenset:
+    from .dcim_choices import INTERFACE_TYPE_CHOICES, VIRTUAL_INTERFACE_TYPES
+
+    out = set(VIRTUAL_INTERFACE_TYPES)
+    for group, opts in INTERFACE_TYPE_CHOICES:
+        if group in _NO_OPENING_GROUPS and isinstance(opts, (list, tuple)):
+            out.update(v for v, _ in opts)
+    return frozenset(out)
+
+
+# ── the spec: what a type records ───────────────────────────────────────────
+
+def spec_of(owner) -> dict:
+    """The plain spec ``layout`` reads, from a device type's or module
+    type's templates. Interfaces with no opening (virtual, wireless,
+    cellular) and grounding aux points are left out."""
+    from .models import ModuleType
+    from .natural import natural_key
+
+    module = isinstance(owner, ModuleType)
+    skip = _no_opening_types()
+    ports = []
+    for kind, rel, face in (_MODULE_KINDS if module else _DEVICE_KINDS):
+        rows = sorted(getattr(owner, rel).all(), key=lambda r: natural_key(r.name))
+        for r in rows:
+            t = str(getattr(r, "type", "") or "")
+            if kind == "interface" and t in skip:
+                continue
+            if kind == "aux-port" and t == "grounding":
+                continue
+            ports.append({"kind": kind, "name": r.name, "type": t, "face": face,
+                          "mgmt": bool(getattr(r, "mgmt_only", False))})
+    if module:
+        return {"kind": "module", "ports": ports, "bays": []}
+    bays = sorted(owner.module_bay_templates.all(), key=lambda b: natural_key(b.name))
+    mount = owner.rack_mount if isinstance(owner.rack_mount, dict) else None
+    return {
+        "kind": "device",
+        "u": int(owner.u_height or 0),
+        "rack_width": owner.rack_width or "full",
+        "width_mm": float(owner.width_mm) if owner.width_mm else None,
+        "height_mm": float(owner.height_mm) if owner.height_mm else None,
+        "depth_mm": float(owner.depth_mm) if owner.depth_mm else None,
+        "ears": mount.get("ears") if mount else None,
+        "ear_mm": mount.get("ear_mm") if mount else None,
+        "ports": ports,
+        "bays": [{"name": b.name, "position": b.position or ""} for b in bays],
+    }
+
+
+# ── small geometry helpers ──────────────────────────────────────────────────
+
+def _r(v: float) -> float:
+    return round(v, 6)
+
+
+class _Face:
+    """A face's 2D frame: layout coordinates (``lx`` along its long side
+    from its start, ``ly`` up its short side) to the model frame. A face
+    taller than it is wide (a 0U strip) is laid out along its height,
+    top down."""
+
+    def __init__(self, face: str, w: float, h: float, z: float, y0: float = 0.0):
+        self.face = face
+        self.w, self.h, self.z, self.y0 = w, h, z, y0
+        self.vertical = h > w * 1.6
+        self.length = h if self.vertical else w
+        self.short = w if self.vertical else h
+        # Out of the face, and which way world X runs as the viewer reads
+        # left to right: on the front that is -X.
+        self.out = -1.0 if face == FRONT else 1.0
+        self.xdir = -1.0 if face == FRONT else 1.0
+
+    def rect(self, lx: float, ly: float, w: float, h: float):
+        """A layout rect (centre and size, mm) → world ``(cx, cy, w, h)``
+        (m) on the face plane."""
+        lx, ly, w, h = lx / 1000, ly / 1000, w / 1000, h / 1000
+        if self.vertical:
+            cx = self.xdir * (ly - self.short / 2)
+            cy = self.y0 + self.h - lx
+            return cx, cy, h, w
+        return self.xdir * (lx - self.length / 2), self.y0 + ly, w, h
+
+    def slab(self, mat, rect, near: float, far: float = 0.0):
+        """A box on the face: ``rect`` (world centre and size) from ``far``
+        to ``near`` mm out of the face."""
+        cx, cy, w, h = rect
+        z0 = self.z + self.out * far / 1000
+        z1 = self.z + self.out * near / 1000
+        return [mat, _r(cx - w / 2), _r(cy - h / 2), _r(min(z0, z1)),
+                _r(cx + w / 2), _r(cy + h / 2), _r(max(z0, z1))]
+
+    @property
+    def normal(self):
+        return [0.0, 0.0, self.out]
+
+    @property
+    def width_axis(self):
+        # The opening's width runs along the long side.
+        return [0.0, 1.0, 0.0] if self.vertical else [1.0, 0.0, 0.0]
+
+
+def _mm(v: float) -> float:
+    return v / 1000.0
+
+
+# ── port blocks ─────────────────────────────────────────────────────────────
+
+def _box_of(kind: str, type_: str) -> tuple[str, float, float]:
+    from .model_projection import port_box_kind, table
+
+    box = port_box_kind(kind, type_)
+    w, h = table()["port_box_mm"][box]
+    return box, float(w), float(h)
+
+
+def _groups(ports: list[dict], panel: bool) -> list[dict]:
+    """Ports in blocks: one per component kind and opening, in kind order
+    then first appearance; management interfaces in their own block."""
+    out: dict = {}
+    for p in ports:
+        box, w, h = _box_of(p["kind"], p["type"])
+        key = (p["kind"], box, p["mgmt"])
+        g = out.get(key)
+        if g is None:
+            g = out[key] = {"kind": p["kind"], "box": box, "w": w, "h": h,
+                            "mgmt": p["mgmt"], "ports": []}
+        g["ports"].append(p)
+    groups = sorted(out.values(), key=lambda g: (
+        g["mgmt"], _KIND_ORDER.get(g["kind"], 99)))
+    for g in groups:
+        n = len(g["ports"])
+        # A patch panel reads in rows of up to 24, left to right; a switch's
+        # jacks pair up top and bottom (1 over 2).
+        g["row_major"] = panel or g["kind"] in ("front-port", "rear-port", "power-outlet")
+        if g["row_major"]:
+            g["natural"] = max(1, math.ceil(n / 24))
+        elif g["kind"] == "interface" and n >= 10:
+            g["natural"] = 2
+        else:
+            g["natural"] = 1
+    return groups
+
+
+def _block_h(g: dict, rows: int, labels: bool) -> float:
+    if not labels:
+        return rows * g["h"] + (rows - 1) * ROW_GAP_MM
+    if g["row_major"]:
+        return rows * (g["h"] + LABEL_BAND_MM) + (rows - 1) * ROW_GAP_MM
+    bands = 2 if rows > 1 else 1
+    return rows * g["h"] + (rows - 1) * ROW_GAP_MM + bands * LABEL_BAND_MM
+
+
+def _block_w(g: dict, rows: int, level: int) -> float:
+    gap, _block, gang = GAP_LEVELS[level]
+    cols = math.ceil(len(g["ports"]) / rows)
+    w = cols * g["w"] + (cols - 1) * gap
+    if g["row_major"] and gang:
+        w += ((cols - 1) // 6) * gang
+    return w
+
+
+def _rows_max(g: dict, height: float, labels: bool) -> int:
+    """The most rows that fit ``height`` (at least one)."""
+    n = len(g["ports"])
+    r = 0
+    while r < n and _block_h(g, r + 1, labels) <= height:
+        r += 1
+    return max(r, 1)
+
+
+def _plan_with(groups: list[dict], width: float, height: float, with_labels: bool) -> dict:
+    caps = [_rows_max(g, height, with_labels) for g in groups]
+    best = None
+    for level in range(len(GAP_LEVELS)):
+        rows = [min(g["natural"], cap) for g, cap in zip(groups, caps, strict=True)]
+
+        def total(rows=rows, level=level):
+            return (sum(_block_w(g, r, level) for g, r in zip(groups, rows, strict=True))
+                    + GAP_LEVELS[level][1] * (len(groups) - 1))
+
+        while total() > width:
+            grow = [i for i in range(len(groups)) if rows[i] < caps[i]]
+            if not grow:
+                break
+            i = max(grow, key=lambda i: _block_w(groups[i], rows[i], level))
+            rows[i] += 1
+        best = (level, rows, total())
+        if best[2] <= width:
+            break
+    level, rows, w = best
+    labels = [with_labels and _block_h(g, rows[i], True) <= height
+              for i, g in enumerate(groups)]
+    h = max(_block_h(g, rows[i], labels[i]) for i, g in enumerate(groups))
+    scale = min(1.0, width / w if w > 0 else 1.0, height / h if h > 0 else 1.0)
+    return {"rows": rows, "labels": labels, "level": level, "scale": scale,
+            "width": w * scale, "height": h * scale}
+
+
+def _plan(groups: list[dict], width: float, height: float) -> dict:
+    """Rows, gaps and scale for ``groups`` in a ``width`` x ``height`` band:
+    each block at its natural rows, more rows for the widest while the band
+    is too narrow, then tighter gaps, then everything shrunk to fit. The
+    printed numbers go first when dropping them saves shrinking."""
+    if not groups:
+        return {"rows": [], "labels": [], "level": 0, "scale": 1.0, "width": 0.0,
+                "height": 0.0}
+    plan = _plan_with(groups, width, height, True)
+    if plan["scale"] < 1.0:
+        bare = _plan_with(groups, width, height, False)
+        if bare["scale"] > plan["scale"] + 1e-6:
+            return bare
+    return plan
+
+
+def _label_of(name: str, index: int) -> str:
+    m = _TRAILING.search(name)
+    return m.group(1) if m else str(index + 1)
+
+
+class _Builder:
+    """Collects a model's boxes, covers, labels, ports and bays."""
+
+    def __init__(self):
+        self.boxes: list = []
+        self.covers: dict[str, list] = {}
+        self.labels: list = []
+        self.planes: list = []
+        self.ports: dict[str, dict] = {}
+        self.bays: dict[str, dict] = {}
+        self.leds: dict[str, list] = {}
+
+    def port(self, face: _Face, p: dict, box: str, lx: float, ly: float,
+             w: float, h: float):
+        """One opening: its housing, its mouth and its anchor."""
+        rim_mat, glyph = _GLYPHS.get(box, _GLYPHS["other"])
+        self.boxes.append(face.slab(rim_mat, face.rect(lx, ly, w, h), RIM_PROUD))
+        for gx, gy, gw, gh in _mouths(glyph, w, h):
+            self.boxes.append(face.slab("mouth", face.rect(lx + gx, ly + gy, gw, gh),
+                                        MOUTH_PROUD, RIM_PROUD - 0.05))
+        if p["name"] in self.ports:
+            return
+        cx, cy, _w, _h = face.rect(lx, ly, w, h)
+        self.ports[p["name"]] = {
+            "kind": p["kind"], "box": box,
+            "p": [_r(cx), _r(cy), _r(face.z + face.out * _mm(RIM_PROUD))],
+            "n": face.normal, "s": [_r(_mm(w)), _r(_mm(h))], "u": face.width_axis,
+        }
+
+    def led(self, face: _Face, led_id: str, lx: float, ly: float, w: float, h: float):
+        """A status light: its own small box (material ``LED``)."""
+        if led_id in self.leds:
+            return
+        _m, *box = face.slab("led", face.rect(lx, ly, w, h), LED_PROUD)
+        self.leds[led_id] = box
+
+    def label(self, face: _Face, text: str, lx: float, ly: float, size: float):
+        cx, cy, _w, _h = face.rect(lx, ly, 0, 0)
+        self.labels.append([face.face, text, _r(cx), _r(cy), _r(_mm(size))])
+
+
+def _mouths(glyph: str, w: float, h: float) -> list[tuple[float, float, float, float]]:
+    """A glyph's dark openings inside its housing (mm, centre offsets and
+    sizes)."""
+    if glyph == "rj45":
+        mw, mh = w * 0.84, h * 0.6
+        return [(0, h * 0.06, mw, mh), (0, h * 0.06 - mh / 2 - h * 0.07, w * 0.4, h * 0.14)]
+    if glyph == "duplex":
+        return [(-w * 0.22, 0, w * 0.34, h * 0.62), (w * 0.22, 0, w * 0.34, h * 0.62)]
+    if glyph == "slit":
+        return [(0, 0, w * 0.74, h * 0.34)]
+    if glyph == "round":
+        return [(0, 0, w * 0.5, h * 0.5)]
+    if glyph == "pill":
+        return [(0, 0, w * 0.82, h * 0.6)]
+    if glyph == "serial":
+        return [(0, 0, w * 0.78, h * 0.6)]
+    if glyph == "inlet":
+        return [(0, 0, w * 0.72, h * 0.66)]
+    inset = min(1.6, w * 0.15, h * 0.15)
+    return [(0, 0, w - 2 * inset, h - 2 * inset)]
+
+
+def _place_ports(b: _Builder, face: _Face, groups: list[dict], x0: float, y0: float,
+                 width: float, height: float, centre: bool, leds: bool = False):
+    """``groups`` laid out in the band from ``(x0, y0)``, ``width`` x
+    ``height`` (layout mm): blocks left to right, each centred up the
+    band. Returns the width used."""
+    plan = _plan(groups, width, height)
+    if not groups:
+        return 0.0
+    s = plan["scale"]
+    gap, block_gap, gang = (v * s for v in GAP_LEVELS[plan["level"]])
+    x = x0 + ((width - plan["width"]) / 2 if centre else 0.0)
+    for g, rows, labels in zip(groups, plan["rows"], plan["labels"], strict=True):
+        n = len(g["ports"])
+        cols = math.ceil(n / rows)
+        pw, ph = g["w"] * s, g["h"] * s
+        band = LABEL_BAND_MM * s if labels else 0.0
+        bh = _block_h(g, rows, labels) * s
+        top = y0 + (height + bh) / 2
+        bw = _block_w(g, rows, plan["level"]) * s
+        for i, p in enumerate(g["ports"]):
+            if g["row_major"]:
+                row, col = divmod(i, cols)
+            else:
+                col, row = divmod(i, rows)
+            gangs = (col // 6) * gang if g["row_major"] and gang else 0.0
+            lx = x + col * (pw + gap) + gangs + pw / 2
+            if g["row_major"]:
+                cy = top - row * (ph + band + ROW_GAP_MM * s) - band - ph / 2
+            else:
+                cy = top - band - row * (ph + ROW_GAP_MM * s) - ph / 2
+            b.port(face, p, g["box"], lx, cy, pw, ph)
+            if labels:
+                text = _label_of(p["name"], i)
+                size = LABEL_MM * s
+                above = g["row_major"] or row == 0
+                ly = None
+                if above:
+                    ly = cy + ph / 2 + band / 2
+                elif row == rows - 1:
+                    ly = cy - ph / 2 - band / 2
+                if ly is not None:
+                    b.label(face, text, lx, ly, size)
+                    # A switch's port light, at the cell's edge beside its
+                    # number.
+                    if leds and g["kind"] == "interface":
+                        lw, lh = LED_MM[0] * s, LED_MM[1] * s
+                        b.led(face, f"port:{p['name']}", lx - pw / 2 + lw / 2 + 0.3 * s,
+                              ly, lw, lh)
+        x += bw + block_gap
+    return plan["width"]
+
+
+# ── bays ────────────────────────────────────────────────────────────────────
+
+def _bay_grid(n: int, width: float, height: float) -> tuple[int, int]:
+    """Rows and columns for ``n`` slots in a ``width`` x ``height`` region:
+    slots about three times as wide as tall, as line cards and inserts are."""
+    best, score = (1, n), None
+    for rows in range(1, n + 1):
+        cols = math.ceil(n / rows)
+        w = (width - (cols - 1) * BAY_GAP_MM) / cols
+        h = (height - (rows - 1) * BAY_GAP_MM) / rows
+        if w < BAY_MIN_W_MM or h < BAY_MIN_H_MM:
+            continue
+        s = abs(math.log((w / h) / 3.0))
+        if score is None or s < score - 1e-9:
+            best, score = (rows, cols), s
+    return best
+
+
+def _place_bays(b: _Builder, face: _Face, bays: list[dict], x0: float, y0: float,
+                width: float, height: float, depth: float):
+    rows, cols = _bay_grid(len(bays), width, height)
+    # A face too small for its slots closes the gaps up.
+    gx = min(BAY_GAP_MM, width / (4 * cols))
+    gy = min(BAY_GAP_MM, height / (4 * rows))
+    sw = max((width - (cols - 1) * gx) / cols, 1.0)
+    sh = max((height - (rows - 1) * gy) / rows, 1.0)
+    for i, bay in enumerate(bays):
+        row, col = divmod(i, cols)
+        lx = x0 + col * (sw + gx) + sw / 2
+        ly = y0 + height - row * (sh + gy) - sh / 2
+        rect = face.rect(lx, ly, sw, sh)
+        cx, cy, w, h = rect
+        # The slot: a dark hole, framed.
+        b.boxes.append(face.slab("slot", rect, 0.05))
+        f = FRAME_MM
+        for fr in ((cx, cy + h / 2 + f / 2 / 1000, w + 2 * f / 1000, f / 1000),
+                   (cx, cy - h / 2 - f / 2 / 1000, w + 2 * f / 1000, f / 1000),
+                   (cx - w / 2 - f / 2 / 1000, cy, f / 1000, h),
+                   (cx + w / 2 + f / 2 / 1000, cy, f / 1000, h)):
+            b.boxes.append(face.slab("frame", fr, FRAME_PROUD))
+        # Its blank plate, with a thumb screw at each end.
+        plate = (cx, cy, w - 0.001, h - 0.001)
+        screw = min(0.004, h * 0.4)
+        cover = [face.slab("plate", plate, PLATE_PROUD, 0.1)]
+        if w > 4 * screw:
+            for sx in (cx - w / 2 + screw * 1.25, cx + w / 2 - screw * 1.25):
+                cover.append(face.slab("screw", (sx, cy, screw, screw), FRAME_PROUD,
+                                       PLATE_PROUD))
+        b.covers[bay["name"]] = cover
+        # An installed module's mount point: the middle of its face's bottom
+        # edge, standing a little out of the slot. It fills the slot.
+        tz = face.z + face.out * _mm(MODULE_SET_OUT)
+        ty = cy - h / 2 + 0.0005
+        b.bays[bay["name"]] = {
+            "m": [1.0, 0.0, 0.0, _r(cx), 0.0, 1.0, 0.0, _r(ty), 0.0, 0.0, 1.0, _r(tz),
+                  0.0, 0.0, 0.0, 1.0],
+            "slot": [round(max(w * 1000 - 1, 1.0), 1), round(max(h * 1000 - 1, 1.0), 1),
+                     round(max(depth * 1000 - MODULE_SET_OUT - 0.2, 10.0), 1)],
+        }
+
+
+# ── the layout ──────────────────────────────────────────────────────────────
+
+def _finish(spec: dict) -> str:
+    if spec["kind"] == "module":
+        return "module"
+    kinds = {p["kind"] for p in spec["ports"]}
+    if "interface" not in kinds and kinds & {"front-port", "rear-port"}:
+        return "panel"
+    return "switch"
+
+
+def _needed_width(groups: list[dict], height: float) -> float:
+    """What ``groups`` take at loose gaps and natural rows (mm)."""
+    if not groups:
+        return 0.0
+    rows = [min(g["natural"], _rows_max(g, height, True)) for g in groups]
+    return (sum(_block_w(g, r, 0) for g, r in zip(groups, rows, strict=True))
+            + GAP_LEVELS[0][1] * (len(groups) - 1))
+
+
+def _size(spec: dict, finish: str, slot) -> dict:
+    """Body width, height, depth (mm), the frame across the ears (or None)
+    and the ear plate's thickness."""
+    front = [p for p in spec["ports"] if p["face"] == FRONT]
+    if spec["kind"] == "module":
+        if slot:
+            w, h, d = slot
+            return {"w": w, "h": h, "d": d, "frame": None, "ear": 0.0, "margin": 3.0}
+        groups = _groups(front, False)
+        need = _needed_width(groups, MODULE_H_MM - 3)
+        return {"w": max(MODULE_MIN_W_MM, need + 6), "h": MODULE_H_MM,
+                "d": DEPTH_MODULE_MM, "frame": None, "ear": 0.0, "margin": 3.0}
+    u = spec["u"]
+    half = spec["rack_width"] == "half"
+    wmm = spec["width_mm"]
+    ears = spec["ears"]
+    if ears is None:
+        ears = u > 0 and not half and (not wmm or wmm >= 430)
+    frame = None
+    if ears:
+        frame = RACK_FACE_MM / 2 if half else RACK_FACE_MM
+        if wmm and wmm >= 470:
+            frame = wmm
+    if wmm and wmm < 470:
+        w = wmm
+    elif u > 0 or ears:
+        w = HALF_BODY_MM if half else RACK_BODY_MM
+    else:
+        h0 = spec["height_mm"] or DESKTOP_H_MM
+        groups = _groups(front, finish == "panel")
+        w = max(DESKTOP_MIN_W_MM, _needed_width(groups, h0 - 4) + 16)
+    if frame is not None and frame <= w:
+        frame = None
+    if spec["height_mm"]:
+        h = spec["height_mm"]
+    elif u > 0:
+        h = u * U_MM - U_CLEARANCE_MM
+    else:
+        h = DESKTOP_H_MM
+    if spec["depth_mm"]:
+        d = spec["depth_mm"]
+    elif finish == "panel" and u > 0:
+        d = DEPTH_PANEL_MM
+    elif u == 0:
+        d = DEPTH_DESKTOP_MM
+    elif u >= 2:
+        d = DEPTH_TALL_MM
+    else:
+        d = DEPTH_1U_MM
+    ear = float(spec.get("ear_mm") or EAR_MM_DEFAULT) if frame else 0.0
+    margin = 6.0 if w >= 200 else 3.0
+    return {"w": w, "h": h, "d": d, "frame": frame, "ear": ear, "margin": margin}
+
+
+def _ears(b: _Builder, size: dict):
+    w, h, frame, t = (_mm(size["w"]), _mm(size["h"]), _mm(size["frame"]),
+                      _mm(size["ear"]))
+    for sign in (1.0, -1.0):
+        x0, x1 = sorted((sign * w / 2, sign * frame / 2))
+        b.boxes.append(["ear", _r(x0), 0.0, _r(-t), _r(x1), _r(h), 0.0])
+        # The flange bent back along the side.
+        fx0, fx1 = sorted((sign * w / 2, sign * (w / 2 + t)))
+        b.boxes.append(["ear", _r(fx0), 0.0, 0.0, _r(fx1), _r(h), _r(min(0.025, _mm(size["d"])))])
+        # A mounting slot near the top and bottom of every unit.
+        cx = sign * (w + frame) / 4
+        units = max(1, round((size["h"] + U_CLEARANCE_MM) / U_MM))
+        for k in range(units):
+            for off in (6.35, U_MM - 6.35):
+                cy = _mm(k * U_MM + off)
+                if cy > h - 0.003:
+                    continue
+                b.boxes.append(["mouth", _r(cx - 0.0045), _r(cy - 0.0032), _r(-t - 0.0001),
+                                _r(cx + 0.0045), _r(cy + 0.0032), _r(-t)])
+
+
+def _lay_face(b: _Builder, face: _Face, ports: list[dict], bays: list[dict],
+              size: dict, finish: str):
+    m = size["margin"]
+    my = 1.5 if size["h"] < 60 else 3.0
+    length = face.length * 1000 - 2 * m
+    short = face.short * 1000 - 2 * my
+    if length <= 0 or short <= 0:
+        return
+    groups = _groups(ports, finish == "panel")
+    centre = finish in ("panel", "module")
+    leds = finish == "switch" and face.face == FRONT
+    if leds and groups:
+        # The system light, in the left margin.
+        b.led(face, "SYS", m / 2, my + short - LED_MM[1], LED_MM[0], LED_MM[1])
+    if not bays:
+        _place_ports(b, face, groups, m, my, length, short, centre, leds)
+        return
+    if not groups:
+        _place_bays(b, face, bays, m, my, length, short, _mm(size["d"]))
+        return
+    need = _needed_width(groups, short)
+    want = len(bays) * BAY_WANT_W_MM + (len(bays) - 1) * BAY_GAP_MM
+    if need + GAP_LEVELS[0][1] + want <= length:
+        used = _place_ports(b, face, groups, m, my, need, short, False, leds)
+        x = m + used + GAP_LEVELS[0][1]
+        _place_bays(b, face, bays, x, my, m + length - x, short, _mm(size["d"]))
+        return
+    top = _plan(groups, length, short / 2)
+    if short / 2 >= BAY_MIN_H_MM and top["scale"] >= 1.0:
+        ph = top["height"]
+        _place_ports(b, face, groups, m, my + short - ph, length, ph, centre, leds)
+        bh = short - ph - BAY_GAP_MM
+        _place_bays(b, face, bays, m, my, length, bh, _mm(size["d"]))
+        return
+    # The ports get what the slots leave, at least 40%; the slots at least
+    # a fifth.
+    width = min(max(length - want - GAP_LEVELS[0][1], length * 0.4),
+                length * 0.8 - GAP_LEVELS[0][1])
+    used = _place_ports(b, face, groups, m, my, width, short, False, leds)
+    x = m + used + GAP_LEVELS[0][1]
+    _place_bays(b, face, bays, x, my, m + length - x, short, _mm(size["d"]))
+
+
+def layout(spec: dict, slot=None) -> dict:
+    """The generated model for ``spec``: ``{v, finish, size, boxes, covers,
+    labels, planes, ports, bays, leds, box}``. Lengths in metres; a box is
+    ``[material, x0, y0, z0, x1, y1, z1]``. A module given ``slot`` (``[w,
+    h, d]`` mm, from its host's ``bays``) fills it. The same spec always
+    gives the same layout."""
+    finish = _finish(spec)
+    size = _size(spec, finish, slot)
+    w, h, d = _mm(size["w"]), _mm(size["h"]), _mm(size["d"])
+    b = _Builder()
+    body = "face" if spec["kind"] == "module" else "body"
+    b.boxes.append([body, _r(-w / 2), 0.0, 0.0, _r(w / 2), _r(h), _r(d)])
+    if size["frame"]:
+        _ears(b, size)
+    front = _Face(FRONT, w, h, 0.0)
+    rear = _Face(REAR, w, h, d)
+    _lay_face(b, front, [p for p in spec["ports"] if p["face"] == FRONT],
+              spec.get("bays") or [], size, finish)
+    _lay_face(b, rear, [p for p in spec["ports"] if p["face"] == REAR], [], size, finish)
+    # One printed sheet per face that has numbers, just off the face.
+    for face in (front, rear):
+        if any(lab[0] == face.face for lab in b.labels):
+            z = _r(face.z + face.out * 0.0001)
+            b.planes.append([face.face, _r(-w / 2), 0.0, _r(w / 2), _r(h), z])
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    parts = (list(b.boxes) + [c for cover in b.covers.values() for c in cover]
+             + [["led", *box] for box in b.leds.values()])
+    for _m, *v in parts:
+        lo = [min(lo[i], v[i]) for i in range(3)]
+        hi = [max(hi[i], v[i + 3]) for i in range(3)]
+    for _f, x0, y0, x1, y1, z in b.planes:
+        lo = [min(lo[0], x0), min(lo[1], y0), min(lo[2], z)]
+        hi = [max(hi[0], x1), max(hi[1], y1), max(hi[2], z)]
+    return {
+        "v": GENERATOR_VERSION, "generated": True, "finish": finish,
+        "size": [_r(w), _r(h), _r(d)],
+        "boxes": b.boxes, "covers": b.covers, "labels": b.labels, "planes": b.planes,
+        "ports": b.ports, "bays": b.bays, "leds": b.leds,
+        "box": [[_r(x) for x in lo], [_r(x) for x in hi]],
+    }
+
+
+def anchors(doc: dict) -> dict:
+    """The anchors doc a scan of the generated model would store
+    (api.model_anchors.scan): its ports with their openings, its bays and
+    their covers, its lights. No port covers."""
+    out = {"v": 1, "box": doc["box"], "bays": {}, "empties": {}, "ports": {},
+           "leds": {}, "port_covers": {}, "generated": True, "empty_mode": "filler"}
+    node = 0
+    for name, bay in doc["bays"].items():
+        out["bays"][name] = {"node": node, "m": bay["m"]}
+        out["empties"][name] = node + 1
+        node += 2
+    for name, p in doc["ports"].items():
+        out["ports"][name] = {"node": node, "p": p["p"], "n": p["n"], "s": p["s"],
+                              "u": p["u"]}
+        node += 1
+    for led_id, box in (doc.get("leds") or {}).items():
+        out["leds"][led_id] = {"node": node, "led_material": True,
+                               "box": [box[:3], box[3:]]}
+        node += 1
+    return out
+
+
+#: What a generated switch's lights show (api.led_state): the system light
+#: the device's status, each port light its interface.
+LED_BINDINGS = {"SYS": {"source": "device.status"},
+                "port:*": {"source": "interface.oper_status"}}
+
+
+def version(doc: dict) -> str:
+    raw = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+# ── per type, memoised ──────────────────────────────────────────────────────
+
+#: Layouts by owner, kept briefly: a room asks for the same types many times
+#: in one request. A template save forgets its owner's (``forget``).
+_MEMO: dict = {}
+_MEMO_LOCK = threading.Lock()
+MEMO_SECONDS = 30.0
+MEMO_MAX = 1024
+
+
+def _key(owner) -> tuple:
+    return (owner._meta.label_lower, str(owner.pk))
+
+
+def forget(owner_or_key) -> None:
+    key = owner_or_key if isinstance(owner_or_key, tuple) else _key(owner_or_key)
+    with _MEMO_LOCK:
+        for k in [k for k in _MEMO if k[:2] == key]:
+            del _MEMO[k]
+
+
+def _clean_slot(slot) -> tuple | None:
+    if not slot:
+        return None
+    try:
+        w, h, d = (float(v) for v in slot)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (w, h, d)):
+        return None
+    # A real slot: a few mm to a couple of metres.
+    if not (5 <= w <= 2000 and 5 <= h <= 2000 and 5 <= d <= 2000):
+        return None
+    return (round(w, 1), round(h, 1), round(d, 1))
+
+
+def generated(owner, slot=None) -> dict:
+    """``{"doc": layout, "anchors": anchors doc, "version": token}`` for a
+    device or module type (memoised for a short while)."""
+    slot = _clean_slot(slot)
+    key = (*_key(owner), slot)
+    now = time.monotonic()
+    with _MEMO_LOCK:
+        hit = _MEMO.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    doc = layout(spec_of(owner), slot)
+    out = {"doc": doc, "anchors": anchors(doc), "version": version(doc)}
+    with _MEMO_LOCK:
+        if len(_MEMO) >= MEMO_MAX:
+            for k in [k for k, v in _MEMO.items() if v[0] <= now] or list(_MEMO)[:MEMO_MAX // 2]:
+                _MEMO.pop(k, None)
+        _MEMO[key] = (now + MEMO_SECONDS, out)
+    return out
+
+
+# ── which types generate ────────────────────────────────────────────────────
+
+def generates(dt) -> bool:
+    """Whether a device type draws a generated model: it has no uploaded
+    model, rack units or a recorded size, and no front face uploaded by
+    hand or from the library - a type with a real photo keeps drawing its
+    photo box. Generated and pack faces
+    don't count (a generated model's own images leave it generated)."""
+    if dt is None or dt.model_3d:
+        return False
+    # 0U gear with no size stays the flat tile it always was.
+    if not dt.u_height and not (dt.width_mm or dt.height_mm or dt.depth_mm):
+        return False
+    if dt.front_image:
+        made = dt.images_generated if isinstance(dt.images_generated, dict) else {}
+        if "front" not in made:
+            return False
+    return True
+
+
+class GeneratedOwner:
+    """What a model's owner offers the anchor readers (api.model_ports,
+    api.led_state, api.port_plugs) for a generated model."""
+
+    generated = True
+    model_3d = None
+    model_3d_far = None
+    model_3d_fit = OPTIONS["fit"]
+    model_3d_up = OPTIONS["up"]
+    model_3d_front = OPTIONS["front"]
+    model_ports = None
+
+    def __init__(self, dt, built: dict):
+        self.type = dt
+        self.pk = dt.pk
+        self.id = dt.id
+        self.built = built
+        self.model_anchors = built["anchors"]
+        self.model_leds = LED_BINDINGS if self.model_anchors.get("leds") else None
+
+    @property
+    def version(self) -> str:
+        return self.built["version"]
+
+
+def generated_owner(device):
+    """The generated model a device draws, or None: a device with no model
+    of its own whose type generates."""
+    if device.model_3d:
+        return None
+    dt = device.device_type
+    if not generates(dt):
+        return None
+    cache = device.__dict__.setdefault("_generated_owner", {})
+    if "owner" not in cache:
+        cache["owner"] = GeneratedOwner(dt, generated(dt))
+    return cache["owner"]
+
+
+def slot_of(owner, bay_name: str):
+    """The slot ``[w, h, d]`` (mm) a generated chassis has for a bay."""
+    bay = (owner.built["doc"].get("bays") or {}).get(bay_name) if owner else None
+    return bay.get("slot") if bay else None
+
+
+def module_anchors(owner, module_type, bay_name: str) -> dict:
+    """A module type's anchors as the model a bay draws: its uploaded
+    model's, else - in a generated chassis - the one generated for the
+    bay's slot."""
+    if module_type is None:
+        return {}
+    if module_type.model_3d:
+        return module_type.model_anchors or {}
+    if not getattr(owner, "generated", False):
+        return {}
+    slot = slot_of(owner, bay_name)
+    return generated(module_type, slot)["anchors"] if slot else {}
+
+
+def slot_param(slot) -> str:
+    return ",".join(f"{v:g}" for v in slot)
+
+
+def type_url(dt) -> str:
+    return f"/api/device-types/{dt.pk}/model-generated/?v={generated(dt)['version']}"
+
+
+def module_url(mt, slot=None) -> str:
+    built = generated(mt, slot)
+    q = f"slot={slot_param(slot)}&" if slot else ""
+    return f"/api/module-types/{mt.pk}/model-generated/?{q}v={built['version']}"
+
+
+def parse_slot(raw) -> tuple | None:
+    if not raw:
+        return None
+    return _clean_slot(str(raw).split(",")) if len(str(raw)) < 64 else None
+
+
+def respond(built: dict):
+    """The layout as a JSON answer: the browser builds the model from it."""
+    from rest_framework.response import Response
+
+    resp = Response(built["doc"])
+    resp["Cache-Control"] = "private, max-age=86400"
+    return resp
+
+
+def connect_signals() -> None:
+    """Forget a type's layout when one of its templates or its size
+    changes."""
+    from django.db.models.signals import post_delete, post_save
+
+    from . import models as m
+
+    def owner_of(instance):
+        for attr in ("device_type", "module_type"):
+            if getattr(instance, f"{attr}_id", None):
+                label = "api.devicetype" if attr == "device_type" else "api.moduletype"
+                return (label, str(getattr(instance, f"{attr}_id")))
+        return None
+
+    def on_template(sender, instance, **kwargs):
+        key = owner_of(instance)
+        if key:
+            forget(key)
+
+    def on_type(sender, instance, **kwargs):
+        forget(instance)
+
+    templates = [
+        m.InterfaceTemplate, m.FrontPortTemplate, m.RearPortTemplate,
+        m.ConsolePortTemplate, m.ConsoleServerPortTemplate, m.AuxPortTemplate,
+        m.PowerPortTemplate, m.PowerOutletTemplate, m.ModuleBayTemplate,
+        m.ModuleInterfaceTemplate, m.ModulePowerPortTemplate,
+        m.ModuleRearPortTemplate, m.ModuleFrontPortTemplate,
+    ]
+    for model in templates:
+        post_save.connect(on_template, sender=model, weak=False,
+                          dispatch_uid=f"model_generated:{model.__name__}:save")
+        post_delete.connect(on_template, sender=model, weak=False,
+                            dispatch_uid=f"model_generated:{model.__name__}:delete")
+    for model in (m.DeviceType, m.ModuleType):
+        post_save.connect(on_type, sender=model, weak=False,
+                          dispatch_uid=f"model_generated:{model.__name__}:save")

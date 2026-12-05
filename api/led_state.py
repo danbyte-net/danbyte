@@ -461,14 +461,14 @@ class LedStates:
         ring hides (api.stack_links). ``self.stacks`` lists the stacks."""
         from .anchor_names import chassis_interface, module_interface
         from .dcim_choices import STACK_INTERFACE_TYPES, STACK_POWER_PORT_TYPES
-        from .model_3d import effective_owner, has_bays, installed_parts
+        from .model_3d import drawn_owner, has_bays, installed_parts
         from .models import render_module_name
         from .port_covers import has_covers, hidden_covers, stack_covers
         from .port_plugs import accessories_of, has_ports, plugs
         from .stack_links import stacks as stack_links
 
         devices = list(devices)
-        owners = {d.id: effective_owner(d) for d in devices}
+        owners = {d.id: drawn_owner(d) for d in devices}
         lit = [d for d in devices
                if owners[d.id] is not None and _led_ids(owners[d.id].model_anchors)]
         lit_ids = {d.id for d in lit}

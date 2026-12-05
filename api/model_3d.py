@@ -212,6 +212,17 @@ def effective_owner(device):
     return None
 
 
+def drawn_owner(device):
+    """The owner of the model a device draws: its own model's, its type's,
+    else the generated one (api.model_generated), else None."""
+    owner = effective_owner(device)
+    if owner is not None:
+        return owner
+    from .model_generated import generated_owner
+
+    return generated_owner(device)
+
+
 def has_bays(owner) -> bool:
     return bool(owner is not None and (owner.model_anchors or {}).get("bays"))
 
@@ -238,7 +249,7 @@ def installed_parts(devices, user=None, tenant=None, *, names: bool = True) -> N
     from .natural import natural_key
 
     devices = list(devices)
-    wanted = [d for d in devices if has_bays(effective_owner(d))]
+    wanted = [d for d in devices if has_bays(drawn_owner(d))]
     for d in devices:
         d._installed_parts = []
     if not wanted:
@@ -285,10 +296,14 @@ def parts_of(device) -> list:
     return device._installed_parts
 
 
-def _part_urls(device, row) -> dict | None:
+def _part_urls(device, row, owner=None) -> dict | None:
     mt = row["type"]
-    if mt is None or not mt.model_3d:
+    if mt is None:
         return None
+    if not mt.model_3d:
+        # In a generated chassis a module without a model is generated to
+        # fit its slot (api.model_generated).
+        return _generated_part(device, row, owner)
     if row["type_viewable"]:
         return {"url": type_url(mt), "far_url": far_type_url(mt)}
     m = row["module"]
@@ -299,7 +314,44 @@ def _part_urls(device, row) -> dict | None:
     }
 
 
-def effective(device, type_viewable: bool = False, *, load_parts: bool = True) -> dict | None:
+def _generated_part(device, row, owner) -> dict | None:
+    from . import model_generated as gen
+
+    if not getattr(owner, "generated", False):
+        return None
+    slot = gen.slot_of(owner, row["name"])
+    if not slot:
+        return None
+    mt = row["type"]
+    if row["type_viewable"]:
+        return {"url": gen.module_url(mt, slot), "far_url": None}
+    built = gen.generated(mt, slot)
+    return {"url": (f"/api/devices/{device.pk}/model-generated/?module={row['module'].pk}"
+                    f"&slot={gen.slot_param(slot)}&v={built['version']}"),
+            "far_url": None}
+
+
+def _generated_effective(device, owner, type_viewable: bool, load_parts: bool) -> dict:
+    """``effective`` for a device drawing a generated model: the layout's
+    URL (the type's when the reader may view it, else the device's), fitted
+    as authored, its bays' parts generated where they have no model."""
+    from . import model_generated as gen
+
+    url = (gen.type_url(owner.type) if type_viewable
+           else f"/api/devices/{device.pk}/model-generated/?v={owner.version}")
+    out = {"url": url, "far_url": None, "source": "type", **gen.OPTIONS,
+           "bays": [], "empty_mode": "filler", "generated": True}
+    if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
+        out["bays"] = [
+            {"name": r["name"], "position": r["position"],
+             "installed": r["module"] is not None, "part": _part_urls(device, r, owner)}
+            for r in parts_of(device)
+        ]
+    return out
+
+
+def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
+              generate: bool = True) -> dict | None:
     """What the 3D room draws for ``device``: ``{url, far_url, source, fit,
     up, front, bays, empty_mode}`` or None. An inherited model points at the
     type's URL when the reader may view the type, so every device of it
@@ -310,10 +362,19 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True) -
     ``bay:`` anchors, api.model_anchors): each ``{name, position, installed,
     part}``, ``part`` the installed module type's model URLs (``url``,
     ``far_url``) or null. Call ``installed_parts`` first for many devices;
-    with ``load_parts`` False a device it wasn't called for lists none."""
+    with ``load_parts`` False a device it wasn't called for lists none.
+
+    A device with no model whose type generates one (api.model_generated)
+    gets that, marked ``generated``, unless ``generate`` is False (a list,
+    which never pays for the layouts)."""
     owner = effective_owner(device)
     if owner is None:
-        return None
+        if not generate:
+            return None
+        from .model_generated import generated_owner
+
+        gen = generated_owner(device)
+        return _generated_effective(device, gen, type_viewable, load_parts) if gen else None
     source = "device" if owner is device else "type"
     shared = source == "type" and type_viewable
     out = {

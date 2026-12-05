@@ -92,20 +92,28 @@ def _reference_rows(dt) -> list[dict]:
 def token(dt, rows: list[dict] | None = None) -> str:
     """What the generated images depend on, hashed: the model file, how it
     is fitted, the face frame and each reference module's model."""
+    from . import model_generated as gen
     from .model_3d import version_of
 
-    if not dt.model_3d:
+    generated_model = gen.generates(dt)
+    if not dt.model_3d and not generated_model:
         return ""
     rows = _reference_rows(dt) if rows is None else rows
-    parts = [
-        version_of(dt.model_3d), dt.model_3d_fit, dt.model_3d_up, dt.model_3d_front,
-        json.dumps(frame_mm(dt)),
-        *(str(getattr(dt, f) or "") for f in ("width_mm", "height_mm", "depth_mm")),
-    ]
+    if generated_model:
+        # A generated model (#544) is its layout.
+        parts = [f"generated={gen.generated(dt)['version']}", json.dumps(frame_mm(dt))]
+    else:
+        parts = [
+            version_of(dt.model_3d), dt.model_3d_fit, dt.model_3d_up, dt.model_3d_front,
+            json.dumps(frame_mm(dt)),
+            *(str(getattr(dt, f) or "") for f in ("width_mm", "height_mm", "depth_mm")),
+        ]
     for r in rows:
         mt = r["type"]
         if mt is not None and mt.model_3d:
             parts.append(f"{r['name']}={r['position']}={mt.id}={version_of(mt.model_3d)}")
+        elif mt is not None and generated_model:
+            parts.append(f"{r['name']}={r['position']}={mt.id}=generated")
     return hashlib.sha256("\u0000".join(parts).encode()).hexdigest()[:16]
 
 
@@ -147,10 +155,17 @@ def pack_current(dt, rows: list[dict] | None = None) -> bool:
 
 def pending(dt, current: str | None = None) -> bool:
     """A type with a model whose images are missing or were made from an
-    older model state. Faces made by hand don't count: they stay."""
-    if not dt.model_3d:
-        return False
+    older model state. Faces made by hand don't count: they stay. A type
+    drawing a generated model (#544) needs no images; only ones made from
+    an older layout are pending."""
     made = generated(dt)
+    if not dt.model_3d:
+        from .model_generated import generates
+
+        if not made or not generates(dt):
+            return False
+        current = token(dt) if current is None else current
+        return any(made.get(face) not in (None, current) for face in FACES)
     pack_ok = None
     for face in FACES:
         f = getattr(dt, f"{face}_image")
@@ -252,8 +267,12 @@ def validate_reference(dt, value, user=None, tenant=None):
         raise ValidationError("Map module bay names to module type ids.")
     if len(value) > 256:
         raise ValidationError("Too many bays.")
+    from .model_generated import generates
+
     bays = set(dt.module_bay_templates.values_list("name", flat=True))
     anchored = set(((dt.model_anchors or {}).get("bays") or {}).keys())
+    # A generated chassis (#544) generates its modules too.
+    any_module = generates(dt)
     errors: dict[str, str] = {}
     ids: dict[str, str] = {}
     for bay, mt_id in value.items():
@@ -279,7 +298,7 @@ def validate_reference(dt, value, user=None, tenant=None):
         mt = found.get(mt_id)
         if mt is None:
             errors[bay] = "No such module type."
-        elif not mt.model_3d:
+        elif not mt.model_3d and not any_module:
             errors[bay] = f"{mt.name} has no 3D model."
         else:
             out[bay] = str(mt.id)
@@ -345,10 +364,13 @@ def type_payload(dt, user=None, tenant=None) -> dict:
     send back with the images."""
     from auth_api import rbac
 
+    from . import model_generated as gen
     from .model_3d import far_type_url, options_of, type_url
     from .models import ModuleType, render_module_name
 
     rows = _reference_rows(dt)
+    # A type without a model renders its generated one (#544), modules too.
+    owner = gen.GeneratedOwner(dt, gen.generated(dt)) if gen.generates(dt) else None
     visible = set()
     want = {r["type"].id for r in rows if r["type"] is not None}
     if want:
@@ -361,8 +383,10 @@ def type_payload(dt, user=None, tenant=None) -> dict:
     for r in rows:
         mt = r["type"] if r["type"] is not None and r["type"].id in visible else None
         part = None
-        if mt is not None and mt.model_3d:
-            part = {"url": type_url(mt), "far_url": far_type_url(mt)}
+        slot = gen.slot_of(owner, r["name"]) if owner is not None else None
+        if mt is not None and (mt.model_3d or slot):
+            part = ({"url": type_url(mt), "far_url": far_type_url(mt)} if mt.model_3d
+                    else {"url": gen.module_url(mt, slot), "far_url": None})
             pos = r["position"]
             owners.append(("interface", mt.interface_templates.all(),
                            lambda n, pos=pos: render_module_name(n, pos)))
@@ -380,11 +404,16 @@ def type_payload(dt, user=None, tenant=None) -> dict:
         })
     mode = (dt.model_anchors or {}).get("empty_mode")
     current = token(dt, rows)
+    if dt.model_3d:
+        model = {"url": type_url(dt), **options_of(dt),
+                 "empty_mode": mode if mode in ("filler", "hole", "nothing") else "filler"}
+    elif owner is not None:
+        model = {"url": gen.type_url(dt), **gen.OPTIONS, "empty_mode": "filler",
+                 "generated": True}
+    else:
+        model = None
     return {
-        "model": {
-            "url": type_url(dt), **options_of(dt),
-            "empty_mode": mode if mode in ("filler", "hole", "nothing") else "filler",
-        } if dt.model_3d else None,
+        "model": model,
         "size_mm": {f: float(getattr(dt, f)) if getattr(dt, f) is not None else None
                     for f in ("width_mm", "height_mm", "depth_mm")},
         "frame_mm": frame_mm(dt),
@@ -528,9 +557,10 @@ def store(dt, request) -> dict:
     from rest_framework.exceptions import ValidationError
 
     from .face_ports import drop_calibration, validate_image_ports_doc
+    from .model_generated import generates
 
     data = request.data
-    if not dt.model_3d:
+    if not dt.model_3d and not generates(dt):
         raise ValidationError({"detail": "The type has no 3D model."})
     current = token(dt)
     if data.get("token") != current:

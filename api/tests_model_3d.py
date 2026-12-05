@@ -311,8 +311,10 @@ class DeviceModelTests(_Base):
     def test_no_model(self):
         self.assertEqual(self.client.get(f"/api/devices/{self.device.id}/model/").status_code,
                          404)
-        self.assertIsNone(
-            self.client.get(f"/api/devices/{self.device.id}/").json()["model_3d_effective"]
+        # It draws the model generated from its type instead (#544).
+        self.assertTrue(
+            self.client.get(f"/api/devices/{self.device.id}/").json()
+            ["model_3d_effective"]["generated"]
         )
 
     def test_export_carries_options_not_the_file(self):
@@ -344,7 +346,11 @@ class SceneTests(_Base):
         self.assertEqual(dev["id"], str(self.device.id))
         self.assertEqual(dev["u_height"], 1)
         self.assertEqual(dev["depth_mm"], 400.0)
-        self.assertIsNone(dev["model"])
+        # No model: it draws the one generated from its type (#544), shared
+        # through the type's URL.
+        self.assertTrue(dev["model"]["generated"])
+        self.assertTrue(dev["model"]["url"].startswith(
+            f"/api/device-types/{self.dt.id}/model-generated/"))
 
     def test_inherited_model_uses_the_type_url(self):
         self._upload(f"/api/device-types/{self.dt.id}/model/")

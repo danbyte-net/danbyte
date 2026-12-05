@@ -190,10 +190,20 @@ class PreviewPanelTests(_Panels):
 
     def test_no_model_no_preview_model(self):
         self.dt.model_3d.delete(save=True)
+        # 0U with no size: no generated model either (#544).
+        self.dt.u_height = 0
+        self.dt.width_mm = None
+        self.dt.save()
         self.admin()
         prev = self.tile_panel(self.far_tile).json()["preview"]
         self.assertIsNone(prev["model"])
         self.assertIsNone(prev["model_ports"])
+
+    def test_no_model_previews_the_generated_one(self):
+        self.dt.model_3d.delete(save=True)
+        self.admin()
+        prev = self.tile_panel(self.far_tile).json()["preview"]
+        self.assertTrue(prev["model"]["generated"])
 
     def test_no_preview_when_the_layout_leaves_it_out(self):
         from .models import PanelLayout

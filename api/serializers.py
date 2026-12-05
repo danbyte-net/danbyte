@@ -2951,7 +2951,8 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
     cf_model = "devicetype"
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
-                            "model_ports", "model_3d_far", "model_3d_scan")
+                            "model_ports", "model_3d_far", "model_3d_scan",
+                            "model_3d_generated")
     manufacturer = ManufacturerMiniSerializer(read_only=True)
     manufacturer_id = TenantScopedPrimaryKeyRelatedField(
         source="manufacturer", queryset=Manufacturer.objects.all(),
@@ -2984,6 +2985,7 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
     # anchors hold (api.model_anchors).
     model_3d_far = serializers.SerializerMethodField()
     model_3d_scan = serializers.SerializerMethodField()
+    model_3d_generated = serializers.SerializerMethodField()
 
     def get_model_3d(self, obj) -> str | None:
         from .model_3d import type_url
@@ -3001,6 +3003,20 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
         from .model_anchors import report_for
 
         return report_for(obj)
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_model_3d_generated(self, obj):
+        """The model Danbyte generates while the type has none (#544):
+        ``{url, bays, model_ports}``, or null."""
+        from .model_anchors import port_doc
+        from .model_generated import GeneratedOwner, generated, generates, type_url
+
+        if not generates(obj):
+            return None
+        built = generated(obj)
+        return {"url": type_url(obj), "bays": len(built["doc"]["bays"]),
+                "model_ports": port_doc(GeneratedOwner(obj, built), [])}
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_platform(self, obj):
@@ -3329,7 +3345,7 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
                   "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
                   "rack_mount",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
-                  "model_ports", "model_3d_far", "model_3d_scan",
+                  "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
                   *LIFECYCLE_FIELDS,
                   "tags", "tag_ids", "device_count", "component_count", "component_counts",
@@ -3338,6 +3354,7 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
         read_only_fields = ["id", "device_count", "component_count",
                   "sensor_count", "document_count",
                   "front_image", "rear_image", "model_3d", "model_3d_far", "model_3d_scan",
+                  "model_3d_generated",
                   "iso_image", "image_leds", "images_pending", "images_source",
                             "lifecycle_state", "created_at", "updated_at"]
 
@@ -3618,6 +3635,14 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
 
         # Its bays only where the view loaded them (DeviceViewSet.get_object,
         # scoped to the reader): never a module query per listed row.
+        return effective(obj, load_parts=False, generate=False) or self._generated_model(obj)
+
+    @detail_only(None)
+    def _generated_model(self, obj):
+        """The generated model a device without one draws (#544,
+        api.model_generated) - off the list, which never pays for it."""
+        from .model_3d import effective
+
         return effective(obj, load_parts=False)
     site = SiteRegionMiniSerializer(read_only=True)
     primary_ip = serializers.SerializerMethodField()
@@ -6094,6 +6119,7 @@ class ModuleTypeSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
     model_3d = serializers.SerializerMethodField()
     model_3d_far = serializers.SerializerMethodField()
     model_3d_scan = serializers.SerializerMethodField()
+    model_3d_generated = serializers.SerializerMethodField()
 
     def get_model_3d(self, obj) -> str | None:
         from .model_3d import type_url
@@ -6112,17 +6138,27 @@ class ModuleTypeSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
 
         return report_for(obj)
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_model_3d_generated(self, obj):
+        """The model Danbyte generates while the module type has none
+        (#544): ``{url}`` at its own size, or null."""
+        from .model_generated import module_url
+
+        return None if obj.model_3d else {"url": module_url(obj)}
+
     class Meta:
         model = ModuleType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
                   "part_number", "description", "faceplate", "cooling_method",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
-                  "model_3d_far", "model_3d_scan",
+                  "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
                   "tags", "tag_ids", "interface_template_count",
                   "module_count", "document_count", "created_at", "updated_at"]
         read_only_fields = ["id", "model_3d", "model_3d_far", "model_3d_scan",
-                            "document_count", "created_at", "updated_at"]
+                            "model_3d_generated", "document_count", "created_at",
+                            "updated_at"]
 
 
 class ModuleInterfaceTemplateSerializer(serializers.ModelSerializer):

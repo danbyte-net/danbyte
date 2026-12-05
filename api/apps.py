@@ -43,6 +43,10 @@ class ApiConfig(AppConfig):
         from .search_index import connect_signals
 
         connect_signals()
+        # A generated 3D model's layout follows its type's templates (#544).
+        from . import model_generated
+
+        model_generated.connect_signals()
         # Stored cable routes go out of date when their tiles or trays move.
         from . import cable_routing
 

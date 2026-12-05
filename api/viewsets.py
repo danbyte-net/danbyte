@@ -3910,6 +3910,21 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
             out, DeviceTypeSerializer(dt, context=self.get_serializer_context()).data
         )
 
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The 3D model Danbyte generates for a type without one (#544,
+        api.model_generated): its layout, which the browser builds the model
+        from. 404 when the type has a model, or a face photo of its own."""
+        from django.http import Http404
+
+        from . import model_generated
+
+        dt = self.get_object()
+        if not model_generated.generates(dt):
+            raise Http404("The type draws its own model or photo.")
+        return model_generated.respond(model_generated.generated(dt))
+
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get", "post"], url_path="studio",
             parser_classes=[MultiPartParser, FormParser])
@@ -4396,6 +4411,33 @@ class DeviceViewSet(
         return model_3d.respond(
             out, DeviceSerializer(device, context=self.get_serializer_context()).data
         )
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The generated 3D model the device draws (#544,
+        api.model_generated), for a reader who may view the device but not
+        its type; ``module=<id>`` with ``slot=w,h,d`` an installed module's,
+        generated for its bay. 404 when it draws a model of its own."""
+        from django.http import Http404
+
+        from . import model_3d, model_generated
+
+        # get_object loaded its parts, scoped to the reader.
+        device = self.get_object()
+        module_id = request.query_params.get("module")
+        if not module_id:
+            owner = model_generated.generated_owner(device)
+            if owner is None:
+                raise Http404("No generated model.")
+            return model_generated.respond(owner.built)
+        row = next((r for r in model_3d.parts_of(device)
+                    if r["module"] is not None and str(r["module"].pk) == str(module_id)), None)
+        mt = row["type"] if row else None
+        if mt is None or mt.model_3d:
+            raise Http404("No generated model.")
+        slot = model_generated.parse_slot(request.query_params.get("slot"))
+        return model_generated.respond(model_generated.generated(mt, slot))
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"],
@@ -7298,6 +7340,23 @@ class ModuleTypeViewSet(TenantScopedViewSet):
         return model_3d.respond(
             out, ModuleTypeSerializer(mt, context=self.get_serializer_context()).data
         )
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The 3D model Danbyte generates for a module type without one
+        (#544, api.model_generated); ``slot=w,h,d`` (mm, from the host's
+        layout) sizes it to fill a generated chassis' bay. 404 when the
+        module type has a model."""
+        from django.http import Http404
+
+        from . import model_generated
+
+        mt = self.get_object()
+        if mt.model_3d:
+            raise Http404("The module type has its own model.")
+        slot = model_generated.parse_slot(request.query_params.get("slot"))
+        return model_generated.respond(model_generated.generated(mt, slot))
 
 
 class ModuleInterfaceTemplateViewSet(NameRangeCreateMixin, TenantScopedViewSet):

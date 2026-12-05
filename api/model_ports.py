@@ -140,10 +140,12 @@ def anchored_model_ports(device) -> dict | None:
     anchor matches, ``{module}`` → the bay's position, ``{position}`` → the
     stack member). None when none apply."""
     from .anchor_names import chassis_port, module_port, prime
-    from .model_3d import effective_owner, has_bays, parts_of
+    from .model_3d import drawn_owner, has_bays, parts_of
     from .model_anchors import port_doc
+    from .model_generated import module_anchors
 
-    owner = effective_owner(device)
+    # A generated model's anchors place its ports as a scanned one's do.
+    owner = drawn_owner(device)
     anchors = (owner.model_anchors or {}) if owner is not None else {}
     if not anchors:
         return None
@@ -151,7 +153,7 @@ def anchored_model_ports(device) -> dict | None:
     if has_bays(owner):
         for row in parts_of(device):
             mt = row["type"]
-            mod = (mt.model_anchors or {}) if mt is not None and mt.model_3d else {}
+            mod = module_anchors(owner, mt, row["name"])
             if not mod.get("ports"):
                 continue
             parts.append((
@@ -265,9 +267,17 @@ def payload(obj) -> dict:
     """What the ``model-ports/`` action answers: the object's own mapping and
     its version; on a device also the mapping it draws and where that comes
     from (``anchors`` / ``own`` / ``type`` / null)."""
-    from .models import Device
+    from .model_generated import generates
+    from .models import Device, DeviceType
 
     out = {"model_ports": obj.model_ports, "version": doc_version(obj.model_ports)}
+    if isinstance(obj, DeviceType) and generates(obj):
+        # A generated model names its ports: nothing to map by hand.
+        from .model_anchors import port_doc
+        from .model_generated import GeneratedOwner, generated
+
+        out["effective"] = port_doc(GeneratedOwner(obj, generated(obj)), [])
+        out["source"] = "anchors" if out["effective"] else None
     if isinstance(obj, Device):
         eff = effective_model_ports(obj)
         out["effective"] = eff

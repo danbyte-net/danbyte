@@ -1,0 +1,419 @@
+"""Generated 3D models (#544, api.model_generated): the layout a type
+without a model draws - its size, openings, slots and the anchors that make
+it behave as an uploaded model - and where it is served and used."""
+from __future__ import annotations
+
+import itertools
+
+from django.contrib.auth.models import User
+from django.test import SimpleTestCase
+
+from auth_api.models import UserProfile
+
+from . import model_generated as gen
+from .models import (
+    Device,
+    DeviceType,
+    FrontPortTemplate,
+    InterfaceTemplate,
+    Module,
+    ModuleBay,
+    ModuleBayTemplate,
+    ModuleFrontPortTemplate,
+    ModuleInterfaceTemplate,
+    ModuleRearPortTemplate,
+    ModuleType,
+    PowerPortTemplate,
+    RearPortTemplate,
+    materialize_device_components,
+)
+from .tests_model_anchors import _Base, chassis
+
+
+def _ports(kind, n, type_, face="front", fmt="{}"):
+    return [{"kind": kind, "name": fmt.format(i + 1), "type": type_, "face": face,
+             "mgmt": False} for i in range(n)]
+
+
+def _spec(ports=(), bays=(), **kw):
+    spec = {"kind": "device", "u": 1, "rack_width": "full", "width_mm": None,
+            "height_mm": None, "depth_mm": None, "ears": None, "ear_mm": None,
+            "ports": list(ports), "bays": [{"name": b, "position": p} for b, p in bays]}
+    spec.update(kw)
+    return spec
+
+
+def _module(ports):
+    return {"kind": "module", "ports": list(ports), "bays": []}
+
+
+def _rims(doc, face="front"):
+    """Each port's housing as (x0, y0, x1, y1) on ``face``, by name."""
+    out = {}
+    for name, p in doc["ports"].items():
+        if (p["n"][2] < 0) != (face == "front"):
+            continue
+        w, h = p["s"]
+        if p["u"][1]:
+            w, h = h, w
+        out[name] = (p["p"][0] - w / 2, p["p"][1] - h / 2, p["p"][0] + w / 2, p["p"][1] + h / 2)
+    return out
+
+
+def _overlap(a, b, eps=1e-6):
+    return a[0] < b[2] - eps and b[0] < a[2] - eps and a[1] < b[3] - eps and b[1] < a[3] - eps
+
+
+class LayoutTests(SimpleTestCase):
+    def assertNoOverlaps(self, rects):
+        for (na, a), (nb, b) in itertools.combinations(rects.items(), 2):
+            self.assertFalse(_overlap(a, b), f"{na} overlaps {nb}")
+
+    def assertInside(self, rects, box):
+        (x0, y0, _z0), (x1, y1, _z1) = box
+        for name, r in rects.items():
+            self.assertTrue(x0 - 1e-6 <= r[0] and r[2] <= x1 + 1e-6, name)
+            self.assertTrue(y0 - 1e-6 <= r[1] and r[3] <= y1 + 1e-6, name)
+
+    def test_24_port_panel(self):
+        spec = _spec(_ports("front-port", 24, "8p8c") + _ports("rear-port", 24, "lc", "rear", "R{}"))
+        doc = gen.layout(spec)
+        self.assertEqual(doc["finish"], "panel")
+        # A 19-inch 1U body with ears across the rack face; a shallow panel.
+        self.assertEqual(doc["size"], [0.44, round(44.45 * 1 / 1000 - 0.0008, 6), 0.1])
+        self.assertAlmostEqual(doc["box"][1][0] - doc["box"][0][0], 0.4826, places=6)
+        front = _rims(doc)
+        self.assertEqual(len(front), 24)
+        # One row, numbered left to right as seen from the front (-X).
+        self.assertEqual(len({round(r[1], 6) for r in front.values()}), 1)
+        xs = [front[str(i)][0] for i in range(1, 25)]
+        self.assertEqual(xs, sorted(xs, reverse=True))
+        self.assertEqual(doc["ports"]["1"]["s"], [0.014, 0.012])
+        self.assertNoOverlaps(front)
+        self.assertInside(front, doc["box"])
+        # Rear ports on the rear face, facing +Z, with LC openings.
+        rear = _rims(doc, "rear")
+        self.assertEqual(len(rear), 24)
+        self.assertEqual(doc["ports"]["R1"]["n"], [0.0, 0.0, 1.0])
+        self.assertEqual(doc["ports"]["R1"]["s"], [0.013, 0.009])
+        self.assertNoOverlaps(rear)
+        # A printed number per front port; a panel has no lights.
+        self.assertEqual(sorted(lab[1] for lab in doc["labels"] if lab[0] == "front"),
+                         sorted(str(i) for i in range(1, 25)))
+        self.assertEqual(doc["leds"], {})
+        # The same spec always gives the same model.
+        self.assertEqual(gen.layout(spec), doc)
+        self.assertEqual(gen.version(gen.layout(spec)), gen.version(doc))
+
+    def test_48_plus_4_switch(self):
+        spec = _spec(_ports("interface", 48, "1000base-t", fmt="Gi1/0/{}")
+                     + _ports("interface", 4, "10gbase-x-sfpp", fmt="Te1/1/{}")
+                     + _ports("console-port", 1, "rj-45", fmt="con{}")
+                     + _ports("power-port", 2, "iec-60320-c14", "rear", "PS{}"))
+        doc = gen.layout(spec)
+        self.assertEqual(doc["finish"], "switch")
+        front = _rims(doc)
+        self.assertEqual(len(front), 53)
+        self.assertNoOverlaps(front)
+        self.assertInside(front, doc["box"])
+        # Copper pairs up: 1 over 2, 3 over 4, in two rows of 24.
+        g1, g2, g3 = (doc["ports"][f"Gi1/0/{i}"]["p"] for i in (1, 2, 3))
+        self.assertEqual(g1[0], g2[0])
+        self.assertGreater(g1[1], g2[1])
+        self.assertGreater(g1[0], g3[0])
+        self.assertEqual(len({round(r[1], 6) for n, r in front.items() if n.startswith("Gi")}), 2)
+        # Openings by type: RJ45 jacks, SFP+ cages; inlets on the rear.
+        self.assertEqual(doc["ports"]["Gi1/0/1"]["s"], [0.014, 0.012])
+        self.assertEqual(doc["ports"]["Te1/1/1"]["s"], [0.014, 0.0095])
+        self.assertEqual(doc["ports"]["PS1"]["n"], [0.0, 0.0, 1.0])
+        self.assertEqual(doc["ports"]["PS1"]["s"], [0.028, 0.02])
+        # A light per interface and the system light.
+        self.assertIn("SYS", doc["leds"])
+        self.assertEqual(sum(k.startswith("port:") for k in doc["leds"]), 52)
+
+    def test_insert_panel_slots(self):
+        doc = gen.layout(_spec(bays=[("Slot 1", "1"), ("Slot 2", "2"), ("Slot 3", "3")]))
+        self.assertEqual(list(doc["bays"]), ["Slot 1", "Slot 2", "Slot 3"])
+        self.assertEqual(list(doc["covers"]), ["Slot 1", "Slot 2", "Slot 3"])
+        slots = [doc["bays"][f"Slot {i}"]["slot"] for i in (1, 2, 3)]
+        # Three equal slots side by side across the face, left to right.
+        self.assertEqual(len({tuple(s) for s in slots}), 1)
+        w, h, _d = slots[0]
+        self.assertGreater(w, 3 * h)
+        xs = [doc["bays"][f"Slot {i}"]["m"][3] for i in (1, 2, 3)]
+        self.assertEqual(xs, sorted(xs, reverse=True))
+        a = gen.anchors(doc)
+        self.assertEqual(set(a["bays"]), {"Slot 1", "Slot 2", "Slot 3"})
+        self.assertEqual(set(a["empties"]), {"Slot 1", "Slot 2", "Slot 3"})
+
+    def test_lc_insert_fills_its_slot(self):
+        host = gen.layout(_spec(bays=[("Slot 1", "1"), ("Slot 2", "2"), ("Slot 3", "3")]))
+        slot = host["bays"]["Slot 2"]["slot"]
+        mod = gen.layout(_module(_ports("front-port", 6, "lc", fmt="{{module}}/{}")
+                                 + _ports("rear-port", 1, "mpo", "rear", "{{module}}/R")), slot)
+        self.assertEqual(mod["finish"], "module")
+        self.assertEqual(mod["size"][:2], [round(slot[0] / 1000, 6), round(slot[1] / 1000, 6)])
+        front = _rims(mod)
+        self.assertEqual(len(front), 6)
+        self.assertNoOverlaps(front)
+        self.assertInside(front, mod["box"])
+        # The origin is the mount point: the face's bottom edge, centred.
+        self.assertAlmostEqual(mod["box"][0][1], 0.0)
+        self.assertAlmostEqual(mod["box"][0][0], -mod["box"][1][0], places=6)
+        self.assertIn("{module}/1", mod["ports"])
+        self.assertEqual(mod["ports"]["{module}/R"]["n"], [0.0, 0.0, 1.0])
+
+    def test_modular_switch_with_sfp_module(self):
+        host = gen.layout(_spec(bays=[(f"NM{i}", str(i)) for i in range(1, 5)], u=2))
+        slots = {b: v["slot"] for b, v in host["bays"].items()}
+        self.assertEqual(len(slots), 4)
+        # Four slots in two rows of two in 2U, none overlapping.
+        rects = {}
+        for b, v in host["bays"].items():
+            w, h = slots[b][0] / 1000, slots[b][1] / 1000
+            x, y = v["m"][3], v["m"][7]
+            rects[b] = (x - w / 2, y, x + w / 2, y + h)
+        self.assertNoOverlaps(rects)
+        self.assertEqual(len({round(r[1], 4) for r in rects.values()}), 2)
+        mod = gen.layout(_module(_ports("interface", 8, "10gbase-x-sfpp",
+                                        fmt="Te1/{{module}}/{}")), slots["NM2"])
+        front = _rims(mod)
+        self.assertEqual(len(front), 8)
+        self.assertNoOverlaps(front)
+        self.assertInside(front, mod["box"])
+        self.assertEqual(mod["ports"]["Te1/{module}/1"]["s"], [0.014, 0.0095])
+
+    def test_desktop_unit_with_its_size(self):
+        doc = gen.layout(_spec(_ports("interface", 8, "1000base-t"), u=0, width_mm=250,
+                               height_mm=30, depth_mm=150))
+        self.assertEqual(doc["size"], [0.25, 0.03, 0.15])
+        # No ears: the box is the body plus what stands out of its faces.
+        self.assertAlmostEqual(doc["box"][0][0], -0.125)
+        self.assertAlmostEqual(doc["box"][1][0], 0.125)
+        front = _rims(doc)
+        self.assertEqual(len(front), 8)
+        self.assertNoOverlaps(front)
+        self.assertInside(front, doc["box"])
+
+    def test_half_width_and_tall_strips(self):
+        half = gen.layout(_spec(_ports("interface", 8, "1000base-t"), rack_width="half"))
+        self.assertEqual(half["size"][0], 0.217)
+        strip = gen.layout(_spec(_ports("power-outlet", 24, "iec-60320-c13"), u=0,
+                                 width_mm=55, height_mm=1600, depth_mm=60))
+        rects = _rims(strip)
+        self.assertEqual(len(rects), 24)
+        self.assertNoOverlaps(rects)
+        self.assertInside(rects, strip["box"])
+        # Laid out down the strip, the openings turned with it.
+        self.assertEqual(strip["ports"]["1"]["u"], [0.0, 1.0, 0.0])
+        self.assertGreater(strip["ports"]["1"]["p"][1], strip["ports"]["2"]["p"][1])
+
+    def test_many_ports_shrink_to_fit(self):
+        doc = gen.layout(_spec(_ports("front-port", 96, "8p8c")))
+        front = _rims(doc)
+        self.assertEqual(len(front), 96)
+        self.assertNoOverlaps(front)
+        self.assertInside(front, doc["box"])
+        self.assertLess(doc["ports"]["1"]["s"][0], 0.014)
+
+    def test_one_port(self):
+        doc = gen.layout(_spec(_ports("interface", 1, "1000base-t")))
+        self.assertEqual(len(doc["ports"]), 1)
+
+    def test_anchors_are_a_scan(self):
+        doc = gen.layout(_spec(_ports("interface", 2, "1000base-t"), bays=[("PS1", "1")]))
+        a = gen.anchors(doc)
+        self.assertEqual(a["box"], doc["box"])
+        self.assertEqual(set(a["ports"]), {"1", "2"})
+        port = a["ports"]["1"]
+        self.assertEqual(set(port), {"node", "p", "n", "s", "u"})
+        self.assertEqual(len(a["bays"]["PS1"]["m"]), 16)
+        self.assertTrue(all(v["led_material"] for v in a["leds"].values()))
+
+    def test_box_holds_every_part(self):
+        doc = gen.layout(_spec(_ports("interface", 4, "1000base-t")
+                               + _ports("power-port", 1, "iec-60320-c14", "rear"),
+                               bays=[("NM", "1")]))
+        (x0, y0, z0), (x1, y1, z1) = doc["box"]
+        parts = list(doc["boxes"]) + [c for cs in doc["covers"].values() for c in cs]
+        for _m, a, b, c, d, e, f in parts:
+            self.assertTrue(x0 <= a and d <= x1 and y0 <= b and e <= y1 and z0 <= c and f <= z1)
+
+
+class SharedCasesTests(SimpleTestCase):
+    def test_the_browser_cases_are_current(self):
+        import json
+
+        from .model_generated_cases import CASES_PATH, cases
+
+        stored = json.loads(CASES_PATH.read_text())
+        self.assertEqual(stored, json.loads(json.dumps(cases())),
+                         "Rewrite them: api.model_generated_cases.write()")
+
+
+class GeneratedTypeTests(_Base):
+    """Types without a model, served and drawn."""
+
+    def setUp(self):
+        super().setUp()
+        self.panel = DeviceType.objects.create(tenant=self.tenant, name="Panel 24",
+                                               u_height=1, manufacturer=self.mfr)
+        for i in range(1, 25):
+            rp = RearPortTemplate.objects.create(device_type=self.panel, name=f"R{i}",
+                                                 type="8p8c")
+            FrontPortTemplate.objects.create(device_type=self.panel, name=str(i), type="8p8c",
+                                             rear_port_template=rp)
+
+    def test_type_serves_its_layout(self):
+        res = self.client.get(f"/api/device-types/{self.panel.id}/model-generated/")
+        self.assertEqual(res.status_code, 200, res.content)
+        doc = res.json()
+        self.assertTrue(doc["generated"])
+        self.assertEqual(len(doc["ports"]), 48)
+        detail = self.client.get(f"/api/device-types/{self.panel.id}/").json()
+        self.assertTrue(detail["model_3d_generated"]["url"].startswith(
+            f"/api/device-types/{self.panel.id}/model-generated/?v="))
+        self.assertEqual(len(detail["model_3d_generated"]["model_ports"]["ports"]), 48)
+        ports = self.client.get(f"/api/device-types/{self.panel.id}/model-ports/").json()
+        self.assertEqual(ports["source"], "anchors")
+        self.assertEqual(len(ports["effective"]["ports"]), 48)
+
+    def test_a_type_with_a_model_or_photo_is_untouched(self):
+        self._upload(f"/api/device-types/{self.dt.id}/model/", chassis())
+        res = self.client.get(f"/api/device-types/{self.dt.id}/model-generated/")
+        self.assertEqual(res.status_code, 404)
+        self.assertIsNone(self.client.get(
+            f"/api/device-types/{self.dt.id}/").json()["model_3d_generated"])
+        self.panel.front_image = "devicetype-images/front.png"
+        self.panel.save()
+        self.assertFalse(gen.generates(self.panel))
+        # Faces rendered from the generated model leave it generated.
+        self.panel.images_generated = {"front": "abc"}
+        self.assertTrue(gen.generates(self.panel))
+
+    def test_other_tenants_type_is_not_served(self):
+        theirs = DeviceType.objects.create(tenant=self.other, name="Theirs", u_height=1)
+        bob = User.objects.create_user("bob", "b@x", "x")
+        UserProfile.objects.create(user=bob, role="admin").tenants.add(self.tenant)
+        self._login(bob)
+        res = self.client.get(f"/api/device-types/{theirs.id}/model-generated/")
+        self.assertIn(res.status_code, (403, 404))
+
+    def test_device_draws_it_and_its_ports_are_markers(self):
+        dev = Device.objects.create(tenant=self.tenant, name="pp1", device_type=self.panel,
+                                    site=self.site)
+        materialize_device_components(dev)
+        eff = self.client.get(f"/api/devices/{dev.id}/").json()["model_3d_effective"]
+        self.assertTrue(eff["generated"])
+        self.assertEqual((eff["fit"], eff["up"], eff["front"]), ("native", "y", "-z"))
+        # The detail read points at the device's own copy, as for any model.
+        self.assertTrue(eff["url"].startswith(f"/api/devices/{dev.id}/model-generated/?v="))
+        # A list never pays for the layout.
+        rows = self.client.get("/api/devices/").json()["results"]
+        row = next(r for r in rows if r["id"] == str(dev.id))
+        self.assertIsNone(row["model_3d_effective"])
+        fp = self.client.get(f"/api/devices/{dev.id}/face-ports/").json()
+        names = {p["name"] for p in fp["model"]}
+        self.assertEqual(names, {str(i) for i in range(1, 25)} | {f"R{i}" for i in range(1, 25)})
+        # Each marker is the component it names.
+        self.assertTrue(all(p["id"] for p in fp["model"]))
+        port = next(p for p in fp["model"] if p["name"] == "1")
+        self.assertEqual(port["n"], [0.0, 0.0, -1.0])
+        self.assertIn("s", port)
+        own = self.client.get(f"/api/devices/{dev.id}/model-generated/")
+        self.assertEqual(own.status_code, 200)
+
+    def test_template_changes_reach_the_layout(self):
+        first = gen.generated(self.panel)["version"]
+        InterfaceTemplate.objects.create(device_type=self.panel, name="mgmt",
+                                         type="1000base-t")
+        self.assertNotEqual(gen.generated(self.panel)["version"], first)
+
+    def test_studio_renders_the_generated_model(self):
+        st = self.client.get(f"/api/device-types/{self.panel.id}/studio/").json()
+        self.assertTrue(st["model"]["generated"])
+        self.assertTrue(st["token"])
+        self.assertFalse(st["pending"])
+
+
+class GeneratedModuleTests(_Base):
+    """A 3-slot insert panel with an LC insert in slot 2."""
+
+    def setUp(self):
+        super().setUp()
+        self.host = DeviceType.objects.create(tenant=self.tenant, name="Insert panel",
+                                              u_height=1, manufacturer=self.mfr)
+        for i in (1, 2, 3):
+            ModuleBayTemplate.objects.create(device_type=self.host, name=f"Slot {i}",
+                                             position=str(i))
+        self.insert = ModuleType.objects.create(tenant=self.tenant, name="LC6",
+                                                manufacturer=self.mfr)
+        rp = ModuleRearPortTemplate.objects.create(module_type=self.insert, name="{module}/R",
+                                                   type="mpo", positions=6)
+        for i in range(1, 7):
+            ModuleFrontPortTemplate.objects.create(module_type=self.insert,
+                                                   name=f"{{module}}/{i}", type="lc",
+                                                   rear_port_template=rp, rear_port_position=i)
+        self.dev = Device.objects.create(tenant=self.tenant, name="ip1", device_type=self.host,
+                                         site=self.site)
+        for i in (1, 2, 3):
+            ModuleBay.objects.get_or_create(device=self.dev, name=f"Slot {i}",
+                                            defaults={"position": str(i)})
+        bay = ModuleBay.objects.get(device=self.dev, name="Slot 2")
+        Module.objects.create(device=self.dev, module_bay=bay, module_type=self.insert)
+
+    def test_the_insert_is_generated_for_its_slot(self):
+        eff = self.client.get(f"/api/devices/{self.dev.id}/").json()["model_3d_effective"]
+        bays = {b["name"]: b for b in eff["bays"]}
+        self.assertEqual(list(bays), ["Slot 1", "Slot 2", "Slot 3"])
+        part = bays["Slot 2"]["part"]
+        self.assertIsNone(bays["Slot 1"]["part"])
+        self.assertTrue(part["url"].startswith(
+            f"/api/module-types/{self.insert.id}/model-generated/?slot="))
+        doc = self.client.get(part["url"]).json()
+        slot = gen.generated(self.host)["doc"]["bays"]["Slot 2"]["slot"]
+        self.assertEqual(doc["size"][:2], [round(slot[0] / 1000, 6), round(slot[1] / 1000, 6)])
+
+    def test_its_ports_land_in_slot_2(self):
+        from .model_ports import effective_model_ports
+
+        doc = effective_model_ports(Device.objects.get(pk=self.dev.pk))
+        names = {p["name"]: p for p in doc["ports"]}
+        self.assertIn("2/1", names)
+        self.assertIn("2/R", names)
+        # Slot 2 is the middle third of the face.
+        x = names["2/1"]["p"][0]
+        self.assertTrue(1 / 3 - 0.05 < x < 2 / 3 + 0.05, x)
+        self.assertEqual(names["2/R"]["n"], [0.0, 0.0, 1.0])
+
+    def test_module_type_serves_its_own_layout(self):
+        res = self.client.get(f"/api/module-types/{self.insert.id}/model-generated/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.json()["ports"]), 7)
+        detail = self.client.get(f"/api/module-types/{self.insert.id}/").json()
+        self.assertTrue(detail["model_3d_generated"]["url"].startswith(
+            f"/api/module-types/{self.insert.id}/model-generated/"))
+
+    def test_a_reader_without_the_module_type_gets_it_through_the_device(self):
+        mod = Module.objects.get(device=self.dev)
+        slot = gen.slot_param(gen.generated(self.host)["doc"]["bays"]["Slot 2"]["slot"])
+        res = self.client.get(f"/api/devices/{self.dev.id}/model-generated/",
+                              {"module": str(mod.id), "slot": slot})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.json()["ports"]), 7)
+        bad = self.client.get(f"/api/devices/{self.dev.id}/model-generated/",
+                              {"module": "00000000-0000-0000-0000-000000000000"})
+        self.assertEqual(bad.status_code, 404)
+
+    def test_switch_lights_bind_to_their_ports(self):
+        sw = DeviceType.objects.create(tenant=self.tenant, name="SW8", u_height=1)
+        for i in range(1, 9):
+            InterfaceTemplate.objects.create(device_type=sw, name=f"Gi1/0/{i}",
+                                             type="1000base-t")
+        PowerPortTemplate.objects.create(device_type=sw, name="PS1", type="iec-60320-c14")
+        dev = Device.objects.create(tenant=self.tenant, name="sw8", device_type=sw,
+                                    site=self.site)
+        owner = gen.generated_owner(dev)
+        self.assertEqual(owner.model_leds["port:*"]["source"], "interface.oper_status")
+        self.assertIn("port:Gi1/0/1", owner.model_anchors["leds"])
+        self.assertIn("PS1", owner.model_anchors["ports"])
