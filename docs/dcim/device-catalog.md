@@ -421,7 +421,9 @@ A device type can carry a **3D model** of the hardware. The
 [3D room view](../features/floor-plans.md#the-3d-room-view) draws every
 device of the type that stands on the floor with it, fitted to the
 hardware's size. A [device](devices.md#3d-model) can have its own model,
-which wins over its type's.
+which wins over its type's. A type without one draws a model Danbyte
+[generates](model-packs.md#generated-models) from its size and components;
+the card reads **Model: Generated** and the viewer shows it.
 
 A type with a model shows it on its Overview in a **3D model** viewer at
 the top of the right-hand column. The model stands the way the room stands

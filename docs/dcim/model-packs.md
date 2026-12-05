@@ -282,9 +282,75 @@ Module models come from the module type. A reader who may view the device
 and its modules but not the module types still sees them: the device serves
 them (`/api/devices/{id}/module-model/{module id}/`).
 
+## Generated models {#generated-models}
+
+A device type or module type with no uploaded model is still drawn as one:
+Danbyte **generates** it from what the type records, so a patch panel, a
+keystone panel or a modular switch you made yourself shows up in 3D with no
+Blender step. Define 24 front ports and you get a 24-port panel.
+
+**The body.** The type's **Width**, **Height** and **Depth** where they are
+recorded, else the rack face: a 440 mm body by its rack units (44.45 mm
+each, a little shorter), half that for half-width gear. Rack ears span the
+482.6 mm face when the type has them - its
+[rack mounting](device-catalog.md#rack-mounting) says so, or, with none
+recorded, it is full-width rack gear. Without a depth: 100 mm for a patch
+panel, 350 mm for other 1U gear, 500 mm from 2U up, 200 mm for 0U and
+desktop gear. A patch panel (front or rear ports, no interfaces) is dark
+powder coat, other gear mid grey.
+
+**The openings.** Every component that takes a cable gets one, at the size
+of its connector - the port boxes the [photo ports](#generated-images) use:
+an RJ45 jack's housing, an SFP, QSFP or OSFP cage, an LC or MPO adapter, a
+USB port, an IEC inlet. Interfaces without a physical port (virtual,
+wireless, cellular) are left out.
+
+| Component | Where | Laid out |
+|---|---|---|
+| Interfaces | Front | A block per connector; ten or more pair up, 1 over 2, as on a switch. A light beside each port and a system light. Management interfaces in their own block. |
+| Front ports | Front | Rows of up to 24, left to right, as on a patch panel. |
+| Console, console server and aux ports, power outlets | Front | A block each. |
+| Rear ports, power ports (inlets) | Rear | The same blocks on the rear face. |
+| Module bays | Front | Equal slots sharing the face, each with a blank plate. |
+
+Each port carries a small printed number, the last number in its name. A
+face too small for its ports closes the gaps up first, then drops the
+numbers, then shrinks the openings together. A 0U strip taller than wide
+is laid out down its length. The layout is the same every time for the
+same type.
+
+**Modules.** An installed module type with no model of its own is
+generated to fill its slot, its ports on its face (`{module}` resolved to
+the bay's position, as for every module). A module type's own viewer draws
+it at the size its ports need. In a chassis with an uploaded model a module
+without one still shows the bay's cover.
+
+**It behaves as a model.** The generated model names its ports, bays,
+covers and lights as the [export spec](#names-the-models-carry) does, so
+port markers, cables ending at ports, port lights from cabling and SNMP,
+the plugs in cabled ports, module assembly and
+[Generate images](#generated-images) all work with it. Its port lights
+follow the interfaces' state and its system light the device's status.
+
+**Where it shows.** The type's and its devices' **3D model** card reads
+**Model: Generated**, and the viewer is labelled *Generated*. On a device's
+**Panel** the generated model is offered as **3D**, never as the first view.
+Racks and floor plans draw it like any model - one shared copy for every
+device of the type.
+
+**A type with a real photo is left alone.** A type whose front image was
+uploaded by hand or from the library keeps drawing its photo box. Images
+generated from the generated model keep it generated. 0U gear with no
+recorded size stays the flat tile it always was.
+
+**A nicer model.** Upload one on the type's **3D model** card, or install a
+[model pack](#installing-in-the-app) that has the type. Either replaces the
+generated model at once; removing the upload brings it back.
+
 ## Generated images
 
-A device type with a model can have its rack-face images made from it:
+A device type with a model - uploaded, or [generated](#generated-models) -
+can have its rack-face images made from it:
 **Generate images** on the type's **3D model** card. The browser renders
 the model - with the same loader, materials and studio light as the 3D
 viewer - and shows what it made before anything is stored:
@@ -1567,6 +1633,9 @@ links only there; its next import creates the documents.
 | `GET/POST/DELETE /api/module-types/{id}/model/` | A module type's model, as for device types. View / change on the module type. |
 | `GET/POST/DELETE /api/{device-types,module-types,devices}/{id}/model-far/` | The far copy. Needs the full model first; removing the full model removes it too. |
 | `GET /api/devices/{id}/module-model/{module id}/` (and `module-model-far/`) | An installed module's model, through its device. |
+| `GET /api/device-types/{id}/model-generated/` | A type's [generated model](#generated-models): its layout as JSON - `size`, `boxes` (`[material, x0, y0, z0, x1, y1, z1]`, metres, front on z = 0 facing -Z), `covers` and `bays` by bay name (a bay's `slot` is `[w, h, d]` mm), `ports` (`p`, `n`, `s`, `u`, `kind`), `leds`, `labels`, `planes` and `box`. 404 for a type with a model or its own photo. View on the type. |
+| `GET /api/module-types/{id}/model-generated/` | A module type's generated model; `?slot=w,h,d` (mm, a bay's `slot`) fills that slot. 404 with a model. View on the module type. |
+| `GET /api/devices/{id}/model-generated/` | The generated model a device draws; `?module=<id>&slot=w,h,d` an installed module's. For a reader who may view the device but not the type. |
 | `GET /api/device-types/{id}/studio/` | What the image renderer needs: the model, `frame_mm` (`[width, height]`), the bays with their reference modules' models and `leds`, the components by name (`ports`: `[kind, type]`), the `token` of the model state, `pending`, `generated`, `hand_made` and `sources` (as `images_source` below). View on the type. |
 | `POST /api/device-types/{id}/studio/` | Stores a rendered set (multipart): `front_image`, `rear_image`, `iso_image` (WebP or PNG), `image_ports` and `image_leds` (JSON), `token` (a stale one answers 400) and `overwrite` - the hand-made targets to replace, comma-separated. Answers `written`, `kept` and the type. Change on the type. |
 | `GET /api/devices/{id}/studio/` | The same for a device's own faces: its components, its modules' LED bindings, the port covers to hide (`covers`, `bay_covers`) and the plugs in its cabled ports (`plugs`), as on `/api/device-leds/`. View on the device. |
@@ -1587,7 +1656,11 @@ An upload's answer carries `model_scan`: `summary`, `counts` (`bays`,
 carries the same as `model_3d_scan`. A device's `model_3d_effective` (and the
 floor plan scene's device `model`) adds `far_url`, `empty_mode` and `bays`:
 each of its module bays with `installed` and the installed module type's
-model URLs as `part` (`url`, `far_url`), or null.
+model URLs as `part` (`url`, `far_url`), or null. A generated model is
+marked `generated: true` (fit `native`, up `y`, front `-z`); a list read
+leaves it out. A device type's and module type's detail reads carry
+`model_3d_generated` (`{url, bays, model_ports}` on a type, `{url}` on a
+module type) while they generate one, else null.
 
 `/api/device-leds/` answers `{as_of, poll_seconds, devices, stacks}`. Each device
 the reader may view has `leds` (the chassis' lit lights by id, such as

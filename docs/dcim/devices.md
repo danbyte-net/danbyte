@@ -356,7 +356,9 @@ Rendered / Bare, and the card shows for a model alone too. Its header says
 whose model it is: **From type** or **Own model**. With no rack-face photo
 the model leads; with a photo the photo leads, and once you pick **3D** it
 leads for you on every device until you pick a photo view again (kept in
-this browser).
+this browser). A device whose type has no model draws the one Danbyte
+[generates](model-packs.md#generated-models), headed **Generated**; it is
+offered as **3D** but never leads.
 
 The viewer moves like every [3D view](../features/floor-plans.md#navigate-3d):
 click a point to pivot on it, drag to orbit, right-drag to pan, scroll to

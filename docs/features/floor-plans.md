@@ -766,7 +766,10 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
       the model's settings say - **Fit to size** fits it to the device's
       own size, else its type's. The model wins over the box. The box - or
       the flat tile for 0U gear - stands in while the model loads, and stays
-      if it fails to;
+      if it fails to. A type with neither a model nor a photo of its own
+      draws the model Danbyte
+      [generates](../dcim/model-packs.md#generated-models) from its size and
+      components, in racks too;
     - **0U, unmeasured, with no model**, as the flat tile it always was.
 
     Click selects one (its card says *On the floor*), double-click flies to
