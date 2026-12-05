@@ -360,6 +360,12 @@ generated from the generated model keep it generated.
 [model pack](#installing-in-the-app) that has the type. Either replaces the
 generated model at once; removing the upload brings it back.
 
+**A change shows at once.** Adding, changing or removing one of the type's
+components, bays or its size gives it a new layout on every web worker as
+the change is saved (the layout's revision is kept in the shared cache).
+The model's URL carries its version, so a browser never keeps an old layout
+under a new URL.
+
 ## Generated images
 
 A device type with a model - uploaded, or [generated](#generated-models) -
@@ -1646,7 +1652,7 @@ links only there; its next import creates the documents.
 | `GET/POST/DELETE /api/module-types/{id}/model/` | A module type's model, as for device types. View / change on the module type. |
 | `GET/POST/DELETE /api/{device-types,module-types,devices}/{id}/model-far/` | The far copy. Needs the full model first; removing the full model removes it too. |
 | `GET /api/devices/{id}/module-model/{module id}/` (and `module-model-far/`) | An installed module's model, through its device. |
-| `GET /api/device-types/{id}/model-generated/` | A type's [generated model](#generated-models): its layout as JSON - `size`, `boxes` (`[material, x0, y0, z0, x1, y1, z1]`, metres, front on z = 0 facing -Z), `covers` and `bays` by bay name (a bay's `slot` is `[w, h, d]` mm), `ports` (`p`, `n`, `s`, `u`, `kind`), `leds`, `labels`, `planes` and `box`. 404 for a type with a model or its own photo. View on the type. |
+| `GET /api/device-types/{id}/model-generated/` | A type's [generated model](#generated-models): its layout as JSON - `size`, `boxes` (`[material, x0, y0, z0, x1, y1, z1]`, metres, front on z = 0 facing -Z), `covers` and `bays` by bay name (a bay's `slot` is `[w, h, d]` mm), `ports` (`p`, `n`, `s`, `u`, `kind`), `leds`, `labels`, `planes` and `box`. 404 for a type with a model or its own photo. `?v=` is the layout's version, as the detail read's `model_3d_generated.url` gives it: the answer is that version, cached for a day, or - when the type has changed since - the current layout sent `no-store`; without `v` it is sent `no-cache`. The same holds for the two rows below. View on the type. |
 | `GET /api/module-types/{id}/model-generated/` | A module type's generated model; `?slot=w,h,d` (mm, a bay's `slot`) fills that slot. 404 with a model. View on the module type. |
 | `GET /api/devices/{id}/model-generated/` | The generated model a device draws; `?module=<id>&slot=w,h,d` an installed module's. For a reader who may view the device but not the type. |
 | `GET /api/device-types/{id}/studio/` | What the image renderer needs: the model, `frame_mm` (`[width, height]`), the bays with their reference modules' models and `leds`, the components by name (`ports`: `[kind, type]`), the `token` of the model state, `pending`, `generated`, `hand_made` and `sources` (as `images_source` below). View on the type. |

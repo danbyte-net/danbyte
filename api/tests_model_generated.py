@@ -559,3 +559,69 @@ class BodyHeightRuleTests(_Base):
         self.assertIsNone(self.dt.height_mm)
         self.assertEqual(float(self.dt.depth_mm), 300.0)
         self.assertTrue(any(n.startswith("height_mm: 445") for n in notes), notes)
+
+
+class SharedRevisionTests(_Base):
+    """#561: every worker serves a type's new layout as soon as a change
+    commits, and a versioned URL never answers with another version for
+    the browser to keep."""
+
+    def setUp(self):
+        super().setUp()
+        self.sw = DeviceType.objects.create(tenant=self.tenant, name="SW", u_height=1,
+                                            manufacturer=self.mfr, model_3d_generate=True)
+        for i in range(1, 5):
+            InterfaceTemplate.objects.create(device_type=self.sw, name=f"Gi1/0/{i}",
+                                             type="1000base-t")
+
+    def test_another_worker_sees_a_change_at_once(self):
+        from unittest import mock
+
+        old = gen.generated(self.sw)
+        # A second worker that laid the type out before the change.
+        other_worker = dict(gen._MEMO)
+        with self.captureOnCommitCallbacks(execute=True):
+            InterfaceTemplate.objects.create(device_type=self.sw, name="Gi1/0/5",
+                                             type="1000base-t")
+        with mock.patch.object(gen, "_MEMO", other_worker):
+            new = gen.generated(self.sw)
+        self.assertNotEqual(new["version"], old["version"])
+        self.assertEqual(len(new["doc"]["ports"]), 5)
+
+    def test_a_versioned_url_returns_its_version(self):
+        url = self.client.get(f"/api/device-types/{self.sw.id}/").json()[
+            "model_3d_generated"]["url"]
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        old = url.rsplit("v=", 1)[1]
+        self.assertEqual(gen.version(res.json()), old)
+        # A write that sends no signal: this worker's memo still holds the
+        # old layout under the current revision.
+        InterfaceTemplate.objects.filter(device_type=self.sw).update(type="10gbase-x-sfpp")
+        new = gen.version(gen.layout(gen.spec_of(self.sw)))
+        self.assertNotEqual(new, old)
+        base = f"/api/device-types/{self.sw.id}/model-generated/"
+        res = self.client.get(f"{base}?v={new}")
+        self.assertEqual(gen.version(res.json()), new)
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        # The old version is gone: the current layout, never kept.
+        res = self.client.get(f"{base}?v={old}")
+        self.assertEqual(gen.version(res.json()), new)
+        self.assertEqual(res["Cache-Control"], "no-store")
+        self.assertEqual(self.client.get(f"{base}?v=bogus")["Cache-Control"], "no-store")
+        self.assertEqual(self.client.get(base)["Cache-Control"], "private, no-cache")
+        dev = Device.objects.create(tenant=self.tenant, name="sw1", device_type=self.sw,
+                                    site=self.site)
+        res = self.client.get(f"/api/devices/{dev.id}/model-generated/?v={new}")
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        res = self.client.get(f"/api/devices/{dev.id}/model-generated/?v={old}")
+        self.assertEqual(res["Cache-Control"], "no-store")
+
+    def test_without_the_shared_cache_nothing_is_memoised(self):
+        from unittest import mock
+
+        with mock.patch.object(gen, "revision", return_value=None):
+            first = gen.generated(self.sw)
+            InterfaceTemplate.objects.filter(device_type=self.sw).update(type="10gbase-x-sfpp")
+            self.assertNotEqual(gen.generated(self.sw)["version"], first["version"])

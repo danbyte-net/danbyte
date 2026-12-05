@@ -3923,7 +3923,7 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         dt = self.get_object()
         if not model_generated.generates(dt):
             raise Http404("The type draws its own model or photo.")
-        return model_generated.respond(model_generated.generated(dt))
+        return model_generated.respond(request, dt)
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get", "post"], url_path="studio",
@@ -4430,14 +4430,14 @@ class DeviceViewSet(
             owner = model_generated.generated_owner(device)
             if owner is None:
                 raise Http404("No generated model.")
-            return model_generated.respond(owner.built)
+            return model_generated.respond(request, owner.type, built=owner.built)
         row = next((r for r in model_3d.parts_of(device)
                     if r["module"] is not None and str(r["module"].pk) == str(module_id)), None)
         mt = row["type"] if row else None
         if mt is None or mt.model_3d:
             raise Http404("No generated model.")
         slot = model_generated.parse_slot(request.query_params.get("slot"))
-        return model_generated.respond(model_generated.generated(mt, slot))
+        return model_generated.respond(request, mt, slot)
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"],
@@ -7356,7 +7356,7 @@ class ModuleTypeViewSet(TenantScopedViewSet):
         if mt.model_3d:
             raise Http404("The module type has its own model.")
         slot = model_generated.parse_slot(request.query_params.get("slot"))
-        return model_generated.respond(model_generated.generated(mt, slot))
+        return model_generated.respond(request, mt, slot)
 
 
 class ModuleInterfaceTemplateViewSet(NameRangeCreateMixin, TenantScopedViewSet):

@@ -35,6 +35,7 @@ import math
 import re
 import threading
 import time
+import uuid
 
 GENERATOR_VERSION = 1
 #: A generated model is fitted as authored: its own size, in metres.
@@ -783,23 +784,73 @@ def version(doc: dict) -> str:
 
 # ── per type, memoised ──────────────────────────────────────────────────────
 
-#: Layouts by owner, kept briefly: a room asks for the same types many times
-#: in one request. A template save forgets its owner's (``forget``).
+#: A type's layout is memoised per process under its **revision** (#561): a
+#: token in the shared cache (Redis) that a save or delete of the type or
+#: one of its templates replaces once its transaction commits (``forget``).
+#: Every worker reads the revision on each call, so none serves an older
+#: layout after a change; layouts under an old revision are never read
+#: again. A layout is kept briefly even within a revision - a room asks for
+#: the same types many times in one request - so a write that sends no
+#: signal (a bulk update) still shows within ``MEMO_SECONDS``. Without the
+#: shared cache nothing is memoised.
 _MEMO: dict = {}
 _MEMO_LOCK = threading.Lock()
 MEMO_SECONDS = 30.0
 MEMO_MAX = 1024
+REV_PREFIX = "model-generated:rev"
 
 
 def _key(owner) -> tuple:
     return (owner._meta.label_lower, str(owner.pk))
 
 
-def forget(owner_or_key) -> None:
-    key = owner_or_key if isinstance(owner_or_key, tuple) else _key(owner_or_key)
+def _rev_key(key: tuple) -> str:
+    return f"{REV_PREFIX}:{key[0]}:{key[1]}"
+
+
+def revision(key: tuple) -> str | None:
+    """The owner's current revision, or None when the shared cache can't be
+    read."""
+    from django.core.cache import cache
+
+    name = _rev_key(key)
+    try:
+        rev = cache.get(name)
+        if rev is None:
+            rev = uuid.uuid4().hex
+            # add() so two cold readers agree on one revision.
+            if not cache.add(name, rev, None):
+                rev = cache.get(name) or rev
+        return rev
+    except Exception:  # noqa: BLE001 - no shared cache: no memo
+        return None
+
+
+def _drop(key: tuple) -> None:
     with _MEMO_LOCK:
         for k in [k for k in _MEMO if k[:2] == key]:
             del _MEMO[k]
+
+
+def _bump(key: tuple) -> None:
+    from django.core.cache import cache
+
+    try:
+        cache.set(_rev_key(key), uuid.uuid4().hex, None)
+    except Exception:  # noqa: BLE001 - a cache outage must not fail a save
+        pass
+    _drop(key)
+
+
+def forget(owner_or_key) -> None:
+    """A new revision for the owner once the current transaction commits
+    (at once outside one): every worker then lays it out afresh. This
+    process forgets its copy at once too."""
+    from django.db import transaction
+
+    key = owner_or_key if isinstance(owner_or_key, tuple) else _key(owner_or_key)
+    _drop(key)
+    transaction.on_commit(lambda: _bump(key))
 
 
 def _clean_slot(slot) -> tuple | None:
@@ -817,18 +868,23 @@ def _clean_slot(slot) -> tuple | None:
     return (round(w, 1), round(h, 1), round(d, 1))
 
 
-def generated(owner, slot=None) -> dict:
+def generated(owner, slot=None, fresh: bool = False) -> dict:
     """``{"doc": layout, "anchors": anchors doc, "version": token}`` for a
-    device or module type (memoised for a short while)."""
+    device or module type, memoised under its revision; ``fresh`` lays it
+    out from the database whatever the memo holds."""
     slot = _clean_slot(slot)
-    key = (*_key(owner), slot)
+    rev = revision(_key(owner))
+    key = (*_key(owner), slot, rev)
     now = time.monotonic()
-    with _MEMO_LOCK:
-        hit = _MEMO.get(key)
-        if hit is not None and hit[0] > now:
-            return hit[1]
+    if rev is not None and not fresh:
+        with _MEMO_LOCK:
+            hit = _MEMO.get(key)
+            if hit is not None and hit[0] > now:
+                return hit[1]
     doc = layout(spec_of(owner), slot)
     out = {"doc": doc, "anchors": anchors(doc), "version": version(doc)}
+    if rev is None:
+        return out
     with _MEMO_LOCK:
         if len(_MEMO) >= MEMO_MAX:
             for k in [k for k, v in _MEMO.items() if v[0] <= now] or list(_MEMO)[:MEMO_MAX // 2]:
@@ -937,12 +993,26 @@ def parse_slot(raw) -> tuple | None:
     return _clean_slot(str(raw).split(",")) if len(str(raw)) < 64 else None
 
 
-def respond(built: dict):
-    """The layout as a JSON answer: the browser builds the model from it."""
+def respond(request, owner, slot=None, built: dict | None = None):
+    """``owner``'s layout as a JSON answer: the browser builds the model from
+    it. ``?v=`` names the version the URL was made for (#561): a version
+    the memo doesn't hold is laid out afresh, and only the version asked
+    for is cached by the browser - another version (the type changed since)
+    is sent ``no-store``, an unversioned read ``no-cache``."""
     from rest_framework.response import Response
 
+    want = request.query_params.get("v")
+    if built is None:
+        built = generated(owner, slot)
+    if want and want != built["version"]:
+        built = generated(owner, slot, fresh=True)
     resp = Response(built["doc"])
-    resp["Cache-Control"] = "private, max-age=86400"
+    if not want:
+        resp["Cache-Control"] = "private, no-cache"
+    elif want == built["version"]:
+        resp["Cache-Control"] = "private, max-age=86400"
+    else:
+        resp["Cache-Control"] = "no-store"
     return resp
 
 
