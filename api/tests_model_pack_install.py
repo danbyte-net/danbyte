@@ -827,7 +827,14 @@ class UrlInstallTests(_AppBase):
                     "https://packs.example.com/releases/%2e%2e/other/a.zip",
                     "https://mirror.example.org/x/../a.zip",
                     # A sibling path that only starts with the source's text.
-                    "https://packs.example.com/releases-evil/a.zip"):
+                    "https://packs.example.com/releases-evil/a.zip",
+                    # #558: dots joined by an encoded slash or a backslash,
+                    # and twice-encoded dots, which a server may decode.
+                    "https://packs.example.com/releases/..%2fother%2fa.zip",
+                    "https://packs.example.com/releases/v1/..%2F..%2Fother%2Fa.zip",
+                    "https://packs.example.com/releases/v1%5c..%5ca.zip",
+                    "https://packs.example.com/releases/v1\\..\\a.zip",
+                    "https://packs.example.com/releases/%252e%252e/other/a.zip"):
             r, g = self.post(url)
             self.assertEqual(r.status_code, 400, url)
             self.assertIn("url", r.json())

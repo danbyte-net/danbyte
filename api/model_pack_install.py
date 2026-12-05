@@ -35,6 +35,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import posixpath
+import re
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -141,11 +142,17 @@ def url_refusal(url: str, *, redirect: bool = False) -> str | None:
         return "Only https URLs."
     if parts.username or parts.password or not parts.hostname:
         return "Not a URL Danbyte downloads from."
-    # A "." or ".." segment is collapsed by the HTTP client before the
-    # request, so the path checked here would not be the one fetched (#547).
-    # Percent-encoded ones too: refuse them rather than guess.
-    if any(unquote(seg) in (".", "..") for seg in parts.path.split("/")):
-        return "A URL with . or .. in its path isn't accepted."
+    # A "." or ".." segment is collapsed by the HTTP client or the server
+    # before the file is found, so the path checked here would not be the
+    # one served (#547, #558). Refuse rather than guess: an encoded slash or
+    # backslash (which a server may decode first), a backslash, and a dot
+    # segment however it is spelled - once or twice percent-encoded, joined
+    # by "/" or "\\".
+    if "\\" in parts.path or re.search(r"%(2f|5c)", parts.path, re.IGNORECASE):
+        return "A URL with an encoded slash or a backslash in its path isn't accepted."
+    for decoded in (unquote(parts.path), unquote(unquote(parts.path))):
+        if any(seg in (".", "..") for seg in re.split(r"[\\/]", decoded)):
+            return "A URL with . or .. in its path isn't accepted."
     host = parts.hostname.lower()
     base = source_url()
     if base:
