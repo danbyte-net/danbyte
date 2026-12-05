@@ -27,7 +27,12 @@ Every check runs on a **monitoring engine**:
   transport or agent version; it shows the system it answers through and a
   **Configure** link to that system's page.
 
-Manage them in **Monitoring → Engines** (admin only).
+Manage them in **Monitoring → Engines**. Every member can read the engine list
+and the default engine. Adding, editing, enrolling or removing an engine and the
+**Default engine** and **Outpost repo** settings need a tenant admin; the
+**Outpost versions** package store needs a deployment admin, even to read. The
+page shows each control only to those who can use it, and the API refuses the
+rest with 403.
 
 !!! note "A driver engine is only chosen when it can answer"
     An engine whose driver is unusable - the tenant switched the integration

@@ -189,6 +189,48 @@ class EngineApiTests(_Base):
             403,
         )
 
+    def test_viewer_refused_every_write_on_the_engines_page(self):
+        # #554: the Monitoring engines page showed these controls to a
+        # view-only user; the server must refuse each of them.
+        from auth_api.models import ObjectPermission, UserProfile
+
+        eng = MonitoringEngine.objects.create(
+            tenant=self.tenant, name="ams", slug="ams", kind="remote"
+        )
+        user = User.objects.create_user("viewer", "v@b.c", "pw")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        grant = ObjectPermission.objects.create(
+            name="view all", object_types=["*"], actions=["view"]
+        )
+        grant.users.add(user)
+        self._login(user)
+        rel = "/api/monitoring/outpost-releases/"
+        calls = [
+            ("post", "/api/monitoring/engines/", {"name": "x"}),
+            ("patch", f"/api/monitoring/engines/{eng.id}/", {"enabled": False}),
+            ("post", f"/api/monitoring/engines/{eng.id}/enroll/", {}),
+            ("delete", f"/api/monitoring/engines/{eng.id}/", None),
+            ("patch", "/api/monitoring/settings/", {"outpost_repo_url": "https://x"}),
+            ("patch", "/api/monitoring/settings/", {"default_engine": str(eng.id)}),
+            ("get", rel, None),
+            ("get", f"{rel}available/", None),
+            ("post", rel, {"version": "1", "source": "git"}),
+            ("post", f"{rel}fetch_binary/", {"ref": "v1"}),
+        ]
+        for method, url, body in calls:
+            with self.subTest(method=method, url=url):
+                r = getattr(self.client, method)(url, body, format="json")
+                self.assertEqual(r.status_code, 403, r.content)
+        eng.refresh_from_db()
+        self.assertTrue(eng.enabled)
+        self.assertFalse((eng.token or {}).get("secret"))
+        s = MonitoringSettings.for_tenant(self.tenant)
+        self.assertEqual(s.outpost_repo_url, "")
+        self.assertIsNone(s.default_engine_id)
+        # Reads the page needs stay open.
+        self.assertEqual(self.client.get("/api/monitoring/engines/").status_code, 200)
+        self.assertEqual(self.client.get("/api/monitoring/settings/").status_code, 200)
+
 
 class EngineBindingApiTests(_Base):
     def setUp(self):
