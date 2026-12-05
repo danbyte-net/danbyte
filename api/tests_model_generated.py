@@ -481,3 +481,81 @@ class GeneratedModuleTests(_Base):
         self.assertEqual(owner.model_leds["port:*"]["source"], "interface.oper_status")
         self.assertIn("port:Gi1/0/1", owner.model_anchors["leds"])
         self.assertIn("PS1", owner.model_anchors["ports"])
+
+
+class RackFitTests(SimpleTestCase):
+    """#560: rack gear never draws taller than its units or wider than the
+    rack face, whatever size its type records."""
+
+    def test_a_height_over_its_units_is_drawn_at_its_units(self):
+        one_u = round((44.45 - 0.8) / 1000, 6)
+        doc = gen.layout(_spec(_ports("interface", 8, "1000base-t"), height_mm=445))
+        self.assertEqual(doc["size"][1], one_u)
+        self.assertLessEqual(doc["box"][1][1], 0.04445)
+        two_u = gen.layout(_spec(u=2, height_mm=4445))
+        self.assertEqual(two_u["size"][1], round((2 * 44.45 - 0.8) / 1000, 6))
+        # A smaller body keeps its own height.
+        low = gen.layout(_spec(height_mm=28.9))
+        self.assertEqual(low["size"][1], 0.0289)
+        # 0U gear is drawn at its size.
+        strip = gen.layout(_spec(u=0, width_mm=55, height_mm=1600, depth_mm=60))
+        self.assertEqual(strip["size"][1], 1.6)
+
+    def test_a_width_over_the_rack_face_is_clamped(self):
+        wide = gen.layout(_spec(width_mm=600))
+        # Read as across the ears: the frame is the rack face at most.
+        self.assertEqual(wide["size"][0], 0.44)
+        self.assertAlmostEqual(wide["box"][1][0] - wide["box"][0][0], 0.4826, places=6)
+        between = gen.layout(_spec(width_mm=465))
+        self.assertEqual(between["size"][0], 0.45)
+        half = gen.layout(_spec(width_mm=400, rack_width="half"))
+        self.assertEqual(half["size"][0], 0.225)
+        # A desktop unit is as wide as it is recorded.
+        desk = gen.layout(_spec(u=0, width_mm=500, height_mm=40, depth_mm=300))
+        self.assertEqual(desk["size"][0], 0.5)
+
+
+class BodyHeightRuleTests(_Base):
+    """#560: a rack-mounted type's height fits its units."""
+
+    def post(self, **fields):
+        return self.client.post("/api/device-types/", {
+            "name": f"T {len(fields)} {fields}", "manufacturer_id": str(self.mfr.id),
+            **fields}, format="json")
+
+    def test_a_height_over_its_units_is_refused(self):
+        r = self.post(u_height=1, height_mm=445)
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn("1 U", str(r.json()["height_mm"]))
+        r = self.client.patch(f"/api/device-types/{self.dt.id}/", {"height_mm": 4445},
+                              format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+        # Fewer units under a recorded height.
+        two = DeviceType.objects.create(tenant=self.tenant, name="2U", u_height=2,
+                                        height_mm=88)
+        r = self.client.patch(f"/api/device-types/{two.id}/", {"u_height": 1},
+                              format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn("height_mm", r.json())
+
+    def test_heights_that_fit_are_taken(self):
+        for fields in ({"u_height": 1, "height_mm": 44.5}, {"u_height": 1, "height_mm": 28.9},
+                       {"u_height": 3, "height_mm": 133.5},
+                       {"u_height": 0, "height_mm": 1800, "width_mm": 55}):
+            r = self.post(**fields)
+            self.assertEqual(r.status_code, 201, (fields, r.content))
+
+    def test_a_stored_height_does_not_block_other_edits(self):
+        DeviceType.objects.filter(pk=self.dt.pk).update(height_mm=445)
+        r = self.client.patch(f"/api/device-types/{self.dt.id}/",
+                              {"description": "x", "height_mm": 445}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_a_pack_skips_a_height_over_its_units(self):
+        from .model_pack import apply_body_size
+
+        notes = apply_body_size(self.dt, {"height_mm": 445, "depth_mm": 300})
+        self.dt.refresh_from_db()
+        self.assertIsNone(self.dt.height_mm)
+        self.assertEqual(float(self.dt.depth_mm), 300.0)
+        self.assertTrue(any(n.startswith("height_mm: 445") for n in notes), notes)

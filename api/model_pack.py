@@ -833,6 +833,13 @@ def apply_body_size(dt, data: dict) -> list[str]:
         if not Decimal("1") <= value <= Decimal("5000"):
             notes.append(f"{key}: {value} mm is out of range - skipped.")
             continue
+        if key == "height_mm":
+            from .rack_units import body_height_error
+
+            too_tall = body_height_error(dt.u_height, value)
+            if too_tall:
+                notes.append(f"height_mm: {value} mm - {too_tall} Skipped.")
+                continue
         if getattr(dt, key) != value:
             setattr(dt, key, value)
             fields.append(key)

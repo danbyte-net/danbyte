@@ -297,7 +297,12 @@ recorded, else the rack face: a 440 mm body by its rack units (44.45 mm
 each, a little shorter), half that for half-width gear. Rack ears span the
 482.6 mm face when the type has them - its
 [rack mounting](device-catalog.md#rack-mounting) says so, or, with none
-recorded, it is full-width rack gear. Without a depth: 100 mm for a patch
+recorded, it is full-width rack gear. Rack-mounted gear always fits its
+slot, as an uploaded model fitted to it does: never taller than its units
+(less 0.8 mm), its body no wider than the 450 mm between the rails (225 mm
+for half-width), its ears no wider than the rack face. A recorded width of
+470 mm or more on gear with ears is read as across the ears. A desktop or
+0U type is drawn at the size it records. Without a depth: 100 mm for a patch
 panel, 350 mm for other 1U gear, 500 mm from 2U up. A patch panel (front or rear ports, no interfaces; or module bays and no
 port of its own, as a panel whose ports come with its inserts) is dark
 powder coat, other gear mid grey.

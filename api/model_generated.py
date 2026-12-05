@@ -42,6 +42,10 @@ OPTIONS = {"fit": "native", "up": "y", "front": "-z"}
 
 # ── rack geometry (mm) ──────────────────────────────────────────────────────
 RACK_FACE_MM = 482.6
+#: The opening between a 19-inch rack's rails: the widest a body can be.
+RACK_OPENING_MM = 450.0
+#: A recorded width this wide is across the ears, not the body.
+EAR_FRAME_MIN_MM = 470.0
 RACK_BODY_MM = 440.0
 HALF_BODY_MM = 217.0
 U_MM = 44.45
@@ -574,7 +578,9 @@ def _needed_width(groups: list[dict], height: float) -> float:
 
 def _size(spec: dict, finish: str, slot) -> dict:
     """Body width, height, depth (mm), the frame across the ears (or None)
-    and the ear plate's thickness."""
+    and the ear plate's thickness. Rack gear (``u`` > 0) never draws
+    taller than its units or wider than the rack face (#560), whatever
+    size the type records."""
     front = [p for p in spec["ports"] if p["face"] == FRONT]
     if spec["kind"] == "module":
         if slot:
@@ -585,30 +591,40 @@ def _size(spec: dict, finish: str, slot) -> dict:
         return {"w": max(MODULE_MIN_W_MM, need + 6), "h": MODULE_H_MM,
                 "d": DEPTH_MODULE_MM, "frame": None, "ear": 0.0, "margin": 3.0}
     u = spec["u"]
+    rack = u > 0
     half = spec["rack_width"] == "half"
     wmm = spec["width_mm"]
     ears = spec["ears"]
     if ears is None:
-        ears = u > 0 and not half and (not wmm or wmm >= 430)
+        ears = rack and not half and (not wmm or wmm >= 430)
+    face = RACK_FACE_MM / 2 if half else RACK_FACE_MM
+    across_ears = bool(ears and wmm and wmm >= EAR_FRAME_MIN_MM)
     frame = None
     if ears:
-        frame = RACK_FACE_MM / 2 if half else RACK_FACE_MM
-        if wmm and wmm >= 470:
-            frame = wmm
-    if wmm and wmm < 470:
+        frame = wmm if across_ears else face
+    if wmm and not across_ears:
         w = wmm
-    elif u > 0 or ears:
+    elif rack or ears:
         w = HALF_BODY_MM if half else RACK_BODY_MM
     else:
         h0 = spec["height_mm"] or DESKTOP_H_MM
         groups = _groups(front, finish == "panel")
         w = max(DESKTOP_MIN_W_MM, _needed_width(groups, h0 - 4) + 16)
+    if rack:
+        # Between the rails, the ears no wider than the rack face.
+        w = min(w, RACK_OPENING_MM / 2 if half else RACK_OPENING_MM)
+        if frame is not None:
+            frame = min(frame, face)
     if frame is not None and frame <= w:
         frame = None
-    if spec["height_mm"]:
-        h = spec["height_mm"]
-    elif u > 0:
+    if rack:
+        # Its units, a little shorter, at most: a recorded height that is
+        # taller (a typo) is not drawn over the units above.
         h = u * U_MM - U_CLEARANCE_MM
+        if spec["height_mm"]:
+            h = min(spec["height_mm"], h)
+    elif spec["height_mm"]:
+        h = spec["height_mm"]
     else:
         h = DESKTOP_H_MM
     if spec["depth_mm"]:

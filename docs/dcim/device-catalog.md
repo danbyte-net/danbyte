@@ -72,7 +72,15 @@ Fields:
   devices on floor plans: a free plan places a device at its width × depth
   ([True size](../features/floor-plans.md#true-size)), and the 3D room
   stands one with no model as a box of that size. A device can carry its
-  own size over the type's ([Size](devices.md#size)).
+  own size over the type's ([Size](devices.md#size)). A rack-mounted type
+  (Height (U) above 0) can't record a body taller than its units: more than
+  44.45 mm a unit, plus 0.5 mm for datasheet rounding, is refused on the
+  height (a 1U type takes up to 44.95 mm). The rule is checked when the
+  height or the units change, so an older record can still be edited. A
+  wider body than the rack takes is not refused - racks come 10 to 23 inches
+  wide, and many datasheets give the width across the ears - but a
+  [generated model](model-packs.md#generated-models) draws no wider than the
+  19-inch rack face.
 - **DIN rail** - the rail profiles the type mounts on (*TS 35*, *TS 15*,
   *G 32*) and the rail's position: its centreline below the body's top edge,
   the middle when left empty. A type with a profile needs its width and
@@ -138,7 +146,8 @@ rack_width: half    # full (default) or half
 A desktop or half-width unit is drawn and framed by this size: without it a
 1U type is drawn the full rack width. The import sets them on new and matched
 types alike; a rack width change waits while devices of the type are racked,
-and is reported.
+and is reported. A height taller than the type's rack units is skipped and
+reported.
 
 A block that can't be used is dropped and reported. The API carries the
 block as `rack_mount` on the type, and on a device `ear_position` plus a

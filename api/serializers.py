@@ -3312,6 +3312,13 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
             if missing:
                 raise serializers.ValidationError(missing)
         rail_at, height = get("din_rail_mm"), get("height_mm")
+        if _changes(self.instance, attrs, "u_height", "height_mm"):
+            # A rack-mounted body fits its units (#560).
+            from .rack_units import body_height_error
+
+            too_tall = body_height_error(get("u_height"), height)
+            if too_tall:
+                raise serializers.ValidationError({"height_mm": too_tall})
         if rail_at is not None and height is not None and rail_at > height:
             raise serializers.ValidationError(
                 {"din_rail_mm": f"Below the body ({din.mm(height)} mm tall)."})
