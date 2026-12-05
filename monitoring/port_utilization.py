@@ -71,9 +71,66 @@ def _describe(
     return subject, body
 
 
-def evaluate_port_rules(tenant=None) -> dict:
+def _evaluate_rule(rule, count_virtual: bool) -> tuple[int, int]:
+    """Fire and re-arm one rule's devices. Returns (fired, rearmed)."""
     from api.models import Device
     from api.port_utilization import device_port_counts
+
+    devices = Device.objects.filter(tenant_id=rule.tenant_id)
+    if rule.device_id:
+        devices = devices.filter(pk=rule.device_id)
+    if rule.device_type_id:
+        devices = devices.filter(device_type_id=rule.device_type_id)
+    if rule.role_id:
+        devices = devices.filter(role_id=rule.role_id)
+
+    fired = 0
+    rearmed = 0
+    counts = device_port_counts(devices, count_virtual=count_virtual)
+    for device in devices.only("id", "name", "site_id"):
+        row = counts.get(device.id)
+        hit, pct = _matches(rule, row)
+        key = _key(rule.id, device.id)
+        # The flag stores the pct, and 0 is a real one ("no ports", an
+        # empty panel under a "below" rule): presence is what counts.
+        already = cache.get(key) is not None
+        if hit and not already:
+            cache.set(key, pct if pct is not None else 0, _TTL)
+            fired += 1
+            subject, body = _describe(rule, device, pct, row, count_virtual)
+            notify_event(
+                rule.tenant_id,
+                subject,
+                body,
+                {
+                    "type": "port_utilization",
+                    "rule_id": str(rule.id),
+                    "rule_name": rule.name,
+                    "condition": rule.condition,
+                    "threshold_pct": rule.threshold_pct,
+                    "device_id": str(device.id),
+                    "device_name": device.name,
+                    "used_pct": pct,
+                    **(row or {}),
+                    "count_virtual": count_virtual,
+                },
+                site_id=device.site_id,
+            )
+        elif not hit and already:
+            cache.delete(key)  # re-arm for the next crossing
+            rearmed += 1
+    return fired, rearmed
+
+
+def evaluate_port_rules(tenant=None) -> dict:
+    """Evaluate every enabled rule (one tenant's, given ``tenant``).
+
+    Each rule runs on its own: one that can't be evaluated (bad data, a
+    query error) is logged and counted in ``skipped``, and every other rule,
+    of every tenant, still runs (#555).
+    """
+    from django.db import transaction
+
     from core.effective_settings import port_count_virtual
 
     from .models import PortUtilizationRule
@@ -86,51 +143,24 @@ def evaluate_port_rules(tenant=None) -> dict:
 
     fired = 0
     rearmed = 0
+    skipped = 0
+    total = 0
     count_virtual_by_tenant: dict = {}
     for rule in rules:
-        devices = Device.objects.filter(tenant_id=rule.tenant_id)
-        if rule.device_id:
-            devices = devices.filter(pk=rule.device_id)
-        if rule.device_type_id:
-            devices = devices.filter(device_type_id=rule.device_type_id)
-        if rule.role_id:
-            devices = devices.filter(role_id=rule.role_id)
+        total += 1
+        try:
+            # A savepoint, so a database error in one rule leaves the
+            # connection usable for the next.
+            with transaction.atomic():
+                if rule.tenant_id not in count_virtual_by_tenant:
+                    count_virtual_by_tenant[rule.tenant_id] = port_count_virtual(rule.tenant)
+                f, r = _evaluate_rule(rule, count_virtual_by_tenant[rule.tenant_id])
+        except Exception:  # noqa: BLE001 - one rule must not stop the others
+            log.exception("port utilization rule %s (tenant %s) failed; skipped",
+                          rule.pk, rule.tenant_id)
+            skipped += 1
+            continue
+        fired += f
+        rearmed += r
 
-        if rule.tenant_id not in count_virtual_by_tenant:
-            count_virtual_by_tenant[rule.tenant_id] = port_count_virtual(rule.tenant)
-        count_virtual = count_virtual_by_tenant[rule.tenant_id]
-        counts = device_port_counts(devices, count_virtual=count_virtual)
-        for device in devices.only("id", "name", "site_id"):
-            row = counts.get(device.id)
-            hit, pct = _matches(rule, row)
-            key = _key(rule.id, device.id)
-            # The flag stores the pct, and 0 is a real one ("no ports", an
-            # empty panel under a "below" rule): presence is what counts.
-            already = cache.get(key) is not None
-            if hit and not already:
-                cache.set(key, pct if pct is not None else 0, _TTL)
-                fired += 1
-                subject, body = _describe(rule, device, pct, row, count_virtual)
-                notify_event(
-                    rule.tenant_id,
-                    subject,
-                    body,
-                    {
-                        "type": "port_utilization",
-                        "rule_id": str(rule.id),
-                        "rule_name": rule.name,
-                        "condition": rule.condition,
-                        "threshold_pct": rule.threshold_pct,
-                        "device_id": str(device.id),
-                        "device_name": device.name,
-                        "used_pct": pct,
-                        **(row or {}),
-                        "count_virtual": count_virtual,
-                    },
-                    site_id=device.site_id,
-                )
-            elif not hit and already:
-                cache.delete(key)  # re-arm for the next crossing
-                rearmed += 1
-
-    return {"fired": fired, "rearmed": rearmed, "rules": rules.count()}
+    return {"fired": fired, "rearmed": rearmed, "rules": total, "skipped": skipped}

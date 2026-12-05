@@ -1177,6 +1177,12 @@ virtual interfaces are left out and the device has some, the message says
 *Virtual interfaces not counted.*; the webhook payload carries `total`
 (counted ports), `virtual`, `rear_ports` and `count_virtual`.
 
+Each rule is evaluated on its own. A rule the sweep can't evaluate (a rule
+saved past validation without a threshold, a database error) is logged and
+skipped, and every other rule, in every tenant, still runs; the
+*utilization* entry on the Scheduled runs page finishes with its counts and
+notes how many rules were skipped (`port_skipped` in its detail).
+
 !!! note "Changed in 0.17"
     `total` used to count every interface and rear port too. Under the new
     count most devices read fuller, so a threshold rule can fire on the first

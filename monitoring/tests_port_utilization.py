@@ -104,6 +104,57 @@ class PortRuleEvalTests(APITestCase):
         self.assertEqual(r["fired"], 0)
 
 
+class PortRuleIsolationTests(APITestCase):
+    """One rule that can't be evaluated is logged and skipped; the others,
+    in every tenant, still run (#555)."""
+
+    def setUp(self):
+        cache.clear()
+        self.tenants = []
+        for slug in ("acme", "globex"):
+            org = Organization.objects.create(name=slug, slug=slug)
+            t = Tenant.objects.create(org=org, name=slug, slug=slug)
+            d = Device.objects.create(tenant=t, name=f"{slug}-pp")
+            i = Interface.objects.create(device=d, name="P1")
+            c = Cable.objects.create(tenant=t)
+            CableTermination.objects.create(cable=c, end="A", interface=i)
+            self.tenants.append(t)
+        acme, globex = self.tenants
+        # Name order puts the broken rule between the good ones. A NULL
+        # threshold on "above" passes no validation; only the ORM saves it.
+        for tenant, name, pct in ((acme, "aaa-good", 0), (globex, "mmm-bad", None),
+                                  (globex, "nnn-good", 0), (acme, "zzz-good", 0)):
+            PortUtilizationRule.objects.create(tenant=tenant, name=name,
+                                               condition="above", threshold_pct=pct)
+
+    def test_a_broken_rule_is_skipped_and_the_rest_fire(self):
+        with patch("monitoring.port_utilization.notify_event") as mock, \
+                self.assertLogs("monitoring.port_utilization", "ERROR") as logs:
+            r = evaluate_port_rules()
+        self.assertEqual(r, {"fired": 3, "rearmed": 0, "rules": 4, "skipped": 1})
+        rules = sorted((c.args[0], c.args[3]["rule_name"]) for c in mock.call_args_list)
+        acme, globex = self.tenants
+        self.assertEqual(rules, sorted([(acme.id, "aaa-good"), (globex.id, "nnn-good"),
+                                        (acme.id, "zzz-good")]))
+        self.assertIn(str(PortUtilizationRule.objects.get(name="mmm-bad").pk),
+                      logs.output[0])
+
+    def test_the_scheduled_run_finishes_and_counts_the_skip(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from core.models import ScheduledRun
+
+        with patch("monitoring.port_utilization.notify_event"), \
+                self.assertLogs("monitoring.port_utilization", "ERROR"):
+            call_command("check_utilization", stdout=StringIO())
+        run = ScheduledRun.objects.get(name="utilization")
+        self.assertEqual(run.status, ScheduledRun.OK)
+        self.assertIn("3 port alert(s) fired", run.summary)
+        self.assertIn("4 rule(s), 1 skipped", run.summary)
+
+
 class PortRuleCountingTests(APITestCase):
     """The sweep reads the device card's counts (0.17): physical interfaces
     and front ports, virtual interfaces only when the deployment counts
