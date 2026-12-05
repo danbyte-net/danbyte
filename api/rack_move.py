@@ -106,7 +106,7 @@ DEVICE_ROWS = (
 )
 # How a catalog is called in a reason; any other uses its verbose name.
 CATALOG_NOUNS = {
-    "devicetype": "device type", "status": "status", "vrf": "VRF", "iprole": "IP role",
+    "devicetype": "device type", "moduletype": "module type", "status": "status", "vrf": "VRF", "iprole": "IP role",
     "manufacturer": "manufacturer", "zone": "zone", "routetarget": "route target",
 }
 # A long list of one kind stops here and says how many more.

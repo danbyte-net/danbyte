@@ -1217,6 +1217,13 @@ class ModuleType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         null=True, blank=True, default=None, editable=False,
         help_text="The last model-pack import's templates and meta.",
     )
+    # Local or global under enhanced site separation, as on DeviceType (#559).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
 
     class Meta:
         unique_together = ("tenant", "name")

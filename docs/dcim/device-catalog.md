@@ -1196,6 +1196,18 @@ A module type can carry **rear and front port templates** as well - the
 ports of a patch-panel insert. See [Patch panels with
 inserts](#patch-panels-with-inserts).
 
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a module type is **Global** or **Local - \<site\>** like a device type
+(`owning_site` in the API, the **Scope** column and the badge on its page).
+A site-limited user sees global module types and their own sites' local
+ones, and changes only their own local ones - the type, its 3D model and its
+templates, whose locality is the module type's. What they create, or import
+from YAML, is local to their site, and a module can't be installed from
+another site's local type. A tenant-wide editor promotes a local module type
+with **Promote to global** (`POST /api/module-types/{id}/promote/`) or
+re-homes one (`POST /api/module-types/{id}/assign-site/ {site_id}`). With
+separation off, module types stay tenant-wide.
+
 The workflow:
 
 1. Give a device type **module bay** templates (Components → Module bays) -

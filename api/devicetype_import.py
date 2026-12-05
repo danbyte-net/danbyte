@@ -896,6 +896,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
         manufacturer=manufacturer,
         part_number=str(data.get("part_number") or "").strip(),
         description=plain_comments(data),
+        owning_site=owning_site,
     )
     comment_notes = _comment_links(mt, data) if comment_links else []
 

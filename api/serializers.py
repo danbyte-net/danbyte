@@ -6081,7 +6081,9 @@ class TopologyDefaultViewSerializer(serializers.Serializer):
     id = serializers.UUIDField(allow_null=True)
 
 
-class ModuleTypeSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class ModuleTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                           CustomFieldsSerializerMixin, TaggableSerializerMixin,
+                           NumIdModelSerializer):
     cf_model = "moduletype"
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
@@ -6163,7 +6165,8 @@ class ModuleTypeSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin,
                   "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "custom_fields",
                   "tags", "tag_ids", "interface_template_count",
-                  "module_count", "document_count", "created_at", "updated_at"]
+                  "module_count", "document_count", "owning_site", "owning_site_id",
+                  "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "model_3d", "model_3d_far", "model_3d_scan",
                             "model_3d_generated", "document_count", "created_at",
                             "updated_at"]

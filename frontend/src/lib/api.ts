@@ -4606,6 +4606,10 @@ export interface ModuleType {
   module_count: number
   /** Detail only (0 in lists). */
   document_count?: number
+  /** Local to this site under enhanced site separation; null = global
+   * (#559). */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }

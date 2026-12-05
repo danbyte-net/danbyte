@@ -294,6 +294,13 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "modulebaytemplate": "device_type__owning_site",
     "inventoryitemtemplate": "device_type__owning_site",
     "devicetypeservice": "device_type__owning_site",
+    # Module types are local or global like device types (#559); their
+    # templates follow the module type.
+    "moduletype": "owning_site",
+    "moduleinterfacetemplate": "module_type__owning_site",
+    "modulepowerporttemplate": "module_type__owning_site",
+    "modulerearporttemplate": "module_type__owning_site",
+    "modulefrontporttemplate": "module_type__owning_site",
 }
 
 

@@ -241,6 +241,9 @@ CABLE_WAYS = importlib.import_module(
 MODULE_PANEL_PORTS = importlib.import_module(
     "auth_api.migrations.0059_site_roles_module_front_rear_ports"
 )
+MODULE_TYPE_LOCALITY = importlib.import_module(
+    "auth_api.migrations.0060_site_roles_module_type_locality"
+)
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -362,7 +365,8 @@ class SiteRoleUpgradeTests(TestCase):
             set(site_role_types()),
         )
         self.assertEqual(
-            MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES,
+            MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
+            | MODULE_TYPE_LOCALITY.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 

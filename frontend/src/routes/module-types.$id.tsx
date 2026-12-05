@@ -64,7 +64,11 @@ import { ModuleTypeDeleteDialog } from "@/routes/module-types.index"
 import { CoolingMethodText } from "@/components/cells/cooling-cell"
 import { Loading } from "@/components/loading"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
+import {
+  LocalityBadge,
+  PromoteToGlobalButton,
+} from "@/components/locality-badge"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useSaveObject } from "@/lib/save-object"
 
@@ -93,9 +97,15 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
   const [tab, setTab] = useUrlTab<
     "overview" | "faceplate" | "documents" | "journal" | "history"
   >("overview")
-  const { canDo } = useMe()
+  const { canDo, editableSites } = useMe()
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<ModuleType | null>(null)
+  // A global or another site's module type is read-only to a site-limited
+  // editor under site separation (#559); the row's flags say so.
+  const canChange = objCan(m, "change", canDo("moduletype", "change"))
+  const canRemove = objCan(m, "delete", canDo("moduletype", "delete"))
+  const canPromote =
+    !!m.owning_site && editableSites === "all" && canDo("moduletype", "change")
   const goBack = useCallback(() => nav({ to: "/module-types" }), [nav])
 
   const rows: KvRow[] = [
@@ -127,18 +137,26 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
       backLabel="Module types"
       title={m.name}
       edit={
-        canDo("moduletype", "change") && (
+        canChange && (
           <EditButton to="/module-types/$id/edit" params={{ id: m.id }} />
         )
       }
-      remove={
-        canDo("moduletype", "delete") && (
-          <DeleteButton onClick={() => setDeleting(m)} />
-        )
-      }
+      remove={canRemove && <DeleteButton onClick={() => setDeleting(m)} />}
       hero={
         <DetailHero
           title={m.name}
+          badges={
+            <>
+              <LocalityBadge owningSite={m.owning_site} />
+              {canPromote && (
+                <PromoteToGlobalButton
+                  url={`/api/module-types/${m.id}/promote/`}
+                  name={m.name}
+                  invalidate={[["module-types"], ["module-type", m.id]]}
+                />
+              )}
+            </>
+          }
           description={plainDescription(m.description)}
         />
       }
@@ -198,22 +216,30 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
             fit={m.model_3d_fit ?? "auto"}
             up={m.model_3d_up ?? "y"}
             front={m.model_3d_front ?? "+z"}
-            canEdit={canDo("moduletype", "change")}
+            canEdit={canChange}
             queryKey={["module-type", m.id]}
             generated={m.model_3d_generated ?? null}
           />
         </div>
         <div className="mt-6">
-          <InterfaceTemplatesPane moduleTypeId={m.id} />
+          <InterfaceTemplatesPane moduleTypeId={m.id} canWrite={canChange} />
         </div>
         <div className="mt-6">
-          <PowerPortTemplatesPane moduleTypeId={m.id} />
+          <PowerPortTemplatesPane moduleTypeId={m.id} canWrite={canChange} />
         </div>
         <div className="mt-6">
-          <PanelPortTemplatesPane moduleTypeId={m.id} kind="rear-port" />
+          <PanelPortTemplatesPane
+            moduleTypeId={m.id}
+            kind="rear-port"
+            canWrite={canChange}
+          />
         </div>
         <div className="mt-6">
-          <PanelPortTemplatesPane moduleTypeId={m.id} kind="front-port" />
+          <PanelPortTemplatesPane
+            moduleTypeId={m.id}
+            kind="front-port"
+            canWrite={canChange}
+          />
         </div>
       </DetailTab>
       <DetailTab value="faceplate">
@@ -250,9 +276,13 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
 
 /** The interfaces this module contributes when installed. Names may carry
  * {module} (→ bay position) and {position} (→ stack member). */
-function InterfaceTemplatesPane({ moduleTypeId }: { moduleTypeId: string }) {
-  const { canDo } = useMe()
-  const canWrite = canDo("moduletype", "change")
+function InterfaceTemplatesPane({
+  moduleTypeId,
+  canWrite,
+}: {
+  moduleTypeId: string
+  canWrite: boolean
+}) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState<ModuleInterfaceTemplate | null>(null)
   const [adding, setAdding] = useState(false)
@@ -377,9 +407,13 @@ function InterfaceTemplatesPane({ moduleTypeId }: { moduleTypeId: string }) {
 
 /** The power inlets this module contributes when installed - a PSU's, so
  * the host device's power can be cabled through it. */
-function PowerPortTemplatesPane({ moduleTypeId }: { moduleTypeId: string }) {
-  const { canDo } = useMe()
-  const canWrite = canDo("moduletype", "change")
+function PowerPortTemplatesPane({
+  moduleTypeId,
+  canWrite,
+}: {
+  moduleTypeId: string
+  canWrite: boolean
+}) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState<ModulePowerPortTemplate | null>(null)
   const [adding, setAdding] = useState(false)
@@ -517,12 +551,12 @@ const PANEL_PORT_SECTION: Record<
 function PanelPortTemplatesPane({
   moduleTypeId,
   kind,
+  canWrite,
 }: {
   moduleTypeId: string
   kind: ModuleTemplateKind
+  canWrite: boolean
 }) {
-  const { canDo } = useMe()
-  const canWrite = canDo("moduletype", "change")
   const qc = useQueryClient()
   const [editing, setEditing] = useState<AnyTemplate | null>(null)
   const [adding, setAdding] = useState(false)

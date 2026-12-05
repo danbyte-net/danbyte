@@ -26,7 +26,8 @@ import { coolingMethodColumn } from "@/components/cells/cooling-cell"
 import { ListPageShell } from "@/components/list-page-shell"
 import { TableActions } from "@/components/table-actions"
 import { RowActions } from "@/components/row-actions"
-import { useMe } from "@/lib/use-me"
+import { LocalityBadge } from "@/components/locality-badge"
+import { objCan, useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -196,6 +197,14 @@ function buildColumns({
         </span>
       ),
     },
+    {
+      id: "scope",
+      accessorFn: (r) => r.owning_site?.name ?? "",
+      header: "Scope",
+      cell: ({ row }) => (
+        <LocalityBadge owningSite={row.original.owning_site} />
+      ),
+    },
     timeAgoColumn<ModuleType>({
       id: "updated",
       header: "Updated",
@@ -207,9 +216,17 @@ function buildColumns({
       enableHiding: false,
       cell: ({ row }) => (
         <RowActions
-          editTo={canEdit ? "/module-types/$id/edit" : undefined}
+          editTo={
+            objCan(row.original, "change", canEdit)
+              ? "/module-types/$id/edit"
+              : undefined
+          }
           editParams={{ id: row.original.id }}
-          onDelete={canDelete ? () => onDelete(row.original) : undefined}
+          onDelete={
+            objCan(row.original, "delete", canDelete)
+              ? () => onDelete(row.original)
+              : undefined
+          }
         />
       ),
     },

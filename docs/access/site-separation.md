@@ -163,8 +163,10 @@ global plan.
 
 ## Local vs global catalog entries
 
-Catalogs - tags, device types, manufacturers, statuses, IP roles, VRFs, route
-targets, custom fields, [zones](../models/zone.md) - are shared per tenant.
+Catalogs - tags, device types, module types, manufacturers, statuses, IP
+roles, VRFs, route targets, custom fields, [zones](../models/zone.md) - are
+shared per tenant. Component templates take the locality of their device or
+module type.
 With separation **on**, they gain a locality dimension so a site can't "fix"
 (break) what every other site relies on:
 

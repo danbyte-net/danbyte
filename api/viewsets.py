@@ -7283,7 +7283,10 @@ class TopologyViewViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return Response({"id": str(view.pk) if view else None})
 
 
-class ModuleTypeViewSet(TenantScopedViewSet):
+class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+    """Module types - local or global under enhanced site separation, as
+    device types are (#559, CatalogLocalityMixin)."""
+
     queryset = (
         ModuleType.objects.select_related("manufacturer")
         .prefetch_related(TAGS).order_by(NATURAL_NAME)
@@ -7313,9 +7316,6 @@ class ModuleTypeViewSet(TenantScopedViewSet):
                 module_count_annotated=_visible_n(self, "modules"),
             )
         return restrict_for_view(self, qs)
-
-    def perform_create(self, serializer):
-        serializer.save(tenant=self._tenant_or_403())
 
     @extend_schema(
         request={"multipart/form-data": {"type": "object", "properties": {
