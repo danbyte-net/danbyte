@@ -805,15 +805,15 @@ def generated(owner, slot=None) -> dict:
 # ── which types generate ────────────────────────────────────────────────────
 
 def generates(dt) -> bool:
-    """Whether a device type draws a generated model: it has no uploaded
-    model, rack units or a recorded size, and no front face uploaded by
-    hand or from the library - a type with a real photo keeps drawing its
-    photo box. Generated and pack faces
-    don't count (a generated model's own images leave it generated)."""
+    """Whether a device type draws a generated model: rack gear (one rack
+    unit or more) with no uploaded model and no front face uploaded by hand
+    or from the library - a type with a real photo keeps drawing its photo
+    box. Generated and pack faces don't count (a generated model's own
+    images leave it generated). Everything else - phones, cameras, desktop
+    and 0U units - draws as it always did: not every device is rack gear."""
     if dt is None or dt.model_3d:
         return False
-    # 0U gear with no size stays the flat tile it always was.
-    if not dt.u_height and not (dt.width_mm or dt.height_mm or dt.depth_mm):
+    if not dt.u_height:
         return False
     if dt.front_image:
         made = dt.images_generated if isinstance(dt.images_generated, dict) else {}

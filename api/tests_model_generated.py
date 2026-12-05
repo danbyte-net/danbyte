@@ -341,6 +341,20 @@ class GeneratedTypeTests(_Base):
         self.assertFalse(st["pending"])
 
 
+class OnlyRackGearTests(_Base):
+    """Not every device is rack gear: only types with rack units get a
+    generated model; desktop, 0U and other devices draw as before."""
+
+    def test_rack_units_decide(self):
+        rack = DeviceType.objects.create(tenant=self.tenant, name="SW", u_height=1)
+        desk = DeviceType.objects.create(tenant=self.tenant, name="Desk router", u_height=0,
+                                         width_mm=250, height_mm=40, depth_mm=180)
+        phone = DeviceType.objects.create(tenant=self.tenant, name="Phone", u_height=0)
+        self.assertTrue(gen.generates(rack))
+        self.assertFalse(gen.generates(desk))
+        self.assertFalse(gen.generates(phone))
+
+
 class GeneratedModuleTests(_Base):
     """A 3-slot insert panel with an LC insert in slot 2."""
 

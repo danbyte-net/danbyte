@@ -284,10 +284,13 @@ them (`/api/devices/{id}/module-model/{module id}/`).
 
 ## Generated models {#generated-models}
 
-A device type or module type with no uploaded model is still drawn as one:
-Danbyte **generates** it from what the type records, so a patch panel, a
+Rack gear with no uploaded model is still drawn as one: for a device type
+of one rack unit or more, and the module types fitted into it, Danbyte
+**generates** the model from what the type records, so a patch panel, a
 keystone panel or a modular switch you made yourself shows up in 3D with no
-Blender step. Define 24 front ports and you get a 24-port panel.
+Blender step. Define 24 front ports and you get a 24-port panel. Other
+devices - phones, cameras, desktop and 0U units - are not rack gear and
+draw as they always did.
 
 **The body.** The type's **Width**, **Height** and **Depth** where they are
 recorded, else the rack face: a 440 mm body by its rack units (44.45 mm
@@ -295,8 +298,7 @@ each, a little shorter), half that for half-width gear. Rack ears span the
 482.6 mm face when the type has them - its
 [rack mounting](device-catalog.md#rack-mounting) says so, or, with none
 recorded, it is full-width rack gear. Without a depth: 100 mm for a patch
-panel, 350 mm for other 1U gear, 500 mm from 2U up, 200 mm for 0U and
-desktop gear. A patch panel (front or rear ports, no interfaces; or module bays and no
+panel, 350 mm for other 1U gear, 500 mm from 2U up. A patch panel (front or rear ports, no interfaces; or module bays and no
 port of its own, as a panel whose ports come with its inserts) is dark
 powder coat, other gear mid grey.
 
@@ -341,8 +343,7 @@ device of the type.
 
 **A type with a real photo is left alone.** A type whose front image was
 uploaded by hand or from the library keeps drawing its photo box. Images
-generated from the generated model keep it generated. 0U gear with no
-recorded size stays the flat tile it always was.
+generated from the generated model keep it generated.
 
 **A nicer model.** Upload one on the type's **3D model** card, or install a
 [model pack](#installing-in-the-app) that has the type. Either replaces the
