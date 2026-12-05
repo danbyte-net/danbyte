@@ -128,7 +128,8 @@ class CheckReport:
 
 def triangles(doc: dict) -> int:
     """Triangles the default scene draws: each mesh node's primitives, a
-    mesh used twice counted twice. Points and lines count none."""
+    mesh used twice counted twice, a GPU-instanced node once per instance.
+    Points and lines count none."""
     from .model_anchors import _world
 
     nodes = doc.get("nodes") if isinstance(doc.get("nodes"), list) else []
@@ -141,11 +142,19 @@ def triangles(doc: dict) -> int:
             return n if isinstance(n, int) and n > 0 else 0
         return 0
 
+    def instances(node: dict) -> int:
+        ext = (node.get("extensions") or {}).get("EXT_mesh_gpu_instancing")
+        attrs = ext.get("attributes") if isinstance(ext, dict) else None
+        if not isinstance(attrs, dict):
+            return 1
+        return max([count(a) for a in attrs.values()] + [1])
+
     total = 0
     for i in _world(doc):
         mi = nodes[i].get("mesh") if isinstance(nodes[i], dict) else None
         if not isinstance(mi, int) or not (0 <= mi < len(meshes)):
             continue
+        times = instances(nodes[i])
         for prim in (meshes[mi] or {}).get("primitives") or []:
             if not isinstance(prim, dict):
                 continue
@@ -153,9 +162,9 @@ def triangles(doc: dict) -> int:
             n = count(prim.get("indices")) if "indices" in prim else count(
                 (prim.get("attributes") or {}).get("POSITION"))
             if mode == 4:
-                total += n // 3
+                total += times * (n // 3)
             elif mode in (5, 6):
-                total += max(n - 2, 0)
+                total += times * max(n - 2, 0)
     return total
 
 

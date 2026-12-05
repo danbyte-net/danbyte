@@ -134,7 +134,239 @@ def validate_glb(data: bytes) -> dict:
         raise ValidationError(
             "The model needs extensions the 3D room can't read: " + ", ".join(unknown) + "."
         )
+    bin_len = struct.unpack_from("<I", data, offset)[0] if has_bin else 0
+    check_budget(doc, data, bin_start=offset + 8, bin_len=bin_len)
     return doc
+
+
+# ── What a viewer's browser has to allocate (#556) ──────────────────────────
+#
+# A few hundred bytes of JSON can declare gigabytes: an accessor with no
+# buffer view is all zeros by the spec, and the loader allocates it in full;
+# a node listed as the child of two parents is cloned under each, so a short
+# chain of them doubles at every level. Every model is held to what the
+# browser would build from it, before it is stored. The same numbers are
+# checked again in the browser (frontend floorplan3d/glb-budget.ts) so a model
+# stored before this check can't freeze a viewer either.
+
+#: Triangles the default scene may draw, instances included. A pack's
+#: chassis budget is 150,000 (api.model_pack_check.BUDGETS); an upload gets
+#: more room, not unlimited room.
+MAX_TRIANGLES = 1_000_000
+#: Bytes all accessors decode to (each becomes a typed array and a GPU
+#: buffer), and the meshopt-decoded buffer views on top.
+MAX_DECODED_BYTES = 256 * 1024 * 1024
+#: Bytes of accessors with no buffer view, which the browser zero-fills.
+MAX_ZERO_FILLED_BYTES = 16 * 1024 * 1024
+#: Entries in any one top-level array (nodes, meshes, accessors, …).
+MAX_ITEMS = 100_000
+#: How deep the node tree may go.
+MAX_DEPTH = 256
+#: Pixels an embedded image may be on a side.
+MAX_IMAGE_SIDE = 8192
+
+_COMPONENT_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+_TYPE_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4,
+                    "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+
+def _int(v, *, lo: int = 0) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= lo else None
+
+
+def _items(doc: dict, key: str) -> list:
+    items = doc.get(key)
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise ValidationError(f"The file's {key} are malformed.")
+    if len(items) > MAX_ITEMS:
+        raise ValidationError(f"The model has more than {MAX_ITEMS} {key}.")
+    return items
+
+
+def _data_uri_bytes(uri: str) -> int:
+    head, _, body = uri.partition(",")
+    if head.endswith(";base64"):
+        return len(body) * 3 // 4
+    return len(body)
+
+
+def _fits(start, length, size) -> bool:
+    return start is not None and length is not None and start + length <= size
+
+
+def check_budget(doc: dict, data: bytes = b"", *, bin_start: int = 0, bin_len: int = 0) -> int:
+    """Refuse a model whose declared geometry is more than a browser should
+    build: accessors that read past their buffer view, views past their
+    buffer, more zero-filled or decoded bytes than the caps, a node tree that
+    isn't a tree, images over ``MAX_IMAGE_SIDE``, or a default scene over
+    ``MAX_TRIANGLES``. Returns the scene's triangle count."""
+    buffers = _items(doc, "buffers")
+    views = _items(doc, "bufferViews")
+    accessors = _items(doc, "accessors")
+    for key in ("meshes", "materials", "textures", "images", "samplers", "scenes",
+                "skins", "animations", "cameras"):
+        _items(doc, key)
+
+    sizes = []
+    for i, b in enumerate(buffers):
+        n = _int(b.get("byteLength"), lo=1)
+        if n is None:
+            raise ValidationError("A buffer has no valid length.")
+        uri = b.get("uri")
+        if isinstance(uri, str):
+            if n > _data_uri_bytes(uri) + 3:
+                raise ValidationError("A buffer is longer than its data.")
+        elif i == 0 and bin_len and n > bin_len:
+            raise ValidationError("A buffer is longer than the file's binary chunk.")
+        sizes.append(n)
+
+    view_sizes, decoded = [], 0
+    for v in views:
+        if not isinstance(v, dict):
+            raise ValidationError("The file's bufferViews are malformed.")
+        b = _int(v.get("buffer"))
+        n = _int(v.get("byteLength"), lo=1)
+        if b is None or b >= len(sizes) or n is None or not _fits(
+                _int(v.get("byteOffset", 0)), n, sizes[b]):
+            raise ValidationError("A buffer view reads past its buffer.")
+        mo = (v.get("extensions") or {}).get("EXT_meshopt_compression")
+        if isinstance(mo, dict):
+            mb, count, stride = _int(mo.get("buffer")), _int(mo.get("count")), _int(
+                mo.get("byteStride"), lo=1)
+            if mb is None or mb >= len(sizes) or count is None or stride is None or not _fits(
+                    _int(mo.get("byteOffset", 0)), _int(mo.get("byteLength"), lo=1), sizes[mb]):
+                raise ValidationError("A compressed buffer view is malformed.")
+            if count * stride > n:
+                raise ValidationError("A compressed buffer view decodes past its length.")
+            decoded += count * stride
+        view_sizes.append(n)
+    if decoded > MAX_DECODED_BYTES:
+        raise ValidationError(f"The model decodes to more than {_mb(MAX_DECODED_BYTES)}.")
+
+    decoded, zeros = 0, 0
+    for a in accessors:
+        if not isinstance(a, dict):
+            raise ValidationError("The file's accessors are malformed.")
+        size = _COMPONENT_BYTES.get(a.get("componentType"))
+        comps = _TYPE_COMPONENTS.get(a.get("type"))
+        count = _int(a.get("count"), lo=1)
+        if size is None or comps is None or count is None:
+            raise ValidationError("An accessor is malformed.")
+        elem = size * comps
+        decoded += count * elem
+        bv = a.get("bufferView")
+        if bv is None:
+            zeros += count * elem
+        else:
+            bv = _int(bv)
+            if bv is None or bv >= len(view_sizes):
+                raise ValidationError("An accessor points at a missing buffer view.")
+            stride = _int((views[bv] or {}).get("byteStride"), lo=1) or elem
+            if not _fits(_int(a.get("byteOffset", 0)), stride * (count - 1) + elem,
+                         view_sizes[bv]):
+                raise ValidationError("An accessor reads past its buffer view.")
+        sparse = a.get("sparse")
+        if sparse is not None:
+            _check_sparse(sparse, count, elem, view_sizes)
+            decoded += count * elem  # the loader copies the base to apply it
+        if zeros > MAX_ZERO_FILLED_BYTES:
+            raise ValidationError(
+                f"The model declares more than {_mb(MAX_ZERO_FILLED_BYTES)} of empty "
+                "geometry with no data behind it.")
+        if decoded > MAX_DECODED_BYTES:
+            raise ValidationError(f"The model decodes to more than {_mb(MAX_DECODED_BYTES)}.")
+
+    _check_tree(doc)
+    _check_images(doc, data, views, bin_start, bin_len)
+    from .model_pack_check import triangles
+
+    tri = triangles(doc)
+    if tri > MAX_TRIANGLES:
+        raise ValidationError(f"{tri} triangles; a model may have {MAX_TRIANGLES}.")
+    return tri
+
+
+def _check_sparse(sparse, count: int, elem: int, view_sizes: list) -> None:
+    if not isinstance(sparse, dict):
+        raise ValidationError("A sparse accessor is malformed.")
+    n = _int(sparse.get("count"), lo=1)
+    idx, val = sparse.get("indices"), sparse.get("values")
+    if n is None or n > count or not isinstance(idx, dict) or not isinstance(val, dict):
+        raise ValidationError("A sparse accessor is malformed.")
+    for part, width in ((idx, _COMPONENT_BYTES.get(idx.get("componentType"))), (val, elem)):
+        bv = _int(part.get("bufferView"))
+        if width is None or bv is None or bv >= len(view_sizes) or not _fits(
+                _int(part.get("byteOffset", 0)), n * width, view_sizes[bv]):
+            raise ValidationError("A sparse accessor reads past its buffer view.")
+
+
+def _check_tree(doc: dict) -> None:
+    """Nodes form trees, as the spec asks: no node has two parents, none is
+    its own ancestor, none sits deeper than ``MAX_DEPTH``. A browser clones
+    a shared child under each parent, so a shared chain grows as 2^depth."""
+    nodes = _items(doc, "nodes")
+    parent: dict[int, int] = {}
+    for i, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            raise ValidationError("The file's nodes are malformed.")
+        children = node.get("children") or []
+        if not isinstance(children, list):
+            raise ValidationError("The file's nodes are malformed.")
+        for c in children:
+            c = _int(c)
+            if c is None or c >= len(nodes) or c == i or c in parent:
+                raise ValidationError("The model's node tree is malformed: a node "
+                                      "has two parents or is its own child.")
+            parent[c] = i
+    for i in range(len(nodes)):
+        depth, j = 0, i
+        while j in parent:
+            j = parent[j]
+            depth += 1
+            if depth > MAX_DEPTH:
+                raise ValidationError("The model's node tree is cyclic or deeper "
+                                      f"than {MAX_DEPTH} levels.")
+
+
+def _check_images(doc: dict, data: bytes, views: list, bin_start: int, bin_len: int) -> None:
+    """Embedded images are at most ``MAX_IMAGE_SIDE`` px a side: a small
+    file can declare a huge picture, and the browser decodes it in full.
+    Only the header is read."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    for img in _items(doc, "images"):
+        raw = None
+        uri = img.get("uri") if isinstance(img, dict) else None
+        if isinstance(uri, str):
+            head, _, body = uri.partition(",")
+            try:
+                raw = base64.b64decode(body) if head.endswith(";base64") else body.encode()
+            except ValueError:
+                continue  # undecodable: the browser gets no picture from it
+        elif isinstance(img, dict) and _int(img.get("bufferView")) is not None:
+            v = views[img["bufferView"]] if img["bufferView"] < len(views) else None
+            if not isinstance(v, dict) or v.get("buffer") != 0 or not bin_len:
+                continue  # in a data: buffer or decoded by meshopt: not sized here
+            start = bin_start + (_int(v.get("byteOffset", 0)) or 0)
+            raw = data[start:start + v["byteLength"]]
+        if not raw:
+            continue
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                w, h = im.size
+        except Image.DecompressionBombError as exc:
+            raise ValidationError(
+                f"An image in the model is over {MAX_IMAGE_SIDE} px a side.") from exc
+        except Exception:  # noqa: BLE001 - not an image Pillow knows: the
+            continue  # browser can't decode it either, so it allocates nothing
+        if max(w, h) > MAX_IMAGE_SIDE:
+            raise ValidationError(
+                f"An image in the model is {w} × {h} px; at most {MAX_IMAGE_SIDE} a side.")
 
 
 def read_upload(upload) -> bytes:

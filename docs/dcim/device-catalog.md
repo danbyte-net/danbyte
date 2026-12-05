@@ -562,7 +562,25 @@ The server checks every upload, whichever way it arrives:
   Draco (`KHR_draco_mesh_compression`) and Basis textures are refused.
   A meshopt-compressed model is decoded by bundled WebAssembly, which the
   page policy allows with `'wasm-unsafe-eval'` ([Hardening →
-  Content-Security-Policy](../getting-started/hardening.md#content-security-policy)).
+  Content-Security-Policy](../getting-started/hardening.md#content-security-policy));
+- what it declares is no more than a viewer's browser should build. A few
+  hundred bytes of glTF can declare gigabytes of geometry, so the server
+  refuses a model whose:
+    - accessors read past their buffer view, views past their buffer, or a
+      buffer is longer than its data;
+    - accessors with no buffer view (all zeros, but allocated in full) come to
+      over **16 MB**, or all accessors and meshopt-decoded views to over
+      **256 MB**;
+    - node hierarchy is not a set of trees (a node with two parents, a cycle)
+      or is deeper than **256** levels;
+    - default scene draws over **1,000,000 triangles**, GPU instances counted;
+    - embedded images are over **8192 px** a side;
+    - top-level lists (nodes, meshes, accessors, …) have over 100,000 entries.
+
+  The browser checks the same numbers before it parses a model, so one
+  stored before these checks shows as a failed model instead of freezing
+  the page. Pack models also meet their tighter
+  [triangle budgets](model-packs.md).
 
 The file is stored under the media folder but never served from `/media/`:
 only through the type's (or device's) `model/` endpoint, to a signed-in user

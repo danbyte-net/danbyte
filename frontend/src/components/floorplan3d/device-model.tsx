@@ -12,6 +12,7 @@ import { coversKey } from "@/lib/port-covers"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
 import { useStacksMode } from "@/lib/stacks-pref"
 
+import { glbBudgetError } from "./glb-budget"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
 import { buildGeneratedModel, isGeneratedDoc } from "./model-generated"
@@ -175,6 +176,9 @@ function disposeScene(obj: THREE.Object3D) {
  * `uv1`; the assembly, LED, cover and instancing paths share both.
  */
 export async function parseModel(buf: ArrayBuffer): Promise<THREE.Group> {
+  // Refuse before three allocates what the JSON declares (#556).
+  const why = glbBudgetError(buf)
+  if (why) throw new Error(why)
   const loader = new GLTFLoader()
   loader.setMeshoptDecoder(MeshoptDecoder)
   const gltf = await loader.parseAsync(buf, "")

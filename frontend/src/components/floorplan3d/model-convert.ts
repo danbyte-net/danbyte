@@ -12,6 +12,7 @@ import {
 
 import { UNIT_SCALE, gltfExternalRefs } from "@/lib/model-3d-formats"
 import type { ModelFormat, ModelUnit, ModelUp } from "@/lib/model-3d-formats"
+import { glbBudgetError, gltfBudgetError } from "./glb-budget"
 
 /**
  * The 3D model card's converter: whatever was picked (STEP, IGES, STL, OBJ,
@@ -170,7 +171,10 @@ export async function gltfToGroup(
     } catch {
       throw new Error("Not a glTF file.")
     }
-    const why = gltfExternalRefs(json)
+    const why = gltfExternalRefs(json) ?? gltfBudgetError(json)
+    if (why) throw new Error(why)
+  } else {
+    const why = glbBudgetError(buffer)
     if (why) throw new Error(why)
   }
   const loader = new GLTFLoader()
