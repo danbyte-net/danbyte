@@ -689,6 +689,11 @@ class VulnerabilityMatch(models.Model):
                          models.F("cvss_score").desc(nulls_last=True), models.F("cve"),
                          models.F("id"), name="vuln_match_open_order",
                          condition=models.Q(resolved_at__isnull=True)),
+            # The match list sorted by top score (#550).
+            models.Index(models.F("tenant"), models.F("cvss_score").desc(nulls_last=True),
+                         models.F("rank"), models.F("cve"), models.F("id"),
+                         name="vuln_match_open_score",
+                         condition=models.Q(resolved_at__isnull=True)),
         ]
 
     def __str__(self) -> str:

@@ -879,6 +879,13 @@ score come in a fixed order. Each match stores its priority rank and score
 for this, so the first page is read from an index instead of sorting every
 open match.
 
+Sorted by a column, a page first finds the ids of its rows, joining only
+what the column needs, and then reads those rows in full. Highest score
+first and lowest priority first are read from indexes like the default
+order; lowest priority first is the default order reversed. Every other
+column sorts the open matches' ids, which stays well under a second on half
+a million matches.
+
 #### Counts on a large tenant
 
 The page does not count the open matches on every load. Each recompute,

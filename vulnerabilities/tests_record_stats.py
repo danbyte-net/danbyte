@@ -375,3 +375,66 @@ class QueryCostTests(StatBase):
                                   platform=self.xe, software_version="17.9.4")
         matching.recompute(self.tenant)
         self.assertEqual(cost(), small)
+
+
+class MatchSortTests(StatBase):
+    """#550: a sorted page of matches reads its ids first, joining only what
+    the order needs, and answers what one wide query did."""
+
+    def orders(self):
+        return [""] + [p + col for col in list_api.MATCH_ORDERS for p in ("", "-")]
+
+    def test_every_order_pages_the_same_from_counts_and_matches(self):
+        self.login(self.admin)
+        for o in self.orders():
+            with self.subTest(ordering=o):
+                pages = []
+                for page in (1, 2):
+                    url = f"/api/vulnerabilities/matches/?page_size=2&page={page}&ordering={o}"
+                    fast, slow = self.both(url)
+                    self.assertEqual([r["id"] for r in fast["results"]],
+                                     [r["id"] for r in slow["results"]])
+                    self.assertEqual(fast["count"], slow["count"])
+                    pages += [r["id"] for r in fast["results"]]
+                self.assertEqual(len(pages), len(set(pages)))
+
+    def test_descending_priority_is_the_default_order_reversed(self):
+        self.login(self.admin)
+        url = "/api/vulnerabilities/matches/?page_size=100"
+        default = [r["id"] for r in self.client.get(url).json()["results"]]
+        reverse = [r["id"] for r in self.client.get(f"{url}&ordering=-priority").json()["results"]]
+        self.assertEqual(reverse, default[::-1])
+
+    def test_score_reads_the_matchs_own_copy(self):
+        self.login(self.admin)
+        rows = self.client.get(
+            "/api/vulnerabilities/matches/?page_size=100&ordering=-score").json()["results"]
+        scores = [Decimal(r["cve"]["cvss_score"]) if r["cve"]["cvss_score"] else None
+                  for r in rows]
+        scored = [s for s in scores if s is not None]
+        self.assertEqual(scored, sorted(scored, reverse=True))
+        self.assertEqual(scores[:len(scored)], scored)   # unscored last
+
+    def test_the_sort_query_is_narrow_and_the_cost_flat(self):
+        self.login(self.admin)
+
+        def cost(o):
+            with CaptureQueriesContext(connection) as ctx:
+                r = self.client.get(f"/api/vulnerabilities/matches/?page_size=2&ordering={o}")
+            self.assertEqual(r.status_code, 200, r.content)
+            return ctx.captured_queries
+
+        want = len(cost(""))
+        for o in self.orders():
+            with self.subTest(ordering=o):
+                queries = cost(o)
+                self.assertEqual(len(queries), want)
+                sorts = [q["sql"] for q in queries
+                         if "vulnerabilities_vulnerabilitymatch" in q["sql"]
+                         and "ORDER BY" in q["sql"] and "LIMIT" in q["sql"]]
+                self.assertEqual(len(sorts), 1)
+                # The sort reads ids, never the record's text or JSON.
+                for wide in ('"summary"', '"configurations"', '"references"'):
+                    self.assertNotIn(wide, sorts[0])
+                if o.lstrip("-") in ("score", "priority", ""):
+                    self.assertNotIn("vulnerabilities_cve", sorts[0])
