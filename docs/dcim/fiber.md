@@ -32,6 +32,17 @@ the range fits the rear port and doesn't overlap another front port. Picking a
 **connector type** (LC Duplex, MPO-12 …) pre-fills the count - you can still
 edit it.
 
+The connector types are grouped by family (LC, SC, FC/ST/MTRJ, MU/LSH/LX.5,
+very small form factor, MPO/MTP, other fibre, copper, coaxial, USB). Every
+front/rear port type of the community device-type library and NetBox is
+offered under its own slug, polish included (`lc-pc`, `lc-upc`, `lc-apc`,
+`sc-upc`, `fc-apc`, `mu`, `lsh-apc`, `lx5`, `cs`, `sn`, `mdc`, `mpo`,
+`urm-p8`, `sma-905`, `splice`, `6p4c`, `tera-1p`, `n`, `usb-c` …), so an
+imported type keeps its exact type. Danbyte adds its own `lc-duplex`,
+`lc-apc-duplex`, `sc-duplex` and the sized `mpo-8` to `mpo-24`. Pre-filled
+counts: 2 for LC/SC Duplex, MTRJ, CS, SN and MDC; 8 to 24 for a sized MPO;
+1 for the rest, a bare `mpo` included (set its count by hand).
+
 ## Finding fibre cables
 
 **DCIM → Fibre cables** lists every cable whose type is a fibre medium, with a

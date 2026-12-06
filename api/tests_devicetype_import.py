@@ -295,6 +295,23 @@ class ImportEndpointTests(APITestCase):
         mgmt = dt.interface_templates.get(name="GigabitEthernet0/0")
         self.assertTrue(mgmt.mgmt_only)
 
+    def test_library_port_types_are_kept_exactly(self):
+        # Community library types (polish, VSFF, URM) are offered as they are.
+        from .dcim_choices import FRONT_PORT_TYPE_CHOICES, flatten_choices
+
+        doc = (PANEL_YAML.replace("24-port LC panel", "UPC panel")
+               .replace("type: lc\n    positions", "type: urm-p2\n    positions")
+               .replace("type: lc\n", "type: lc-upc\n", 1)
+               .replace("type: lc\n", "type: sn\n", 1))
+        r = self._import([doc]).json()["results"][0]
+        self.assertTrue(r["ok"], r)
+        dt = DeviceType.objects.get(tenant=self.tenant, name="UPC panel")
+        fronts = dict(dt.front_port_templates.values_list("name", "type"))
+        self.assertEqual(fronts, {"F1": "lc-upc", "F2": "sn"})
+        self.assertEqual(dt.rear_port_templates.get().type, "urm-p2")
+        offered = {v for v, _ in flatten_choices(FRONT_PORT_TYPE_CHOICES)}
+        self.assertLessEqual({"lc-upc", "sn", "urm-p2"}, offered)
+
     def test_weight_and_elevation_images(self):
         from unittest.mock import patch
 

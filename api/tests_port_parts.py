@@ -121,16 +121,31 @@ class IndexTests(SimpleTestCase):
 
     def test_unknown_types_warn_and_a_claimed_type_goes_to_the_first(self):
         entries, findings = self.read(
-            entry("rj45", "port-parts/rj45.glb", self.data, port_types=["1000base-t", "lc-pc"]),
+            entry("rj45", "port-parts/rj45.glb", self.data,
+                  port_types=["1000base-t", "lc-upc-duplex"]),
             entry("sfp", "port-parts/sfp.glb", self.data, port_types=["1000base-t"],
                   pitch_mm=[10, 13.7]))
         self.assertEqual(len(entries), 2)
-        self.assertEqual(entries[0]["port_types"], ["1000base-t", "lc-pc"])
+        self.assertEqual(entries[0]["port_types"], ["1000base-t", "lc-upc-duplex"])
         self.assertEqual([lvl for lvl, _m in findings], ["warning"] * 3)
         msgs = " ".join(m for _l, m in findings)
-        self.assertIn("lc-pc is not a port type Danbyte knows", msgs)
+        self.assertIn("lc-upc-duplex is not a port type Danbyte knows", msgs)
         self.assertIn("port type 1000base-t is also rj45's", msgs)
         self.assertIn("pitch_mm x 10 is smaller than the opening", msgs)
+
+    def test_the_library_polish_types_are_known(self):
+        # The 9500 pack's simplex adapters list every polish of their connector.
+        self.names |= {"port-parts/lc.glb", "port-parts/sc.glb"}
+        entries, findings = self.read(
+            entry("lc", "port-parts/lc.glb", self.data,
+                  port_types=["lc", "lc-pc", "lc-upc", "lc-apc"]),
+            entry("sc", "port-parts/sc.glb", self.data,
+                  port_types=["sc", "sc-pc", "sc-upc", "sc-apc"]))
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(findings, [])
+        parts = {e["name"]: {"types": e["port_types"]} for e in entries}
+        self.assertEqual(port_parts.part_for(parts, "lc-pc"), "lc")
+        self.assertEqual(port_parts.part_for(parts, "sc-upc"), "sc")
 
 
 class CheckerTests(SimpleTestCase):

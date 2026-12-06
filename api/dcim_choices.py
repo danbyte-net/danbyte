@@ -593,36 +593,99 @@ RF_CONNECTOR_CHOICES: Choices = [
 # ─── Front / rear port connector types ──────────────────────────────────────
 # The panel connector. Fibre connectors carry a standard **fibre count** (see
 # CONNECTOR_FIBERS) that pre-fills a front port's `positions`; copper is 1.
+# Every type the community device-type library (and NetBox) names is here
+# under its own slug, so library YAMLs and NetBox imports keep their exact
+# types; the -duplex and sized MPO types are Danbyte's own. A connector's
+# polish (PC, UPC, APC) is part of its slug; see ``connector_base``.
 FRONT_PORT_TYPE_CHOICES: GroupedChoices = [
-    ("Fibre - simplex/duplex", [
+    ("Fibre - LC", [
         ("lc", "LC (simplex)"),
-        ("lc-duplex", "LC Duplex"),
+        ("lc-pc", "LC/PC"),
+        ("lc-upc", "LC/UPC"),
         ("lc-apc", "LC/APC (simplex)"),
+        ("lc-duplex", "LC Duplex"),
         ("lc-apc-duplex", "LC/APC Duplex"),
+    ]),
+    ("Fibre - SC", [
         ("sc", "SC (simplex)"),
-        ("sc-duplex", "SC Duplex"),
+        ("sc-pc", "SC/PC"),
+        ("sc-upc", "SC/UPC"),
         ("sc-apc", "SC/APC (simplex)"),
-        ("st", "ST"),
+        ("sc-duplex", "SC Duplex"),
+    ]),
+    ("Fibre - FC / ST / MTRJ", [
         ("fc", "FC"),
+        ("fc-pc", "FC/PC"),
+        ("fc-upc", "FC/UPC"),
+        ("fc-apc", "FC/APC"),
+        ("st", "ST"),
         ("mtrj", "MTRJ (duplex)"),
     ]),
+    ("Fibre - MU / LSH / LX.5", [
+        ("mu", "MU"),
+        ("mu-pc", "MU/PC"),
+        ("mu-upc", "MU/UPC"),
+        ("mu-apc", "MU/APC"),
+        ("lsh", "LSH (E2000)"),
+        ("lsh-pc", "LSH/PC"),
+        ("lsh-upc", "LSH/UPC"),
+        ("lsh-apc", "LSH/APC"),
+        ("lx5", "LX.5"),
+        ("lx5-pc", "LX.5/PC"),
+        ("lx5-upc", "LX.5/UPC"),
+        ("lx5-apc", "LX.5/APC"),
+    ]),
+    ("Fibre - very small form factor", [
+        ("cs", "CS (duplex)"),
+        ("sn", "SN (duplex)"),
+        ("mdc", "MDC (duplex)"),
+    ]),
     ("Fibre - array (MPO/MTP)", [
+        ("mpo", "MPO / MTP"),
         ("mpo-8", "MPO-8 / MTP-8"),
         ("mpo-12", "MPO-12 / MTP-12"),
         ("mpo-16", "MPO-16 / MTP-16"),
         ("mpo-24", "MPO-24 / MTP-24"),
+    ]),
+    ("Fibre - other", [
+        ("urm-p2", "URM-P2"),
+        ("urm-p4", "URM-P4"),
+        ("urm-p8", "URM-P8"),
+        ("sma-905", "SMA 905"),
+        ("sma-906", "SMA 906"),
+        ("splice", "Splice"),
     ]),
     ("Copper", [
         ("8p8c", "8P8C (RJ45)"),
         ("8p6c", "8P6C"),
         ("8p4c", "8P4C"),
         ("8p2c", "8P2C"),
+        ("6p6c", "6P6C"),
+        ("6p4c", "6P4C"),
+        ("6p2c", "6P2C"),
+        ("4p4c", "4P4C"),
+        ("4p2c", "4P2C"),
         ("gg45", "GG45"),
         ("tera-4p", "TERA 4P"),
+        ("tera-2p", "TERA 2P"),
+        ("tera-1p", "TERA 1P"),
         ("110-punch", "110 punch-down"),
+        ("mrj21", "MRJ21"),
+    ]),
+    ("Coaxial", [
         ("bnc", "BNC"),
         ("f", "F connector"),
-        ("mrj21", "MRJ21"),
+        ("n", "N-type"),
+    ]),
+    ("USB", [
+        ("usb-a", "USB Type A"),
+        ("usb-b", "USB Type B"),
+        ("usb-c", "USB Type C"),
+        ("usb-mini-a", "USB Mini A"),
+        ("usb-mini-b", "USB Mini B"),
+        ("usb-micro-a", "USB Micro A"),
+        ("usb-micro-b", "USB Micro B"),
+        ("usb-micro-ab", "USB Micro AB"),
     ]),
     ("Other", [
         ("other", "Other"),
@@ -630,11 +693,38 @@ FRONT_PORT_TYPE_CHOICES: GroupedChoices = [
 ]
 
 # Fibre count per connector - used to pre-fill FrontPort.positions. Anything
-# not listed (copper, other) defaults to 1. An industry spec, not tenant data.
+# not listed (simplex, copper, other, a bare ``mpo`` of unknown size)
+# defaults to 1. An industry spec, not tenant data.
 CONNECTOR_FIBERS: dict[str, int] = {
     "lc-duplex": 2, "lc-apc-duplex": 2, "sc-duplex": 2, "mtrj": 2,
+    "cs": 2, "sn": 2, "mdc": 2,
     "mpo-8": 8, "mpo-12": 12, "mpo-16": 16, "mpo-24": 24,
 }
+
+#: Polish suffixes that change nothing about what mates: a PC or UPC
+#: connector takes the same cord and adapter as the bare one. APC (angled)
+#: does not mate with them and is never folded in.
+_FLAT_POLISH = ("-upc", "-pc")
+
+
+def connector_base(slug: str) -> str:
+    """A connector type without a flat polish: ``lc-upc`` and ``lc-pc`` →
+    ``lc``, ``sc-upc`` → ``sc``. APC and every other type is unchanged."""
+    s = (slug or "").strip().lower()
+    for suffix in _FLAT_POLISH:
+        if s.endswith(suffix) and len(s) > len(suffix):
+            return s[: -len(suffix)]
+    return s
+
+
+def _port_types_in(prefixes: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(v for group, opts in FRONT_PORT_TYPE_CHOICES
+                     if group.startswith(prefixes) for v, _ in opts)
+
+
+#: Front/rear port types by medium, from the groups above.
+FIBRE_PORT_TYPES = _port_types_in(("Fibre",))
+COPPER_PORT_TYPES = _port_types_in(("Copper", "Coaxial"))
 
 
 # ─── Airflow ────────────────────────────────────────────────────────────────

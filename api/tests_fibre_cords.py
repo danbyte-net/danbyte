@@ -194,6 +194,46 @@ class SimplexCordTests(SimpleTestCase):
         self.assertEqual(cord_for([dup, simplex], "lc").name, "LC-SIMPLEX")
 
 
+class PolishTests(SimpleTestCase):
+    """A PC or UPC connector (the library's ``lc-upc``, ``sc-pc``) takes the
+    bare connector's cord and parts; APC keeps its own, exact match first."""
+
+    SIMPLEX = _part("LC-SIMPLEX", "plug", "lc", ["lc"])
+    APC = _part("LC-APC", "plug", "lc-apc", ["lc-apc"])
+    SC = _part("SC-SIMPLEX", "plug", "sc", ["sc"])
+
+    def test_connector_base(self):
+        from .dcim_choices import connector_base
+
+        for slug, base in (("lc-upc", "lc"), ("lc-pc", "lc"), ("sc-upc", "sc"),
+                           ("fc-pc", "fc"), ("mu-upc", "mu"), ("lc-apc", "lc-apc"),
+                           ("lc-apc-duplex", "lc-apc-duplex"), ("lc", "lc"),
+                           ("tera-1p", "tera-1p"), ("", "")):
+            self.assertEqual(connector_base(slug), base, slug)
+
+    def test_cord_for_folds_pc_and_upc_into_the_bare_connector(self):
+        parts = [self.SIMPLEX, self.APC, self.SC]
+        self.assertIs(cord_for(parts, "lc-upc"), self.SIMPLEX)
+        self.assertIs(cord_for(parts, "lc-pc"), self.SIMPLEX)
+        self.assertIs(cord_for(parts, "sc-upc"), self.SC)
+        self.assertIs(cord_for(parts, "lc-apc"), self.APC)
+
+    def test_an_exact_upc_cord_wins(self):
+        upc = _part("LC-UPC", "plug", "lc-upc", ["lc-upc"])
+        self.assertIs(cord_for([self.SIMPLEX, upc], "lc-upc"), upc)
+        self.assertIs(cord_for([self.SIMPLEX, upc], "lc"), self.SIMPLEX)
+
+    def test_a_panel_port_takes_the_part_that_fits_the_bare_connector(self):
+        parts = [self.SIMPLEX, self.APC, self.SC]
+        for t, want in (("lc-upc", self.SIMPLEX), ("lc-pc", self.SIMPLEX),
+                        ("sc-pc", self.SC), ("lc-apc", self.APC)):
+            self.assertIs(stack(parts, {}, {}, "front-port", t, "smf-os2", True, None)[1],
+                          want, t)
+        # APC never takes a flat-polish part.
+        self.assertEqual(stack([self.SIMPLEX], {}, {}, "front-port", "lc-apc", "smf-os2",
+                               True, None), (None, None))
+
+
 class StackTests(SimpleTestCase):
     """The ANSWERS §1 table, one row per test."""
 

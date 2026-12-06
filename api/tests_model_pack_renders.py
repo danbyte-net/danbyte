@@ -120,7 +120,10 @@ class ProjectionParityTests(SimpleTestCase):
             for group, opts in choices:
                 for value, _label in opts:
                     got = mp.port_box_kind(kind, value)
-                    if group.startswith("Fibre - simplex"):
+                    patch = kind in ("front-port", "rear-port")
+                    if patch and group.startswith("Fibre - array"):
+                        self.assertEqual(got, "mpo", value)
+                    elif patch and group.startswith("Fibre - "):
                         self.assertEqual(got, "lc", value)
                     else:
                         self.assertNotEqual(got, "lc", f"{kind} {value} ({group})")

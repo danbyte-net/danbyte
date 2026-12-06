@@ -331,12 +331,13 @@ tenant a new version.
 **The openings.** Every component that takes a cable gets one, at the size
 of its connector - the port boxes the [photo ports](#generated-images) use:
 an RJ45 jack's housing, an SFP, QSFP or OSFP cage, an LC or MPO adapter, a
-USB port, an IEC inlet. Every 8-position copper jack (8P8C, 8P6C, 8P4C,
-8P2C, GG45, TERA) is an RJ45 opening; stacking ports and StackPower have a
+USB port, an IEC inlet. Every modular copper jack (8P8C, 8P6C, 8P4C, 8P2C,
+6P6C, 6P4C, 6P2C, 4P4C, 4P2C, GG45, TERA) is an RJ45 opening; stacking ports and StackPower have a
 stacking connector of their own, MRJ21 its wide telco connector, F and BNC
 a coax socket. A 110 punch-down port is a strip as wide as its positions
 (up to 24), a slot per position. Only fibre connectors (LC, SC, ST, FC,
-MT-RJ and the like) are LC adapters; a type the table doesn't know gets a
+MT-RJ, MU, LSH, LX.5, CS, SN, MDC, URM, SMA 905/906 and splices, in every
+polish) are LC adapters, and MPO/MTP an MPO adapter; a type the table doesn't know gets a
 plain opening. Interfaces without a physical port (virtual, wireless,
 cellular) are left out.
 
@@ -1126,13 +1127,16 @@ view. Per port Danbyte draws up to two parts:
   may not view, or a port only marked connected takes the optical one.
 - **The cord** is the `plug` or `cord` whose `connector` is the record's
   connector, else the transceiver's, else the cable's (`lc` for fibre,
-  `rj45` for twisted pair). `mpo-12` takes an `mpo` cord. A part that fits
-  a cage is never taken as a cord.
+  `rj45` for twisted pair). `mpo-12` takes an `mpo` cord. An exact match
+  comes first; a PC or UPC connector (`lc-upc`, `sc-pc`) then takes the
+  bare connector's cord (`lc`, `sc`). APC never takes a flat-polish cord by
+  polish. A part that fits a cage is never taken as a cord.
 - **A one-piece part** (`kind: cord`, or a `plug` that fits the cage) takes
   the port alone and shows only while the port is cabled. A record whose
   part is one, such as `SFP-H10GB-CU3M`, shows nothing without a cable.
-- **A port with no transceiver** takes the part whose `fits` names its type.
-  When several fit, the cable's type decides: a DAC cable (`dac-active`,
+- **A port with no transceiver** takes the part whose `fits` names its type;
+  a PC or UPC port (`lc-upc`) no part names takes one that fits the bare
+  connector (`lc`), an APC port only an APC part. When several fit, the cable's type decides: a DAC cable (`dac-active`,
   `dac-passive`) takes the `dac` part, a fibre cable (`mmf…`, `smf…`,
   `aoc`) an optical one, a twisted-pair cable (`cat…`) an RJ45 one.
 - A cable of a type no fitting part matches shows nothing rather than a

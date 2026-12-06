@@ -99,11 +99,14 @@ def interface_media(type_: str) -> tuple[str, str, int | None]:
 
 
 def connector_media(type_: str) -> str:
-    """A patch-panel port's media from its connector type."""
+    """A patch-panel port's media from its connector type: the port type
+    groups first, then the name for a type this release doesn't list."""
+    from .dcim_choices import COPPER_PORT_TYPES, FIBRE_PORT_TYPES
+
     t = (type_ or "").lower()
-    if t in _COPPER_CONNECTORS:
+    if t in COPPER_PORT_TYPES or t in _COPPER_CONNECTORS:
         return "copper"
-    if _FIBRE_CONNECTORS.match(t):
+    if t in FIBRE_PORT_TYPES or _FIBRE_CONNECTORS.match(t):
         return "fibre"
     return ""
 

@@ -400,7 +400,23 @@
     ["front-port", "st", "lc"],
     ["front-port", "mtrj", "lc"],
     ["interface", "sonet-oc192", "other"],
-    ["power-outlet", "iec-60320-c19", "iec_c20"]
+    ["power-outlet", "iec-60320-c19", "iec_c20"],
+    ["front-port", "lc-upc", "lc"],
+    ["front-port", "sc-pc", "lc"],
+    ["front-port", "fc-apc", "lc"],
+    ["front-port", "mu-upc", "lc"],
+    ["front-port", "lsh-apc", "lc"],
+    ["front-port", "lx5", "lc"],
+    ["front-port", "cs", "lc"],
+    ["front-port", "sn", "lc"],
+    ["front-port", "mdc", "lc"],
+    ["rear-port", "urm-p8", "lc"],
+    ["front-port", "sma-905", "lc"],
+    ["rear-port", "splice", "lc"],
+    ["front-port", "6p4c", "rj45"],
+    ["front-port", "tera-1p", "rj45"],
+    ["front-port", "n", "coax"],
+    ["front-port", "usb-micro-ab", "usb"]
   ],
   "fit": [
     {

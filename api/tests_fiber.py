@@ -17,6 +17,19 @@ from .models import (
 )
 from .topology_views import cable_strand_path
 
+#: The front-port / rear-port ``type`` enum of the community device-type
+#: library schema (schema/generated_schema.json), which follows NetBox.
+LIBRARY_PORT_TYPES = (
+    "8p8c", "8p6c", "8p4c", "8p2c", "6p6c", "6p4c", "6p2c", "4p4c", "4p2c", "gg45",
+    "tera-4p", "tera-2p", "tera-1p", "110-punch", "bnc", "f", "n", "mrj21", "fc",
+    "fc-pc", "fc-upc", "fc-apc", "lc", "lc-pc", "lc-upc", "lc-apc", "mu", "mu-pc",
+    "mu-upc", "mu-apc", "lsh", "lsh-pc", "lsh-upc", "lsh-apc", "lx5", "lx5-pc",
+    "lx5-upc", "lx5-apc", "mpo", "mtrj", "sc", "sc-pc", "sc-upc", "sc-apc", "st", "cs",
+    "sn", "mdc", "sma-905", "sma-906", "urm-p2", "urm-p4", "urm-p8", "splice", "usb-a",
+    "usb-b", "usb-c", "usb-mini-a", "usb-mini-b", "usb-micro-a", "usb-micro-b",
+    "usb-micro-ab", "other",
+)
+
 User = get_user_model()
 
 
@@ -287,6 +300,25 @@ class FrontPortPositionsTests(_Base):
         self.assertIn("110-punch", vals)
         self.assertEqual(data["connector_fibers"]["lc-duplex"], 2)
         self.assertEqual(data["connector_fibers"]["mpo-12"], 12)
+        # Every front/rear port type of the community device-type library
+        # schema (and NetBox) is offered under its own slug.
+        self.assertLessEqual(set(LIBRARY_PORT_TYPES), vals)
+        # Danbyte's own extras stay.
+        self.assertLessEqual({"lc-duplex", "lc-apc-duplex", "sc-duplex", "mpo-8",
+                              "mpo-16", "mpo-24"}, vals)
+        for duplex in ("cs", "sn", "mdc"):
+            self.assertEqual(data["connector_fibers"][duplex], 2)
+        self.assertNotIn("lc-upc", data["connector_fibers"])
+
+    def test_new_connector_types_have_a_medium(self):
+        from .cable_connect import connector_media
+
+        for t in ("lc-upc", "sc-pc", "fc-apc", "mu", "lsh-apc", "lx5-upc", "cs", "sn",
+                  "mdc", "mpo", "urm-p4", "sma-905", "splice"):
+            self.assertEqual(connector_media(t), "fibre", t)
+        for t in ("6p4c", "4p4c", "tera-1p", "n"):
+            self.assertEqual(connector_media(t), "copper", t)
+        self.assertEqual(connector_media("usb-c"), "")
 
     def test_strand_modelling_setting(self):
         resp = self.client.post(

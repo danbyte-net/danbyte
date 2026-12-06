@@ -118,7 +118,9 @@ _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # ── media ───────────────────────────────────────────────────────────────────
 
-_FIBRE_CONNECTOR = re.compile(r"^(lc|sc|st|fc|mpo|mtp|mtrj|e2000)")
+_FIBRE_CONNECTOR = re.compile(
+    r"^(lc|sc|st|fc|mpo|mtp|mtrj|e2000)|^(mu|lsh|lx5|cs|sn|mdc|urm-p\d|sma-90[56])(-|$)"
+)
 _COPPER_CONNECTOR = ("rj45", "rj-45", "8p8c", "gg45", "tera")
 
 
@@ -158,10 +160,17 @@ def choose(accessories, port_type: str, cable_type: str = ""):
     """The accessory type for a port of ``port_type`` cabled with a cable of
     ``cable_type`` ("" unknown), or None. ``accessories`` are AccessoryType
     rows (or anything with ``name``, ``vendor``, ``connector``, ``fits``)."""
+    from .dcim_choices import connector_base
+
     t = (port_type or "").strip().lower()
     if not t:
         return None
     fit = [a for a in accessories if t in (a.fits or [])]
+    if not fit and connector_base(t) != t:
+        # A PC/UPC port takes what fits the bare connector (an ``lc-upc``
+        # panel port, a part that fits ``lc``); APC never folds in.
+        base = connector_base(t)
+        fit = [a for a in accessories if base in (a.fits or [])]
     if not fit:
         return None
     medium = cable_medium(cable_type)
@@ -695,13 +704,16 @@ def cord_for(accessories, connector: str):
     c = (connector or "").strip().lower()
     if not c:
         return None
-    from .dcim_choices import PLUGGABLE_INTERFACE_TYPES
+    from .dcim_choices import PLUGGABLE_INTERFACE_TYPES, connector_base
 
     # A part that fits a cage is a module or a one-piece head, never a cord.
     cages = PLUGGABLE_INTERFACE_TYPES - {"other"}
     cords = [a for a in accessories if a.kind != "transceiver" and a.connector
              and not any(f in cages for f in (a.fits or []))]
     exact = [a for a in cords if a.connector == c]
+    # ``lc-upc`` / ``lc-pc`` take an ``lc`` cord; APC keeps its own.
+    base = connector_base(c)
+    exact = exact or [a for a in cords if connector_base(a.connector) == base]
     near = exact or [a for a in cords
                      if a.connector.startswith(c) or c.startswith(a.connector)]
     return min(near, key=_by_name) if near else None

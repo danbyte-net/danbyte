@@ -37,7 +37,10 @@
     ["iec-60320|(^|-)c1[3-6](-|$)|nema|cee", "iec"],
     ["de-9|db-9|db-25|de9|serial", "serial"],
     ["mpo|mtp", "mpo"],
-    ["(^|-)(lc|sc|st|fc|cs|sn|lsh|mtrj|e2000)(-|$)|splice", "lc"],
+    [
+      "(^|-)(lc|sc|st|fc|cs|sn|mdc|mu|lsh|lx5|mtrj|e2000)(-|$)|^urm-p\\d$|^sma-90[56]$|splice",
+      "lc"
+    ],
     ["bnc|f-type|coax|smb|sma|n-type|^[fn]$", "coax"],
     [
       "base-t|rj-?45|8p8c|rj-?11|base-tx|-t$|^1000base|^100base|^10gbase-t",

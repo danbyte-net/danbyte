@@ -94,6 +94,13 @@ types = [
     ("rear-port", "110-punch"), ("front-port", "110-punch"), ("front-port", "other"),
     ("front-port", "sc-apc"), ("front-port", "st"), ("front-port", "mtrj"),
     ("interface", "sonet-oc192"), ("power-outlet", "iec-60320-c19"),
+    # The library's polish, VSFF, array and other fibre types; RJ11-style.
+    ("front-port", "lc-upc"), ("front-port", "sc-pc"), ("front-port", "fc-apc"),
+    ("front-port", "mu-upc"), ("front-port", "lsh-apc"), ("front-port", "lx5"),
+    ("front-port", "cs"), ("front-port", "sn"), ("front-port", "mdc"),
+    ("rear-port", "urm-p8"), ("front-port", "sma-905"), ("rear-port", "splice"),
+    ("front-port", "6p4c"), ("front-port", "tera-1p"), ("front-port", "n"),
+    ("front-port", "usb-micro-ab"),
 ]
 kinds = [[k, t, mp.port_box_kind(k, t)] for k, t in types]
 
