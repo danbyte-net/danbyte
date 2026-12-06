@@ -463,3 +463,102 @@ describe("racked models stand by their origin", () => {
     expect(placedZ(r, d, sw, [0, 0.02, -0.4])).toBeCloseTo(face - P, 6)
   })
 })
+
+// ── earless shelf gear at its real size ─────────────────────────────────────
+
+describe("earless gear with a recorded size", () => {
+  const r = openRack()
+  const EARLESS = rackMountOf({
+    ears: false,
+    positions: {},
+    default: "",
+    rails: "none",
+  })
+  /** A desktop box as a pack ships it (mm, front on +Z, origin on its
+   * faceplate): the C8231-G2's 310.6 × 28.9 × 205.7 mm. */
+  const desktop = (w: number, h: number, d: number) => {
+    const root = new THREE.Group()
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d))
+    body.position.set(0, h / 2, -d / 2)
+    root.add(body)
+    root.updateMatrixWorld(true)
+    return root
+  }
+  const placed = (d: SceneDevice, scene: THREE.Object3D) => {
+    const box = new THREE.Box3().setFromObject(scene)
+    const fit = fittedModel(box, PACK, rackSlotTargetM(r, d))
+    const pose = rackSlotPose(r, d, 1, fit.size, { z: fit.position[2] })
+    return { fit, pose, m: slotMatrix(pose, fit) }
+  }
+
+  it("draws it at its recorded size, never grown to the slot", () => {
+    const d = dev(EARLESS, {
+      width_mm: 310.6,
+      height_mm: 28.9,
+      depth_mm: 205.7,
+    })
+    const { fit, pose, m } = placed(d, desktop(310.6, 28.9, 205.7))
+    expect(fit.size[0]).toBeCloseTo(0.3106, 6)
+    expect(fit.size[1]).toBeCloseTo(0.0289, 6)
+    expect(fit.size[2]).toBeCloseTo(0.2057, 6)
+    // Centred across, on its lowest unit, its faceplate on the rail face.
+    expect(pose.position[0]).toBe(0)
+    expect(pose.position[1]).toBeCloseTo(deviceBoxM(r, d, 0.6, 1).y, 9)
+    const faceplate = new THREE.Vector3(0, 10, 0).applyMatrix4(m)
+    expect(faceplate.z).toBeCloseTo(postFace(r), 6)
+  })
+
+  it("takes the width alone and keeps the slot's height as a cap", () => {
+    // FPR1010: 199.4 mm wide, 46.4 mm tall in 2U, no height recorded.
+    const d = dev(EARLESS, { u_height: 2, width_mm: 199.4, depth_mm: 205 })
+    const { fit } = placed(d, desktop(199.4, 46.4, 205))
+    expect(fit.scale).toBeCloseTo(0.001, 9)
+    expect(fit.size[0]).toBeCloseTo(0.1994, 6)
+  })
+
+  it("leaves eared gear fitted to the rack face, shrinking a wider model", () => {
+    // An HPE 1U server's model is 492 mm across its ears.
+    const d = dev(rackMountOf(BLOCK), { width_mm: 434.6, height_mm: 42.8 })
+    const slot = rackSlotTargetM(r, dev(undefined))
+    expect(slot.w).toBeCloseTo(0.4826, 9)
+    expect(slot.h).toBeCloseTo(0.04445, 9)
+    expect(rackSlotTargetM(r, d)).toEqual(slot)
+    const { fit } = placed(d, desktop(492, 44, 700))
+    expect(fit.scale * 1000).toBeCloseTo(482.6 / 492, 6)
+  })
+
+  it("fills the slot as before without a recorded size", () => {
+    expect(rackSlotTargetM(r, dev(EARLESS))).toEqual(
+      rackSlotTargetM(r, dev(undefined))
+    )
+  })
+
+  it("never draws it wider than the opening or taller than its units", () => {
+    const d = dev(EARLESS, { width_mm: 470, height_mm: 60 })
+    const t = rackSlotTargetM(r, d)
+    expect(t.w).toBeCloseTo(0.45, 6)
+    expect(t.h).toBeCloseTo(0.04445, 6)
+  })
+
+  it("sizes the box without a model the same way", () => {
+    const d = dev(EARLESS, {
+      width_mm: 310.6,
+      height_mm: 28.9,
+      depth_mm: 205.7,
+    })
+    const b = deviceBoxM(r, d, 0.6, 1)
+    expect(b.dw).toBeCloseTo(0.3106, 6)
+    expect(b.boxH).toBeCloseTo(0.0289, 6)
+    expect(b.h).toBeCloseTo(0.0289, 6)
+    expect(b.dd).toBeCloseTo(0.2057, 6)
+    expect(b.dz - b.dd / 2).toBeCloseTo(postFace(r), 6)
+    // Eared gear keeps the opening's width.
+    const eared = deviceBoxM(
+      r,
+      dev(rackMountOf(BLOCK), { width_mm: 300 }),
+      0.6,
+      1
+    )
+    expect(eared.dw).toBeCloseTo(0.45 * 0.98, 6)
+  })
+})

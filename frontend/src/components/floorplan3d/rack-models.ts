@@ -2,7 +2,7 @@ import { OPENING_MM, PANEL_MM } from "@/lib/faceplate-geometry"
 
 import { isReversed, modelFrontM, modelOriginM } from "@/lib/rack-mount"
 
-import { deviceYM, mm, rackFrontZM } from "./world"
+import { deviceYM, mm, rackFrontZM, shelfSizeM } from "./world"
 import type { SceneDevice, SceneRack } from "./world"
 
 /**
@@ -28,15 +28,35 @@ export function rackFrameWidthM(rack: Pick<SceneRack, "width">): number {
 
 /** The box a racked device's model is fitted into (m): the frame width
  * (half of it for half-width gear) and its units tall. Depth is left to
- * the model - it keeps its own proportions. */
+ * the model - it keeps its own proportions. Earless gear with a recorded
+ * size (world `shelfSizeM`) is fitted to that size instead - never grown
+ * to fill the slot, and still no wider than the rail opening nor taller
+ * than its units; a model wider than the frame is shrunk to it either
+ * way. */
 export function rackSlotTargetM(
   rack: Pick<SceneRack, "width">,
-  dev: Pick<SceneDevice, "u_height" | "rack_width">
-): { w: number; h: number } {
+  dev: Pick<
+    SceneDevice,
+    | "u_height"
+    | "rack_width"
+    | "rack_mount"
+    | "width_mm"
+    | "height_mm"
+    | "depth_mm"
+  >
+): { w: number; h: number; d?: number } {
   const frame = rackFrameWidthM(rack)
-  return {
+  const slot = {
     w: dev.rack_width === "half" ? frame / 2 : frame,
     h: mm(Math.max(dev.u_height, 1) * PANEL_MM.uPitch),
+  }
+  const shelf = shelfSizeM(rack, dev)
+  if (!shelf) return slot
+  const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
+  return {
+    w: shelf.w ?? Math.min(slot.w, openM),
+    h: shelf.h ?? slot.h,
+    ...(shelf.d ? { d: shelf.d } : {}),
   }
 }
 
@@ -87,7 +107,9 @@ export function rackSlotPose(
 ): SlotPose {
   const { y } = deviceYM(rack, dev)
   const slotH = mm(Math.max(dev.u_height, 1) * PANEL_MM.uPitch)
-  const lift = Math.max(0, (slotH - size[1]) / 2)
+  // Rack gear a little short of its units is centred in them, as its ears
+  // hold it; earless shelf gear (world `shelfSizeM`) stands on the lowest.
+  const lift = shelfSizeM(rack, dev) ? 0 : Math.max(0, (slotH - size[1]) / 2)
   const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
   const x =
     dev.rack_side === "left"

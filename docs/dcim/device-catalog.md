@@ -166,7 +166,14 @@ its rear face `offset_mm` in front of it and its faceplate toward the other
 aisle. Ears are drawn at their plate thickness (2 mm unless the type gives
 its own), their back on the rail's face, so eared gear stands that much
 further out. Gear without ears
-has its faceplate on the rail.
+has its faceplate on the rail. Gear without ears and with a recorded
+width or height (the device's own [size](devices.md#size), else its
+type's) - a desktop router or firewall on a shelf - is drawn at that
+size, centred across the rack and standing on its lowest unit, never
+stretched to fill its units; it is still drawn no wider than the rail
+opening nor taller than its units. The 2D elevation's Images mode draws
+its rack-face image the same way. Gear with ears keeps filling the rack
+face, a model wider than the face shrunk to it.
 A 3D model stands by its origin - the front of its ears, or the faceplate
 of earless gear - not by the front of its box, so whatever the model has
 ahead of its ears (handles, a bezel, the adapters of a fibre panel) stands

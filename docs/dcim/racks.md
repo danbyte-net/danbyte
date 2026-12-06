@@ -702,7 +702,7 @@ searchable list of the rack's devices. Three
 | Mode | Shows |
 |---|---|
 | **Names** | Clean labeled blocks (position, name, height). |
-| **Images** | The device type's [rack-face image](device-catalog.md#rack-face-images) stretched across the block, name overlaid. |
+| **Images** | The device type's [rack-face image](device-catalog.md#rack-face-images) stretched across the block, name overlaid. Gear without ears and with a recorded width or height is drawn at its size instead, centred on its lowest unit ([rack mounting](device-catalog.md#rack-mounting)). |
 | **Render** | The type's **faceplate drawn as hardware** (the same mm-true port rendering as the device page), whole rack at true proportions. |
 
 **Display ▾**, after the modes, holds the drawing's ticks: **Text** (Images

@@ -31,6 +31,7 @@ import type {
 import { readableText } from "@/components/cells/color-badge"
 import { OPENING_MM, PANEL_MM } from "@/lib/faceplate-geometry"
 import { unitRow } from "@/lib/rack-placement"
+import { shelfFaceFraction } from "@/lib/rack-mount"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -1103,6 +1104,16 @@ function DeviceBlock({
         ? device.device_type?.front_image
         : device.device_type?.rear_image
       : null
+  // Earless shelf gear's photo at its real size, on its lowest unit.
+  const dt = device.device_type
+  const shelf = image
+    ? shelfFaceFraction(dt?.rack_mount, {
+        width_mm: device.effective_width_mm ?? dt?.width_mm,
+        height_mm: device.effective_height_mm ?? dt?.height_mm,
+        u_height: dt?.u_height ?? 1,
+        rack_width: dt?.rack_width,
+      })
+    : null
   const renderPanel =
     mode === "render" && !hatched && !overlaid && device.device_type
   const text = !overlaid && !hidden && (mode === "names" || hatched || showText)
@@ -1147,7 +1158,17 @@ function DeviceBlock({
             src={image}
             alt=""
             aria-hidden
-            className="pointer-events-none absolute inset-0 h-full w-full object-fill"
+            className={cn(
+              "pointer-events-none absolute object-fill",
+              shelf
+                ? "bottom-0 left-1/2 -translate-x-1/2"
+                : "inset-0 h-full w-full"
+            )}
+            style={
+              shelf
+                ? { width: `${shelf.w * 100}%`, height: `${shelf.h * 100}%` }
+                : undefined
+            }
           />
           {/* Legibility scrim so the overlaid name stays readable. */}
           {text && (

@@ -129,14 +129,14 @@ const fits = new WeakMap<
 function sharedFit(
   entry: ModelEntry,
   model: SceneModel,
-  target: { w: number; h: number }
+  target: { w: number; h: number; d?: number }
 ): ReturnType<typeof fittedModel> {
   let byKey = fits.get(entry)
   if (!byKey) {
     byKey = new Map()
     fits.set(entry, byKey)
   }
-  const key = `${model.fit}|${model.up}|${model.front}|${target.w}|${target.h}`
+  const key = `${model.fit}|${model.up}|${model.front}|${target.w}|${target.h}|${target.d ?? ""}`
   let f = byKey.get(key)
   if (!f) {
     f = fittedModel(entry.box!, model, target)

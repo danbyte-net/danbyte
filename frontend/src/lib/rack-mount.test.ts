@@ -15,6 +15,7 @@ import {
   rackMountOf,
   rackMountPayload,
   rackMountSummary,
+  shelfFaceFraction,
 } from "./rack-mount"
 import type { RackMountBlock } from "./rack-mount"
 
@@ -188,5 +189,43 @@ describe("modelOriginM", () => {
   it("leaves the plate out for a generated model, drawn ahead of its faceplate", () => {
     expect(modelOriginM(rackMountOf(BLOCK), true)).toBe(0)
     expect(modelOriginM(rackMountOf(BLOCK, "mid"), true)).toBeCloseTo(0.22, 6)
+  })
+})
+
+describe("shelfFaceFraction", () => {
+  const EARLESS: RackMountBlock = {
+    ears: false,
+    positions: {},
+    default: "",
+    rails: "none",
+  }
+
+  it("draws earless gear's face at its real size in its block", () => {
+    const f = shelfFaceFraction(EARLESS, {
+      width_mm: 310.6,
+      height_mm: 28.9,
+      u_height: 1,
+    })!
+    expect(f.w).toBeCloseTo(310.6 / 482.6, 6)
+    expect(f.h).toBeCloseTo(28.9 / 44.45, 6)
+    // Half-width gear against half the face; never past the block.
+    expect(
+      shelfFaceFraction(EARLESS, {
+        width_mm: 200,
+        u_height: 1,
+        rack_width: "half",
+      })
+    ).toEqual({ w: 200 / 241.3, h: 1 })
+    expect(
+      shelfFaceFraction(EARLESS, { width_mm: 600, height_mm: 99, u_height: 2 })
+    ).toEqual({ w: 1, h: 1 })
+  })
+
+  it("fills the block for eared, unrecorded, 0U or unsized gear", () => {
+    const size = { width_mm: 300, height_mm: 40, u_height: 1 }
+    expect(shelfFaceFraction(BLOCK, size)).toBeNull()
+    expect(shelfFaceFraction(null, size)).toBeNull()
+    expect(shelfFaceFraction(EARLESS, { ...size, u_height: 0 })).toBeNull()
+    expect(shelfFaceFraction(EARLESS, { u_height: 1 })).toBeNull()
   })
 })

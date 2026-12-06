@@ -273,3 +273,35 @@ export function rackMountSummary(
   const plate = block.ear_mm != null ? `${block.ear_mm} mm ears` : ""
   return [pos, plate, rails].filter(Boolean).join(", ")
 }
+
+/** The 19-inch rack face across its ears, and a rack unit (mm). */
+const RACK_FACE_MM = 482.6
+const RACK_U_MM = 44.45
+
+/**
+ * How much of its rack block earless gear's face takes (fractions of the
+ * block's width and height): a type without ears and with a recorded
+ * width or height - a desktop router on a shelf - is drawn at its real
+ * size, centred across the rack face and standing on its lowest unit, as
+ * the 3D racks stand it. Null for gear with ears (or not recorded, which
+ * has them), a 0U type, or no recorded size: it fills its block.
+ */
+export function shelfFaceFraction(
+  block: RackMountBlock | null | undefined,
+  size: {
+    width_mm?: number | null
+    height_mm?: number | null
+    u_height: number
+    rack_width?: string
+  }
+): { w: number; h: number } | null {
+  if (!block || block.ears || size.u_height <= 0) return null
+  if (!size.width_mm && !size.height_mm) return null
+  const face = size.rack_width === "half" ? RACK_FACE_MM / 2 : RACK_FACE_MM
+  const frac = (v: number | null | undefined, of: number) =>
+    v && v > 0 ? Math.min(v / of, 1) : 1
+  return {
+    w: frac(size.width_mm, face),
+    h: frac(size.height_mm, size.u_height * RACK_U_MM),
+  }
+}

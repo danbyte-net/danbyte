@@ -12,7 +12,12 @@ import {
   renderTemplateName,
 } from "@/lib/faceplate-geometry"
 
-import { earPlateM, faceplateOffsetM, isReversed } from "@/lib/rack-mount"
+import {
+  earPlateM,
+  faceplateOffsetM,
+  hasEars,
+  isReversed,
+} from "@/lib/rack-mount"
 import type { RackMountInfo } from "@/lib/rack-mount"
 
 import { raisedContains } from "../floorplan/raised-floor-shape"
@@ -57,6 +62,12 @@ export interface SceneDevice {
   /** Ears and the faceplate's offset from the ear plane (api.rack_mount;
    * lib/rack-mount.ts). Optional for older cached payloads. */
   rack_mount?: RackMountInfo
+  /** Its measured body size (mm): the device's own, else its type's; null
+   * where not recorded. Optional for older cached payloads. Earless gear
+   * stands in its units at this size (`shelfSizeM`). */
+  width_mm?: number | null
+  height_mm?: number | null
+  depth_mm?: number | null
   role_color: string
   role_name: string
   device_type: string
@@ -628,6 +639,38 @@ export function rackFrontZM(
 }
 
 /**
+ * The real body of earless gear standing in rack units - a desktop router
+ * or firewall on a shelf - from its recorded size (m): each of `w`, `h`,
+ * `d` where recorded, no wider than the rail opening, no taller than its
+ * units, no deeper than the rack. Null for gear with ears (it spans the
+ * rack face), a 0U appliance, or without a recorded width or height: that
+ * gear fills its slot as before. Drawn at this size, centred across the
+ * rack, standing on its lowest unit.
+ */
+export function shelfSizeM(
+  rack: Pick<SceneRack, "width">,
+  dev: Pick<
+    SceneDevice,
+    "u_height" | "rack_mount" | "width_mm" | "height_mm" | "depth_mm"
+  >,
+  rackDepthM?: number
+): { w?: number; h?: number; d?: number } | null {
+  if (dev.u_height <= 0 || hasEars(dev.rack_mount)) return null
+  if (!dev.width_mm && !dev.height_mm) return null
+  const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
+  const slotH = mm(dev.u_height * PANEL_MM.uPitch)
+  const out: { w?: number; h?: number; d?: number } = {}
+  if (dev.width_mm) out.w = Math.min(mm(dev.width_mm), openM)
+  if (dev.height_mm) out.h = Math.min(mm(dev.height_mm), slotH)
+  if (dev.depth_mm)
+    out.d =
+      rackDepthM != null
+        ? Math.min(mm(dev.depth_mm), rackDepthM)
+        : mm(dev.depth_mm)
+  return out
+}
+
+/**
  * A racked device's box geometry, local to its rack group - THE single source
  * for the 3D device box (DeviceMesh renders from it; the cables layer anchors
  * runs to it). All values in metres.
@@ -650,7 +693,7 @@ export function deviceBoxM(
   boxH: number
   mountedRear: boolean
 } {
-  const { y, h } = deviceYM(rack, dev)
+  const { y, h: slotH } = deviceYM(rack, dev)
   const appliance = dev.u_height <= 0
   // Gear is sized to the 19" RAIL OPENING (a fixed 450 mm), NOT the cabinet
   // width. That is what makes a wider cabinet show zero-U side bays: the extra
@@ -658,7 +701,7 @@ export function deviceBoxM(
   // live, exactly as a real rack elevation reads. Sizing devices to the
   // cabinet made them grow with it and swallow the bay every time.
   const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
-  const dw = appliance
+  const slotW = appliance
     ? openM * APPLIANCE_W_FRAC
     : dev.rack_width === "half"
       ? openM * 0.48
@@ -669,11 +712,17 @@ export function deviceBoxM(
       : dev.rack_side === "right"
         ? openM * 0.25
         : 0
-  const dd = appliance
-    ? rackDepthM * APPLIANCE_D_FRAC
-    : dev.is_full_depth
-      ? rackDepthM * 0.9
-      : rackDepthM * 0.45
+  // Earless gear with a recorded size: that size, on its lowest unit.
+  const shelf = shelfSizeM(rack, dev, rackDepthM)
+  const dw = shelf?.w ?? slotW
+  const h = shelf?.h ?? slotH
+  const dd =
+    shelf?.d ??
+    (appliance
+      ? rackDepthM * APPLIANCE_D_FRAC
+      : dev.is_full_depth
+        ? rackDepthM * 0.9
+        : rackDepthM * 0.45)
   // Its faceplate stands on the rail plane, out by its ears' offset and
   // the ears' plate (lib/rack-mount; an earless device's faceplate is on
   // the rail). A reversed device is turned round in its U: its rear face
@@ -688,7 +737,16 @@ export function deviceBoxM(
     faceplateOffsetM(dev.rack_mount) + earPlateM(dev.rack_mount)
   )
   const dz = onRear ? front - dd / 2 : front + dd / 2
-  return { y, h, dx, dz, dw, dd, boxH: h * 0.94, mountedRear }
+  return {
+    y,
+    h,
+    dx,
+    dz,
+    dw,
+    dd,
+    boxH: shelf?.h ?? h * 0.94,
+    mountedRear,
+  }
 }
 
 /**

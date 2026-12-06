@@ -149,6 +149,11 @@ def device_geo(d, img, feed_types) -> dict:
         "is_full_depth": dt.is_full_depth if dt else True,
         # Ears and the faceplate's offset from the rail (api.rack_mount).
         "rack_mount": mount_of(dt, d.ear_position),
+        # Its own measured size, else its type's: earless gear stands in
+        # its units at this size, not stretched to the rack face.
+        "width_mm": _mm(d.effective_width_mm),
+        "height_mm": _mm(d.effective_height_mm),
+        "depth_mm": _mm(d.effective_depth_mm),
         # Port labels on this device's quads: inherit / on / off.
         "port_labels": d.port_labels,
         # Effective airflow (device override, else type default) so the
@@ -389,11 +394,8 @@ def placed_device_geo(d, img, viewable_types) -> dict:
     dt = d.device_type
     geo = device_geo(d, img, {})
     geo["position"] = None
+    # Its own measured size, else its type's, comes with device_geo.
     geo.update({
-        # Its own measured size, else its type's.
-        "width_mm": _mm(d.effective_width_mm),
-        "height_mm": _mm(d.effective_height_mm),
-        "depth_mm": _mm(d.effective_depth_mm),
         "model": effective(d, type_viewable=bool(dt and dt.id in viewable_types)),
         # The ports mapped onto that model: its bounds fit the model before
         # the file loads, so a cable ends at its port from the first frame.

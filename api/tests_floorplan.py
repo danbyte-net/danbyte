@@ -744,6 +744,38 @@ class SceneTests(_Base):
         ):
             self.assertIn(key, devs["inherits"])
 
+    def test_scene_racked_device_carries_its_size(self):
+        """A racked device carries its own measured size, else its type's,
+        so the 3D room stands earless gear at its real size in its units."""
+        from decimal import Decimal
+
+        from .models import DeviceType
+
+        dt = DeviceType.objects.create(
+            tenant=self.tenant, name="Desktop router", u_height=1,
+            width_mm=Decimal("310.6"), height_mm=Decimal("28.9"),
+            depth_mm=Decimal("205.7"),
+        )
+        Device.objects.create(
+            tenant=self.tenant, name="router", device_type=dt,
+            rack=self.rack, position=5, face="front",
+        )
+        Device.objects.create(
+            tenant=self.tenant, name="own", device_type=dt,
+            rack=self.rack, position=7, face="front", width_mm=Decimal("300"),
+        )
+        FloorPlanTile.objects.create(
+            floor_plan=self.plan, tile_type=self.tt, x=0, y=0,
+            rack=self.rack, link_kind="rack",
+        )
+        body = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
+        devs = {d["name"]: d for d in body["tiles"][0]["rack"]["devices"]}
+        self.assertAlmostEqual(devs["router"]["width_mm"], 310.6)
+        self.assertAlmostEqual(devs["router"]["height_mm"], 28.9)
+        self.assertAlmostEqual(devs["router"]["depth_mm"], 205.7)
+        self.assertAlmostEqual(devs["own"]["width_mm"], 300)
+        self.assertAlmostEqual(devs["own"]["height_mm"], 28.9)
+
     def test_scene_carries_power_component_names(self):
         """power_ports / power_outlets ride device_geo so the 3D room can lay
         out synthetic port quads (and strip outlets) for power components no
