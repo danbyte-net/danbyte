@@ -29,7 +29,7 @@ KNOWN = _0059.KNOWN | CATALOG_TYPES
 class Migration(migrations.Migration):
     dependencies = [
         ("auth_api", "0059_site_roles_module_front_rear_ports"),
-        ("api", "0303_moduletype_owning_site"),
+        ("api", "0304_moduletype_owning_site"),
     ]
 
     operations = []

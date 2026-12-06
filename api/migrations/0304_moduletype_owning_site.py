@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0302_module_front_rear_port_templates'),
+        ('api', '0303_device_type_generate_model'),
     ]
 
     operations = [
