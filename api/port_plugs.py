@@ -712,7 +712,9 @@ def _by_name(a):
 
 
 #: The connector a cable's medium ends in when nothing else says.
-_MEDIUM_CONNECTOR = {"fibre": "lc", "copper": "rj45"}
+#: A fibre run ends in a duplex LC pair: ``lc-duplex`` picks the duplex cord
+#: (a part named ``lc`` still matches it), never a simplex plug.
+_MEDIUM_CONNECTOR = {"fibre": "lc-duplex", "copper": "rj45"}
 
 
 def generic_transceiver(accessories, port_type: str, medium: str = ""):

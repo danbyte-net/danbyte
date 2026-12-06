@@ -179,6 +179,21 @@ class CableBlockTests(SimpleTestCase):
         self.assertIn("a transceiver has no cable", notes[0])
 
 
+class SimplexCordTests(SimpleTestCase):
+    """A simplex LC plug never stands in for an optic's duplex cord, whether
+    the parts name their connector ``lc`` (older packs) or ``lc-duplex``."""
+
+    def test_an_optic_takes_the_duplex_cord(self):
+        simplex = _part("LC-SIMPLEX", "plug", "lc", ["lc", "lc-upc", "lc-apc"])
+        dup = _part("LC-DUPLEX", "plug", "lc-duplex", ["lc-duplex"])
+        # Older packs: both name "lc"; the duplex wins.
+        self.assertEqual(cord_for([LC, simplex], "lc-duplex").name, "LC-DUPLEX")
+        # Duplex named as such: an exact match.
+        self.assertEqual(cord_for([dup, simplex], "lc-duplex").name, "LC-DUPLEX")
+        # A simplex port asks for "lc" and gets the simplex plug.
+        self.assertEqual(cord_for([dup, simplex], "lc").name, "LC-SIMPLEX")
+
+
 class StackTests(SimpleTestCase):
     """The ANSWERS §1 table, one row per test."""
 
