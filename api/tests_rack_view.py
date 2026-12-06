@@ -230,6 +230,9 @@ _GEO_BLANK = {
     # Ears and the faceplate's offset (api.rack_mount): none recorded.
     "rack_mount": {"ears": True, "position": "front", "offset_mm": 0, "shift_mm": 0,
                    "rails": "none", "reversed": False, "ear_mm": 2},
+    # Its measured size, else its type's (earless gear is drawn at it),
+    # added since; none of the fixture's types records one.
+    "width_mm": None, "height_mm": None, "depth_mm": None,
 }
 
 #: A rack with no type and no Look of its own (api.rack_look.DEFAULTS).
