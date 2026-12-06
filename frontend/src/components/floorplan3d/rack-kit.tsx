@@ -1081,10 +1081,11 @@ export function buildKit(
     if (!part) continue
     const to = managerBox(p.geo, d)
     const m = boxToBox(part.box, to)
-    const tint = opts.fills?.get(p.key) ?? null
+    // A manager keeps its own material; its fill shows as the narrow strip
+    // cable-ways-3d draws on every manager (FillMarks). Tinting the whole
+    // channel painted every empty manager green.
     for (const pm of part.meshes) {
-      let material = dressAll(pm.material, repeatOf(part, m))
-      if (tint) material = tinted(material, tint, owned)
+      const material = dressAll(pm.material, repeatOf(part, m))
       plain.push({
         geometry: pm.geometry,
         material,
@@ -1220,19 +1221,6 @@ function eachMaterial(
 }
 
 /** `mat` in the fill overlay's colour (a copy, owned by the build). */
-function tinted(
-  mat: THREE.Material | THREE.Material[],
-  color: string,
-  owned: THREE.Material[]
-): THREE.Material | THREE.Material[] {
-  return eachMaterial(mat, (m) => {
-    const c = m.clone() as THREE.MeshStandardMaterial
-    if ("color" in c) c.color.set(color)
-    if ("map" in c) c.map = null
-    owned.push(c)
-    return c
-  })
-}
 
 /** `mat` see-through, as a ghosted cover (a copy, owned by the build). */
 function ghosted(
