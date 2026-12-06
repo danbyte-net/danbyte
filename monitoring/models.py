@@ -1740,9 +1740,25 @@ class PortUtilizationRule(TimestampedModel):
         help_text="Percent used that trips the rule (above/below conditions).",
     )
 
+    #: The conditions that compare against ``threshold_pct``.
+    THRESHOLD_CONDITIONS = ("above", "below")
+
     class Meta:
         ordering = ["name"]
         indexes = [models.Index(fields=["tenant", "enabled"])]
+        constraints = [
+            # An enabled above/below rule needs a threshold (#555). Disabled
+            # rows are exempt so the upgrade can keep (and switch off) rules
+            # saved without one instead of deleting them.
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(condition__in=("above", "below"))
+                    | models.Q(threshold_pct__isnull=False)
+                    | models.Q(enabled=False)
+                ),
+                name="portutilrule_threshold_required",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -1750,7 +1766,7 @@ class PortUtilizationRule(TimestampedModel):
     def clean(self):
         from django.core.exceptions import ValidationError
 
-        if self.condition in ("above", "below") and self.threshold_pct is None:
+        if self.condition in self.THRESHOLD_CONDITIONS and self.threshold_pct is None:
             raise ValidationError(
                 {"threshold_pct": "Required for above/below conditions."}
             )

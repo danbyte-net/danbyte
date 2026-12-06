@@ -1177,11 +1177,21 @@ virtual interfaces are left out and the device has some, the message says
 *Virtual interfaces not counted.*; the webhook payload carries `total`
 (counted ports), `virtual`, `rear_ports` and `count_virtual`.
 
-Each rule is evaluated on its own. A rule the sweep can't evaluate (a rule
-saved past validation without a threshold, a database error) is logged and
-skipped, and every other rule, in every tenant, still runs; the
+An *at or above* or *at or below* rule always has a threshold (0-100). The
+form marks it required, the API answers a `threshold_pct` field error on
+create, update or a PATCH that would leave the rule without one, and the
+database refuses an enabled rule without a threshold.
+
+Each rule is evaluated on its own. A rule the sweep can't evaluate (a
+database error, unexpected data) is logged and skipped, and every other rule,
+in every tenant, still runs; the
 *utilization* entry on the Scheduled runs page finishes with its counts and
 notes how many rules were skipped (`port_skipped` in its detail).
+
+!!! note "Changed in 0.21"
+    The upgrade switches off any *above*/*below* rule saved without a
+    threshold (#555). The rule is kept with its name and scope; set a
+    threshold and enable it again.
 
 !!! note "Changed in 0.17"
     `total` used to count every interface and rear port too. Under the new

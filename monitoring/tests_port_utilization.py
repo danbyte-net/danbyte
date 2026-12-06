@@ -121,11 +121,23 @@ class PortRuleIsolationTests(APITestCase):
             self.tenants.append(t)
         acme, globex = self.tenants
         # Name order puts the broken rule between the good ones. A NULL
-        # threshold on "above" passes no validation; only the ORM saves it.
-        for tenant, name, pct in ((acme, "aaa-good", 0), (globex, "mmm-bad", None),
-                                  (globex, "nnn-good", 0), (acme, "zzz-good", 0)):
+        # threshold can no longer be stored (0127), so the failure is forced.
+        for tenant, name in ((acme, "aaa-good"), (globex, "mmm-bad"),
+                             (globex, "nnn-good"), (acme, "zzz-good")):
             PortUtilizationRule.objects.create(tenant=tenant, name=name,
-                                               condition="above", threshold_pct=pct)
+                                               condition="above", threshold_pct=0)
+        from . import port_utilization
+
+        real = port_utilization._evaluate_rule
+
+        def evaluate(rule, count_virtual):
+            if rule.name == "mmm-bad":
+                raise TypeError("'>=' not supported between 'float' and 'NoneType'")
+            return real(rule, count_virtual)
+
+        patcher = patch("monitoring.port_utilization._evaluate_rule", side_effect=evaluate)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_a_broken_rule_is_skipped_and_the_rest_fire(self):
         with patch("monitoring.port_utilization.notify_event") as mock, \
@@ -275,3 +287,102 @@ class PortRuleApiTests(APITestCase):
         )
         self.assertEqual(r.status_code, 400)
         self.assertIn("threshold_pct", r.json())
+
+
+class PortRuleThresholdRequiredTests(APITestCase):
+    """An above/below rule always has a threshold (#555): the API answers a
+    field error, the database refuses an enabled row without one, and the
+    upgrade switches off rows saved before the rule existed."""
+
+    URL = "/api/monitoring/port-utilization-rules/"
+
+    def setUp(self):
+        self.org = Organization.objects.create(name="Acme", slug="acme")
+        self.tenant = Tenant.objects.create(org=self.org, name="Acme", slug="acme")
+        admin = User.objects.create_superuser("admin", "a@example.com", "x")
+        self.client.force_login(admin)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+
+    def _post(self, **body):
+        return self.client.post(self.URL, {"name": "R", **body}, format="json")
+
+    def _patch(self, rule, **body):
+        return self.client.patch(f"{self.URL}{rule.pk}/", body, format="json")
+
+    def test_create_needs_a_threshold_for_above_and_below(self):
+        for condition in ("above", "below"):
+            for body in ({}, {"threshold_pct": None}):
+                r = self._post(condition=condition, **body)
+                self.assertEqual(r.status_code, 400, (condition, body))
+                self.assertIn("threshold_pct", r.json())
+        self.assertEqual(self._post(condition="no_ports").status_code, 201)
+        self.assertEqual(PortUtilizationRule.objects.count(), 1)
+
+    def test_put_and_patch_cannot_drop_the_threshold(self):
+        rule = PortUtilizationRule.objects.create(
+            tenant=self.tenant, name="R", condition="above", threshold_pct=90
+        )
+        r = self._patch(rule, threshold_pct=None)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("threshold_pct", r.json())
+        r = self.client.put(f"{self.URL}{rule.pk}/",
+                            {"name": "R", "condition": "below", "threshold_pct": None},
+                            format="json")
+        self.assertEqual(r.status_code, 400)
+        rule.refresh_from_db()
+        self.assertEqual((rule.condition, rule.threshold_pct), ("above", 90))
+
+    def test_patch_switching_to_a_threshold_condition_needs_one(self):
+        rule = PortUtilizationRule.objects.create(
+            tenant=self.tenant, name="R", condition="no_ports"
+        )
+        r = self._patch(rule, condition="below")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("threshold_pct", r.json())
+        r = self._patch(rule, condition="below", threshold_pct=5)
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_the_database_refuses_an_enabled_rule_without_a_threshold(self):
+        from django.db import IntegrityError, transaction
+
+        for condition in ("above", "below"):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                PortUtilizationRule.objects.create(
+                    tenant=self.tenant, name="R", condition=condition
+                )
+        # no_ports needs none; a disabled rule may wait for one.
+        PortUtilizationRule.objects.create(tenant=self.tenant, name="N",
+                                           condition="no_ports")
+        PortUtilizationRule.objects.create(tenant=self.tenant, name="D",
+                                           condition="above", enabled=False)
+
+    def test_the_migration_disables_rules_without_a_threshold(self):
+        import importlib
+
+        from django.apps import apps
+        from django.db import connection
+
+        mod = importlib.import_module(
+            "monitoring.migrations.0126_disable_port_rules_without_threshold"
+        )
+        # Rows from before 0127: drop the constraint inside the test's
+        # transaction (rolled back with it) to store them.
+        with connection.cursor() as cur:
+            cur.execute("ALTER TABLE monitoring_portutilizationrule "
+                        "DROP CONSTRAINT portutilrule_threshold_required")
+        make = PortUtilizationRule.objects.create
+        bad = make(tenant=self.tenant, name="a", condition="above")
+        make(tenant=self.tenant, name="b", condition="below")
+        make(tenant=self.tenant, name="g", condition="above", threshold_pct=80)
+        make(tenant=self.tenant, name="n", condition="no_ports")
+
+        for _ in range(2):  # idempotent
+            mod.disable_rules_without_threshold(apps, None)
+
+        enabled = dict(PortUtilizationRule.objects.values_list("name", "enabled"))
+        self.assertEqual(enabled, {"a": False, "b": False, "g": True, "n": True})
+        # Kept, not deleted, with its settings intact.
+        bad.refresh_from_db()
+        self.assertEqual((bad.condition, bad.threshold_pct), ("above", None))
