@@ -140,6 +140,31 @@ class StackNumberTests(SimpleTestCase):
         self.assertEqual(lit(Dev(1, None)), "")
         self.assertEqual(lit(Dev(1, 12)), "")
 
+    def test_a_two_digit_display_names_each_digit(self):
+        clean, notes = validate_bindings({
+            "ID_a": {"source": "device.stack_number", "segment": "a", "digit": "units"},
+            "ID10_a": {"source": "device.stack_number", "segment": "a", "digit": "tens"},
+            "ID_x": {"source": "device.stack_number", "segment": "a", "digit": "hundreds"},
+            "SYS": {"source": "device.status", "digit": "tens"},
+        })
+        self.assertEqual(set(clean), {"ID_a", "ID10_a"})
+        self.assertEqual(clean["ID10_a"]["digit"], "tens")
+        self.assertEqual(len(notes), 2)
+
+        class Dev:
+            def __init__(self, pos):
+                self.virtual_chassis_id, self.vc_position = 1, pos
+
+        def lit(dev, digit):
+            return "".join(s for s in "abcdefg"
+                           if stack_segment(dev, s, "green", digit) == "green")
+
+        # 12: tens 1, units 2; 7: tens blank, units 7; above 99 nothing.
+        self.assertEqual((lit(Dev(12), "tens"), lit(Dev(12), "units")), ("bc", "abdeg"))
+        self.assertEqual((lit(Dev(7), "tens"), lit(Dev(7), "units")), ("", "abc"))
+        self.assertEqual(lit(Dev(10), "units"), "abcdef")
+        self.assertEqual((lit(Dev(100), "tens"), lit(Dev(100), "units")), ("", ""))
+
 
 class SourceTests(SimpleTestCase):
     def test_swatches_read_as_lights(self):

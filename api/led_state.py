@@ -96,7 +96,7 @@ def _parse_one(key, spec) -> tuple[dict | None, str | None]:
     ``source`` may carry the bay globs inline: ``"modules.status: PS-*"``."""
     if not isinstance(spec, dict):
         return None, "must be a mapping with a source"
-    unknown = set(spec) - {"source", "bays", "only", "segment", "color"}
+    unknown = set(spec) - {"source", "bays", "only", "segment", "color", "digit"}
     if unknown:
         return None, f"unknown keys {', '.join(sorted(map(str, unknown)))}"
     src = spec.get("source")
@@ -122,16 +122,20 @@ def _parse_one(key, spec) -> tuple[dict | None, str | None]:
         out["bays"] = [b.strip() for b in bays]
     elif bays is not None:
         return None, "bays applies to modules.status only"
-    segment, color = spec.get("segment"), spec.get("color")
+    segment, color, digit = spec.get("segment"), spec.get("color"), spec.get("digit")
     if src == "device.stack_number":
         if not (isinstance(segment, str) and len(segment) == 1 and segment in SEGMENTS):
             return None, "device.stack_number needs the segment it is, a to g"
         if color is not None and color not in COLORS:
             return None, f"color takes one of {', '.join(COLORS)}"
+        if digit is not None and digit not in DIGITS:
+            return None, f"digit takes one of {', '.join(DIGITS)}"
         out["segment"] = segment
         out["color"] = color or "green"
-    elif segment is not None or color is not None:
-        return None, "segment and color apply to device.stack_number only"
+        if digit is not None:
+            out["digit"] = digit
+    elif segment is not None or color is not None or digit is not None:
+        return None, "segment, color and digit apply to device.stack_number only"
     only = spec.get("only")
     if only is not None:
         if isinstance(only, str):
@@ -235,15 +239,33 @@ def status_led(status) -> str | None:
     return color_led(getattr(status, "color", ""))
 
 
-def stack_segment(device, segment: str, color: str) -> str:
+#: The digits of a two-digit stack ID display a ``digit`` names.
+DIGITS = ("units", "tens")
+
+
+def stack_segment(device, segment: str, color: str, digit: str | None = None) -> str:
     """A seven-segment display's ``segment`` for the device's stack member
     number: lit in ``color`` when the digit uses it. A device in no stack
-    shows 0, as stacking switches' ID displays do standalone; a member with
-    no number, or one above 9, shows nothing."""
+    shows 0, as stacking switches' ID displays do standalone.
+
+    A one-digit display (no ``digit``) shows 0-9; a member with no number,
+    or one above 9, shows nothing. A two-digit display names each digit:
+    ``units`` shows the last digit of 0-99, ``tens`` the first and is blank
+    below 10, as a switch's own display is."""
     pos = device.vc_position if device.virtual_chassis_id else 0
-    if pos is None or not 0 <= pos <= 9:
+    if pos is None or pos < 0:
         return "off"
-    return color if segment in DIGIT_SEGMENTS[pos] else "off"
+    if digit is None:
+        value = pos if pos <= 9 else None
+    elif pos > 99:
+        value = None
+    elif digit == "units":
+        value = pos % 10
+    else:
+        value = pos // 10 if pos >= 10 else None
+    if value is None:
+        return "off"
+    return color if segment in DIGIT_SEGMENTS[value] else "off"
 
 
 def worst(states) -> str:
@@ -561,7 +583,7 @@ class LedStates:
                     return "blue_blink" if locate_state(_d, self.now) else "off"
                 if src == "device.stack_number":
                     return stack_segment(_d, spec.get("segment") or "",
-                                         spec.get("color") or "green")
+                                         spec.get("color") or "green", spec.get("digit"))
                 if src == "module.status":
                     if not may_modules:
                         return "neutral"
