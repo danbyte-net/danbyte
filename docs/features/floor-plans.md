@@ -795,9 +795,11 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   gear one by one:
     - **Fitted to the slot**: as wide as the frame between the ears (482.6
       mm in a 19 inch rack, half that for half-width gear) and its units
-      tall, the model's own depth kept. A front-mounted device's front sits
-      on the front rails and it runs back from there; a rear-mounted one is
-      turned round, its front on the rear rails. Its
+      tall, the model's own depth kept. A front-mounted device's ears sit
+      on the front rails - its origin, the front of its ears, a plate's
+      thickness in front of them, so handles and bezels stand out ahead -
+      and it runs back from there; a rear-mounted one is turned round on
+      the rear rails. Its
       [ear position](../dcim/device-catalog.md#rack-mounting) moves it out
       from the rail by its offset (toward the rear for rear-mounted gear),
       and on a 2-post frame it sits on the one mid-depth rail; the box it

@@ -73,7 +73,13 @@ export function rackMountOf(
     return { ears: false, position: "", ...none, rails: block.rails, ear_mm: 0 }
   const offered = earPositions(block)
   if (offered.length === 0)
-    return { ears: true, position: "front", ...none, rails: block.rails, ...plate }
+    return {
+      ears: true,
+      position: "front",
+      ...none,
+      rails: block.rails,
+      ...plate,
+    }
   const pos = (offered as string[]).includes(earPosition)
     ? (earPosition as EarPosition)
     : block.default && offered.includes(block.default)
@@ -134,12 +140,29 @@ export function isReversed(info: RackMountInfo | null | undefined): boolean {
 }
 
 /**
+ * How far a racked model's origin stands in front of the rail plane (m).
+ * A model's origin is the front of its ears in the front position (spec
+ * §3): it stands `modelShiftM` out, plus the ears' plate (`earPlateM`), so
+ * the plate's back is on the rail's face - whatever the model has ahead
+ * of its ears (handles, a bezel, connectors) stands further out. An
+ * earless model's origin is its faceplate, on the rail. A model Danbyte
+ * generated (`generated`) has its faceplate as its origin and draws the
+ * plate in front of it, so it stands out by the shift alone.
+ */
+export function modelOriginM(
+  info: RackMountInfo | null | undefined,
+  generated = false
+): number {
+  if (!hasEars(info)) return 0
+  return modelShiftM(info) + (generated ? 0 : earPlateM(info))
+}
+
+/**
  * How far a fitted model's front - the most forward point of its box: the
  * faceplate, or the ears where they stand ahead of it (a recessed front
- * fitting) - stands in front of the rail plane (m). The fit centres the
- * model on its box, so this is where the box goes for its origin (the
- * front ears) to land `modelShiftM` in front of the rail, the ears' plate
- * on the rail's face (`earPlateM`). 0 without ears.
+ * fitting) - stands in front of the rail plane (m), for a model placed by
+ * its box: a reversed device (its rear face), or a model whose origin is
+ * not where the spec puts it. 0 without ears.
  */
 export function modelFrontM(info: RackMountInfo | null | undefined): number {
   // Reversed: the most forward point is the rear face, at its offset.
@@ -170,7 +193,10 @@ export function rackMountError(block: RackMountBlock): string | null {
       return `${EAR_POSITION_LABELS[p]}: a distance within ±2000 mm.`
   }
   const t = block.ear_mm
-  if (t !== undefined && (!Number.isFinite(t) || t < EAR_MM_MIN || t > EAR_MM_MAX))
+  if (
+    t !== undefined &&
+    (!Number.isFinite(t) || t < EAR_MM_MIN || t > EAR_MM_MAX)
+  )
     return `Ear plate: ${EAR_MM_MIN}-${EAR_MM_MAX} mm.`
   return null
 }

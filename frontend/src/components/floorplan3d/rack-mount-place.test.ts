@@ -14,7 +14,12 @@ import {
   slotMatrix,
 } from "./rack-model-draw"
 import type { RackModelDraw } from "./rack-model-draw"
-import { LEGACY_LOOK, railPlanesM } from "./rack-kit-math"
+import {
+  LEGACY_LOOK,
+  postSegmentMatrices,
+  postSpotsAt,
+  railPlanesM,
+} from "./rack-kit-math"
 import type { SceneLook } from "./rack-kit-math"
 import { rackSlotPose, rackSlotTargetM } from "./rack-models"
 import { deviceBoxM, portLocalM, rackRailPlanesM } from "./world"
@@ -249,5 +254,212 @@ describe("instanced models on the rails", () => {
     expect(at[0].z).toBeCloseTo(-0.45 - P, 5)
     expect(at[1].z).toBeCloseTo(-0.67 - P, 5)
     expect(at[2].z).toBeCloseTo(-0.88 - P, 5)
+  })
+})
+
+// ── by the model's origin, in a kit's open frame ────────────────────────────
+
+/** An open 4-post kit's fit (the Generic OPEN-4POST): its front rail
+ * 100 mm behind the front, its posts 40 mm deep behind their rail face. */
+const OPEN_FIT = {
+  u1_mm: 130,
+  rail_inset_mm: 100,
+  cap_mm: 48,
+  ref_u: 42,
+  post_outer_mm: 260,
+  post_depth_mm: 40,
+}
+const openRack = (): SceneRack =>
+  rack({
+    frame: "4-post",
+    rail_depth_mm: 740,
+    front_door: "none",
+    rear_door: "none",
+    side_panels: false,
+    kit: {
+      id: "k",
+      name: "OPEN-4POST",
+      frame: "4-post",
+      parts: {},
+      colours: {},
+      fit: OPEN_FIT,
+      widths_mm: [600],
+      depths_mm: [1000],
+      model_url: "/kit.glb",
+      far_url: null,
+    },
+  })
+
+/** The kit's front post's rail face (z, rack frame): its `post:segment`
+ * repeated on the front rail, as rack-kit draws it. */
+function postFace(r: SceneRack): number {
+  const rails = railPlanesM(1, r.look)
+  // A left post as modelled, in the rack frame: its rail face at min z.
+  const seg = new THREE.Box3(
+    new THREE.Vector3(-0.26, 0.13, 0.1),
+    new THREE.Vector3(-0.225, 0.13 + 0.04445, 0.14)
+  )
+  const [m] = postSegmentMatrices(seg, postSpotsAt("4-post", -0.26, rails), 1)
+  return seg.clone().applyMatrix4(m).min.z
+}
+
+/** A model as a pack ships it (spec §3): metres, front on +Z, its origin
+ * the front of its ears. `ahead` stands in front of the ears (jacks,
+ * handles, a bezel); `earless` drops the ears, the origin its faceplate. */
+function packModel(opts: {
+  depth: number
+  ahead: number
+  earless?: boolean
+  units?: number
+}): THREE.Group {
+  const h = 0.04445 * (opts.units ?? 1)
+  const root = new THREE.Group()
+  const add = (w: number, hh: number, d: number, x: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d))
+    m.position.set(x, hh / 2, z)
+    root.add(m)
+  }
+  add(0.44, h, opts.depth, 0, -opts.depth / 2)
+  if (!opts.earless)
+    for (const s of [-1, 1]) add(0.0213, h, 0.002, s * 0.23065, -0.001)
+  if (opts.ahead > 0) add(0.4, h * 0.6, opts.ahead, 0, opts.ahead / 2)
+  root.updateMatrixWorld(true)
+  return root
+}
+
+const PACK: SceneModel = { ...MODEL, front: "+z" }
+
+/** Where an authored point of a placed model lands in the rack (z). */
+function placedZ(
+  r: SceneRack,
+  d: SceneDevice,
+  scene: THREE.Object3D,
+  p: [number, number, number],
+  model: SceneModel = PACK,
+  byOrigin = true
+): number {
+  const box = new THREE.Box3().setFromObject(scene)
+  const fit = fittedModel(box, model, rackSlotTargetM(r, d))
+  const origin = { z: fit.position[2], generated: !!model.generated }
+  const pose = rackSlotPose(r, d, 1, fit.size, byOrigin ? origin : null)
+  return new THREE.Vector3(...p).applyMatrix4(slotMatrix(pose, fit)).z
+}
+
+describe("racked models stand by their origin", () => {
+  const r = openRack()
+  const face = postFace(r)
+
+  it("draws the kit's rail face on the rack's rail plane", () => {
+    expect(face).toBeCloseTo(-0.4, 9)
+    expect(railPlanesM(1, r.look).front).toBeCloseTo(-0.4, 9)
+  })
+
+  it("puts an eared switch's ears on the rail's face, its ports in front", () => {
+    // Ports 2.2 mm out of the ears (the GEN-SW switches).
+    const sw = packModel({ depth: 0.4, ahead: 0.0022 })
+    const d = dev(rackMountOf(BLOCK))
+    expect(placedZ(r, d, sw, [0.231, 0.02, 0])).toBeCloseTo(face - P, 6)
+    expect(placedZ(r, d, sw, [0.231, 0.02, -0.002])).toBeCloseTo(face, 6)
+    expect(placedZ(r, d, sw, [0, 0.02, 0.0022])).toBeCloseTo(
+      face - P - 0.0022,
+      6
+    )
+  })
+
+  it("keeps a patch panel's ears on the rail however far its jacks stand out", () => {
+    // Copper jacks flush; LC/SC adapters 4.5 mm out; ST bulkheads 13.5 mm.
+    for (const ahead of [0, 0.0045, 0.0135]) {
+      const panel = packModel({ depth: 0.15, ahead })
+      const d = dev(rackMountOf(BLOCK))
+      expect(placedZ(r, d, panel, [0.231, 0.02, 0])).toBeCloseTo(face - P, 6)
+      expect(placedZ(r, d, panel, [0, 0.02, ahead])).toBeCloseTo(
+        face - P - ahead,
+        6
+      )
+      // Stood by its box, the jacks pushed the ears behind the rail face.
+      expect(placedZ(r, d, panel, [0.231, 0.02, 0], PACK, false)).toBeCloseTo(
+        face - P + ahead,
+        6
+      )
+    }
+  })
+
+  it("stands an earless rail-mounted server's faceplate on the rail, its bezel in front", () => {
+    const earless = rackMountOf({
+      ears: false,
+      positions: {},
+      default: "",
+      rails: "sliding",
+    })
+    // A 2U server with a 25 mm bezel ahead of its faceplate.
+    const server = packModel({
+      depth: 0.7,
+      ahead: 0.025,
+      earless: true,
+      units: 2,
+    })
+    const d = dev(earless, { u_height: 2, is_full_depth: true })
+    expect(placedZ(r, d, server, [0, 0.04, 0])).toBeCloseTo(face, 6)
+    expect(placedZ(r, d, server, [0, 0.04, 0.025])).toBeCloseTo(face - 0.025, 6)
+  })
+
+  it("moves the origin out by the fitting's shift", () => {
+    const sw = packModel({ depth: 0.4, ahead: 0.003 })
+    const d = dev(rackMountOf(BLOCK, "mid"))
+    expect(placedZ(r, d, sw, [0.231, 0.02, 0])).toBeCloseTo(face - 0.22 - P, 6)
+  })
+
+  it("turns rear-mounted gear round on the rear rail by its origin", () => {
+    const sw = packModel({ depth: 0.3, ahead: 0.005 })
+    const d = dev(rackMountOf(BLOCK), { face: "rear" })
+    const rearRail = railPlanesM(1, r.look).rear
+    expect(placedZ(r, d, sw, [0.231, 0.02, 0])).toBeCloseTo(rearRail + P, 6)
+    expect(placedZ(r, d, sw, [0, 0.02, 0.005])).toBeCloseTo(
+      rearRail + P + 0.005,
+      6
+    )
+  })
+
+  it("stands a generated model's faceplate on the rail, its ears' plate in front", () => {
+    // Generated (#544): metres, front on −Z, the faceplate at z 0, the
+    // ears' plate drawn in front of it and ports 4 mm out.
+    const gen = new THREE.Group()
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.0437, 0.1))
+    body.position.set(0, 0.0437 / 2, 0.05)
+    const ears = new THREE.Mesh(new THREE.BoxGeometry(0.4826, 0.0437, 0.002))
+    ears.position.set(0, 0.0437 / 2, -0.001)
+    const ports = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.004))
+    ports.position.set(0, 0.02, -0.002)
+    gen.add(body, ears, ports)
+    gen.updateMatrixWorld(true)
+    const model: SceneModel = {
+      ...MODEL,
+      fit: "native",
+      front: "-z",
+      generated: true,
+    }
+    const d = dev(rackMountOf(null))
+    expect(placedZ(r, d, gen, [0, 0.02, 0], model)).toBeCloseTo(face, 6)
+    expect(placedZ(r, d, gen, [0.24, 0.02, -0.002], model)).toBeCloseTo(
+      face - P,
+      6
+    )
+  })
+
+  it("places a model whose origin is outside its box by the box", () => {
+    // Its origin a metre in front of it: not made to the spec.
+    const odd = packModel({ depth: 0.2, ahead: 0 })
+    odd.children.forEach((c) => (c.position.z -= 1))
+    odd.updateMatrixWorld(true)
+    const d = dev(rackMountOf(BLOCK))
+    expect(placedZ(r, d, odd, [0.231, 0.02, -1])).toBeCloseTo(face - P, 6)
+  })
+
+  it("keeps a reversed device's rear face on the ear plane", () => {
+    const C9300 = { ...BLOCK, positions: { front: 0, reversed: 0 } }
+    const sw = packModel({ depth: 0.4, ahead: 0.002 })
+    const d = dev(rackMountOf(C9300, "reversed"))
+    // Turned round: its back (z −0.4 as authored) toward the front.
+    expect(placedZ(r, d, sw, [0, 0.02, -0.4])).toBeCloseTo(face - P, 6)
   })
 })

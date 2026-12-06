@@ -1,6 +1,6 @@
 import { OPENING_MM, PANEL_MM } from "@/lib/faceplate-geometry"
 
-import { isReversed, modelFrontM } from "@/lib/rack-mount"
+import { isReversed, modelFrontM, modelOriginM } from "@/lib/rack-mount"
 
 import { deviceYM, mm, rackFrontZM } from "./world"
 import type { SceneDevice, SceneRack } from "./world"
@@ -47,23 +47,43 @@ export interface SlotPose {
   rotY: number
 }
 
+/** Where a fitted model's own origin is (device-model `fittedModel`): its
+ * z in the fitted frame, from the centre of its box (front on −Z) - the
+ * fit's `position[2]`. `generated`: a model Danbyte generated (#544), whose
+ * origin is its faceplate with the ears' plate drawn in front of it. */
+export interface ModelOrigin {
+  z: number
+  generated?: boolean
+}
+
+/** How far an origin may stand in front of its model's box, or behind
+ * its back, and still be taken for the front of its ears (m). Past it the
+ * model is placed by its box. */
+export const ORIGIN_SLACK_M = 0.01
+
 /**
  * A fitted model's pose in its slot. `size` is the fitted upright size
  * (w, h, d in metres). Its bottom sits on the slot's lowest unit - centred
  * in the slot's height when it is a little shorter, as real gear is - and
- * across where the box would stand (half-width gear on its side). A
- * front-mounted device's front sits on the front rail plane (world
- * `rackRailPlanesM`), out by its ears' offset, and it runs back from
- * there; a rear-mounted one is turned round, its front on the rear rail
- * plane and its offset toward the rear. A reversed one is turned round
- * on its rail, its rear face out by the offset. A 2-post frame's one rail
- * is mid-depth.
+ * across where the box would stand (half-width gear on its side).
+ *
+ * Front to back it stands by its `origin` - the front of its ears in the
+ * front position (spec §3) - `modelOriginM` in front of the front rail
+ * plane (world `rackRailPlanesM`): the ears' plate on the rail's face, and
+ * whatever the model has ahead of its ears (handles, bezels, connectors)
+ * standing out in front of the rail, as on a real rack. A rear-mounted one
+ * is turned round on the rear rail plane, its offset toward the rear. A
+ * reversed one is turned round on its rail, its rear face (its box's back)
+ * out by the offset. Without an origin, or with one outside its box (a
+ * model not made to the spec), the box's front stands where the ears'
+ * front would (`modelFrontM`). A 2-post frame's one rail is mid-depth.
  */
 export function rackSlotPose(
   rack: SceneRack,
   dev: SceneDevice,
   rackDepthM: number,
-  size: readonly [number, number, number]
+  size: readonly [number, number, number],
+  origin: ModelOrigin | null = null
 ): SlotPose {
   const { y } = deviceYM(rack, dev)
   const slotH = mm(Math.max(dev.u_height, 1) * PANEL_MM.uPitch)
@@ -75,15 +95,30 @@ export function rackSlotPose(
       : dev.rack_side === "right"
         ? openM * 0.25
         : 0
-  // Its origin (the front ears) `modelShiftM` in front of the rail plane
-  // (lib/rack-mount): the fitted box's front, ears or faceplate, that far
-  // or a little further.
-  // A reversed device (lib/rack-mount) is turned round on the same rail:
-  // its rear face stands where the faceplate would.
   const rear = dev.face === "rear"
+  const reversed = isReversed(dev.rack_mount)
+  const turned = rear !== reversed
+  // How far the origin stands behind the box's front.
+  const back = origin ? origin.z + size[2] / 2 : NaN
+  if (
+    !reversed &&
+    back >= -ORIGIN_SLACK_M &&
+    back <= size[2] + ORIGIN_SLACK_M
+  ) {
+    const at = rackFrontZM(
+      rack,
+      dev,
+      rackDepthM,
+      modelOriginM(dev.rack_mount, origin!.generated)
+    )
+    // Turned round, the origin's z in the fitted frame flips with it.
+    const z = rear ? at + origin!.z : at - origin!.z
+    return { position: [x, y + lift, z], rotY: turned ? Math.PI : 0 }
+  }
+  // By the box: its front (a reversed device's rear face, turned round
+  // on the same rail) where the ears' front or the faceplate would be.
   const front = rackFrontZM(rack, dev, rackDepthM, modelFrontM(dev.rack_mount))
   const z = rear ? front - size[2] / 2 : front + size[2] / 2
-  const turned = rear !== isReversed(dev.rack_mount)
   return { position: [x, y + lift, z], rotY: turned ? Math.PI : 0 }
 }
 

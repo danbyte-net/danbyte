@@ -400,7 +400,11 @@ export function useRackModels({
         entry,
         parts,
         fit,
-        pose: rackSlotPose(rack, d, rackDepthM, fit.size),
+        // Stood by its origin, the front of its ears (spec §3).
+        pose: rackSlotPose(rack, d, rackDepthM, fit.size, {
+          z: fit.position[2],
+          generated: !!m.generated,
+        }),
         bays,
         emptyMode,
         groupKey: instanceGroupKey(

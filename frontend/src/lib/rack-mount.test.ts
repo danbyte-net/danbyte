@@ -8,6 +8,7 @@ import {
   earPlateM,
   isReversed,
   modelFrontM,
+  modelOriginM,
   modelShiftM,
   rackMountDraft,
   rackMountError,
@@ -150,5 +151,42 @@ describe("the form", () => {
         rails: "sliding",
       })
     ).toBe("No ears, sliding rails")
+  })
+})
+
+describe("modelOriginM", () => {
+  const plate = EAR_PLATE_MM / 1000
+
+  it("stands the front of the ears out by the shift and the plate", () => {
+    expect(modelOriginM(rackMountOf(BLOCK))).toBeCloseTo(plate, 6)
+    expect(modelOriginM(rackMountOf(null))).toBeCloseTo(plate, 6)
+    expect(modelOriginM(rackMountOf(BLOCK, "mid"))).toBeCloseTo(0.22 + plate, 6)
+    expect(modelOriginM(rackMountOf({ ...BLOCK, ear_mm: 4 }))).toBeCloseTo(
+      0.004,
+      6
+    )
+    // A recessed type: its ears on the rail, the faceplate 40 mm behind.
+    const recessed = { ...BLOCK, positions: { front: -40, rear: 300 } }
+    expect(modelOriginM(rackMountOf(recessed))).toBeCloseTo(plate, 6)
+    expect(modelOriginM(rackMountOf(recessed, "rear"))).toBeCloseTo(
+      0.34 + plate,
+      6
+    )
+  })
+
+  it("puts an earless faceplate on the rail", () => {
+    const earless = {
+      ...BLOCK,
+      ears: false,
+      positions: {},
+      rails: "sliding" as const,
+    }
+    expect(modelOriginM(rackMountOf(earless))).toBe(0)
+    expect(modelOriginM(rackMountOf(earless), true)).toBe(0)
+  })
+
+  it("leaves the plate out for a generated model, drawn ahead of its faceplate", () => {
+    expect(modelOriginM(rackMountOf(BLOCK), true)).toBe(0)
+    expect(modelOriginM(rackMountOf(BLOCK, "mid"), true)).toBeCloseTo(0.22, 6)
   })
 })

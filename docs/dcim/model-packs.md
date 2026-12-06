@@ -265,7 +265,11 @@ not checked.
 - **Racks.** A racked device draws its model in its slot, fitted between
   the ears and to its units: the full model while it is big on screen, the
   far copy when smaller, and the box with its generated face photos
-  smaller still. At either level every identical device in the rack (same
+  smaller still. It stands by its origin, the front of its ears (an
+  earless model's faceplate), the ears' plate on the rail's face.
+  Handles, bezels and connectors modelled ahead of the ears stand out in
+  front of the rail; an origin anywhere else puts the model off its rail.
+  At either level every identical device in the rack (same
   model, same installed modules) shares one instanced draw per part.
   See [Devices in racks](../features/floor-plans.md#the-3d-room-view).
 - **Budget.** Every part counts against the room's triangle budget. Past

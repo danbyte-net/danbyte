@@ -167,6 +167,13 @@ aisle. Ears are drawn at their plate thickness (2 mm unless the type gives
 its own), their back on the rail's face, so eared gear stands that much
 further out. Gear without ears
 has its faceplate on the rail.
+A 3D model stands by its origin - the front of its ears, or the faceplate
+of earless gear - not by the front of its box, so whatever the model has
+ahead of its ears (handles, a bezel, the adapters of a fibre panel) stands
+out in front of the rail and the ears stay on the rail's face. A model
+whose origin lies outside its own box (not made to the
+[spec](model-packs.md)) is stood by its box's front instead, as is a
+reversed device by its rear face.
 On a 2-post frame both sides share the one mid-depth rail. Its model,
 plugs, port markers, hover box and cable ends move with it.
 
