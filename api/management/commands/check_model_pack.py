@@ -120,7 +120,7 @@ class Command(BaseCommand):
         self.stdout.write(head)
         cols = ("part", "kind", "triangles", "far", "MB", "far MB", "bays", "ports", "LEDs",
                 "errors", "warnings")
-        rows = [(p.part or p.path, "module" if p.kind == "module-type" else "device",
+        rows = [(p.part or p.path, p.kind.removesuffix("-type"),
                  _num(p.triangles), _num(p.far_triangles), _mb(p.bytes), _mb(p.far_bytes),
                  str(p.bays), str(p.ports), str(p.leds), str(p.errors), str(p.warnings))
                 for p in report.parts]

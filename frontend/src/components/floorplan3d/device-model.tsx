@@ -15,7 +15,12 @@ import { useStacksMode } from "@/lib/stacks-pref"
 import { glbBudgetError } from "./glb-budget"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
-import { buildGeneratedModel, isGeneratedDoc } from "./model-generated"
+import {
+  buildGeneratedModel,
+  isGeneratedDoc,
+  markShared,
+} from "./model-generated"
+import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
@@ -158,8 +163,10 @@ function disposeScene(obj: THREE.Object3D) {
   obj.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return
     const m = o
-    m.geometry.dispose()
+    // A port part's geometry and materials are every generated model's.
+    if (!m.geometry.userData.danbyteShared) m.geometry.dispose()
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (mat.userData.danbyteShared) continue
       for (const v of Object.values(mat)) {
         if (v instanceof THREE.Texture) v.dispose()
       }
@@ -224,6 +231,42 @@ export function hasBakedAo(obj: THREE.Object3D | null | undefined): boolean {
   return found
 }
 
+/** Port parts by sha256: one download and parse per part for the page,
+ * shared by every generated model that places it (never freed - a pack
+ * holds a few dozen small parts). */
+const portParts = new Map<string, Promise<THREE.Object3D | null>>()
+
+/** The port parts a generated layout places (api.port_parts), loaded
+ * once each; a part that fails to load is null (its openings close). */
+export async function loadPortParts(
+  doc: GeneratedModelDoc
+): Promise<Map<string, THREE.Object3D | null>> {
+  const entries = Object.entries(doc.parts ?? {})
+  const scenes = await Promise.all(
+    entries.map(([, p]) => {
+      if (!p.url) return Promise.resolve(null)
+      let got = portParts.get(p.sha256)
+      if (!got) {
+        got = fetch(p.url, { credentials: "same-origin" })
+          .then(async (r) => {
+            if (!r.ok) throw new Error(String(r.status))
+            const scene = await parseModel(await r.arrayBuffer())
+            markShared(scene)
+            return scene
+          })
+          .catch(() => {
+            // Try again on the next model that asks.
+            portParts.delete(p.sha256)
+            return null
+          })
+        portParts.set(p.sha256, got)
+      }
+      return got
+    })
+  )
+  return new Map(entries.map(([name], i) => [name, scenes[i]]))
+}
+
 function load(url: string, slot: CacheSlot) {
   const done = (patch: Partial<ModelEntry>) => {
     slot.entry = { ...slot.entry, ...patch }
@@ -232,11 +275,12 @@ function load(url: string, slot: CacheSlot) {
   fetch(url, { credentials: "same-origin" })
     .then(async (r) => {
       if (!r.ok) throw new Error(String(r.status))
-      // A generated model (#544) comes as its layout, built here.
+      // A generated model (#544) comes as its layout, built here with the
+      // port parts it places.
       if ((r.headers.get("content-type") ?? "").includes("json")) {
         const doc: unknown = await r.json()
         if (!isGeneratedDoc(doc)) throw new Error("Not a model.")
-        return buildGeneratedModel(doc)
+        return buildGeneratedModel(doc, await loadPortParts(doc))
       }
       return parseModel(await r.arrayBuffer())
     })

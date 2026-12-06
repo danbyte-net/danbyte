@@ -9,6 +9,8 @@ A pack is a folder (or a zip of one)::
     accessory-types/<Vendor>/<NAME>.yaml      # plugs, transceivers, cords, rack parts
     rack-kits/<Vendor>/<NAME>/kit.yaml        # a rack style's parts (api.rack_kits)
     rack-types/<Vendor>/<MODEL>.yaml          # rack types with their Look
+    port-parts/index.yaml                     # ports as parts (api.port_parts)
+    port-parts/<name>.glb
     models/<Vendor>/<PART>.glb
     models/<Vendor>/<PART>.far.glb
 
@@ -250,7 +252,7 @@ class PackFiles:
                 if f"{top}/pack.yaml" in names or f"{top}/bundle.yaml" in names or any(
                         n.startswith((f"{top}/device-types/", f"{top}/module-types/",
                                       f"{top}/accessory-types/", f"{top}/rack-kits/",
-                                      f"{top}/rack-types/"))
+                                      f"{top}/rack-types/", f"{top}/port-parts/"))
                         for n in names):
                     self._prefix = top + "/"
         elif not self.source.is_dir():
@@ -738,7 +740,8 @@ def apply_renders(dt, block, files: PackFiles, *, pack_name: str = "", pack_vers
 
 @dataclass
 class TypeResult:
-    kind: str           # "device-type" | "module-type" | "accessory-type" | "rack-kit" | "rack-type"
+    # "device-type" | "module-type" | "accessory-type" | "rack-kit" | "rack-type" | "port-part"
+    kind: str
     path: str
     name: str = ""
     action: str = ""    # "matched" | "created" | "error"
@@ -878,6 +881,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     )
     from .model_pack_update import update_rack_type, update_type
     from .models import DeviceType, ModuleType, RackType
+    from .port_parts import apply_port_parts
     from .port_plugs import ACCESSORY_DIR, apply_accessory
     from .rack_kits import KIT_DIR, RACK_TYPE_DIR, apply_kit, apply_rack_type, is_kit_yaml
 
@@ -912,6 +916,10 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     if result.id:
         pack["id"] = result.id
     with cause(label), transaction.atomic():
+        # Port parts first: the generated models lay their ports out with
+        # them (api.port_parts).
+        with transaction.atomic():
+            result.types += apply_port_parts(tenant, files, dry_run=dry_run, pack=pack)
         for done, path in enumerate(yamls):
             if progress is not None:
                 progress(done, len(yamls))

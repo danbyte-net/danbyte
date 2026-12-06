@@ -47,6 +47,10 @@ class ApiConfig(AppConfig):
         from . import model_generated
 
         model_generated.connect_signals()
+        # ... and its tenant's port parts.
+        from . import port_parts
+
+        port_parts.connect_signals()
         # Stored cable routes go out of date when their tiles or trays move.
         from . import cable_routing
 

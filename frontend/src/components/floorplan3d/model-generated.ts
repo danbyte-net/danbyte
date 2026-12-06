@@ -19,6 +19,16 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  *
  * Cheap to draw: the static parts merge into one mesh per material, so a
  * 48-port switch is a handful of draw calls besides its lights.
+ *
+ * Port parts (api.port_parts): a port the layout gives a `part` gets a
+ * copy of that part's model - an RJ45 jack, an SFP cage, an LC adapter -
+ * at its origin `c`, X along `u`, up `v`, out along `n`; the server has
+ * cut the face for it. Each part's GLB is loaded once and shared by every
+ * model (device-model `loadPortParts`); its copies in one model are baked
+ * into one mesh per part material, so a 48-port panel is one draw call per
+ * material of its jack, not 48, and the room's instancing then repeats the
+ * whole model per device. Dust caps stay one `cover:port:<name>` node per
+ * port, so a cabled port's cap hides on its own.
  */
 
 export type V3 = [number, number, number]
@@ -44,13 +54,51 @@ export interface GeneratedModelDoc {
   labels: [string, string, number, number, number][]
   /** `[face, x0, y0, x1, y1, z]`: the sheet a face's numbers print on. */
   planes: [string, number, number, number, number, number][]
-  ports: Record<
-    string,
-    { kind: string; box: string; p: V3; n: V3; s: [number, number]; u: V3 }
-  >
+  ports: Record<string, GeneratedPort>
   bays: Record<string, { m: number[]; slot: V3 }>
   leds?: Record<string, number[]>
   box: [V3, V3]
+  /** The port parts its ports take (api.port_parts), by name: the part's
+   * model URL (named by its sha256) and its `cover:` nodes. */
+  parts?: Record<string, GeneratedPart>
+}
+
+export interface GeneratedPort {
+  kind: string
+  box: string
+  /** The anchor: where a plug seats. */
+  p: V3
+  n: V3
+  s: [number, number]
+  /** Local X (along the opening's width) and up. */
+  u: V3
+  v?: V3
+  /** The port part placed here, its origin on the face plane and its
+   * scale (absent: 1). */
+  part?: string
+  c?: V3
+  k?: number
+}
+
+export interface GeneratedPart {
+  id: string
+  sha256: string
+  url?: string
+  covers: string[]
+}
+
+/** Port parts loaded for a layout, by name (null: it failed to load). */
+export type PortPartScenes = ReadonlyMap<string, THREE.Object3D | null>
+
+/** Shared across every model that places it (one parse per part): never
+ * disposed with a model's scene (device-model disposeScene). */
+export function markShared(scene: THREE.Object3D) {
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return
+    o.geometry.userData.danbyteShared = true
+    for (const m of Array.isArray(o.material) ? o.material : [o.material])
+      m.userData.danbyteShared = true
+  })
 }
 
 export function isGeneratedDoc(doc: unknown): doc is GeneratedModelDoc {
@@ -218,18 +266,199 @@ const _y = new THREE.Vector3()
 const _z = new THREE.Vector3()
 const _m = new THREE.Matrix4()
 
+/** Where a port places its part: origin at `c`, X along `u`, Y along `v`,
+ * Z out along `n`, scaled `k`. */
+export function partMatrix(
+  p: GeneratedPort,
+  out = new THREE.Matrix4()
+): THREE.Matrix4 {
+  const n = new THREE.Vector3(...p.n).normalize()
+  const u = new THREE.Vector3(...p.u).normalize()
+  const v = p.v
+    ? new THREE.Vector3(...p.v).normalize()
+    : new THREE.Vector3().crossVectors(n, u)
+  const k = p.k ?? 1
+  out.makeBasis(u.multiplyScalar(k), v.multiplyScalar(k), n.multiplyScalar(k))
+  out.setPosition(...(p.c ?? p.p))
+  return out
+}
+
+/** A part's meshes with their matrix in the part's frame, and whether
+ * each is under a `cover:` node (a dust cap). */
+function partMeshes(scene: THREE.Object3D) {
+  scene.updateMatrixWorld(true)
+  const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert()
+  const out: { mesh: THREE.Mesh; local: THREE.Matrix4; cover: boolean }[] = []
+  const walk = (o: THREE.Object3D, cover: boolean) => {
+    const name = o.userData.gltfName
+    const here =
+      cover || (typeof name === "string" && name.startsWith("cover:"))
+    if (o instanceof THREE.Mesh)
+      out.push({
+        mesh: o,
+        local: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld),
+        cover: here,
+      })
+    o.children.forEach((c) => walk(c, here))
+  }
+  walk(scene, false)
+  return out
+}
+
+const _p = new THREE.Vector3()
+const _nm = new THREE.Matrix3()
+
 /**
- * The scene for a generated model's layout: its merged parts, one
- * `empty:` plate per slot, a `bay:` empty per slot, a `port:` empty per
- * opening and a mesh per light. Deterministic: the same doc builds the
- * same scene.
+ * One geometry holding a copy of `src` at each matrix: positions and
+ * normals transformed, other attributes copied (quantized ones read
+ * back as floats), indices offset per copy. A part's copies in one
+ * model become one draw call per material.
  */
-export function buildGeneratedModel(doc: GeneratedModelDoc): THREE.Group {
+export function bakeCopies(
+  src: THREE.BufferGeometry,
+  matrices: readonly THREE.Matrix4[]
+): THREE.BufferGeometry {
+  const pos = src.getAttribute("position")
+  const count = pos.count
+  const out = new THREE.BufferGeometry()
+  for (const [name, attr] of Object.entries(src.attributes)) {
+    if (name === "tangent") continue
+    const a = attr as THREE.BufferAttribute
+    const size = a.itemSize
+    const arr = new Float32Array(count * size * matrices.length)
+    matrices.forEach((m, c) => {
+      const base = c * count * size
+      if (name === "position" || name === "normal") {
+        if (name === "normal") _nm.getNormalMatrix(m)
+        for (let i = 0; i < count; i++) {
+          _p.set(a.getX(i), a.getY(i), a.getZ(i))
+          if (name === "position") _p.applyMatrix4(m)
+          else _p.applyMatrix3(_nm).normalize()
+          arr[base + i * 3] = _p.x
+          arr[base + i * 3 + 1] = _p.y
+          arr[base + i * 3 + 2] = _p.z
+        }
+        return
+      }
+      for (let i = 0; i < count; i++)
+        for (let j = 0; j < size; j++)
+          arr[base + i * size + j] = a.getComponent(i, j)
+    })
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size))
+  }
+  const index = src.getIndex()
+  if (index) {
+    const n = index.count
+    const big = count * matrices.length > 65535
+    const idx = big
+      ? new Uint32Array(n * matrices.length)
+      : new Uint16Array(n * matrices.length)
+    matrices.forEach((_matrix, c) => {
+      for (let i = 0; i < n; i++) idx[c * n + i] = index.getX(i) + c * count
+    })
+    out.setIndex(new THREE.BufferAttribute(idx, 1))
+  }
+  out.computeBoundingBox()
+  out.computeBoundingSphere()
+  return out
+}
+
+/**
+ * The port parts placed at their ports: per part, each of its meshes
+ * baked into one geometry of a copy per port (`part:<name>` meshes,
+ * `userData.portPart` / `ports`), its dust caps one `cover:port:<port>`
+ * node per port (port-covers hides one once its port is in use), sharing
+ * the part's geometry. A part that didn't load closes its openings with a
+ * dark box instead, so a face is never see-through.
+ */
+function placeParts(
+  root: THREE.Group,
+  doc: GeneratedModelDoc,
+  parts: PortPartScenes | undefined,
+  mats: Map<string, THREE.MeshStandardMaterial>
+) {
+  const byPart = new Map<string, [string, GeneratedPort][]>()
+  for (const [name, p] of Object.entries(doc.ports)) {
+    if (!p.part) continue
+    const list = byPart.get(p.part) ?? []
+    list.push([name, p])
+    byPart.set(p.part, list)
+  }
+  const missing: GeneratedBox[] = []
+  for (const [part, ports] of [...byPart.entries()].sort(([a], [b]) =>
+    a.localeCompare(b)
+  )) {
+    const scene = parts?.get(part) ?? null
+    if (!scene) {
+      for (const [, p] of ports) missing.push(closedOpening(p))
+      continue
+    }
+    const placed = ports.map(([, p]) => partMatrix(p))
+    for (const pm of partMeshes(scene)) {
+      if (pm.cover) continue
+      const mesh = new THREE.Mesh(
+        bakeCopies(
+          pm.mesh.geometry,
+          placed.map((m) => new THREE.Matrix4().multiplyMatrices(m, pm.local))
+        ),
+        pm.mesh.material
+      )
+      mesh.name = `part_${part}`
+      mesh.userData.portPart = part
+      mesh.userData.ports = ports.map(([n]) => n)
+      root.add(mesh)
+    }
+    const caps = partMeshes(scene).filter((pm) => pm.cover)
+    if (caps.length === 0) continue
+    ports.forEach(([name], i) => {
+      const node = named(`cover:port:${name}`)
+      placed[i].decompose(node.position, node.quaternion, node.scale)
+      for (const pm of caps) {
+        const m = new THREE.Mesh(pm.mesh.geometry, pm.mesh.material)
+        pm.local.decompose(m.position, m.quaternion, m.scale)
+        node.add(m)
+      }
+      root.add(node)
+    })
+  }
+  if (missing.length) for (const m of meshes(doc, missing, mats)) root.add(m)
+}
+
+/** A dark box closing a port part's opening 2 mm deep (a part that
+ * didn't load). */
+function closedOpening(p: GeneratedPort): GeneratedBox {
+  const c = p.c ?? p.p
+  const half = (axis: number) =>
+    (Math.abs(p.u[axis]) * p.s[0] +
+      Math.abs((p.v ?? [0, 1, 0])[axis]) * p.s[1]) /
+    2
+  const lo: V3 = [0, 0, 0]
+  const hi: V3 = [0, 0, 0]
+  for (let i = 0; i < 3; i++) {
+    const back = c[i] - p.n[i] * 0.002
+    lo[i] = Math.min(c[i], back) - half(i)
+    hi[i] = Math.max(c[i], back) + half(i)
+  }
+  return ["mouth", ...lo, ...hi]
+}
+
+/**
+ * The scene for a generated model's layout: its merged parts, the port
+ * parts placed at their ports (`parts`: loaded once per part, shared by
+ * every model), one `empty:` plate per slot, a `bay:` empty per slot, a
+ * `port:` empty per opening and a mesh per light. Deterministic: the same
+ * doc and parts build the same scene.
+ */
+export function buildGeneratedModel(
+  doc: GeneratedModelDoc,
+  parts?: PortPartScenes
+): THREE.Group {
   const root = new THREE.Group()
   root.name = "generated"
   root.userData.generated = true
   const mats = new Map<string, THREE.MeshStandardMaterial>()
   for (const m of meshes(doc, doc.boxes, mats)) root.add(m)
+  placeParts(root, doc, parts, mats)
   for (const plane of doc.planes) {
     const sheet = printedSheet(doc, plane)
     if (sheet) root.add(sheet)

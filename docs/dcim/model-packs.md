@@ -32,6 +32,9 @@ rack-kits/Generic/CABINET/kit.yaml          # a rack style, as a kit of parts
 models/Generic/CABINET.kit.glb
 models/Generic/CABINET.far.glb
 rack-types/Generic/Generic-42U-600x1000.yaml
+port-parts/index.yaml                       # ports as parts, for generated models
+port-parts/rj45.glb
+port-parts/sfp.glb
 ```
 
 The `model3d:` block of a type's YAML:
@@ -310,6 +313,20 @@ for half-width), its ears no wider than the rack face. A recorded width of
 panel, 350 mm for other 1U gear, 500 mm from 2U up. A patch panel (front or rear ports, no interfaces; or module bays and no
 port of its own, as a panel whose ports come with its inserts) is dark
 powder coat, other gear mid grey.
+
+**Port parts.** When the tenant has [port parts](#port-parts) from a pack,
+a port whose type a part lists gets a copy of that part - the same RJ45
+jack, SFP or QSFP cage, LC or SC adapter, IEC inlet as the hand-made
+models - instead of a drawn opening. Its opening is cut through the face
+at the part's `opening_mm` and the ports are spaced at its `pitch_mm`, as
+real gear is; the lower row of a switch's two-row bank is the part turned
+over, latch to the middle. Plugs and transceivers seat at the part's
+seating depth, and an adapter's dust cap hides once the port is patched
+(a [port cover](#port-covers)). A port no part fits keeps the drawn
+opening below. The browser loads each part once and shares it with every
+model; one model's copies of a part are a single mesh per material. A
+part's change from a re-imported pack gives every generated model of the
+tenant a new version.
 
 **The openings.** Every component that takes a cable gets one, at the size
 of its connector - the port boxes the [photo ports](#generated-images) use:
@@ -807,6 +824,7 @@ render's module part number may then be a module type the tenant has.
 | Accessory types | No `name`; a `kind` other than `plug`, `transceiver`, `cord`, `blanking`, `cable-manager` or `shelf`; no usable `fits` (a rack part: no `u_height` of 1 to 10, or 0 for a cable manager); `model3d.file` missing, outside the pack or not a valid `.glb`. | A `fits` entry that isn't a type slug; `parts` not a list, or an entry that isn't a part number; a `wavelength_nm` that isn't a whole number of nm; a `cable:` block that isn't usable (unknown `profile`, no `jacket_mm`, a size that isn't a positive number of mm, a ribbon without a `count` of 2-8 or a `pitch_mm` at least its jacket, a key Danbyte doesn't read), a `min_bend_by_part` entry that isn't a positive size or names a part the accessory doesn't list, or one on a transceiver; a part number two accessory types list; over the triangle budget (a transceiver 1,500, a cord or plug 2,000); a transceiver with a connector but no `port:<connector>` empty; a cord with a `cable:` block but no `cable` empty; a part `types: accessory:` doesn't list. |
 | Rack kits | No `name`; a `frame` other than `cabinet`, `4-post`, `2-post` or `wall-cabinet`; `model3d.file` or `far` missing from the pack or not a valid `.glb`; no `post:segment` in the model. | No far box; over the budget (the kit 20,000 triangles, its far box 2,000); a stretched part without `danbyte_ref_mm`, or a `danbyte_stretch` that isn't `x`, `y`, `z` or a mix; a door without its `hinge` empty; a pathway without its sizes; a part name Danbyte doesn't read; a `colours` entry that isn't a hex colour; a kit `types: rack-kit:` doesn't list. |
 | Rack types | No `manufacturer` or `model`; a `look.kit` that is no kit in the pack (or the tenant). | A `look:` value Danbyte doesn't know; a rack type `types: rack-type:` doesn't list. |
+| Port parts | `port-parts/` without `index.yaml`; an index that doesn't parse; an entry without a usable `name`, a `file` in the pack, sane `opening_mm`, `depth_mm` or `pitch_mm`, or a `sha256`; a name twice; a model that isn't a valid `.glb` or whose SHA-256 isn't the index's. | A port type Danbyte doesn't know; a type two parts claim; a pitch smaller than the opening; an unusable `seat_mm`; over 3,000 triangles; a model out of the part frame; a part no entry names. |
 | Models | Not a valid `.glb`; over the triangle budget (chassis 150,000, far 15,000; module 30,000, far 3,000) or the size budget (8 MB, far 1 MB). | A model no YAML names; no far copy on a chassis or on a module of 5,000 triangles or more. |
 | Names | `bay:` with no module bay in the YAML; `bay:` in a module; `empty:` without its `bay:`; `port:` with no interface or other port (console, power, aux, front or rear port) in the YAML, `led:port:` with no interface (module names with `{module}`, as written); a name twice; an LED not on the `LED` material; the far copy missing a `bay:`, `empty:` or `led:` of the full model. | A module bay without a `bay:`; interfaces without a `port:`. |
 | LEDs | A `leds:` entry that doesn't parse or names no `led:` in the model; on a module type, a `led:` without an entry. | On a chassis, a `led:` without an entry (it stays off); a glob matching nothing. |
@@ -839,9 +857,75 @@ the chassis.
   faces** hides the covers of its ports in use.
 - **Power ports.** A cover named after a power port (a StackPower port)
   hides once a cable is on that power port.
-- **Scope.** Only the interfaces and power ports the reader may view count.
+- **Patch ports.** A cover named after a front or rear port - a generated
+  panel's adapter dust cap ([port parts](#port-parts)) - hides once the
+  port is cabled or marked connected.
+- **Scope.** Only the interfaces, power ports and patch ports the reader
+  may view count.
   Without view on them every cover stays as modelled, so the cabling doesn't
   show.
+
+## Port parts {#port-parts}
+
+A pack may carry **port parts**: one small model per kind of port, which
+[generated models](#generated-models) place at every port of the types it
+stands for. They live in `port-parts/`, with an index:
+
+```yaml
+# port-parts/index.yaml
+version: 1
+parts:
+  - name: rj45
+    file: port-parts/rj45.glb
+    opening_mm: [14.1, 13.7]      # the cut-out in the face, w x h
+    depth_mm: 15.3                # how far it runs behind the face
+    pitch_mm: [14.1, 13.7]        # centre to centre when ganged, x, y
+    leds: []                      # its led: nodes
+    port_types: [1000base-t, 10gbase-t, 2.5gbase-t, 8p8c]
+    seat_mm: [-1.8, 0.09]         # optional: where a plug seats, z / y
+    comments: "Switch RJ45 jack…"
+    sha256: e47b4b28…             # of the .glb
+```
+
+**The frame.** A part's origin is the centre of its opening on the face
+plane; +Z points out of the face, +Y up, X across; real size, in metres. It
+runs behind the face as deep as it really is, and only what really stands
+proud - an adapter's flange and collar, a dust cap, a USB shell's lip - is
+in front. No faceplate: Danbyte cuts `opening_mm` in the generated face. A
+`cover:<name>` node (a fibre adapter's `cover:cap`) is a dust cap: each
+port's copy is a [port cover](#port-covers), hidden once the port is
+cabled or marked connected.
+
+**Seating.** A plug or transceiver seats at `seat_mm` - `[z, y]` mm from
+the opening's centre, z out of the face. Without it, by the part's name:
+an RJ45 plug 1.8 mm behind the face and 0.09 mm up (`rj45`,
+`console-rj45`); a transceiver 0.7 mm behind (`sfp`, `qsfp`, `osfp`,
+`qsfp-dd`); a fibre plug at the collar's end, 4.5 mm proud (`lc-duplex`,
+`sc-duplex`, `lc`, `sc`, `mpo`); any other part on the face plane.
+
+**Which port takes which part.** A port takes the part whose `port_types`
+lists its type; when two do, the first by name. A part with no
+`port_types` (an empty keystone opening) is imported but placed nowhere.
+A punch-down strip of several positions keeps its drawn strip.
+
+**Import.** Each part becomes the tenant's port part of that name: created,
+or on a re-import updated with the index's sizes, types and model (a model
+byte for byte the stored one is not stored again). A part that fails its
+checks is an error row and the rest import. A pack without `port-parts/`
+leaves the tenant's parts as they are. The command line and the in-app
+installer import them alike, a bundle's packs too, and the import's change
+log names the pack. Port parts are read with view on device types; there is
+nothing to edit by hand.
+
+**Checks.** The [checker](#checking-a-pack) reads the index: names unique,
+each `file` a `.glb` under `port-parts/` that is in the pack, sizes sane
+(an opening 1-100 mm a side, a depth 0.1-200 mm, a pitch up to 200 mm),
+`sha256` the file's, and each model through the same checks and
+[limits](#security-limits) as every pack model. A port type Danbyte
+doesn't know, a type two parts claim, a pitch smaller than its opening, a
+model over 3,000 triangles (one copy per port) or out of its frame (not in
+metres, off centre, nothing behind the face, more than 30 mm proud) warn.
+A `.glb` in `port-parts/` no entry names warns.
 
 ## Accessory types
 
@@ -1363,6 +1447,9 @@ A pack can also be imported with a management command, from a folder or a
   matched by name: a new one is created from its YAML; a matched one gets
   the YAML's Look and its `meta` (below), nothing else (*rack type* rows). A `look.kit` names a
   kit of the pack - imported first - or one the tenant has.
+- [Port parts](#port-parts) are imported first, matched by name, created or
+  updated with the index's facts and model (*port part* rows). A pack
+  without `port-parts/` leaves the tenant's parts as they are.
 - Models no YAML names are listed and not imported.
 - A device type with [rendered photos](#rendered-photos) gets them as its
   faces, with its reference modules, ports and LEDs. A face uploaded by
@@ -1656,7 +1743,7 @@ links only there; its next import creates the documents.
 | `GET/POST/DELETE /api/module-types/{id}/model/` | A module type's model, as for device types. View / change on the module type. |
 | `GET/POST/DELETE /api/{device-types,module-types,devices}/{id}/model-far/` | The far copy. Needs the full model first; removing the full model removes it too. |
 | `GET /api/devices/{id}/module-model/{module id}/` (and `module-model-far/`) | An installed module's model, through its device. |
-| `GET /api/device-types/{id}/model-generated/` | A type's [generated model](#generated-models): its layout as JSON - `size`, `boxes` (`[material, x0, y0, z0, x1, y1, z1]`, metres, front on z = 0 facing -Z), `covers` and `bays` by bay name (a bay's `slot` is `[w, h, d]` mm), `ports` (`p`, `n`, `s`, `u`, `kind`), `leds`, `labels`, `planes` and `box`. 404 for a type with a model or its own photo. `?v=` is the layout's version, as the detail read's `model_3d_generated.url` gives it: the answer is that version, cached for a day, or - when the type has changed since - the current layout sent `no-store`; without `v` it is sent `no-cache`. The same holds for the two rows below. View on the type. |
+| `GET /api/device-types/{id}/model-generated/` | A type's [generated model](#generated-models): its layout as JSON - `size`, `boxes` (`[material, x0, y0, z0, x1, y1, z1]`, metres, front on z = 0 facing -Z), `covers` and `bays` by bay name (a bay's `slot` is `[w, h, d]` mm), `ports` (`p` where a plug seats, `n`, `s`, `u`, `v` its up, `kind`; with a [port part](#port-parts) also `part`, `c` the part's origin and `k` its scale when the face shrank it), `parts` (the port parts placed: `id`, `sha256`, `covers` and `url`, through the device on the device's row), `leds`, `labels`, `planes` and `box`. 404 for a type with a model or its own photo. `?v=` is the layout's version, as the detail read's `model_3d_generated.url` gives it: the answer is that version, cached for a day, or - when the type has changed since - the current layout sent `no-store`; without `v` it is sent `no-cache`. The same holds for the two rows below. View on the type. |
 | `GET /api/module-types/{id}/model-generated/` | A module type's generated model; `?slot=w,h,d` (mm, a bay's `slot`) fills that slot. 404 with a model. View on the module type. |
 | `GET /api/devices/{id}/model-generated/` | The generated model a device draws; `?module=<id>&slot=w,h,d` an installed module's. For a reader who may view the device but not the type. |
 | `GET /api/device-types/{id}/studio/` | What the image renderer needs: the model, `frame_mm` (`[width, height]`), the bays with their reference modules' models and `leds`, the components by name (`ports`: `[kind, type]`), the `token` of the model state, `pending`, `generated`, `hand_made` and `sources` (as `images_source` below). View on the type. |
@@ -1665,6 +1752,9 @@ links only there; its next import creates the documents.
 | `GET /api/accessory-types/` (and `{id}/`) | The tenant's [accessory types](#accessory-types): `vendor`, `name`, `kind`, `connector`, `fits`, `parts`, `standard`, `wavelength_nm`, `reach_m`, `cable`, `model_url`, `pack_import`, `hand_edited`, `in_use`. View on module types. Editing, usage and delete: [Pluggables → API](pluggables.md#api). |
 | `GET /api/accessory-types/{id}/model/` | An accessory type's model. View on module types; a `POST` replaces it (change). |
 | `GET /api/devices/{id}/accessory-model/{accessory id}/` | The same through a device, for a reader who may view the device but not module types. |
+| `GET /api/port-parts/` (and `{id}/`) | The tenant's [port parts](#port-parts) by name: `name`, `opening_mm`, `depth_mm`, `pitch_mm`, `seat_mm` (the index's, else the default for its name), `port_types`, `leds`, `covers`, `comments`, `sha256`, `triangles`, `model_url`, `pack_import`. `?port_type=` a type slug, `?search=` the name. Read-only. View on device types. |
+| `GET /api/port-parts/{id}/model/` | A port part's model. View on device types or module types. |
+| `GET /api/devices/{id}/port-part/{part id}/` | The same through a device, for a reader who may view the device but neither. |
 | `GET /api/device-leds/?devices=<id>,<id>…` | What the status LEDs show now. Also `?device=<id>` or `?rack=<id>`. POST the same keys as a JSON body for long lists (`{"devices": [...]}`). Any other parameter is a 400. |
 | `GET/POST /api/devices/{id}/locate/` | The [locate beacon](devices.md#locate). |
 

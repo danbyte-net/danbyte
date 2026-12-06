@@ -6834,6 +6834,53 @@ class AccessoryType(TimestampedModel):
         return f"{self.vendor} {self.name}".strip()
 
 
+class PortPart(TimestampedModel):
+    """A port as a 3D part - an RJ45 jack, an SFP cage, an LC adapter, an
+    IEC inlet - that generated models place at every port of the types it
+    stands for (api.port_parts, docs/dcim/model-packs.md → Port parts).
+    Comes with a model pack (``port-parts/index.yaml``) and is tenant-wide
+    like accessory types; matched by name on re-import."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="port_parts")
+    name = models.CharField(max_length=64)
+    # The cut-out the face needs, [w, h] mm; how deep it runs behind the
+    # face; the usual centre-to-centre spacing when ganged, [x, y] mm.
+    opening_mm = models.JSONField(default=list)
+    depth_mm = models.FloatField(default=0.0)
+    pitch_mm = models.JSONField(default=list)
+    # Where a plug or transceiver seats, [z, y] mm from the opening's centre
+    # (z out of the face), or null: on the face plane.
+    seat_mm = models.JSONField(null=True, blank=True, default=None)
+    # The interface, console, power and patch port type slugs it stands for.
+    port_types = models.JSONField(default=list, blank=True)
+    # Its ``led:`` node names and its ``cover:`` nodes (a fibre adapter's
+    # dust caps, hidden while a plug is seated).
+    leds = models.JSONField(default=list, blank=True)
+    covers = models.JSONField(default=list, blank=True)
+    comments = models.TextField(blank=True, default="")
+    sha256 = models.CharField(max_length=64, blank=True, default="")
+    triangles = models.PositiveIntegerField(default=0)
+    # Its model's bounding box in its own frame, [[x, y, z], [x, y, z]] m.
+    box = models.JSONField(null=True, blank=True, default=None)
+    model_3d = models.FileField(
+        upload_to=device_model_path, blank=True, null=True, max_length=255,
+        help_text="The part's 3D model (binary glTF, .glb).",
+    )
+    # The pack that brought it: {pack: {name, version, id}, file}.
+    pack_import = models.JSONField(null=True, blank=True, default=None, editable=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"],
+                                    name="api_portpart_unique_name"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class TopologyView(NumIdMixin, TimestampedModel):
     """A saved topology-map view: the filter set plus hand-tuned node
     positions, so a curated diagram survives reloads and re-layouts."""

@@ -165,6 +165,7 @@ const KIND_LABEL: Record<ModelPackType["kind"], string> = {
   "accessory-type": "Accessory",
   "rack-kit": "Rack kit",
   "rack-type": "Rack type",
+  "port-part": "Port part",
 }
 
 export function buildModelPackTypeColumns(): ColumnDef<
@@ -179,8 +180,14 @@ export function buildModelPackTypeColumns(): ColumnDef<
       cell: ({ row }) => {
         const t = row.original
         const label = t.name || t.path
-        // Accessory types and rack kits have no page of their own.
-        if (!t.id || t.kind === "accessory-type" || t.kind === "rack-kit")
+        // Accessory types, rack kits and port parts have no page of their
+        // own.
+        if (
+          !t.id ||
+          t.kind === "accessory-type" ||
+          t.kind === "rack-kit" ||
+          t.kind === "port-part"
+        )
           return <span className="font-medium">{label}</span>
         if (t.kind === "rack-type")
           return (
@@ -349,7 +356,9 @@ export function buildModelPackPartColumns(): ColumnDef<
               ? "Rack kit"
               : row.original.kind === "rack-type"
                 ? "Rack type"
-                : "Device",
+                : row.original.kind === "port-part"
+                  ? "Port part"
+                  : "Device",
       meta: { label: "Kind" },
     },
     {

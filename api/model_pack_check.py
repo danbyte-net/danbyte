@@ -28,6 +28,10 @@ What it checks:
   budget (a transceiver 1,500 triangles, a cord or plug 2,000), the
   ``port:<connector>`` / ``cable`` empties stacking needs, listed under
   ``types: accessory:``, and no part number claimed twice;
+* port parts (``port-parts/index.yaml``, api.port_parts): names unique,
+  files in the pack, sizes sane, port types known, each model valid with
+  the SHA-256 the index gives and within its 3,000 triangles; a part no
+  entry names warns;
 * rack kits (``rack-kits/<Vendor>/<NAME>/kit.yaml``, api.rack_kits): name,
   frame, ``model3d.file`` and ``far``, the parts the room reads
   (``post:segment`` at least), stretched parts' ``danbyte_ref_mm``, doors'
@@ -86,7 +90,8 @@ class Finding:
 @dataclass
 class Part:
     """One type's row in the report table."""
-    kind: str           # "device-type" | "module-type" | "accessory-type" | "rack-kit" | "rack-type"
+    # "device-type" | "module-type" | "accessory-type" | "rack-kit" | "rack-type" | "port-part"
+    kind: str
     path: str
     part: str = ""
     triangles: int | None = None
@@ -483,6 +488,48 @@ class _Checker:
         for w in empty_warnings(doc, fields):
             self.add("warning", rel, w, row)
 
+    # port parts -------------------------------------------------------
+
+    def port_parts(self):
+        """``port-parts/index.yaml`` and the parts it names
+        (api.port_parts): the index's entries, each model through the
+        pack-model checks, its SHA-256 and triangle budget."""
+        from .port_parts import INDEX, PART_DIR, check_glb, read_index
+
+        in_dir = [n for n in self.names if n.startswith(PART_DIR)]
+        if not in_dir:
+            return
+        if INDEX not in self.names:
+            self.add("error", INDEX, "port-parts/ has no index.yaml.")
+            return
+        try:
+            text = self.files.read(INDEX, MAX_YAML_BYTES)
+        except ValidationError as exc:
+            self.add("error", INDEX, " ".join(exc.messages))
+            return
+        entries, findings = read_index(text, set(self.names))
+        for level, message in findings:
+            self.add(level, INDEX, message)
+        for fields in entries:
+            rel = fields["file"]
+            self.referenced.add(rel)
+            row = Part(kind="port-part", path=rel, part=fields["name"])
+            self.report.parts.append(row)
+            got = self.glb(rel)
+            if got is None:
+                row.errors += 1
+                continue
+            data_bytes, _doc = got
+            row.bytes = len(data_bytes)
+            _d, notes, tri = check_glb(fields, data_bytes)
+            row.triangles = tri or None
+            for level, message in notes:
+                self.add(level, rel, message, row)
+        for n in in_dir:
+            if n.lower().endswith(".glb") and n not in self.referenced:
+                self.add("warning", n, "No port-parts/index.yaml entry names this part.")
+                self.referenced.add(n)
+
     # a rack kit and a rack type -------------------------------------
 
     def kit(self, path: str, data):
@@ -841,6 +888,7 @@ class _Checker:
                 continue
             yamls[p] = doc
         self.accessory_parts()
+        self.port_parts()
         for p in sorted(self.kits):
             self.kit(p, self.kits[p])
         for p in sorted(self.rack_types):

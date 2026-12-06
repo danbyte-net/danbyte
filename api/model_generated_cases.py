@@ -29,6 +29,24 @@ def _device(ports=(), bays=(), **kw):
     return spec
 
 
+#: A tenant's port parts as api.port_parts.catalog gives them: the
+#: pack's rj45, sfp and lc-duplex (index sizes, model boxes).
+PARTS = {
+    "rj45": {"id": "00000000-0000-4000-8000-000000000001", "sha256": "a" * 64,
+             "opening": [14.1, 13.7], "pitch": [14.1, 13.7], "depth": 15.3,
+             "seat": [-1.8, 0.09], "types": ["1000base-t", "10gbase-t", "8p8c"],
+             "covers": [], "box": [[-0.00705, -0.00685, -0.0153], [0.00705, 0.00685, 0.0]]},
+    "sfp": {"id": "00000000-0000-4000-8000-000000000002", "sha256": "b" * 64,
+            "opening": [14.15, 9.5], "pitch": [14.24, 14.9], "depth": 56.3,
+            "seat": [-0.7, 0.0], "types": ["1000base-x-sfp", "10gbase-x-sfpp"],
+            "covers": [], "box": [[-0.007075, -0.00475, -0.0563], [0.007075, 0.00475, 0.0]]},
+    "lc-duplex": {"id": "00000000-0000-4000-8000-000000000003", "sha256": "c" * 64,
+                  "opening": [13.8, 9.8], "pitch": [14.0, 12.0], "depth": 21.0,
+                  "seat": [4.5, 0.0], "types": ["lc-duplex"], "covers": ["cap"],
+                  "box": [[-0.00695, -0.0058, -0.021], [0.00695, 0.0058, 0.00812]]},
+}
+
+
 def cases() -> dict:
     from .model_generated import layout
 
@@ -46,6 +64,14 @@ def cases() -> dict:
                                   u=0, width_mm=250, height_mm=40, depth_mm=200)),
         "insert3": insert,
         "lc6": lc,
+        # With port parts: a 24-port switch with four SFP+ cages, and a
+        # fibre panel whose adapters have dust caps.
+        "switch24p": layout(_device(_ports("interface", 24, "1000base-t", fmt="Gi1/0/{}")
+                                    + _ports("interface", 4, "10gbase-x-sfpp", fmt="Te1/1/{}")
+                                    + _ports("power-port", 1, "iec-60320-c14", "rear", "PS1")),
+                            None, PARTS),
+        "lc12p": layout(_device(_ports("front-port", 12, "lc-duplex")
+                                + _ports("rear-port", 1, "mpo-12", "rear", "R1")), None, PARTS),
     }
 
 

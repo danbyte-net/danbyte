@@ -4,8 +4,9 @@ A model names a removable blank or dust plug in a port ``cover:port:<interface
 name>`` (export spec v1.5; api.model_anchors stores them as ``port_covers``).
 The model is drawn as authored - every cover in place - and a device hides
 the covers of its ports that are in use: cabled (a ``CableTermination`` on the
-interface or power port - a StackPower port's blank) or marked connected. A type's own view and its generated faces
-have no cabling, so they keep every cover.
+interface, power port or patch port - a StackPower port's blank, a generated
+panel's dust cap) or marked connected. A type's own view and its generated
+faces have no cabling, so they keep every cover.
 
 ``hidden_covers`` answers that for many devices at once, in one query, for one
 reader: only interfaces the reader may view count, so without interface view
@@ -62,14 +63,20 @@ def has_covers(device, owner) -> bool:
 _COVER_KINDS = (
     ("interface", "Interface", "interface", "interface", True),
     ("power-port", "PowerPort", "powerport", "power_port", False),
+    # A generated patch panel's adapter dust caps (api.port_parts).
+    ("front-port", "FrontPort", "frontport", "front_port", True),
+    ("rear-port", "RearPort", "rearport", "rear_port", True),
 )
+#: The kinds asked about only when a cover names one.
+_NAMED_KINDS = frozenset(k for k, *_r in _COVER_KINDS if k != "interface")
 
 
 def in_use(device_ids, user, tenant, kinds=("interface",)) -> dict[str, set[tuple[str, str]]]:
     """``{device id: {(port kind, name)}}`` - the ports of ``device_ids``
-    of ``kinds`` (``interface``, ``power-port``) the reader may view that
-    are cabled or (an interface) marked connected. One query (a UNION ALL
-    when both kinds are asked for)."""
+    of ``kinds`` (``interface``, ``power-port``, ``front-port``,
+    ``rear-port``) the reader may view that are cabled or (an interface or
+    patch port) marked connected. One query (a UNION ALL when several kinds
+    are asked for)."""
     from django.apps import apps
     from django.db.models import CharField, Exists, OuterRef, Q, Value
 
@@ -110,9 +117,9 @@ def hidden_covers(devices, owners: dict, user, tenant) -> dict[str, dict]:
     ``_installed_parts`` are loaded (api.model_3d.installed_parts). A
     device with nothing to hide gets empty lists."""
     wanted = {str(d.id): _wanted(d, owners.get(d.id)) for d in devices}
-    # Power ports are asked about only when a cover names one.
+    # Power and patch ports are asked about only when a cover names one.
     kinds = {"interface"} | {port[0] for rows in wanted.values() for _b, _n, port in rows
-                             if port[0] == "power-port"}
+                             if port[0] in _NAMED_KINDS}
     used = in_use([d.id for d in devices if wanted[str(d.id)]], user, tenant, kinds)
     out: dict[str, dict] = {}
     for d in devices:

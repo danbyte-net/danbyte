@@ -89,6 +89,7 @@ AUDITED_MODELS = [
     "api.ModuleType",
     "api.ModelPack",
     "api.AccessoryType",
+    "api.PortPart",
     "api.RackKit",
     "api.ModuleInterfaceTemplate",
     "api.ModulePowerPortTemplate",

@@ -4440,14 +4440,33 @@ class DeviceViewSet(
             owner = model_generated.generated_owner(device)
             if owner is None:
                 raise Http404("No generated model.")
-            return model_generated.respond(request, owner.type, built=owner.built)
+            return model_generated.respond(request, owner.type, built=owner.built,
+                                           device=device)
         row = next((r for r in model_3d.parts_of(device)
                     if r["module"] is not None and str(r["module"].pk) == str(module_id)), None)
         mt = row["type"] if row else None
         if mt is None or mt.model_3d:
             raise Http404("No generated model.")
         slot = model_generated.parse_slot(request.query_params.get("slot"))
-        return model_generated.respond(request, mt, slot)
+        return model_generated.respond(request, mt, slot, device=device)
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"],
+            url_path=r"port-part/(?P<part_id>[0-9a-fA-F-]{36})")
+    def port_part(self, request, pk=None, part_id=None):
+        """A port part's 3D model (api.port_parts) for a reader who may view
+        the device but not device types: its generated model places it. The
+        part must be the device's tenant's."""
+        from django.http import Http404
+
+        from . import model_3d, port_parts
+        from .models import PortPart
+
+        device = self.get_object()
+        part = PortPart.objects.filter(tenant_id=device.tenant_id, pk=part_id).first()
+        if part is None or not part.model_3d:
+            raise Http404("No 3D model.")
+        return model_3d.serve(part.model_3d, port_parts.filename_of(part))
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"],
