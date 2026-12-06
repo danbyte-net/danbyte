@@ -32,7 +32,7 @@ export function ConnectCableDialog({
 }) {
   return (
     <Dialog open={!!from} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="2xl" className="max-h-[90vh] overflow-y-auto">
+      <DialogContent size="5xl" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             Connect a cable from {deviceName ? `${deviceName}:` : ""}
