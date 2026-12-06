@@ -45,6 +45,7 @@ import {
   worldPerPixel,
 } from "./camera-nav"
 import type { WheelGesture } from "./camera-nav"
+import { fitOrthoClip, forEachVisibleBox } from "./camera-clip"
 
 export interface FlyToRequest {
   target: THREE.Vector3
@@ -122,7 +123,6 @@ const _fwd = new THREE.Vector3()
 const _ndc = new THREE.Vector2()
 const _normal = new THREE.Vector3()
 const _v = new THREE.Vector3()
-const _probeBox = new THREE.Box3()
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
 /** What lies under a screen point: a surface of the scene, the floor, or -
@@ -1009,16 +1009,8 @@ export function CameraRig({
     reach: number
   ): number => {
     let best = Infinity
-    scene.traverseVisible((o) => {
-      if (!(o instanceof THREE.Mesh) || o === marker) return
-      const inst = o instanceof THREE.InstancedMesh ? o : null
-      if (inst && !inst.boundingBox) inst.computeBoundingBox()
-      const g = o.geometry as THREE.BufferGeometry
-      if (!inst && !g.boundingBox) g.computeBoundingBox()
-      const box = inst ? inst.boundingBox : g.boundingBox
-      if (!box || box.isEmpty()) return
-      _probeBox.copy(box).applyMatrix4(o.matrixWorld)
-      const d = _probeBox.distanceToPoint(cam.position)
+    forEachVisibleBox(scene, marker, (box) => {
+      const d = box.distanceToPoint(cam.position)
       if (d < best) best = d
     })
     return best <= reach * 2 ? best : Infinity
@@ -1165,6 +1157,10 @@ export function CameraRig({
         fr.set = far
         cam.updateProjectionMatrix()
       }
+    } else {
+      // Orthographic: the planes hold everything drawn, wherever an orbit
+      // took the camera (see fitOrthoClip).
+      fitOrthoClip(cam, scene, marker)
     }
 
     // The pivot marker: fades in on a click, full while an orbit turns.
