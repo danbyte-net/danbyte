@@ -500,6 +500,9 @@ class RackFitTests(SimpleTestCase):
         # 0U gear is drawn at its size.
         strip = gen.layout(_spec(u=0, width_mm=55, height_mm=1600, depth_mm=60))
         self.assertEqual(strip["size"][1], 1.6)
+        # So is DIN-rail gear left at the default 1 U: not racked by units.
+        din = gen.layout(_spec(din=True, width_mm=60, height_mm=147, depth_mm=100))
+        self.assertEqual(din["size"][1], 0.147)
 
     def test_a_width_over_the_rack_face_is_clamped(self):
         wide = gen.layout(_spec(width_mm=600))
@@ -544,6 +547,22 @@ class BodyHeightRuleTests(_Base):
                        {"u_height": 0, "height_mm": 1800, "width_mm": 55}):
             r = self.post(**fields)
             self.assertEqual(r.status_code, 201, (fields, r.content))
+
+    def test_din_rail_gear_is_not_judged_by_its_units(self):
+        r = self.post(u_height=1, height_mm=147, width_mm=60, din_profiles=["ts35"])
+        self.assertEqual(r.status_code, 201, r.content)
+        # Taking it off the rails makes it rack gear again.
+        r = self.client.patch(f"/api/device-types/{r.json()['id']}/",
+                              {"din_profiles": []}, format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn("height_mm", r.json())
+        din = DeviceType.objects.create(tenant=self.tenant, name="Relay", u_height=1,
+                                        din_profiles=["ts35"])
+        from .model_pack import apply_body_size
+
+        apply_body_size(din, {"height_mm": 147})
+        din.refresh_from_db()
+        self.assertEqual(float(din.height_mm), 147.0)
 
     def test_a_stored_height_does_not_block_other_edits(self):
         DeviceType.objects.filter(pk=self.dt.pk).update(height_mm=445)

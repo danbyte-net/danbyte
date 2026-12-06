@@ -198,6 +198,7 @@ def spec_of(owner) -> dict:
     return {
         "kind": "device",
         "u": int(owner.u_height or 0),
+        "din": bool(owner.din_profiles),
         "rack_width": owner.rack_width or "full",
         "width_mm": float(owner.width_mm) if owner.width_mm else None,
         "height_mm": float(owner.height_mm) if owner.height_mm else None,
@@ -683,7 +684,8 @@ def _size(spec: dict, finish: str, slot, parts: dict | None = None) -> dict:
         return {"w": max(MODULE_MIN_W_MM, need + 6), "h": MODULE_H_MM,
                 "d": DEPTH_MODULE_MM, "frame": None, "ear": 0.0, "margin": 3.0}
     u = spec["u"]
-    rack = u > 0
+    # DIN-rail gear is not racked by its units, whatever u_height it has.
+    rack = u > 0 and not spec.get("din")
     half = spec["rack_width"] == "half"
     wmm = spec["width_mm"]
     ears = spec["ears"]

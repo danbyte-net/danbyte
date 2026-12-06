@@ -21,9 +21,12 @@ U_MM = 44.45
 HEIGHT_SLACK_MM = 0.5
 
 
-def body_height_error(u_height, height_mm) -> str | None:
+def body_height_error(u_height, height_mm, din_profiles=None) -> str | None:
     """Why a rack-mounted type's body is too tall for its units (#560), or
-    None. A 0U type's body, or no height, is never judged."""
+    None. A 0U type, a DIN-rail type (placed on its rails by its body size,
+    whatever ``u_height`` it was left at) or no height is never judged."""
+    if din_profiles:
+        return None
     try:
         u, h = float(u_height or 0), float(height_mm or 0)
     except (TypeError, ValueError):

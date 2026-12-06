@@ -73,10 +73,11 @@ Fields:
   ([True size](../features/floor-plans.md#true-size)), and the 3D room
   stands one with no model as a box of that size. A device can carry its
   own size over the type's ([Size](devices.md#size)). A rack-mounted type
-  (Height (U) above 0) can't record a body taller than its units: more than
-  44.45 mm a unit, plus 0.5 mm for datasheet rounding, is refused on the
-  height (a 1U type takes up to 44.95 mm). The rule is checked when the
-  height or the units change, so an older record can still be edited. A
+  (Height (U) above 0 and no DIN rail profiles) can't record a body taller
+  than its units: more than 44.45 mm a unit, plus 0.5 mm for datasheet
+  rounding, is refused on the height (a 1U type takes up to 44.95 mm). The
+  rule is checked when the height, the units or the DIN profiles change,
+  so an older record can still be edited. A
   wider body than the rack takes is not refused - racks come 10 to 23 inches
   wide, and many datasheets give the width across the ears - but a
   [generated model](model-packs.md#generated-models) draws no wider than the

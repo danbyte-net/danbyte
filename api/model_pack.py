@@ -839,7 +839,7 @@ def apply_body_size(dt, data: dict) -> list[str]:
         if key == "height_mm":
             from .rack_units import body_height_error
 
-            too_tall = body_height_error(dt.u_height, value)
+            too_tall = body_height_error(dt.u_height, value, dt.din_profiles)
             if too_tall:
                 notes.append(f"height_mm: {value} mm - {too_tall} Skipped.")
                 continue
