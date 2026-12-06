@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0303_device_type_generate_model'),
+        ('api', '0304_moduletype_owning_site'),
         ('core', '0070_stored_config_retention'),
     ]
 
