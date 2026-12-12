@@ -12,8 +12,15 @@ import type { ThreeEvent } from "@react-three/fiber"
 import { Html } from "@react-three/drei"
 import * as THREE from "three"
 
-import { cordLead, roundCorners } from "@/lib/cord-run"
-import type { CordEndStore } from "@/lib/cord-run"
+import {
+  cordLead,
+  jacketCount,
+  jacketRails,
+  roundCorners,
+  transportFrames,
+} from "@/lib/cord-run"
+import type { CordEnd, CordEndStore } from "@/lib/cord-run"
+import { copperColor, fibreColor, fibreGrade } from "@/lib/fibre-colours"
 import type { CableWaysMode } from "@/lib/cable-ways-pref"
 import type { CableWayStore } from "@/lib/cable-way-store"
 
@@ -53,8 +60,11 @@ import type { SceneDevice, SceneRack, Tier } from "./world"
 export interface CableWaysScene {
   store: CableWayStore
   onPick?: (cableId: string) => void
-  /** The room's cords (port-plugs): a way starts at a drawn cord's lead. */
+  /** The view's cords (port-plugs): a way starts at a drawn cord's lead. */
   cords?: CordEndStore | null
+  /** End the tails of cords no way continues (the rack view: nothing else
+   * draws their cables there). */
+  tails?: boolean
 }
 
 export const CableWaysContext = createContext<CableWaysScene | null>(null)
@@ -86,11 +96,179 @@ const BUNDLE_RADIAL = 10
 /** Ghosted ways, and the rest while one is picked. */
 const PICK_GHOST = 0.12
 
+/** A run's cross-section from the cord at its start (else its far end):
+ * a zip cord's or ribbon's jackets side by side, rack frame. */
+export interface WayProfile {
+  radius: number
+  pitch: number
+  count: number
+  startUp: Vec3 | null
+  endUp: Vec3 | null
+}
+
 interface Drawn {
   way: SceneWay
   run: WayRun
   dia: number
   color: string
+  profile: WayProfile | null
+}
+
+/** A way's end as it is drawn, before dressing: the port (a drawn cord's
+ * `cable` exit where there is one, else the port's own anchor), its stub's
+ * way out, how far a plug reaches past `p`, and the cord. */
+export interface WayEndRaw {
+  p: Vec3
+  stub: Vec3
+  plugM: number
+  rear: boolean
+  dev: SceneDevice
+  cord: CordEnd | null
+}
+
+/**
+ * Where a way's end starts: at its port's drawn cord - the exit of the
+ * plug's tail, along its +Z - or, published while the pluggables are
+ * hidden, the port's own anchor (both from the device's model, so never a
+ * neighbour's jack). Without one, the port's photo marker (cable-trace
+ * portLocal); a modelled device's port no marker places would land mid-
+ * panel, so up close it waits for its model's (null) - from afar, where
+ * the ways are bundles and no plug is drawn, the panel will do
+ * (`approx`). `toLocal` turns the view's frame into the rack's.
+ */
+export function wayEndRaw(
+  rack: SceneRack,
+  dev: SceneDevice,
+  port: string,
+  cord: CordEnd | null,
+  toLocal: ((p: Vec3) => Vec3) | undefined,
+  approx = false
+): WayEndRaw | null {
+  const at = portLocal(rack, dev, port)
+  if (cord && toLocal) {
+    const [p, lead] = cordLead(cord)
+    return {
+      p: toLocal(p),
+      stub: toLocal(lead),
+      // A drawn cord's exit is already past its plug.
+      plugM: cord.bare ? PLUG_DEFAULT_M : 0,
+      rear: at?.rear ?? false,
+      dev,
+      cord: cord.bare ? null : cord,
+    }
+  }
+  if (!at) return null
+  // A strip's outlet keeps its own stub to the rail lane.
+  if (at.strip)
+    return { p: at.p, stub: at.stub, plugM: -1, rear: at.rear, dev, cord: null }
+  if (dev.model && !at.anchored && !approx) return null
+  return {
+    p: at.p,
+    stub: at.stub,
+    plugM: dev.model ? PLUG_REACH_M : PLUG_DEFAULT_M,
+    rear: at.rear,
+    dev,
+    cord: null,
+  }
+}
+
+/** How long a cord's tail runs on past its exit while it tapers shut (m). */
+export const TAIL_TAPER_M = 0.008
+const TAPER = [
+  [0, 1],
+  [0.35, 0.92],
+  [0.7, 0.62],
+  [1, 0.15],
+] as const
+
+/**
+ * The tapers that end the tails of a rack's drawn cords no way continues
+ * (rack frame): per jacket, out of the `cable` exit along its +Z, the
+ * jacket's radius closing to a point - so a tail ends, not cut off. `used`
+ * holds the `device|port` of each drawn way's ends.
+ */
+export function tailTapers(
+  rack: Pick<SceneRack, "devices">,
+  cords: Pick<CordEndStore, "device">,
+  used: ReadonlySet<string>,
+  toLocal: (p: Vec3) => Vec3
+): { points: Vec3[]; radii: number[]; color: string }[] {
+  const out: { points: Vec3[]; radii: number[]; color: string }[] = []
+  for (const dev of rack.devices) {
+    const ends = cords.device(dev.id)
+    if (!ends) continue
+    for (const [port, e] of ends) {
+      if (e.bare || used.has(`${dev.id}|${port}`)) continue
+      const k = e.scale / 1000
+      const r = ((e.cable?.jacket_mm ?? 3) / 2) * k
+      const count = jacketCount(e.cable)
+      const pitch = (e.cable?.pitch_mm ?? e.cable?.jacket_mm ?? 3) * k
+      const offs = Array.from(
+        { length: count },
+        (_, i) => (i - (count - 1) / 2) * pitch
+      )
+      for (const o of offs) {
+        const base: Vec3 = [
+          e.at[0] + e.x[0] * o,
+          e.at[1] + e.x[1] * o,
+          e.at[2] + e.x[2] * o,
+        ]
+        out.push({
+          points: TAPER.map(([t]) =>
+            toLocal([
+              base[0] + e.z[0] * TAIL_TAPER_M * t,
+              base[1] + e.z[1] * TAIL_TAPER_M * t,
+              base[2] + e.z[2] * TAIL_TAPER_M * t,
+            ])
+          ),
+          radii: TAPER.map(([, f]) => r * f),
+          color: e.color ?? WAY_CABLE_COLOR,
+        })
+      }
+    }
+  }
+  return out
+}
+
+/** A direction in the view's frame turned into the rack's. */
+function dirLocal(toLocal: (p: Vec3) => Vec3, at: Vec3, d: Vec3): Vec3 {
+  const a = toLocal(at)
+  const b = toLocal([at[0] + d[0], at[1] + d[1], at[2] + d[2]])
+  return [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+}
+
+/** A way's cross-section from its ends' cords (null without one: the
+ * way's own tube at the cable's diameter). */
+export function wayProfile(
+  a: CordEnd | null,
+  b: CordEnd | null,
+  toLocal: ((p: Vec3) => Vec3) | undefined
+): WayProfile | null {
+  const c = a?.cable ? a : b?.cable ? b : null
+  if (!c?.cable || !toLocal) return null
+  const count = jacketCount(c.cable)
+  const k = c.scale / 1000
+  return {
+    radius: (c.cable.jacket_mm / 2) * k,
+    pitch: (c.cable.pitch_mm ?? c.cable.jacket_mm) * k,
+    count,
+    startUp: a ? dirLocal(toLocal, a.at, a.y) : null,
+    endUp: b ? dirLocal(toLocal, b.at, b.y) : null,
+  }
+}
+
+/** A way's colour: with a cord drawn, the cord's jacket (so the run
+ * continues its tail); else the cable's, else the room's grey. */
+export function wayColor(
+  way: Pick<SceneWay, "color" | "type">,
+  cord: CordEnd | null
+): string {
+  if (cord?.color) return cord.color
+  if (cord)
+    return fibreGrade(way.type)
+      ? fibreColor(way.color, way.type)
+      : copperColor(way.color)
+  return way.color || WAY_CABLE_COLOR
 }
 
 /**
@@ -136,43 +314,29 @@ export function RackCableWays({
   )
   const ways = rack.ways ?? NO_WAYS
   const lanes = useMemo(() => rackLanes(pathways, ways), [pathways, ways])
+  const lod = wayLod(tier)
   const drawn = useMemo(() => {
     const devices = new Map(rack.devices.map((d) => [d.id, d]))
     const { width, depth: rackDepth } = rackFootprintM(rack)
-    // A port's anchor as it is drawn: the cord's lead where there is one
-    // (its `cable` empty is already past the plug), else out of the face
-    // past the plug its model seats (or a plain plug's reach).
-    const raw = (
-      end: SceneWay["ends"][number] | undefined
-    ): {
-      p: Vec3
-      stub: Vec3
-      plugM: number
-      rear: boolean
-      dev: SceneDevice
-    } | null => {
-      if (!end) return null
-      const dev = devices.get(end.device)
-      if (!dev) return null
-      const at = portLocal(rack, dev, end.port)
+    const raw = (end: SceneWay["ends"][number] | undefined) => {
+      const dev = end ? devices.get(end.device) : undefined
+      if (!end || !dev) return null
       const cord = cords?.get(end.device, end.port) ?? null
-      if (cord && toLocal) {
-        const [p, lead] = cordLead(cord)
-        const rear = at?.rear ?? false
-        return { p: toLocal(p), stub: toLocal(lead), plugM: 0, rear, dev }
-      }
-      if (!at) return null
-      // A strip's outlet keeps its own stub to the rail lane.
-      const plugM = at.strip ? -1 : dev.model ? PLUG_REACH_M : PLUG_DEFAULT_M
-      return { p: at.p, stub: at.stub, plugM, rear: at.rear, dev }
+      return wayEndRaw(rack, dev, end.port, cord, toLocal, lod === "bundles")
     }
-    // The port rows of the device's panel the port is on.
-    const rowsOf = (dev: SceneDevice, rear: boolean) => {
-      const box = deviceBoxM(rack, dev, width, rackDepth)
-      const marks = rear
-        ? [...(dev.image_ports?.rear ?? []), ...syntheticPortMarkers(dev)]
-        : (dev.image_ports?.front ?? [])
-      return portRowsM(box, marks)
+    // The port rows of the device's panel the port is on; without markers
+    // (a model's ports), its face less a hair.
+    const rowsOf = (e: WayEndRaw) => {
+      const box = deviceBoxM(rack, e.dev, width, rackDepth)
+      const marks = e.rear
+        ? [...(e.dev.image_ports?.rear ?? []), ...syntheticPortMarkers(e.dev)]
+        : (e.dev.image_ports?.front ?? [])
+      return (
+        portRowsM(box, marks) ?? {
+          lo: box.y + (box.h - box.boxH) / 2,
+          hi: box.y + (box.h + box.boxH) / 2,
+        }
+      )
     }
     const ends = ways.map((way) => {
       const a = way.ends.find((e) => e.end === "A")
@@ -216,13 +380,13 @@ export function RackCableWays({
     const dressed = (
       way: SceneWay,
       tag: "s" | "f",
-      e: NonNullable<(typeof ends)[number]["start"]>
+      e: WayEndRaw
     ): PortAnchor =>
       e.plugM < 0
         ? { p: e.p, stub: e.stub }
         : dressAnchor(e, {
             plugM: e.plugM,
-            rows: rowsOf(e.dev, e.rear),
+            rows: rowsOf(e),
             fan: fan.get(`${way.id}|${tag}`) ?? 0,
             diaMm: wayDiameterMm(way.type, way.outer_diameter_mm),
           })
@@ -247,7 +411,8 @@ export function RackCableWays({
         way,
         run,
         dia: wayDiameterMm(way.type, way.outer_diameter_mm),
-        color: way.color || WAY_CABLE_COLOR,
+        color: wayColor(way, s0.cord ?? f0?.cord ?? null),
+        profile: wayProfile(s0.cord, f0?.cord ?? null, toLocal),
       })
     }
     return out
@@ -264,13 +429,25 @@ export function RackCableWays({
     height,
     baseM,
     topUnitM,
+    lod,
   ])
+
+  // The tails no drawn way continues end in a taper (the rack view).
+  const tails = ctx?.tails ?? false
+  const tapers = useMemo(() => {
+    if (!tails || !cords || !toLocal) return []
+    const used = new Set<string>()
+    if (mode !== "hide")
+      for (const d of drawn)
+        for (const e of d.way.ends) used.add(`${e.device}|${e.port}`)
+    return tailTapers(rack, cords, used, toLocal)
+    // `cordVersion` stands for what `cords` holds.
+  }, [tails, cords, cordVersion, toLocal, mode, drawn, rack])
 
   const fills = useMemo(
     () => (fill ? pathwayFills(pathways, ways) : null),
     [fill, pathways, ways]
   )
-  const lod = wayLod(tier)
   const pick = (cableId: string) =>
     ctx?.onPick ? ctx.onPick(cableId) : ctx?.store.toggle(cableId)
   const picked =
@@ -306,6 +483,7 @@ export function RackCableWays({
           />
         ))}
       {mode !== "hide" && picked && <PickedWay drawn={picked} />}
+      {tier === "detail" && tapers.length > 0 && <Tapers tapers={tapers} />}
     </group>
   )
 }
@@ -328,7 +506,9 @@ export function tubeInto(
   radius: number,
   radial: number,
   color: THREE.Color,
-  out: { pos: number[]; nrm: number[]; col: number[]; idx: number[] }
+  out: { pos: number[]; nrm: number[]; col: number[]; idx: number[] },
+  /** Per point, instead of `radius` (a taper). */
+  radii?: readonly number[]
 ): void {
   if (points.length < 2) return
   const base = out.pos.length / 3
@@ -364,10 +544,11 @@ export function tubeInto(
       const a = (k / radial) * Math.PI * 2
       ring.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a))
       out.nrm.push(ring.x, ring.y, ring.z)
+      const r = radii?.[i] ?? radius
       out.pos.push(
-        v[i].x + ring.x * radius,
-        v[i].y + ring.y * radius,
-        v[i].z + ring.z * radius
+        v[i].x + ring.x * r,
+        v[i].y + ring.y * r,
+        v[i].z + ring.z * r
       )
       out.col.push(color.r, color.g, color.b)
     }
@@ -400,7 +581,13 @@ function buildMerged(
     const start = out.idx.length / 3
     const pts = roundCorners(d.run.points, WAY_BEND_M)
     c.set(d.color)
-    tubeInto(pts, d.dia / 2000, RADIAL, c, out)
+    const pr = d.profile
+    if (pr && pts.length >= 2) {
+      // The cord's jackets side by side, carried on from its tail.
+      const frames = transportFrames(pts, pr.startUp ?? [0, 1, 0], pr.endUp)
+      for (const rail of jacketRails(pts, frames, pr.pitch, pr.count))
+        tubeInto(rail, pr.radius, RADIAL, c, out)
+    } else tubeInto(pts, d.dia / 2000, RADIAL, c, out)
     ranges.push({ start, end: out.idx.length / 3, cableId: d.way.cable_id })
   }
   if (!out.idx.length) return null
@@ -534,6 +721,38 @@ function WayCables({
         </Html>
       )}
     </>
+  )
+}
+
+/** The tails' tapers, one merged mesh; they take no pointer. */
+function Tapers({
+  tapers,
+}: {
+  tapers: readonly { points: Vec3[]; radii: number[]; color: string }[]
+}) {
+  const geometry = useMemo(() => {
+    const out = {
+      pos: [] as number[],
+      nrm: [] as number[],
+      col: [] as number[],
+      idx: [] as number[],
+    }
+    const c = new THREE.Color()
+    for (const t of tapers)
+      tubeInto(t.points, 0, RADIAL, c.set(t.color), out, t.radii)
+    const g = new THREE.BufferGeometry()
+    g.setAttribute("position", new THREE.Float32BufferAttribute(out.pos, 3))
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(out.nrm, 3))
+    g.setAttribute("color", new THREE.Float32BufferAttribute(out.col, 3))
+    g.setIndex(out.idx)
+    g.computeBoundingSphere()
+    return g
+  }, [tapers])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <mesh geometry={geometry} raycast={() => null}>
+      <meshStandardMaterial vertexColors roughness={0.6} metalness={0.05} />
+    </mesh>
   )
 }
 

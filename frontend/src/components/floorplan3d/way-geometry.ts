@@ -331,13 +331,23 @@ export function leadOut(a: PortAnchor, side: "below" | "above"): Vec3[] {
     a.p[1] + d.n[1] * out,
     a.p[2] + d.n[2] * out,
   ]
-  const y = side === "below" ? d.lo - rowK * d.pitch : d.hi + rowK * d.pitch
+  // Never back up toward the rows: a tail already hanging below its lane
+  // drops on from where it ends.
+  const y =
+    side === "below"
+      ? Math.min(d.lo - rowK * d.pitch, o[1] - rowK * d.pitch)
+      : Math.max(d.hi + rowK * d.pitch, o[1] + rowK * d.pitch)
   return [a.p, o, [o[0], y, o[2]]]
 }
 
 /** Which lane a dressed end takes toward `targetY`: over its top row when
  * the run goes up past it, else under its lowest. */
 function sideToward(a: PortAnchor, targetY: number): "below" | "above" {
+  // A cord whose tail already hangs down (or rises) keeps on that way: a
+  // run never doubles back past its own plug.
+  const ny = a.dress?.n[1] ?? 0
+  if (ny < -0.05) return "below"
+  if (ny > 0.05) return "above"
   return a.dress && targetY > a.dress.hi ? "above" : "below"
 }
 

@@ -46,6 +46,11 @@ export interface CordEnd {
   z: Vec3
   scale: number
   cable: CordCable | null
+  /** The cord's jacket colour, as its part is drawn. */
+  color?: string
+  /** No cord is drawn here: the port's own anchor (its +Z out of the
+   * face), published while the pluggables are hidden. */
+  bare?: boolean
 }
 
 // ── corners ──────────────────────────────────────────────────────────────
@@ -358,6 +363,11 @@ export class CordEndStore {
   get(deviceId: string, port: string): CordEnd | null {
     return this.byDevice.get(deviceId)?.get(port) ?? null
   }
+
+  /** One device's ends, by port name (none: null). */
+  device(deviceId: string): ReadonlyMap<string, CordEnd> | null {
+    return this.byDevice.get(deviceId) ?? null
+  }
 }
 
 /** A stable text for a device's cords, to a tenth of a millimetre. */
@@ -367,7 +377,7 @@ export function endsSignature(ends: ReadonlyMap<string, CordEnd>): string {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(
       ([k, e]) =>
-        `${k}:${[...e.at, ...e.y, ...e.z].map(r).join(",")}:${r(e.scale)}:${JSON.stringify(e.cable)}`
+        `${k}:${[...e.at, ...e.y, ...e.z].map(r).join(",")}:${r(e.scale)}:${JSON.stringify(e.cable)}:${e.color ?? ""}:${e.bare ? 1 : 0}`
     )
     .join("|")
 }

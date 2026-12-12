@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import { roundCorners } from "@/lib/cord-run"
+import { add, CordEndStore, mul, roundCorners, sub, unit } from "@/lib/cord-run"
+import type { CordEnd } from "@/lib/cord-run"
+
+import { tailTapers, wayColor, wayEndRaw, wayProfile } from "./cable-ways-3d"
 
 import {
   dressAnchor,
@@ -13,6 +16,7 @@ import {
   wayRun,
 } from "./way-geometry"
 import type { PortAnchor, ScenePathway, SceneWay, Vec3 } from "./way-geometry"
+import type { SceneDevice, SceneRack } from "./world"
 
 // An SR-GEN-like rack: 1 m deep, the left front finger manager, three 1U
 // 24-port panels at U3 (the mixed target, C1-C12 then F1-F12), U5 (LC)
@@ -64,10 +68,10 @@ interface Panel {
   unit: number
   box: { y: number; h: number; boxH: number }
 }
-const panel = (id: string, unit: number): Panel => ({
+const panel = (id: string, u: number): Panel => ({
   id,
-  unit,
-  box: { y: BASE + (unit - 1) * U, h: U, boxH: U * 0.94 },
+  unit: u,
+  box: { y: BASE + (u - 1) * U, h: U, boxH: U * 0.94 },
 })
 const V16A = panel("v16a", 7)
 const V16B = panel("v16b", 5)
@@ -326,5 +330,206 @@ describe("dressAnchor and leadOut", () => {
   it("keeps an undressed anchor's port and stub", () => {
     const raw = rawPort(V16A, 3)
     expect(leadOut(raw, "below")).toEqual([raw.p, raw.stub])
+  })
+})
+
+// ── from the drawn plugs: every way end is its own plug's cord exit ──────
+
+/** A cord seated in port i of a panel: its `cable` exit at the end of the
+ * part's tail, hanging down and forward out of the face (−Z). */
+function cordAt(p: Panel, i: number): CordEnd {
+  const z = unit([0, -0.6, -0.8])
+  return {
+    at: [portX(i), portY(p) - 0.018, FACE_Z - 0.05],
+    x: [1, 0, 0],
+    y: unit([0, 0.8, -0.6]),
+    z,
+    scale: 1,
+    cable: { profile: "zipcord", jacket_mm: 2, pitch_mm: 2.2, min_bend_mm: 30 },
+    color: "#facc15",
+  }
+}
+
+const sceneDev = (p: Panel): SceneDevice =>
+  ({
+    id: p.id,
+    name: p.id,
+    position: p.unit,
+    face: "front",
+    rack_side: "",
+    u_height: 1,
+    rack_width: "full",
+    is_full_depth: false,
+    role_color: "",
+    role_name: "",
+    device_type: "",
+    status: null,
+    primary_ip: null,
+    serial_number: "",
+    front_image: null,
+    rear_image: null,
+    has_faceplate: false,
+    image_ports: null,
+    model: { url: "m.glb" },
+  }) as unknown as SceneDevice
+
+const RACK = {
+  id: "sr-gen",
+  name: "SR-GEN",
+  u_height: 42,
+  starting_unit: 1,
+  desc_units: false,
+  width: 19,
+  outer_width_mm: 800,
+  outer_depth_mm: 1000,
+  devices: PANELS.map(sceneDev),
+} as unknown as SceneRack
+
+const portName = (p: Panel, i: number) =>
+  p === V16C ? (i < 12 ? `C${i + 1}` : `F${i - 11}`) : String(i + 1)
+
+describe("ways from the drawn plugs (SR-GEN V16a-c)", () => {
+  const store = new CordEndStore()
+  for (const p of PANELS)
+    store.setDevice(
+      p.id,
+      new Map(
+        Array.from({ length: 24 }, (_, i) => [portName(p, i), cordAt(p, i)])
+      )
+    )
+  const id = (q: Vec3): Vec3 => q
+  const lanes = rackLanes(
+    PATHWAYS,
+    CABLES.map((c) => c.w)
+  )
+  const runs = CABLES.map((c) => {
+    const end = (p: Panel, i: number) => {
+      const dev = RACK.devices.find((d) => d.id === p.id)!
+      const raw = wayEndRaw(
+        RACK,
+        dev,
+        portName(p, i),
+        store.get(p.id, portName(p, i)),
+        id
+      )!
+      return {
+        raw,
+        anchor: dressAnchor(raw, {
+          plugM: raw.plugM,
+          rows: portRowsM(p.box, MARKS),
+          fan: i % 8,
+          diaMm: 3,
+        }),
+      }
+    }
+    const s = end(c.from, c.i)
+    const f = end(c.to, c.j)
+    const run = wayRun({
+      depthM: DEPTH,
+      heightM: HEIGHT,
+      baseM: BASE,
+      topUnitM: TOP_UNIT,
+      pathways: PATHWAYS,
+      way: c.w,
+      lanes,
+      start: s.anchor,
+      far: f.anchor,
+    })
+    return { c, s, f, run }
+  })
+
+  it("starts and ends every one of the 16 at its own plug's cord exit", () => {
+    expect(runs).toHaveLength(16)
+    for (const { c, run } of runs) {
+      const pts = run.points
+      expect(pts[0]).toEqual(cordAt(c.from, c.i).at)
+      expect(pts[pts.length - 1]).toEqual(cordAt(c.to, c.j).at)
+      // Never a neighbour's exit: each end is nearer its own than any other.
+      for (const [q, p, i] of [
+        [pts[0], c.from, c.i],
+        [pts[pts.length - 1], c.to, c.j],
+      ] as const)
+        for (let k = 0; k < 24; k++)
+          if (k !== i)
+            expect(Math.hypot(...sub(q, cordAt(p, k).at))).toBeGreaterThan(0.01)
+    }
+  })
+
+  it("leaves each exit tangent to its tail, then clears the other plugs", () => {
+    for (const r of runs) {
+      const [a, b] = r.run.points
+      const d = unit(sub(b, a))
+      const z = cordAt(r.c.from, r.c.i).z
+      expect(d[0] * z[0] + d[1] * z[1] + d[2] * z[2]).toBeCloseTo(1, 9)
+      const pts = r.run.points
+      const e = unit(sub(pts[pts.length - 2], pts[pts.length - 1]))
+      const zf = cordAt(r.c.to, r.c.j).z
+      expect(e[0] * zf[0] + e[1] * zf[1] + e[2] * zf[2]).toBeCloseTo(1, 9)
+      expect(hits({ ...r, start: r.s.anchor, far: r.f.anchor })).toEqual([])
+    }
+  })
+
+  it("turns no sharper than square, even from a tail that barely droops", () => {
+    const droop = (p: Panel, i: number): PortAnchor =>
+      dressAnchor(
+        {
+          p: cordAt(p, i).at,
+          stub: add(cordAt(p, i).at, mul(unit([0, -0.15, -1]), 0.03)),
+        },
+        { plugM: 0, rows: portRowsM(p.box, MARKS), fan: 0, diaMm: 3 }
+      )
+    const c = CABLES[1]
+    const run = wayRun({
+      depthM: DEPTH,
+      heightM: HEIGHT,
+      baseM: BASE,
+      topUnitM: TOP_UNIT,
+      pathways: PATHWAYS,
+      way: c.w,
+      lanes,
+      start: droop(c.from, c.i),
+      far: droop(c.to, c.j),
+    })
+    for (const r of [...runs.map((x) => x.run), run]) {
+      const pts = r.points
+      for (let k = 1; k < pts.length - 1; k++) {
+        const u = unit(sub(pts[k], pts[k - 1]))
+        const v = unit(sub(pts[k + 1], pts[k]))
+        expect(u[0] * v[0] + u[1] * v[1] + u[2] * v[2]).toBeGreaterThan(-1e-9)
+      }
+    }
+  })
+
+  it("takes the cord's jackets and colour", () => {
+    const cord = cordAt(V16B, 1)
+    const pr = wayProfile(cord, cordAt(V16C, 13), id)!
+    expect(pr.count).toBe(2)
+    expect(pr.radius).toBeCloseTo(0.001, 9)
+    expect(pr.pitch).toBeCloseTo(0.0022, 9)
+    expect(wayColor({ color: "", type: "smf-os2" }, cord)).toBe("#facc15")
+  })
+
+  it("does not land a modelled port no marker places mid-panel", () => {
+    const dev = RACK.devices[2]
+    expect(wayEndRaw(RACK, dev, "F2", null, id)).toBeNull()
+    // From afar, as a bundle, the panel will do.
+    expect(wayEndRaw(RACK, dev, "F2", null, id, true)).not.toBeNull()
+  })
+
+  it("ends the tails no way continues in a taper, and only those", () => {
+    const used = new Set(
+      runs.flatMap(({ c }) => [
+        `${c.from.id}|${portName(c.from, c.i)}`,
+        `${c.to.id}|${portName(c.to, c.j)}`,
+      ])
+    )
+    const tapers = tailTapers(RACK, store, used, id)
+    // 72 ports, 32 with a way; a zip cord has two jackets.
+    expect(tapers).toHaveLength((72 - 32) * 2)
+    for (const t of tapers) {
+      expect(t.radii[0]).toBeCloseTo(0.001, 9)
+      expect(t.radii[t.radii.length - 1]).toBeLessThan(t.radii[0] / 4)
+      expect(t.color).toBe("#facc15")
+    }
   })
 })

@@ -31,6 +31,7 @@ import {
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
 import { CableWayStore } from "@/lib/cable-way-store"
+import { CordEndStore } from "@/lib/cord-run"
 import { PickedWayCard } from "@/components/cable-way-pick-card"
 import { setBlanksShown, useBlanksShown } from "@/lib/blanks-pref"
 import { useDeviceLedsPayload } from "@/lib/use-device-leds"
@@ -73,6 +74,7 @@ import {
 import type { ObjectView } from "./object-view"
 import { RackMesh } from "./rack-mesh"
 import { CableWaysContext } from "./cable-ways-3d"
+import { CordEndsContext } from "./cord-ends"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
 import {
@@ -179,15 +181,19 @@ function WaysRoot({
   cableId: string | null
   children: ReactNode
 }) {
+  // The cords drawn in the rack (port-plugs publish them): a way starts at
+  // its plug's tail, and a tail no way continues ends in a taper.
   const [ways] = useState<CableWaysScene>(() => {
     const store = new CableWayStore()
     if (cableId) store.select(cableId)
-    return { store }
+    return { store, cords: new CordEndStore(), tails: true }
   })
   return (
-    <CableWaysContext.Provider value={ways}>
-      {children}
-    </CableWaysContext.Provider>
+    <CordEndsContext.Provider value={ways.cords ?? null}>
+      <CableWaysContext.Provider value={ways}>
+        {children}
+      </CableWaysContext.Provider>
+    </CordEndsContext.Provider>
   )
 }
 

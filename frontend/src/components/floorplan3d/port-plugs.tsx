@@ -4,7 +4,7 @@ import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
 import type { CordEnd, CordEndStore, Vec3 } from "@/lib/cord-run"
-import { recolourChannel } from "@/lib/fibre-colours"
+import { fibreColor, recolourChannel } from "@/lib/fibre-colours"
 import type { RecolourChannel } from "@/lib/fibre-colours"
 import { parseAnchor } from "@/lib/model-assembly"
 import {
@@ -483,6 +483,16 @@ export interface PortPick {
   pick: (port: string) => boolean
 }
 
+/** A cord end before it is placed in the room (`cordEndOf`). */
+interface PublishedCord {
+  name: string
+  seat: THREE.Matrix4
+  local: THREE.Matrix4
+  cable: CordCable | null
+  color?: string
+  bare: boolean
+}
+
 export function PortPlugs({
   root,
   plugs,
@@ -494,6 +504,7 @@ export function PortPlugs({
   fronts: publishFronts = true,
   frame,
   onPort,
+  hidden = false,
 }: {
   root: THREE.Object3D
   plugs: readonly PortPlug[]
@@ -514,15 +525,19 @@ export function PortPlugs({
   frame?: THREE.Object3D | null
   /** Heads that pick their port's cable (stack cables). */
   onPort?: PortPick
+  /** The pluggables are hidden: draw nothing, and publish each port's
+   * own anchor (`bare`) so a cable way still starts at its port. */
+  hidden?: boolean
 }) {
   const plugOverlay = usePlugOverlay()
-  const overlay = publishFronts ? plugOverlay : null
+  const overlay = publishFronts && !hidden ? plugOverlay : null
   const key = plugsKey({ plugs: [...plugs] })
   // Keyed on the values: a poll with the same plugs keeps the draws.
   // `key` stands for `plugs`.
   const list = useMemo(() => [...plugs], [key])
   const anchors = useMemo(() => anchorMatrices(root, list), [root, list])
-  const urls = useMemo(() => plugUrls(list), [list])
+  // Hidden, no part loads: only the anchors are published.
+  const urls = useMemo(() => (hidden ? [] : plugUrls(list)), [list, hidden])
   const entries = useDeviceModels(urls)
   const readyKey = urls
     .map((u) => {
@@ -579,8 +594,22 @@ export function PortPlugs({
   // the cords or the model's place change.
   const roomEnds = useCordEnds()
   const store = ends !== undefined ? ends : roomEnds
-  const cords = useMemo(() => {
-    const out = seats.flatMap((s) => {
+  const cords = useMemo((): PublishedCord[] => {
+    if (hidden)
+      return list.flatMap((p, i) =>
+        anchors[i]
+          ? [
+              {
+                name: p.name,
+                seat: anchors[i],
+                local: IDENTITY,
+                cable: null,
+                bare: true,
+              },
+            ]
+          : []
+      )
+    const out = seats.flatMap((s): PublishedCord[] => {
       if (s.role !== "cord") return []
       const sc = sceneOf(s.url)
       const local = sc ? cableEmptyMatrix(sc) : null
@@ -591,6 +620,10 @@ export function PortPlugs({
               seat: s.matrix,
               local,
               cable: s.plug.cord_part?.cable ?? null,
+              // The cord's jacket as drawn: a fibre grade's colour, else
+              // the cable's (lib/fibre-colours, as runColor).
+              color: fibreColor(s.plug.color, s.plug.cable_type),
+              bare: false,
             },
           ]
         : []
@@ -602,12 +635,18 @@ export function PortPlugs({
         if (!a || have.has(p.name)) return
         // A head still loading: its end comes when it lands.
         if (p.cord_part && sceneOf(p.cord_part.url) === undefined) return
-        out.push({ name: p.name, seat: a, local: IDENTITY, cable: null })
+        out.push({
+          name: p.name,
+          seat: a,
+          local: IDENTITY,
+          cable: null,
+          bare: true,
+        })
       })
     }
     return out
     // `readyKey` stands for `entries`.
-  }, [seats, readyKey, anchorEnds, list, anchors])
+  }, [seats, readyKey, anchorEnds, list, anchors, hidden])
   const last = useRef<{ cords: typeof cords; world: number[] } | null>(null)
   useFrame(() => {
     if (!store || !deviceId) return
@@ -624,7 +663,11 @@ export function PortPlugs({
     last.current = { cords, world: [...world] }
     const published = new Map<string, CordEnd>()
     for (const c of cords)
-      published.set(c.name, cordEndOf(at.matrixWorld, c.seat, c.local, c.cable))
+      published.set(c.name, {
+        ...cordEndOf(at.matrixWorld, c.seat, c.local, c.cable),
+        color: c.color,
+        bare: c.bare,
+      })
     store.setDevice(deviceId, published)
   })
   useEffect(() => {

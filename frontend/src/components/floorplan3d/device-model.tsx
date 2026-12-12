@@ -658,13 +658,16 @@ export function ModelOverlays({
   const stacksMode = useStacksMode()
   return (
     <>
-      {showPlugs && pluggables !== "hide" && leds?.plugs?.length ? (
+      {showPlugs && leds?.plugs?.length ? (
+        // Hidden, it still publishes each port's anchor, so a cable way
+        // starts at its port.
         <PortPlugs
           root={root}
           frame={frame}
           plugs={leds.plugs}
           deviceId={deviceId}
           ghost={pluggables === "ghost"}
+          hidden={pluggables === "hide"}
           scale={scale}
         />
       ) : null}
