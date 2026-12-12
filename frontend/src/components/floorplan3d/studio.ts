@@ -8,7 +8,7 @@ import type {
   ModelBay,
   ModelEmptyMode,
 } from "@/lib/api"
-import { parseAnchor } from "@/lib/model-assembly"
+import { bayLabelText, parseAnchor } from "@/lib/model-assembly"
 import type { DeviceCovers } from "@/lib/port-covers"
 import {
   FACE_WIDTH_PX,
@@ -31,9 +31,11 @@ import type {
   V3,
 } from "@/lib/model-studio"
 
+import { isBayLabel, upInModel } from "./bay-label"
 import { acquireModel, fittedModel, releaseModel } from "./device-model"
 import type { ModelEntry } from "./device-model"
 import { assembleModel } from "./model-assembly"
+import type { AssemblyPart } from "./model-assembly"
 import { applyPortCovers, findPortCovers } from "./port-covers"
 import { modelTargetM } from "./world"
 
@@ -530,29 +532,35 @@ export async function renderStudio(src: StudioSource): Promise<StudioResult> {
     const chassis = entries[0]
     if (chassis.status !== "ready" || !chassis.scene || !chassis.box)
       throw new Error("The model could not be loaded.")
-    const parts: { bay: string; position: string; scene: THREE.Object3D }[] = []
+    const parts: AssemblyPart[] = []
     for (const b of src.bays) {
       if (!b.part) continue
       const e: ModelEntry = entries[urls.indexOf(b.part.url)]
       if (e.status === "ready" && e.scene)
-        parts.push({ bay: b.name, position: b.position, scene: e.scene })
+        parts.push({
+          bay: b.name,
+          position: b.position,
+          label: bayLabelText(b),
+          scene: e.scene,
+        })
     }
+    const fit = fittedModel(chassis.box, src.model, modelTargetM(src.size_mm))
     const { root } = assembleModel(
       chassis.scene,
       parts,
       src.bays.length ? src.bays : null,
-      src.model.empty_mode ?? "filler"
+      src.model.empty_mode ?? "filler",
+      upInModel(fit.rotation)
     )
     applyPortCovers(findPortCovers(root), src.covers)
     // The assembled copy is this render's own: it casts and takes the
-    // passes' shadows.
+    // passes' shadows (a printed bay label only takes them).
     root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
-        o.castShadow = true
+        o.castShadow = !isBayLabel(o)
         o.receiveShadow = true
       }
     })
-    const fit = fittedModel(chassis.box, src.model, modelTargetM(src.size_mm))
     const placed = new THREE.Group()
     placed.position.set(...fit.position)
     placed.scale.setScalar(fit.scale)

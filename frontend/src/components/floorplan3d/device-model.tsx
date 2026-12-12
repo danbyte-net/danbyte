@@ -12,6 +12,7 @@ import { coversKey } from "@/lib/port-covers"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
 import { useStacksMode } from "@/lib/stacks-pref"
 
+import { isBayLabel, upInModel } from "./bay-label"
 import { glbBudgetError } from "./glb-budget"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
@@ -407,19 +408,26 @@ export function useDeviceModels(
 export interface ReadyPart {
   bay: string
   position: string
+  /** What its `label:bay` field prints (bay-label). */
+  label?: string
   entry: ModelEntry
 }
 
 /** The parts of `planned` whose models have loaded. */
 export function readyParts(
-  planned: readonly { bay: string; position: string; url: string }[],
+  planned: readonly {
+    bay: string
+    position: string
+    label?: string
+    url: string
+  }[],
   entries: ReadonlyMap<string, ModelEntry>
 ): ReadyPart[] {
   const out: ReadyPart[] = []
   for (const p of planned) {
     const e = entries.get(p.url)
     if (e?.status === "ready" && e.scene)
-      out.push({ bay: p.bay, position: p.position, entry: e })
+      out.push({ bay: p.bay, position: p.position, label: p.label, entry: e })
   }
   return out
 }
@@ -499,8 +507,14 @@ export function PlacedModel({
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const partsKey = parts
-    .map((p) => `${p.bay}\u0001${p.position}\u0001${p.entry.scene?.uuid}`)
+    .map(
+      (p) =>
+        `${p.bay}\u0001${p.position}\u0001${p.label ?? ""}\u0001${p.entry.scene?.uuid}`
+    )
     .join("\u0000")
+  // Which way the bay labels stand: the world's up in the model's frame.
+  const [rx, ry, rz] = [fit.rotation.x, fit.rotation.y, fit.rotation.z]
+  const upKey = `${rx}:${ry}:${rz}`
   const baysKey = bays
     ? bays.map((b) => `${b.name}\u0001${b.installed ? 1 : 0}`).join("\u0000")
     : null
@@ -510,22 +524,24 @@ export function PlacedModel({
       parts.map((p) => ({
         bay: p.bay,
         position: p.position,
+        label: p.label,
         scene: p.entry.scene!,
       })),
       bays,
-      emptyMode
+      emptyMode,
+      upInModel(fit.rotation)
     )
     assembled.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return
       const m = o
       m.raycast = () => {}
-      m.castShadow = true
+      m.castShadow = !isBayLabel(m)
       m.receiveShadow = true
     })
     return assembled
-    // The keys stand for parts and bays: a re-render with equal ones keeps
-    // the assembled copy.
-  }, [entry.scene, partsKey, baysKey, emptyMode])
+    // The keys stand for parts, bays and the fit's turn: a re-render with
+    // equal ones keeps the assembled copy.
+  }, [entry.scene, partsKey, baysKey, emptyMode, upKey])
   // Status LEDs: each led: node's meshes take the shared material for its
   // state - on a state change only (the key), never per frame. Skipped
   // while ghosted; the ghost effect below puts these materials back after.

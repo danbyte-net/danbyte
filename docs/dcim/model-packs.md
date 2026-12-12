@@ -126,6 +126,7 @@ The models name the nodes Danbyte reads, exactly, in the glTF file:
 | `port:<interface name>` | A port, at the opening, pointing out of it. A module's ports keep their template's `{module}` token, for example `port:TwentyFiveGigE{module}/0/1`. Any other port-like component is a `port:` named after its template the same way: a console port (`port:con 0`), a PSU's power inlet (`port:PSU{module}`, from `power-ports:` in the YAML), a chassis power port such as a C9300's `port:StackPower1/A`, an aux, front or rear port. |
 | `led:<id>`, `led:port:<interface name>` | A status light: its own mesh, with the material `LED`. A breakout port's lane lights are `led:port:<interface name>:<n>`, `n` 1 to 8 (`led:port:fortyGigE 1/49:2`); an interface whose own name ends that way is matched as written first. |
 | `cover:port:<interface name>` | A removable blank or dust plug in a port, such as a StackWise blank or an SFP plug: its own mesh, placed where it sits. Shown while the port is free (export spec v1.5). See [Port covers](#port-covers). |
+| `label:bay` | On a module type's model: the printable field where Danbyte prints the bay's label - a drive carrier's slot number. An empty with its size in the extras. See [Bay labels](#bay-labels). |
 
 A module's origin is its mount point: the centre of the bottom edge of its
 front face.
@@ -266,6 +267,34 @@ plugs and copper cables in them. Fix the type in the YAML. A size in a gap,
 and types without one of those connectors (XFP, X2, GBIC, stacking), are
 not checked.
 
+### Bay labels {#bay-labels}
+
+A module type's model may mark where its bay's number goes - the blank
+label on a drive carrier - with one empty named `label:bay`. When the
+module is installed, Danbyte prints the bay's **label** there, else its
+**position**, else its name.
+
+| | |
+|---|---|
+| Node | A glTF node with **no mesh** (a Blender empty), a child of the module's root, at the centre of the printable field, on the face or 0.1-0.25 mm proud of it. |
+| Axes | Local +Z out of the face, +X the text's baseline (its reading direction), +Y text-up. In Blender: an empty rotated 90° about X. |
+| `danbyte_w` | The field's width in metres, along +X. |
+| `danbyte_h` | Its height in metres, along +Y. |
+
+The text is set in the U-number strips' bold monospace, as large as fits
+the field and centred in it, dark on a light face and light on a dark one.
+The field turns with the module: a carrier standing on end in its bay
+reads bottom to top as modelled, and Danbyte turns the text upright where
+it would read bottom to top or upside down (on a face looking up or down
+it stays as modelled). Numbers the chassis prints itself stay chassis
+geometry, with no anchor; don't model digits inside the field.
+
+The labels show wherever an assembled model is drawn - the device's 3D
+viewer, racks, the 3D room and floor plans, stack views - and in
+[generated images](#generated-images) that render installed modules. Each
+distinct label is one small texture shared by every module that prints it.
+A far copy without the node prints nothing.
+
 ## What Danbyte does with them
 
 - **Scanning.** Every model saved - from a pack or uploaded on a type's
@@ -275,13 +304,15 @@ not checked.
   that name, a module bay the model has no anchor for, a `port:` that is
   neither an interface nor another port of the type, an LED without the
   `LED` material, a `cover:port:` that is no interface, a `cover:` node
-  that is not `cover:port:`. Warnings never block the save.
+  that is not `cover:port:`, a `label:bay` that is not a sized empty on a
+  module. Warnings never block the save.
 - **Assembly.** A device draws its chassis, then each installed module
   whose type has a model, posed at the matching `bay:` node. An empty bay
   shows its `empty:` cover; so does a bay whose module has no model yet,
   standing in for it. A cover for a bay the device doesn't have hides. A
   device type's own viewer shows the chassis as modelled, every cover in
-  place.
+  place. A module with a `label:bay` field gets its bay's label printed
+  in it ([Bay labels](#bay-labels)).
 - **Ports.** When the drawn chassis or its installed modules name ports,
   those are the device's port markers in the room and the viewer, and where
   cables end - `{module}` in a module's port becomes the bay's position, as
@@ -866,7 +897,7 @@ render's module part number may then be a module type the tenant has.
 | Rack types | No `manufacturer` or `model`; a `look.kit` that is no kit in the pack (or the tenant). | A `look:` value Danbyte doesn't know; a rack type `types: rack-type:` doesn't list. |
 | Port parts | `port-parts/` without `index.yaml`; an index that doesn't parse; an entry without a usable `name`, a `file` in the pack, sane `opening_mm`, `depth_mm` or `pitch_mm`, or a `sha256`; a name twice; a model that isn't a valid `.glb` or whose SHA-256 isn't the index's. | A port type Danbyte doesn't know; a type two parts claim; a pitch smaller than the opening; an unusable `seat_mm`; over 3,000 triangles; a model out of the part frame; a part no entry names. |
 | Models | Not a valid `.glb`; over the triangle budget (chassis 150,000, far 15,000; module 30,000, far 3,000) or the size budget (8 MB, far 1 MB). | A model no YAML names; no far copy on a chassis or on a module of 5,000 triangles or more. |
-| Names | `bay:` with no module bay in the YAML; `bay:` in a module; `empty:` without its `bay:`; `port:` with no interface or other port (console, power, aux, front or rear port) in the YAML, `led:port:` with no interface (module names with `{module}`, as written; a lane light `:<n>` by its interface); a name twice; an LED not on the `LED` material; the far copy missing a `bay:`, `empty:` or `led:` of the full model. | A module bay without a `bay:`; interfaces without a `port:`. |
+| Names | `bay:` with no module bay in the YAML; `bay:` in a module; `empty:` without its `bay:`; `port:` with no interface or other port (console, power, aux, front or rear port) in the YAML, `led:port:` with no interface (module names with `{module}`, as written; a lane light `:<n>` by its interface); a name twice; an LED not on the `LED` material; the far copy missing a `bay:`, `empty:` or `led:` of the full model; a `label:bay` with a mesh on or under it, or without a `danbyte_w` / `danbyte_h` of more than 0 and up to 0.5 m. | A module bay without a `bay:`; interfaces without a `port:`; a `label:bay` on a device type, or twice; another `label:` name. |
 | LEDs | A `leds:` entry that doesn't parse or names no `led:` in the model; on a module type, a `led:` without an entry. | On a chassis, a `led:` without an entry (it stays off); a glob matching nothing. |
 | Port sizes | | Ports without `danbyte_w` / `danbyte_h`; an interface whose opening is clearly another connector's: an RJ45 (`*base-t`) type on an SFP-sized opening, an SFP type on a QSFP- or RJ45-sized one, a QSFP type on an SFP-sized one, and so on. |
 | Suggested modules | A `module-bays` entry's `modules` that isn't a list of part numbers. | A part number in neither the pack nor the tenant. |
@@ -1309,7 +1340,7 @@ The kit's model holds every part as a named object, modelled in place for a
 | `door:<kind>:stile`, `door:<kind>:rail`, `door:<kind>:infill` | A split leaf (v1.15), drawn in place of the whole `door:<kind>` when the kit has all three: the stile at the hinge edge (it carries the `hinge` empty) and mirrored to the free edge, the rail at the bottom and mirrored to the top, the infill stretched between - so a half-width split leaf keeps 30 mm frame members. A glass infill in alpha BLEND (`RACK_Glass_Smoked`) is drawn see-through, after the gear behind it. |
 | `door:handle`, `door:hinge`, `door:lock` | Hardware, swinging with its leaf at its own size, at its distance to the leaf's nearer edges. |
 | `wall:bracket` | A wall cabinet's mounting plate. |
-| `label:u` | One unit of a post's U-number strip, beside the holes. Danbyte draws the strip on every post and, with U numbers on, prints the rack's own numbering on it. |
+| `label:u` | One unit of a post's U-number strip, beside the holes. Danbyte draws the strip on every post and, with U numbers on, prints the rack's own numbering on it. A module's slot number is a [`label:bay`](#bay-labels) on the module's model. |
 | `channel:0u:<left\|right>:<front\|rear>` | An empty: a 0U channel. A side-mounted 0U device (a vertical PDU) is seated on it - its back on the empty, facing the empty's +Z - in place of where Danbyte puts it without a kit. |
 | `pdu:bracket` | A child of a `channel:0u:` empty: the bar a seated 0U device hangs on, drawn behind each one, as long as it. |
 
@@ -1596,7 +1627,7 @@ When the import changes a field of a template - an interface's type, PoE
 mode or type, management only, enabled or description; a power port's type
 or draw; a console or console-server port's type; an outlet's type, feed
 leg or power port; a rear port's type, positions or splitter flag; a front
-port's type, rear port or rear position; a module bay's position - the
+port's type, rear port or rear position; a module bay's label or position - the
 components that template made take the new value, in the same transaction:
 
 - on every device of the device type (by name, `{position}` rendered for
@@ -1812,7 +1843,7 @@ An upload's answer carries `model_scan`: `summary`, `counts` (`bays`,
 `empties`, `ports`, `leds`, `port_covers`) and `warnings`. A type's or device's detail read
 carries the same as `model_3d_scan`. A device's `model_3d_effective` (and the
 floor plan scene's device `model`) adds `far_url`, `empty_mode` and `bays`:
-each of its module bays with `installed` and the installed module type's
+each of its module bays with `name`, `label`, `position`, `installed` and the installed module type's
 model URLs as `part` (`url`, `far_url`), or null. A generated model is
 marked `generated: true` (fit `native`, up `y`, front `-z`); a list read
 leaves it out. A device type's and module type's detail reads carry

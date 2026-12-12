@@ -38,10 +38,20 @@ export function substituteModule(name: string, position: string): string {
   return name.split("{module}").join(position)
 }
 
-/** One installed part to pose: the bay it goes in and its model URL. */
+/** What Danbyte prints in an installed module's `label:bay` field: the
+ * bay's label, else its position, else its name (trimmed). */
+export function bayLabelText(
+  bay: Pick<ModelBay, "name" | "position"> & { label?: string | null }
+): string {
+  return bay.label?.trim() || bay.position.trim() || bay.name.trim()
+}
+
+/** One installed part to pose: the bay it goes in, its model URL and the
+ * text its `label:bay` field prints (bayLabelText). */
 export interface PlannedPart {
   bay: string
   position: string
+  label: string
   url: string
 }
 
@@ -61,6 +71,7 @@ export function plannedParts(
     out.push({
       bay: b.name,
       position: b.position,
+      label: bayLabelText(b),
       url: (far && b.part.far_url) || b.part.url,
     })
   }

@@ -20,6 +20,7 @@ import { coverHidden, coversKey } from "@/lib/port-covers"
 import type { PlannedPart } from "@/lib/model-assembly"
 import type { PluggablesMode } from "@/lib/pluggables-pref"
 
+import { isBayLabel, upInModel } from "./bay-label"
 import { isCameraMoving } from "./camera-motion"
 import {
   MODEL_TRIANGLE_LIMIT,
@@ -411,7 +412,7 @@ export function useRackModels({
           url,
           parts.map((r) => ({
             bay: r.bay,
-            url: `${r.position}\u0001${r.entry.scene?.uuid}`,
+            url: `${r.position}\u0001${r.label ?? ""}\u0001${r.entry.scene?.uuid}`,
           })),
           bays,
           emptyMode
@@ -516,7 +517,8 @@ export function sharedAssembly(
   draw: Pick<
     RackModelDraw,
     "entry" | "parts" | "bays" | "emptyMode" | "groupKey"
-  >
+  > &
+    Partial<Pick<RackModelDraw, "fit">>
 ): SharedAssembly {
   const scene = draw.entry.scene!
   let byKey = assemblies.get(scene)
@@ -531,10 +533,12 @@ export function sharedAssembly(
       draw.parts.map((p) => ({
         bay: p.bay,
         position: p.position,
+        label: p.label,
         scene: p.entry.scene!,
       })),
       draw.bays,
-      draw.emptyMode
+      draw.emptyMode,
+      draw.fit ? upInModel(draw.fit.rotation) : undefined
     )
     a = { root, drawn, meshes: partMeshes(root) }
     byKey.set(draw.groupKey, a)
@@ -562,7 +566,7 @@ export function instancedParts(
       )
       im.raycast = () => {}
       im.receiveShadow = true
-      im.castShadow = castShadow
+      im.castShadow = castShadow && !isBayLabel(part.mesh)
       return { part, im }
     })
 }

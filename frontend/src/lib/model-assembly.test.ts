@@ -59,7 +59,7 @@ describe("plannedParts", () => {
       bay("NM", part),
     ]
     expect(plannedParts(bays, new Set(["PS-0", "PS-1", "FAN 1"]))).toEqual([
-      { bay: "PS-0", position: "0", url: "/near" },
+      { bay: "PS-0", position: "0", label: "0", url: "/near" },
     ])
   })
   it("takes the far copy from afar, else the full one", () => {

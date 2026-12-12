@@ -7,6 +7,8 @@ import {
   substituteModule,
 } from "@/lib/model-assembly"
 
+import { printBayLabel } from "./bay-label"
+
 /**
  * A device's model put together (docs/dcim/model-packs.md): the chassis,
  * each installed module's model posed at the chassis' `bay:<name>` node,
@@ -16,7 +18,8 @@ import {
  * to the bay node: the module lands at the bay's place and turn, and the
  * chassis' fit (scale, up/front turn) carries both. The `-kn` layout - a
  * named node with its mesh on a child - needs nothing special: hiding a
- * cover node hides its child mesh with it.
+ * cover node hides its child mesh with it. A part with a `label:bay` field
+ * gets its bay's label printed in it (bay-label).
  */
 
 /** A loaded scene's anchor nodes by their exact glTF name (kept in
@@ -62,23 +65,32 @@ export function placedPart(scene: THREE.Object3D, position: string) {
 export interface AssemblyPart {
   bay: string
   position: string
+  /** What its `label:bay` field prints (lib/model-assembly bayLabelText);
+   * none: nothing printed. */
+  label?: string
   scene: THREE.Object3D
 }
 
+const WORLD_UP = new THREE.Vector3(0, 1, 0)
+
 /**
  * The chassis copy with its parts in place and its covers set. `bays` null
- * (no assembly data) leaves every cover as authored. Returns the new root
- * and the bays a part was posed in.
+ * (no assembly data) leaves every cover as authored. `up` is the world's
+ * up in the chassis' own frame (bay-label upInModel of its fit), which way
+ * the bay labels stand; glTF's +Y when not given. Returns the new root and
+ * the bays a part was posed in.
  */
 export function assembleModel(
   chassis: THREE.Object3D,
   parts: readonly AssemblyPart[],
   bays: readonly ModelBay[] | null | undefined,
-  mode: ModelEmptyMode = "filler"
+  mode: ModelEmptyMode = "filler",
+  up: THREE.Vector3 = WORLD_UP
 ): { root: THREE.Object3D; drawn: Set<string> } {
   const root = chassis.clone(true)
   const named = namedNodes(root)
   const drawn = new Set<string>()
+  const labelled: [THREE.Object3D, AssemblyPart][] = []
   for (const p of parts) {
     const node = named.get(`bay:${p.bay}`)
     if (!node || drawn.has(p.bay)) continue
@@ -86,6 +98,11 @@ export function assembleModel(
     part.userData = { ...part.userData, danbyteBay: p.bay }
     node.add(part)
     drawn.add(p.bay)
+    if (p.label) labelled.push([part, p])
+  }
+  if (labelled.length) {
+    root.updateMatrixWorld(true)
+    for (const [part, p] of labelled) printBayLabel(part, p.label!, up, p.scene)
   }
   const covers = [...named.keys()]
     .map((n) => parseAnchor(n)!)
