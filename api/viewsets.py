@@ -11836,6 +11836,17 @@ class ExportTemplateViewSet(
         except (ValueError, TemplateError) as exc:
             return None, exc
 
+    @staticmethod
+    def _render_error(exc):
+        """A failed render as a 400. A render stopped by a render limit
+        (time, output size, loop steps) also names ``template_code``."""
+        from .export_templates import is_render_limit_error
+
+        body = {"detail": str(exc)}
+        if is_render_limit_error(exc):
+            body["template_code"] = [str(exc)]
+        return Response(body, status=drf_status.HTTP_400_BAD_REQUEST)
+
     @extend_schema(parameters=[OpenApiParameter(
         "object", OpenApiTypes.UUID, description="Render for this one object of the template's type.",
     )])
@@ -11846,7 +11857,7 @@ class ExportTemplateViewSet(
         ``?object=<id>`` renders that one object instead."""
         out, info = self._render(request, preview=True)
         if out is None:
-            return Response({"detail": str(info)}, status=drf_status.HTTP_400_BAD_REQUEST)
+            return self._render_error(info)
         if isinstance(out, dict):
             # A directory template: each file on its own, keyed by path.
             return Response({"output": "", "files": out})
@@ -11863,7 +11874,7 @@ class ExportTemplateViewSet(
 
         out, info = self._render(request)
         if out is None:
-            return Response({"detail": str(info)}, status=drf_status.HTTP_400_BAD_REQUEST)
+            return self._render_error(info)
         from .export_templates import safe_mime_type
 
         tmpl = info

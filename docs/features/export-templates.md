@@ -335,6 +335,16 @@ The same three sit under `/api/label-templates/<id>/` and `/api/scripts/<id>/`.
 - A render loops over at most **50,000** rows - the same bound as the list
   export. Past it the render is refused with the row count; use the list
   export for a whole large table.
+- A render is also bounded in time and size: by default 30 seconds, 32 MiB
+  of output (and of any one string or list it builds on the way, such as
+  `'x' * n`, a padded `format` or a `join`) and 10 million loop steps. A
+  render past one stops with a 400 that names `template_code` and the limit,
+  for example *The template took longer than 30 seconds to render and was
+  stopped.* The same limits hold for device, VM, cluster, bundle and label
+  renders. A deployment admin sets them with the
+  [`DANBYTE_TEMPLATE_RENDER_*`](../reference/settings.md#template-render-limits-danbyte_template_render_)
+  variables. A `*` width in `%` formatting and a nested width in
+  `str.format` (`'{:{}}'`) are refused.
 - On a device or VM template, the preview also runs the
   [CLI check](#cli-check) on the rendered text.
 - From the template list, each row has a **Render & download** action that

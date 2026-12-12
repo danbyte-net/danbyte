@@ -428,6 +428,24 @@ window is read again on a weekly refresh: a longer window costs bandwidth
 and time on every run. Windows builds are cumulative, so twelve months find
 every fix a host that is patched at least once a year is missing.
 
+## Template render limits (`DANBYTE_TEMPLATE_RENDER_*`)
+
+Every render of a user-written template - [export templates](../features/export-templates.md#preview-and-download),
+device and VM configs, bundles, label templates - runs in the template
+sandbox under three limits. A render past one stops with a 400 naming
+`template_code`, so one template cannot hold a web worker until the
+gunicorn timeout or grow it by gigabytes.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `DANBYTE_TEMPLATE_RENDER_SECONDS` | `30` | Wall-clock seconds one render may take. Keep it below gunicorn's `timeout` (60). |
+| `DANBYTE_TEMPLATE_RENDER_MAX_CHARS` | `33554432` (32 MiB) | Characters one render may write, and the longest string any one step may build (`*`, `+`, `~`, `%`, padding, `join`, `replace`). |
+| `DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS` | `10000000` | Loop steps one render may run, all loops together. |
+
+Lists built in one step are capped at one million items. The limits are
+checked from the sandbox's own hooks (lookups, calls, operators, filters,
+loop steps, output joins); no thread or signal is used.
+
 ## PDF reports (`DANBYTE_REPORT_JOB_TIMEOUT`)
 
 A [PDF report](../features/reports.md) too large to render within a request

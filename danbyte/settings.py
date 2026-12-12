@@ -762,6 +762,14 @@ STATICFILES_DIRS: list = []
 # at 8 MB by its serializer, and file uploads stream to disk regardless.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
+# Bounds on one render of a user-written template (export, config, label;
+# api.export_templates): wall-clock seconds, characters of output (any one
+# string the template builds counts too), and loop iterations. A render past
+# one is stopped with a field error, so no template holds or bloats a worker.
+TEMPLATE_RENDER_SECONDS = float(os.getenv("DANBYTE_TEMPLATE_RENDER_SECONDS", "30"))
+TEMPLATE_RENDER_MAX_CHARS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_CHARS", str(32 * 1024 * 1024)))
+TEMPLATE_RENDER_MAX_ITERATIONS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS", "10000000"))
+
 # The largest 3D model (binary glTF) a device type or device takes, in bytes
 # (api.model_3d). 25 MB by default.
 DEVICE_MODEL_MAX_BYTES = int(os.getenv("DEVICE_MODEL_MAX_BYTES", str(25 * 1024 * 1024)))
