@@ -52,6 +52,10 @@ class _Base(TestCase):
         p = mock.patch("backups.restore.flush_queues")
         self.flush = p.start()
         self.addCleanup(p.stop)
+        p = mock.patch("backups.restore.enqueue_search_reindex", return_value="queued")
+        self.reindex_patch = p
+        self.reindex = p.start()
+        self.addCleanup(p.stop)
         self.addCleanup(maintenance.leave)
 
     def _backup(self, components=("db", "media", "config")):
@@ -109,7 +113,8 @@ class RunTests(_Base):
         self.replace.start()
         self.assertEqual(run.status, "success", run.error)
         self.assertEqual([s["name"] for s in run.steps],
-                         ["preview", "safety-backup", "download", "database", "reconcile", "media", "config", "finish"])
+                         ["preview", "safety-backup", "download", "database", "reconcile", "media", "config", "finish",
+                          "search-index"])
         self.assertGreater(seen["dump"], 0)
         self.assertIsNotNone(seen["maintenance"])  # the flag was up during the replacement
         self.assertIsNone(maintenance.active())     # and is down now
@@ -120,10 +125,12 @@ class RunTests(_Base):
         self.assertIsNotNone(run.safety_backup)
         self.assertTrue(Backup.objects.get(pk=run.safety_backup_id).protected)
         self.assertEqual(run.safety_backup.kind, "pre_restore")
-        # migrate + reindex ran, queues flushed
+        # migrate ran, queues flushed, and the reindex was queued for after
+        # the restore instead of running behind the maintenance page (#567)
         names = [c.args[0] for c in self.cmd.call_args_list]
-        self.assertEqual(names, ["migrate", "rebuild_search_index"])
+        self.assertEqual(names, ["migrate"])
         self.flush.assert_called_once()
+        self.reindex.assert_called_once()
 
     def test_rows_lost_with_the_database_come_back_and_orphans_are_adopted(self):
         """A restored database predates the run: the target, the archive, the
@@ -183,3 +190,41 @@ class RunTests(_Base):
             run_restore(str(create_restore(b, ["db"]).id))
         acq.assert_called_once()
         rel.assert_called_once_with("tok")
+
+
+class ReindexTests(_Base):
+    """The search index is rebuilt after the restore, not behind the
+    maintenance page (#567)."""
+
+    def test_reindex_is_queued_after_the_flush_and_skipped_without_db(self):
+        order = []
+        self.flush.side_effect = lambda: order.append("flush")
+        self.reindex.side_effect = lambda: order.append("reindex") or "queued"
+        run = run_restore(str(create_restore(self._backup(("db",)), ["db"]).id))
+        self.assertEqual(run.status, "success", run.error)
+        self.assertEqual(order, ["flush", "reindex"])
+        self.assertEqual(run.steps[-1]["name"], "search-index")
+        self.assertEqual(run.steps[-1]["detail"], "queued")
+        self.reindex.reset_mock()
+        run = run_restore(str(create_restore(self._backup(("media",)), ["media"]).id))
+        self.assertEqual(run.status, "success", run.error)
+        self.reindex.assert_not_called()
+
+    def test_enqueue_and_job(self):
+        from backups import restore
+
+        self.reindex_patch.stop()
+        try:
+            with mock.patch("django_rq.get_queue") as gq:
+                detail = restore.enqueue_search_reindex()
+            gq.assert_called_once_with("low")
+            self.assertIs(gq.return_value.enqueue.call_args.args[0], restore.run_search_reindex)
+            self.assertIn("queued", detail)
+            with mock.patch("django_rq.get_queue", side_effect=ConnectionError("down")):
+                self.assertIn("nightly", restore.enqueue_search_reindex())
+        finally:
+            self.reindex_patch.start()
+        restore.run_search_reindex()
+        self.assertEqual(self.cmd.call_args.args[0], "rebuild_search_index")
+        self.cmd.side_effect = RuntimeError("boom")
+        restore.run_search_reindex()  # logged, never raised into the worker

@@ -230,11 +230,19 @@ Then, in the worker, in order:
    adopted. Nothing on disk is lost by restoring.
 6. Extract the media tree next to the live one and swap them; the old tree
    is kept until the run succeeds.
-7. Rebuild the search index, flush the RQ queues, clear the flag, release
-   the lock.
+7. Flush the RQ queues, queue the search reindex on the `low` queue (the
+   **search-index** step), clear the flag, release the lock.
 
 Nothing restarts. Django holds no schema state between requests, so the
 site is live again the moment the flag drops; the dialog offers **Reload**.
+
+The search index is not rebuilt behind the maintenance page: on a large
+database that took over an hour. It came back with the database, so search
+answers from it straight away, and the queued rebuild rewrites it row by row
+in place. Until it finishes, an object whose indexed fields changed during
+migration may be found by its old text. The rebuild shows in the `low`
+queue on [Jobs](../features/jobs.md) while it runs, and its result on the
+search-index line under **Scheduled tasks**.
 Logged-in sessions survive because `DJANGO_SECRET_KEY` does not change.
 
 If a step fails after the database was replaced (the migrations, the

@@ -105,6 +105,52 @@ class IndexTests(_Base):
         self.assertEqual(SearchEntry.objects.get(object_id=self.sw.id).title, "renamed-by-bulk")
         self.assertEqual(SearchEntry.objects.count(), before)
 
+    def test_rebuild_rewrites_in_place_and_drops_stale_rows(self):
+        """Rows are upserted, not deleted first (#567): an entry keeps its
+        id, a gone object's row is dropped, a missing one is written."""
+        from . import search_index
+
+        kept = SearchEntry.objects.get(object_id=self.fw.id).pk
+        ghost = SearchEntry.objects.create(object_type="device", object_id=uuid.uuid4(),
+                                           tenant=self.tenant, title="ghost", url="/x")
+        SearchEntry.objects.filter(object_id=self.sw.id).delete()
+        with mock.patch.object(search_index, "_CHUNK", 2):
+            counts = rebuild(["device"])
+        self.assertEqual(counts["device"], 4)
+        self.assertEqual(SearchEntry.objects.get(object_id=self.fw.id).pk, kept)
+        self.assertFalse(SearchEntry.objects.filter(pk=ghost.pk).exists())
+        self.assertTrue(SearchEntry.objects.filter(object_id=self.sw.id).exists())
+        self.assertEqual(SearchEntry.objects.filter(object_type="device").count(), 4)
+
+    def test_rebuild_query_count_does_not_grow_with_rows(self):
+        """Relations and tags are joined in per chunk, not read per row (#567)."""
+        from .models import Interface
+
+        tag = Tag.objects.create(tenant=self.tenant, name="edge", slug="edge")
+        for d in (self.fw, self.sw):
+            d.tags.add(tag)
+            for i in range(3):
+                Interface.objects.create(device=d, name=f"eth{i}")
+
+        def queries(slug):
+            with CaptureQueriesContext(connection) as ctx:
+                rebuild([slug])
+            return len(ctx.captured_queries)
+
+        small = {s: queries(s) for s in ("device", "interface")}
+        for n in range(10):
+            d = Device.objects.create(tenant=self.tenant, name=f"bulk-{n}", site=self.site,
+                                      role=self.role)
+            d.tags.add(tag)
+            for i in range(3):
+                Interface.objects.create(device=d, name=f"eth{i}")
+        self.assertEqual({s: queries(s) for s in ("device", "interface")}, small)
+        entry = SearchEntry.objects.get(object_type="device", object_id=self.fw.id)
+        self.assertEqual(entry.facets["tag"], ["edge"])
+        self.assertEqual(entry.facets["role"], ["firewall"])
+        iface = SearchEntry.objects.filter(object_type="interface", tenant=self.tenant).first()
+        self.assertEqual(iface.context["site"], "Århus DC")
+
 
 class QueryTests(_Base):
     def test_folding_and_ranking(self):

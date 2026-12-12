@@ -85,9 +85,13 @@ DNS name or description.
 ### The index
 
 Search runs on one index table that every save and delete keeps current. A
-nightly job rebuilds it to catch bulk edits, and an upgrade rebuilds it
-after migrating. `manage.py rebuild_search_index` does it by hand (add
-`--type device` to limit it). Each row keeps its name and text in folded
+nightly job rebuilds it to catch bulk edits, an upgrade rebuilds it after
+migrating, and a restore queues a rebuild once the site is back up.
+`manage.py rebuild_search_index` does it by hand (add `--type device` to
+limit it). A rebuild reads each type a thousand rows at a time with their
+relations and tags joined in, and rewrites the rows in place: search keeps
+answering while it runs, each row old until it is rewritten, and rows of
+objects that are gone are dropped at the end of their type. Each row keeps its name and text in folded
 form (lowercase, accents stripped) next to the original, so matching never
 folds at query time. A one- or two-character query, which no index can
 serve, ranks names first and reads descriptions only when they could still

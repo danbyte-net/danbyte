@@ -569,9 +569,89 @@ def indexed_models() -> list:
     return out
 
 
+# Rows read and written per round trip of a rebuild.
+_CHUNK = 1000
+
+# Properties a spec path may name that read a foreign key underneath: a
+# routing row's ``owner`` is its device or its virtual machine.
+_PATH_ALIASES = {"owner": ("device", "virtual_machine"),
+                 "owner_name": ("device", "virtual_machine")}
+
+
+def _related_paths(model, path: str) -> set[str]:
+    """``a.b.c`` as the ``select_related`` paths that cover it: the forward
+    foreign-key and one-to-one hops it follows, through the aliases above."""
+    out: set[str] = set()
+
+    def walk(cur, parts, hops):
+        if not parts:
+            if hops:
+                out.add("__".join(hops))
+            return
+        head, rest = parts[0], parts[1:]
+        try:
+            f = cur._meta.get_field(head)
+        except Exception:  # noqa: BLE001 - a property, not a field
+            f = None
+        if f is not None and f.is_relation and f.concrete and (f.many_to_one or f.one_to_one):
+            walk(f.related_model, rest, [*hops, head])
+            return
+        if f is None and head in _PATH_ALIASES:
+            for alias in _PATH_ALIASES[head]:
+                try:
+                    af = cur._meta.get_field(alias)
+                except Exception:  # noqa: BLE001
+                    continue
+                if af.is_relation and af.concrete:
+                    walk(af.related_model, rest, [*hops, alias])
+        if hops:
+            out.add("__".join(hops))
+
+    walk(model, path.split("."), [])
+    return out
+
+
+def rebuild_queryset(model, spec: IndexSpec):
+    """``model``'s rows with every relation :func:`entry_values` reads joined
+    in and the tags prefetched, so a row costs no query of its own (#567)."""
+    from core.tags import TAGS
+
+    paths = [spec.tenant, spec.site, spec.title, spec.subtitle, *spec.body, *spec.facets,
+             *_FACET_RELATIONS, *(attr for attr, _key in _CONTEXT_RELATIONS),
+             "din_rail", "device.site"]
+    related: set[str] = set()
+    for path in paths:
+        if path:
+            related |= _related_paths(model, path)
+    # Drop prefixes: ``device__site`` already joins ``device``.
+    keep = sorted(p for p in related if not any(q.startswith(p + "__") for q in related))
+    qs = model.objects.all()
+    if keep:
+        qs = qs.select_related(*keep)
+    try:
+        tags = model._meta.get_field("tags")
+    except Exception:  # noqa: BLE001
+        tags = None
+    if tags is not None and tags.many_to_many:
+        qs = qs.prefetch_related(TAGS)
+    return qs
+
+
+_UPDATE_FIELDS = ("tenant", "site", "numid", "title", "subtitle", "body", "facets", "context",
+                  "url", "weight", "updated_at")
+
+
 def rebuild(slugs=None, *, log=None) -> dict[str, int]:
-    """Rebuild the index for every spec (or the given slugs) - one transaction
-    per type so a half-built table is never visible."""
+    """Rebuild the index for every spec (or the given slugs).
+
+    Each type is read in primary-key order, ``_CHUNK`` rows at a time with
+    its relations joined in, and every chunk is upserted on its own, so
+    memory stays bounded and no transaction is held for long. Rows are
+    replaced in place, never deleted first: search keeps answering from the
+    rows that are there while a rebuild runs, each old until it is rewritten.
+    Rows of objects that are gone, or no longer indexable, are dropped."""
+    from django.db.models import Exists, OuterRef
+
     from .models import SearchEntry
 
     counts: dict[str, int] = {}
@@ -582,19 +662,38 @@ def rebuild(slugs=None, *, log=None) -> dict[str, int]:
             model = apps.get_model(spec.model)
         except LookupError:
             continue
-        rows: list[SearchEntry] = []
-        qs = model.objects.all()
-        for obj in qs.iterator(chunk_size=500):
-            values = entry_values(obj, spec)
-            if values is not None:
-                rows.append(SearchEntry(**values))
-        with transaction.atomic():
-            SearchEntry.objects.filter(object_type=slug).delete()
-            for i in range(0, len(rows), 1000):
-                SearchEntry.objects.bulk_create(rows[i : i + 1000])
-        counts[slug] = len(rows)
+        qs = rebuild_queryset(model, spec).order_by("pk")
+        total = 0
+        last = None
+        while True:
+            page = qs.filter(pk__gt=last) if last is not None else qs
+            objs = list(page[:_CHUNK])
+            if not objs:
+                break
+            last = objs[-1].pk
+            rows, skipped = [], []
+            for obj in objs:
+                values = entry_values(obj, spec)
+                if values is None:
+                    skipped.append(obj.pk)
+                else:
+                    rows.append(SearchEntry(**values))
+            with transaction.atomic():
+                if rows:
+                    SearchEntry.objects.bulk_create(
+                        rows, update_conflicts=True,
+                        unique_fields=["object_type", "object_id"],
+                        update_fields=list(_UPDATE_FIELDS),
+                    )
+                if skipped:
+                    SearchEntry.objects.filter(object_type=slug, object_id__in=skipped).delete()
+            total += len(rows)
+        SearchEntry.objects.filter(object_type=slug).exclude(
+            Exists(model.objects.filter(pk=OuterRef("object_id")))
+        ).delete()
+        counts[slug] = total
         if log:
-            log(f"{slug}: {len(rows)}")
+            log(f"{slug}: {total}")
     return counts
 
 

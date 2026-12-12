@@ -217,6 +217,27 @@ def flush_queues() -> None:
         logger.warning("could not flush RQ queues after restore", exc_info=True)
 
 
+def run_search_reindex() -> None:
+    """RQ job: rebuild the search index after a restore. Search answers
+    from the restored index meanwhile; each row is rewritten in place."""
+    try:
+        call_command("rebuild_search_index", verbosity=0)
+    except Exception:  # noqa: BLE001 - the nightly rebuild catches up
+        logger.warning("search reindex after restore failed", exc_info=True)
+
+
+def enqueue_search_reindex() -> str:
+    """Queue :func:`run_search_reindex` on ``low``; the step's detail."""
+    try:
+        import django_rq
+
+        django_rq.get_queue("low").enqueue(run_search_reindex, job_timeout=6 * 3600)
+    except Exception:  # noqa: BLE001 - Redis down: the nightly rebuild catches up
+        logger.warning("could not queue the search reindex after restore", exc_info=True)
+        return "not queued; the nightly rebuild catches up"
+    return "queued to run once the site is back"
+
+
 def _row(obj) -> dict:
     return {f.attname: getattr(obj, f.attname) for f in obj._meta.concrete_fields}
 
@@ -330,16 +351,18 @@ def run_restore(restore_id: str) -> RestoreRun | None:
             run.step_end(detail="deployment settings restored with the database")
 
         run.step_start("finish")
-        if "db" in run.components:
-            try:
-                call_command("rebuild_search_index", verbosity=0)
-            except Exception:  # noqa: BLE001 - the nightly rebuild catches up
-                logger.warning("search reindex after restore failed", exc_info=True)
         flush_queues()
         for keep_as, _live in kept_trees:
             shutil.rmtree(keep_as, ignore_errors=True)
         kept_trees = []
         run.step_end()
+
+        # The search index came back with the database and is rebuilt
+        # after the site is live again, not behind the maintenance page
+        # (#567). Queued after the flush, which would empty it otherwise.
+        if "db" in run.components:
+            run.step_start("search-index")
+            run.step_end(detail=enqueue_search_reindex())
 
         run.status = "success"
         run.finished_at = timezone.now()
