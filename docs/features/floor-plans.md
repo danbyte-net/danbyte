@@ -1007,8 +1007,19 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   cables exactly like a photo port, and power cords anchor on it instead of
   the middle of the face.
 - Arriving with a **cable trace** (`?trace=<cable>` - e.g. "Show on floor
-  plan" from a cable) draws the run as an animated line riding its assigned
-  trays and dropping into both end racks.
+  plan" from a cable), or clicking a run, traces the cable: its run - and
+  the other cables of its path through patch panels, where it has one -
+  is drawn as one solid tube in the trace colour along its real route,
+  out of the ports, through the racks' cable ways and along its trays,
+  never thinner on screen than about 6 px, from across the hall as up
+  close. The stretches behind racks and gear show faint and see-through;
+  everything else ghosts. A ring marks each end, labelled **A** / **B** ·
+  device · port, and each panel the path passes through gets a numbered
+  ring. One bright band runs along it from A to B when it is picked, then
+  it stands still (none with reduced motion). The **Trace** card at the
+  bottom left has **Fit**, which frames the whole path facing its ports,
+  and **‹ ›** to step the camera from panel to panel. See
+  [Racks → Cable ways in 3D](../dcim/racks.md#cable-ways-3d).
 - **Cables are real geometry**: each run renders as a lit tube whose jacket
   thickness follows its kind (power fatter than copper, copper fatter than
   fibre), leaves its port with a rounded bend into a corner channel just

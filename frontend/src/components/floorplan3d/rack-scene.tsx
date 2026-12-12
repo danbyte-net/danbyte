@@ -73,7 +73,9 @@ import {
 } from "./object-view"
 import type { ObjectView } from "./object-view"
 import { RackMesh } from "./rack-mesh"
-import { CableWaysContext } from "./cable-ways-3d"
+import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
+import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
+import { TraceStore } from "./trace-store"
 import { CordEndsContext } from "./cord-ends"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
@@ -186,7 +188,12 @@ function WaysRoot({
   const [ways] = useState<CableWaysScene>(() => {
     const store = new CableWayStore()
     if (cableId) store.select(cableId)
-    return { store, cords: new CordEndStore(), tails: true }
+    return {
+      store,
+      cords: new CordEndStore(),
+      tails: true,
+      trace: new TraceStore(),
+    }
   })
   return (
     <CordEndsContext.Provider value={ways.cords ?? null}>
@@ -223,6 +230,7 @@ function RackView({
   const { faceplatePortLabels, faceplatePortLabelColor } = useMe()
   const portLabelsShown = usePortLabelsShown()
   const tile = useMemo(() => soloTile(rack.id, { rack }), [rack])
+  const tiles = useMemo(() => [tile], [tile])
   // The rack's model budget and LED request, held here so the stacks in
   // the same answer reach the stack cables and the device card.
   const [budget] = useState(newModelBudget)
@@ -390,6 +398,8 @@ function RackView({
             }
           />
           <StackCables stacks={stacks} mode={stacksMode} />
+          <WayTraceParts plan={SOLO_PLAN} tiles={tiles} />
+          <TraceHighlight />
           <ShadowFloor size={size * 3} />
         </Stage>
         {picked && selection?.kind === "device" && (
@@ -414,6 +424,12 @@ function RackView({
           store={ways.store}
           ways={rack.ways ?? []}
           className="right-2 bottom-2"
+          trace={
+            <>
+              <TraceControls store={ways.trace} className="mt-1.5" />
+              <TraceHopLabel store={ways.trace} />
+            </>
+          }
         />
         <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
         {deviceMenus.menus}

@@ -33,8 +33,10 @@ a lot of data fast - typography and spacing serve that, not decoration.
   `--primary`. Canvas surfaces (3D, floor plan, site map, topology) can't read
   CSS variables today and hard-code `#0ea5e9` in ~19 places, which is a
   *different* blue - so selection currently reads as two colours depending on
-  which surface you're on. Until a `readCssVar()` bridge exists, keep new canvas
-  code on the shared constant rather than adding another literal.
+  which surface you're on. Keep new canvas code on the shared constant rather
+  than adding another literal; a canvas that must follow a theme token reads
+  it with `readCssColor` (`lib/css-color.ts`, which turns the tokens' `oklch()`
+  into hex) - the 3D cable trace takes its colour that way.
 - **Links**: never blue. Use the `.link` class (`styles.css`) - it inherits the
   surrounding text colour and reveals an underline only on **hover** and
   keyboard **focus** (with a focus ring). This keeps link-dense pages from

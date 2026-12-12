@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -10,7 +11,6 @@ import { Line } from "@react-three/drei"
 import * as THREE from "three"
 
 import { isCameraMoving } from "./camera-motion"
-import type { Line2 } from "three-stdlib"
 import { useQuery } from "@tanstack/react-query"
 
 import { api, type FloorPlanCableEnd, type FloorPlanCablePath } from "@/lib/api"
@@ -58,6 +58,10 @@ import {
 } from "./world"
 import type { SceneDevice, SceneRack, ScenePayload, SceneTile } from "./world"
 import { rackWayExits } from "./way-geometry"
+import { CableWaysContext } from "./cable-ways-3d"
+import type { TracePart } from "./trace-path"
+import { useTracedCables } from "./trace-store"
+import type { TraceStore } from "./trace-store"
 
 /** Fallback tint for cables with no recorded colour. */
 const CABLE_FALLBACK = "#64748b"
@@ -204,10 +208,6 @@ interface EndRun {
     chanX: number
   }
 }
-
-/** The traced run draws last and ignores depth - above the glass and ghosts
- * that TRANSPARENT_ORDER sequences, so nothing in the room can hide it. */
-const TRACE_ORDER = 10
 
 /** X-ray cables sit above the ghosts/glass but under the active trace. */
 const XRAY_CABLE_ORDER = 5
@@ -510,6 +510,20 @@ export interface CableRun {
   points: Vec3[]
   a: CordEnd | null
   b: CordEnd | null
+  /** Which way each end's port faces, level in the room (null: the run
+   * starts at a way's exit, or a drop with no port). */
+  faces?: [[number, number] | null, [number, number] | null]
+}
+
+/** The way an end's lead leaves its port, level in the room: out of the
+ * rack's face its port is on. */
+function endFacing(scene: ScenePayload, end: EndRun): [number, number] | null {
+  const dz = end.local.stubZ - end.local.z
+  if (Math.abs(dz) < 1e-4) return null
+  const o = worldOf(scene, end.local.tile, 0, 0, 0)
+  const f = worldOf(scene, end.local.tile, 0, 0, Math.sign(dz))
+  const h = Math.hypot(f[0] - o[0], f[2] - o[2])
+  return h > 1e-9 ? [(f[0] - o[0]) / h, (f[2] - o[2]) / h] : null
 }
 
 /** The cords a cable's run would start and end at, without routing it. */
@@ -624,10 +638,12 @@ export function cableRun(
   const drawn = runCable(ends[0], ends[1])
   const bend = drawn ? bendMm(drawn.cable, cp.label) : null
   const minBend = drawn && bend ? (bend / 1000) * drawn.scale : 0
+  const faces: CableRun["faces"] = [endFacing(scene, A), endFacing(scene, B)]
   const fillet = (pts: Vec3[], r: number): CableRun => ({
     points: minBend > 0 ? roundCorners(pts, minBend, r) : filletPath(pts, r),
     a: ends[0],
     b: ends[1],
+    faces,
   })
 
   // Same rack (or same tile). Three shapes:
@@ -788,43 +804,103 @@ export function useCablePaths(planId: string) {
   })
 }
 
-// ─── Single-cable trace (?trace= deep link) ──────────────────────────────────
+// ─── The traced cables' runs ─────────────────────────────────────────────────
 
 /**
- * A traced cable drawn through the room as an animated marching line, so the
- * run direction reads at a glance.
+ * The traced cables' runs through the room while the cable layer is off
+ * (the View menu's Cables): each is put in the view's trace
+ * (trace-highlight), which draws it. With the layer on, it puts them.
  */
 export function CableTrace3D({
   planId,
   scene,
-  cableId,
   scale = 1,
   exits = null,
 }: {
   planId: string
   scene: ScenePayload
-  cableId: string
   scale?: number
   exits?: WayExits | null
 }) {
+  const store = useContext(CableWaysContext)?.trace ?? null
+  const traced = useTracedCables(store)
   const paths = useCablePaths(planId)
-  const cp = paths.data?.cables.find((c) => c.id === cableId)
   const sites = useMemo(() => deviceSites(scene), [scene])
   const cords = useCordEnds()
   const version = useCordVersion(cords)
-  const points = useMemo(
-    () => (cp ? cableRunPoints(scene, sites, cp, cords, exits) : null),
+  const runs = useMemo(() => {
+    const out: { cp: FloorPlanCablePath; run: CableRun }[] = []
+    for (const cp of paths.data?.cables ?? []) {
+      if (!traced.has(cp.id)) continue
+      const run = cableRun(scene, sites, cp, cords, exits)
+      if (run) out.push({ cp, run })
+    }
+    return out
     // `version` stands for what `cords` holds.
-    [cp, scene, sites, cords, version, exits]
-  )
-  if (!points) return null
-  return (
-    <MarchingLine
-      points={points}
-      color={cp?.color || "#0ea5e9"}
-      scale={scale}
-    />
-  )
+  }, [paths.data, traced, scene, sites, cords, version, exits])
+  usePutTraced(store, traced, runs, scale)
+  return null
+}
+
+/** Put the traced runs among `runs` in the view's trace (dropped again
+ * when they change or the trace moves on). */
+function usePutTraced(
+  store: TraceStore | null,
+  traced: ReadonlySet<string>,
+  runs: readonly { cp: FloorPlanCablePath; run: CableRun }[],
+  scale: number
+) {
+  useEffect(() => {
+    if (!store || !traced.size) return
+    const keys: string[] = []
+    for (const { cp, run } of runs) {
+      if (!traced.has(cp.id)) continue
+      const part = runTracePart(cp, run, scale)
+      store.put(part)
+      keys.push(part.key)
+    }
+    return () => keys.forEach((k) => store.drop(k))
+  }, [store, traced, runs, scale])
+}
+
+/** A room run as the trace draws it: along the same smooth curve its tube
+ * takes, A to B, at the cable's width (its cord's jackets side by side
+ * where a cord is drawn). */
+export function runTracePart(
+  cp: Pick<FloorPlanCablePath, "id" | "type" | "a_points" | "b_points">,
+  run: CableRun,
+  scale = 1
+): TracePart {
+  const v = run.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+  let len = 0
+  for (let i = 0; i < v.length - 1; i++) len += v[i].distanceTo(v[i + 1])
+  const path = new THREE.CatmullRomCurve3(v, false, "centripetal")
+  const segments = Math.min(1200, Math.max(48, Math.round(len / 0.02)))
+  const points = path
+    .getSpacedPoints(segments)
+    .map((p) => [p.x, p.y, p.z] as Vec3)
+  const pr = runProfile(run, scale)
+  const radius = !pr
+    ? cableRadiusM(cp.type) * scale
+    : pr.kind === "round"
+      ? pr.radius
+      : pr.radius + (pr.pitch * (pr.count - 1)) / 2
+  const label = (ends: FloorPlanCableEnd[]) => {
+    for (const e of ends)
+      if (!e.hidden) return `${e.device_name ?? ""} · ${e.port}`
+    return undefined
+  }
+  return {
+    key: `run:${cp.id}`,
+    cableId: cp.id,
+    points,
+    radius,
+    rank: 1,
+    aLabel: label(cp.a_points),
+    bLabel: label(cp.b_points),
+    aFace: run.faces?.[0] ?? null,
+    bFace: run.faces?.[1] ?? null,
+  }
 }
 
 // ─── All-cables layer ────────────────────────────────────────────────────────
@@ -832,8 +908,8 @@ export function CableTrace3D({
 /**
  * Every cable on the plan, drawn port-to-port through its trays - the room's
  * physical cabling at a glance. Hover brightens; click selects (the scene
- * shows the cable card). The actively traced/selected run upgrades to the
- * marching line.
+ * shows the cable card). A traced cable's run goes to the view's trace
+ * (trace-highlight), which draws it; the rest ghost while there is one.
  */
 export function CablesLayer({
   planId,
@@ -869,6 +945,8 @@ export function CablesLayer({
   /** A cable way is picked (cable-ways-3d): the other runs ghost. */
   dimOthers?: boolean
 }) {
+  const store = useContext(CableWaysContext)?.trace ?? null
+  const traced = useTracedCables(store)
   const paths = useCablePaths(planId)
   const sites = useMemo(() => deviceSites(scene), [scene])
   const cords = useCordEnds()
@@ -914,6 +992,10 @@ export function CablesLayer({
   const cull = runs.length > MOTION_CULL_LIMIT
   const tubes =
     look === "tubes" || (look === "auto" && runs.length <= TUBE_LIMIT)
+  usePutTraced(store, traced, runs, scale)
+  // While a cable is traced, everything else steps back.
+  const dim = dimOthers || traced.size > 0
+  const skipDraw = (id: string) => id === selectedId || traced.has(id)
   useFrame(() => {
     if (!cull) return
     const want = !isCameraMoving()
@@ -926,20 +1008,9 @@ export function CablesLayer({
 
   return (
     <>
-      {selectedId != null &&
-        runs
-          .filter((r) => r.cp.id === selectedId)
-          .map(({ cp, run }) => (
-            <MarchingLine
-              key={cp.id}
-              points={run.points}
-              color={cp.color || "#0ea5e9"}
-              scale={scale}
-            />
-          ))}
       <group ref={group}>
         {runs.map(({ cp, run }) =>
-          cp.id === selectedId ? null : tubes ? (
+          skipDraw(cp.id) ? null : tubes ? (
             <CableTube
               key={cp.id}
               points={run.points}
@@ -947,7 +1018,7 @@ export function CablesLayer({
               radius={cableRadiusM(cp.type) * scale}
               profile={runProfile(run, scale)}
               xray={xray}
-              dim={dimOthers}
+              dim={dim}
               onClick={() => onSelect(cp.id)}
             />
           ) : (
@@ -956,7 +1027,8 @@ export function CablesLayer({
               points={run.points}
               color={runColor(cp, run)}
               scale={scale}
-              xray={xray || dimOthers}
+              xray={xray}
+              dim={dim}
               onClick={() => onSelect(cp.id)}
             />
           )
@@ -965,6 +1037,9 @@ export function CablesLayer({
     </>
   )
 }
+
+/** The other runs while a cable is traced or its way picked. */
+const DIM_OPACITY = 0.15
 
 /** Above this many runs, tubes fall back to cheap lines - geometry for a
  * thousand-cable hall is a loom problem (roadmap P8 follow-up), not a
@@ -1048,7 +1123,7 @@ function CableTube({
         emissiveIntensity={hovered ? 0.5 : 0}
         depthTest={!xray}
         transparent={xray || dim}
-        opacity={dim ? 0.15 : xray ? 0.75 : 1}
+        opacity={dim ? DIM_OPACITY : xray ? 0.75 : 1}
         depthWrite={!dim}
       />
     </mesh>
@@ -1107,12 +1182,15 @@ function CableLine({
   color,
   scale = 1,
   xray = false,
+  dim = false,
   onClick,
 }: {
   points: [number, number, number][]
   color: string
   scale?: number
   xray?: boolean
+  /** Another cable is traced: this one steps back. */
+  dim?: boolean
   onClick: () => void
 }) {
   const [hovered, setHovered] = useState(false)
@@ -1122,8 +1200,9 @@ function CableLine({
       color={color}
       lineWidth={(hovered ? 5 : 3.5) * scale}
       transparent
-      opacity={xray ? 0.55 : hovered ? 1 : 0.8}
+      opacity={dim ? DIM_OPACITY : xray ? 0.55 : hovered ? 1 : 0.8}
       depthTest={!xray}
+      depthWrite={!dim}
       renderOrder={xray ? XRAY_CABLE_ORDER : 0}
       onClick={(e) => {
         e.stopPropagation()
@@ -1138,67 +1217,6 @@ function CableLine({
         setHovered(false)
         document.body.style.cursor = ""
       }}
-    />
-  )
-}
-
-/**
- * The dash crawl runs at this rate, not at display refresh.
- *
- * Every animated frame `invalidate()`s the whole demand-frameloop canvas - so
- * a traced cable was re-rendering the entire room (shadows, AO, the lot) at
- * 60–144 Hz. Up close on a High-quality device that tanked the frame rate for
- * a decorative crawl. 30 Hz reads identically and halves the work; the offset
- * still advances by real elapsed time, so the crawl speed is unchanged.
- *
- * The clock is a timer, not `useFrame`: on a demand frameloop a frame
- * callback only runs when a frame is drawn, so a callback that throttled
- * itself and skipped `invalidate()` never asked for the next frame - the
- * crawl froze the moment the camera stopped and only moved while orbiting.
- */
-const MARCH_HZ = 30
-
-function MarchingLine({
-  points,
-  color,
-  scale = 1,
-}: {
-  points: [number, number, number][]
-  color: string
-  scale?: number
-}) {
-  const ref = useRef<Line2>(null)
-  const invalidate = useThree((s) => s.invalidate)
-  useEffect(() => {
-    let last = performance.now()
-    const id = window.setInterval(() => {
-      const now = performance.now()
-      const dt = (now - last) / 1000
-      last = now
-      const mat = ref.current?.material
-      if (mat && "dashOffset" in mat) {
-        ;(mat as { dashOffset: number }).dashOffset -= dt * 0.6
-        invalidate()
-      }
-    }, 1000 / MARCH_HZ)
-    return () => window.clearInterval(id)
-  }, [invalidate])
-  return (
-    <Line
-      ref={ref}
-      points={points}
-      color={color}
-      lineWidth={5 * scale}
-      dashed
-      dashSize={0.25}
-      gapSize={0.12}
-      // A trace has to be followable through the room, and a run between two
-      // rows spends most of its length behind a cabinet. Depth-testing it
-      // meant the answer to "where does this cable go" was hidden by the very
-      // gear you are asking about. It draws over everything instead, last, so
-      // it reads as an overlay on the room rather than an object in it.
-      depthTest={false}
-      renderOrder={TRACE_ORDER}
     />
   )
 }

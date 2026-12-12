@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { X } from "lucide-react"
 
@@ -12,16 +13,20 @@ import type { SceneWay } from "@/components/floorplan3d/way-geometry"
  * The cable picked in a rack's 3D view (docs/dcim/racks.md → Cable ways →
  * In 3D): its label, its ports in this rack, whether its way is recorded
  * or only proposed, its in-rack length and a link to the cable. Esc or ×
- * lets it go. Outside the canvas; the ways layer lights the cable.
+ * lets it go. Outside the canvas; the view's trace (trace-highlight) draws
+ * the cable.
  */
 export function PickedWayCard({
   store,
   ways,
   className,
+  trace,
 }: {
   store: CableWayStore
   ways: readonly SceneWay[]
   className?: string
+  /** The view's trace controls (Fit, the hops), under the ends. */
+  trace?: ReactNode
 }) {
   const picked = useCableWayStore(store)
   const way = picked ? ways.find((w) => w.cable_id === picked) : undefined
@@ -69,6 +74,7 @@ export function PickedWayCard({
           {(way.length_mm / 1000).toFixed(2)} m in this rack
         </div>
       )}
+      {trace}
       <Link
         to="/cables/$id"
         params={{ id: way.cable_id }}

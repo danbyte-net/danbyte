@@ -25,11 +25,13 @@ import type { CableWaysMode } from "@/lib/cable-ways-pref"
 import type { CableWayStore } from "@/lib/cable-way-store"
 
 import { portLocal } from "./cable-trace-3d"
-import { DEVICE_SELECTED } from "./device-mesh"
 import { PLUG_REACH_M } from "./device-model-port-markers"
 import { KeepInView } from "./keep-in-view"
 import { GHOST_OPACITY } from "./port-plugs"
 import { PLUG_RENDER_ORDER } from "./plug-overlay"
+import type { TracePart } from "./trace-path"
+import { useTracedCables } from "./trace-store"
+import type { TraceStore } from "./trace-store"
 import {
   bundles,
   dressAnchor,
@@ -54,8 +56,20 @@ import type {
   Vec3,
   WayRun,
 } from "./way-geometry"
-import { deviceBoxM, rackFootprintM, syntheticPortMarkers } from "./world"
-import type { SceneDevice, SceneRack, Tier } from "./world"
+import {
+  deviceBoxM,
+  rackFootprintM,
+  syntheticPortMarkers,
+  tileWorldPose,
+} from "./world"
+import type {
+  ScenePayload,
+  SceneDevice,
+  SceneRack,
+  SceneTile,
+  Tier,
+} from "./world"
+import { useCableWaysMode } from "@/lib/cable-ways-pref"
 
 export interface CableWaysScene {
   store: CableWayStore
@@ -65,6 +79,9 @@ export interface CableWaysScene {
   /** End the tails of cords no way continues (the rack view: nothing else
    * draws their cables there). */
   tails?: boolean
+  /** The view's traced cable (trace-highlight): the ways of its cables
+   * are put there, and drawn by it. */
+  trace?: TraceStore
 }
 
 export const CableWaysContext = createContext<CableWaysScene | null>(null)
@@ -112,6 +129,16 @@ interface Drawn {
   dia: number
   color: string
   profile: WayProfile | null
+  /** Which face of the rack each end's port is on, as the rack frame's z
+   * (-1 front, 1 rear): the way's start, then its far end (AB). */
+  faces: [number, number | null]
+}
+
+/** The rack face (-1 front, 1 rear, rack frame) an end's port is on: the
+ * way its lead leaves the port, else the panel it was found on. */
+function endFace(e: WayEndRaw): number {
+  const dz = e.stub[2] - e.p[2]
+  return Math.abs(dz) > 1e-4 ? Math.sign(dz) : e.rear ? 1 : -1
 }
 
 /** A way's end as it is drawn, before dressing: the port (a drawn cord's
@@ -307,7 +334,7 @@ export function RackCableWays({
     noVersion
   )
   const selected = useWaySelected()
-  const { depthM: depth, heightM: height, baseM, topUnitM } = rackFrameM(rack)
+  const { depthM: depth } = rackFrameM(rack)
   const pathways = useMemo(
     () => new Map((rack.pathways ?? []).map((p) => [p.key, p])),
     [rack.pathways]
@@ -315,122 +342,19 @@ export function RackCableWays({
   const ways = rack.ways ?? NO_WAYS
   const lanes = useMemo(() => rackLanes(pathways, ways), [pathways, ways])
   const lod = wayLod(tier)
-  const drawn = useMemo(() => {
-    const devices = new Map(rack.devices.map((d) => [d.id, d]))
-    const { width, depth: rackDepth } = rackFootprintM(rack)
-    const raw = (end: SceneWay["ends"][number] | undefined) => {
-      const dev = end ? devices.get(end.device) : undefined
-      if (!end || !dev) return null
-      const cord = cords?.get(end.device, end.port) ?? null
-      return wayEndRaw(rack, dev, end.port, cord, toLocal, lod === "bundles")
-    }
-    // The port rows of the device's panel the port is on; without markers
-    // (a model's ports), its face less a hair.
-    const rowsOf = (e: WayEndRaw) => {
-      const box = deviceBoxM(rack, e.dev, width, rackDepth)
-      const marks = e.rear
-        ? [...(e.dev.image_ports?.rear ?? []), ...syntheticPortMarkers(e.dev)]
-        : (e.dev.image_ports?.front ?? [])
-      return (
-        portRowsM(box, marks) ?? {
-          lo: box.y + (box.h - box.boxH) / 2,
-          hi: box.y + (box.h + box.boxH) / 2,
-        }
-      )
-    }
-    const ends = ways.map((way) => {
-      const a = way.ends.find((e) => e.end === "A")
-      const b = way.ends.find((e) => e.end === "B")
-      return {
-        way,
-        start: raw(way.end === "B" ? b : a),
-        far: way.end === "AB" ? raw(b) : null,
-      }
-    })
-    // Each cord's place in its panel's fan, nearest its manager first.
-    const managerX = (way: SceneWay): number | null => {
-      for (const h of way.hops) {
-        const p = pathways.get(h.key)
-        if (p && p.kind === "vertical")
-          return rackLocal(depth, (p.geo as ManagerGeo).cx, 0, 0)[0]
-      }
-      return null
-    }
-    const fan = fanPlaces(
-      ends.flatMap(({ way, start, far }) => {
-        const mx = managerX(way)
-        return (
-          [
-            ["s", start],
-            ["f", far],
-          ] as const
-        ).flatMap(([tag, e]) =>
-          e
-            ? [
-                {
-                  key: `${way.id}|${tag}`,
-                  group: `${e.dev.id}|${Math.sign(e.stub[2] - e.p[2])}`,
-                  dist: mx == null ? e.p[0] : Math.abs(e.p[0] - mx),
-                },
-              ]
-            : []
-        )
-      })
-    )
-    const dressed = (
-      way: SceneWay,
-      tag: "s" | "f",
-      e: WayEndRaw
-    ): PortAnchor =>
-      e.plugM < 0
-        ? { p: e.p, stub: e.stub }
-        : dressAnchor(e, {
-            plugM: e.plugM,
-            rows: rowsOf(e),
-            fan: fan.get(`${way.id}|${tag}`) ?? 0,
-            diaMm: wayDiameterMm(way.type, way.outer_diameter_mm),
-          })
-    const out: Drawn[] = []
-    for (const { way, start: s0, far: f0 } of ends) {
-      if (!s0) continue
-      const start = dressed(way, "s", s0)
-      const far = f0 ? dressed(way, "f", f0) : null
-      if (way.exit === "port" && !far) continue
-      const run = wayRun({
-        depthM: depth,
-        heightM: height,
-        baseM,
-        topUnitM,
+  const drawn = useMemo(
+    () =>
+      drawnWays({
+        rack,
         pathways,
-        way,
         lanes,
-        start,
-        far,
-      })
-      out.push({
-        way,
-        run,
-        dia: wayDiameterMm(way.type, way.outer_diameter_mm),
-        color: wayColor(way, s0.cord ?? f0?.cord ?? null),
-        profile: wayProfile(s0.cord, f0?.cord ?? null, toLocal),
-      })
-    }
-    return out
+        cords,
+        toLocal,
+        approx: lod === "bundles",
+      }),
     // `cordVersion` stands for what `cords` holds.
-  }, [
-    rack,
-    ways,
-    pathways,
-    lanes,
-    cords,
-    cordVersion,
-    toLocal,
-    depth,
-    height,
-    baseM,
-    topUnitM,
-    lod,
-  ])
+    [rack, pathways, lanes, cords, cordVersion, toLocal, lod]
+  )
 
   // The tails no drawn way continues end in a taper (the rack view).
   const tails = ctx?.tails ?? false
@@ -450,8 +374,6 @@ export function RackCableWays({
   )
   const pick = (cableId: string) =>
     ctx?.onPick ? ctx.onPick(cableId) : ctx?.store.toggle(cableId)
-  const picked =
-    selected != null ? drawn.find((d) => d.way.cable_id === selected) : null
 
   return (
     <group>
@@ -482,13 +404,249 @@ export function RackCableWays({
             dim={selected != null}
           />
         ))}
-      {mode !== "hide" && picked && <PickedWay drawn={picked} />}
       {tier === "detail" && tapers.length > 0 && <Tapers tapers={tapers} />}
     </group>
   )
 }
 
 const NO_WAYS: SceneWay[] = []
+
+/**
+ * The traced cables' ways in a view's racks, put in its trace
+ * (trace-highlight), which draws them in the view's frame - whatever each
+ * rack draws at its distance, so a trace reads from across the hall. Hide
+ * puts none.
+ */
+export function WayTraceParts({
+  plan,
+  tiles,
+}: {
+  plan: ScenePayload["plan"]
+  tiles: readonly SceneTile[]
+}) {
+  const ctx = useContext(CableWaysContext)
+  const trace = ctx?.trace ?? null
+  const traced = useTracedCables(trace)
+  const cords = ctx?.cords ?? null
+  const cordVersion = useSyncExternalStore(
+    cords?.subscribe ?? noSubscribe,
+    cords?.getVersion ?? noVersion,
+    noVersion
+  )
+  const mode = useCableWaysMode()
+  const parts = useMemo(() => {
+    const out: TracePart[] = []
+    if (!traced.size || mode === "hide") return out
+    for (const tile of tiles) {
+      const rack = tile.rack
+      if (!rack?.ways?.some((w) => traced.has(w.cable_id))) continue
+      const {
+        centre: [cx, cz],
+        rotY,
+      } = tileWorldPose(plan, tile)
+      const c = Math.cos(rotY)
+      const sn = Math.sin(rotY)
+      const toLocal = (p: Vec3): Vec3 => {
+        const dx = p[0] - cx
+        const dz = p[2] - cz
+        return [dx * c - dz * sn, p[1], dx * sn + dz * c]
+      }
+      const toWorld = (p: Vec3): Vec3 => [
+        cx + p[0] * c + p[2] * sn,
+        p[1],
+        cz - p[0] * sn + p[2] * c,
+      ]
+      const pathways = new Map((rack.pathways ?? []).map((p) => [p.key, p]))
+      const drawn = drawnWays({
+        rack,
+        pathways,
+        lanes: rackLanes(pathways, rack.ways),
+        cords,
+        toLocal,
+        approx: true,
+      })
+      const names = new Map(rack.devices.map((d) => [d.id, d.name]))
+      for (const d of drawn) {
+        if (!traced.has(d.way.cable_id)) continue
+        const part = wayTracePart(d, rack.id, names, toWorld)
+        if (part) out.push(part)
+      }
+    }
+    return out
+    // `cordVersion` stands for what `cords` holds.
+  }, [traced, mode, tiles, plan, cords, cordVersion])
+  useEffect(() => {
+    if (!trace) return
+    parts.forEach((p) => trace.put(p))
+    return () => parts.forEach((p) => trace.drop(p.key))
+  }, [trace, parts])
+  return null
+}
+
+/**
+ * A rack's ways as drawn (rack frame): each way's dressed ends and its run
+ * along its pathways, its width, colour and cord profile. `approx` places
+ * a modelled device's unmarked port on its panel rather than waiting for
+ * its model (from afar, and for a trace).
+ */
+export function drawnWays({
+  rack,
+  pathways,
+  lanes,
+  cords,
+  toLocal,
+  approx,
+}: {
+  rack: SceneRack
+  pathways: ReadonlyMap<string, ScenePathway>
+  lanes: ReturnType<typeof rackLanes>
+  cords: CordEndStore | null
+  toLocal: ((p: Vec3) => Vec3) | undefined
+  approx: boolean
+}): Drawn[] {
+  const ways = rack.ways ?? NO_WAYS
+  const { depthM: depth, heightM: height, baseM, topUnitM } = rackFrameM(rack)
+  const devices = new Map(rack.devices.map((d) => [d.id, d]))
+  const { width, depth: rackDepth } = rackFootprintM(rack)
+  const raw = (end: SceneWay["ends"][number] | undefined) => {
+    const dev = end ? devices.get(end.device) : undefined
+    if (!end || !dev) return null
+    const cord = cords?.get(end.device, end.port) ?? null
+    return wayEndRaw(rack, dev, end.port, cord, toLocal, approx)
+  }
+  // The port rows of the device's panel the port is on; without markers
+  // (a model's ports), its face less a hair.
+  const rowsOf = (e: WayEndRaw) => {
+    const box = deviceBoxM(rack, e.dev, width, rackDepth)
+    const marks = e.rear
+      ? [...(e.dev.image_ports?.rear ?? []), ...syntheticPortMarkers(e.dev)]
+      : (e.dev.image_ports?.front ?? [])
+    return (
+      portRowsM(box, marks) ?? {
+        lo: box.y + (box.h - box.boxH) / 2,
+        hi: box.y + (box.h + box.boxH) / 2,
+      }
+    )
+  }
+  const ends = ways.map((way) => {
+    const a = way.ends.find((e) => e.end === "A")
+    const b = way.ends.find((e) => e.end === "B")
+    return {
+      way,
+      start: raw(way.end === "B" ? b : a),
+      far: way.end === "AB" ? raw(b) : null,
+    }
+  })
+  // Each cord's place in its panel's fan, nearest its manager first.
+  const managerX = (way: SceneWay): number | null => {
+    for (const h of way.hops) {
+      const p = pathways.get(h.key)
+      if (p && p.kind === "vertical")
+        return rackLocal(depth, (p.geo as ManagerGeo).cx, 0, 0)[0]
+    }
+    return null
+  }
+  const fan = fanPlaces(
+    ends.flatMap(({ way, start, far }) => {
+      const mx = managerX(way)
+      return (
+        [
+          ["s", start],
+          ["f", far],
+        ] as const
+      ).flatMap(([tag, e]) =>
+        e
+          ? [
+              {
+                key: `${way.id}|${tag}`,
+                group: `${e.dev.id}|${Math.sign(e.stub[2] - e.p[2])}`,
+                dist: mx == null ? e.p[0] : Math.abs(e.p[0] - mx),
+              },
+            ]
+          : []
+      )
+    })
+  )
+  const dressed = (way: SceneWay, tag: "s" | "f", e: WayEndRaw): PortAnchor =>
+    e.plugM < 0
+      ? { p: e.p, stub: e.stub }
+      : dressAnchor(e, {
+          plugM: e.plugM,
+          rows: rowsOf(e),
+          fan: fan.get(`${way.id}|${tag}`) ?? 0,
+          diaMm: wayDiameterMm(way.type, way.outer_diameter_mm),
+        })
+  const out: Drawn[] = []
+  for (const { way, start: s0, far: f0 } of ends) {
+    if (!s0) continue
+    const start = dressed(way, "s", s0)
+    const far = f0 ? dressed(way, "f", f0) : null
+    if (way.exit === "port" && !far) continue
+    const run = wayRun({
+      depthM: depth,
+      heightM: height,
+      baseM,
+      topUnitM,
+      pathways,
+      way,
+      lanes,
+      start,
+      far,
+    })
+    out.push({
+      way,
+      run,
+      dia: wayDiameterMm(way.type, way.outer_diameter_mm),
+      color: wayColor(way, s0.cord ?? f0?.cord ?? null),
+      profile: wayProfile(s0.cord, f0?.cord ?? null, toLocal),
+      faces: [endFace(s0), f0 ? endFace(f0) : null],
+    })
+  }
+  return out
+}
+
+/**
+ * A traced way as the trace draws it: its rounded run in the view's frame,
+ * turned to run from the cable's A end toward its B end (a B end's way
+ * starts at its port), at the cable's width - its cord's jackets side by
+ * side where a cord is drawn.
+ */
+export function wayTracePart(
+  d: Pick<Drawn, "way" | "run" | "dia" | "profile"> &
+    Partial<Pick<Drawn, "faces">>,
+  rackId: string,
+  names: ReadonlyMap<string, string>,
+  toWorld?: (p: Vec3) => Vec3
+): TracePart | null {
+  const pts = roundCorners(d.run.points, WAY_BEND_M)
+  if (pts.length < 2) return null
+  const world = toWorld ? pts.map(toWorld) : pts
+  const pr = d.profile
+  const label = (end: "A" | "B") => {
+    const e = d.way.ends.find((x) => x.end === end)
+    return e ? `${names.get(e.device) ?? ""} · ${e.port}` : undefined
+  }
+  // A face's way out in the view's frame, level.
+  const face = (z: number | null | undefined): [number, number] | null => {
+    if (z == null) return null
+    const o = toWorld ? toWorld([0, 0, 0]) : ([0, 0, 0] as Vec3)
+    const f = toWorld ? toWorld([0, 0, z]) : ([0, 0, z] as Vec3)
+    const h = Math.hypot(f[0] - o[0], f[2] - o[2])
+    return h > 1e-9 ? [(f[0] - o[0]) / h, (f[2] - o[2]) / h] : null
+  }
+  const [startZ, farZ] = d.faces ?? [null, null]
+  return {
+    key: `way:${rackId}:${d.way.id}`,
+    cableId: d.way.cable_id,
+    points: d.way.end === "B" ? world.reverse() : world,
+    radius: pr ? pr.radius + (pr.pitch * (pr.count - 1)) / 2 : d.dia / 2000,
+    rank: d.way.end === "A" ? 0 : d.way.end === "B" ? 2 : 1,
+    aLabel: label("A"),
+    bLabel: label("B"),
+    aFace: d.way.end === "B" ? null : face(startZ),
+    bFace: d.way.end === "B" ? face(startZ) : face(farZ),
+  }
+}
 
 // ── cables up close: one merged mesh ────────────────────────────────────────
 
@@ -752,27 +910,6 @@ function Tapers({
   return (
     <mesh geometry={geometry} raycast={() => null}>
       <meshStandardMaterial vertexColors roughness={0.6} metalness={0.05} />
-    </mesh>
-  )
-}
-
-/** The picked cable's way, solid in the selection colour over everything
- * ghosted round it. */
-function PickedWay({ drawn }: { drawn: Drawn }) {
-  const geometry = useMemo(
-    () => buildMerged([drawn], () => true)?.geometry ?? null,
-    [drawn]
-  )
-  useEffect(() => () => geometry?.dispose(), [geometry])
-  if (!geometry) return null
-  return (
-    <mesh geometry={geometry} renderOrder={PLUG_RENDER_ORDER + 1}>
-      <meshStandardMaterial
-        color={DEVICE_SELECTED}
-        emissive={DEVICE_SELECTED}
-        emissiveIntensity={0.45}
-        roughness={0.5}
-      />
     </mesh>
   )
 }

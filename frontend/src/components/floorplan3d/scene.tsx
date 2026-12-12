@@ -112,7 +112,9 @@ import { levelsBounds, placeLevels } from "./building-math"
 import { ExplodeDriver } from "./level-explode-3d"
 import { CordEndsContext } from "./cord-ends"
 import { StackCables, StackSceneContext, newStackScene } from "./stack-scene"
-import { CableWaysContext } from "./cable-ways-3d"
+import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
+import { TraceCard, TraceHighlight } from "./trace-highlight"
+import { TraceStore } from "./trace-store"
 import { CableWayStore } from "@/lib/cable-way-store"
 import type { CableWaysScene } from "./cable-ways-3d"
 import { useCableWaysMode } from "@/lib/cable-ways-pref"
@@ -156,7 +158,7 @@ export interface Building3D {
  * cabinets at their tile positions (clickable devices at true U positions up
  * close), trays at their recorded elevations, monitoring beacons from the same
  * `/state/` poll the 2D canvas uses. Double-click a rack to fly the camera to
- * its front; `traceCableId` draws that cable's run as a marching line.
+ * its front; `traceCableId` traces that cable (trace-highlight).
  *
  * This module (and everything under `floorplan3d/`) is the ONLY place three.js
  * may be imported; the route loads it via `React.lazy` so the 3D stack stays
@@ -360,6 +362,7 @@ export default function FloorScene3D({
   // Cable ways (cable-ways-3d): the picked cable lights its way through
   // the racks; a click on one in a rack opens its card like a run's.
   const [waysStore] = useState(() => new CableWayStore())
+  const [traceStore] = useState(() => new TraceStore())
   const waysMode = useCableWaysMode()
   const pickWayRef = useRef<(id: string) => void>(() => {})
   /** An opened tray: near rail dropped in 3D, contents listed in the HUD. */
@@ -482,9 +485,10 @@ export default function FloorScene3D({
     () => ({
       store: waysStore,
       cords: cordEnds,
+      trace: traceStore,
       onPick: (id) => pickWayRef.current(id),
     }),
-    [waysStore, cordEnds]
+    [waysStore, cordEnds, traceStore]
   )
   // Where the racks' ways leave them: the room's runs carry on from there.
   const wayExits = useMemo(
@@ -1523,15 +1527,16 @@ export default function FloorScene3D({
               }}
             />
           )}
-          {traceCableId && traceCableId !== cableSel && (
+          {!showCables && (
             <CableTrace3D
               planId={planId}
               scene={data}
-              cableId={traceCableId}
               scale={cableScale}
               exits={wayExits}
             />
           )}
+          <WayTraceParts plan={data.plan} tiles={data.tiles} />
+          <TraceHighlight />
           <StackCables stacks={roomStacks} mode={stacksMode} />
         </RoomContexts>
       </Stage>
@@ -1647,6 +1652,7 @@ export default function FloorScene3D({
         />
       )}
       <StackCableCard store={stackScene.links} className="bottom-3 left-3" />
+      <TraceCard store={traceStore} className="bottom-3 left-3" />
       {tooDetailed.length > 0 && (
         <div className="pointer-events-none absolute right-3 bottom-3 max-w-72 rounded-lg border border-border bg-popover/95 px-3 py-2 text-[12px] text-popover-foreground shadow-lg backdrop-blur">
           <Badge variant="warning">Model too detailed</Badge>

@@ -686,9 +686,26 @@ the cables along their ways:
   times its fill limit - green, amber from 70 %, red past the limit. The
   manager itself keeps its colour; a roof or floor entry takes the colour. Indicative only: it uses type diameters where a
   cable records none; the [Pathways](#pathways) tab's counts are the record.
-- **Trace.** Click a cable in a rack (or a run in the room) to pick it: its
-  way lights through both racks and the trays, everything else ghosted; its
-  card links to the cable. A click elsewhere or **Esc** lets it go.
+- **Trace.** Click a cable in a rack (or a run in the room) to pick it: the
+  cable itself becomes the highlight - its real path through both racks
+  and the trays drawn as one tube in the trace colour, never thinner on
+  screen than about 6 px however far off, and unlit so no shadow hides it.
+  Where it runs behind a cabinet, a panel or other gear it still shows,
+  faint and see-through, so you see both where it goes and that it is
+  behind something. The other cables and ways step back to a faint ghost.
+  A ring marks each end port with a short label (**A** / **B** ·
+  device · port). When the cable's
+  [trace](cabling.md#tracing-a-connection) carries on through patch
+  panels (front and rear ports), the other cables of that path drawn in
+  the view are traced with it and each panel it passes is a numbered ring
+  (1, 2, …). On a pick one bright band runs along it once from A to B;
+  after that it stands still (with reduced motion on, there is no band).
+  The card has **Fit** - the camera frames the whole traced path, looking
+  at its ports - and, with panels on the path, **‹ ›** to step the camera
+  from one panel to the next (the card names the panel and its ports). A
+  click elsewhere or **Esc** lets it go. The trace colour is the theme's
+  `--syntax-number` violet, kept apart from the blue the app uses for a
+  selection and from the usual jacket colours.
 
 `manage.py propose_cable_ways --tenant <slug> [--rack <name or id>]
 [--cable <id>]` prints the way it would propose for each cable with an end

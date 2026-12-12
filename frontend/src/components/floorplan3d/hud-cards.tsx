@@ -432,8 +432,8 @@ export function PortHud({
               </OpenLink>
               {planId && (
                 <BarButton asChild className="flex-1">
-                  {/* Same route, ?trace= - the room draws the run as a
-                      marching line (and 2D uses the identical param). */}
+                  {/* Same route, ?trace= - the room traces the cable
+                      (trace-highlight; 2D uses the identical param). */}
                   <Link
                     to="/floorplans/$id"
                     params={{ id: planId }}
