@@ -2,9 +2,12 @@
 notifications, automation, device-type import, SMTP/LDAP relays, monitoring
 targets).
 
-Resolves the host and rejects loopback / RFC1918 / link-local /
-``169.254.0.0/16`` (cloud metadata!) / ULA / reserved addresses, so a tenant
-admin can't point egress at internal services and read the response back.
+Resolves the host and rejects every address that isn't public unicast:
+loopback, RFC1918, RFC 6598 shared address space (CGNAT, Tailscale, NetBird),
+link-local ``169.254.0.0/16`` (cloud metadata!), ULA, the other IANA
+special-purpose ranges, and IPv6 forms that carry one of those IPv4 addresses
+- so a tenant admin can't point egress at internal services and read the
+response back. The classification lives in ``danbyte_checks.netguard``.
 
 Internal targets that are *legitimately* needed (e.g. an on-prem automation
 runner or SMTP relay) are allow-listed via ``DANBYTE_SSRF_ALLOWLIST`` - a
@@ -36,6 +39,8 @@ from urllib.parse import urlparse, urlunparse
 import requests
 from requests.adapters import HTTPAdapter
 from requests.utils import should_bypass_proxies
+
+from danbyte_checks import netguard
 
 
 class SSRFError(ValueError):
@@ -80,17 +85,25 @@ def _db_allowlist() -> tuple:
 
 
 def _blocked(ip: str) -> bool:
+    """Whether ``ip`` is refused: anything but a public unicast address (every
+    IANA special-purpose range, RFC 6598 shared address space included), and
+    any IPv6 form that carries such an IPv4 address (mapped, translated,
+    NAT64, 6to4, Teredo). Only the deployment allow-list widens this."""
     addr = ipaddress.ip_address(ip)
-    if any(addr in net for net in _allowlist() + _db_allowlist()):
+    allow = _allowlist() + _db_allowlist()
+
+    def allowed(a) -> bool:
+        return any(a in net for net in allow)
+
+    embedded = netguard.embedded_v4(addr)
+    if allowed(addr) and not any(
+        netguard.is_non_public(v4) and not allowed(v4) for v4 in embedded
+    ):
         return False
-    return (
-        addr.is_loopback
-        or addr.is_private  # RFC1918 + 169.254 + 0.0.0.0/8 + …
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-    )
+    same = netguard.same_host_v4(addr)
+    if same is not None and allowed(same):
+        return False
+    return netguard.is_non_public(addr)
 
 
 def _resolve_public(host: str, port: int) -> list[str]:

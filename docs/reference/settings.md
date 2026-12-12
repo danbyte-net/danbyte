@@ -515,9 +515,14 @@ Cloud Director), Windows server connections, a public assistant provider, the
 [vulnerability data](../features/vulnerabilities.md#server-mode) services and
 mirrors (NVD, OSV, Microsoft's MSRC CVRF API, CISA KEV, FIRST EPSS), and
 **per-tenant** SMTP/LDAP hosts - are
-validated before each request: the host is resolved and rejected if it points at
-a loopback / RFC1918 / link-local / `169.254.0.0/16` (cloud metadata) / ULA /
-reserved address. This stops a tenant admin pointing a webhook (or a tenant SMTP
+validated before each request: the host is resolved and rejected unless every
+address is public unicast. Refused are loopback, RFC1918, RFC 6598 shared
+address space `100.64.0.0/10` (carrier-grade NAT, Tailscale, NetBird),
+link-local `169.254.0.0/16` (cloud metadata), ULA, site-local, multicast,
+documentation, benchmarking (`198.18.0.0/15`), `192.0.0.0/24`, `240.0.0.0/4`
+and the other IANA special-purpose ranges, plus every IPv6 form that carries
+one of those IPv4 addresses: IPv4-mapped `::ffff:0:0/96`, translated
+`::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo. This stops a tenant admin pointing a webhook (or a tenant SMTP
 relay) at internal services and reading the response back - critical for the
 cloud-hosted, multi-tenant deployments.
 
@@ -545,7 +550,13 @@ Environment=DANBYTE_SSRF_ALLOWLIST=192.168.0.0/24,10.1.2.3
 ```
 
 Comma-separated CIDRs/IPs whose resolved addresses are permitted. Empty by
-default (all internal addresses blocked).
+default (all internal addresses blocked). A deployment admin can keep the same
+list under Settings → Security → Outbound connections; tenant admins cannot
+widen it. An allow-listed IPv4 range also covers its IPv4-mapped and NAT64
+forms. Allow-listing a translation prefix such as `64:ff9b::/96` does not open
+the internal IPv4 addresses inside it; list those separately. A server on a
+Tailscale or NetBird network that must reach a peer lists that peer (or
+`100.64.0.0/10`) here - since 0.21 the range is refused like RFC1918.
 
 ACME issuers are not behind this guard: an internal CA on a private address
 is what an issuer is for, and only a user with the issuer `add`/`change`
@@ -581,8 +592,9 @@ inside a network to monitor internal hosts - reaching loopback/RFC1918 is the
 point) and in the **central server** (where a tenant-defined check target of
 `127.0.0.1` or an RFC1918 neighbour is an SSRF oracle onto internal services).
 The cloud-metadata endpoint (`169.254.0.0/16`) and the unspecified address are
-refused everywhere. To also refuse loopback / RFC1918 / reserved targets on the
-central runner - the posture for a **cloud, multi-tenant** deployment - set:
+refused everywhere, in IPv4-mapped form too. To also refuse loopback / RFC1918
+/ shared address space / reserved targets (the same ranges as the outbound
+guard above) on the central runner - the posture for a **cloud, multi-tenant** deployment - set:
 
 ```text
 Environment=DANBYTE_CHECK_BLOCK_INTERNAL=True
