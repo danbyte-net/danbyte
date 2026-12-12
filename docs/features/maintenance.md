@@ -205,7 +205,10 @@ Authorization: Token <api token with maintenanceevent add+change>
 - Ingestion **never invents catalog rows**: an unknown provider or status is a
   `400` - add it under Providers / Settings → Statuses first.
 - Impact rows pass the token's own view RBAC per object, and the silence is
-  resynced after every ingest.
+  resynced after every ingest. A site-limited token replaces only the impacts
+  on objects it may view; another site's impacts on the event stay.
+- An event, and the impacts list, show only the impacts on objects the reader
+  may view. Editing or deleting an impact checks its object again.
 
 ### The reference parser
 

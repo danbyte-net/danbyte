@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 
 from django.db import transaction
-from django.db.models import Count, ProtectedError, Q
+from django.db.models import Count, Prefetch, ProtectedError, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -23,7 +23,7 @@ from drf_spectacular.utils import (
 from rest_framework import permissions
 from rest_framework import status as drf_status
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.views import _get_active_tenant
@@ -191,7 +191,7 @@ def _overdue_q() -> Q:
 class TaskViewSet(TenantScopedViewSet):
     queryset = (
         Task.objects.select_related("board", "status", "milestone", "assigned_group")
-        .prefetch_related("assignees", "labels", "links", "planned_changes")
+        .prefetch_related("assignees", "labels")
         .order_by("weight", "created_at")
     )
     serializer_class = TaskSerializer
@@ -241,7 +241,18 @@ class TaskViewSet(TenantScopedViewSet):
             qs = qs.filter(
                 Q(title__icontains=p["q"]) | Q(description__icontains=p["q"])
             )
-        return qs.distinct()
+        # A task shows only the links and plans on objects the caller may
+        # view; the task itself is tenant-wide.
+        from audit.api import scope_generic_links
+
+        tenant = _get_active_tenant(self.request)
+        links = scope_generic_links(self.request, TaskLink.objects.filter(tenant=tenant))
+        plans = scope_generic_links(
+            self.request, PlannedChange.objects.filter(tenant=tenant), keep_unlinked=True
+        )
+        return qs.distinct().prefetch_related(
+            Prefetch("links", queryset=links), Prefetch("planned_changes", queryset=plans)
+        )
 
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
@@ -331,6 +342,17 @@ class TaskViewSet(TenantScopedViewSet):
             )
 
 
+def _check_current_target(request, instance):
+    """A write on a link or plan re-checks the object it names: the caller
+    must still be able to view it. A planned create names none yet."""
+    from audit.api import _can_view_object
+
+    if instance.object_id is None:
+        return
+    if not _can_view_object(request, instance.object_type, str(instance.object_id)):
+        raise NotFound("Not found.")
+
+
 class TaskLinkViewSet(TenantScopedViewSet):
     queryset = TaskLink.objects.select_related("task").order_by("created_at")
     serializer_class = TaskLinkSerializer
@@ -349,7 +371,24 @@ class TaskLinkViewSet(TenantScopedViewSet):
             if label is None:
                 return qs.none()
             qs = qs.filter(object_type=label, object_id=p["object_id"])
-        return qs
+        # Only links to objects the caller may view, row- and site-scoped
+        # whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs)
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        _check_current_target(self.request, inst)
+        new_type = serializer.validated_data.get("object_type", inst.object_type)
+        new_id = serializer.validated_data.get("object_id", inst.object_id)
+        if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
+            raise PermissionDenied("A link can't be moved to another object.")
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        _check_current_target(self.request, instance)
+        super().perform_destroy(instance)
 
     def perform_create(self, serializer):
         # Only link objects the caller can actually view (fails closed).
@@ -400,7 +439,21 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             if label is None:
                 return qs.none()
             qs = qs.filter(object_type=label, object_id=p["object_id"])
-        return qs
+        # Only plans on objects the caller may view, row- and site-scoped
+        # whatever the separation setting. A planned create names no object
+        # yet and stays with its task.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs, keep_unlinked=True)
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        _check_current_target(self.request, inst)
+        new_type = serializer.validated_data.get("object_type", inst.object_type)
+        new_id = serializer.validated_data.get("object_id", inst.object_id)
+        if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
+            raise PermissionDenied("A planned change can't be moved to another object.")
+        super().perform_update(serializer)
 
     def perform_create(self, serializer):
         """Stage a change set from a submitted form payload.
@@ -492,6 +545,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 )
 
     def perform_destroy(self, instance):
+        _check_current_target(self.request, instance)
         if instance.state != PlannedChangeState.PLANNED:
             raise ValidationError(
                 "Applied and cancelled changes are history - they can't be "

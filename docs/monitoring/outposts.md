@@ -75,7 +75,8 @@ Over the API, `PUT /api/monitoring/engine-binding/<scope>/<id>/` takes
 `{"engine_id": "<uuid>"}` to bind and `{"engine_id": null}` to inherit. A body
 without `engine_id`, or with `""`, is refused with a 400 rather than read as
 *Inherit*. The SNMP profile and VRF binding endpoints follow the same rule for
-`profile_id` and `vrf_id`.
+`profile_id` and `vrf_id`. All three read and write only bindings on an
+object the caller may reach: another site's device, site or location is a 404.
 
 An SNMP poll resolves the same way for the polled object: a **device** by its
 own binding, its location (and parents), then its site - its own, else its

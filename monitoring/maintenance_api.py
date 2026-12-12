@@ -10,11 +10,11 @@ from __future__ import annotations
 from datetime import UTC
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
@@ -254,7 +254,14 @@ class MaintenanceEventViewSet(BulkEditMixin, TenantScopedViewSet):
                 ]
                 if idle:
                     qs = qs.exclude(pk__in=idle)
-        return qs
+        # An event lists only the impacts on objects the caller may view.
+        from api.views import _get_active_tenant
+        from audit.api import scope_generic_links
+
+        impacts = scope_generic_links(
+            self.request, EventImpact.objects.filter(tenant=_get_active_tenant(self.request))
+        )
+        return qs.prefetch_related(None).prefetch_related(Prefetch("impacts", queryset=impacts))
 
     def perform_create(self, serializer):
         # ``impacts`` may come along on a create - the derived impact of a
@@ -350,7 +357,11 @@ class MaintenanceEventViewSet(BulkEditMixin, TenantScopedViewSet):
                 **({} if existing else {"created_by": request.user}),
             )
             if impacts is not None:
-                event.impacts.all().delete()
+                # Replace only the impacts the caller may see: a site-limited
+                # token must not drop another site's objects from the event.
+                from audit.api import scope_generic_links
+
+                scope_generic_links(request, event.impacts.all()).delete()
                 _write_impacts(request, tenant, event, impacts)
             event.sync_silence()
 
@@ -377,7 +388,26 @@ class EventImpactViewSet(TenantScopedViewSet):
             if label is None:
                 return qs.none()
             qs = qs.filter(object_type=label, object_id=p["object_id"])
-        return qs
+        # Only impacts on objects the caller may view, row- and site-scoped
+        # whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs)
+
+    def _check_current_target(self, instance):
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        self._check_current_target(inst)
+        new_type = serializer.validated_data.get("object_type", inst.object_type)
+        new_id = serializer.validated_data.get("object_id", inst.object_id)
+        if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
+            raise PermissionDenied("An impact can't be moved to another object.")
+        super().perform_update(serializer)
 
     def perform_create(self, serializer):
         from audit.api import _can_view_object, _object_site_id
@@ -396,6 +426,7 @@ class EventImpactViewSet(TenantScopedViewSet):
         serializer.instance.event.sync_silence()
 
     def perform_destroy(self, instance):
+        self._check_current_target(instance)
         event = instance.event
         super().perform_destroy(instance)
         event.sync_silence()

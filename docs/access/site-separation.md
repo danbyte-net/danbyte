@@ -49,6 +49,16 @@ ergonomics on top:
     journal history. A Site-A viewer never sees Site-B rows through a side door,
     and a note can only be attached to an object the author may actually view.
 
+    Rows attached to an object - documents, contact and certificate
+    assignments, maintenance impacts, planned changes, task links and Zabbix
+    provisioning rules - follow the scope of the object they are attached to,
+    with separation on or off. A site-limited user lists, opens, edits and
+    deletes only the rows on objects they may view; another site's row is a
+    404, even with a grant on the row's own type, and a user who may not view
+    the object's type at all sees none of its rows. Creating one needs view on
+    the object, and an edit or delete checks the object again. A planned
+    create, which names no object yet, stays visible with its task.
+
     A row the viewer *may* read never names a related row they can't: an IP
     address shows its prefix, device, interface, switch and VM as empty when
     those belong to another site - in the API, the spreadsheet export and the

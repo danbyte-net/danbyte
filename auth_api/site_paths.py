@@ -337,6 +337,41 @@ SITE_ROLE_REFERENCE_EXCLUDED: dict[str, str] = {
 }
 
 
+#: The value for a model whose routed viewsets cut every action to the rows
+#: whose object the caller may view (``audit.api.scope_generic_links``).
+GENERIC_LINK_SCOPED = "viewset: audit.api.scope_generic_links"
+
+# Models that name their object generically - ``object_id`` plus a type or
+# scope column - so no foreign key carries site scope and SITE_PATHS cannot
+# see them. Each says how a site-limited caller is kept to the rows of
+# objects they may view, with separation on or off. tests_site_paths_registry
+# fails when a model with an ``object_id`` is missing here, and checks that
+# every GENERIC_LINK_SCOPED model's viewsets run the scope on each action.
+GENERIC_LINK_SCOPING: dict[str, str] = {
+    "api.document": GENERIC_LINK_SCOPED,
+    "api.contactassignment": GENERIC_LINK_SCOPED,
+    "monitoring.certificateassignment": GENERIC_LINK_SCOPED,
+    "monitoring.eventimpact": GENERIC_LINK_SCOPED,
+    "planning.tasklink": GENERIC_LINK_SCOPED,
+    "planning.plannedchange": GENERIC_LINK_SCOPED,
+    "zabbix.zabbixprovisionrule": GENERIC_LINK_SCOPED,
+    "audit.journalentry": "stored object_site_id, filtered by audit.api._visibility_q",
+    "audit.changelogentry": "stored object_site_id, filtered by audit.api._visibility_q",
+    "monitoring.slamember": "the SLA viewsets keep members the caller may view (_visible_keys)",
+    "api.imageattachment": "served only nested under its parent's own detail endpoint",
+    "api.searchentry": "search re-checks every hit with rbac.restrict_queryset",
+    "compliance.compliancetriage": "written by the triage endpoint, which checks each object",
+    "monitoring.monitoringenginebinding": "binding endpoint checks the bound object's scope",
+    "monitoring.snmpprofilebinding": "binding endpoint checks the target's scope",
+    "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
+    "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
+    "profiles.deviceprofileitemlink": "no API; read through its device profile",
+    "core.taggeditem": "read through the tagged object; tag usage counts what the reader may view",
+    "taggit.taggeditem": "the library's own through model; Danbyte tags use core.taggeditem",
+    "admin.logentry": "Django admin history, superusers only",
+}
+
+
 def site_role_catalog_types() -> list[str]:
     """The catalog types the site roles read (#425): every registered type a
     site role type points at by foreign key or many-to-many - device types,

@@ -10067,7 +10067,11 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
             role = self.request.query_params.get("role")
             if role:
                 qs = qs.filter(role_id=role)
-        return qs
+        # Only assignments on objects the caller may view, row- and
+        # site-scoped whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs)
 
     def _check_target(self, serializer):
         """The generic (object_type, object_id) target must belong to the
@@ -10094,14 +10098,29 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
             raise ValidationError({"object_type": "Unknown object type."})
         if not model.objects.filter(pk=oid, tenant=tenant).exists():
             raise ValidationError({"object_id": "Not found in this tenant."})
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, ot, str(oid)):
+            raise PermissionDenied("You can't assign a contact to an object you can't view.")
+
+    def _check_current_target(self, instance):
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
 
     def perform_create(self, serializer):
         self._check_target(serializer)
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
+        self._check_current_target(serializer.instance)
         self._check_target(serializer)
         super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        self._check_current_target(instance)
+        super().perform_destroy(instance)
 
 
 # ─── Circuits ────────────────────────────────────────────────────────────────

@@ -25,6 +25,8 @@ from auth_api.models import ObjectPermission, UserProfile
 from auth_api.object_types import _registry
 from auth_api.site_paths import (
     CATALOG_SITE_PATHS,
+    GENERIC_LINK_SCOPED,
+    GENERIC_LINK_SCOPING,
     SITE_PATH_EXEMPT,
     SITE_PATH_EXEMPT_CATALOGS,
     SITE_PATHS,
@@ -743,12 +745,8 @@ def _routed_viewsets():
     return out
 
 
-class RoutedViewsetsRestrictTests(TestCase):
-    """#426: every routed viewset of a site-scoped type runs its queryset
-    through the RBAC row restriction for each action. A viewset that built
-    its own queryset and returned it unrestricted ignored site limits and row
-    constraints - circuit, tunnel and L2VPN terminations and redistributions
-    listed, read and deleted another site's rows."""
+class _RoutedViewBase(TestCase):
+    """A site-A-limited user, and a routed viewset set up for one action."""
 
     ACTIONS = (
         ("list", "get", "view"),
@@ -781,6 +779,14 @@ class RoutedViewsetsRestrictTests(TestCase):
         view.request = Request(raw)
         view.request.user = self.user
         return view
+
+
+class RoutedViewsetsRestrictTests(_RoutedViewBase):
+    """#426: every routed viewset of a site-scoped type runs its queryset
+    through the RBAC row restriction for each action. A viewset that built
+    its own queryset and returned it unrestricted ignored site limits and row
+    constraints - circuit, tunnel and L2VPN terminations and redistributions
+    listed, read and deleted another site's rows."""
 
     maxDiff = None
 
@@ -1047,3 +1053,60 @@ class SiteRoleModulePanelPortUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
             self.assertIn(slug, catalog.object_types)
         self.assertEqual(len(view.object_types), len(set(view.object_types)))
         self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+def _generic_link_models():
+    """Every model that names its object generically by ``object_id``."""
+    return {
+        m._meta.label_lower: m
+        for m in django_apps.get_models()
+        if any(f.name == "object_id" for f in m._meta.concrete_fields)
+    }
+
+
+class GenericLinkScopingTests(_RoutedViewBase):
+    """A row that points at its object through ``(object_type, object_id)``
+    has no foreign key for SITE_PATHS to follow, so the FK checks above miss
+    it: documents, contact and certificate assignments, maintenance impacts,
+    planned changes and task links all listed, read, edited and deleted
+    other sites' rows for a site-limited user. Every such model declares how
+    it is scoped, and the ones scoped by their viewset are checked here."""
+
+    def test_every_generic_link_model_declares_its_scoping(self):
+        models = _generic_link_models()
+        self.assertEqual(
+            sorted(set(models) - set(GENERIC_LINK_SCOPING)), [],
+            "These models name an object by object_id but say nothing about "
+            "site scope. Cut their viewsets with audit.api.scope_generic_links "
+            "and add them to auth_api.site_paths.GENERIC_LINK_SCOPING.",
+        )
+        self.assertEqual(sorted(set(GENERIC_LINK_SCOPING) - set(models)), [])
+        for label, how in GENERIC_LINK_SCOPING.items():
+            self.assertTrue(how.strip(), label)
+
+    def test_scoped_generic_links_run_the_scope_on_every_action(self):
+        from audit import api as audit_api
+
+        scoped = {k for k, v in GENERIC_LINK_SCOPING.items() if v == GENERIC_LINK_SCOPED}
+        real = audit_api.scope_generic_links
+        checked, bypass = set(), []
+        for cls in sorted(_routed_viewsets(), key=lambda c: (c.__module__, c.__name__)):
+            queryset = getattr(cls, "queryset", None)
+            if queryset is None or queryset.model._meta.label_lower not in scoped:
+                continue
+            label = queryset.model._meta.label_lower
+            for action, method, _verb in self.ACTIONS:
+                seen = []
+
+                def record(request, qs, *a, _seen=seen, **kw):
+                    _seen.append(qs.model._meta.label_lower)
+                    return real(request, qs, *a, **kw)
+
+                view = self._view(cls, action, method)
+                with mock.patch.object(audit_api, "scope_generic_links", side_effect=record):
+                    view.get_queryset()
+                if label not in seen:
+                    bypass.append(f"{cls.__module__}.{cls.__name__}.{action} ({label})")
+            checked.add(label)
+        self.assertEqual(bypass, [])
+        self.assertEqual(sorted(scoped - checked), [], "a scoped model with no routed viewset")
