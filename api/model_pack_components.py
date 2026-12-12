@@ -30,6 +30,7 @@ DEVICE_FIELDS = {
                                   "stack_port", "description")),
     "console-ports": ("console_ports", ("type", "description")),
     "console-server-ports": ("console_server_ports", ("type", "description")),
+    "aux-ports": ("aux_ports", ("type", "description")),
     "power-outlets": ("power_outlets", ("type", "feed_leg", "power_port", "description")),
     "front-ports": ("front_ports", ("type", "rear_port", "rear_port_position", "description")),
     "module-bays": ("module_bays", ("position", "description")),

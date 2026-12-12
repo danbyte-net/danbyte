@@ -87,6 +87,34 @@ string, of at most 100 part numbers; repeats are dropped, ignoring case.
 A part number the pack doesn't ship is fine - another pack or the library
 may bring it - and the checker only warns.
 
+### DIN rail and aux ports {#din-rail-and-aux-ports}
+
+Two more Danbyte keys on a device type's YAML, beside its body size
+(`width_mm`, `height_mm`, `depth_mm`):
+
+```yaml
+width_mm: 71.2
+height_mm: 155.4
+depth_mm: 154.6
+din_profiles: [ts35]        # ts35, ts15, g32
+din_rail_mm: 62.7           # the rail's centreline below the body's top edge
+aux-ports:
+  - name: Alarm
+    type: other
+    description: Dry-contact inputs and a relay output
+```
+
+| Key | Meaning |
+|---|---|
+| `din_profiles` | The [DIN rail](device-catalog.md#device-types) profiles the type mounts on. A DIN-rail type needs `width_mm` and `height_mm` (the YAML's or the type's). A profile Danbyte doesn't know is dropped, with a note; devices of the type already on rails keep the type's profiles, with a note. |
+| `din_rail_mm` | Where the rail runs: its centreline in mm below the body's top edge, 0 up to the body's height. Left out, the rail runs through the middle. |
+| `aux-ports` | Aux port templates: `name`, `type` (an aux port type, `other` for anything else, such as an alarm contact block) and an optional `description`. An unknown type is left blank. Module types have no aux ports, so a module type's are skipped. |
+
+A new type takes them on import, and a matched one on every re-import: a
+key the YAML leaves out keeps the type's own value. Aux ports follow the
+YAML like the other templates ([What a re-import changes](#what-a-re-import-changes)),
+and a `port:<aux port name>` anchor is that aux port's marker.
+
 ## Names the models carry
 
 The models name the nodes Danbyte reads, exactly, in the glTF file:
@@ -96,7 +124,7 @@ The models name the nodes Danbyte reads, exactly, in the glTF file:
 | `bay:<module bay name>` | Where an installed module's origin goes. Its place and turn are the module's pose in the chassis. |
 | `empty:<module bay name>` | The cover drawn while that bay is empty. |
 | `port:<interface name>` | A port, at the opening, pointing out of it. A module's ports keep their template's `{module}` token, for example `port:TwentyFiveGigE{module}/0/1`. Any other port-like component is a `port:` named after its template the same way: a console port (`port:con 0`), a PSU's power inlet (`port:PSU{module}`, from `power-ports:` in the YAML), a chassis power port such as a C9300's `port:StackPower1/A`, an aux, front or rear port. |
-| `led:<id>`, `led:port:<interface name>` | A status light: its own mesh, with the material `LED`. |
+| `led:<id>`, `led:port:<interface name>` | A status light: its own mesh, with the material `LED`. A breakout port's lane lights are `led:port:<interface name>:<n>`, `n` 1 to 8 (`led:port:fortyGigE 1/49:2`); an interface whose own name ends that way is matched as written first. |
 | `cover:port:<interface name>` | A removable blank or dust plug in a port, such as a StackWise blank or an SFP plug: its own mesh, placed where it sits. Shown while the port is free (export spec v1.5). See [Port covers](#port-covers). |
 
 A module's origin is its mount point: the centre of the bottom edge of its
@@ -574,7 +602,7 @@ off.
 | `device.status` | Whether the device is up. Monitoring decides, by the rule root-cause alerting uses: the checks on the primary IP, or on every assigned IP when there is no primary. Down is red. Failing within its fall, or degraded, is blinking amber. Up is green. Only stale checks is off. A lifecycle status that is not in service (planned, or a grey one) is off whatever the checks say. Without monitoring the light shows only an amber or red lifecycle status: green means Danbyte has seen it up. |
 | `module.status` | The installed module's status. A module with no status reads as its device's lifecycle status. |
 | `modules.status` | The worst status of the modules installed in the bays that match a glob: `"modules.status: PS-*"`, or `{source: modules.status, bays: ["PS-*"]}`. For a chassis' front PSU and FAN lights. |
-| `interface.oper_status` | A `port:<name>` light: the interface's state from the last SNMP poll. Up is green, testing is amber, anything else is off, and so is a poll that went stale. A device SNMP doesn't poll at all shows what Danbyte records: green for an enabled port that is cabled or marked connected. |
+| `interface.oper_status` | A `port:<name>` light (a lane light `port:<name>:<n>` too): the interface's state from the last SNMP poll. Up is green, testing is amber, anything else is off, and so is a poll that went stale. A device SNMP doesn't poll at all shows what Danbyte records: green for an enabled port that is cabled or marked connected. |
 | `device.locate` | The [locate beacon](devices.md#locate): blinking blue while it is on. |
 | `device.stack_number` | One segment of a seven-segment stack ID display: lit while the digit of the device's stack member number uses it. The entry names its `segment` (`a` top, `b` top right, `c` bottom right, `d` bottom, `e` bottom left, `f` top left, `g` middle) and may give its `color` (green unless it says otherwise). A switch in no stack shows 0; a member without a number, or above 9, shows nothing. A two-digit display gives each entry its `digit`: `units` (the last digit of 0-99) or `tens` (blank below 10), so member 12 shows 1 and 2. |
 | `none` | A light Danbyte doesn't drive. Always off. |
@@ -836,10 +864,11 @@ render's module part number may then be a module type the tenant has.
 | Rack types | No `manufacturer` or `model`; a `look.kit` that is no kit in the pack (or the tenant). | A `look:` value Danbyte doesn't know; a rack type `types: rack-type:` doesn't list. |
 | Port parts | `port-parts/` without `index.yaml`; an index that doesn't parse; an entry without a usable `name`, a `file` in the pack, sane `opening_mm`, `depth_mm` or `pitch_mm`, or a `sha256`; a name twice; a model that isn't a valid `.glb` or whose SHA-256 isn't the index's. | A port type Danbyte doesn't know; a type two parts claim; a pitch smaller than the opening; an unusable `seat_mm`; over 3,000 triangles; a model out of the part frame; a part no entry names. |
 | Models | Not a valid `.glb`; over the triangle budget (chassis 150,000, far 15,000; module 30,000, far 3,000) or the size budget (8 MB, far 1 MB). | A model no YAML names; no far copy on a chassis or on a module of 5,000 triangles or more. |
-| Names | `bay:` with no module bay in the YAML; `bay:` in a module; `empty:` without its `bay:`; `port:` with no interface or other port (console, power, aux, front or rear port) in the YAML, `led:port:` with no interface (module names with `{module}`, as written); a name twice; an LED not on the `LED` material; the far copy missing a `bay:`, `empty:` or `led:` of the full model. | A module bay without a `bay:`; interfaces without a `port:`. |
+| Names | `bay:` with no module bay in the YAML; `bay:` in a module; `empty:` without its `bay:`; `port:` with no interface or other port (console, power, aux, front or rear port) in the YAML, `led:port:` with no interface (module names with `{module}`, as written; a lane light `:<n>` by its interface); a name twice; an LED not on the `LED` material; the far copy missing a `bay:`, `empty:` or `led:` of the full model. | A module bay without a `bay:`; interfaces without a `port:`. |
 | LEDs | A `leds:` entry that doesn't parse or names no `led:` in the model; on a module type, a `led:` without an entry. | On a chassis, a `led:` without an entry (it stays off); a glob matching nothing. |
 | Port sizes | | Ports without `danbyte_w` / `danbyte_h`; an interface whose opening is clearly another connector's: an RJ45 (`*base-t`) type on an SFP-sized opening, an SFP type on a QSFP- or RJ45-sized one, a QSFP type on an SFP-sized one, and so on. |
 | Suggested modules | A `module-bays` entry's `modules` that isn't a list of part numbers. | A part number in neither the pack nor the tenant. |
+| DIN rail, aux ports | `din_profiles` not a list or naming an unknown profile; a DIN-rail type without `width_mm` or `height_mm`; `din_rail_mm` not a length of 0-5000 mm or below the body; `aux-ports` not a list, an entry without a name, a name twice, or a type that is no aux port type. | `din_rail_mm` without `din_profiles`; `aux-ports` or DIN keys on a module type. |
 | Renders | A file missing, not a WebP or PNG, or without a transparent background; a front or rear not exactly the type's face frame at 2,000 px across; `model_sha256` missing or not the `.glb`'s; `modules` naming a bay the YAML or the model lacks, or a part number in neither the pack nor the tenant. | No front or rear render; renders on a module type. |
 
 The in-app check runs the same checker, with the tenant.
@@ -1511,7 +1540,7 @@ the next import, field by field:
 | is empty | takes the YAML's value |
 | differs from both | kept (*kept your edit*) |
 
-Templates (interfaces, console and console-server ports, power ports and
+Templates (interfaces, console, console-server and aux ports, power ports and
 outlets, front and rear ports, module bays, device bays; a module type's
 interfaces, power ports, rear and front ports), by name - a new interface or power port is
 `{position}`-named on a type whose interfaces are

@@ -247,6 +247,13 @@ port with several mappings keeps its first and the import notes the rest; one
 with no mapping is left out with a note. Module types don't carry front or
 rear ports, so a module-type file's are reported as skipped.
 
+**Aux ports.** The library has no aux ports; Danbyte's own `aux-ports` key
+(rows with `name`, `type` and an optional `description`) becomes the type's
+aux port templates. The type is one of the aux port types (`usb-a`, `hdmi`,
+`rj11`, …), `other` for a connector none of them fits, such as an alarm
+contact block; a type Danbyte doesn't know is left blank, with a note.
+Module types have no aux ports: a module-type file's are reported as skipped.
+
 Each file needs **add** on what it creates: a device-type file needs add on
 device types, a module-type file on module types, a rack-type file on rack
 types. A file you can't add is reported as refused and the rest of the batch

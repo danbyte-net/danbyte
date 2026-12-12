@@ -95,6 +95,13 @@ def _stack(r):
     return r.get("stack") is True
 
 
+def _aux_type(r):
+    from .devicetype_import import AUX_PORT_TYPES
+
+    t = str(r.get("type") or "").strip()
+    return t if t in AUX_PORT_TYPES else ""
+
+
 @dataclass
 class Kind:
     """One template kind a YAML section maps to."""
@@ -126,6 +133,10 @@ DEVICE_KINDS = [
     Kind("console-server-ports", "console_server_port_templates",
          "ConsoleServerPortTemplate", "console server port",
          {"type": _text("type", 32)}, dev_rel="console_server_ports"),
+    # Danbyte's key: an alarm contact, a USB or video port (type other for
+    # the rest); an unknown type is left blank.
+    Kind("aux-ports", "aux_port_templates", "AuxPortTemplate", "aux port",
+         {"type": _aux_type}, dev_rel="aux_ports"),
     Kind("power-outlets", "power_outlet_templates", "PowerOutletTemplate", "power outlet",
          {"type": _text("type", 32), "feed_leg": _text("feed_leg", 1)},
          refs={"power_port": ("power_port", "power-ports", "power_port_template")},

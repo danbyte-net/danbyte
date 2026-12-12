@@ -859,6 +859,81 @@ def apply_body_size(dt, data: dict) -> list[str]:
     return notes
 
 
+#: The DIN rail profiles a device type may mount on (api.models.DIN_PROFILE_CHOICES).
+DIN_PROFILES = ("ts35", "ts15", "g32")
+
+
+def read_mm(data: dict, key: str, *, low: int = 1):
+    """``data[key]`` as a length in mm to 0.1 (``low`` to 5000), else None."""
+    from decimal import Decimal, InvalidOperation
+
+    raw = data.get(key)
+    if raw in (None, "") or isinstance(raw, bool):
+        return None
+    try:
+        value = Decimal(str(raw)).quantize(Decimal("0.1"))
+    except (InvalidOperation, ValueError):
+        return None
+    return value if Decimal(low) <= value <= Decimal("5000") else None
+
+
+def apply_din(dt, data: dict) -> list[str]:
+    """Set a device type's DIN rail mounting from its YAML: ``din_profiles``
+    (ts35 / ts15 / g32) and ``din_rail_mm``, the rail's centreline below the
+    body's top edge. A key the YAML leaves out keeps the type's own value; a
+    profile Danbyte doesn't know is dropped with a note. A DIN-rail type
+    needs its body size (the YAML's or the type's), and devices of the type
+    already on rails keep theirs (api.din.check_type_change)."""
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from .din import check_type_change
+
+    notes: list[str] = []
+    fields: list[str] = []
+    width = read_mm(data, "width_mm") or dt.width_mm
+    height = read_mm(data, "height_mm") or dt.height_mm
+    if "din_profiles" in data:
+        raw = data.get("din_profiles")
+        if raw is None:
+            raw = []
+        if not isinstance(raw, list):
+            notes.append(f"din_profiles: {raw!r} is not a list - skipped.")
+        else:
+            for p in raw:
+                if p not in DIN_PROFILES:
+                    notes.append(f"din_profiles: {p!r} is no DIN rail profile - dropped.")
+            profiles = [p for p in DIN_PROFILES if p in raw]
+            if profiles and (width is None or height is None):
+                notes.append("din_profiles: a DIN-rail type needs width_mm and height_mm "
+                             "- skipped.")
+            elif set(profiles) != set(dt.din_profiles or []):
+                try:
+                    check_type_change(dt, width, profiles)
+                except DjangoValidationError as exc:
+                    notes.append(f"din_profiles: {' '.join(exc.messages)} Kept.")
+                else:
+                    dt.din_profiles = profiles
+                    fields.append("din_profiles")
+    if "din_rail_mm" in data:
+        raw = data.get("din_rail_mm")
+        at = None if raw in (None, "") else read_mm(data, "din_rail_mm", low=0)
+        if raw not in (None, "") and at is None:
+            notes.append(f"din_rail_mm: {raw!r} is not a length in mm - skipped.")
+        elif at is not None and height is not None and at > height:
+            notes.append(f"din_rail_mm: {at} mm is below the body ({height} mm tall) "
+                         "- skipped.")
+        elif at != dt.din_rail_mm:
+            dt.din_rail_mm = at
+            fields.append("din_rail_mm")
+    if fields:
+        dt.save(update_fields=[*fields, "updated_at"])
+        shown = ", ".join(dt.din_profiles) or "none"
+        notes.append(f"din: {shown}, rail at "
+                     f"{dt.din_rail_mm if dt.din_rail_mm is not None else 'the middle'}"
+                     f"{' mm' if dt.din_rail_mm is not None else ''} set.")
+    return notes
+
+
 def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                 replace_photos: bool = False, overwrite: bool = False, label: str = "",
                 progress=None) -> PackResult:
@@ -989,6 +1064,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                     obj = model_cls.objects.get(pk=rep["id"])
                     tr.action = "created"
                     if kind == "device-type":
+                        tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
                     # Front ports it left out, update_type reports again.
                     tr.notes += [n for n in rep.get("skipped") or []
@@ -999,6 +1075,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                     tr.name = obj.name
                     if kind == "device-type":
                         tr.notes += apply_rack_mount(obj, data)
+                        tr.notes += apply_din(obj, data)
                         tr.notes += apply_body_size(obj, data)
                 # Templates, bay module lists, lifecycle and links follow the
                 # YAML; what was changed here stays (api.model_pack_update).

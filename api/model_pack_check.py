@@ -57,6 +57,7 @@ from dataclasses import asdict, dataclass, field
 import yaml
 from django.core.exceptions import ValidationError
 
+from .anchor_names import lane_base
 from .model_pack import (
     MAX_YAML_BYTES,
     RENDER_FACES,
@@ -296,6 +297,68 @@ def port_type_mismatches(data: dict, ports: dict) -> list[str]:
             f"{n} port{'s' if n != 1 else ''} typed {type_} ({OPENING_LABELS[want]}) "
             f"{sized} (first: {name}, {max(w, h):.1f} x {min(w, h):.1f} mm)."
         )
+    return out
+
+
+def field_findings(kind: str, data: dict) -> list[tuple[str, str]]:
+    """``(level, message)`` for the YAML fields the import reads besides the
+    templates and the model: a device type's DIN rail (``din_profiles``,
+    ``din_rail_mm``) and its ``aux-ports``, as api.model_pack.apply_din and
+    the importers take them."""
+    from .devicetype_import import AUX_PORT_TYPES
+    from .model_pack import DIN_PROFILES, read_mm
+
+    out: list[tuple[str, str]] = []
+    aux = data.get("aux-ports")
+    if kind == "module-type":
+        if aux:
+            out.append(("warning", "aux-ports: module types have no aux ports - "
+                                   "the import skips them."))
+        if data.get("din_profiles") or data.get("din_rail_mm") not in (None, ""):
+            out.append(("warning", "din_profiles / din_rail_mm: a module type is not "
+                                   "DIN-rail mounted - the import skips them."))
+        return out
+    if aux is not None:
+        if not isinstance(aux, list):
+            out.append(("error", "aux-ports is not a list."))
+        else:
+            seen: set[str] = set()
+            for r in aux:
+                if not isinstance(r, dict) or r.get("name") in (None, ""):
+                    out.append(("error", "aux-ports: an entry without a name."))
+                    continue
+                name = str(r["name"])
+                if name in seen:
+                    out.append(("error", f"aux-ports: {name} is listed twice."))
+                seen.add(name)
+                t = str(r.get("type") or "")
+                if t and t not in AUX_PORT_TYPES:
+                    out.append(("error", f"aux-ports: {name} has type {t!r}, which is no "
+                                         "aux port type (other fits any)."))
+    profiles = data.get("din_profiles")
+    rail = data.get("din_rail_mm")
+    if profiles is not None:
+        if not isinstance(profiles, list):
+            out.append(("error", "din_profiles is not a list."))
+            profiles = []
+        for p in profiles:
+            if p not in DIN_PROFILES:
+                out.append(("error", f"din_profiles: {p!r} is no DIN rail profile "
+                                     f"({', '.join(DIN_PROFILES)})."))
+        if any(p in DIN_PROFILES for p in profiles):
+            for key in ("width_mm", "height_mm"):
+                if read_mm(data, key) is None:
+                    out.append(("error", f"din_profiles: a DIN-rail type needs {key}."))
+    if rail not in (None, ""):
+        at = read_mm(data, "din_rail_mm", low=0)
+        height = read_mm(data, "height_mm")
+        if at is None:
+            out.append(("error", f"din_rail_mm: {rail!r} is not a length in mm (0-5000)."))
+        elif height is not None and at > height:
+            out.append(("error", f"din_rail_mm: {at} mm is below the body "
+                                 f"({height} mm tall)."))
+        if not profiles:
+            out.append(("warning", "din_rail_mm without din_profiles does nothing."))
     return out
 
 
@@ -615,6 +678,8 @@ class _Checker:
         self.report.parts.append(row)
         if kind == "device-type":
             self.bay_modules(path, data, module_parts, row)
+        for level, message in field_findings(kind, data):
+            self.add(level, path, message, row)
         block = data.get("model3d")
         if block in (None, "", {}):
             self.add("warning", path, "No model3d block.", row)
@@ -682,7 +747,9 @@ class _Checker:
         for m in port_type_mismatches(data, ports):
             self.add("warning", path, m, row)
         for led in leds:
-            if led.startswith("port:") and led[5:] not in iface_set:
+            # A breakout lane's light, port:<name>:<n> (n 1-8), is its port's.
+            base = lane_base(led[5:], iface_set.__contains__)
+            if led.startswith("port:") and base not in iface_set:
                 self.add("error", rel, f"led:{led} matches no interface in the YAML.", row)
 
         # leds: bindings against the model's lights.

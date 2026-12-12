@@ -11,6 +11,8 @@ nearly 1:1:
     interfaces              → InterfaceTemplate (type, mgmt_only, enabled)
     console-ports           → ConsolePortTemplate
     console-server-ports    → ConsoleServerPortTemplate
+    aux-ports               → AuxPortTemplate (Danbyte's key: USB, video,
+                              alarm contacts - type ``other`` for the rest)
     power-ports             → PowerPortTemplate (maximum/allocated draw)
     power-outlets           → PowerOutletTemplate (feeds via power_port name)
     rear-ports              → RearPortTemplate (positions)
@@ -39,9 +41,14 @@ import re
 import yaml
 from django.utils.text import slugify
 
-from .dcim_choices import AIRFLOW_CHOICES, COOLING_CAPABILITY_CHOICES
+from .dcim_choices import (
+    AIRFLOW_CHOICES,
+    AUX_PORT_TYPE_CHOICES,
+    COOLING_CAPABILITY_CHOICES,
+    flatten_choices,
+)
 from .models import (
-    AuxPortTemplate,  # noqa: F401 - future: library has no aux ports (yet)
+    AuxPortTemplate,
     ConsolePortTemplate,
     ConsoleServerPortTemplate,
     DeviceBayTemplate,
@@ -69,6 +76,8 @@ UNSUPPORTED_KEYS = ["modules"]
 VALID_AIRFLOW = {value for value, _label in AIRFLOW_CHOICES}
 VALID_COOLING_CAPABILITY = {value for value, _label in COOLING_CAPABILITY_CHOICES}
 VALID_WEIGHT_UNITS = {"kg", "g", "lb", "oz"}
+#: Aux port types a YAML ``aux-ports`` row may name.
+AUX_PORT_TYPES = {value for value, _label in flatten_choices(AUX_PORT_TYPE_CHOICES)}
 
 # The library keeps elevation images beside the YAML:
 #   elevation-images/<Manufacturer>/<slug>.front.png|jpg
@@ -497,6 +506,22 @@ def import_devicetype_yaml(
         model_cls.objects.bulk_create(made)
         created[key.replace("-", "_")] = len(made)
 
+    made = []
+    for r in rows("aux-ports"):
+        if not r.get("name"):
+            continue
+        aux_type = str(r.get("type") or "").strip()
+        if aux_type and aux_type not in AUX_PORT_TYPES:
+            skipped.append(f"aux port {r.get('name')}: type {aux_type!r} not recognised "
+                           "- left blank")
+            aux_type = ""
+        made.append(AuxPortTemplate(
+            device_type=dt, name=name_of(r), type=aux_type,
+            description=str(r.get("description") or "").strip()[:255],
+        ))
+    AuxPortTemplate.objects.bulk_create(made)
+    created["aux_ports"] = len(made)
+
     made = [
         PowerPortTemplate(
             device_type=dt, name=name_of(r),
@@ -921,7 +946,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
     # report the rest.
     skipped = [
         f"{key}: not modelled on module types - skipped"
-        for key in ("console-ports", "console-server-ports",
+        for key in ("console-ports", "console-server-ports", "aux-ports",
                     "power-outlets", "module-bays")
         if data.get(key)
     ]
