@@ -456,14 +456,20 @@ def _half_up(v: float) -> int:
 def face_px(frame) -> tuple[int, int] | None:
     """The front and rear render's exact size for a face frame (mm):
     2000 px across, the height at the frame's aspect (the export spec,
-    §12). None without a frame height."""
+    §12). A body so tall that the height would pass the 4096 px an image
+    may have (a narrow DIN-rail unit) is framed 4096 px high instead, the
+    width at the aspect. None without a frame height."""
+    from .model_pack_check import MAX_IMAGE_SIDE
     from .model_projection import table
 
     w, h = frame
     if not w or not h:
         return None
     px = table()["face_width_px"]
-    return px, max(1, _half_up(px * h / w))
+    tall = _half_up(px * h / w)
+    if tall > MAX_IMAGE_SIDE:
+        return max(1, _half_up(MAX_IMAGE_SIDE * w / h)), MAX_IMAGE_SIDE
+    return px, max(1, tall)
 
 
 def _render_image(files, path, face, expect, notes):

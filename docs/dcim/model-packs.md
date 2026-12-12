@@ -538,7 +538,9 @@ model3d:
 exactly like a [generated image](#generated-images): width W is the type's
 width (0.4826 m for 19 inches, 0.2413 m for half width), height H is
 `u_height × 0.04445` m, 2000 px across and `round(2000 × H / W)` px high
-(2000 × 184 for 1U). Front looks along the model's front, rear from behind
+(2000 × 184 for 1U). A body so tall that this would pass 4096 px - a narrow
+DIN-rail unit - is framed 4096 px high and `round(4096 × W / H)` px across
+instead (1877 × 4096 for a 71.2 × 155.4 mm unit). Front looks along the model's front, rear from behind
 and not mirrored. The 3D view is 1600 × 1200 from the front right, a little
 above. All three are WebP or PNG with a transparent background. The full
 contract for whoever renders the pack is the export spec's section 12

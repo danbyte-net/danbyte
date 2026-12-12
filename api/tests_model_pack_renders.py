@@ -514,3 +514,19 @@ class MatchHandMadeTypeTests(TestCase):
         hit, _ = _match(DeviceType, self.tenant, {
             "manufacturer": "Cisco", "model": "Catalyst 9300-48P", "part_number": "C9300-48P"})
         self.assertEqual(hit, real)
+
+
+class FacePxTests(SimpleTestCase):
+    def test_2000_across_at_the_frames_aspect(self):
+        from .model_pack import face_px
+
+        self.assertEqual(face_px((482.6, 43.6)), (2000, 181))
+        self.assertEqual(face_px((100, 174.4)), (2000, 3488))
+
+    def test_a_tall_narrow_body_is_framed_4096_high(self):
+        from .model_pack import face_px
+
+        # A DIN-rail unit 71.2 mm wide, 155.4 mm high: 2000 across would
+        # be 4365 high, past the 4096 an image may have.
+        self.assertEqual(face_px((71.2, 155.4)), (1877, 4096))
+        self.assertIsNone(face_px((71.2, None)))
