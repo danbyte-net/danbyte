@@ -257,8 +257,8 @@ BASE_IMAGE_REGISTRY=harbor.example.com/dockerhub-proxy/library
 
 The compose files use it for `postgres` and `redis` and pass it to the build,
 so the next `build` pulls `node`, `nginx` and `python` from there too. The
-mirror needs the same tags (`postgres:17`, `redis:7`, `node:22-slim`,
-`nginx:1.27.5-alpine`, `python:3.13-slim`). A plain `docker build` takes it as
+mirror needs the same tags (`postgres:17`, `redis:7`, `node:22-trixie-slim`,
+`nginx:1.30.9-alpine`, `python:3.13-slim`). A plain `docker build` takes it as
 `--build-arg BASE_IMAGE_REGISTRY=…`.
 
 ## TLS

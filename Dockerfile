@@ -20,7 +20,10 @@
 ARG BASE_IMAGE_REGISTRY=public.ecr.aws/docker/library
 
 # ─── 1. Build the SPA ────────────────────────────────────────────────────────
-FROM ${BASE_IMAGE_REGISTRY}/node:22-slim AS frontend
+FROM ${BASE_IMAGE_REGISTRY}/node:22-trixie-slim AS frontend
+# The shipped stages take the distribution's security fixes that are newer
+# than the base image; container.yml scans each image before it is pushed.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -43,8 +46,9 @@ RUN zensical build
 # `/` to the `frontend` service (vite preview) and serves only `/assets/`. A
 # self-signed cert is baked in so browsers that force HTTPS still connect (they
 # show a one-time warning); terminate real TLS in front for production.
-FROM ${BASE_IMAGE_REGISTRY}/nginx:1.27.5-alpine AS web
-RUN apk add --no-cache openssl \
+FROM ${BASE_IMAGE_REGISTRY}/nginx:1.30.9-alpine AS web
+RUN apk upgrade --no-cache \
+    && apk add --no-cache openssl \
     && mkdir -p /etc/nginx/tls \
     && openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
         -keyout /etc/nginx/tls/key.pem -out /etc/nginx/tls/cert.pem \
@@ -105,6 +109,7 @@ WORKDIR /app
 # DWG converter runs only inside it: without working namespaces on the
 # workers, DWG is refused (docs/getting-started/docker.md, #424).
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         build-essential libpq-dev libldap2-dev libsasl2-dev libssl-dev \
         curl iputils-ping traceroute mtr-tiny dnsutils snmp fping \
