@@ -319,3 +319,23 @@ class ShortTermTests(_Base):
             with self.subTest(q=q):
                 self.assertEqual(self._ranked(q)[0], self._full(q))
 
+
+
+class IntegerKeyRebuildTests(_Base):
+    def test_a_rebuild_keeps_tags_and_drops_a_gone_one(self):
+        from core.models import Tag
+
+        from .models import SearchEntry
+        from .search_index import rebuild
+
+        tenant = self.tenant
+        tag = Tag.objects.create(tenant=tenant, name="keep", slug="keep")
+        rebuild(["tag"])
+        self.assertTrue(SearchEntry.objects.filter(object_type="tag",
+                                                   object_id=uuid.UUID(int=tag.pk)).exists())
+        SearchEntry.objects.create(object_type="tag", object_id=uuid.UUID(int=999999),
+                                   tenant=tenant, title="gone", url="/tags/999999")
+        rebuild(["tag"])
+        tags = SearchEntry.objects.filter(object_type="tag")
+        self.assertFalse(tags.filter(object_id=uuid.UUID(int=999999)).exists())
+        self.assertTrue(tags.filter(object_id=uuid.UUID(int=tag.pk)).exists())

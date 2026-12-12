@@ -16,6 +16,7 @@ import contextvars
 import logging
 import re
 import unicodedata
+import uuid
 from dataclasses import dataclass
 
 from django.apps import apps
@@ -688,9 +689,15 @@ def rebuild(slugs=None, *, log=None) -> dict[str, int]:
                 if skipped:
                     SearchEntry.objects.filter(object_type=slug, object_id__in=skipped).delete()
             total += len(rows)
-        SearchEntry.objects.filter(object_type=slug).exclude(
-            Exists(model.objects.filter(pk=OuterRef("object_id")))
-        ).delete()
+        gone = SearchEntry.objects.filter(object_type=slug)
+        if model._meta.pk.get_internal_type() == "UUIDField":
+            gone = gone.exclude(Exists(model.objects.filter(pk=OuterRef("object_id"))))
+        else:
+            # An integer key (tags) is stored as UUID(int=pk), so it can't be
+            # joined; such types are small, so compare the ids directly.
+            gone = gone.exclude(object_id__in=[
+                uuid.UUID(int=pk) for pk in model.objects.values_list("pk", flat=True)])
+        gone.delete()
         counts[slug] = total
         if log:
             log(f"{slug}: {total}")
