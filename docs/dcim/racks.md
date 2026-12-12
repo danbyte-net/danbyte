@@ -654,9 +654,13 @@ the cables along their ways:
   fingers at their pitch for a finger manager or D-ring), and an entry as a
   framed opening with its brush.
 - **Cables along their ways.** Each stored way is drawn from its port (the
-  drawn cord's end, where there is one) along the face to its manager, into
-  it at the port's unit, along it, and to the far port or under the roof
-  (over the floor) to its entry and out. Cables sharing a manager lie side by
+  drawn cord's end, where there is one) straight out past the seated plug
+  and a bend's clearance, then down to a lane just under the panel's port
+  rows (over the top row when the run heads up), along that lane in front
+  of the plugs to its manager, into it, along it, and to the far port the
+  same way mirrored, or under the roof (over the floor) to its entry and
+  out. Cords off one panel fan out a cable's width apart in depth, then in
+  height, the one nearest the manager innermost, so they read as a bundle. Cables sharing a manager lie side by
   side in its inside, in lanes fixed by cable, one diameter apart and never
   outside it. Colour is the cable's; thickness its outer diameter, else its
   type's (Cat6 6.1 mm, fibre 3 mm, a DAC 4.5 mm, a power cord 8 mm).

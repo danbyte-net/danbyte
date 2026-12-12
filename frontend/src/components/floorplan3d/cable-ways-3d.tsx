@@ -19,13 +19,18 @@ import type { CableWayStore } from "@/lib/cable-way-store"
 
 import { portLocal } from "./cable-trace-3d"
 import { DEVICE_SELECTED } from "./device-mesh"
+import { PLUG_REACH_M } from "./device-model-port-markers"
 import { KeepInView } from "./keep-in-view"
 import { GHOST_OPACITY } from "./port-plugs"
 import { PLUG_RENDER_ORDER } from "./plug-overlay"
 import {
   bundles,
+  dressAnchor,
+  fanPlaces,
   isManager,
+  PLUG_DEFAULT_M,
   pathwayFills,
+  portRowsM,
   rackFrameM,
   rackLanes,
   rackLocal,
@@ -42,7 +47,8 @@ import type {
   Vec3,
   WayRun,
 } from "./way-geometry"
-import type { SceneRack, Tier } from "./world"
+import { deviceBoxM, rackFootprintM, syntheticPortMarkers } from "./world"
+import type { SceneDevice, SceneRack, Tier } from "./world"
 
 export interface CableWaysScene {
   store: CableWayStore
@@ -132,27 +138,99 @@ export function RackCableWays({
   const lanes = useMemo(() => rackLanes(pathways, ways), [pathways, ways])
   const drawn = useMemo(() => {
     const devices = new Map(rack.devices.map((d) => [d.id, d]))
-    const anchor = (
+    const { width, depth: rackDepth } = rackFootprintM(rack)
+    // A port's anchor as it is drawn: the cord's lead where there is one
+    // (its `cable` empty is already past the plug), else out of the face
+    // past the plug its model seats (or a plain plug's reach).
+    const raw = (
       end: SceneWay["ends"][number] | undefined
-    ): PortAnchor | null => {
+    ): {
+      p: Vec3
+      stub: Vec3
+      plugM: number
+      rear: boolean
+      dev: SceneDevice
+    } | null => {
       if (!end) return null
-      const cord = cords?.get(end.device, end.port) ?? null
-      if (cord && toLocal) {
-        const [at, lead] = cordLead(cord)
-        return { p: toLocal(at), stub: toLocal(lead) }
-      }
       const dev = devices.get(end.device)
       if (!dev) return null
       const at = portLocal(rack, dev, end.port)
-      return at ? { p: at.p, stub: at.stub } : null
+      const cord = cords?.get(end.device, end.port) ?? null
+      if (cord && toLocal) {
+        const [p, lead] = cordLead(cord)
+        const rear = at?.rear ?? false
+        return { p: toLocal(p), stub: toLocal(lead), plugM: 0, rear, dev }
+      }
+      if (!at) return null
+      // A strip's outlet keeps its own stub to the rail lane.
+      const plugM = at.strip ? -1 : dev.model ? PLUG_REACH_M : PLUG_DEFAULT_M
+      return { p: at.p, stub: at.stub, plugM, rear: at.rear, dev }
     }
-    const out: Drawn[] = []
-    for (const way of ways) {
+    // The port rows of the device's panel the port is on.
+    const rowsOf = (dev: SceneDevice, rear: boolean) => {
+      const box = deviceBoxM(rack, dev, width, rackDepth)
+      const marks = rear
+        ? [...(dev.image_ports?.rear ?? []), ...syntheticPortMarkers(dev)]
+        : (dev.image_ports?.front ?? [])
+      return portRowsM(box, marks)
+    }
+    const ends = ways.map((way) => {
       const a = way.ends.find((e) => e.end === "A")
       const b = way.ends.find((e) => e.end === "B")
-      const start = anchor(way.end === "B" ? b : a)
-      if (!start) continue
-      const far = way.end === "AB" ? anchor(b) : null
+      return {
+        way,
+        start: raw(way.end === "B" ? b : a),
+        far: way.end === "AB" ? raw(b) : null,
+      }
+    })
+    // Each cord's place in its panel's fan, nearest its manager first.
+    const managerX = (way: SceneWay): number | null => {
+      for (const h of way.hops) {
+        const p = pathways.get(h.key)
+        if (p && p.kind === "vertical")
+          return rackLocal(depth, (p.geo as ManagerGeo).cx, 0, 0)[0]
+      }
+      return null
+    }
+    const fan = fanPlaces(
+      ends.flatMap(({ way, start, far }) => {
+        const mx = managerX(way)
+        return (
+          [
+            ["s", start],
+            ["f", far],
+          ] as const
+        ).flatMap(([tag, e]) =>
+          e
+            ? [
+                {
+                  key: `${way.id}|${tag}`,
+                  group: `${e.dev.id}|${Math.sign(e.stub[2] - e.p[2])}`,
+                  dist: mx == null ? e.p[0] : Math.abs(e.p[0] - mx),
+                },
+              ]
+            : []
+        )
+      })
+    )
+    const dressed = (
+      way: SceneWay,
+      tag: "s" | "f",
+      e: NonNullable<(typeof ends)[number]["start"]>
+    ): PortAnchor =>
+      e.plugM < 0
+        ? { p: e.p, stub: e.stub }
+        : dressAnchor(e, {
+            plugM: e.plugM,
+            rows: rowsOf(e.dev, e.rear),
+            fan: fan.get(`${way.id}|${tag}`) ?? 0,
+            diaMm: wayDiameterMm(way.type, way.outer_diameter_mm),
+          })
+    const out: Drawn[] = []
+    for (const { way, start: s0, far: f0 } of ends) {
+      if (!s0) continue
+      const start = dressed(way, "s", s0)
+      const far = f0 ? dressed(way, "f", f0) : null
       if (way.exit === "port" && !far) continue
       const run = wayRun({
         depthM: depth,

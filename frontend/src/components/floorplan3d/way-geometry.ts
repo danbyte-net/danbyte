@@ -232,10 +232,138 @@ export function innerSize(p: ScenePathway & { geo: ManagerGeo }): {
 // ── a way's run ─────────────────────────────────────────────────────────────
 
 /** A port's anchor in the rack's frame (m): the port and the end of its
- * stub out of the face (cable-trace-3d portLocal, or a cord's lead). */
+ * stub out of the face (cable-trace-3d portLocal, or a cord's lead), and
+ * how its cord is dressed (`dressAnchor`). */
 export interface PortAnchor {
   p: Vec3
   stub: Vec3
+  dress?: PortDress
+}
+
+/** How a cord leaves its port (rack frame, m): straight out along `n` by
+ * `out` (the seated plug and a bend's clearance), then down to `lo` or up
+ * to `hi` - just under the device's lowest port row, just over its top
+ * one - and along that lane in front of the faceplate. `fan` is the
+ * cord's place among the cords dressed off the same panel, `pitch` how
+ * far apart they lie. */
+export interface PortDress {
+  n: Vec3
+  out: number
+  lo: number
+  hi: number
+  fan: number
+  pitch: number
+}
+
+/** A cord's bend clearance past its plug (m). */
+export const LEAD_CLEARANCE_M = 0.02
+/** A seated plug's reach when its part is not known (m). */
+export const PLUG_DEFAULT_M = 0.04
+/** How many cords fan out in depth before the next row of them (and how
+ * many places in all before they repeat). */
+export const FAN_DEPTH = 4
+export const FAN_SLOTS = 16
+
+/** A port row's bottom and top (rack frame y, m) on a device's panel from
+ * its markers (fractions, y down from the top, centres) - `box` is the
+ * device's (world deviceBoxM). Null without markers. */
+export function portRowsM(
+  box: { y: number; h: number; boxH: number },
+  marks: readonly { y: number; h: number }[]
+): { lo: number; hi: number } | null {
+  if (!marks.length) return null
+  const bottom = Math.max(...marks.map((m) => m.y + m.h / 2))
+  const top = Math.min(...marks.map((m) => m.y - m.h / 2))
+  const at = (f: number) => box.y + box.h / 2 + (0.5 - f) * box.boxH
+  return { lo: at(bottom), hi: at(top) }
+}
+
+/**
+ * A port's anchor dressed like a patch cord: out along its stub's way
+ * (the face's normal, or a cord's lead) by `plugM` and a bend clearance,
+ * to lanes a cable's radius and a hair under `rows.lo` and over
+ * `rows.hi` (the panel's port rows; without them, a centimetre and a half
+ * either side of the port). `fan` and `diaMm` space the cords that share
+ * the lane.
+ */
+export function dressAnchor(
+  a: { p: Vec3; stub: Vec3 },
+  opts: {
+    plugM: number
+    rows: { lo: number; hi: number } | null
+    fan: number
+    diaMm: number
+  }
+): PortAnchor {
+  const d: Vec3 = [a.stub[0] - a.p[0], a.stub[1] - a.p[1], a.stub[2] - a.p[2]]
+  const l = Math.hypot(d[0], d[1], d[2])
+  const n: Vec3 = l > 1e-9 ? [d[0] / l, d[1] / l, d[2] / l] : [0, 0, -1]
+  const r = opts.diaMm / 2000 + 0.003
+  const y = a.p[1]
+  const lo = Math.min((opts.rows?.lo ?? y - 0.012) - r, y - 0.008)
+  const hi = Math.max((opts.rows?.hi ?? y + 0.012) + r, y + 0.008)
+  return {
+    p: a.p,
+    stub: a.stub,
+    dress: {
+      n,
+      out: opts.plugM + LEAD_CLEARANCE_M,
+      lo,
+      hi,
+      fan: Math.max(0, opts.fan),
+      pitch: (opts.diaMm + 1) / 1000,
+    },
+  }
+}
+
+/** The points from a port to its lane (port first): out along the normal,
+ * then down (up) to the lane, both by the cord's place in the fan. An
+ * undressed anchor: the port and its stub. */
+export function leadOut(a: PortAnchor, side: "below" | "above"): Vec3[] {
+  const d = a.dress
+  if (!d) return [a.p, a.stub]
+  const k = d.fan % FAN_SLOTS
+  const depthK = k % FAN_DEPTH
+  const rowK = Math.floor(k / FAN_DEPTH)
+  const out = d.out + depthK * d.pitch
+  const o: Vec3 = [
+    a.p[0] + d.n[0] * out,
+    a.p[1] + d.n[1] * out,
+    a.p[2] + d.n[2] * out,
+  ]
+  const y = side === "below" ? d.lo - rowK * d.pitch : d.hi + rowK * d.pitch
+  return [a.p, o, [o[0], y, o[2]]]
+}
+
+/** Which lane a dressed end takes toward `targetY`: over its top row when
+ * the run goes up past it, else under its lowest. */
+function sideToward(a: PortAnchor, targetY: number): "below" | "above" {
+  return a.dress && targetY > a.dress.hi ? "above" : "below"
+}
+
+/**
+ * Each cord's place in its panel's fan (`PortDress.fan`): the cords off
+ * one panel (`group`), nearest their manager first (`dist`), then by
+ * cable - so a cord from further along the row lies outside (or under)
+ * the ones it passes, never through their drops.
+ */
+export function fanPlaces(
+  items: readonly { key: string; group: string; dist: number }[]
+): Map<string, number> {
+  const by = new Map<string, { key: string; dist: number }[]>()
+  for (const it of items) {
+    let g = by.get(it.group)
+    if (!g) by.set(it.group, (g = []))
+    g.push(it)
+  }
+  const out = new Map<string, number>()
+  for (const g of by.values()) {
+    g.sort(
+      (a, b) => a.dist - b.dist || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    )
+    g.forEach((it, i) => out.set(it.key, i))
+  }
+  return out
 }
 
 /** How far a way leaves its entry before the room's run takes over (m). */
@@ -273,23 +401,37 @@ export interface WayRun {
 }
 
 /**
- * The run of one way through its rack: out of the port's stub, along the
- * face to its first manager (through a horizontal manager at its unit when
- * the way names one), into its lane there at the port's height, along the
- * manager, then to the far port or up (down) to the entry it leaves by -
- * under the roof (over the floor) to the opening, through it and a little
- * past. Runs square: every leg changes one or two axes, beside the gear,
- * not through it. A hop whose pathway the rack no longer shows is skipped.
+ * The run of one way through its rack: out of the port - a dressed one
+ * (`dressAnchor`) straight out past its plug, then down (up) to a lane
+ * under (over) the panel's port rows, in front of the faceplate - along
+ * that lane to its first manager (through a horizontal manager at its unit
+ * when the way names one), into its lane there, along the manager, then
+ * to the far port the same way mirrored, or up (down) to the entry it
+ * leaves by - under the roof (over the floor) to the opening, through it
+ * and a little past. Runs square: every leg changes one or two axes,
+ * beside the gear, not through it. A hop whose pathway the rack no longer
+ * shows is skipped.
  */
 export function wayRun(input: WayRunInput): WayRun {
   const { depthM, heightM, baseM, topUnitM, pathways, way, lanes, start, far } =
     input
   const L = (x: number, y: number, z: number) => rackLocal(depthM, x, y, z)
-  const pts: Vec3[] = [start.p, start.stub]
+  // The far end's lead, mirrored: toward where the run comes from.
+  const farLead =
+    far && way.exit === "port"
+      ? leadOut(far, sideToward(far, start.p[1]))
+      : null
+  const farY = farLead ? farLead[farLead.length - 1][1] : null
+  const first = way.hops.findIndex((h) => pathways.has(h.key))
+  const startLead = leadOut(
+    start,
+    sideToward(start, startTargetY(input, first, farY))
+  )
+  const pts: Vec3[] = [...startLead]
   const spans: WayRun["spans"] = []
+  let cur: Vec3 = startLead[startLead.length - 1]
   // The depth (rack frame z) the run moves across the face at.
-  const faceZ = start.stub[2]
-  let cur: Vec3 = start.stub
+  const faceZ = cur[2]
   let exitAt: Vec3 | null = null
   const laneOf = (key: string): Lane =>
     lanes.get(key)?.get(way.cable_id) ?? { u: 0, v: 0, layer: 0 }
@@ -309,7 +451,7 @@ export function wayRun(input: WayRunInput): WayRun {
       const g = p.geo as ManagerGeo
       const lane = laneOf(p.key)
       const [lx, , lz] = L(g.cx + lane.u, g.cy + lane.v, 0)
-      const yLeave = leaveY(input, i, cur[1])
+      const yLeave = leaveY(input, i, cur[1], farY)
       if (g.open === "ends") {
         // A closed channel: in at its end, beside it until then.
         const endY = yLeave >= cur[1] ? g.z1 / 1000 : g.z0 / 1000
@@ -333,7 +475,7 @@ export function wayRun(input: WayRunInput): WayRun {
       const [cx, , cz] = L(g.x, g.y, 0)
       if (far && i === way.hops.length - 1) continue
       // A PDU's own cord: along its channel.
-      const y = leaveY(input, i, cur[1])
+      const y = leaveY(input, i, cur[1], farY)
       pts.push([cx, cur[1], faceZ], [cx, cur[1], cz], [cx, y, cz])
       cur = [cx, y, cz]
       continue
@@ -358,25 +500,18 @@ export function wayRun(input: WayRunInput): WayRun {
       continue
     }
   }
-  if (way.exit === "port" && far) {
+  if (farLead) {
+    // Lane → out of the face → port, the start's lead mirrored.
+    const back = [...farLead].reverse()
+    const lane = back[0]
     if (spans.length) {
-      // Out of the manager at the far port's height, to its face, along it.
-      pts.push(
-        [cur[0], far.stub[1], cur[2]],
-        [cur[0], far.stub[1], far.stub[2]],
-        far.stub,
-        far.p
-      )
+      // Out of the manager at the far lane's height, to its depth, along it.
+      pts.push([cur[0], lane[1], cur[2]], [cur[0], lane[1], lane[2]], ...back)
     } else {
       // No manager (a cord to a PDU in its channel, a patch through a
-      // horizontal manager): across at the port's height to beside the far
+      // horizontal manager): across at the run's height to beside the far
       // port, then up or down there - beside the gear, never through it.
-      pts.push(
-        [far.stub[0], cur[1], cur[2]],
-        [far.stub[0], far.stub[1], cur[2]],
-        far.stub,
-        far.p
-      )
+      pts.push([lane[0], cur[1], cur[2]], [lane[0], lane[1], cur[2]], ...back)
     }
   } else if (!exitAt && (way.exit === "top" || way.exit === "bottom")) {
     // An open frame: out over the top (under the bottom) of the manager.
@@ -390,10 +525,35 @@ export function wayRun(input: WayRunInput): WayRun {
   return { points: squared(pts), exit: exitAt, spans }
 }
 
-/** The height (rack frame y, m) a way leaves hop `i` at: the far port's,
- * the next hop's (an entry: the manager's end toward it), else the hop's
- * own `leave_u` end of the manager. */
-function leaveY(input: WayRunInput, i: number, curY: number): number {
+/** Where the run heads first from its port (rack frame y, m), to pick
+ * the lane it dresses on: its first hop's height (a horizontal manager's,
+ * an entry's end, the height it leaves a manager at), else the far
+ * port's. */
+function startTargetY(
+  input: WayRunInput,
+  first: number,
+  farY: number | null
+): number {
+  const { pathways, way, start, heightM } = input
+  if (first < 0) return farY ?? start.p[1]
+  const p = pathways.get(way.hops[first].key)!
+  if (p.kind === "horizontal") {
+    const g = p.geo as ManagerGeo
+    return (g.z0 + g.z1) / 2000
+  }
+  if (p.kind === "entry") return p.surface === "bottom" ? 0 : heightM
+  return leaveY(input, first, start.p[1], farY)
+}
+
+/** The height (rack frame y, m) a way leaves hop `i` at: the far port's
+ * lane (`farY`), the next hop's (an entry: the manager's end toward it),
+ * else the hop's own `leave_u` end of the manager. */
+function leaveY(
+  input: WayRunInput,
+  i: number,
+  curY: number,
+  farY: number | null
+): number {
   const { way, pathways, far, heightM } = input
   const p = pathways.get(way.hops[i].key)
   const next = way.hops.slice(i + 1).find((h) => pathways.has(h.key))
@@ -408,7 +568,7 @@ function leaveY(input: WayRunInput, i: number, curY: number): number {
       return (ng.z0 + ng.z1) / 2000
     }
   }
-  if (far && way.exit === "port") return far.stub[1]
+  if (far && way.exit === "port") return farY ?? far.stub[1]
   if (way.exit === "top") return z1
   if (way.exit === "bottom") return z0
   return curY
