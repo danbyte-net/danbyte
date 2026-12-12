@@ -403,9 +403,9 @@ cellular) are left out.
 | Component | Where | Laid out |
 |---|---|---|
 | Interfaces | Front | A block per connector; ten or more pair up, 1 over 2, as on a switch. A light beside each port and a system light. Management interfaces in their own block. |
-| Front ports | Front | Rows of up to 24, left to right, as on a patch panel. |
+| Front ports | Front | Rows of up to 24, left to right, as on a patch panel. A panel with room spreads them towards a real panel's pitch (up to 17.5 mm, 10 mm between groups of six, at most 90% of its width) and, with a unit per row, puts one row in each unit. |
 | Console, console server and aux ports, power outlets | Front | A block each. |
-| Rear ports, power ports (inlets) | Rear | The same blocks on the rear face. |
+| Rear ports, power ports (inlets) | Rear | The same blocks on the rear face. A rear port that front ports map to sits right behind them, as on a real panel - a trunk such as an MPO centred behind its front ports - and the rest fill the face around them; a face where that doesn't fit is laid out in blocks. |
 | Module bays | Front | Equal slots sharing the face, each with a blank plate. |
 
 Each port carries a small printed number, the last number in its name. A

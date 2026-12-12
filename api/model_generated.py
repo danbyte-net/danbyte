@@ -47,8 +47,9 @@ import time
 import uuid
 
 #: 2: port parts (api.port_parts), and port frames as a scan's (X = up ×
-#: out, so a plug seats upright on the front too).
-GENERATOR_VERSION = 2
+#: out, so a plug seats upright on the front too). 3: rear ports behind the
+#: front ports that map to them; a patch panel's ports spread over its face.
+GENERATOR_VERSION = 3
 #: A generated model is fitted as authored: its own size, in metres.
 OPTIONS = {"fit": "native", "up": "y", "front": "-z"}
 
@@ -98,6 +99,12 @@ LABEL_BAND_MM = 3.2
 #: every six columns on a patch panel - loose, tight and tightest.
 GAP_LEVELS = ((2.0, 8.0, 3.0), (1.0, 5.0, 0.0), (0.4, 3.0, 0.0))
 ROW_GAP_MM = 1.0
+#: A patch panel with room spreads its ports towards a real panel's pitch
+#: and gap between groups of six, filling up to this share of its width,
+#: and puts one row in each unit when it has a unit per row.
+PANEL_PITCH_MM = 17.5
+PANEL_GANG_MM = 10.0
+PANEL_FILL = 0.9
 BAY_GAP_MM = 2.0
 BAY_MIN_W_MM = 30.0
 BAY_MIN_H_MM = 12.0
@@ -177,6 +184,7 @@ def spec_of(owner) -> dict:
 
     module = isinstance(owner, ModuleType)
     skip = _no_opening_types()
+    rears = {r.id: r.name for r in owner.rear_port_templates.all()}
     ports = []
     for kind, rel, face in (_MODULE_KINDS if module else _DEVICE_KINDS):
         rows = sorted(getattr(owner, rel).all(), key=lambda r: natural_key(r.name))
@@ -190,6 +198,9 @@ def spec_of(owner) -> dict:
                     "mgmt": bool(getattr(r, "mgmt_only", False))}
             if kind in ("front-port", "rear-port"):
                 port["positions"] = int(getattr(r, "positions", 1) or 1)
+            if kind == "front-port" and r.rear_port_template_id in rears:
+                port["rear"] = rears[r.rear_port_template_id]
+                port["rear_position"] = int(r.rear_port_position or 1)
             ports.append(port)
     if module:
         return {"kind": "module", "ports": ports, "bays": []}
@@ -242,6 +253,16 @@ class _Face:
             cy = self.y0 + self.h - lx
             return cx, cy, h, w
         return self.xdir * (lx - self.length / 2), self.y0 + ly, w, h
+
+    def local(self, cx: float, cy: float) -> tuple[float, float]:
+        """A world point on a wide face (m) → layout ``(lx, ly)`` (mm)."""
+        return (cx / self.xdir + self.length / 2) * 1000, (cy - self.y0) * 1000
+
+    def local_rect(self, rect) -> tuple[float, float, float, float]:
+        """A world rect on a wide face → layout ``(x0, y0, x1, y1)`` (mm)."""
+        cx, cy, w, h = rect
+        lx, ly = self.local(cx, cy)
+        return lx - w * 500, ly - h * 500, lx + w * 500, ly + h * 500
 
     def slab(self, mat, rect, near: float, far: float = 0.0):
         """A box on the face: ``rect`` (world centre and size) from ``far``
@@ -441,6 +462,19 @@ class _Builder:
         self.hollow = hollow
         self.holes: dict[str, list] = {FRONT: [], REAR: []}
         self.used: set[str] = set()
+        #: Every opening drawn, by face (world rects).
+        self.rects: dict[str, list] = {FRONT: [], REAR: []}
+
+    def merge(self, other: _Builder, face: str):
+        """What ``other`` laid out on ``face`` (its ports, openings and
+        numbers), added to this model."""
+        self.boxes.extend(other.boxes)
+        self.holes[face].extend(other.holes[face])
+        self.rects[face].extend(other.rects[face])
+        self.labels.extend(other.labels)
+        self.used |= other.used
+        for name, entry in other.ports.items():
+            self.ports.setdefault(name, entry)
 
     def port(self, face: _Face, p: dict, box: str, lx: float, ly: float,
              w: float, h: float, part: str | None = None, flip: bool = False):
@@ -451,6 +485,7 @@ class _Builder:
         rect = face.rect(lx, ly, w, h)
         cx, cy, _w, _h = rect
         up = face.up(flip)
+        self.rects[face.face].append(rect)
         if part:
             self.holes[face.face].append(rect)
         else:
@@ -519,36 +554,75 @@ def _mouths(glyph: str, w: float, h: float) -> list[tuple[float, float, float, f
     return [(0, 0, w - 2 * inset, h - 2 * inset)]
 
 
+def _spread_steps(g: dict, rows: int, level: int) -> tuple[float, float]:
+    """How much a panel block's column pitch and gap between groups of six
+    can grow (mm) towards a real panel's."""
+    if not g["row_major"]:
+        return 0.0, 0.0
+    gang = GAP_LEVELS[level][2]
+    return (max(0.0, PANEL_PITCH_MM - g["w"] - _col_gap(g, level)),
+            max(0.0, PANEL_GANG_MM - gang) if gang else 0.0)
+
+
+def _spread_gain(g: dict, rows: int, level: int) -> float:
+    cols = math.ceil(len(g["ports"]) / rows)
+    dp, dg = _spread_steps(g, rows, level)
+    return (cols - 1) * dp + ((cols - 1) // 6) * dg
+
+
 def _place_ports(b: _Builder, face: _Face, groups: list[dict], x0: float, y0: float,
-                 width: float, height: float, centre: bool, leds: bool = False):
+                 width: float, height: float, centre: bool, leds: bool = False,
+                 spread: bool = False):
     """``groups`` laid out in the band from ``(x0, y0)``, ``width`` x
     ``height`` (layout mm): blocks left to right, each centred up the
-    band. Returns the width used."""
+    band. ``spread`` (a patch panel's face): with room to spare, the
+    columns spread towards a real panel's pitch and the rows one to a unit.
+    Returns the width used."""
     plan = _plan(groups, width, height)
     if not groups:
         return 0.0
     s = plan["scale"]
     _gap, block_gap, gang = (v * s for v in GAP_LEVELS[plan["level"]])
-    x = x0 + ((width - plan["width"]) / 2 if centre else 0.0)
+    used, t = plan["width"], 0.0
+    spread = spread and not face.vertical and plan["scale"] >= 1.0 and plan["level"] == 0
+    if spread:
+        grow = sum(_spread_gain(g, r, 0) for g, r in zip(groups, plan["rows"], strict=True))
+        room = min(width, PANEL_FILL * face.length * 1000) - used
+        if grow > 0 and room > 0:
+            t = min(1.0, room / grow)
+            used += t * grow
+    units = int((face.short * 1000 + U_CLEARANCE_MM) / U_MM + 1e-6)
+    x = x0 + ((width - used) / 2 if centre else 0.0)
     for g, rows, labels in zip(groups, plan["rows"], plan["labels"], strict=True):
         n = len(g["ports"])
         cols = math.ceil(n / rows)
         pw, ph = g["w"] * s, g["h"] * s
-        gap = _col_gap(g, plan["level"]) * s
+        dp, dg = _spread_steps(g, rows, plan["level"]) if spread else (0.0, 0.0)
+        gap = _col_gap(g, plan["level"]) * s + t * dp
+        g_gang = gang + t * dg
         row_gap = _row_gap(g) * s
         band = LABEL_BAND_MM * s if labels else 0.0
         bh = _block_h(g, rows, labels) * s
+        pitch_y = ph + band + row_gap
         top = y0 + (height + bh) / 2
-        bw = _block_w(g, rows, plan["level"]) * s
+        if spread and g["row_major"] and 1 < rows <= units:
+            # One row to a unit, where the face has them: the openings
+            # (not their numbers) centred, so each sits mid-unit.
+            tall = (rows - 1) * max(pitch_y, U_MM) + ph + band
+            if tall + band <= height + 1e-9:
+                pitch_y = max(pitch_y, U_MM)
+                top = y0 + (height + tall + band) / 2
+        bw = _block_w(g, rows, plan["level"]) * s + (
+            t * _spread_gain(g, rows, plan["level"]) if spread else 0.0)
         for i, p in enumerate(g["ports"]):
             if g["row_major"]:
                 row, col = divmod(i, cols)
             else:
                 col, row = divmod(i, rows)
-            gangs = (col // 6) * gang if g["row_major"] and gang else 0.0
+            gangs = (col // 6) * g_gang if g["row_major"] and gang else 0.0
             lx = x + col * (pw + gap) + gangs + pw / 2
             if g["row_major"]:
-                cy = top - row * (ph + band + row_gap) - band - ph / 2
+                cy = top - row * pitch_y - band - ph / 2
             else:
                 cy = top - band - row * (ph + row_gap) - ph / 2
             # A switch's two-row bank: the lower row's parts turned over,
@@ -573,7 +647,7 @@ def _place_ports(b: _Builder, face: _Face, groups: list[dict], x0: float, y0: fl
                         b.led(face, f"port:{p['name']}", lx - pw / 2 + lw / 2 + 0.3 * s,
                               ly, lw, lh)
         x += bw + block_gap
-    return plan["width"]
+    return used
 
 
 # ── bays ────────────────────────────────────────────────────────────────────
@@ -772,7 +846,7 @@ def _lay_face(b: _Builder, face: _Face, ports: list[dict], bays: list[dict],
         # The system light, in the left margin.
         b.led(face, "SYS", m / 2, my + short - LED_MM[1], LED_MM[0], LED_MM[1])
     if not bays:
-        _place_ports(b, face, groups, m, my, length, short, centre, leds)
+        _place_ports(b, face, groups, m, my, length, short, centre, leds, finish == "panel")
         return
     if not groups:
         _place_bays(b, face, bays, m, my, length, short, _mm(size["d"]))
@@ -798,6 +872,119 @@ def _lay_face(b: _Builder, face: _Face, ports: list[dict], bays: list[dict],
     used = _place_ports(b, face, groups, m, my, width, short, False, leds)
     x = m + used + GAP_LEVELS[0][1]
     _place_bays(b, face, bays, x, my, m + length - x, short, _mm(size["d"]))
+
+
+#: A rear port that can't sit right behind its fronts looks this finely for
+#: the nearest free spot.
+BEHIND_STEP_MM = 0.5
+
+
+def _behind(spec: dict) -> dict[str, list[dict]]:
+    """The front ports that map to each rear port, by the rear port's name."""
+    out: dict[str, list[dict]] = {}
+    for p in spec["ports"]:
+        if p["kind"] == "front-port" and p.get("rear"):
+            out.setdefault(p["rear"], []).append(p)
+    return out
+
+
+def _clear(r, rects, eps: float = 1e-6) -> bool:
+    """``r`` overlaps none of ``rects`` (they may touch, as parts at their
+    pitch do)."""
+    return not any(r[0] < o[2] - eps and o[0] < r[2] - eps
+                   and r[1] < o[3] - eps and o[1] < r[3] - eps for o in rects)
+
+
+def _lay_rear(b: _Builder, face: _Face, ports: list[dict], size: dict, finish: str,
+              behind: dict[str, list[dict]]):
+    """The rear face. A rear port that front ports map to sits right behind
+    them, as on a real panel: at its front port's X (a trunk centred behind
+    its fronts' span), its row's height, else the nearest free spot along
+    the row. The rear ports nothing maps to are blocks in what is left. A
+    face with no such ports, or one where they can't all fit, is laid out
+    in blocks as the front is."""
+    if not (behind and not face.vertical and _lay_behind(b, face, ports, size, finish, behind)):
+        _lay_face(b, face, ports, [], size, finish)
+
+
+def _lay_behind(b: _Builder, face: _Face, ports: list[dict], size: dict, finish: str,
+                behind: dict[str, list[dict]]) -> bool:
+    m = size["margin"]
+    my = 1.5 if size["h"] < 60 else 3.0
+    length = face.length * 1000 - 2 * m
+    short = face.short * 1000 - 2 * my
+    if length <= 0 or short <= 0:
+        return False
+    mapped, rest = [], []
+    for p in ports:
+        fronts = [f for f in behind.get(p["name"], ())
+                  if p["kind"] == "rear-port" and f["name"] in b.ports]
+        if fronts:
+            mapped.append((p, fronts))
+        else:
+            rest.append(p)
+    if not mapped:
+        return False
+    placed, rects = [], []
+    for p, fronts in mapped:
+        box, w, h, part = _box_of(p["kind"], p["type"], p.get("positions", 1), b.parts)
+        # At the scale the fronts were drawn (a crowded front shrinks).
+        k, spans, ys = 1.0, [], []
+        for f in fronts:
+            entry = b.ports[f["name"]]
+            fw = _box_of(f["kind"], f["type"], f.get("positions", 1), b.parts)[1]
+            if fw > 0:
+                k = min(k, entry["s"][0] * 1000 / fw)
+            cx, cy = (entry.get("c") or entry["p"])[:2]
+            spans += [cx - entry["s"][0] / 2, cx + entry["s"][0] / 2]
+            ys.append(cy)
+        w, h = w * k, h * k
+        if w > length or h > short:
+            return False
+        tx, ty = face.local((min(spans) + max(spans)) / 2, sum(ys) / len(ys))
+        ty = min(max(ty, my + h / 2), my + short - h / 2)
+        lo, hi = m + w / 2, m + length - w / 2
+        spot = None
+        for i in range(int(length / BEHIND_STEP_MM) * 2 + 1):
+            lx = tx + BEHIND_STEP_MM * ((i + 1) // 2) * (1 if i % 2 else -1)
+            if lx < lo - 1e-9 or lx > hi + 1e-9:
+                continue
+            r = (lx - w / 2, ty - h / 2, lx + w / 2, ty + h / 2)
+            if _clear(r, rects):
+                spot = lx
+                break
+        if spot is None:
+            return False
+        rects.append((spot - w / 2, ty - h / 2, spot + w / 2, ty + h / 2))
+        placed.append((p, box, spot, ty, w, h, part, k))
+    if rest:
+        # The rest in blocks: centred, else at the left or right end, where
+        # they clear the ports behind the fronts.
+        groups = _groups(rest, finish == "panel", b.parts)
+        plan = _plan(groups, length, short)
+        extra = None
+        for x0, width, centre in ((m, length, True), (m, plan["width"], False),
+                                  (m + length - plan["width"], plan["width"], False)):
+            trial = _Builder(b.parts, b.hollow)
+            _place_ports(trial, face, groups, x0, my, width, short, centre)
+            theirs = [face.local_rect(r) for r in trial.rects[face.face]]
+            if all(_clear(r, rects) for r in theirs):
+                extra = trial
+                break
+        if extra is None:
+            return False
+        rects += [face.local_rect(r) for r in extra.rects[face.face]]
+    for p, box, lx, ly, w, h, part, _k in placed:
+        b.port(face, p, box, lx, ly, w, h, part)
+    if rest:
+        b.merge(extra, face.face)
+    # A printed number above each, where it has the room.
+    for i, (p, _box, lx, ly, w, h, _part, k) in enumerate(placed):
+        band = LABEL_BAND_MM * k
+        r = (lx - w / 2, ly + h / 2, lx + w / 2, ly + h / 2 + band)
+        if r[3] <= my + short + 1e-9 and _clear(r, rects):
+            b.label(face, _label_of(p["name"], i), lx, ly + h / 2 + band / 2, LABEL_MM * k)
+    return True
 
 
 def _intervals(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -894,7 +1081,8 @@ def layout(spec: dict, slot=None, parts: dict | None = None) -> dict:
     rear = _Face(REAR, w, h, d)
     _lay_face(b, front, [p for p in spec["ports"] if p["face"] == FRONT],
               spec.get("bays") or [], size, finish)
-    _lay_face(b, rear, [p for p in spec["ports"] if p["face"] == REAR], [], size, finish)
+    _lay_rear(b, rear, [p for p in spec["ports"] if p["face"] == REAR], size, finish,
+              _behind(spec))
     if hollow:
         _hollow_body(b, body, w, h, d)
     # One printed sheet per face that has numbers, just off the face.

@@ -4,6 +4,7 @@ it behave as an uploaded model - and where it is served and used."""
 from __future__ import annotations
 
 import itertools
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase
@@ -11,6 +12,7 @@ from django.test import SimpleTestCase
 from auth_api.models import UserProfile
 
 from . import model_generated as gen
+from .model_generated_cases import PARTS
 from .models import (
     Device,
     DeviceType,
@@ -41,6 +43,14 @@ def _spec(ports=(), bays=(), **kw):
             "ports": list(ports), "bays": [{"name": b, "position": p} for b, p in bays]}
     spec.update(kw)
     return spec
+
+
+def _onto(ports, rear):
+    """Front ports mapped to rear ports: ``rear(i)`` is the i-th's rear
+    port and position."""
+    for i, p in enumerate(ports):
+        p["rear"], p["rear_position"] = rear(i)
+    return ports
 
 
 def _module(ports):
@@ -281,6 +291,143 @@ class LayoutTests(SimpleTestCase):
             self.assertTrue(x0 <= a and d <= x1 and y0 <= b and e <= y1 and z0 <= c and f <= z1)
 
 
+class RearBehindFrontTests(SimpleTestCase):
+    """A rear port sits right behind the front ports that map to it."""
+
+    def x(self, doc, name):
+        return (doc["ports"][name].get("c") or doc["ports"][name]["p"])[0]
+
+    def y(self, doc, name):
+        return (doc["ports"][name].get("c") or doc["ports"][name]["p"])[1]
+
+    def assertBehind(self, doc, pairs):
+        for front, rear in pairs:
+            self.assertAlmostEqual(self.x(doc, rear), self.x(doc, front), places=6, msg=rear)
+            self.assertAlmostEqual(self.y(doc, rear), self.y(doc, front), places=6, msg=rear)
+
+    def assertNoOverlaps(self, doc, face):
+        for (na, a), (nb, b) in itertools.combinations(_rims(doc, face).items(), 2):
+            self.assertFalse(_overlap(a, b), f"{na} overlaps {nb}")
+
+    def test_24_port_panel(self):
+        doc = gen.layout(_spec(_onto(_ports("front-port", 24, "8p8c"), lambda i: (f"R{i + 1}", 1))
+                               + _ports("rear-port", 24, "8p8c", "rear", "R{}")))
+        self.assertBehind(doc, [(str(i), f"R{i}") for i in range(1, 25)])
+        # Seen from behind, port 1 is on the right.
+        self.assertGreater(self.x(doc, "R1"), self.x(doc, "R24"))
+        self.assertEqual(sorted(lab[1] for lab in doc["labels"] if lab[0] == "rear"),
+                         sorted(str(i) for i in range(1, 25)))
+
+    def test_mixed_copper_and_fibre_panel(self):
+        spec = _spec(_onto(_ports("front-port", 12, "8p8c", fmt="C{}"),
+                           lambda i: (f"RC{i + 1}", 1))
+                     + _onto(_ports("front-port", 12, "lc-duplex", fmt="F{}"),
+                             lambda i: (f"RF{i + 1}", 1))
+                     + _ports("rear-port", 12, "8p8c", "rear", "RC{}")
+                     + _ports("rear-port", 12, "lc-duplex", "rear", "RF{}"))
+        pairs = ([(f"C{i}", f"RC{i}") for i in range(1, 13)]
+                 + [(f"F{i}", f"RF{i}") for i in range(1, 13)])
+        for parts in (None, PARTS):
+            doc = gen.layout(spec, None, parts)
+            self.assertBehind(doc, pairs)
+            self.assertGreater(self.x(doc, "RC1"), 0)
+            self.assertLess(self.x(doc, "RF12"), 0)
+            self.assertNoOverlaps(doc, "rear")
+
+    def test_a_trunk_is_centred_behind_its_fronts(self):
+        spec = _spec(_onto(_ports("front-port", 24, "lc-duplex"),
+                           lambda i: (f"T{i // 12 + 1}", i % 12 + 1))
+                     + _ports("rear-port", 2, "mpo-12", "rear", "T{}"))
+        for parts in (None, PARTS):
+            doc = gen.layout(spec, None, parts)
+            for t, (a, z) in (("T1", ("1", "12")), ("T2", ("13", "24"))):
+                fa, fz = doc["ports"][a], doc["ports"][z]
+                lo = min(self.x(doc, a) - fa["s"][0] / 2, self.x(doc, z) - fz["s"][0] / 2)
+                hi = max(self.x(doc, a) + fa["s"][0] / 2, self.x(doc, z) + fz["s"][0] / 2)
+                self.assertAlmostEqual(self.x(doc, t), (lo + hi) / 2, places=6)
+            self.assertNoOverlaps(doc, "rear")
+
+    def test_a_crowded_rear_finds_room_or_falls_back(self):
+        # Fronts at tight LC pitch onto wider rear jacks: no rear opening
+        # overlaps another.
+        doc = gen.layout(_spec(_onto(_ports("front-port", 30, "lc-duplex"),
+                                     lambda i: (f"R{i + 1}", 1))
+                               + _ports("rear-port", 30, "8p8c", "rear", "R{}")))
+        self.assertEqual(len(_rims(doc, "rear")), 30)
+        self.assertNoOverlaps(doc, "rear")
+
+    def test_unmapped_rear_ports_share_the_face(self):
+        doc = gen.layout(_spec(_onto(_ports("front-port", 6, "8p8c"), lambda i: (f"R{i + 1}", 1))
+                               + _ports("rear-port", 6, "8p8c", "rear", "R{}")
+                               + _ports("power-port", 1, "iec-60320-c14", "rear", "PS1")))
+        self.assertBehind(doc, [(str(i), f"R{i}") for i in range(1, 7)])
+        self.assertIn("PS1", doc["ports"])
+        self.assertNoOverlaps(doc, "rear")
+
+    def test_a_module_insert(self):
+        doc = gen.layout(_module(_onto(_ports("front-port", 6, "lc", fmt="{{module}}/{}"),
+                                       lambda i: ("{module}/R", i + 1))
+                                 + _ports("rear-port", 1, "mpo", "rear", "{{module}}/R")))
+        mid = (self.x(doc, "{module}/1") + self.x(doc, "{module}/6")) / 2
+        self.assertAlmostEqual(self.x(doc, "{module}/R"), mid, places=6)
+
+    def test_gear_without_a_mapping_is_unchanged(self):
+        switch = _spec(_ports("interface", 24, "1000base-t", fmt="Gi1/0/{}")
+                       + _ports("power-port", 2, "iec-60320-c14", "rear", "PS{}"))
+        panel = _spec(_ports("front-port", 24, "8p8c")
+                      + _ports("rear-port", 24, "8p8c", "rear", "R{}"))
+        for spec in (switch, panel):
+            for parts in (None, PARTS):
+                with mock.patch.object(gen, "_lay_behind", return_value=False):
+                    before = gen.layout(spec, None, parts)
+                self.assertEqual(gen.layout(spec, None, parts), before)
+
+
+class PanelSpreadTests(SimpleTestCase):
+    """A patch panel with room spreads its ports over its face."""
+
+    def span(self, doc, face="front"):
+        rims = _rims(doc, face).values()
+        return (max(r[2] for r in rims) - min(r[0] for r in rims)) * 1000
+
+    def rows(self, doc, face="front"):
+        return sorted({round(p["p"][1] * 1000, 2) for p in doc["ports"].values()
+                       if (p["n"][2] < 0) == (face == "front")})
+
+    def panel(self, n, **kw):
+        return _spec(_onto(_ports("front-port", n, "8p8c"), lambda i: (f"R{i + 1}", 1))
+                     + _ports("rear-port", n, "8p8c", "rear", "R{}"), **kw)
+
+    def test_24_ports_fill_the_face(self):
+        for parts in (None, PARTS):
+            doc = gen.layout(self.panel(24), None, parts)
+            self.assertGreaterEqual(self.span(doc), 380)
+            self.assertLessEqual(self.span(doc), 0.9 * 440 + 1e-6)
+            self.assertAlmostEqual(self.span(doc, "rear"), self.span(doc), places=6)
+            with mock.patch.object(gen, "PANEL_FILL", 0.0):
+                tight = gen.layout(self.panel(24), None, parts)
+            self.assertEqual(doc["ports"]["1"]["s"], tight["ports"]["1"]["s"])
+            self.assertLess(self.span(tight), self.span(doc))
+
+    def test_a_2u_panel_has_a_row_per_unit(self):
+        doc = gen.layout(self.panel(48, u=2))
+        rows = self.rows(doc)
+        self.assertEqual(len(rows), 2)
+        self.assertAlmostEqual(rows[1] - rows[0], 44.45, delta=0.02)
+        self.assertEqual(self.rows(doc, "rear"), rows)
+        # 1U keeps its two rows close.
+        one = self.rows(gen.layout(self.panel(48)))
+        self.assertLess(one[1] - one[0], 20)
+
+    def test_switches_and_modules_stay_tight(self):
+        switch = _spec(_ports("interface", 24, "1000base-t", fmt="Gi1/0/{}"))
+        insert = _module(_ports("front-port", 6, "lc", fmt="{{module}}/{}"))
+        for spec in (switch, insert):
+            with mock.patch.object(gen, "PANEL_FILL", 0.0):
+                tight = gen.layout(spec, None, PARTS)
+            self.assertEqual(gen.layout(spec, None, PARTS), tight)
+
+
 class SharedCasesTests(SimpleTestCase):
     def test_the_browser_cases_are_current(self):
         import json
@@ -305,6 +452,13 @@ class GeneratedTypeTests(_Base):
                                                  type="8p8c")
             FrontPortTemplate.objects.create(device_type=self.panel, name=str(i), type="8p8c",
                                              rear_port_template=rp)
+
+    def test_the_spec_carries_the_mapping(self):
+        ports = {p["name"]: p for p in gen.spec_of(self.panel)["ports"]}
+        self.assertEqual((ports["7"]["rear"], ports["7"]["rear_position"]), ("R7", 1))
+        self.assertNotIn("rear", ports["R7"])
+        doc = gen.layout(gen.spec_of(self.panel))
+        self.assertEqual(doc["ports"]["R7"]["p"][0], doc["ports"]["7"]["p"][0])
 
     def test_type_serves_its_layout(self):
         res = self.client.get(f"/api/device-types/{self.panel.id}/model-generated/")
@@ -448,6 +602,11 @@ class GeneratedModuleTests(_Base):
         x = names["2/1"]["p"][0]
         self.assertTrue(1 / 3 - 0.05 < x < 2 / 3 + 0.05, x)
         self.assertEqual(names["2/R"]["n"], [0.0, 0.0, 1.0])
+
+    def test_the_module_spec_carries_the_mapping(self):
+        ports = {p["name"]: p for p in gen.spec_of(self.insert)["ports"]}
+        self.assertEqual((ports["{module}/4"]["rear"], ports["{module}/4"]["rear_position"]),
+                         ("{module}/R", 4))
 
     def test_module_type_serves_its_own_layout(self):
         res = self.client.get(f"/api/module-types/{self.insert.id}/model-generated/")

@@ -21,6 +21,14 @@ def _ports(kind, n, type_, face="front", fmt="{}"):
              "mgmt": False} for i in range(n)]
 
 
+def _onto(ports, rear):
+    """Front ports mapped to rear ports: ``rear(i)`` is the i-th's rear
+    port and position."""
+    for i, p in enumerate(ports):
+        p["rear"], p["rear_position"] = rear(i)
+    return ports
+
+
 def _device(ports=(), bays=(), **kw):
     spec = {"kind": "device", "u": 1, "rack_width": "full", "width_mm": None,
             "height_mm": None, "depth_mm": None, "ears": None, "ear_mm": None,
@@ -52,11 +60,13 @@ def cases() -> dict:
 
     insert = layout(_device(bays=[("Slot 1", "1"), ("Slot 2", "2"), ("Slot 3", "3")]))
     lc = layout({"kind": "module", "bays": [],
-                 "ports": _ports("front-port", 6, "lc", fmt="{{module}}/{}")
+                 "ports": _onto(_ports("front-port", 6, "lc", fmt="{{module}}/{}"),
+                                lambda i: ("{module}/R", i + 1))
                  + _ports("rear-port", 1, "mpo", "rear", "{{module}}/R")},
                 insert["bays"]["Slot 2"]["slot"])
     return {
-        "panel24": layout(_device(_ports("front-port", 24, "8p8c")
+        "panel24": layout(_device(_onto(_ports("front-port", 24, "8p8c"),
+                                        lambda i: (f"R{i + 1}", 1))
                                   + _ports("rear-port", 24, "8p8c", "rear", "R{}"))),
         "switch8": layout(_device(_ports("interface", 8, "1000base-t", fmt="Gi1/0/{}")
                                   + _ports("interface", 2, "10gbase-x-sfpp", fmt="Te1/1/{}")
@@ -70,8 +80,17 @@ def cases() -> dict:
                                     + _ports("interface", 4, "10gbase-x-sfpp", fmt="Te1/1/{}")
                                     + _ports("power-port", 1, "iec-60320-c14", "rear", "PS1")),
                             None, PARTS),
-        "lc12p": layout(_device(_ports("front-port", 12, "lc-duplex")
+        "lc12p": layout(_device(_onto(_ports("front-port", 12, "lc-duplex"),
+                                      lambda i: ("R1", i + 1))
                                 + _ports("rear-port", 1, "mpo-12", "rear", "R1")), None, PARTS),
+        # A mixed panel: 12 copper and 12 fibre, each rear port behind its
+        # front port.
+        "mixed24": layout(_device(
+            _onto(_ports("front-port", 12, "8p8c", fmt="C{}"), lambda i: (f"RC{i + 1}", 1))
+            + _onto(_ports("front-port", 12, "lc-duplex", fmt="F{}"),
+                    lambda i: (f"RF{i + 1}", 1))
+            + _ports("rear-port", 12, "8p8c", "rear", "RC{}")
+            + _ports("rear-port", 12, "lc-duplex", "rear", "RF{}"))),
     }
 
 
