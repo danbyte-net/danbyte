@@ -266,6 +266,23 @@ class CheckerTests(SimpleTestCase):
         self.assertTrue(any("led:port:Te1/0/1 has no model3d.leds entry" in m
                             for m in self.messages(rep, "warning")))
 
+    def test_a_lane_light_needs_its_port(self):
+        # led:port:<port>:<n> - lane n of a breakout port (the S4048-ON's).
+        nodes = chassis_nodes()
+        for name in ("led:port:Te1/0/1:2", "led:port:Te1/0/1:9", "led:port:Te1/0/7:2"):
+            nodes.append({"name": name, "mesh": "LED", "scale": [0.002, 0.002, 0.001],
+                          "translation": [-0.2, 0.035, -0.001]})
+        self.p.glb = model(nodes)
+        self.p.write("models/Acme/X1.glb", self.p.glb)
+        self.p.write("models/Acme/X1.far.glb", self.p.glb)
+        self.p.device(DEVICE.replace('    "port:*"', '    "port:Te1/0/1:2": { source: none }\n'
+                                                   '    "port:*"'))
+        errors = self.messages(self.check())
+        self.assertEqual(sorted(m.split(": ", 1)[1] for m in errors), [
+            "led:port:Te1/0/1:9 matches no interface in the YAML.",
+            "led:port:Te1/0/7:2 matches no interface in the YAML.",
+        ])
+
     def test_missing_port_sizes_warn(self):
         nodes = chassis_nodes()
         for n in nodes:

@@ -15,6 +15,7 @@ from .anchor_names import (
     NameMatcher,
     authored,
     interface_name,
+    lane_base,
     long_form,
 )
 from .model_anchors import interface_matcher, mismatches
@@ -270,3 +271,59 @@ class StackMemberLedTests(_LedBase):
         self._snmp(self.dev, [{"name": "Te2/1/9", "oper_status": "up"}])
         bays = self._leds(self.dev)[str(self.dev.id)]["bays"]
         self.assertEqual(bays["PS-1"], {"port:Te1/1/9": "green"})
+
+
+class LaneLedTests(_LedBase):
+    """``led:port:<port>:<n>`` - lane n of a breakout port (the S4048-ON's
+    fortyGigE 1/49 has four lights) - shows its port; a name holding the
+    colon itself still matches as written."""
+
+    def test_lane_base(self):
+        known = {"fortyGigE 1/49", "Eth1:2"}.__contains__
+        self.assertEqual(lane_base("fortyGigE 1/49:2", known), "fortyGigE 1/49")
+        self.assertEqual(lane_base("fortyGigE 1/49", known), "fortyGigE 1/49")
+        self.assertEqual(lane_base("Eth1:2", known), "Eth1:2")
+        self.assertEqual(lane_base("fortyGigE 1/49:9", known), "fortyGigE 1/49:9")
+        self.assertEqual(lane_base("fortyGigE 1/50:2", known), "fortyGigE 1/50:2")
+
+    def test_the_model_check_counts_a_lane_as_its_port(self):
+        anchors = {"leds": {"port:fortyGigE 1/49:2": {}, "port:fortyGigE 1/49:9": {}}}
+        self.assertEqual(mismatches(anchors, None, ["fortyGigE 1/49"]),
+                         ["led:port:fortyGigE 1/49:9 matches no interface."])
+
+    def _lanes(self, leds):
+        InterfaceTemplate.objects.create(device_type=self.dt, name="Te1/0/1")
+        self.dt.model_anchors = {**self.dt.model_anchors, "leds": {
+            **self.dt.model_anchors["leds"],
+            "port:Te1/0/1:2": {"node": 20, "led_material": True},
+            "port:Te1/0/1:3": {"node": 21, "led_material": True}}}
+        self.dt.model_leds = leds
+        self.dt.save()
+        self._snmp(self.dev, [{"name": "Te1/0/1", "oper_status": "up"}])
+        return self._leds(self.dev)[str(self.dev.id)]["leds"]
+
+    def test_a_lane_light_shows_its_port(self):
+        leds = self._lanes({"port:*": {"source": "interface.oper_status"}})
+        self.assertEqual(leds.get("port:Te1/0/1"), "green")
+        self.assertEqual(leds.get("port:Te1/0/1:2"), "green")
+        self.assertEqual(leds.get("port:Te1/0/1:3"), "green")
+
+    def test_a_lane_bound_to_none_stays_dark(self):
+        leds = self._lanes({"port:*": {"source": "interface.oper_status"},
+                            "port:Te1/0/1:3": {"source": "none"}})
+        self.assertEqual(leds.get("port:Te1/0/1:2"), "green")
+        self.assertNotIn("port:Te1/0/1:3", leds)
+
+    def test_a_name_with_its_own_colon_wins(self):
+        InterfaceTemplate.objects.create(device_type=self.dt, name="Te1/0/2")
+        InterfaceTemplate.objects.create(device_type=self.dt, name="Te1/0/2:3")
+        Interface.objects.create(device=self.dev, name="Te1/0/2:3")
+        self.dt.model_anchors = {**self.dt.model_anchors, "leds": {
+            **self.dt.model_anchors["leds"],
+            "port:Te1/0/2:3": {"node": 22, "led_material": True}}}
+        self.dt.save()
+        self._snmp(self.dev, [{"name": "Te1/0/2", "oper_status": "up"},
+                              {"name": "Te1/0/2:3", "oper_status": "down"}])
+        leds = self._leds(self.dev)[str(self.dev.id)]["leds"]
+        self.assertEqual(leds.get("port:Te1/0/2"), "green")
+        self.assertNotIn("port:Te1/0/2:3", leds)

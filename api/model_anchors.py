@@ -61,7 +61,7 @@ from __future__ import annotations
 
 import math
 
-from .anchor_names import NameMatcher
+from .anchor_names import NameMatcher, lane_base
 
 ANCHORS_VERSION = 1
 PREFIXES = ("bay:", "empty:", "port:", "led:", "cover:")
@@ -559,7 +559,8 @@ def mismatches(anchors: dict, bay_names, interface_names) -> list[str]:
                        f"(first: {missing[0]}).")
     for led in leds:
         if led.startswith("port:"):
-            check(f"led:{led}", led[5:])
+            # A breakout lane's light, ``port:<name>:<n>``, is its port's.
+            check(f"led:{led}", lane_base(led[5:], lambda n: bool(names.candidates(n))))
     for c in port_covers:
         check(f"{PORT_COVER}{c}", c)
     return out

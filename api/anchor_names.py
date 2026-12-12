@@ -30,12 +30,31 @@ A ``port:`` anchor may also name another port-like template - a console
 port (``port:con 0``), a PSU's power inlet (``port:PSU{module}``), an aux
 port: ``chassis_port`` / ``module_port`` answer which kind the anchor is,
 with the name rendered the same way.
+
+A port light may be one lane of a breakout port: ``led:port:<port>:<n>``
+(``n`` 1-8, ``led:port:fortyGigE 1/49:2``) is lane ``n`` of ``<port>`` when no
+name matches it whole (``lane_base``) - a name that holds a colon itself
+still matches as written.
 """
 from __future__ import annotations
 
 import re
 
 LEADING_POSITION_RE = re.compile(r"^([^\d{}]*)\{position(?::(\d+))?\}")
+#: A breakout port's lane light: ``<port>:<n>``, n 1-8.
+LANE_RE = re.compile(r"^(.+):([1-8])$")
+
+
+def lane_base(name: str, known) -> str:
+    """The port a ``led:port:`` light's ``name`` stands for: ``name`` when
+    ``known(name)``, else - a lane light ``<port>:<n>`` - ``<port>`` when
+    that is known, else ``name``."""
+    if known(name):
+        return name
+    m = LANE_RE.match(name)
+    if m is not None and known(m.group(1)):
+        return m.group(1)
+    return name
 
 #: Interface families and the short spellings that stand for them - Cisco's
 #: ``show interfaces status`` / SNMP ifName forms (and Arista's, Nexus')
@@ -324,17 +343,26 @@ def _matcher(device, key: str, type_obj) -> NameMatcher | None:
     return cache[k]
 
 
-def chassis_interface(device, anchor: str) -> str:
+def _lane(anchor: str, matcher: NameMatcher | None) -> str:
+    if matcher is None:
+        return anchor
+    return lane_base(anchor, lambda n: matcher.resolve(n) is not None)
+
+
+def chassis_interface(device, anchor: str, *, led: bool = False) -> str:
     """The device's interface for a chassis ``port:`` anchor (its type's
-    templates; a device with its own model was stamped from them too)."""
-    return interface_name(anchor, _matcher(device, "dt", device.device_type),
-                          device.vc_position)
+    templates; a device with its own model was stamped from them too).
+    ``led``: a ``led:port:`` light's name, which may be a lane's."""
+    m = _matcher(device, "dt", device.device_type)
+    return interface_name(_lane(anchor, m) if led else anchor, m, device.vc_position)
 
 
-def module_interface(device, module_type, anchor: str, bay_position: str) -> str:
+def module_interface(device, module_type, anchor: str, bay_position: str, *,
+                     led: bool = False) -> str:
     """The device's interface for an installed module's ``port:`` anchor
     (``{module}`` kept, as authored) in the bay at ``bay_position``."""
     from .models import device_member_token
 
-    return interface_name(anchor, _matcher(device, "mt", module_type),
+    m = _matcher(device, "mt", module_type)
+    return interface_name(_lane(anchor, m) if led else anchor, m,
                           device.vc_position, bay_position, device_member_token(device))

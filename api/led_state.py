@@ -32,7 +32,8 @@ devices at once, with a constant number of queries:
   enabled port that is cabled or marked connected, else off. The name is
   matched as a port anchor's is (api.anchor_names): on stack member 2 a
   model's ``port:Gi1/0/1`` is the member's ``Gi2/0/1``, and a model's
-  ``port:GigabitEthernet1/0/1`` is a short-named type's ``Gi1/0/1``.
+  ``port:GigabitEthernet1/0/1`` is a short-named type's ``Gi1/0/1``. A
+  breakout lane's light ``port:<name>:<n>`` (n 1-8) shows its port's state.
 * ``device.locate`` - the locate beacon (``Device.locate_until``): blinking
   blue while it is on.
 * ``none`` - a light Danbyte does not drive; always off.
@@ -610,7 +611,7 @@ class LedStates:
                     continue
                 # A stack member's own port (api.anchor_names): the model
                 # is authored as member 1.
-                iface = (chassis_interface(d, led_id[5:])
+                iface = (chassis_interface(d, led_id[5:], led=True)
                          if led_id.startswith("port:") else None)
                 s = _filtered(state(spec, led_id, None, iface), spec)
                 if s != "off":
@@ -625,7 +626,8 @@ class LedStates:
                     if spec is None:
                         continue
                     led_id = render_module_name(raw_id, row["position"])
-                    iface = (module_interface(d, mt, raw_id[5:], row["position"])
+                    iface = (module_interface(d, mt, raw_id[5:], row["position"],
+                                              led=True)
                              if raw_id.startswith("port:") else None)
                     s = _filtered(state(spec, led_id, row, iface), spec)
                     if s != "off":
