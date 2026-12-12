@@ -12322,10 +12322,11 @@ class DocumentViewSet(TenantScopedViewSet):
 
     List is scoped to one object via ``?object_type=&object_id=`` (the detail-
     page Documents tab) - and only when the caller can *view* that exact target,
-    so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-    wide list is row/site-scoped through the stored ``object_site_id`` (Document
-    has no ``site`` field). Files are served privately by ``download``; a raw
-    ``/media`` URL is never exposed.
+    so a foreign object UUID can't enumerate its documents (IDOR). Every
+    action holds only documents whose object the caller may view, row- and
+    site-scoped with separation on or off (``audit.api.scope_generic_links``);
+    update and delete re-check the object. Files are served privately by
+    ``download``; a raw ``/media`` URL is never exposed.
     """
 
     queryset = Document.objects.all()
@@ -12335,7 +12336,14 @@ class DocumentViewSet(TenantScopedViewSet):
     parser_classes = [ObjectJSONParser, MultiPartParser, FormParser]
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related("category", "supersedes")
+        from audit.api import scope_generic_links
+
+        # Every action - list, detail, update, delete, download - holds only
+        # documents on objects the caller may view, row- and site-scoped
+        # whatever the separation setting (the journal-note rule).
+        qs = scope_generic_links(
+            self.request, super().get_queryset().select_related("category", "supersedes")
+        )
         p = getattr(self.request, "query_params", None)
         if p is None:
             return qs
@@ -12353,40 +12361,7 @@ class DocumentViewSet(TenantScopedViewSet):
             return qs.filter(object_type=label, object_id=oid)
         if otype:
             qs = qs.filter(object_type=label_for(otype) or otype)
-        # Tenant-wide list: under enhanced site separation a site-scoped user
-        # sees only documents whose stored object_site_id is a site they may
-        # view (the object_site_id mechanism; NULL = shared, stays visible).
-        sites = self._viewable_sites()
-        if sites is not None:
-            qs = qs.filter(
-                Q(object_site_id__in=sites) | Q(object_site_id__isnull=True)
-            )
         return qs
-
-    def _viewable_sites(self):
-        """Site ids the caller may view (aggregated across site-bound types), or
-        ``None`` when unrestricted - superuser, separation OFF, or any view grant
-        is site-unscoped. Mirrors ``rbac.editable_sites`` for the view action."""
-        user = getattr(self.request, "user", None)
-        if user is None or user.is_superuser:
-            return None
-        tenant = _get_active_tenant(self.request)
-        if tenant is None:
-            return None
-        from core.effective_settings import separation_enabled
-
-        if not separation_enabled(tenant):
-            return None
-        from auth_api import rbac
-        from auth_api.site_paths import site_role_types
-
-        ids: set = set()
-        for slug in site_role_types():
-            scope = rbac.site_scope(user, tenant, slug, "view")
-            if scope is None:
-                return None  # an unscoped view grant → any site
-            ids |= scope
-        return ids
 
     def perform_create(self, serializer):
         # A document may only be attached to an object the caller can view
@@ -12402,23 +12377,45 @@ class DocumentViewSet(TenantScopedViewSet):
             raise PermissionDenied(
                 "You can't attach a document to an object you can't view."
             )
+        self._check_supersedes(serializer)
         serializer.save(
             tenant=tenant,
             object_site_id=_object_site_id(otype, str(oid)),
         )
 
+    def _check_target(self, instance):
+        """Re-check the document's object on a write: the caller must still
+        be able to view it."""
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
+
+    def _check_supersedes(self, serializer):
+        """A newer version may only replace a document the caller can see."""
+        from audit.api import _can_view_object
+
+        old = serializer.validated_data.get("supersedes")
+        if old is not None and not _can_view_object(
+            self.request, old.object_type, str(old.object_id)
+        ):
+            raise ValidationError({"supersedes": "Not found."})
+
     def perform_update(self, serializer):
         # A document is bound to its target - retargeting object_type/object_id
         # would move it onto an object the caller can't view, bypassing the
         # create-time gate. Reject any such change (JournalEntry rule).
+        self._check_target(serializer.instance)
         inst = serializer.instance
         new_type = serializer.validated_data.get("object_type", inst.object_type)
         new_id = serializer.validated_data.get("object_id", inst.object_id)
         if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
             raise PermissionDenied("A document can't be moved to another object.")
+        self._check_supersedes(serializer)
         serializer.save()
 
     def perform_destroy(self, instance):
+        self._check_target(instance)
         # Remove the stored file, then the row (mirrors ImageAttachment).
         if instance.file:
             instance.file.delete(save=False)

@@ -62,7 +62,6 @@ def _can_act_on_object(request, object_type_label, object_id, action="view") -> 
     something the RBAC engine can't vouch for). Reading *history* of a
     deleted object is handled separately by the stored ``object_site_id`` - this
     guard is for "act on the live object"."""
-    from auth_api import rbac
     from auth_api.object_types import is_registered
 
     if not object_type_label or object_id is None:
@@ -75,18 +74,30 @@ def _can_act_on_object(request, object_type_label, object_id, action="view") -> 
     if not is_registered(slug):
         return False  # not under RBAC → deny
     tenant = _get_active_tenant(request)
+    if model._meta.label_lower == "core.tenant":
+        if tenant is None or str(object_id) != str(tenant.pk):
+            return False
+    elif getattr(request.user, "is_superuser", False):
+        return True
+    return _actionable_targets(request, model, tenant, action).filter(pk=object_id).exists()
 
+
+def _actionable_targets(request, model, tenant, action):
+    """Every row of ``model`` in the active tenant the caller may ``action``:
+    the queryset behind :func:`_can_act_on_object`, and the subquery
+    :func:`scope_generic_links` filters a list with."""
+    from auth_api import rbac
+
+    slug = model._meta.model_name
     # Tenant is a deployment-global model, but its audit/journal surface belongs
     # to the active tenant. Requiring a switch before targeting another Tenant
     # keeps tenant-less generic references from becoming a cross-tenant IDOR.
     if model._meta.label_lower == "core.tenant":
-        if tenant is None or str(object_id) != str(tenant.pk):
-            return False
+        if tenant is None:
+            return model._default_manager.none()
         base = model._default_manager.filter(pk=tenant.pk)
         if getattr(request.user, "is_superuser", False):
-            return base.exists()
-    elif getattr(request.user, "is_superuser", False):
-        return True
+            return base
     else:
         base = model._default_manager.all()
 
@@ -104,8 +115,56 @@ def _can_act_on_object(request, object_type_label, object_id, action="view") -> 
             from auth_api.site_paths import site_tenant_q
 
             base = base.filter(site_tenant_q(sp, tenant))
-    scoped = rbac.restrict_queryset(base, request.user, tenant, slug, action)
-    return scoped.filter(pk=object_id).exists()
+    if getattr(request.user, "is_superuser", False):
+        return base
+    return rbac.restrict_queryset(base, request.user, tenant, slug, action)
+
+
+def scope_generic_links(request, qs, *, type_field="object_type", id_field="object_id",
+                        action="view", resolve=None, keep_unlinked=False):
+    """``qs`` - rows that point at an object through ``(type_field,
+    id_field)`` - cut to the rows whose object the caller may ``action``,
+    row- and site-scoped whatever the separation setting. The check is on the
+    live object: a row whose type is not under RBAC, or whose object is gone
+    or out of reach, is left out. ``resolve`` maps a stored type value to its
+    model (default: an ``app.model`` label). ``keep_unlinked`` keeps rows that
+    name no object yet (a planned create). Superusers keep every row; the
+    caller has already cut ``qs`` to the active tenant."""
+    from auth_api.object_types import is_registered
+
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return qs.none()
+    if user.is_superuser:
+        return qs
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return qs.none()
+    id_is_text = isinstance(qs.model._meta.get_field(id_field), CharField)
+    q = Q(pk__in=[])
+    if keep_unlinked:
+        q |= Q(**{f"{id_field}__isnull": True})
+    stored = qs.order_by().values_list(type_field, flat=True).distinct()
+    for value in stored:
+        if not value:
+            continue
+        model = resolve(value) if resolve is not None else _model_for_label(value)
+        if model is None or not is_registered(model._meta.model_name):
+            continue  # not under RBAC: nothing vouches for the row → hidden
+        ids = _actionable_targets(request, model, tenant, action).order_by()
+        if id_is_text:
+            ids = ids.annotate(link_id=Cast("pk", output_field=CharField())).values("link_id")
+        else:
+            ids = ids.values("pk")
+        q |= Q(**{type_field: value, f"{id_field}__in": ids})
+    return qs.filter(q)
+
+
+def _model_for_label(label):
+    try:
+        return django_apps.get_model(label)
+    except (LookupError, ValueError):
+        return None
 
 
 def _can_view_object(request, object_type_label, object_id) -> bool:

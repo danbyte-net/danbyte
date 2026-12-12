@@ -8,11 +8,13 @@ and tenant isolation holds on list + download.
 """
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
@@ -365,3 +367,73 @@ class DocumentLinkCheckCommandTests(_Base):
         self.assertEqual(d2.link_status, "broken")
         self.assertEqual(d2.link_status_code, 404)
         self.assertIsNotNone(d1.link_checked_at)
+
+
+class DocumentSiteScopeTests(_Base):
+    """A site-limited grant keeps documents to its sites with enhanced site
+    separation off (the default): another site's document is not listed,
+    read, renamed, replaced or deleted."""
+
+    def setUp(self):
+        super().setUp()
+        self.other_site = Site.objects.create(tenant=self.tenant, name="S2")
+        self.hidden = Device.objects.create(
+            tenant=self.tenant, name="rtr2", site=self.other_site,
+            device_type=self.device.device_type, role=self.device.role,
+        )
+        self.mine = Document.objects.create(
+            tenant=self.tenant, name="mine", object_type="api.device",
+            object_id=self.device.pk, url="https://example.com/a",
+        )
+        self.theirs = Document.objects.create(
+            tenant=self.tenant, name="theirs", object_type="api.device",
+            object_id=self.hidden.pk, url="https://example.com/b",
+        )
+        self.user = self._member("s1", [(["*"], ["view", "add", "change", "delete"])])
+        ObjectPermission.objects.get(users=self.user).sites.set([self.site])
+        self._login(self.user)
+
+    def test_list_holds_only_the_users_sites(self):
+        res = self.client.get("/api/documents/?page_size=500")
+        self.assertEqual(res.status_code, 200, res.content)
+        ids = {r["id"] for r in res.json()["results"]}
+        self.assertEqual(ids, {str(self.mine.pk)})
+
+    def test_another_sites_document_is_404_for_every_action(self):
+        url = f"/api/documents/{self.theirs.pk}/"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        res = self.client.patch(
+            url, json.dumps({"name": "renamed"}), content_type="application/json"
+        )
+        self.assertEqual(res.status_code, 404)
+        res = self.client.patch(
+            url, encode_multipart(BOUNDARY, {"file": self._pdf("evil.pdf")}),
+            content_type=MULTIPART_CONTENT,
+        )
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.theirs.refresh_from_db()
+        self.assertEqual(self.theirs.name, "theirs")
+
+    def test_own_sites_document_can_be_edited_and_deleted(self):
+        url = f"/api/documents/{self.mine.pk}/"
+        res = self.client.patch(
+            url, json.dumps({"name": "renamed"}), content_type="application/json"
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_a_tenant_wide_grant_still_sees_every_document(self):
+        wide = self._member("wide", [(["*"], ["view"])])
+        self._login(wide)
+        res = self.client.get("/api/documents/?page_size=500")
+        ids = {r["id"] for r in res.json()["results"]}
+        self.assertEqual(ids, {str(self.mine.pk), str(self.theirs.pk)})
+
+    def test_a_new_version_cannot_supersede_a_hidden_document(self):
+        res = self.client.post("/api/documents/", {
+            "name": "v2", "object_type": "api.device", "object_id": str(self.device.pk),
+            "url": "https://example.com/v2", "supersedes": str(self.theirs.pk),
+        })
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("supersedes", res.json())

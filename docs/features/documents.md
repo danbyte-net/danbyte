@@ -115,9 +115,10 @@ to probe internal addresses.
 ## Access & safety
 
 - Documents are **tenant-scoped** and follow the object they're attached to:
-  you can only attach a document to - or see documents on - an object you're
-  allowed to view, and site separation applies. The object must belong to the
-  active tenant, superusers included.
+  you can only attach a document to - or see, rename, replace or delete a
+  document on - an object you're allowed to view. A site-limited grant limits
+  documents to its sites whether enhanced site separation is on or off. The
+  object must belong to the active tenant, superusers included.
 - Uploaded files are served through an **authenticated download** endpoint, not a
   public media URL, so a file can't be pulled by guessing its address.
 - Managing documents needs the **Documents** permission (view / add / change /
