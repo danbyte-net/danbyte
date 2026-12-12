@@ -5,7 +5,8 @@ icon: lucide/lock
 # Dependencies and the scanner gate
 
 Danbyte pins every Python package it runs, with a sha256 for each file, and
-CI scans the pinned versions for known vulnerabilities. This page is for
+CI scans the pinned versions, and the container images built from them, for
+known vulnerabilities. This page is for
 people who change Danbyte's dependencies or cut a release. For the list of
 what a release ships, see [Danbyte's SBOM](sbom.md).
 
@@ -89,6 +90,36 @@ and up is critical, 7.0 and up high), or the advisory database's own label
 when that is higher.
 
 The JSON report is kept as the run's `osv-results` artifact for 30 days.
+
+## The container images
+
+The lockfiles are not all the images ship: their base images bring nginx,
+Python, Node and the Alpine or Debian packages under them. `container.yml`
+builds each image (`danbyte-app`, `danbyte-web`, `danbyte-frontend`) to a
+local archive first, scans it with the same OSV-Scanner action in image mode
+(`osv-scanner scan image --archive`), and pushes it only when
+`osv_gate.py` passes. A version tag and a manual dispatch both go through it.
+
+The rules are the gate's, with `osv-scanner.toml` as the same allowlist,
+plus one for the distribution's own packages: a critical or high finding
+fails only when the distribution has released a fix. Without a fix there is
+nothing to upgrade to; those findings, and the ones the distribution rates
+unimportant, are listed as `no fix` or `unimportant` and do not fail. The
+Python and npm packages inside an image are judged exactly like the
+lockfiles.
+
+The shipped stages run `apk upgrade` or `apt-get upgrade` on top of their
+base image, so a fix the distribution has released lands at the next build
+even before the base image is rebuilt. nginx is pinned by exact version
+(`nginx:1.30.9-alpine`); move it to the newest stable release when nginx.org
+publishes an advisory. The other base images follow a series tag
+(`python:3.13-slim`, `node:22-trixie-slim`, `alpine:3.22`) and pick up
+patch releases on their own.
+
+Each image's report is kept as the run's `osv-image-<image>` artifact for 30
+days. When an image fails the gate, upgrade the base image (or wait for a
+rebuild of the series tag) and run the workflow again; add an allowlist
+entry only under the rules below.
 
 ## When the gate fails
 

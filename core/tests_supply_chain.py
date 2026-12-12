@@ -140,6 +140,29 @@ class GateWorkflowTests(SimpleTestCase):
         self.assertEqual(wf["jobs"]["dependencies"]["uses"], "./.github/workflows/dependencies.yml")
         self.assertIn("dependencies", wf["jobs"]["bundle"]["needs"])
 
+    def test_each_image_is_scanned_before_it_is_pushed(self):
+        wf = yaml.safe_load((ROOT / ".github" / "workflows" / "container.yml").read_text())
+        steps = wf["jobs"]["build"]["steps"]
+        names = [s.get("name") for s in steps]
+        scan = next(s for s in steps if "osv-scanner" in s.get("uses", ""))
+        self.assertRegex(
+            scan["uses"], r"^google/osv-scanner-action/osv-scanner-action@[0-9a-f]{40}$"
+        )
+        args = scan["with"]["scan-args"].split()
+        self.assertEqual(args[:2], ["scan", "image"])
+        self.assertIn("--config=osv-scanner.toml", args)
+        self.assertIn("--archive", args)
+        gate = steps[names.index("Gate")]
+        self.assertIn("scripts/release/osv_gate.py", gate["run"])
+        push = steps[names.index("Build + push")]
+        self.assertTrue(push["with"]["push"])
+        self.assertLess(steps.index(scan), names.index("Gate"))
+        self.assertLess(names.index("Gate"), names.index("Build + push"))
+        build = steps[names.index("Build for the scan")]
+        self.assertFalse(build["with"]["push"])
+        self.assertEqual(build["with"]["target"], push["with"]["target"])
+        self.assertEqual(build["with"]["build-args"], push["with"]["build-args"])
+
     def test_the_committed_allowlist_is_valid(self):
         self.assertEqual(osv_gate.config_problems(ROOT / "osv-scanner.toml"), [])
 
@@ -241,6 +264,52 @@ class GateTests(SimpleTestCase):
             ),
             0,
         )
+
+    def os_report(self, *, fixed=None, unimportant=False):
+        """A Debian package finding as `osv-scanner scan image` writes it:
+        the binary package, the advisory naming the source package."""
+        events = [{"introduced": "0"}] + ([{"fixed": fixed}] if fixed else [])
+        vuln = {
+            "id": "DEBIAN-CVE-1",
+            "affected": [
+                {
+                    "package": {"ecosystem": "Debian:12", "name": "glibc"},
+                    "ranges": [
+                        {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "9"}]}
+                    ],
+                },
+                {
+                    "package": {"ecosystem": "Debian:13", "name": "glibc"},
+                    "ranges": [{"type": "ECOSYSTEM", "events": events}],
+                },
+            ],
+        }
+        group = {"ids": ["DEBIAN-CVE-1"], "max_severity": "8.1"}
+        if unimportant:
+            group["experimental_analysis"] = {"DEBIAN-CVE-1": {"unimportant": True}}
+        pkg = {
+            "name": "glibc",
+            "os_package_name": "libc6",
+            "version": "2.41-12",
+            "ecosystem": "Debian:13",
+        }
+        return {
+            "results": [
+                {
+                    "source": {"path": "/var/lib/dpkg/status", "type": "os"},
+                    "packages": [{"package": pkg, "vulnerabilities": [vuln], "groups": [group]}],
+                }
+            ]
+        }
+
+    def test_image_os_packages_block_only_when_fixed(self):
+        self.assertEqual(self.run_gate(self.os_report(fixed="2.41-12+deb13u6")), 1)
+        # A fix for another release of the distribution does not count.
+        self.assertEqual(self.run_gate(self.os_report()), 0)
+        self.assertEqual(self.run_gate(self.os_report(fixed="2.41-13", unimportant=True)), 0)
+        found = osv_gate.findings(self.os_report(), set())
+        self.assertEqual(found[0]["note"], "no fix")
+        self.assertIn("runtime, no fix", osv_gate.render(found))
 
     def test_a_missing_report_fails(self):
         with contextlib.redirect_stderr(io.StringIO()):

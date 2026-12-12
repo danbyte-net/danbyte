@@ -7,6 +7,10 @@ name: Container images
 #                    `tested: true` - the suite runs once per tag.
 #   manual dispatch  this workflow runs tests.yml itself first.
 #
+# Nor from a vulnerable image: each image is built and scanned with
+# OSV-Scanner (scripts/release/osv_gate.py, osv-scanner.toml) before it is
+# pushed. See docs/getting-started/dependencies.md.
+#
 # Three images come out of the one Dockerfile via its build targets:
 #
 #   ghcr.io/<owner>/danbyte-app       (runtime - gunicorn / daphne / workers)
@@ -116,6 +120,55 @@ jobs:
             tags="${tags},${base}:latest"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+
+      # The image goes to a local archive first and is scanned; only a clean
+      # one is pushed. The push below rebuilds from this build's cache.
+      - name: Build for the scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: ${{ matrix.target }}
+          build-args: BASE_IMAGE_REGISTRY=mirror.gcr.io/library
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          outputs: type=docker,dest=image.tar
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+      # Exits non-zero both on findings and on a failed scan; the gate below
+      # decides, and a scan that wrote no results fails it.
+      - name: Scan the image
+        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        continue-on-error: true
+        with:
+          scan-args: |-
+            scan
+            image
+            --config=osv-scanner.toml
+            --format=json
+            --output-file=osv-image.json
+            --archive
+            image.tar
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Gate
+        run: >-
+          python scripts/release/osv_gate.py --results osv-image.json
+          --title "Image scan: ${{ matrix.image }}"
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: osv-image-${{ matrix.image }}
+          path: osv-image.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Build + push
         uses: docker/build-push-action@v6

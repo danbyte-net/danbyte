@@ -2,7 +2,8 @@
 """The dependency gate: decide on an osv-scanner JSON report.
 
     python scripts/release/osv_gate.py --results osv-results.json \
-        [--config osv-scanner.toml] [--package-lock frontend/package-lock.json]
+        [--config osv-scanner.toml] [--package-lock frontend/package-lock.json] \
+        [--title "Dependency scan"]
 
 Fails (exit 1) on a critical or high finding in a runtime dependency: every
 package in requirements.lock, and the npm packages of package-lock.json that
@@ -10,6 +11,12 @@ are not development-only. A finding with no severity at all counts as high
 until someone triages it. Development-only npm packages (build, test and
 lint tooling, never shipped or run by an install) and lower severities are
 listed but do not fail.
+
+For a container image (``osv-scanner scan image``), the operating system's
+packages count as runtime, but only a finding the distribution has fixed
+fails: otherwise there is nothing to upgrade to, and the image build
+upgrades them (``apk upgrade``, ``apt-get upgrade``). Unfixed findings, and
+those the distribution rates unimportant, are listed only.
 
 The allowlist is osv-scanner.toml, which the scanner itself applies: an
 ignored finding is left out of the report until its ``ignoreUntil`` date,
@@ -105,10 +112,38 @@ def _level(group: dict, vulns: dict[str, dict]) -> str:
     return "unknown"
 
 
+def _fixed(pkg: dict, ids: list[str], vulns: dict[str, dict]) -> bool:
+    """Whether an advisory names a fixed version of this OS package. Advisories
+    name the source package (glibc), the image the binary one (libc6), so
+    either matches."""
+    names = {pkg.get("name"), pkg.get("os_package_name")} - {None, ""}
+    for vid in ids:
+        for affected in vulns.get(vid, {}).get("affected") or []:
+            apkg = affected.get("package") or {}
+            if apkg.get("ecosystem") != pkg.get("ecosystem") or apkg.get("name") not in names:
+                continue
+            for rng in affected.get("ranges") or []:
+                if any("fixed" in event for event in rng.get("events") or []):
+                    return True
+    return False
+
+
+def _os_note(pkg: dict, group: dict, vulns: dict[str, dict]) -> str:
+    """Why an OS package finding does not block, or "" when it does."""
+    ids = group.get("ids") or []
+    analysis = group.get("experimental_analysis") or {}
+    if ids and all((analysis.get(i) or {}).get("unimportant") for i in ids):
+        return "unimportant"
+    if not _fixed(pkg, ids, vulns):
+        return "no fix"
+    return ""
+
+
 def findings(report: dict, dev_npm: set[tuple[str, str]]) -> list[dict]:
     out = []
     for result in report.get("results") or []:
         source = (result.get("source") or {}).get("path", "")
+        is_os = (result.get("source") or {}).get("type") == "os"
         for entry in result.get("packages") or []:
             pkg = entry.get("package") or {}
             name, version = pkg.get("name", ""), pkg.get("version", "")
@@ -128,6 +163,7 @@ def findings(report: dict, dev_npm: set[tuple[str, str]]) -> list[dict]:
                         "level": _level(group, vulns),
                         "dev": ecosystem == "npm" and (name, version) in dev_npm,
                         "summary": summary,
+                        "note": _os_note(pkg, group, vulns) if is_os else "",
                     }
                 )
     return out
@@ -135,10 +171,12 @@ def findings(report: dict, dev_npm: set[tuple[str, str]]) -> list[dict]:
 
 def render(found: list[dict]) -> str:
     if not found:
-        return "No known vulnerabilities in requirements.lock or frontend/package-lock.json.\n"
+        return "No known vulnerabilities.\n"
     rows = ["| Blocks | Severity | Package | Advisory | Summary |", "|---|---|---|---|---|"]
     for f in sorted(found, key=lambda f: (not blocks(f), -LEVELS.index(f["level"]), f["package"])):
         scope = "dev only" if f["dev"] else "runtime"
+        if f.get("note"):
+            scope += ", " + f["note"]
         rows.append(
             f"| {'yes' if blocks(f) else 'no'} | {f['level']} ({scope}) | "
             f"`{f['package']}` | {f['id']} | {f['summary'].replace('|', '/')} |"
@@ -147,7 +185,7 @@ def render(found: list[dict]) -> str:
 
 
 def blocks(f: dict) -> bool:
-    return not f["dev"] and f["level"] in BLOCKING
+    return not f["dev"] and not f.get("note") and f["level"] in BLOCKING
 
 
 def main(argv=None) -> int:
@@ -155,6 +193,7 @@ def main(argv=None) -> int:
     ap.add_argument("--results", type=Path, required=True)
     ap.add_argument("--config", type=Path, default=ROOT / "osv-scanner.toml")
     ap.add_argument("--package-lock", type=Path, default=ROOT / "frontend" / "package-lock.json")
+    ap.add_argument("--title", default="Dependency scan", help="heading in the job summary")
     args = ap.parse_args(argv)
 
     problems = config_problems(args.config)
@@ -175,12 +214,13 @@ def main(argv=None) -> int:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as fh:
-            fh.write("## Dependency scan\n\n" + text)
+            fh.write(f"## {args.title}\n\n" + text)
     blocking = [f for f in found if blocks(f)]
     if blocking:
         print(
             f"{len(blocking)} critical/high finding(s) in runtime dependencies. Upgrade the "
-            "package (requirements.txt floor + `make lock`, or npm), or add a dated "
+            "package (requirements.txt floor + `make lock`, npm, or the image's base), or add "
+            "a dated "
             "[[IgnoredVulns]] entry with a reason to osv-scanner.toml.",
             file=sys.stderr,
         )
