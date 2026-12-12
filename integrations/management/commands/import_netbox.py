@@ -1025,7 +1025,8 @@ class _Importer:
     def imp_module_bay_templates(self):
         self._tmpl(
             "module_bay_templates", "dcim/module-bay-templates", m.ModuleBayTemplate,
-            lambda nb: {"position": nb.get("position") or ""},
+            lambda nb: {"label": (nb.get("label") or "")[:64],
+                        "position": nb.get("position") or ""},
         )
 
     def imp_clusters(self):
@@ -1670,7 +1671,8 @@ class _Importer:
     def imp_module_bays(self):
         self._component(
             "module_bays", "dcim/module-bays", m.ModuleBay,
-            lambda nb: {"position": nb.get("position") or ""},
+            lambda nb: {"label": (nb.get("label") or "")[:64],
+                        "position": nb.get("position") or ""},
             typed=False,  # ModuleBay has no `type` column
         )
 

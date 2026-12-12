@@ -156,6 +156,7 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Bay</TableHead>
+                <TableHead>Label</TableHead>
                 <TableHead>Position</TableHead>
                 <TableHead>Installed module</TableHead>
                 <TableHead>Status</TableHead>
@@ -168,6 +169,9 @@ export function DeviceModulesPane({ deviceId }: { deviceId: string }) {
               {bays.map((b) => (
                 <TableRow key={b.id}>
                   <TableCell className="font-medium">{b.name}</TableCell>
+                  <TableCell className="num font-mono text-xs">
+                    {b.label || "-"}
+                  </TableCell>
                   <TableCell className="num font-mono text-xs">
                     {b.position || "-"}
                   </TableCell>

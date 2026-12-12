@@ -5619,6 +5619,7 @@ class InventoryItemTemplateSerializer(_ComponentTemplateSerializer):
 
 
 class ModuleBayTemplateSerializer(_ComponentTemplateSerializer):
+    label = serializers.CharField(required=False, allow_blank=True, max_length=64)
     position = serializers.CharField(required=False, allow_blank=True)
     default_module_type = ModuleTypeMiniSerializer(read_only=True)
     default_module_type_id = TenantScopedPrimaryKeyRelatedField(
@@ -5638,7 +5639,7 @@ class ModuleBayTemplateSerializer(_ComponentTemplateSerializer):
     class Meta(_ComponentTemplateSerializer.Meta):
         model = ModuleBayTemplate
         fields = _ComponentTemplateSerializer.Meta.fields + [
-            "position", "default_module_type", "default_module_type_id",
+            "label", "position", "default_module_type", "default_module_type_id",
             "suggested_modules",
         ]
 
@@ -6621,7 +6622,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
 
     class Meta:
         model = ModuleBay
-        fields = ["id", "device", "device_id", "name", "position",
+        fields = ["id", "device", "device_id", "name", "label", "position",
                   "description", "module", "suggested_modules",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",

@@ -1077,6 +1077,10 @@ class ModuleBayTemplate(_ComponentTemplate):
         DeviceType, on_delete=models.CASCADE,
         related_name="module_bay_templates",
     )
+    label = models.CharField(
+        max_length=64, blank=True, default="",
+        help_text="What the hardware prints on the bay (a drive slot's number).",
+    )
     position = models.CharField(
         max_length=32, blank=True, default="",
         help_text="Value {module} resolves to in installed port names (e.g. 1).",
@@ -1723,7 +1727,7 @@ def materialize_device_components(device) -> dict[str, int]:
 
     have = _names(device.module_bays)
     made = [
-        ModuleBay(device=device, name=n, position=t.position,
+        ModuleBay(device=device, name=n, label=t.label, position=t.position,
                   description=t.description)
         for t in dt.module_bay_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
@@ -5364,6 +5368,10 @@ class ModuleBay(TimestampedModel, CustomFieldsMixin, TaggableMixin):
         Device, on_delete=models.CASCADE, related_name="module_bays"
     )
     name = models.CharField(max_length=64)
+    label = models.CharField(
+        max_length=64, blank=True, default="",
+        help_text="What the hardware prints on the bay (a drive slot's number).",
+    )
     position = models.CharField(
         max_length=32, blank=True, default="",
         help_text="Value {module} resolves to in installed port names.",

@@ -146,7 +146,8 @@ DEVICE_KINDS = [
          refs={"rear_port": ("rear_port", "rear-ports", "rear_port_template")},
          dev_rel="front_ports"),
     Kind("module-bays", "module_bay_templates", "ModuleBayTemplate", "module bay",
-         {"position": _text("position", 32)}, lists=("suggested_modules",),
+         {"label": _text("label", 64), "position": _text("position", 32)},
+         lists=("suggested_modules",),
          dev_rel="module_bays"),
     Kind("device-bays", "device_bay_templates", "DeviceBayTemplate", "device bay", {},
          dev_rel="device_bays"),
@@ -176,7 +177,7 @@ FIELD_LABEL = {
     "poe_type": "PoE type", "stack_port": "stack port", "maximum_draw": "max draw",
     "allocated_draw": "allocated draw", "positions": "positions", "is_splitter": "splitter",
     "feed_leg": "feed leg", "power_port": "power port", "rear_port": "rear port",
-    "rear_port_position": "rear position", "position": "position",
+    "rear_port_position": "rear position", "position": "position", "label": "label",
     "description": "description", "suggested_modules": "modules",
 }
 

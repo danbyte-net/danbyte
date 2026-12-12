@@ -508,7 +508,7 @@ def installed_parts(devices, user=None, tenant=None, *, names: bool = True) -> N
     for b in bays:
         m = by_bay.get(b.id)
         per.setdefault(b.device_id, []).append({
-            "name": b.name, "position": b.position, "module": m,
+            "name": b.name, "label": b.label, "position": b.position, "module": m,
             "type": m.module_type if m else None,
             "type_viewable": bool(m and m.module_type_id in viewable),
         })
@@ -575,7 +575,7 @@ def _generated_effective(device, owner, type_viewable: bool, load_parts: bool) -
            "bays": [], "empty_mode": "filler", "generated": True}
     if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
         out["bays"] = [
-            {"name": r["name"], "position": r["position"],
+            {"name": r["name"], "label": r.get("label", ""), "position": r["position"],
              "installed": r["module"] is not None, "part": _part_urls(device, r, owner)}
             for r in parts_of(device)
         ]
@@ -591,8 +591,8 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
     same file.
 
     ``bays`` lists the device's module bays when the model names bays (its
-    ``bay:`` anchors, api.model_anchors): each ``{name, position, installed,
-    part}``, ``part`` the installed module type's model URLs (``url``,
+    ``bay:`` anchors, api.model_anchors): each ``{name, label, position,
+    installed, part}``, ``part`` the installed module type's model URLs (``url``,
     ``far_url``) or null. Call ``installed_parts`` first for many devices;
     with ``load_parts`` False a device it wasn't called for lists none.
 
@@ -620,7 +620,7 @@ def effective(device, type_viewable: bool = False, *, load_parts: bool = True,
         out["empty_mode"] = mode
     if has_bays(owner) and (load_parts or hasattr(device, "_installed_parts")):
         out["bays"] = [
-            {"name": r["name"], "position": r["position"],
+            {"name": r["name"], "label": r.get("label", ""), "position": r["position"],
              "installed": r["module"] is not None, "part": _part_urls(device, r)}
             for r in parts_of(device)
         ]

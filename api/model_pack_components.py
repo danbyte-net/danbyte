@@ -33,7 +33,7 @@ DEVICE_FIELDS = {
     "aux-ports": ("aux_ports", ("type", "description")),
     "power-outlets": ("power_outlets", ("type", "feed_leg", "power_port", "description")),
     "front-ports": ("front_ports", ("type", "rear_port", "rear_port_position", "description")),
-    "module-bays": ("module_bays", ("position", "description")),
+    "module-bays": ("module_bays", ("label", "position", "description")),
     "device-bays": ("device_bays", ("description",)),
 }
 MODULE_FIELDS = {

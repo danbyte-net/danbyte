@@ -430,6 +430,53 @@ def scan(doc: dict) -> tuple[dict, list[str]]:
     return out, warnings
 
 
+#: The printable field on a module's face Danbyte prints the bay's label
+#: in (docs/dcim/model-packs.md#bay-labels).
+LABEL_BAY = "label:bay"
+#: The largest printable field (m) the size extras may name - a typo guard.
+MAX_LABEL_M = 0.5
+
+
+def label_findings(doc: dict, kind: str) -> list[tuple[str, str]]:
+    """``(level, message)`` for a model's ``label:`` nodes: ``label:bay`` an
+    empty (no mesh on it or under it) with positive ``danbyte_w`` /
+    ``danbyte_h`` extras, once, on a module type's model. ``kind`` is
+    ``module-type`` or ``device-type``. Only nodes in the default scene
+    count."""
+    nodes = doc.get("nodes") if isinstance(doc.get("nodes"), list) else []
+    out: list[tuple[str, str]] = []
+    seen = False
+    for i in sorted(_world(doc)):
+        name = nodes[i].get("name")
+        if not isinstance(name, str) or not name.startswith("label:"):
+            continue
+        if name != LABEL_BAY:
+            out.append(("warning", f"“{name}” is not a label Danbyte prints ({LABEL_BAY}); "
+                                   "it is ignored."))
+            continue
+        if seen:
+            out.append(("warning", f"“{LABEL_BAY}” is in the model twice; the first one "
+                                   "counts."))
+            continue
+        seen = True
+        if kind != "module-type":
+            out.append(("warning", f"“{LABEL_BAY}” on a device type: Danbyte prints bay "
+                                   "labels on installed modules only."))
+        if any(isinstance(nodes[n].get("mesh"), int) for n in _subtree(doc, i)):
+            out.append(("error", f"“{LABEL_BAY}” has a mesh; it must be an empty."))
+        extras = nodes[i].get("extras")
+        extras = extras if isinstance(extras, dict) else {}
+        for key in ("danbyte_w", "danbyte_h"):
+            v = _extra(extras, key)
+            if v is None:
+                out.append(("error", f"“{LABEL_BAY}” has no {key} (the printable size in "
+                                      "metres)."))
+            elif not 0 < v <= MAX_LABEL_M:
+                out.append(("error", f"“{LABEL_BAY}” {key} {v:g} is not a size between 0 "
+                                      f"and {MAX_LABEL_M:g} m."))
+    return out
+
+
 def counts(anchors: dict | None) -> dict:
     a = anchors or {}
     return {k: len(a.get(k) or {})
@@ -593,6 +640,8 @@ def scan_result(obj, doc: dict, *, far: bool = False) -> tuple[dict, dict]:
     if far:
         warnings += far_mismatches(obj.model_anchors, anchors)
     else:
+        kind = "module-type" if type(obj).__name__ == "ModuleType" else "device-type"
+        warnings += [m for _level, m in label_findings(doc, kind)]
         bay_names, ifaces = template_names(obj)
         warnings += mismatches(anchors, bay_names, interface_matcher(obj, ifaces))
         mode = (obj.model_anchors or {}).get("empty_mode")

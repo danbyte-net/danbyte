@@ -85,7 +85,8 @@ def _reference_rows(dt) -> list[dict]:
                 tenant_id=dt.tenant_id, id__in=ids)}
         except DjangoValidationError:
             types = {}
-    return [{"name": b.name, "position": b.position, "type": types.get(str(ref.get(b.name)))}
+    return [{"name": b.name, "label": b.label, "position": b.position,
+             "type": types.get(str(ref.get(b.name)))}
             for b in bays]
 
 
@@ -397,7 +398,8 @@ def type_payload(dt, user=None, tenant=None) -> dict:
             owners.append(("rear-port", mt.rear_port_templates.all(),
                            lambda n, pos=pos: render_module_name(n, pos)))
         bays.append({
-            "name": r["name"], "position": r["position"], "installed": part is not None,
+            "name": r["name"], "label": r.get("label", ""), "position": r["position"],
+            "installed": part is not None,
             "part": part,
             "module_type": {"id": str(mt.id), "name": mt.name} if mt is not None else None,
             "leds": _leds_of(mt) if mt is not None else {},

@@ -1962,6 +1962,9 @@ export type ModelEmptyMode = "filler" | "hole" | "nothing"
  * (api.model_3d.effective). */
 export interface ModelBay {
   name: string
+  /** What the hardware prints on the bay; printed on the installed
+   * module's `label:bay` field (else the position, else the name). */
+  label?: string
   /** What `{module}` resolves to in the installed module's port names. */
   position: string
   /** A module is installed (whether or not its type has a model). */
@@ -5119,6 +5122,7 @@ export interface ModuleBayRow {
   id: string
   device: { id: string; name: string }
   name: string
+  label?: string
   position: string
   description: string
   /** Installed module, or null when the bay is empty. */

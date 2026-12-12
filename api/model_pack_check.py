@@ -21,7 +21,9 @@ What it checks:
   written), LEDs on the ``LED`` material, the far LOD's names, ``leds:``
   keys against the model's ``led:`` nodes (equal on a module type), port
   opening sizes (a warning when missing, or when an interface's openings are
-  clearly another connector's, OPENING_RANGES_MM);
+  clearly another connector's, OPENING_RANGES_MM); a ``label:bay`` printable
+  field an empty with its size extras, on a module type
+  (api.model_anchors.label_findings);
 * accessory types (``accessory-types/``, api.port_plugs): name, kind,
   ``fits``, ``parts`` / ``standard`` / ``wavelength_nm``, a cord's
   ``cable:`` block and ``model3d.file``, the model valid and within its
@@ -671,7 +673,7 @@ class _Checker:
 
     def part(self, kind: str, path: str, data: dict, module_parts: set[str]):
         from .led_state import validate_bindings
-        from .model_anchors import far_mismatches, scan
+        from .model_anchors import far_mismatches, label_findings, scan
 
         row = Part(kind=kind, path=path,
                    part=str(data.get("part_number") or data.get("model") or ""))
@@ -710,6 +712,8 @@ class _Checker:
         anchors, scan_warnings = scan(doc)
         for w in scan_warnings:
             self.add("error", rel, w, row)
+        for level, message in label_findings(doc, kind):
+            self.add(level, rel, message, row)
         bays, ports, leds = anchors["bays"], anchors["ports"], anchors["leds"]
         row.bays, row.ports, row.leds = len(bays), len(ports), len(leds)
         bay_names = set(_names(data, "module-bays"))

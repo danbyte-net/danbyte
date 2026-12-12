@@ -587,6 +587,7 @@ def import_devicetype_yaml(
     made = [
         ModuleBayTemplate(
             device_type=dt, name=name_of(r),
+            label=str(r.get("label") or "").strip()[:64],
             position=str(r.get("position") or "").strip(),
             suggested_modules=bay_modules(r, skipped),
         )

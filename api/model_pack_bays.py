@@ -321,7 +321,7 @@ def convert(dt, removed: dict, *, pack: dict) -> list[str]:
             bay_name = render_component_name(bt.name, pos)
             bay = existing.get((d.pk, bay_name))
             if bay is None:
-                bay = ModuleBay(device=d, name=bay_name, position=bt.position,
+                bay = ModuleBay(device=d, name=bay_name, label=bt.label, position=bt.position,
                                 description=bt.description)
                 bay.save()
                 existing[(d.pk, bay_name)] = bay

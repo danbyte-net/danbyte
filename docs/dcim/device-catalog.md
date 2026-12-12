@@ -1219,7 +1219,11 @@ separation off, module types stay tenant-wide.
 The workflow:
 
 1. Give a device type **module bay** templates (Components → Module bays) -
-   each bay names the slot and sets its position. Optionally pick a **Default
+   each bay names the slot and sets its position, and optionally its
+   **label**: what the hardware prints on the slot (a drive bay's `00`). The
+   label is copied to each device's bay, read from a library or pack YAML's
+   `label`, and printed on an installed module's 3D model
+   ([Bay labels](model-packs.md#bay-labels)). Optionally pick a **Default
    module** on a bay template: a module of that type is pre-installed when the
    bay is stamped onto a new device, and seated into an empty matching bay when
    you **sync from type** on an existing device (see below). List the bay's

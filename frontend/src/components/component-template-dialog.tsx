@@ -125,6 +125,7 @@ export type AnyTemplate = ComponentTemplateBase &
     Pick<FrontPortTemplate, "rear_port_template" | "rear_port_position">
   > &
   Partial<{
+    label: string
     position: string
     default_module_type: { id: string; name: string } | null
     /** Part numbers of the module types that fit the bay. */
@@ -252,6 +253,7 @@ export function ComponentTemplateDialog({
   const [rearPortPosition, setRearPortPosition] = useState("1")
   // Module-bay extras - what {module} resolves to in installed port names, and
   // an optional module type pre-seated into the bay on device create / sync.
+  const [bayLabel, setBayLabel] = useState("")
   const [bayPosition, setBayPosition] = useState("")
   const [defaultModuleTypeId, setDefaultModuleTypeId] = useState<string | null>(
     null
@@ -307,6 +309,7 @@ export function ComponentTemplateDialog({
         ? String(template.rear_port_position)
         : "1"
     )
+    setBayLabel(template?.label ?? "")
     setBayPosition(template?.position ?? "")
     setDefaultModuleTypeId(template?.default_module_type?.id ?? null)
     setSuggestedModules((template?.suggested_modules ?? []).join(", "))
@@ -425,6 +428,7 @@ export function ComponentTemplateDialog({
         payload.positions = Number(positions || 1)
         payload.is_splitter = isSplitter
       } else if (kind === "module-bay") {
+        payload.label = bayLabel.trim()
         payload.position = bayPosition.trim()
         payload.default_module_type_id = defaultModuleTypeId
         payload.suggested_modules = suggestedModules
@@ -717,6 +721,15 @@ export function ComponentTemplateDialog({
             </div>
           ) : kind === "device-bay" ? null : kind === "module-bay" ? (
             <div className="grid gap-4">
+              <FormText
+                label="Label"
+                value={bayLabel}
+                onChange={setBayLabel}
+                mono
+                placeholder="0"
+                hint="Printed on an installed module's 3D model"
+                error={fieldErrors.label}
+              />
               <FormText
                 label="Position"
                 value={bayPosition}
