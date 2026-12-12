@@ -13,7 +13,7 @@ what a release ships, see [Danbyte's SBOM](sbom.md).
 
 | File | What it is | Who edits it |
 |---|---|---|
-| `requirements.txt` | The direct dependencies and their floors (`Django>=5.2.17,<5.3`), plus security floors for packages they pull in | You, by hand |
+| `requirements.txt` | The direct dependencies and their floors (`Django>=5.2.20,<5.3`), plus security floors for packages they pull in | You, by hand |
 | `requirements.lock` | `requirements.txt` resolved to one exact version of every package, direct or not, with the sha256 of each wheel and sdist on PyPI | `make lock` only |
 
 The lock is resolved for Python 3.13 on x86_64 Linux, the platform of the
