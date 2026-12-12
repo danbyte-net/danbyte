@@ -24,7 +24,8 @@ Every list page has an **Import / Export** button in its header, after the
   fields - so it can be re-imported. Text is always text: a value that starts
   with `=`, `+`, `-` or `@` is never run as a spreadsheet formula. Excel files
   store it as text; CSV files put an apostrophe in front, which the import
-  takes off again. The SLA report CSV does the same.
+  takes off again. The SLA report CSV, a table's own export, the History
+  tab's **Export CSV** and a script's `run.output_csv` file do the same.
 - **Import…** → upload an edited file. Danbyte first shows a **preview** (how many
   rows would be created vs updated, and any errors) before you **Apply**.
 

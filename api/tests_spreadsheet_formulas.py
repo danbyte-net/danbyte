@@ -27,6 +27,24 @@ class CellTests(SimpleTestCase):
             self.assertEqual(csv_cell(v), v)
             self.assertEqual(csv_unescape(v), v)
 
+    def test_script_output_csv_marks_formulas(self):
+        """A script's run.output_csv uses the same cells (#566)."""
+        import csv
+        import tempfile
+
+        from danbyte_sdk.run import Run
+
+        with tempfile.TemporaryDirectory() as out:
+            r = Run(params={}, output_dir=out)
+            with open(r.output_csv("a", [{"name": EVIL, "n": 1}, {"name": "ok"}],
+                                   fields=["name", "n"]), newline="") as fh:
+                dicts = list(csv.reader(fh))
+            with open(r.output_csv("b", [["-1", "x"]], fields=["@h", "y"]),
+                      newline="") as fh:
+                seqs = list(csv.reader(fh))
+        self.assertEqual(dicts, [["name", "n"], ["'" + EVIL, "1"], ["ok", ""]])
+        self.assertEqual(seqs, [["'@h", "y"], ["'-1", "x"]])
+
     def test_xlsx_cells_stay_text(self):
         wb = Workbook()
         ws = wb.active

@@ -15,6 +15,8 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from .spreadsheet import csv_row
+
 
 class ScriptFailure(RuntimeError):
     """Raised by :meth:`Run.fail` - ends the run as failed with a message."""
@@ -74,20 +76,20 @@ class Run:
     def output_csv(self, name: str, rows: Iterable[dict | Sequence],
                    fields: Sequence[str] | None = None) -> str:
         """A CSV from dicts (header from ``fields``, or the first row's keys)
-        or from plain sequences."""
+        or from plain sequences. A cell that starts like a formula gets a
+        leading apostrophe, so it opens as text in a spreadsheet."""
         rows = list(rows)
         buf = io.StringIO()
+        writer = csv.writer(buf)
         if rows and isinstance(rows[0], dict):
             names = list(fields) if fields else list(rows[0].keys())
-            writer = csv.DictWriter(buf, fieldnames=names, extrasaction="ignore")
-            writer.writeheader()
+            writer.writerow(csv_row(names))
             for row in rows:
-                writer.writerow(row)
+                writer.writerow(csv_row(row.get(n, "") for n in names))
         else:
-            writer = csv.writer(buf)
             if fields:
-                writer.writerow(fields)
-            writer.writerows(rows)
+                writer.writerow(csv_row(fields))
+            writer.writerows(csv_row(r) for r in rows)
         name = name if name.lower().endswith(".csv") else f"{name}.csv"
         return self.output(name, buf.getvalue())
 

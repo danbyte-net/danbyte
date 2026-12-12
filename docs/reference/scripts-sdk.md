@@ -62,7 +62,7 @@ filter ignored instead; see [Unknown query parameters](api.md#unknown-query-para
 | `run.log(*parts)` | A timestamped line in the run log, flushed at once. Plain `print` works too. |
 | `run.fail(message)` | End the run as failed with that message, no traceback. |
 | `run.output(name, content)` | Write a file for download. Text or bytes. |
-| `run.output_csv(name, rows, fields=None)` | A CSV from dicts or sequences. The header comes from `fields`, or the first row's keys. |
+| `run.output_csv(name, rows, fields=None)` | A CSV from dicts or sequences. The header comes from `fields`, or the first row's keys. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe, so it opens as text in a spreadsheet. |
 | `run.output_json(name, data)` | A JSON file, pretty-printed. |
 | `run.id` | This run's id. |
 

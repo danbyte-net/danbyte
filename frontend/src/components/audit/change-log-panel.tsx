@@ -6,7 +6,7 @@ import { ChevronRight, Download } from "lucide-react"
 
 import { apiAll } from "@/lib/api-all"
 import type { ChangeAction, ChangeLogEntry, FieldChange } from "@/lib/api"
-import { downloadBlob } from "@/lib/table-export"
+import { downloadBlob, toCsv } from "@/lib/table-export"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
@@ -278,27 +278,35 @@ function diffText(c: FieldChange): string {
   return `${old} → ${next}`
 }
 
+const CSV_COLUMNS = ["timestamp", "user", "action", "object", "changes"].map(
+  (header) => ({ header })
+)
+
+/** The History tab's CSV, written by the shared toCsv() so a name or value
+ * that starts like a formula stays text (#566). */
+export function changelogCsv(rows: ChangeLogEntry[]): string {
+  return toCsv(
+    CSV_COLUMNS,
+    rows.map((e) => [
+      e.timestamp,
+      e.user_name || "system",
+      e.action,
+      e.object_repr,
+      Object.entries(e.changes)
+        .map(([f, c]) => `${f}: ${diffText(c)}`)
+        .join("; "),
+    ])
+  )
+}
+
 function exportChangelogCsv(
   rows: ChangeLogEntry[],
   objectType: string,
   objectId: string
 ) {
-  const header = ["timestamp", "user", "action", "object", "changes"]
-  const esc = (s: string) => `"${s.replace(/"/g, '""')}"`
-  const lines = [header.join(",")]
-  for (const e of rows) {
-    const changes = Object.entries(e.changes)
-      .map(([f, c]) => `${f}: ${diffText(c)}`)
-      .join("; ")
-    lines.push(
-      [e.timestamp, e.user_name || "system", e.action, e.object_repr, changes]
-        .map((v) => esc(String(v)))
-        .join(",")
-    )
-  }
   downloadBlob(
     `changelog-${objectType}-${objectId.slice(0, 8)}.csv`,
     "text/csv;charset=utf-8",
-    lines.join("\n")
+    changelogCsv(rows)
   )
 }
