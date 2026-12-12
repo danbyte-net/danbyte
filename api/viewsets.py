@@ -794,28 +794,52 @@ class CatalogLocalityMixin:
                 "tenant-wide change grant."
             )
 
+    def _guard_locality_change(self, obj):
+        """The rules update and destroy apply, for promote and assign-site:
+        the viewset's own guard (a legacy global tag is a superuser's), and
+        the entry must belong to the active tenant. A row the queryset shows
+        for reading only - one shared by every tenant - is not one tenant's
+        to re-home."""
+        guard = getattr(self, "_guard_legacy", None)
+        if guard is not None:
+            guard(obj)
+        tenant = _get_active_tenant(self.request)
+        owner = getattr(obj, "tenant_id", None)
+        if self.request.user.is_superuser:
+            return
+        if tenant is None or owner != tenant.pk:
+            raise PermissionDenied("This entry does not belong to the active tenant.")
+
     @action(detail=True, methods=["post"], url_path="promote")
     def promote(self, request, pk=None):
         """Make a site-local catalog entry global (owning_site → NULL)."""
         self._require_unscoped_change(request)
         obj = self.get_object()
+        self._guard_locality_change(obj)
         obj.owning_site = None
         obj.save()
         return Response(self.get_serializer(obj).data)
 
     @action(detail=True, methods=["post"], url_path="assign-site")
     def assign_site(self, request, pk=None):
-        """Re-home a catalog entry to a site (global → local, or move)."""
+        """Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant."""
         self._require_unscoped_change(request)
         obj = self.get_object()
+        self._guard_locality_change(obj)
         site_id = (request.data or {}).get("site_id")
         site = None
         if site_id:
-            site = Site.objects.filter(
-                pk=site_id, tenant=_get_active_tenant(request)
-            ).first()
+            tenant = _get_active_tenant(request)
+            owner = getattr(obj, "tenant_id", None)
+            try:
+                site = Site.objects.filter(
+                    pk=site_id, tenant=tenant, tenant_id=owner
+                ).first()
+            except (ValueError, DjangoValidationError):
+                site = None
             if site is None:
-                raise ValidationError({"site_id": "Not found in this tenant."})
+                raise ValidationError({"site_id": "Not a site of this entry's tenant."})
         obj.owning_site = site
         obj.save()
         return Response(self.get_serializer(obj).data)

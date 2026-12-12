@@ -376,3 +376,77 @@ class TagTenancyTests(APITestCase):
     def test_same_name_allowed_in_two_tenants(self):
         Tag.objects.create(name="one", slug="one", tenant=self.t2)  # no clash
         self.assertEqual(Tag.objects.filter(slug="one").count(), 2)
+
+
+class CatalogLocalityGuardTests(TagTenancyTests):
+    """promote / assign-site apply the rules update and destroy apply: a
+    legacy global tag stays a superuser's, and an entry is re-homed only to
+    a site of its own tenant."""
+
+    def setUp(self):
+        super().setUp()
+        self.s1 = Site.objects.create(tenant=self.t1, name="HQ1")
+        self.s2 = Site.objects.create(tenant=self.t2, name="HQ2")
+        self.root = User.objects.create_superuser("root", password="x")
+
+    def test_tenant_admin_cannot_rehome_a_legacy_tag(self):
+        self._login(self.u1, self.t1)
+        res = self.client.post(
+            f"/api/tags/{self.legacy.id}/assign-site/", {"site_id": str(self.s1.id)},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 403, res.content)
+        res = self.client.post(f"/api/tags/{self.legacy.id}/promote/")
+        self.assertEqual(res.status_code, 403, res.content)
+        self.legacy.refresh_from_db()
+        self.assertIsNone(self.legacy.owning_site_id)
+
+    def test_superuser_cannot_tie_a_legacy_tag_to_one_tenants_site(self):
+        self._login(self.root, self.t1)
+        res = self.client.post(
+            f"/api/tags/{self.legacy.id}/assign-site/", {"site_id": str(self.s1.id)},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("site_id", res.json())
+        self.legacy.refresh_from_db()
+        self.assertIsNone(self.legacy.owning_site_id)
+
+    def test_own_tag_rehomes_to_own_site_only(self):
+        self._login(self.u1, self.t1)
+        res = self.client.post(
+            f"/api/tags/{self.tag1.id}/assign-site/", {"site_id": str(self.s2.id)},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        res = self.client.post(
+            f"/api/tags/{self.tag1.id}/assign-site/", {"site_id": "not-a-uuid"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        res = self.client.post(
+            f"/api/tags/{self.tag1.id}/assign-site/", {"site_id": str(self.s1.id)},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.tag1.refresh_from_db()
+        self.assertEqual(self.tag1.owning_site_id, self.s1.id)
+        res = self.client.post(f"/api/tags/{self.tag1.id}/promote/")
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def test_another_tenants_catalog_entry_is_out_of_reach(self):
+        mfr = Manufacturer.objects.create(tenant=self.t2, name="M2", slug="m2")
+        p = ObjectPermission.objects.create(
+            name="mfr1", object_types=["manufacturer"], actions=["view", "change"],
+        )
+        p.users.add(self.u1)
+        self._login(self.u1, self.t1)
+        for path, body in (
+            ("promote", {}), ("assign-site", {"site_id": str(self.s1.id)}),
+        ):
+            res = self.client.post(
+                f"/api/manufacturers/{mfr.id}/{path}/", body, format="json"
+            )
+            self.assertEqual(res.status_code, 404, res.content)
+        mfr.refresh_from_db()
+        self.assertIsNone(mfr.owning_site_id)

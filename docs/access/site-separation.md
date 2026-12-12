@@ -183,7 +183,9 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
   import mints along the way).
 - **Promote / re-home**: tenant-wide editors (HQ, admins) can promote a good
   local entry to global, or assign a global one to a site, from the entry's
-  detail page.
+  detail page. The entry must belong to the active tenant and the site to
+  the entry's tenant. A legacy tag with no tenant (shared by every tenant)
+  is a superuser's to promote, and is never tied to one tenant's site.
 - VLANs use their existing *site* field as locality: HQ pushes site-less
   (shared) VLANs everyone can read; sites create their own.
 
