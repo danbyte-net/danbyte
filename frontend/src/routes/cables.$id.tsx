@@ -316,7 +316,11 @@ function CableOverview({ cable: c }: { cable: Cable }) {
           layout="cards"
         />
       </div>
-      <CableRoutingCard cableId={c.id} />
+      {/* Trays run between racks: a cable with both ends in one rack has
+          only its way (below). */}
+      {!c.ways?.some((w) => w.end === "AB") && (
+        <CableRoutingCard cableId={c.id} />
+      )}
       <CableWayCard cableId={c.id} />
       {c.is_fiber && modelling !== "off" && <CableFibers cable={c} />}
     </div>

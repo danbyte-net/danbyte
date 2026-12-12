@@ -3138,9 +3138,12 @@ Auto-route picks a path for you. The **Routing** card on a cable's own page is
 the manual twin - and the answer to "what is this run actually set to
 follow?", which nothing used to show:
 
-- **Point-to-point** - the cable follows no tray and draws as a direct A↔B
-  run. This is the default, and the usual reason a cable in the 3D room
-  ignores a tray it visibly passes.
+- **Point-to-point** (*No tray between racks*) - the cable follows no tray
+  and draws as a direct run between its ends. This is the default, and the
+  usual reason a cable in the 3D room ignores a tray it visibly passes.
+  Trays run between racks, so a cable with both ends in one rack has no
+  Routing card: its [way](../dcim/racks.md#cable-ways) card shows its run
+  in the rack.
 - **Through trays** - pick the ducts yourself, **as many as the run needs**,
   and order them with the arrows so the path reads the way the cable
   travels. Removing every tray puts it back to point-to-point.

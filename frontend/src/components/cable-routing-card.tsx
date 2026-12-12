@@ -145,7 +145,7 @@ export function CableRoutingCard({ cableId }: { cableId: string }) {
         <Loading className="mt-3" />
       ) : mode === "point-to-point" ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Drawn as a direct A↔B run - this cable follows no tray.
+          No tray between racks.
         </p>
       ) : (
         <div className="mt-3 space-y-2">
