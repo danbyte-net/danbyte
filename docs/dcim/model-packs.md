@@ -630,6 +630,12 @@ LED id without the `led:` prefix, or a glob: `port:*` covers every
 `led:port:` light. An exact key beats a glob. A light with no entry stays
 off.
 
+A light that is off shows the `LED` material's own base colour, unshaded; a
+lit one takes the state colour whatever the material says. So give `LED` the
+look of an unlit lens rather than black: the Danbyte packs and generated
+models use sRGB `#3a3d40` (linear 0.0423, 0.0467, 0.0513), roughness 0.3, no
+emission.
+
 | Source | The light shows |
 |---|---|
 | `device.status` | Whether the device is up. Monitoring decides, by the rule root-cause alerting uses: the checks on the primary IP, or on every assigned IP when there is no primary. Down is red. Failing within its fall, or degraded, is blinking amber. Up is green. Only stale checks is off. A lifecycle status that is not in service (planned, or a grey one) is off whatever the checks say. Without monitoring the light shows only an amber or red lifecycle status: green means Danbyte has seen it up. |

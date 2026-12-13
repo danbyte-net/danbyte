@@ -123,7 +123,8 @@ const PALETTE: Record<string, Finish> = {
   slot: { color: [0.02, 0.02, 0.022], roughness: 0.7 },
   frame: { color: [0.1, 0.1, 0.11], roughness: 0.5 },
   screw: { color: [0.6, 0.61, 0.63], roughness: 0.3, metalness: 1 },
-  led: { color: [0.03, 0.035, 0.035], roughness: 0.25, name: "LED" },
+  // The pack models' off lens: sRGB #3a3d40, a dim lens rather than a hole.
+  led: { color: [0.0423, 0.0467, 0.0513], roughness: 0.3, name: "LED" },
 }
 
 /** The body by what the type is: a panel in dark powder coat, other gear
