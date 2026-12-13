@@ -64,6 +64,14 @@ def _needs_column_default(field: models.Field) -> bool:
     return not field.has_db_default()
 
 
+#: Columns added without a default whose default a later migration of the
+#: same unreleased batch adds, so they ship together: (migration, model, field).
+FIXED_LATER = {
+    ("api.0306_module_bay_label", "modulebay", "label"),  # 0307
+    ("api.0306_module_bay_label", "modulebaytemplate", "label"),  # 0307
+}
+
+
 def problems(loader: MigrationLoader | None = None,
              baseline: dict[str, str] | None = None,
              only_apps: set[str] | None = None) -> list[str]:
@@ -97,7 +105,8 @@ def problems(loader: MigrationLoader | None = None,
                         f"{where}: {op.model_name}.{op.name} is a NOT NULL foreign "
                         "key - make it nullable so processes still on the previous "
                         "release can insert")
-                elif not field.is_relation and _needs_column_default(field):
+                elif (not field.is_relation and _needs_column_default(field)
+                      and (where, op.model_name_lower, op.name) not in FIXED_LATER):
                     found.append(f"{where}: {op.model_name}.{op.name} - {HINT}")
             elif isinstance(op, ops.AlterField):
                 if op.model_name_lower in created or op.field.null:

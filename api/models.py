@@ -1078,7 +1078,7 @@ class ModuleBayTemplate(_ComponentTemplate):
         related_name="module_bay_templates",
     )
     label = models.CharField(
-        max_length=64, blank=True, default="",
+        max_length=64, blank=True, default="", db_default="",
         help_text="What the hardware prints on the bay (a drive slot's number).",
     )
     position = models.CharField(
@@ -5369,7 +5369,7 @@ class ModuleBay(TimestampedModel, CustomFieldsMixin, TaggableMixin):
     )
     name = models.CharField(max_length=64)
     label = models.CharField(
-        max_length=64, blank=True, default="",
+        max_length=64, blank=True, default="", db_default="",
         help_text="What the hardware prints on the bay (a drive slot's number).",
     )
     position = models.CharField(
