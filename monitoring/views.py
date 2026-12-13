@@ -3278,7 +3278,7 @@ def snmp_topology_ghosts_view(request):
 
     ``?site=`` narrows the device set the same way the topology page does.
     """
-    from .snmp_topology import ghost_edges, ghost_graph_for_device
+    from .snmp_topology import ghost_edges, ghost_graph_for_device, has_neighbors
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -3300,6 +3300,9 @@ def snmp_topology_ghosts_view(request):
             ghost_graph_for_device(tenant, device, candidates_qs=viewable)
         )
     # Site/tenant-wide: edges only (the topology page already has the nodes).
+    if not has_neighbors(tenant):
+        # No LLDP data anywhere: answer before reading a single device (#528).
+        return Response({"edges": []})
     devices = viewable
     site = request.query_params.get("site")
     if site:

@@ -83,6 +83,25 @@ class GhostCostTests(APITestCase):
         self._cabled(20)
         self.assertEqual(self._queries()[0], n)
 
+    def test_no_neighbours_reads_no_device_or_snmp_table(self):
+        a, _b = self._cabled(3)[0]
+        self._snmp(a, [])  # polled, but no LLDP neighbour
+        _n, edges, sql = self._queries()
+        self.assertEqual(edges, [])
+        self.assertFalse([s for s in sql if 'FROM "api_device"' in s], "no device is read")
+        self.assertFalse([s for s in sql if '"interfaces"' in s or '"fdb"' in s],
+                         "the polled tables are never loaded")
+
+    def test_the_snmp_read_skips_the_polled_tables(self):
+        a, b = self._cabled(1)[0]
+        self._snmp(a, [{"local_port": "eth0", "remote_device": "nowhere", "remote_port": "x"}])
+        _n, _edges, sql = self._queries()
+        snmp_sql = [s for s in sql if "monitoring_devicesnmp" in s and "neighbors" in s]
+        self.assertTrue(snmp_sql)
+        for s in snmp_sql:
+            self.assertNotIn('"fdb"', s)
+            self.assertNotIn('"arp"', s)
+
     def test_cost_is_flat_in_cables_and_cabled_pairs_stay_hidden(self):
         pairs = self._cabled(4)
         (a, b), (c, d) = pairs[0], pairs[1]

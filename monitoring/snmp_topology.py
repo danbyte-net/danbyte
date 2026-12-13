@@ -83,11 +83,39 @@ def _neighbor_rows(tenant, devices, st: _Stacks, snmp: dict) -> dict:
     return out
 
 
+class _Snmp:
+    """The two things the ghost edges read from a polled device."""
+
+    __slots__ = ("neighbors", "data")
+
+    def __init__(self, neighbors, sys_name):
+        self.neighbors = neighbors
+        self.data = {"sys_name": sys_name} if sys_name else {}
+
+
 def _snmp_rows(tenant, device_ids) -> dict:
+    """``{device id: _Snmp}``. Only the neighbours and sysName are read: a
+    polled row also carries its interface, ARP, FDB and sensor tables, which
+    made reading every device's row the cost of an empty answer (#528)."""
+    from django.db.models.fields.json import KT
+
     return {
-        s.device_id: s
-        for s in DeviceSnmp.objects.filter(tenant=tenant, device_id__in=list(device_ids))
+        device_id: _Snmp(neighbors, sys_name)
+        for device_id, neighbors, sys_name in DeviceSnmp.objects.filter(
+            tenant=tenant, device_id__in=list(device_ids)
+        ).order_by().values_list("device_id", "neighbors", KT("data__sys_name"))
     }
+
+
+def has_neighbors(tenant) -> bool:
+    """Whether any device of ``tenant`` has an LLDP neighbour at all. Without
+    one there is no ghost edge to draw, whatever the devices in scope."""
+    return (
+        DeviceSnmp.objects.filter(tenant=tenant, device__isnull=False)
+        .exclude(neighbors=[])
+        .exclude(neighbors__isnull=True)
+        .exists()
+    )
 
 
 def _cabled_pairs(tenant, device_ids) -> set:
@@ -157,12 +185,7 @@ def ghost_graph_for_device(tenant, device, candidates_qs=None) -> dict:
     if candidates_qs is None:
         candidates_qs = Device.objects.filter(tenant=tenant)
     candidates = list(candidates_qs.select_related("status", "site"))
-    cand_snmp = {
-        s.device_id: s
-        for s in DeviceSnmp.objects.filter(
-            tenant=tenant, device_id__in=[c.id for c in candidates]
-        )
-    }
+    cand_snmp = _snmp_rows(tenant, {c.id for c in candidates})
     matched = []
     for c in candidates:
         if c.id == device.id:
