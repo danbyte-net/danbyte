@@ -38,7 +38,9 @@ own ancestor. Deleting a group nulls its children's `parent` and its tenants'
 `group`; it never deletes tenants.
 
 Manage groups on the **Tenants** page, where each tenant can be dropped into a
-group on its form. NetBox `tenantgroup` hierarchies import losslessly.
+group on its form. A blank slug is made from the name; a name that gives none
+(Cyrillic, Greek, CJK) gets `group`, `group-2`, … A slug already used in the
+organisation is refused with a `slug` field error. NetBox `tenantgroup` hierarchies import losslessly.
 Every member can read the tree; adding, editing or deleting a group needs
 the matching right on **Tenant groups** (`tenantgroup`).
 

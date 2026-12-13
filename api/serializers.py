@@ -804,6 +804,40 @@ class TenantGroupSerializer(serializers.ModelSerializer):
         n = getattr(obj, "child_n", None)
         return n if n is not None else obj.children.count()
 
+    def validate(self, attrs):
+        """Fill a blank slug from the name, and say which field clashes.
+
+        A name in Cyrillic, Greek or CJK slugifies to nothing, and an empty
+        slug is unique per organisation, so the second such group used to fail
+        with a bare 409 (#568)."""
+        attrs = super().validate(attrs)
+        from django.utils.text import slugify
+
+        from core.models import Organization
+
+        slug = (attrs.get("slug") or "").strip()
+        if self.instance is not None and not slug:
+            attrs.pop("slug", None)  # blank on edit keeps the current slug
+            return attrs
+        org = self.instance.org if self.instance is not None else Organization.objects.first()
+        taken = TenantGroup.objects.filter(org=org)
+        if self.instance is not None:
+            taken = taken.exclude(pk=self.instance.pk)
+        if slug:
+            if taken.filter(slug=slug).exists():
+                raise serializers.ValidationError(
+                    {"slug": "A group with this slug already exists."})
+            attrs["slug"] = slug
+            return attrs
+        name = attrs.get("name") or (self.instance.name if self.instance else "")
+        base = slugify(name)[:120] or "group"
+        used = set(taken.filter(slug__startswith=base).values_list("slug", flat=True))
+        slug, n = base, 2
+        while slug in used:
+            slug, n = f"{base}-{n}", n + 1
+        attrs["slug"] = slug
+        return attrs
+
     def validate_parent_id(self, value):
         if value and self.instance:
             node = value
