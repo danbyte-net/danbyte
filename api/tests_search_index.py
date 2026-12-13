@@ -339,3 +339,41 @@ class IntegerKeyRebuildTests(_Base):
         tags = SearchEntry.objects.filter(object_type="tag")
         self.assertFalse(tags.filter(object_id=uuid.UUID(int=999999)).exists())
         self.assertTrue(tags.filter(object_id=uuid.UUID(int=tag.pk)).exists())
+
+
+class RoleNameTests(_Base):
+    def test_a_device_is_found_by_its_role_name(self):
+        rebuild()
+        titles = [h["title"] for h in self._hits("firewall", type="device")["hits"]]
+        self.assertNotIn("aarhus-sw1", titles)
+        self.assertIn("esbjerg-fw1", titles)
+
+    def test_renaming_a_role_rewrites_its_devices(self):
+        rebuild()
+        self.role.name = "Perimeter"
+        self.role.save()
+        entry = SearchEntry.objects.get(object_type="device", object_id=self.esb.pk)
+        self.assertIn("Perimeter", entry.body)
+        self.assertIn("perimeter", entry.facets["role"])
+        self.assertEqual(entry.context.get("role"), "Perimeter")
+        titles = [h["title"] for h in self._hits("perimeter", type="device")["hits"]]
+        self.assertEqual(sorted(titles), ["aarhus-fw1", "esbjerg-fw1"])
+
+    def test_saving_a_role_without_renaming_it_rewrites_nothing(self):
+        rebuild()
+        with mock.patch("api.search_index._reindex") as rewrite:
+            self.role.color = "ff0000"
+            self.role.save()
+        rewrite.assert_not_called()
+
+    def test_a_large_fan_out_is_queued(self):
+        from api import search_index
+
+        rebuild()
+        with mock.patch.object(search_index, "_CASCADE_INLINE", 1), \
+                mock.patch.object(search_index, "_enqueue_dependents") as queued, \
+                mock.patch.object(search_index, "_reindex") as rewrite:
+            self.role.name = "Edge"
+            self.role.save()
+        queued.assert_called_once_with("api.devicerole", self.role.pk)
+        rewrite.assert_not_called()

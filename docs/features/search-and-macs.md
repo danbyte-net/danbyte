@@ -39,6 +39,11 @@ as well; this is the same catalog, reachable without opening it first.
   then one containing it, then matches in descriptions, comments, serials
   and custom-field values, with the object type weighing in (a device
   outranks a catalog row with the same match).
+- **Related names**: a row also matches on the names it is known by - a
+  device or virtual machine on its role, platform and type, an IP address
+  or range on its IP role, a rack or cabinet on its role, a circuit on its
+  provider and type, a cluster on its type. `firewall` finds the devices
+  with the Firewall role.
 - **IP or CIDR**: an address query also lists the prefixes that contain it,
   most specific first; an exact prefix comes top. An IPv6 address matches in
   any spelling - `2001:0db8::1`, upper case or fully expanded all find
@@ -84,8 +89,10 @@ DNS name or description.
 
 ### The index
 
-Search runs on one index table that every save and delete keeps current. A
-nightly job rebuilds it to catch bulk edits, an upgrade rebuilds it after
+Search runs on one index table that every save and delete keeps current.
+Renaming a row rewrites the rows that show its name - a role's devices, a
+device's interfaces - inline for up to 2,000 rows, on the low queue above
+that. A nightly job rebuilds it to catch bulk edits, an upgrade rebuilds it after
 migrating, and a restore queues a rebuild once the site is back up.
 `manage.py rebuild_search_index` does it by hand (add `--type device` to
 limit it). A rebuild reads each type a thousand rows at a time with their
