@@ -24,12 +24,15 @@ export const CABINET_DOOR_M = 0.018
 export const PLATE_T_M = 0.003
 export const PLATE_STANDOFF_M = 0.012
 /** How far each rail profile stands proud of the plate, mm: the TS 35 top
- * hat 7.5, the TS 15 5.5, the G rail 15. Its height on the plate is the
+ * hat 7.5, the TS 15 5.5, the G rail 15, the SIMATIC S7-1500 rail 16 (its
+ * data sheet) and the S7-300 rail 16 as well. Its height on the plate is the
  * band the 2D drawing gives it (`PROFILE_HEIGHT_MM`). */
 export const RAIL_DEPTH_MM: Record<DinProfile, number> = {
   ts35: 7.5,
   ts15: 5.5,
   g32: 15,
+  "s7-1500": 16,
+  "s7-300": 16,
 }
 /** How deep a device is drawn when its type records no depth, mm. */
 export const DEVICE_DEPTH_FALLBACK_MM = 90

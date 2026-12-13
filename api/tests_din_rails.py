@@ -111,6 +111,32 @@ class DinRailTests(CabinetTestCase):
         }, format="json")
         self.assertEqual(r.status_code, 200, r.content)
 
+    def test_the_siemens_rails_take_their_bands(self):
+        # S7-1500 155 mm, S7-300 122 mm: at 100 the S7-1500 spans 22.5-177.5,
+        # and an S7-300 at 238.5 (177.5-299.5) sits right under it.
+        ok = [rail("A", 0, 100, 400, "s7-1500"), rail("B", 0, 238.5, 400, "s7-300")]
+        r = self.put_rails(ok)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([x["profile"] for x in r.json()["rails"]], ["s7-1500", "s7-300"])
+        self.assertEqual(
+            sorted(DinRail.objects.filter(cabinet_id=self.cab["id"])
+                   .values_list("label", "profile")),
+            [("A", "s7-1500"), ("B", "s7-300")])
+        r = self.put_rails([ok[0], rail("B", 0, 238.4, 400, "s7-300")])
+        self.assertEqual(r.json()["rails"]["1"], {"y_mm": ["Overlaps rail A."]})
+        r = self.put_rails([rail("A", 0, 77.4, 400, "s7-1500"),
+                            rail("B", 0, 539.1, 400, "s7-300")])
+        self.assertEqual(r.json()["rails"], {
+            "0": {"y_mm": ["Sticks out above the plate."]},
+            "1": {"y_mm": ["Sticks out below the plate (600 mm)."]},
+        })
+        entry = ChangeLogEntry.objects.filter(
+            object_type="api.cabinet", object_id=self.cab["id"], changes__has_key="rails"
+        ).get()
+        self.assertEqual(entry.changes["rails"]["new"], [
+            "A: S7-1500 at 0, 100 mm, 400 mm long", "B: S7-300 at 0, 238.5 mm, 400 mm long",
+        ])
+
     def test_rail_changes_are_logged_on_the_cabinet(self):
         self.put_rails([rail("R1", 20, 100, 460)])
         self.put_rails([rail("R1", 20, 100, 460)])          # no change, no entry

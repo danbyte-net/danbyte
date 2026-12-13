@@ -83,7 +83,7 @@ Fields:
   [generated model](model-packs.md#generated-models) draws no wider than the
   19-inch rack face.
 - **DIN rail** - the rail profiles the type mounts on (*TS 35*, *TS 15*,
-  *G 32*) and the rail's position: its centreline below the body's top edge,
+  *G 32*, *S7-1500*, *S7-300*) and the rail's position: its centreline below the body's top edge,
   the middle when left empty. A type with a profile needs its width and
   height. See [mounting devices](cabinets.md#mounting-devices).
 - **Icon** - a Lucide icon (`icon`, e.g. `router`, `network`, `shield`)

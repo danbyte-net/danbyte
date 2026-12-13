@@ -866,7 +866,7 @@ def apply_body_size(dt, data: dict) -> list[str]:
 
 
 #: The DIN rail profiles a device type may mount on (api.models.DIN_PROFILE_CHOICES).
-DIN_PROFILES = ("ts35", "ts15", "g32")
+DIN_PROFILES = ("ts35", "ts15", "g32", "s7-1500", "s7-300")
 
 
 def read_mm(data: dict, key: str, *, low: int = 1):
@@ -885,7 +885,7 @@ def read_mm(data: dict, key: str, *, low: int = 1):
 
 def apply_din(dt, data: dict) -> list[str]:
     """Set a device type's DIN rail mounting from its YAML: ``din_profiles``
-    (ts35 / ts15 / g32) and ``din_rail_mm``, the rail's centreline below the
+    (ts35 / ts15 / g32 / s7-1500 / s7-300) and ``din_rail_mm``, the rail's centreline below the
     body's top edge. A key the YAML leaves out keeps the type's own value; a
     profile Danbyte doesn't know is dropped with a note. A DIN-rail type
     needs its body size (the YAML's or the type's), and devices of the type

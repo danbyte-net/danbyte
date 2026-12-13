@@ -126,6 +126,12 @@ describe("railBoxM", () => {
     expect(ts15.size[2]).toBeCloseTo(0.0055)
     expect(g32.size[1]).toBeCloseTo(0.032)
     expect(g32.size[2]).toBeCloseTo(0.015)
+    const s71500 = railBoxM(frame, rail({ profile: "s7-1500" }))
+    const s7300 = railBoxM(frame, rail({ profile: "s7-300" }))
+    expect(s71500.size[1]).toBeCloseTo(0.155)
+    expect(s71500.size[2]).toBeCloseTo(0.016)
+    expect(s7300.size[1]).toBeCloseTo(0.122)
+    expect(s7300.size[2]).toBeCloseTo(0.016)
   })
 })
 

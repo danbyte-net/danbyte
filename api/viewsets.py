@@ -5316,8 +5316,10 @@ class DeviceViewSet(
             # Devices whose type mounts on a DIN rail of this profile (#277).
             profile = self.request.query_params.get("din_profile")
             if profile:
-                if profile not in {"ts35", "ts15", "g32"}:
-                    raise ValidationError({"din_profile": "One of ts35, ts15, g32."})
+                from .model_pack import DIN_PROFILES
+
+                if profile not in DIN_PROFILES:
+                    raise ValidationError({"din_profile": f"One of {', '.join(DIN_PROFILES)}."})
                 qs = qs.filter(device_type__din_profiles__contains=[profile])
             qs = self._cooling_filters(qs)
             # The physical hosts behind a virtualization source. There is no

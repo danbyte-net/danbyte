@@ -162,7 +162,9 @@ describe("DeviceTypeForm size and DIN rail", () => {
     })
     type("Width (mm)", "60")
     type("Height (mm)", "147.5")
-    // G 32 before TS 35: the payload still lists them in the API's order.
+    // S7-1500 and G 32 before TS 35: the payload still lists them in the
+    // API's order.
+    fireEvent.click(profile("S7-1500"))
     fireEvent.click(profile("G 32"))
     fireEvent.click(profile("TS 35"))
     type("Rail position (mm)", "40")
@@ -172,7 +174,7 @@ describe("DeviceTypeForm size and DIN rail", () => {
       width_mm: 60,
       height_mm: 147.5,
       depth_mm: null,
-      din_profiles: ["ts35", "g32"],
+      din_profiles: ["ts35", "g32", "s7-1500"],
       din_rail_mm: 40,
     })
   })

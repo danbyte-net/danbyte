@@ -73,6 +73,20 @@ class DinTests(_Base):
         self.assertIn("din_rail_mm: 500.0 mm is below the body (127.0 mm tall) - skipped.",
                       notes)
 
+    def test_the_siemens_profiles_import(self):
+        result = self.run_pack({
+            "IE-3100-8P2C-E": din_switch(din_profiles=["s7-1500", "ts35"]),
+            "6ES7315": din_switch(model="CPU 315", part_number="6ES7315",
+                                  din_profiles=["s7-300", "ts35"]),
+        })
+        self.assertEqual(self.dt("IE-3100-8P2C-E").din_profiles, ["ts35", "s7-1500"])
+        self.assertEqual(self.dt("6ES7315").din_profiles, ["ts35", "s7-300"])
+        for model in ("IE-3100-8P2C-E", "6ES7315"):
+            notes = self.row(result, model).notes
+            self.assertFalse([n for n in notes if "dropped" in n], notes)
+        self.assertIn("din: ts35, s7-1500, rail at 63.5 mm set.",
+                      self.row(result, "IE-3100-8P2C-E").notes)
+
     def test_a_rail_type_needs_its_body_size(self):
         result = self.run_pack({"IE-3100-8P2C-E": din_switch(width_mm=None)})
         self.assertEqual(self.dt("IE-3100-8P2C-E").din_profiles, [])
@@ -137,7 +151,8 @@ class FieldFindingTests(SimpleTestCase):
         got = field_findings("device-type", din_switch(
             din_profiles=["ts35", "omega"], din_rail_mm=200, width_mm=None))
         self.assertEqual(got, [
-            ("error", "din_profiles: 'omega' is no DIN rail profile (ts35, ts15, g32)."),
+            ("error", "din_profiles: 'omega' is no DIN rail profile "
+                      "(ts35, ts15, g32, s7-1500, s7-300)."),
             ("error", "din_profiles: a DIN-rail type needs width_mm."),
             ("error", "din_rail_mm: 200.0 mm is below the body (127.0 mm tall)."),
         ])
@@ -145,6 +160,11 @@ class FieldFindingTests(SimpleTestCase):
                       field_findings("device-type", din_switch(din_profiles=[])))
         self.assertIn(("error", "din_rail_mm: 'low' is not a length in mm (0-5000)."),
                       field_findings("device-type", din_switch(din_rail_mm="low")))
+
+    def test_the_siemens_profiles_pass(self):
+        for profiles in (["s7-1500", "ts35"], ["s7-300", "ts35"]):
+            self.assertEqual(field_findings("device-type", din_switch(din_profiles=profiles)),
+                             [])
 
     def test_bad_aux_ports(self):
         got = field_findings("device-type", alarm_switch(**{"aux-ports": [

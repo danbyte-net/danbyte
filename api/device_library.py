@@ -335,9 +335,11 @@ def _check_type_fields(payload: dict, existing) -> None:
     if "din_profiles" in data:
         # Profiles this build doesn't know are dropped, not refused (the
         # write below keeps only the known ones).
+        from .model_pack import DIN_PROFILES
+
         raw = data["din_profiles"]
         data["din_profiles"] = [
-            p for p in ("ts35", "ts15", "g32") if isinstance(raw, list) and p in raw
+            p for p in DIN_PROFILES if isinstance(raw, list) and p in raw
         ]
     for f in ("faceplate", "image_ports"):
         if payload.get(f):
@@ -456,9 +458,11 @@ def import_bundle(
         fields["manufacturer"] = manufacturer
         if "din_profiles" in fields:
             # Only the profiles there are, as the type form allows.
+            from .model_pack import DIN_PROFILES
+
             raw = fields["din_profiles"]
             fields["din_profiles"] = [
-                p for p in ("ts35", "ts15", "g32") if isinstance(raw, list) and p in raw
+                p for p in DIN_PROFILES if isinstance(raw, list) and p in raw
             ]
         if payload.get("faceplate"):
             fields["faceplate"] = payload["faceplate"]

@@ -738,7 +738,8 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
     din_profiles = models.JSONField(
         "DIN rail profiles", default=list, db_default=models.Value([], models.JSONField()),
         blank=True,
-        help_text="The rail profiles the type mounts on (ts35, ts15, g32); "
+        help_text="The rail profiles the type mounts on (ts35, ts15, g32, s7-1500, "
+        "s7-300); "
         "empty = not DIN-rail mounted.",
     )
     din_rail_mm = models.DecimalField(
@@ -7577,7 +7578,12 @@ class Cabinet(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         clean_room(self)
 
 
-DIN_PROFILE_CHOICES = [("ts35", "TS 35"), ("ts15", "TS 15"), ("g32", "G 32")]
+#: The DIN rail profiles, in the order lists show them. s7-1500 and s7-300 are
+#: the Siemens SIMATIC mounting rails (6ES7590-1A..., 6ES7390-1A...).
+DIN_PROFILE_CHOICES = [
+    ("ts35", "TS 35"), ("ts15", "TS 15"), ("g32", "G 32"),
+    ("s7-1500", "S7-1500"), ("s7-300", "S7-300"),
+]
 _RAIL_MM = [MinValueValidator(0), MaxValueValidator(5000)]
 
 

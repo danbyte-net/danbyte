@@ -50,8 +50,11 @@ role in use cannot be deleted.
 ## Rails
 
 The mounting plate carries **DIN rails**. Each rail has a **label**, unique in
-its cabinet, and a **profile** - *TS 35*, *TS 15* or *G 32* - which sets the
-height of the band it takes on the plate (35, 15 or 32 mm). It is placed by
+its cabinet, and a **profile** - *TS 35*, *TS 15*, *G 32*, *S7-1500* or
+*S7-300* - which sets the height of the band it takes on the plate (35, 15,
+32, 155 or 122 mm). *S7-1500* and *S7-300* are the Siemens SIMATIC mounting
+rails (6ES7590-1A… and 6ES7390-1A…), as tall as their data sheets give them;
+a type that also fits TS 35 on an adapter lists both. It is placed by
 its **left end** and its **centreline**, measured from the plate's top-left
 corner, and has a **length**, all in tenths of a millimetre.
 
@@ -171,7 +174,8 @@ Export while you arrange the plate.
 **2D | 3D**, first on the plate's toolbar, swaps the drawing for the cabinet
 in 3D (`?viz=3d` keeps it in the URL): the enclosure at its outer size with
 its door standing open, the galvanised mounting plate inside, each rail as a
-bar of its profile, and each device on its rail as a box of its type's
+bar of its profile (its band high; 7.5 mm deep for TS 35, 5.5 for TS 15, 15
+for G 32 and 16 for the S7 rails), and each device on its rail as a box of its type's
 width, height and depth, its front photo on its face - at true size where
 the photo is [calibrated](device-catalog.md#photo-ports), stretched over the
 face where it is not, the role's colour where there is none. A type with no
@@ -302,7 +306,8 @@ A device reads `cabinet`, `din_rail` and `din_offset_mm`, and writes
 `cabinet_id`, `din_rail_id` and `din_offset_mm`; `/api/devices/?cabinet=` and
 `?din_rail=` filter by them, and `?din_profile=ts35` keeps devices whose type
 mounts on that profile. A device type has `width_mm`, `height_mm`,
-`depth_mm`, `din_profiles` (a list of `ts35`, `ts15`, `g32`) and
+`depth_mm`, `din_profiles` (a list of `ts35`, `ts15`, `g32`, `s7-1500`,
+`s7-300`) and
 `din_rail_mm`. A cabinet counts its devices in `device_count`.
 
 `POST /api/cabinets/{id}/arrange/` moves devices already in the cabinet in one

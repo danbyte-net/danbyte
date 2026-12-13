@@ -96,7 +96,7 @@ Two more Danbyte keys on a device type's YAML, beside its body size
 width_mm: 71.2
 height_mm: 155.4
 depth_mm: 154.6
-din_profiles: [ts35]        # ts35, ts15, g32
+din_profiles: [ts35]        # ts35, ts15, g32, s7-1500, s7-300
 din_rail_mm: 62.7           # the rail's centreline below the body's top edge
 aux-ports:
   - name: Alarm
@@ -106,7 +106,7 @@ aux-ports:
 
 | Key | Meaning |
 |---|---|
-| `din_profiles` | The [DIN rail](device-catalog.md#device-types) profiles the type mounts on. A DIN-rail type needs `width_mm` and `height_mm` (the YAML's or the type's). A profile Danbyte doesn't know is dropped, with a note; devices of the type already on rails keep the type's profiles, with a note. |
+| `din_profiles` | The [DIN rail](device-catalog.md#device-types) profiles the type mounts on: `ts35`, `ts15`, `g32`, `s7-1500` or `s7-300` (the Siemens SIMATIC mounting rails; a SIMATIC type that also fits TS 35 on an adapter lists both, `[s7-1500, ts35]`). A DIN-rail type needs `width_mm` and `height_mm` (the YAML's or the type's). A profile Danbyte doesn't know is dropped, with a note; devices of the type already on rails keep the type's profiles, with a note. |
 | `din_rail_mm` | Where the rail runs: its centreline in mm below the body's top edge, 0 up to the body's height. Left out, the rail runs through the middle. |
 | `aux-ports` | Aux port templates: `name`, `type` (an aux port type, `other` for anything else, such as an alarm contact block) and an optional `description`. An unknown type is left blank. Module types have no aux ports, so a module type's are skipped. |
 

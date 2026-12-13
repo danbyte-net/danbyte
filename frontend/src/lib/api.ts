@@ -3571,7 +3571,7 @@ export interface CabinetTypeOption extends CabinetSizes {
 
 /** A DIN rail profile. It sets the band the rail takes on the plate: 35, 15
  * or 32 mm (`lib/din-geometry.ts`). */
-export type DinProfile = "ts35" | "ts15" | "g32"
+export type DinProfile = "ts35" | "ts15" | "g32" | "s7-1500" | "s7-300"
 
 /** A DIN rail on a cabinet's mounting plate (`rails`), or one a cabinet type
  * gives each new cabinet (`rail_templates`). Placed by its left end and its
