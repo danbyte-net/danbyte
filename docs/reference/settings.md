@@ -773,8 +773,12 @@ Fernet-encrypted at rest. See
 credentials, PSKs and keys, CSR and ACME keys - see
 [The secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
 Blank disables every feature that needs one. The Key Vault URL and sign-in
-endpoint must be `https://`; a Vault address may be `http://` (with a
-warning). Switching stores moves nothing: each secret is read from the store
+endpoint must be `https://`. A Vault address must be `https://` too, unless
+**Allow plain HTTP** is on: then `http://` is accepted, and the token and
+every secret cross the network unencrypted. An install that already used an
+`http://` address has it switched on by the upgrade, so it keeps working.
+The store also refuses to connect when the saved address no longer passes
+this check. Switching stores moves nothing: each secret is read from the store
 it was written to while that stays configured, and the card asks before a
 switch that leaves secrets behind. `manage.py migrate_secret_store --from X
 --to Y [--apply]` moves them ([details](../monitoring/certificates.md#switching-stores));

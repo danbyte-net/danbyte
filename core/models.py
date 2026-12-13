@@ -530,6 +530,12 @@ class DeploymentSettings(TimestampedModel):
         help_text="KV v2 mount path secrets are written under.",
     )
     vault_verify_tls = models.BooleanField(default=True)
+    # An http:// address sends the token and every secret unencrypted, so it
+    # takes this explicit opt-in (#569).
+    vault_allow_http = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Allow a plain http:// Vault address.",
+    )
 
     # Azure Key Vault connection (used only when secrets_provider == "azure").
     # The client secret is a secret and lives in ``secrets["azure_client_secret"]``,

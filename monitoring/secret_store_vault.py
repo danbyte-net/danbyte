@@ -10,6 +10,9 @@ reaches admin-configured BMCs.
 """
 from __future__ import annotations
 
+import logging
+from urllib.parse import urlsplit
+
 import requests
 
 from .secret_store import (
@@ -19,6 +22,23 @@ from .secret_store import (
     looks_like_tenant_id,
     secret_path_segments,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def vault_addr_problem(value: str, *, allow_http: bool) -> str:
+    """Why ``value`` may not be the Vault address, or ``""`` when it may.
+
+    https always; http only with the explicit opt-in, because the token and
+    every secret value travel to it (#569)."""
+    parts = urlsplit((value or "").strip())
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not parts.hostname:
+        return "Vault address must be an https:// URL."
+    if scheme == "http" and not allow_http:
+        return ("Vault address must be https://. Turn on Allow plain HTTP to "
+                "use an http:// Vault.")
+    return ""
 
 
 class VaultSecretStore:
@@ -41,6 +61,12 @@ class VaultSecretStore:
         addr = (dep.vault_addr or "").strip()
         token = (dep.secrets or {}).get("vault_token", "")
         if not addr or not token:
+            return None
+        problem = vault_addr_problem(addr, allow_http=bool(dep.vault_allow_http))
+        if problem:
+            # Fail closed: never send the token to an address the settings
+            # would refuse today (#569).
+            logger.warning("Vault store disabled: %s", problem)
             return None
         return cls(
             addr,

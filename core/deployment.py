@@ -131,6 +131,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "vault_addr",
             "vault_mount",
             "vault_verify_tls",
+            "vault_allow_http",
             "vault_token",
             "vault_token_set",
             "azure_vault_url",
@@ -240,6 +241,21 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         TileJSON or a MapLibre style. The browser fetches it, not the server,
         so the SSRF guard is not the rule here; scheme and host are (#467)."""
         return clean_vector_url(value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if "vault_addr" in attrs or "vault_allow_http" in attrs:
+            from monitoring.secret_store_vault import vault_addr_problem
+
+            inst = self.instance
+            addr = attrs.get("vault_addr", getattr(inst, "vault_addr", "") or "")
+            allow = attrs.get("vault_allow_http", getattr(inst, "vault_allow_http", False))
+            addr = (addr or "").strip()
+            if addr:
+                problem = vault_addr_problem(addr, allow_http=bool(allow))
+                if problem:
+                    raise serializers.ValidationError({"vault_addr": problem})
+        return attrs
 
     def validate_azure_vault_url(self, value):
         """Blank = not configured. Otherwise https only: the bearer token and

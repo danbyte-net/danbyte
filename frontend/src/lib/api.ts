@@ -11715,6 +11715,8 @@ export interface DeploymentSettings {
   vault_addr: string
   vault_mount: string
   vault_verify_tls: boolean
+  /** An http:// vault_addr is refused unless this is on (#569). */
+  vault_allow_http: boolean
   vault_token_set: boolean
   azure_vault_url: string
   azure_directory_id: string

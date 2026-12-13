@@ -639,7 +639,7 @@ class RegistryTests(TestCase):
 class AzureHttpsOnlyTests(TestCase):
     """The client secret, the bearer token and the secret values never go to
     a plain-http Key Vault URL or sign-in endpoint (#512). A HashiCorp Vault
-    on plain HTTP inside the LAN stays allowed."""
+    on plain HTTP takes an explicit opt-in (#569)."""
 
     def setUp(self):
         from django.contrib.auth.models import User
@@ -703,9 +703,38 @@ class AzureHttpsOnlyTests(TestCase):
         r = self._put(azure_vault_url="", azure_authority="")
         self.assertEqual(r.status_code, 200, r.content)
 
-    def test_a_plain_http_hashicorp_vault_still_saves_and_works(self):
+    def test_an_http_vault_address_needs_the_opt_in(self):
+        # The token and every secret travel to it (#569).
+        for addr in ("http://vault.test:8200", "HTTP://vault.test:8200"):
+            r = self._put(vault_addr=addr, vault_token="hvs.x", secrets_provider="vault")
+            self.assertEqual(r.status_code, 400, addr)
+            self.assertIn("https://", str(r.json()["vault_addr"]))
+        r = self._put(vault_addr="ftp://vault.test", secrets_provider="vault")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(DeploymentSettings.load().vault_addr, "")
+
+    def test_turning_the_opt_in_off_under_an_http_address_is_refused(self):
+        r = self._put(vault_addr="http://10.0.0.48:8200", vault_allow_http=True)
+        self.assertEqual(r.status_code, 200, r.content)
+        r = self._put(vault_allow_http=False)
+        self.assertEqual(r.status_code, 400)
+        self.assertTrue(DeploymentSettings.load().vault_allow_http)
+
+    def test_an_http_vault_saved_before_the_check_is_disabled_not_used(self):
+        dep = DeploymentSettings.load()
+        dep.secrets_provider = "vault"
+        dep.vault_addr = "http://vault.test:8200"
+        dep.vault_allow_http = False
+        dep.secrets = {"vault_token": "hvs.x"}
+        dep.save()
+        with mock.patch("monitoring.secret_store_vault.requests.request") as req:
+            self.assertIsNone(VaultSecretStore.from_deployment())
+            self.assertIsNone(active_secret_store())
+        req.assert_not_called()
+
+    def test_a_plain_http_hashicorp_vault_works_with_the_opt_in(self):
         r = self._put(vault_addr="http://10.0.0.48:8200", vault_token="hvs.x",
-                      secrets_provider="vault")
+                      vault_allow_http=True, secrets_provider="vault")
         self.assertEqual(r.status_code, 200, r.content)
         store = VaultSecretStore.from_deployment()
         self.assertEqual(store.addr, "http://10.0.0.48:8200")
@@ -721,3 +750,33 @@ class AzureHttpsOnlyTests(TestCase):
         vault = next(p for p in r.json()["providers"] if p["kind"] == "vault")
         addr = next(f for f in vault["fields"] if f["name"] == "vault_addr")
         self.assertIn("warn_http", addr)
+
+
+class VaultHttpUpgradeTests(TestCase):
+    """An install already on an http:// Vault keeps working after the
+    upgrade that added the opt-in (#569)."""
+
+    def _run(self):
+        import importlib
+
+        from django.apps import apps
+
+        mod = importlib.import_module("core.migrations.0071_deploymentsettings_vault_allow_http")
+        mod.keep_working_http_vaults(apps, None)
+
+    def test_an_http_address_gets_the_opt_in(self):
+        dep = DeploymentSettings.load()
+        dep.vault_addr = "HTTP://10.0.0.48:8200"
+        dep.vault_allow_http = False
+        dep.save()
+        self._run()
+        self.assertTrue(DeploymentSettings.load().vault_allow_http)
+
+    def test_an_https_or_blank_address_does_not(self):
+        for addr in ("https://vault.test:8200", ""):
+            dep = DeploymentSettings.load()
+            dep.vault_addr = addr
+            dep.vault_allow_http = False
+            dep.save()
+            self._run()
+            self.assertFalse(DeploymentSettings.load().vault_allow_http, addr)
