@@ -14,6 +14,7 @@ from __future__ import annotations
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import (
     Case,
+    CharField,
     Count,
     DateField,
     Exists,
@@ -42,11 +43,17 @@ def _tags_sort() -> Sort:
 
     def prepare(qs, request):
         ct = ContentType.objects.get_for_model(qs.model)
+        items = TaggedItem.objects.filter(content_type=ct)
         first = (
-            TaggedItem.objects.filter(content_type=ct, object_id=OuterRef("pk"))
+            items.filter(object_id=OuterRef("pk"))
             .order_by(natural("tag__name")).values("tag__name")[:1]
         )
-        return qs.annotate(_sort_tags=Subquery(first))
+        # Most rows carry no tag. Asking one hashed list of tagged ids first
+        # keeps the per-row lookup to the rows that have one (#532).
+        return qs.annotate(_sort_tags=Case(
+            When(pk__in=items.values("object_id"), then=Subquery(first)),
+            default=Value(None), output_field=CharField(),
+        ))
 
     return Sort((natural("_sort_tags"),), prepare)
 

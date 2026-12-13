@@ -259,6 +259,28 @@ class SlimRowTests(_Base):
         self.assertEqual(count("/api/devices/facets/"), count("/api/devices/facets/?search=dev"))
 
 
+    def test_tags_sort_orders_by_first_tag_and_untagged_last(self):
+        # dev-1 and dev-2 carry "core" from setUp.
+        t = self.tenant
+        tag2 = Tag.objects.create(tenant=t, name="edge-2", slug="edge-2", color="#000000")
+        tag10 = Tag.objects.create(tenant=t, name="edge-10", slug="edge-10", color="#000000")
+        self.devices[4].tags.add(tag10)              # dev-5
+        self.devices[7].tags.add(tag2, tag10)        # dev-8: first tag edge-2
+        self.devices[9].tags.add(self.core)          # dev-10
+        core = {"dev-1", "dev-2", "dev-10"}
+
+        def names(ordering):
+            return [r["name"] for r in self.get(
+                f"/api/devices/?view=table&page_size=50&ordering={ordering}")["results"]]
+
+        up = names("tags")
+        self.assertEqual(len(up), 12)
+        self.assertEqual(set(up[:3]), core)
+        self.assertEqual(up[3:5], ["dev-8", "dev-5"])
+        down = [n for n in names("-tags") if n in core | {"dev-5", "dev-8"}]
+        self.assertEqual(down[:2], ["dev-5", "dev-8"])
+        self.assertEqual(set(down[2:]), core)
+
 class InterfaceTests(_Base):
     def setUp(self):
         super().setUp()
