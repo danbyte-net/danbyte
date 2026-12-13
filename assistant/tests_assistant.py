@@ -99,7 +99,7 @@ class ConnectionTests(_Base):
         dep.save()
         conn = providers.connection_from(DeploymentSettings.load())
         self.assertEqual(conn.provider, "anthropic")
-        self.assertEqual(conn.model, "claude-sonnet-4-5")
+        self.assertEqual(conn.model, "claude-sonnet-5-5")
         self.assertEqual(conn.base_url, "https://api.anthropic.com")
 
     def test_local_needs_no_key_and_defaults_to_ollama(self):

@@ -37,7 +37,7 @@ MAX_TOKENS = 2048
 PROVIDERS = ("anthropic", "openai", "local")
 
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-4-5",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o-mini",
     "local": "llama3.1",
 }
