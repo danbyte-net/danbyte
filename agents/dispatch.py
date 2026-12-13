@@ -341,13 +341,17 @@ def list_objects(principal, slug: str, filters: dict, *, limit: int, cursor: int
     status, payload = _list_rows(principal, viewset, prefix, {}, min(cursor + fetch, SCAN_PAGE))
     _refuse(status, payload, slug=resolved, what="those filters")
     rows = rows_of(payload)[cursor:]
+    note = ""
     if wanted:
+        before = rows
         rows = [r for r in rows if all(_matches(r, k, v) for k, v in wanted.items())]
+        if not rows and before:
+            note = _emptied_by(before, filters or {}, wanted)
     matched = len(rows)
     truncated = len(rows) > limit
     rows = rows[:limit]
     model = viewset.queryset.model
-    return {
+    out = {
         "type": resolved,
         "rows": [_with_url(clean(r, model), resolved) for r in rows],
         "returned": len(rows),
@@ -355,6 +359,25 @@ def list_objects(principal, slug: str, filters: dict, *, limit: int, cursor: int
         "truncated": truncated,
         "next_cursor": (cursor + limit) if truncated else None,
     }
+    if note:
+        out["note"] = note
+    return out
+
+
+def _emptied_by(rows: list, asked: dict, wanted: dict) -> str:
+    """Which filter left no rows, applied one at a time in the order given.
+    A typo'd name otherwise reads as "there are none"."""
+    left = rows
+    for key, value in wanted.items():
+        narrowed = [r for r in left if _matches(r, key, value)]
+        if not narrowed:
+            name = key.removesuffix("_id") if key.endswith("_id") and key not in asked else key
+            shown = asked.get(name, value)
+            return (f"No row matched {name}={shown!r} ({len(left)} rows matched before "
+                    "it). Check the spelling, or search for the value - zero rows is "
+                    "not proof none exists.")
+        left = narrowed
+    return ""
 
 
 # Where an object lives in the web app, so an answer can link to it. Only

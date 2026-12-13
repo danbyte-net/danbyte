@@ -86,6 +86,13 @@ permission; without either, it shows you the code to paste in.
   that site.
 - Results are **capped** at the row limit on the Agent access page, and it
   is told when a result was cut short.
+- **A search that finds nothing is not taken as "none exist".** A query of
+  several words matches as one phrase; when that finds nothing, the search
+  tool tries each word on its own and hands back the rows that matched some
+  of them, marked as partial with the words each one matched. A `list` or
+  `count` emptied by a filter names the filter. The assistant is told to
+  broaden a search before saying there are none, and never to say what else
+  exists unless a lookup in that answer showed it.
 - **"Where do I change X?"** is answered from the settings catalog rather
   than from memory, so the link it gives you is a page that exists.
 - **Cabling and circuits** have their own tools: it cables two ports by

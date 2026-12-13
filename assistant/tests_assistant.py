@@ -195,6 +195,12 @@ class ProviderStreamTests(_Base):
             self.assertIn(expected, str(caught.exception))
 
 
+class PromptTests(APITestCase):
+    def test_the_prompt_says_zero_results_prove_nothing(self):
+        self.assertIn("Zero results is not proof something does not exist", loop.SYSTEM)
+        self.assertIn("unless a tool result in this answer shows it", loop.SYSTEM)
+
+
 class LoopTests(_Base):
     def _answer(self, streams, writes=False, question="which devices are at Aarhus?"):
         """Drive the loop with one canned model reply per turn."""
