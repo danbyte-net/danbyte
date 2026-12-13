@@ -144,7 +144,19 @@ A site-limited grant narrows all of these, for reading and writing. Types
 that only *refer* to a site-bound row stay tenant-wide: FHRP groups, wireless
 LANs, prefix-list rules, notification channels, virtualization networks and
 placement rules, Zabbix connections and adoption rules. Check assignments,
-monitoring policies, alert rules and silences follow the object they target.
+monitoring policies, alert rules and silences follow the object they target,
+and cables follow their ends.
+
+A site limit never writes the tenant itself or its tenant-wide
+configuration, even on a grant for every type (`*`): the tenant row (deleting
+it would take every other site with it), export templates, webhooks, model
+packs, and the PRTG, Zabbix, virtualization and Windows Server connections.
+The grant still reads them. Give those rights with a second grant that has no
+site limit.
+
+A grant limited to some tenants likewise never creates a tenant and never
+adds, changes or deletes a tenant group; both are organisation-wide. It may
+still change the tenants it names.
 
 Circuits, tunnels and L2VPNs are tenant-wide, but their ends are not: a
 circuit, tunnel or L2VPN lists only the terminations the reader may view.

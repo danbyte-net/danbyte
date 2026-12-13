@@ -123,6 +123,25 @@ def prime_permissions(user, tenants) -> None:
         cache[key] = tuple(_applying_in(perms, tenant))
 
 
+def _reaches(perm, slug: str, action: str) -> bool:
+    """Whether ``perm``'s scope lets it grant ``action`` on ``slug`` at all.
+
+    A site limit is what keeps its holder to those sites, so it never writes
+    the types in SITE_LIMIT_READ_ONLY - otherwise a one-site grant on ``*``
+    would rename or delete the tenant itself, cascading through every other
+    site. A tenant limit likewise never writes organisation-wide types.
+    """
+    if action == "view":
+        return True
+    from .site_paths import ORG_WIDE_WRITES, SITE_LIMIT_READ_ONLY
+
+    if slug in SITE_LIMIT_READ_ONLY and perm.sites.all():
+        return False
+    if action in ORG_WIDE_WRITES.get(slug, ()) and perm.tenants.all():
+        return False
+    return True
+
+
 def effective_actions(user, tenant) -> dict[str, set[str]]:
     """``{object_type_slug: {actions}}`` granted to the user in this tenant.
 
@@ -146,8 +165,14 @@ def effective_actions(user, tenant) -> dict[str, set[str]]:
         slugs = {t for t in types if t in known}
         if "*" in types:
             slugs.update(wildcard_slugs)
+        limited = bool(perm.sites.all() or perm.tenants.all())
         for slug in slugs:
-            out.setdefault(slug, set()).update(acts)
+            if limited:
+                granted = {a for a in acts if _reaches(perm, slug, a)}
+            else:
+                granted = acts
+            if granted:
+                out.setdefault(slug, set()).update(granted)
     return out
 
 
@@ -185,6 +210,8 @@ def constraints_for(user, tenant, slug: str, action: str):
             continue
         if action not in (perm.actions or []):
             continue
+        if not _reaches(perm, slug, action):
+            continue
         granted = True
         c = perm.constraints
         if not c:
@@ -207,6 +234,8 @@ def _granting_perms(user, tenant, slug: str, action: str):
         if not grant_covers(perm.object_types, slug):
             continue
         if action not in (perm.actions or []):
+            continue
+        if not _reaches(perm, slug, action):
             continue
         out.append(perm)
     return out

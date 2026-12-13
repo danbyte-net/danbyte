@@ -245,6 +245,34 @@ SITE_PATH_EXEMPT: dict[str, str] = {
     "prtgpolicy": "integration config; site and location are what it applies to",
 }
 
+#: Tenant-wide types a site-limited grant reads but never writes, each with
+#: the reason. A site limit can't narrow them, and changing them reaches past
+#: the holder's sites: the tenant row (deleting it cascades through every
+#: site) and the integration configuration that acts on the whole tenant.
+#: Other types with no site path keep their own scoping (generic links,
+#: viewset scopes) or stay tenant-wide by design (catalogs with separation
+#: off, tenant-wide inventory).
+SITE_LIMIT_READ_ONLY: dict[str, str] = {
+    "tenant": "the tenant itself; a delete cascades through every site",
+    "exporttemplate": "automation templates are administration",
+    "prtgconnection": "integration configuration; holds the API key",
+    "zabbixconnection": "integration configuration; holds the API token",
+    "virtualizationsource": "integration configuration; holds credentials",
+    "windowsserverconnection": "integration configuration; holds credentials",
+    "webhook": "sends the tenant's changes to an outside URL",
+    "modelpack": "installs device types for the whole tenant",
+}
+
+#: Organisation-wide types: a grant limited to some tenants reads them but
+#: writes none of them - a tenant group spans tenants, and a new tenant is
+#: by definition outside the grant's tenants. ``"tenant"`` here covers
+#: ``add`` only: a tenant's own admin may still rename it.
+ORG_WIDE_WRITES: dict[str, frozenset[str]] = {
+    "tenantgroup": frozenset({"add", "change", "delete"}),
+    "tenant": frozenset({"add"}),
+}
+
+
 # Tenant-wide catalogs that link to a site-bound row and that the site roles
 # still read, each with the reason. Their site links are references a reader
 # who can't view them sees as Hidden (#453, core.hidden_fields). Unlike
