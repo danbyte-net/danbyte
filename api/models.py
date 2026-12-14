@@ -11454,6 +11454,22 @@ class FloorPlanDrawing(TimestampedModel):
         return "units" if self.units_mm_per_unit else "assumed"
 
 
+def DELETE_BARE_TILE_ELSE_SET_NULL(collector, field, sub_objs, using):
+    """``on_delete`` for a floor-plan tile's link FKs (#573).
+
+    A tile with no tile type and no role draws from its link alone, so it
+    goes with the linked object (``floorplantile_type_or_link`` forbids a
+    tile with neither). A typed tile stays on the plan with its link
+    nulled. Part of the delete collector, so it holds on every path - a
+    single or bulk delete, admin, a site or tenant cascade - and each
+    removed tile is logged by the audit ``post_delete`` like any delete.
+    """
+    bare = sub_objs.filter(tile_type__isnull=True, role_type__isnull=True)
+    typed = sub_objs.exclude(tile_type__isnull=True, role_type__isnull=True)
+    models.CASCADE(collector, field, bare, using)
+    models.SET_NULL(collector, field, typed, using)
+
+
 class FloorPlanTile(TimestampedModel):
     """One tile placed on a floor plan's grid.
 
@@ -11523,49 +11539,49 @@ class FloorPlanTile(TimestampedModel):
     link_kind = models.CharField(max_length=16, blank=True, default="")
     rack = models.ForeignKey(
         Rack,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     cabinet = models.ForeignKey(
         "Cabinet",
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     device = models.ForeignKey(
         Device,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     power_panel = models.ForeignKey(
         PowerPanel,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     power_feed = models.ForeignKey(
         PowerFeed,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     cooling_source = models.ForeignKey(
         CoolingSource,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="floor_tiles",
     )
     linked_floor_plan = models.ForeignKey(
         FloorPlan,
-        on_delete=models.SET_NULL,
+        on_delete=DELETE_BARE_TILE_ELSE_SET_NULL,
         null=True,
         blank=True,
         related_name="linked_from_tiles",

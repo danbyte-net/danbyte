@@ -2454,6 +2454,13 @@ The older way stays: arm a tile type in the **Tiles** palette, place the
 tile, then **Link** it to an object in the inspector. Such a tile keeps its
 type's look.
 
+Deleting a placed object (a rack, cabinet, device, power panel, power feed,
+cooling source or linked floor plan) removes its tiles that have no type
+or role of their own: they only showed that object. A tile with a type or
+role stays on the plan, unlinked. This holds however the object goes - on
+its own, in a bulk delete or with its site - and the change log records
+each removed tile.
+
 ### Not placed
 
 In Edit, **Objects** opens with **Not placed** on top: the devices, racks
