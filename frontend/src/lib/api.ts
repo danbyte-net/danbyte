@@ -14766,7 +14766,8 @@ export interface FloorPlan {
   /** What is drawn on those floors, in whole cells: the smallest frame
    * From site map may shrink to. Null when they are empty, and on a list. */
   frame_extent?: { x: number; y: number; w: number; h: number } | null
-  /** View prefs (overlay mode, grid on/off…) - free schema. */
+  /** View defaults (the Display menu's choices, the eyes…) - free schema,
+   * at most 64 KB. Change keys through `PATCH …/view-defaults/`. */
   state: Record<string, unknown>
   description: string
   tile_count: number

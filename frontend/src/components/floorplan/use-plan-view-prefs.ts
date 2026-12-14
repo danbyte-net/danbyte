@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react"
-import type { UseMutationResult } from "@tanstack/react-query"
 
 import type { AreaNameStyle, FloorPlan } from "@/lib/api"
 import {
@@ -69,18 +68,23 @@ export type ViewPrefKey =
   | "fov_racks_block"
 
 /** The plan's view preferences: seeded from plan.state, a session override
- * on top, persisted back to the plan for editors. The 3D effects budget and
- * the cable look are per device instead (localStorage). */
+ * on top, persisted back to the plan for editors - only the key changed
+ * (`saveDefaults`, use-plan-mutations.ts `useViewDefaults`). An editor's
+ * overrides last until the plan's saved state next changes, which then
+ * holds them; another editor's change read on a refetch shows through. The
+ * 3D effects budget and the cable look are per device instead
+ * (localStorage). */
 export function usePlanViewPrefs({
   id,
   plan,
   canEdit,
-  patchPlan,
+  saveDefaults,
 }: {
   id: string
   plan: FloorPlan | undefined
   canEdit: boolean
-  patchPlan: UseMutationResult<FloorPlan, Error, Record<string, unknown>>
+  /** Writes the given keys of the plan's view defaults; editors only. */
+  saveDefaults?: (patch: Record<string, unknown>) => void
 }) {
   // View prefs - seeded from plan.state, persisted back for editors.
   const [labelFitLocal, setLabelFitLocal] = useState<boolean | null>(null)
@@ -246,8 +250,7 @@ export function usePlanViewPrefs({
   const hidden = hiddenLocal ?? readFloorHidden(plan?.state.hidden)
   const setHiddenPref = (next: FloorHidden) => {
     setHiddenLocal(next)
-    if (canEdit && plan)
-      patchPlan.mutate({ state: { ...plan.state, hidden: next } })
+    if (canEdit && plan) saveDefaults?.({ hidden: next })
   }
   const showObjects =
     showObjectsLocal ??
@@ -307,8 +310,7 @@ export function usePlanViewPrefs({
     : "cutaway"
   const setShellMode = (v: ShellMode3D) => {
     setShell3dLocal(v)
-    if (canEdit && plan)
-      patchPlan.mutate({ state: { ...plan.state, shell_3d: v } })
+    if (canEdit && plan) saveDefaults?.({ shell_3d: v })
   }
 
   // Color by (#247): what rack tiles are coloured by, in 2D and in the 3D
@@ -358,8 +360,7 @@ export function usePlanViewPrefs({
   const areaNames = areaNamesLocal ?? areaNamesStored
   const setAreaNames = (next: AreaNameStyle) => {
     setAreaNamesLocal(next)
-    if (canEdit && plan)
-      patchPlan.mutate({ state: { ...plan.state, area_names: next } })
+    if (canEdit && plan) saveDefaults?.({ area_names: next })
   }
 
   const setViewPref = (
@@ -411,9 +412,51 @@ export function usePlanViewPrefs({
       setNames3dScopeLocal(value as "all" | "selected")
     else if (key === "show_3d_names_edge") setNames3dEdgeLocal(value as boolean)
     else setShowLinksLocal(value as boolean)
-    if (canEdit && plan)
-      patchPlan.mutate({ state: { ...plan.state, [key]: value } })
+    if (canEdit && plan) saveDefaults?.({ [key]: value })
   }
+
+  // An editor's choices are saved on the plan, whose cached state takes
+  // them at once: once it changes, it holds them - and whatever another
+  // editor saved meanwhile, read on the next refetch. A trace's cable
+  // links stay a session override.
+  const savedState = plan?.state
+  useEffect(() => {
+    if (!canEdit) return
+    setLabelFitLocal(null)
+    setShowFovLocal(null)
+    setCoverageLocal(null)
+    setRacksBlockLocal(null)
+    setShowZoneLabelsLocal(null)
+    setShowTraysLocal(null)
+    setShowObjectsLocal(null)
+    setShowPhotosLocal(null)
+    setPhotoOutlinesLocal(null)
+    setShow3dULocal(null)
+    setShow3dNamesLocal(null)
+    setNames3dScopeLocal(null)
+    setNames3dEdgeLocal(null)
+    setShow3dCablesLocal(null)
+    setShow3dAirflowLocal(null)
+    setFloorPeekLocal(null)
+    setShow3dWallsLocal(null)
+    setShow3dCeilingLocal(null)
+    setShow3dLabelsLocal(null)
+    setShow3dAreaNamesLocal(null)
+    setShell3dLocal(null)
+    setColorByLocal(null)
+    setShowRacksLocal(null)
+    setCableColorByLocal(null)
+    setCableLabelsLocal(null)
+    setBundleCablesLocal(null)
+    setMuteBackgroundLocal(null)
+    setObjectSizeLocal(null)
+    setIconTilesLocal(null)
+    setTileIconsLocal(null)
+    setCalloutsLocal(null)
+    setDetailLocal(null)
+    setHiddenLocal(null)
+    setAreaNamesLocal(null)
+  }, [canEdit, savedState])
 
   return {
     labelFit,

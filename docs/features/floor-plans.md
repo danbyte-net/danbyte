@@ -2570,6 +2570,34 @@ the row as it is now; **Save** then saves again. A whole row wins or loses:
 fields are never merged, since a position from one edit and a turn from
 another would give a place nobody chose.
 
+### View defaults {#view-defaults}
+
+The **Display** choices (Ceiling, Cabinet shell, Detail, walls, labels,
+Color by, the eyes' hidden types, roles and tiles, the area names' look…)
+are the plan's view defaults, stored in its `state`. For someone who may
+change the plan, each choice is saved there at once and is what everyone
+else sees first; a viewer's choices last for the session and are not
+saved.
+
+- **Only the choice changed is sent.** The server merges it into what the
+  plan holds now, so two editors - or one editor in two tabs - who change
+  different choices keep each other's. Two who change the same one: the
+  later wins.
+- **Other editors' choices show up** when the page reads the plan again,
+  as it does on returning to the tab.
+- **The 3D room is not reloaded.** A choice changes how the room is drawn,
+  not what is in it.
+- **One change-log entry per save**, with the cause *View defaults*: the
+  keys changed, each with its old and new value (a long value, such as a
+  long list of hidden tiles, by its size). An ordinary plan `PATCH` that
+  writes `state` logs the keys it changed and the object's size, never two
+  whole copies of it.
+- **Bounded.** `state` is an object of at most 64 KB. A Display choice
+  must have the right type: on/off choices `true` or `false`, the others a
+  name, `hidden` and `area_names` objects. Other keys (the server's
+  `from_map`) are free. A save over the limit is refused with a `state`
+  error and nothing is written.
+
 ### API
 
 | Call | |
@@ -2579,6 +2607,7 @@ another would give a place nobody chose.
 | Tiles | `display`: `icon` (default) or `photo`; `z`: stacking order. Read-only `photo` (`url`, `aspect` - height over width -, `source`: `device`, `rack` or `type`, `width_mm`), null without one or without view on the object; `linked` adds the object's `room` and `role` (`id`, `name`, `color`, `icon`) for a device, rack or cabinet. |
 | `POST /api/floor-plans/<id>/bulk/` | A create (or a relink) of a tile linked to a device, rack or cabinet that already has a tile on this plan is refused with a `link_id` field error (400), as on `/api/floor-plan-tiles/`. An update may carry `version` (the row's `updated_at`), and a delete may be `{"id", "version"}`. A row changed since answers **409** `{"detail", "conflicts": [{kind, id, current, changed_by}]}` (`current` null when it was deleted) and nothing is written. Without a version the last save wins, as before. |
 | `PATCH` / `DELETE` on `/api/floor-plan-tiles/`, `-areas/`, `-labels/` | The same check: `version` in the body, or `?version=` on a delete. |
+| `PATCH /api/floor-plans/<id>/view-defaults/` | Changes some [view defaults](#view-defaults) and keeps the rest: `{"show_3d_ceiling": true, "shell_3d": "xray"}`; `null` removes a key. Merged into the stored `state` in one statement. Needs `floorplan · change` on the plan (403 without, 404 for a plan outside your tenant or site scope). Answers `{"state": {…}}`, the whole merged object; 400 with field errors per key, or a `state` error over 64 KB. `PATCH /api/floor-plans/<id>/` with `state` still replaces the whole object, under the same checks. |
 
 ## Opening a plan
 

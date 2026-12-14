@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import type { UseMutationResult } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type { FloorPlan } from "@/lib/api"
@@ -10,7 +9,7 @@ import { DisplayMenu } from "./display-menu"
 import { usePlanViewPrefs } from "./use-plan-view-prefs"
 
 // Display > Photos: a plan view preference, saved with the others for an
-// editor, that draws every tile with a photo as it; Photo outlines, off
+// editor (that key only), that draws every tile with a photo as it; Photo outlines, off
 // until asked for, outlines them.
 
 vi.mock("@/lib/use-me", () => ({ useMe: () => ({}) }))
@@ -33,11 +32,7 @@ function Harness({ mutate }: { mutate: (v: unknown) => void }) {
     id: "p1",
     plan,
     canEdit: true,
-    patchPlan: { mutate } as unknown as UseMutationResult<
-      FloorPlan,
-      Error,
-      Record<string, unknown>
-    >,
+    saveDefaults: mutate,
   })
   return (
     <TooltipProvider>
@@ -55,9 +50,7 @@ describe("Display > Photos", () => {
     fireEvent.click(screen.getByRole("button", { name: /Display/ }))
     fireEvent.click(await screen.findByLabelText("Photos"))
     expect(screen.getByTestId("photos").textContent).toBe("true")
-    expect(mutate).toHaveBeenCalledWith({
-      state: { show_fov: false, show_photos: true },
-    })
+    expect(mutate).toHaveBeenCalledWith({ show_photos: true })
   })
 
   it("offers the cables' colour, labels and bundling with the links on", async () => {
@@ -75,13 +68,9 @@ describe("Display > Photos", () => {
       "Status"
     )
     fireEvent.click(bundle)
-    expect(mutate).toHaveBeenLastCalledWith({
-      state: { show_fov: false, bundle_cables: false },
-    })
+    expect(mutate).toHaveBeenLastCalledWith({ bundle_cables: false })
     fireEvent.click(screen.getByLabelText("Cable labels"))
-    expect(mutate).toHaveBeenLastCalledWith({
-      state: { show_fov: false, show_cable_labels: false },
-    })
+    expect(mutate).toHaveBeenLastCalledWith({ show_cable_labels: false })
   })
 
   it("Photo outlines is off by default and saved like the rest", async () => {
@@ -93,9 +82,7 @@ describe("Display > Photos", () => {
       box.getAttribute("aria-checked") ?? box.getAttribute("data-state")
     ).toMatch(/false|unchecked/)
     fireEvent.click(box)
-    expect(mutate).toHaveBeenCalledWith({
-      state: { show_fov: false, show_photo_outlines: true },
-    })
+    expect(mutate).toHaveBeenCalledWith({ show_photo_outlines: true })
   })
 
   it("Tile icons is on by default; off goes back to plain tiles", async () => {
@@ -107,9 +94,7 @@ describe("Display > Photos", () => {
       box.getAttribute("aria-checked") ?? box.getAttribute("data-state")
     ).toMatch(/true|checked/)
     fireEvent.click(box)
-    expect(mutate).toHaveBeenCalledWith({
-      state: { show_fov: false, tile_icons: false },
-    })
+    expect(mutate).toHaveBeenCalledWith({ tile_icons: false })
   })
 
   it("Detail is Auto by default; Always full is saved on the plan", async () => {
@@ -125,9 +110,7 @@ describe("Display > Photos", () => {
     const full = screen.getByRole("button", { name: "Always full" })
     expect(full.getAttribute("aria-current")).toBeNull()
     fireEvent.click(full)
-    expect(mutate).toHaveBeenCalledWith({
-      state: { show_fov: false, detail: "full" },
-    })
+    expect(mutate).toHaveBeenCalledWith({ detail: "full" })
     expect(
       screen
         .getByRole("button", { name: "Always full" })

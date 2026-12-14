@@ -12593,17 +12593,11 @@ class FloorPlanSerializer(
         }
 
     def validate_state(self, v):
-        if not isinstance(v, dict):
-            raise serializers.ValidationError("state must be an object")
-        if "area_names" in v:
-            # The plan's default look for its areas' names.
-            try:
-                v = {**v, "area_names": area_name_style(v["area_names"])}
-            except serializers.ValidationError as e:
-                raise serializers.ValidationError(
-                    f"area_names: {' '.join(str(m) for m in e.detail)}"
-                ) from None
-        return v
+        """The plan's view defaults (api/floor_plan_view_defaults.py): an
+        object of at most 64 KB, the Display keys of the right type."""
+        from .floor_plan_view_defaults import validate_state
+
+        return validate_state(v)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_stack(self, obj):

@@ -7,7 +7,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
-import type { UseMutationResult } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type { FloorPlan, FloorPlanTile, FloorPlanTray } from "@/lib/api"
@@ -190,11 +189,7 @@ function Harness({
     id: "p1",
     plan,
     canEdit,
-    patchPlan: { mutate } as unknown as UseMutationResult<
-      FloorPlan,
-      Error,
-      Record<string, unknown>
-    >,
+    saveDefaults: mutate,
   })
   return (
     <TooltipProvider>
@@ -212,9 +207,7 @@ describe("Display > Object size", () => {
     fireEvent.click(screen.getByRole("button", { name: /Display/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Real" }))
     expect(screen.getByTestId("size").textContent).toBe("real")
-    expect(mutate).toHaveBeenCalledWith({
-      state: { object_size: "real" },
-    })
+    expect(mutate).toHaveBeenCalledWith({ object_size: "real" })
   })
 
   it("is the viewer's own without change rights", async () => {
@@ -239,11 +232,6 @@ function usePlanViewPrefsStateDefault(state: Record<string, unknown>) {
       id: "p2",
       plan: { ...plan, state },
       canEdit: false,
-      patchPlan: { mutate: vi.fn() } as unknown as UseMutationResult<
-        FloorPlan,
-        Error,
-        Record<string, unknown>
-      >,
     }).objectSize
     return null
   }

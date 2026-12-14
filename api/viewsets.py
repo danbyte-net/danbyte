@@ -13865,6 +13865,27 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 }
         return Response({"as_of": timezone.now().isoformat(), "tiles": out})
 
+    @action(detail=True, methods=["patch"], url_path="view-defaults")
+    def view_defaults(self, request, pk=None):
+        """Change some of the plan's view defaults (``state``) and keep the
+        rest: ``{"show_3d_ceiling": true, "shell_3d": "xray"}``; ``null``
+        removes a key. Merged into the stored object in one statement, so
+        editors changing different keys never undo each other. Needs change
+        on the plan. Answers ``{"state": {...}}``, the whole merged object.
+        One change-log entry with the changed keys only."""
+        from . import floor_plan_view_defaults as vd
+
+        plan = self.get_object()
+        put, drop = vd.validate_patch(request.data)
+        with transaction.atomic():
+            try:
+                old, new = vd.merge(plan, put, drop)
+            except ValidationError as e:
+                raise ValidationError({"state": e.detail}) from None
+            self._assert_bulk_write_in_site_scope([plan.pk])
+            vd.log_change(plan, old, new)
+        return Response({"state": new})
+
     @action(detail=True, methods=["get"], url_path="contents")
     def contents(self, request, pk=None):
         """Everything the 2D editor draws, in one read: every tile, tray, wall,
