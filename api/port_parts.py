@@ -402,10 +402,16 @@ def _rev_key(tenant_id) -> str:
 
 def revision(tenant_id) -> str | None:
     """The tenant's parts revision, or None when the shared cache can't be
-    read."""
-    from django.core.cache import cache
+    read. Read once per ``revision_scope.scope()`` (#571)."""
+    from . import revision_scope
 
     name = _rev_key(tenant_id)
+    return revision_scope.revision(name, lambda: _read_revision(name))
+
+
+def _read_revision(name: str) -> str | None:
+    from django.core.cache import cache
+
     try:
         rev = cache.get(name)
         if rev is None:
@@ -478,15 +484,23 @@ def catalog(tenant_id) -> dict:
     (mm) - the tenant's parts with a model, by name."""
     if tenant_id is None:
         return {}
+    from . import revision_scope
+
     rev = revision(tenant_id)
     key = (str(tenant_id), rev)
+    scoped = ("port-parts", *key)
+    hit = revision_scope.built(scoped)
+    if hit is not None:
+        return hit
     now = time.monotonic()
     if rev is not None:
         with _MEMO_LOCK:
             hit = _MEMO.get(key)
             if hit is not None and hit[0] > now:
+                revision_scope.keep(scoped, hit[1])
                 return hit[1]
     out = _load(tenant_id)
+    revision_scope.keep(scoped, out)
     if rev is not None:
         with _MEMO_LOCK:
             if len(_MEMO) > 256:

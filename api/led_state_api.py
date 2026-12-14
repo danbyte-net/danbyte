@@ -24,6 +24,7 @@ from rest_framework.response import Response
 
 from auth_api import rbac
 
+from . import revision_scope
 from .led_state import MAX_DEVICES, LedStates
 
 #: How often a client should ask again (seconds).
@@ -108,7 +109,9 @@ def device_leds_view(request):
         .order_by()[:MAX_DEVICES]
     )
     loader = LedStates(request.user, tenant, now=timezone.now())
-    payload = loader.payload(devices)
+    # One read of each generated model's revision for all the devices (#571).
+    with revision_scope.scope():
+        payload = loader.payload(devices)
     return Response({
         "as_of": loader.now.isoformat(),
         "poll_seconds": POLL_SECONDS,

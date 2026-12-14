@@ -12,10 +12,13 @@ from django.test import SimpleTestCase
 from auth_api.models import UserProfile
 
 from . import model_generated as gen
+from . import port_parts
 from .model_generated_cases import PARTS
 from .models import (
     Device,
     DeviceType,
+    FloorPlan,
+    FloorPlanTile,
     FrontPortTemplate,
     InterfaceTemplate,
     Module,
@@ -26,6 +29,7 @@ from .models import (
     ModuleRearPortTemplate,
     ModuleType,
     PowerPortTemplate,
+    Rack,
     RearPortTemplate,
     materialize_device_components,
 )
@@ -771,7 +775,7 @@ class SharedRevisionTests(_Base):
             "model_3d_generated"]["url"]
         res = self.client.get(url)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400, immutable")
         old = url.rsplit("v=", 1)[1]
         self.assertEqual(gen.version(res.json()), old)
         # A write that sends no signal: this worker's memo still holds the
@@ -782,7 +786,7 @@ class SharedRevisionTests(_Base):
         base = f"/api/device-types/{self.sw.id}/model-generated/"
         res = self.client.get(f"{base}?v={new}")
         self.assertEqual(gen.version(res.json()), new)
-        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400, immutable")
         # The old version is gone: the current layout, never kept.
         res = self.client.get(f"{base}?v={old}")
         self.assertEqual(gen.version(res.json()), new)
@@ -792,7 +796,7 @@ class SharedRevisionTests(_Base):
         dev = Device.objects.create(tenant=self.tenant, name="sw1", device_type=self.sw,
                                     site=self.site)
         res = self.client.get(f"/api/devices/{dev.id}/model-generated/?v={new}")
-        self.assertEqual(res["Cache-Control"], "private, max-age=86400")
+        self.assertEqual(res["Cache-Control"], "private, max-age=86400, immutable")
         res = self.client.get(f"/api/devices/{dev.id}/model-generated/?v={old}")
         self.assertEqual(res["Cache-Control"], "no-store")
 
@@ -803,3 +807,81 @@ class SharedRevisionTests(_Base):
             first = gen.generated(self.sw)
             InterfaceTemplate.objects.filter(device_type=self.sw).update(type="10gbase-x-sfpp")
             self.assertNotEqual(gen.generated(self.sw)["version"], first["version"])
+
+
+class SceneRevisionReadTests(_Base):
+    """#571: a room's scene reads each revision once, however many racked
+    devices draw generated models, and a shared-cache outage costs one
+    failed read per request."""
+
+    def setUp(self):
+        super().setUp()
+        self.sw = DeviceType.objects.create(tenant=self.tenant, name="SW", u_height=1,
+                                            manufacturer=self.mfr, model_3d_generate=True)
+        for i in range(1, 5):
+            InterfaceTemplate.objects.create(device_type=self.sw, name=f"Gi1/0/{i}",
+                                             type="1000base-t")
+        self.panel = DeviceType.objects.create(tenant=self.tenant, name="PP", u_height=1,
+                                               manufacturer=self.mfr, model_3d_generate=True)
+        rp = RearPortTemplate.objects.create(device_type=self.panel, name="R1", type="8p8c")
+        FrontPortTemplate.objects.create(device_type=self.panel, name="1", type="8p8c",
+                                         rear_port_template=rp)
+        self.rack = Rack.objects.create(tenant=self.tenant, site=self.site, name="r1",
+                                        u_height=42)
+        self.plan = FloorPlan.objects.create(tenant=self.tenant, site=self.site, name="Hall")
+        FloorPlanTile.objects.create(floor_plan=self.plan, x=1, y=1, rack=self.rack)
+        self.racked = 0
+
+    def _rack_to(self, n):
+        while self.racked < n:
+            self.racked += 1
+            Device.objects.create(tenant=self.tenant, site=self.site, rack=self.rack,
+                                  name=f"d{self.racked}", face="front",
+                                  position=self.racked,
+                                  device_type=(self.sw, self.panel)[self.racked % 2])
+
+    def _reads(self, url, down=False):
+        """The scene's revision reads, through the shared cache or with it
+        failing."""
+        read_gen, read_parts = gen._read_revision, port_parts._read_revision
+        calls = []
+
+        def counted(real):
+            def read(name):
+                calls.append(name)
+                return None if down else real(name)
+            return read
+
+        with mock.patch.object(gen, "_read_revision", counted(read_gen)), \
+                mock.patch.object(port_parts, "_read_revision", counted(read_parts)):
+            res = self.client.get(url)
+        self.assertEqual(res.status_code, 200, res.content)
+        return calls, res.json()
+
+    def test_reads_do_not_grow_with_the_racked_devices(self):
+        for url in (f"/api/floor-plans/{self.plan.id}/scene/",
+                    f"/api/racks/{self.rack.id}/scene/"):
+            with self.subTest(url=url):
+                self._rack_to(2)
+                two, _ = self._reads(url)
+                self._rack_to(10)
+                ten, body = self._reads(url)
+                # One per type and one for the tenant's parts.
+                self.assertEqual(sorted(two), sorted(ten))
+                self.assertEqual(len(ten), 3)
+                devices = (body["tiles"][0]["rack"] if "tiles" in body else body)["devices"]
+                self.assertTrue(all(d["model"]["generated"] for d in devices))
+
+    def test_an_outage_costs_one_failed_read(self):
+        self._rack_to(10)
+        calls, body = self._reads(f"/api/floor-plans/{self.plan.id}/scene/", down=True)
+        self.assertEqual(len(calls), 1)
+        devices = body["tiles"][0]["rack"]["devices"]
+        self.assertEqual(len(devices), 10)
+        self.assertTrue(all(d["model"]["generated"] for d in devices))
+
+    def test_outside_a_scope_every_call_reads(self):
+        with mock.patch.object(gen, "_read_revision", wraps=gen._read_revision) as read:
+            gen.generated(self.sw)
+            gen.generated(self.sw)
+        self.assertEqual(read.call_count, 2)

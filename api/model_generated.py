@@ -1199,10 +1199,16 @@ def _rev_key(key: tuple) -> str:
 
 def revision(key: tuple) -> str | None:
     """The owner's current revision, or None when the shared cache can't be
-    read."""
-    from django.core.cache import cache
+    read. Read once per ``revision_scope.scope()`` (#571)."""
+    from . import revision_scope
 
     name = _rev_key(key)
+    return revision_scope.revision(name, lambda: _read_revision(name))
+
+
+def _read_revision(name: str) -> str | None:
+    from django.core.cache import cache
+
     try:
         rev = cache.get(name)
         if rev is None:
@@ -1261,7 +1267,7 @@ def generated(owner, slot=None, fresh: bool = False) -> dict:
     """``{"doc": layout, "anchors": anchors doc, "version": token}`` for a
     device or module type, memoised under its revision; ``fresh`` lays it
     out from the database whatever the memo holds."""
-    from . import port_parts
+    from . import port_parts, revision_scope
 
     slot = _clean_slot(slot)
     rev = revision(_key(owner))
@@ -1271,14 +1277,23 @@ def generated(owner, slot=None, fresh: bool = False) -> dict:
     # sha256 in the layout moves their versions.
     parts_rev = port_parts.revision(tenant_id) if tenant_id else ""
     key = (*_key(owner), slot, rev, parts_rev)
+    # Within a request scope (a room's scene) a type is laid out once, even
+    # without the shared cache (#571).
+    scoped = ("model-generated", *key)
+    if not fresh:
+        hit = revision_scope.built(scoped)
+        if hit is not None:
+            return hit
     now = time.monotonic()
     if rev is not None and parts_rev is not None and not fresh:
         with _MEMO_LOCK:
             hit = _MEMO.get(key)
             if hit is not None and hit[0] > now:
+                revision_scope.keep(scoped, hit[1])
                 return hit[1]
     doc = layout(spec_of(owner), slot, port_parts.catalog(tenant_id))
     out = {"doc": doc, "anchors": anchors(doc), "version": version(doc)}
+    revision_scope.keep(scoped, out)
     if rev is None or parts_rev is None:
         return out
     with _MEMO_LOCK:
@@ -1426,7 +1441,8 @@ def respond(request, owner, slot=None, built: dict | None = None, device=None):
     if not want:
         resp["Cache-Control"] = "private, no-cache"
     elif want == built["version"]:
-        resp["Cache-Control"] = "private, max-age=86400"
+        # The URL names this layout: it never changes under it (#571).
+        resp["Cache-Control"] = "private, max-age=86400, immutable"
     else:
         resp["Cache-Control"] = "no-store"
     return resp

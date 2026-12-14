@@ -75,6 +75,7 @@ from . import (
     list_specs,
     object_report,
     ip_usage,
+    revision_scope,
     scene_geo,
     software_target,
     software_versions,
@@ -9185,6 +9186,7 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         ),
     )
     @action(detail=True, methods=["get"], url_path="scene")
+    @revision_scope.scoped
     def scene(self, request, pk=None):
         """This rack alone for a 3D view (#248): the same ``rack`` object a
         floor-plan scene tile carries (api.scene_geo), its devices limited to
@@ -14819,6 +14821,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         return Response({"ports": [p.data() for p in rows]})
 
     @action(detail=True, methods=["get"], url_path="scene")
+    @revision_scope.scoped
     def scene(self, request, pk=None):
         """Everything the 3D room view needs, in one fetch: the plan's physical
         dimensions, every tile (racks carrying their racked devices' geometry +
