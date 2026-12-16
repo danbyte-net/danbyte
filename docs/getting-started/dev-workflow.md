@@ -10,7 +10,7 @@ Everyday commands. All driven by the project `Makefile`; under the hood they cal
 
 | Service | Port | Notes |
 |---|---|---|
-| `danbyte-backend` | `:8000` | Django dev server |
+| `danbyte-backend` | `:8000` | Django dev server; waits up to 2 minutes for Postgres first (`manage.py wait_for_db`), so it comes up after a reboot |
 | `danbyte-workers` | - | RQ worker (default + high + low queues) |
 | `danbyte-fastlane` | - | The fast lane - sub-minute checks (`make fastlane-logs`) |
 | `danbyte-mockups` | `:8080` | Static design mockup server (`design/`) |
