@@ -49,7 +49,7 @@ import { cabinetBoxM, webglSupported } from "@/components/floorplan3d/world"
 /** What was clicked inside: a device, or a port on its photo. */
 type Picked = {
   deviceId: string
-  port?: { marker: string; kind: string }
+  port?: { marker: string; kind: string; side?: "front" | "model" }
 } | null
 
 /**
@@ -225,6 +225,16 @@ export default function CabinetScene({
                     port: { marker: marker.name, kind: marker.kind },
                   })
                 }
+                onSelectModelPort={(_, deviceId, pk) =>
+                  setPicked({
+                    deviceId,
+                    port: {
+                      marker: pk.port.marker,
+                      kind: pk.port.kind ?? "interface",
+                      side: "model",
+                    },
+                  })
+                }
                 onHoverPort={hoverPort}
                 onLegend={onLegend}
                 onDeviceMenu={(dev, target, at) => {
@@ -265,6 +275,7 @@ export default function CabinetScene({
                     deviceId: picked.deviceId,
                     marker: picked.port.marker,
                     kind: picked.port.kind,
+                    side: picked.port.side,
                   }}
                   showReserved
                   className={CARD_PLACE[card.place]}

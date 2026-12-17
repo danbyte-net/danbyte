@@ -8668,6 +8668,50 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
             for d in moved
         ]})
 
+    @extend_schema(
+        summary="The 3D models of a cabinet's devices, as the 3D room draws them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`devices`: the 3D model drawn for each device in the cabinet the "
+                "caller may view, by device id - the same object a racked device "
+                "carries in a floor-plan scene (`model`). A device without an "
+                "uploaded model is left out."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="models")
+    @revision_scope.scoped
+    def device_models(self, request, pk=None):
+        """The models an opened cabinet draws on its rails (#277), fetched with
+        its insides: only the devices the caller may view, an inherited model
+        at its type's URL only when the caller may view the type (the scene's
+        rule, api.scene_geo). Never a generated model: a DIN device with no
+        upload keeps its photo box."""
+        from auth_api import rbac
+
+        from .model_3d import effective, installed_parts
+
+        cabinet = self.get_object()
+        tenant = _get_active_tenant(request)
+        devices = list(
+            rbac.restrict_queryset(
+                Device.objects.filter(tenant=tenant, cabinet=cabinet),
+                request.user, tenant, "device", "view",
+            ).select_related("device_type")
+        )
+        installed_parts(devices, request.user, tenant)
+        types = scene_geo.viewable_type_ids(request.user, tenant, devices)
+        out = {}
+        for d in devices:
+            model = effective(
+                d, type_viewable=d.device_type_id in types, generate=False
+            )
+            if model:
+                out[str(d.id)] = model
+        return Response({"devices": out})
+
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
         """Re-align this cabinet with its type - the twin of the rack action.

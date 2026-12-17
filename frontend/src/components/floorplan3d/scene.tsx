@@ -1326,7 +1326,19 @@ export default function FloorScene3D({
                   portSide: "front",
                 })
               }
+              onSelectModelPort={(tileId, deviceId, pk) =>
+                handleSelect({
+                  kind: "port",
+                  tileId,
+                  deviceId,
+                  portName: pk.port.marker,
+                  portKind: pk.port.kind ?? "interface",
+                  portSide: "model",
+                })
+              }
               onHoverPort={hoverCabinetPort}
+              leds={roomLeds}
+              budget={modelBudget}
               onDeviceMenu={onDeviceMenu}
               onPortMenu={
                 canSetStatus
@@ -1614,6 +1626,7 @@ export default function FloorScene3D({
               deviceId: selection.deviceId,
               marker: selection.portName,
               kind: selection.portKind ?? "",
+              side: selection.portSide === "model" ? "model" : "front",
             }}
             planId={planId}
             showReserved

@@ -21,7 +21,9 @@ from .models import (
 from .tests_floorplan import _Base
 
 
-class FloorPlanCabinetTests(_Base):
+class _CabinetOnPlan(_Base):
+    """A plan with cabinet K1 on a tile, rail R1 in it and plc-1 on the rail."""
+
     def setUp(self):
         super().setUp()
         self.plan = FloorPlan.objects.create(tenant=self.tenant, location=self.loc,
@@ -41,6 +43,8 @@ class FloorPlanCabinetTests(_Base):
                                                  x=2, y=2, width=1, height=1,
                                                  link_kind="cabinet", cabinet=self.cab)
 
+
+class FloorPlanCabinetTests(_CabinetOnPlan):
     def test_a_tile_links_to_a_cabinet_of_the_tenant(self):
         # Another floor: a cabinet stands once on each.
         hall_b = FloorPlan.objects.create(tenant=self.tenant, location=self.loc,
@@ -129,3 +133,87 @@ class FloorPlanCabinetTests(_Base):
             "id": str(self.cab.id), "name": "K1", "outer_width_mm": 550,
             "outer_height_mm": 650, "outer_depth_mm": 200, "device_count": 1,
         })
+
+
+class CabinetModelsTests(_CabinetOnPlan):
+    """``/api/cabinets/<id>/models/``: the 3D models an opened cabinet draws
+    on its rails - the scene's rules for a racked device's model."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from django.core.files.base import ContentFile
+        from django.test import override_settings
+
+        from .tests_model_3d import glb
+
+        super().setUp()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        over = override_settings(MEDIA_ROOT=media)
+        over.enable()
+        self.addCleanup(over.disable)
+        self.plc_type.model_3d.save("plc.glb", ContentFile(glb()), save=True)
+        self.relay_type = DeviceType.objects.create(
+            tenant=self.tenant, name="Relay", width_mm=18, height_mm=90,
+            din_profiles=["ts35"])
+        self.relay = Device.objects.create(
+            tenant=self.tenant, name="relay-1", site=self.site, device_type=self.relay_type,
+            cabinet=self.cab, din_rail=self.rail, din_offset_mm=120)
+
+    def url(self, cab=None):
+        return f"/api/cabinets/{(cab or self.cab).id}/models/"
+
+    def viewer(self, types):
+        from django.contrib.auth.models import User
+
+        from auth_api.models import ObjectPermission, UserProfile
+
+        user = User.objects.create_user("viewer", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        perm = ObjectPermission.objects.create(
+            name="g", object_types=list(types), actions=["view"])
+        perm.users.add(user)
+        perm.tenants.add(self.tenant)
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+
+    def test_a_device_with_a_model_carries_it_and_one_without_is_left_out(self):
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        devices = r.json()["devices"]
+        self.assertEqual(set(devices), {str(self.plc.id)})
+        model = devices[str(self.plc.id)]
+        self.assertEqual(model["source"], "type")
+        self.assertTrue(model["url"].startswith(f"/api/device-types/{self.plc_type.id}/model/"))
+        self.assertIn("?v=", model["url"])
+        for key in ("far_url", "fit", "up", "front", "bays", "empty_mode"):
+            self.assertIn(key, model)
+
+    def test_a_generated_type_keeps_its_photo_box(self):
+        self.relay_type.model_3d_generate = True
+        self.relay_type.save()
+        self.assertNotIn(str(self.relay.id), self.client.get(self.url()).json()["devices"])
+
+    def test_the_type_url_only_for_a_reader_who_may_view_the_type(self):
+        self.viewer(["cabinet", "device"])
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        model = r.json()["devices"][str(self.plc.id)]
+        self.assertTrue(model["url"].startswith(f"/api/devices/{self.plc.id}/model/"))
+        self.assertNotIn(str(self.plc_type.id), r.content.decode())
+
+    def test_only_the_devices_the_reader_may_view(self):
+        self.viewer(["cabinet"])
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json(), {"devices": {}})
+
+    def test_another_tenants_cabinet_is_not_found(self):
+        theirs = Cabinet.objects.create(
+            tenant=self.other, site=self.other_rack.site, name="X1",
+            inner_width_mm=500, inner_height_mm=600)
+        self.assertEqual(self.client.get(self.url(theirs)).status_code, 404)

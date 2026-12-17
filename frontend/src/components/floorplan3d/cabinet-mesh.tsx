@@ -15,6 +15,7 @@ import type {
   ImagePortMarker,
   PortLabelSource,
 } from "@/lib/api"
+import type { DeviceLeds } from "@/lib/led-state"
 import type { LegendReporter } from "@/components/speed-scale"
 
 import {
@@ -27,6 +28,8 @@ import {
 } from "./cabinet-geometry"
 import { CabinetInterior } from "./cabinet-interior"
 import { isCameraMoving } from "./camera-motion"
+import type { MappedPortPick } from "./device-model-port-markers"
+import type { ModelBudget } from "./rack-models"
 import { CHECK_COLOR } from "./rack-mesh"
 import type { Sel } from "./rack-mesh"
 import { FaceLabel } from "./text-sprite"
@@ -94,7 +97,8 @@ const reducedMotion = () => {
  * `doorOpen` swings the door open on its hinge - the left edge as you face
  * it, the handle on the free edge - and the box opens up to show the plate,
  * its rails and the devices on them (`CabinetInterior`, fetched the first
- * time it opens). Shut and still, it is the plain closed box again. The
+ * time it opens) - each as its 3D model where it has one, within the
+ * room's model budget (`budget`), else its photo box. Shut and still, it is the plain closed box again. The
  * swing is written straight onto the door each frame and re-renders
  * nothing; under reduced motion it snaps.
  *
@@ -127,10 +131,13 @@ export function CabinetMesh({
   onSelectDevice,
   onHoverDevice,
   onSelectPort,
+  onSelectModelPort,
   onHoverPort,
   onPortMenu,
   onDeviceMenu,
   onLegend,
+  leds,
+  budget,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -172,6 +179,12 @@ export function CabinetMesh({
     deviceId: string,
     marker: ImagePortMarker
   ) => void
+  /** A port mapped onto a device's 3D model inside was clicked. */
+  onSelectModelPort?: (
+    tileId: string,
+    deviceId: string,
+    pick: MappedPortPick
+  ) => void
   /** Pointer over (true) or off (false) a port on a device inside. */
   onHoverPort?: (
     tileId: string,
@@ -190,6 +203,10 @@ export function CabinetMesh({
   onDeviceMenu?: OnDeviceMenu
   /** The colours the ports inside put on screen, by device. */
   onLegend?: LegendReporter
+  /** The room's status LEDs for the models inside, by device. */
+  leds?: Readonly<Record<string, DeviceLeds>>
+  /** The room's model budget, shared with the racks. */
+  budget?: ModelBudget | null
 }) {
   const cabinet = tile.cabinet!
   const box = useMemo(() => cabinetBoxM(cabinet), [cabinet])
@@ -316,6 +333,11 @@ export function CabinetMesh({
       onSelectPort?.(tileId, deviceId, marker),
     [onSelectPort, tileId]
   )
+  const selectModelPort = useCallback(
+    (deviceId: string, pick: MappedPortPick) =>
+      onSelectModelPort?.(tileId, deviceId, pick),
+    [onSelectModelPort, tileId]
+  )
   const hoverPort = useCallback(
     (deviceId: string, marker: ImagePortMarker, on: boolean) =>
       onHoverPort?.(tileId, deviceId, marker, on),
@@ -415,6 +437,11 @@ export function CabinetMesh({
             <CabinetInterior
               cabinetId={cabinet.id}
               box={box}
+              owner={tileId}
+              centre={[cx, cz]}
+              rotY={rotY}
+              leds={leds}
+              budget={budget}
               selectedDeviceId={selectedDeviceId}
               selectedPort={selectedPort}
               markReserved={markReserved}
@@ -423,6 +450,9 @@ export function CabinetMesh({
               onSelectDevice={selectDevice}
               onHoverDevice={hoverDevice}
               onSelectPort={onSelectPort ? selectPort : undefined}
+              onSelectModelPort={
+                onSelectModelPort ? selectModelPort : undefined
+              }
               onHoverPort={onHoverPort ? hoverPort : undefined}
               onPortMenu={
                 onPortMenu

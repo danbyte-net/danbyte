@@ -951,6 +951,13 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   mounting plate, its rails, and each device on its rail at its type's true
   size, wearing its front photo with the ports marked on it, coloured as a
   racked device's (a port held for a cable amber) and in the room's key.
+  A device with a [3D model](../dcim/device-catalog.md#3d-models) draws the
+  model in that place instead, as a racked device does (below): the room's
+  triangle budget, full and far copies by size on screen - measured across
+  the mounting plate, as a rack measures across its frame - instancing and
+  status LEDs are the racks' own, and up close its mapped ports are picked
+  and right-clicked like a racked model's. Without a model, past the
+  budget or while it loads, it is the photo box.
   Hover a device or a port for its card; click a device for the card with
   **Open device**, a port for the same card a racked port gets - its cable
   and far end, **Connect cable**, **Trace run**. **Close door** on the
@@ -1110,12 +1117,15 @@ port itself stays visible:
 
 A racked device drawn as its full model shows its mapped ports the same
 way, up close, in the rack you have selected (or the rack's own page); a
-racked device drawn as its box shows its photo ports.
+racked device drawn as its box shows its photo ports. A device in an open
+[DIN-rail cabinet](../dcim/cabinets.md#the-plate-in-3d) drawn as its full
+model shows its mapped ports the same way, and its photo ports when it is
+the photo box.
 
 ### Device menus in the room
 
 A **right-click** on a port - a photo port on a racked or cabinet device, or
-a port mapped onto a floor or racked device's model - opens the port menu
+a port mapped onto a floor, racked or cabinet device's model - opens the port menu
 of the device page's [3D model](../dcim/devices.md#3d-model): **Open**,
 **Connect cable…**, **Trace cable**, **Disconnect…**, **Reserve…** /
 **Reservation…**, **Mark connected** / **Clear mark** and **Edit**. A

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useThree } from "@react-three/fiber"
+import type { ThreeEvent } from "@react-three/fiber"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import * as THREE from "three"
 
@@ -13,11 +14,18 @@ import type {
   PortLabelSource,
 } from "@/lib/api"
 import { effectivePortLabelSource } from "@/lib/port-label"
+import type { DeviceLeds } from "@/lib/led-state"
+import { usePluggablesMode } from "@/lib/pluggables-pref"
+import { pluggedNames, portTransceivers } from "@/lib/port-plugs"
+import { useDeviceLeds } from "@/lib/use-device-leds"
 import type { PlateBox } from "@/lib/photo-calibration"
 import { frontPhoto, useCabinetDevices } from "@/components/cabinet-devices"
 import type { LegendReporter } from "@/components/speed-scale"
 
+import { BayHits } from "./bay-hits"
 import {
+  dinModelPose,
+  dinModelTargetM,
   offsetOnBodyM,
   photoFace,
   placeDevices,
@@ -37,7 +45,21 @@ import {
   useFacePortState,
   useFaceTexture,
 } from "./device-mesh"
+import { ModelPortMarkers } from "./device-model-port-markers"
+import type { MappedPortPick } from "./device-model-port-markers"
+import { PlugOverlayScope } from "./plug-overlay"
+import {
+  InstancedModelOverlays,
+  RackModelInstances,
+  useDrawnModelDevices,
+  useModelBudget,
+  useSlotModels,
+} from "./rack-model-draw"
+import type { ModelSlot, RackModelDraw } from "./rack-model-draw"
+import { rackToWorld } from "./rack-models"
+import type { ModelBudget } from "./rack-models"
 import { mm } from "./world"
+import type { SceneModel } from "./world"
 import type { PointerMenuAt } from "@/components/pointer-menu"
 import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 
@@ -50,6 +72,52 @@ const DEVICE_HOVER = "#71717a"
 
 const NO_ASPECTS: ReadonlyMap<string, number> = new Map()
 const NO_MARKERS: ImagePortMarker[] = []
+const NO_MODELS: Readonly<Record<string, SceneModel>> = {}
+const AT_ORIGIN: readonly [number, number] = [0, 0]
+
+/** What `/api/cabinets/<id>/models/` answers: the 3D model the room draws
+ * for each device on the rails the reader may view (api.model_3d
+ * `effective`), by device id - none for a device without one. */
+export interface CabinetModels {
+  devices: Record<string, SceneModel>
+}
+
+/** The devices of `placed` that draw their 3D model, as the shared model
+ * hook takes them (rack-model-draw `useSlotModels`): fitted to the body on
+ * the plate (`dinModelTargetM`) and stood where the photo box stands
+ * (`dinModelPose`). Their size on screen is measured across the plate -
+ * as a rack measures every device across its frame - so a cabinet's small
+ * gear comes to its model at the distance the plate reads, not when each
+ * module fills the screen. `centre` and `rotY` place the cabinet in the
+ * room. */
+export function cabinetModelSlots(
+  placed: readonly PlacedDevice[],
+  models: Readonly<Record<string, SceneModel | null | undefined>>,
+  depthOf: (typeId: string) => number | null | undefined,
+  plateWidthM: number,
+  centre: readonly [number, number],
+  rotY: number
+): ModelSlot[] {
+  const out: ModelSlot[] = []
+  for (const p of placed) {
+    const model = models[p.device.id]
+    if (!model) continue
+    const typeId = p.device.device_type?.id
+    const [x, y, z] = rackToWorld(centre, rotY, p.box.center)
+    out.push({
+      id: p.device.id,
+      model,
+      sphere: new THREE.Sphere(
+        new THREE.Vector3(x, y, z),
+        Math.hypot(...p.box.size) / 2
+      ),
+      face: plateWidthM,
+      target: dinModelTargetM(p.body, typeId ? depthOf(typeId) : null),
+      pose: (size) => dinModelPose(p.box, size),
+    })
+  }
+  return out
+}
 
 /** What the interior reads off a device type beyond the device rows: its
  * depth, and the ports marked on its photos. */
@@ -101,17 +169,30 @@ export function markersOnBody(
  * device's (`PortQuads`), each at its marker, coloured by its state. Hover
  * and click report the device or the port; the scene shows its card.
  *
+ * A device whose type (or itself) has a 3D model draws the model instead,
+ * through the racks' own code (rack-model-draw): the room's triangle
+ * budget grants it full or far by its size on screen, identical devices
+ * draw instanced, its status LEDs light, and up close the ports mapped
+ * onto it are picked as a racked model's are. Past the budget, while it
+ * loads, or with no model, it is the photo box.
+ *
  * Mounted only while the door is open, so a room fetches a cabinet's
  * contents when its door first opens and never for a shut one. The cabinet
  * and its devices come from the cabinet page's own queries (same keys), so
  * on that page they are already there; a device type's depth and marked
  * ports - not on the device rows - from its type, one request per type; the
  * markers resolved to ports in one bulk request for every device with a
- * photo, the room's own; SNMP state for the faces that draw interfaces.
+ * photo, the room's own; SNMP state for the faces that draw interfaces;
+ * the devices' models in one request for the cabinet.
  */
 export function CabinetInterior({
   cabinetId,
   box,
+  owner,
+  centre = AT_ORIGIN,
+  rotY = 0,
+  leds: roomLeds,
+  budget: roomBudget,
   selectedDeviceId = null,
   selectedPort = null,
   markReserved = false,
@@ -120,6 +201,7 @@ export function CabinetInterior({
   onSelectDevice,
   onHoverDevice,
   onSelectPort,
+  onSelectModelPort,
   onHoverPort,
   onPortMenu,
   onDeviceMenu,
@@ -127,6 +209,18 @@ export function CabinetInterior({
 }: {
   cabinetId: string
   box: CabinetBoxM
+  /** Its share of the room's model budget: its tile id (default: the
+   * cabinet's id). */
+  owner?: string
+  /** Where the cabinet stands in the room and its turn about Y - its
+   * devices' size on screen is measured from them. */
+  centre?: readonly [number, number]
+  rotY?: number
+  /** The room's status LEDs, by device; else the interior asks for its
+   * own drawn models'. */
+  leds?: Readonly<Record<string, DeviceLeds>>
+  /** The room's model budget (else context, else the cabinet's own). */
+  budget?: ModelBudget | null
   selectedDeviceId?: string | null
   /** The port picked on a device's photo: the device and the marker. */
   selectedPort?: { deviceId: string; marker: string } | null
@@ -139,6 +233,8 @@ export function CabinetInterior({
   /** Pointer over (true) or off (false) a device. */
   onHoverDevice?: (deviceId: string, on: boolean) => void
   onSelectPort?: (deviceId: string, marker: ImagePortMarker) => void
+  /** A port mapped onto a device's 3D model was clicked. */
+  onSelectModelPort?: (deviceId: string, pick: MappedPortPick) => void
   /** Pointer over (true) or off (false) a port. */
   onHoverPort?: (deviceId: string, marker: ImagePortMarker, on: boolean) => void
   /** A hardware marker right-clicked, at the pointer. */
@@ -149,7 +245,8 @@ export function CabinetInterior({
   ) => void
   /** The colours the ports put on screen, by device. */
   onLegend?: LegendReporter
-  /** A port or module bay on a photo right-clicked: the device menus. */
+  /** A port or module bay on a photo or a model right-clicked: the device
+   * menus. */
   onDeviceMenu?: OnDeviceMenu
 }) {
   const cabinet = useQuery({
@@ -202,6 +299,41 @@ export function CabinetInterior({
     [frame, c, rows, depthOf]
   )
 
+  // Their 3D models: one request for the cabinet, shared by the room's
+  // budget, LOD and instancing with the racks (rack-model-draw).
+  const models = useQuery({
+    queryKey: ["cabinet-models", cabinetId],
+    queryFn: () => api<CabinetModels>(`/api/cabinets/${cabinetId}/models/`),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const modelsById = models.data?.devices ?? NO_MODELS
+  const centreX = centre[0]
+  const centreZ = centre[1]
+  const slots = useMemo(
+    () =>
+      frame
+        ? cabinetModelSlots(
+            placed,
+            modelsById,
+            depthOf,
+            frame.width,
+            [centreX, centreZ],
+            rotY
+          )
+        : [],
+    [placed, modelsById, depthOf, frame, centreX, centreZ, rotY]
+  )
+  const budget = useModelBudget(roomBudget)
+  const draws = useSlotModels({ owner: owner ?? cabinetId, slots, budget })
+  // Their LEDs: the room's, else the cabinet's own request.
+  const drawn = useDrawnModelDevices(budget)
+  const ownLeds = useDeviceLeds(
+    roomLeds === undefined ? drawn : [],
+    roomLeds === undefined
+  )
+  const leds = roomLeds ?? ownLeds
+
   // A device or rail that goes away is a removal, which draws nothing on
   // its own (see the stage) - kick a frame whenever what is drawn changes.
   const invalidate = useThree((s) => s.invalidate)
@@ -246,27 +378,34 @@ export function CabinetInterior({
           selectedPort={
             selectedPort?.deviceId === p.device.id ? selectedPort.marker : null
           }
+          model={draws.get(p.device.id) ?? null}
+          leds={leds[p.device.id] ?? null}
           markReserved={markReserved}
           portLabelSource={portLabelSource}
           portLabelColor={portLabelColor}
           onSelect={onSelectDevice}
           onHover={onHoverDevice}
           onSelectPort={onSelectPort}
+          onSelectModelPort={onSelectModelPort}
           onHoverPort={onHoverPort}
           onPortMenu={onPortMenu}
           onDeviceMenu={onDeviceMenu}
           onLegend={onLegend}
         />
       ))}
+      <RackModelInstances draws={draws} leds={leds} />
     </group>
   )
 }
 
 /** One device on its rail: a box of its type's size in its role's colour,
- * its front photo on the face and the ports marked on the photo over it. */
+ * its front photo on the face and the ports marked on the photo over it -
+ * or, granted, its 3D model in the same place (`model`). */
 function InteriorDevice({
   placed,
   markers,
+  model,
+  leds,
   selected,
   selectedPort,
   markReserved,
@@ -275,6 +414,7 @@ function InteriorDevice({
   onSelect,
   onHover,
   onSelectPort,
+  onSelectModelPort,
   onHoverPort,
   onPortMenu,
   onDeviceMenu,
@@ -283,6 +423,12 @@ function InteriorDevice({
   placed: PlacedDevice
   /** The front markers of its photo (`frontMarkers`). */
   markers: ImagePortMarker[]
+  /** Its 3D model as the budget granted it (rack-model-draw): "full" is
+   * drawn with its plugs and mapped ports, "far" only instanced; null is
+   * the photo box. */
+  model: RackModelDraw | null
+  /** Its status LEDs (null: none lit). */
+  leds: DeviceLeds | null
   selected: boolean
   selectedPort: string | null
   markReserved: boolean
@@ -291,6 +437,7 @@ function InteriorDevice({
   onSelect?: (deviceId: string) => void
   onHover?: (deviceId: string, on: boolean) => void
   onSelectPort?: (deviceId: string, marker: ImagePortMarker) => void
+  onSelectModelPort?: (deviceId: string, pick: MappedPortPick) => void
   onHoverPort?: (deviceId: string, marker: ImagePortMarker, on: boolean) => void
   onPortMenu?: (
     deviceId: string,
@@ -327,10 +474,13 @@ function InteriorDevice({
   const [fx, fy] = face ? offsetOnBodyM(body, face.rect) : [0, 0]
 
   // The ports on the photo: drawn with it, at its scale, as far as it shows.
+  // None while the model stands in for the box.
   const shown = useMemo(
     () =>
-      face && photo?.box ? markersOnBody(markers, photo.box, body) : NO_MARKERS,
-    [face, photo, markers, body]
+      face && photo?.box && !model
+        ? markersOnBody(markers, photo.box, body)
+        : NO_MARKERS,
+    [face, photo, markers, body, model]
   )
   // Every device with a photo resolves its markers in the bulk request the
   // interior's first render sends - before its type says which ports it
@@ -350,6 +500,96 @@ function InteriorDevice({
   const id = d.id
   // A device unmounted under the pointer never gets its pointer-out.
   useEffect(() => () => onHover?.(id, false), [onHover, id])
+  // The parts in the ports, as this viewer chose (View menu).
+  const pluggables = usePluggablesMode()
+  const menuDev = { deviceId: id, deviceName: d.name }
+  const handlers = {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation()
+      onSelect?.(id)
+    },
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation()
+      setHovered(true)
+      onHover?.(id, true)
+      document.body.style.cursor = "pointer"
+    },
+    onPointerOut: () => {
+      setHovered(false)
+      onHover?.(id, false)
+      document.body.style.cursor = ""
+    },
+  }
+
+  if (model) {
+    // The model where the box stood, drawn by the interior's instanced
+    // groups; here only what is this device's own, as a racked device's
+    // (device-mesh): its plugs and bay boxes on a full model, the ports
+    // mapped onto it, and the pointer's target - one invisible box the
+    // model's size - with the outline for hover and selection.
+    const [mw, mh, md] = model.fit.size
+    return (
+      <group
+        position={model.pose.position}
+        rotation={[0, model.pose.rotY, 0]}
+        {...handlers}
+      >
+        <PlugOverlayScope>
+          {model.level === "full" && (
+            <InstancedModelOverlays
+              draw={model}
+              leds={leds}
+              pluggables={pluggables}
+              deviceId={id}
+              overlay={
+                onDeviceMenu && model.bays?.length
+                  ? (root, drawn) => (
+                      <BayHits
+                        root={root}
+                        drawn={drawn}
+                        selected={null}
+                        onMenu={(bay, at) => onDeviceMenu(menuDev, { bay }, at)}
+                      />
+                    )
+                  : undefined
+              }
+            />
+          )}
+          <mesh position={[0, mh / 2, 0]} geometry={sharedBox(mw, mh, md)}>
+            <meshBasicMaterial colorWrite={false} depthWrite={false} />
+          </mesh>
+          {(selected || hovered) && (
+            <lineSegments
+              position={[0, mh / 2, 0]}
+              geometry={sharedEdges(mw, mh, md)}
+              raycast={() => null}
+            >
+              <lineBasicMaterial
+                color={selected ? DEVICE_SELECTED : DEVICE_EDGE}
+                transparent={!selected}
+                opacity={selected ? 1 : 0.5}
+              />
+            </lineSegments>
+          )}
+          {model.level === "full" && onSelectModelPort && (
+            <ModelPortMarkers
+              deviceId={id}
+              size={model.fit.size}
+              plugged={pluggables === "hide" ? undefined : pluggedNames(leds)}
+              transceivers={portTransceivers(leds)}
+              selectedPort={selectedPort}
+              onSelect={(pk) => onSelectModelPort(id, pk)}
+              onMenu={
+                onDeviceMenu
+                  ? (pk, at) => onDeviceMenu(menuDev, { port: pk.port }, at)
+                  : undefined
+              }
+            />
+          )}
+        </PlugOverlayScope>
+      </group>
+    )
+  }
 
   const [w, h, depth] = box.size
   const bodyColor = selected
@@ -358,24 +598,7 @@ function InteriorDevice({
       ? DEVICE_HOVER
       : d.role?.color || DEVICE_FALLBACK
   return (
-    <group
-      position={box.center}
-      onClick={(e) => {
-        e.stopPropagation()
-        onSelect?.(id)
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation()
-        setHovered(true)
-        onHover?.(id, true)
-        document.body.style.cursor = "pointer"
-      }}
-      onPointerOut={() => {
-        setHovered(false)
-        onHover?.(id, false)
-        document.body.style.cursor = ""
-      }}
-    >
+    <group position={box.center} {...handlers}>
       <mesh geometry={sharedBox(w, h, depth)} castShadow receiveShadow>
         <meshStandardMaterial
           color={bodyColor}

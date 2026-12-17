@@ -181,6 +181,22 @@ the photo is [calibrated](device-catalog.md#photo-ports), stretched over the
 face where it is not, the role's colour where there is none. A type with no
 depth recorded is drawn 90 mm deep.
 
+A device with a [3D model](device-catalog.md#3d-models) - its own, else its
+type's, such as a model pack's GLB - draws the model in the same place: fitted
+into its body on the plate (its type's width and height, and its depth where
+the type records one; a pack model authored at its true size is drawn at it),
+centred across and up the body so the rail runs through it at the type's
+`din_rail_mm`, its back on the rail and its front out of the cabinet. It is
+drawn the way a [racked device's model](../features/floor-plans.md#the-3d-room-view)
+is - full up close and as its far copy further off, measured across the
+plate, within the same triangle budget, identical devices instanced, its
+status LEDs lit and cabled ports showing their plugs - and a hover or a
+selection outlines it. On the full model, the ports mapped onto it are its
+markers: hover for the port's card, click to keep it (Connect cable, Trace
+run), right-click for the port menu. A device with no model, one past the
+budget, or one whose model is still loading is the photo box. Generated
+models are not drawn here.
+
 The ports marked on a device's photo are drawn on it, at their markers, as
 the 3D room draws a racked device's: cabled ports in their speed tier, free
 ones faint in their type's, disabled grey, a port held for a cable amber,
@@ -316,6 +332,14 @@ null rail taking a device off its rail. The arrangement is checked as a whole
 - every rail's devices fit and none overlap, moved or not - so devices can
 swap places; errors come back per placement, in order, and nothing changes
 unless all of it fits. It needs change on every device it moves.
+
+`GET /api/cabinets/{id}/models/` answers `{"devices": {<device id>: model}}`:
+the 3D model drawn for each device in the cabinet you may view, the same
+object a racked device carries in a floor plan's scene (`url`, `far_url`,
+`source`, `fit`, `up`, `front`, `bays`, `empty_mode`). An inherited model
+points at its type's URL only when you may view the type, else at the
+device's own; a device without an uploaded model is left out. It needs view
+on cabinets, and the 3D views fetch it when the door first opens.
 
 `POST /api/cabinets/{id}/export/pdf/` lays the plate out on one sheet of
 paper and returns the PDF as a download: `svg` is the drawing, as the Export

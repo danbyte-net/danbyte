@@ -53,6 +53,7 @@ import {
 } from "./rack-models"
 import type {
   ModelBudget,
+  ModelOrigin,
   ModelWant,
   RackModelLevel,
   ScreenLens,
@@ -130,14 +131,14 @@ const fits = new WeakMap<
 function sharedFit(
   entry: ModelEntry,
   model: SceneModel,
-  target: { w: number; h: number; d?: number }
+  target: { w?: number; h?: number; d?: number }
 ): ReturnType<typeof fittedModel> {
   let byKey = fits.get(entry)
   if (!byKey) {
     byKey = new Map()
     fits.set(entry, byKey)
   }
-  const key = `${model.fit}|${model.up}|${model.front}|${target.w}|${target.h}|${target.d ?? ""}`
+  const key = `${model.fit}|${model.up}|${model.front}|${target.w ?? ""}|${target.h ?? ""}|${target.d ?? ""}`
   let f = byKey.get(key)
   if (!f) {
     f = fittedModel(entry.box!, model, target)
@@ -166,10 +167,34 @@ const ready = (e: ModelEntry | undefined): e is ModelEntry =>
   e?.status === "ready" && !!e.scene && !!e.box
 
 /**
- * A rack's devices' models: the level each wants by its size on screen
- * (with hysteresis, re-tiered once the camera settles), the files that needs,
- * what the room's budget grants, and how each granted device draws.
- * `active` is the rack's detail tier; off, it asks for nothing.
+ * One device asking for its model, in the frame of whatever holds it - a
+ * rack, a DIN-rail cabinet: what the room's budget and the draw need of
+ * it. A rack and a cabinet differ only in these; the levels, the files,
+ * the budget, the instancing and the LEDs are the same code.
+ */
+export interface ModelSlot {
+  id: string
+  model: SceneModel
+  /** Its box's bounding sphere in the room (m): the view test, and the
+   * distance its size on screen is measured at. */
+  sphere: THREE.Sphere
+  /** The width its size on screen is measured across (m) - a rack's frame
+   * width for every racked device, whatever its own. */
+  face: number
+  /** The box its model is fitted into (m); an axis left out is free. */
+  target: { w?: number; h?: number; d?: number }
+  /** Where the fitted model (its upright size, m, and its origin) stands
+   * in the holder's frame. */
+  pose: (
+    size: readonly [number, number, number],
+    origin: ModelOrigin
+  ) => SlotPose
+}
+
+/**
+ * A rack's devices' models (`useSlotModels`): each positioned device with
+ * a model, in its slot. `active` is the rack's detail tier; off, it asks
+ * for nothing.
  */
 export function useRackModels({
   owner,
@@ -180,7 +205,7 @@ export function useRackModels({
   rotY,
   active,
   skip,
-  budget: given,
+  budget,
 }: {
   /** The rack's tile id: its share of the budget. */
   owner: string
@@ -195,49 +220,75 @@ export function useRackModels({
   /** The room's budget (else context, else the rack's own). */
   budget?: ModelBudget | null
 }): ReadonlyMap<string, RackModelDraw> {
-  const budget = useModelBudget(given)
-  const invalidate = useThree((s) => s.invalidate)
-  const candidates = useMemo(
+  const slots = useMemo<ModelSlot[]>(
     () =>
       active
-        ? devices.filter(
-            (d) =>
-              !!d.model &&
-              d.position != null &&
-              d.u_height > 0 &&
-              !skip?.has(d.id)
-          )
+        ? devices
+            .filter(
+              (d) =>
+                !!d.model &&
+                d.position != null &&
+                d.u_height > 0 &&
+                !skip?.has(d.id)
+            )
+            .map((d) => {
+              const b = deviceBoxM(rack, d, 0, rackDepthM)
+              const [x, y, z] = rackToWorld(centre, rotY, [
+                b.dx,
+                b.y + b.h / 2,
+                b.dz,
+              ])
+              const target = rackSlotTargetM(rack, d)
+              return {
+                id: d.id,
+                model: d.model!,
+                sphere: new THREE.Sphere(
+                  new THREE.Vector3(x, y, z),
+                  Math.hypot(target.w, b.h, b.dd) / 2
+                ),
+                face: target.w,
+                target,
+                // Stood by its origin, the front of its ears (spec §3).
+                pose: (size, origin) =>
+                  rackSlotPose(rack, d, rackDepthM, size, origin),
+              }
+            })
         : [],
-    [active, devices, skip]
+    [active, devices, skip, rack, rackDepthM, centre, rotY]
   )
-  // Each candidate's centre in the room, the reach of its box (for the
-  // view test) and its face's width (for its size on screen).
-  const spots = useMemo(
-    () =>
-      candidates.map((d) => {
-        const b = deviceBoxM(rack, d, 0, rackDepthM)
-        const [x, y, z] = rackToWorld(centre, rotY, [b.dx, b.y + b.h / 2, b.dz])
-        const face = rackSlotTargetM(rack, d).w
-        return {
-          sphere: new THREE.Sphere(
-            new THREE.Vector3(x, y, z),
-            Math.hypot(face, b.h, b.dd) / 2
-          ),
-          face,
-        }
-      }),
-    [candidates, rack, rackDepthM, centre, rotY]
-  )
+  return useSlotModels({ owner, slots, budget })
+}
+
+/**
+ * The models of `slots`: the level each wants by its size on screen (with
+ * hysteresis, re-tiered once the camera settles), the files that needs,
+ * what the room's budget grants, and how each granted device draws. An
+ * empty list asks for nothing.
+ */
+export function useSlotModels({
+  owner,
+  slots,
+  budget: given,
+}: {
+  /** The holder's tile id (or its own id off a floor plan): its share of
+   * the budget. */
+  owner: string
+  slots: readonly ModelSlot[]
+  /** The room's budget (else context, else the holder's own). */
+  budget?: ModelBudget | null
+}): ReadonlyMap<string, RackModelDraw> {
+  const budget = useModelBudget(given)
+  const invalidate = useThree((s) => s.invalidate)
   const levelsRef = useRef(new Map<string, RackModelLevel>())
   const sizesRef = useRef(new Map<string, { px: number; inView: boolean }>())
   const [wanted, setWanted] = useState<{
     levels: ReadonlyMap<string, RackModelLevel>
     sizes: ReadonlyMap<string, { px: number; inView: boolean }>
   }>({ levels: NONE, sizes: new Map() })
-  // A rack leaving its detail tier, or a device leaving the candidates,
-  // gives its levels up at once - no frame needed.
+  // A holder leaving its detail tier, or a device leaving the slots, gives
+  // its levels up at once - no frame needed.
   useEffect(() => {
-    const ids = new Set(candidates.map((d) => d.id))
+    const ids = new Set(slots.map((d) => d.id))
     let dropped = false
     for (const id of [...levelsRef.current.keys()])
       if (!ids.has(id)) {
@@ -249,20 +300,19 @@ export function useRackModels({
         levels: new Map(levelsRef.current),
         sizes: new Map(sizesRef.current),
       })
-    // A rack just come near: measure on the next frame.
-    if (candidates.length) invalidate()
-  }, [candidates, invalidate])
+    // A holder just come near: measure on the next frame.
+    if (slots.length) invalidate()
+  }, [slots, invalidate])
   useFrame(({ camera, size }) => {
-    if (candidates.length === 0 || isCameraMoving()) return
+    if (slots.length === 0 || isCameraMoving()) return
     let changed = false
     const p = camera.position
     const lens = lensOf(camera, size.height)
     _frustum.setFromProjectionMatrix(
       _vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     )
-    for (let i = 0; i < candidates.length; i++) {
-      const d = candidates[i]
-      const { sphere, face } = spots[i]
+    for (const d of slots) {
+      const { sphere, face } = d
       const px = screenSizePx(face, p.distanceTo(sphere.center), lens)
       const cur = levelsRef.current.get(d.id) ?? "box"
       const next = wantedRackLevel(px, cur)
@@ -294,10 +344,7 @@ export function useRackModels({
 
   // The chassis files: every wanting device's far copy (a full one keeps
   // it at hand for when it steps back), and the full model up close.
-  const byId = useMemo(
-    () => new Map(candidates.map((d) => [d.id, d])),
-    [candidates]
-  )
+  const byId = useMemo(() => new Map(slots.map((d) => [d.id, d])), [slots])
   const chassisUrls = useMemo(() => {
     const out = new Set<string>()
     for (const [id, level] of wanted.levels) {
@@ -393,7 +440,7 @@ export function useRackModels({
         (level === "full" ? p?.full : p?.far) ?? [],
         partEntries
       )
-      const fit = sharedFit(entry, m, rackSlotTargetM(rack, d))
+      const fit = sharedFit(entry, m, d.target)
       const bays = m.bays?.length ? m.bays : null
       const emptyMode = m.empty_mode ?? "filler"
       out.set(id, {
@@ -401,8 +448,7 @@ export function useRackModels({
         entry,
         parts,
         fit,
-        // Stood by its origin, the front of its ears (spec §3).
-        pose: rackSlotPose(rack, d, rackDepthM, fit.size, {
+        pose: d.pose(fit.size, {
           z: fit.position[2],
           generated: !!m.generated,
         }),
@@ -420,7 +466,7 @@ export function useRackModels({
       })
     }
     return out
-  }, [granted, byId, chassis, planned, partEntries, rack, rackDepthM])
+  }, [granted, byId, chassis, planned, partEntries])
 }
 
 // ── instanced models ────────────────────────────────────────────────────────
