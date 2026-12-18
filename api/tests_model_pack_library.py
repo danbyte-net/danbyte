@@ -9,14 +9,14 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 
 from core.models import DeploymentSettings
 
 from . import model_pack_install as mpi
 from . import model_pack_library as lib
-from .models import ModelPack
-from .tests_model_pack_install import _AppBase, _inline, _Resp
+from .models import DeviceType, ModelPack
+from .tests_model_pack_install import FACE, _AppBase, _inline, _Resp, img
 
 CATALOG = "https://lib.example.com/device-library/packs.json"
 INDEX = "https://lib.example.com/device-library/catalog.json"
@@ -279,3 +279,174 @@ class DefaultsTests(_AppBase):
                 "https://danbyte-net.github.io/device-library/packs/a-1.0.0.zip"))
             self.assertIsNotNone(mpi.url_refusal("https://evil.example.com/a.zip"))
         self.assertEqual(settings.MODEL_PACK_ALLOWED_HOSTS, ["danbyte-net.github.io"])
+
+
+@override_settings(MODEL_PACK_SOURCE_URL="", MODEL_PACK_ALLOWED_HOSTS=["lib.example.com"],
+                   MODEL_PACK_REDIRECT_HOSTS=[])
+class AutoInstallTests(_AppBase):
+    """``auto`` (the setup wizard's packs): a pack with nothing to review
+    installs by itself after its check; anything else waits for a person."""
+
+    def setUp(self):
+        super().setUp()
+        self._cat = override_settings(MODEL_PACK_CATALOG_URL=CATALOG)
+        self._cat.enable()
+        self.addCleanup(self._cat.disable)
+        self.addCleanup(cache.delete, lib._cache_key(CATALOG))
+        cache.delete(lib._cache_key(CATALOG))
+
+    served = LibraryTests.served
+    get = LibraryTests.get
+    post = LibraryTests.post
+
+    def auto(self, body=None, *, pid="acme-test", **kw):
+        data = self.p.zip_bytes() if body is None else body
+        sha = hashlib.sha256(data).hexdigest()
+        self.get(self.served([_row(pid, sha=sha)]))
+        r, g = self.post({"id": pid, "auto": True, **kw}, [_Resp(200, data)])
+        return r, g
+
+    def test_a_clean_pack_installs_by_itself(self):
+        r, _ = self.auto()
+        self.assertEqual(r.status_code, 202, r.content)
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertTrue(pack.auto_install)
+        self.assertEqual(mpi.auto_review(pack) if pack.status == "checked" else [], [])
+        self.assertEqual(pack.status, "installed", (pack.error, pack.report.get("auto")))
+        self.assertEqual(pack.report["auto"], {"state": "installed"})
+        self.assertEqual(pack.installed_by, self.root)
+
+    def test_without_auto_it_waits_as_before(self):
+        body = self.p.zip_bytes()
+        self.get(self.served([_row("acme-test", sha=hashlib.sha256(body).hexdigest())]))
+        r, _ = self.post({"id": "acme-test"}, [_Resp(200, body)])
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "checked")
+        self.assertFalse(pack.auto_install)
+        self.assertNotIn("auto", pack.report)
+
+    def test_auto_must_be_a_boolean(self):
+        self.get(self.served())
+        r, g = self.post({"id": "acme-test", "auto": "yes"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("auto", r.json())
+        g.assert_not_called()
+
+    def test_a_pack_with_warnings_waits_for_review(self):
+        self.p.write("models/Acme/stray.webp", img(FACE))
+        r, _ = self.auto()
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "checked", pack.error)
+        self.assertGreater(pack.report["check"]["warnings"], 0)
+        self.assertEqual(pack.report["auto"]["state"], "review")
+        self.assertTrue(any("warning" in x for x in pack.report["auto"]["reasons"]))
+        self.assertFalse(DeviceType.objects.filter(tenant=self.tenant).exists())
+        # A person can still install it the usual way.
+        self.assertEqual(self.install(pack.pk).status_code, 202)
+
+    def test_a_pack_that_changes_existing_types_waits(self):
+        first, _ = self.auto()
+        self.assertEqual(ModelPack.objects.get(pk=first.json()["id"]).status, "installed")
+        cache.delete(lib._cache_key(CATALOG))
+        r, _ = self.auto()
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "checked")
+        reasons = pack.report["auto"]["reasons"]
+        self.assertTrue(any("existing type" in x for x in reasons), reasons)
+        self.assertTrue(any("replaces installed" in x for x in reasons), reasons)
+
+    def test_airgapped_refuses_without_a_network_call(self):
+        ds = DeploymentSettings.load()
+        ds.disable_update_check = True
+        ds.save()
+        r, g = self.post({"id": "acme-test", "auto": True})
+        self.assertEqual(r.status_code, 400)
+        g.assert_not_called()
+        self.assertFalse(ModelPack.objects.exists())
+
+    def test_airgapped_after_the_request_refuses_the_download(self):
+        # The switch flipped between the request and the job: the job's own
+        # URL guard refuses, and nothing installs.
+        body = self.p.zip_bytes()
+        self.get(self.served([_row("acme-test", sha=hashlib.sha256(body).hexdigest())]))
+        with mock.patch("api.model_pack_install._enqueue"):
+            r, _ = self.post({"id": "acme-test", "auto": True})
+        ds = DeploymentSettings.load()
+        ds.disable_update_check = True
+        ds.save()
+        with mock.patch("core.ssrf.safe_get") as g:
+            mpi.run_check(r.json()["id"])
+        g.assert_not_called()
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "refused")
+        self.assertNotIn("auto", pack.report)
+
+    def test_waits_for_another_install_then_starts(self):
+        body = self.p.zip_bytes()
+        sha = hashlib.sha256(body).hexdigest()
+        self.get(self.served([_row("acme-test", sha=sha)]))
+        # Another pack is installing (its job not run yet).
+        busy = ModelPack.objects.create(tenant=self.tenant, status="installing",
+                                        created_by=self.root, installed_by=self.root)
+        r, _ = self.post({"id": "acme-test", "auto": True}, [_Resp(200, body)])
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "checked")
+        self.assertEqual(pack.report["auto"], {"state": "waiting"})
+        # When that install ends, the waiting pack goes next.
+        ModelPack.objects.filter(pk=busy.pk).update(status="failed")
+        with _inline():
+            mpi.auto_next(self.tenant)
+        pack.refresh_from_db()
+        self.assertEqual(pack.status, "installed", pack.error)
+
+    def test_a_user_who_lost_install_rights_gets_nothing(self):
+        body = self.p.zip_bytes()
+        self.get(self.served([_row("acme-test", sha=hashlib.sha256(body).hexdigest())]))
+        with mock.patch("api.model_pack_install._enqueue"):
+            r, _ = self.post({"id": "acme-test", "auto": True})
+        with mock.patch.object(mpi, "may_install", return_value=False), \
+                mock.patch("core.ssrf.safe_get", return_value=_Resp(200, body)):
+            mpi.run_check(r.json()["id"])
+        pack = ModelPack.objects.get(pk=r.json()["id"])
+        self.assertEqual(pack.status, "failed")
+        self.assertFalse(DeviceType.objects.filter(tenant=self.tenant).exists())
+
+
+class AutoReviewTests(SimpleTestCase):
+    """What counts as nothing to review, on stored check reports."""
+
+    def sec(self, pid, **kw):
+        row = {"id": pid, "installable": True, "installed": None, "needs": [],
+               "check": {"ok": True, "errors": 0, "warnings": 0},
+               "import": {"created": 2, "matched": 0, "errors": 0}}
+        row.update(kw)
+        return row
+
+    def bundle(self, *secs, **report):
+        return ModelPack(kind="bundle", status="checked",
+                         report={"packs": list(secs), "problems": [], **report})
+
+    def test_a_clean_bundle(self):
+        self.assertEqual(mpi.auto_review(self.bundle(self.sec("a"), self.sec("b"))), [])
+
+    def test_any_pack_in_the_bundle_holds_it(self):
+        reasons = mpi.auto_review(self.bundle(
+            self.sec("a"), self.sec("b", check={"ok": True, "errors": 0, "warnings": 2})))
+        self.assertEqual(reasons, ["b: 2 warnings"])
+        reasons = mpi.auto_review(self.bundle(self.sec("a", installable=False,
+                                                        check={"ok": False, "errors": 1})))
+        self.assertIn("a: check errors", reasons)
+        self.assertIn("a: can't be installed", reasons)
+        reasons = mpi.auto_review(self.bundle(self.sec("a", needs=[
+            {"id": "x", "state": "missing"}])))
+        self.assertEqual(reasons, ["a: needs x"])
+
+    def test_bundle_problems_and_catalog_errors_hold_it(self):
+        b = self.bundle(self.sec("a"), problems=[{"level": "warning", "message": "m"}],
+                        catalog_error="down")
+        self.assertEqual(set(mpi.auto_review(b)),
+                         {"1 bundle problem", "the pack catalog couldn't be read"})
+        self.assertEqual(mpi.auto_review(self.bundle()), ["no packs"])
+
+    def test_only_a_checked_pack(self):
+        self.assertEqual(mpi.auto_review(ModelPack(status="checking")), ["not checked"])

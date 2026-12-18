@@ -274,16 +274,18 @@ def start_upload(tenant, user, upload):
     return pack
 
 
-def start_url(tenant, user, url: str, *, sha256: str = ""):
+def start_url(tenant, user, url: str, *, sha256: str = "", auto: bool = False):
     """Queue a download and check of the pack at ``url``. ``sha256``, when
-    given (the pack catalog's), is what the download must hash to."""
+    given (the pack catalog's), is what the download must hash to. ``auto``:
+    install it once the check finds nothing to review (:func:`auto_review`)."""
     url = (url or "").strip()
     refusal = url_refusal(url)
     if refusal:
         raise InstallRefused(refusal, field="url")
     name = posixpath.basename(urlsplit(url).path)[:255]
     pack = _new_row(tenant, user, source="url", source_url=url[:1024], filename=name,
-                    sha256=sha256 if re.fullmatch(r"[0-9a-f]{64}", sha256 or "") else "")
+                    sha256=sha256 if re.fullmatch(r"[0-9a-f]{64}", sha256 or "") else "",
+                    auto_install=bool(auto))
     _enqueue(run_check, pack)
     pack.refresh_from_db()
     return pack
@@ -301,6 +303,132 @@ def installable(pack) -> bool:
     if pack.kind == "bundle":
         return any(r.get("installable") for r in _sections(pack))
     return bool(((pack.report or {}).get("check") or {}).get("ok"))
+
+
+def _review_one(check: dict, dry: dict | None, installed, need_rows, label: str) -> list[str]:
+    out = []
+    pre = f"{label}: " if label else ""
+    if not check.get("ok") or int(check.get("errors") or 0):
+        out.append(f"{pre}check errors")
+    warnings = int(check.get("warnings") or 0)
+    if warnings:
+        out.append(f"{pre}{warnings} warning{'s' if warnings != 1 else ''}")
+    if dry is None:
+        out.append(f"{pre}no dry run")
+    else:
+        if int(dry.get("errors") or 0):
+            out.append(f"{pre}dry run errors")
+        matched = int(dry.get("matched") or 0)
+        if matched:
+            out.append(f"{pre}changes {matched} existing type{'s' if matched != 1 else ''}")
+    if installed:
+        out.append(f"{pre}replaces installed {installed.get('version') or 'copy'}")
+    missing = [r.get("id") for r in need_rows or [] if isinstance(r, dict)
+               and r.get("state") == "missing"]
+    if missing:
+        out.append(f"{pre}needs {', '.join(map(str, missing[:5]))}")
+    return out
+
+
+def auto_review(pack) -> list[str]:
+    """What a checked pack holds for a person to look at before it installs,
+    as short reasons; empty means nothing to review and an ``auto`` pack may
+    install by itself.
+
+    Nothing to review is the install dialog with nothing in it to weigh: no
+    check errors or warnings (a missing required pack is a warning too), a
+    dry run without errors that only creates types (none of the tenant's
+    existing types would change), no other installed copy it would replace,
+    and the pack catalog was readable. A bundle needs that of every pack in
+    it, and no problems of its own. Anything else waits on Settings → Device
+    library as a pack added by hand does."""
+    report = pack.report or {}
+    if pack.status != "checked":
+        return ["not checked"]
+    if report.get("refusals"):
+        return ["refused"]
+    out = []
+    if report.get("catalog_error"):
+        out.append("the pack catalog couldn't be read")
+    if pack.kind == "bundle":
+        problems = [p for p in report.get("problems") or [] if isinstance(p, dict)]
+        if problems:
+            out.append(f"{len(problems)} bundle problem{'s' if len(problems) != 1 else ''}")
+        if report.get("installed"):
+            out.append("replaces the installed bundle")
+        secs = _sections(pack)
+        if not secs:
+            out.append("no packs")
+        for sec in secs:
+            out += _review_one(sec.get("check") or {}, sec.get("import"), sec.get("installed"),
+                               sec.get("needs"), str(sec.get("id") or ""))
+            if not sec.get("installable"):
+                out.append(f"{sec.get('id')}: can't be installed")
+    else:
+        out += _review_one(report.get("check") or {}, report.get("import"),
+                           report.get("installed"), report.get("needs"), "")
+    return list(dict.fromkeys(out))
+
+
+def _auto_state(pack, state: str, reasons: list[str] | None = None) -> None:
+    from .models import ModelPack
+
+    report = dict(pack.report or {})
+    report["auto"] = {"state": state, **({"reasons": reasons[:20]} if reasons else {})}
+    pack.report = report
+    ModelPack.objects.filter(pk=pack.pk).update(report=report, updated_at=timezone.now())
+
+
+def auto_continue(pack) -> None:
+    """After an ``auto`` pack's check: install it when there is nothing to
+    review, else leave it checked with the reasons (``report.auto``). One
+    install runs per tenant at a time; a pack that finds another one
+    installing waits and is started when that one ends
+    (:func:`auto_next`)."""
+    from .models import ModelPack
+
+    if not pack.auto_install or pack.status != "checked":
+        return
+    reasons = auto_review(pack)
+    if reasons:
+        _auto_state(pack, "review", reasons)
+        return
+
+    def busy() -> bool:
+        return ModelPack.objects.filter(tenant=pack.tenant, status="installing").exclude(
+            pk=pack.pk).exists()
+
+    for _attempt in range(2):
+        if busy():
+            _auto_state(pack, "waiting")
+            # The other install may have ended between the look and the
+            # write, and found nothing waiting: look once more.
+            if busy():
+                return
+        # Written first: with the queue down the install runs inline and
+        # records its own outcome before start_install returns.
+        _auto_state(pack, "installing")
+        try:
+            start_install(pack, pack.created_by)
+            return
+        except InstallRefused as exc:
+            if exc.status == 409 and str(exc).startswith("Another pack"):
+                continue
+            _auto_state(pack, "review", [str(exc)])
+            return
+    _auto_state(pack, "waiting")
+
+
+def auto_next(tenant) -> None:
+    """Start the tenant's next ``auto`` pack that waited for an install to
+    finish, oldest first."""
+    from .models import ModelPack
+
+    nxt = (ModelPack.objects.filter(tenant=tenant, status="checked", auto_install=True,
+                                    report__auto__state="waiting")
+           .select_related("tenant", "created_by").order_by("created_at").first())
+    if nxt is not None:
+        auto_continue(nxt)
 
 
 def _offered(pack) -> dict[str, dict]:
@@ -780,6 +908,9 @@ def run_check(pack_id: str) -> None:
         if ModelPack.objects.filter(pk=pack.pk).exists():
             pack.save()
         clear_context()
+    if pack.auto_install and pack.status == "checked" \
+            and ModelPack.objects.filter(pk=pack.pk).exists():
+        auto_continue(pack)
 
 
 # ── the install ─────────────────────────────────────────────────────────────
@@ -1099,3 +1230,6 @@ def run_install(pack_id: str) -> None:
         if ModelPack.objects.filter(pk=pack.pk).exists():
             pack.save()
         clear_context()
+    if pack.auto_install and ModelPack.objects.filter(pk=pack.pk).exists():
+        _auto_state(pack, pack.status)
+    auto_next(pack.tenant)

@@ -281,6 +281,9 @@ def me_json(request):
             .values_list("onboarding_dismissed", flat=True)
             .first()
         ),
+        # First-time setup (core/setup.py): whether a deployment admin has
+        # completed or skipped the wizard on this install.
+        "setup_completed": ds.setup_completed_at is not None,
         # Sharing & delegation feature flags for the SPA (per-tenant effective).
         "site_delegation_enabled": delegation_on,
         "can_delegate_sites": can_delegate_sites,

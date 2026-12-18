@@ -6736,6 +6736,9 @@ class ModelPack(TimestampedModel):
     #: Update from pack: the pack's templates and lifecycle replace what was
     #: changed here (api.model_pack_update).
     overwrite = models.BooleanField(default=False, db_default=False)
+    #: Install by itself once the check finds nothing to review (the setup
+    #: wizard's packs, api.model_pack_install.auto_review).
+    auto_install = models.BooleanField(default=False, db_default=False)
     #: pack.yaml ``requires``: the ids of the packs this one needs.
     requires = models.JSONField(default=list, blank=True, db_default=[])
     #: A pack installed from a bundle: the bundle's run, and its

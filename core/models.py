@@ -858,6 +858,12 @@ class DeploymentSettings(TimestampedModel):
     # by itself for anyone; the user menu still opens it.
     whats_new_enabled = models.BooleanField(default=True, db_default=True)
 
+    # ─── first-time setup (core/setup.py) ────────────────────────────────
+    # When a deployment admin completed or skipped the setup wizard. Null on
+    # a fresh install, which is what opens the wizard; the migration that
+    # added it marks every install that already had data as complete.
+    setup_completed_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         verbose_name = "deployment settings"
         verbose_name_plural = "deployment settings"
@@ -1425,6 +1431,11 @@ class TenantSettings(TimestampedModel):
     # override. Set once the first-run wizard is completed or skipped, so it
     # never pops up again for this tenant.
     onboarding_dismissed = models.BooleanField(default=False)
+    # What the setup wizard asked the tenant (core/setup.py): ``interests``
+    # (the Use step, tailors the getting-started list), ``netbox_import``
+    # (adds the import to the list) and ``checklist_dismissed`` (ids of the
+    # users who closed the getting-started list in this tenant).
+    onboarding_state = models.JSONField(default=dict, blank=True, db_default={})
 
     # ─── report cover page (api/reports/cover.py) ───────────────────────────
     # The look of every PDF report's cover in this tenant. The uploaded

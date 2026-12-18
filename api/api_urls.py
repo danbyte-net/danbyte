@@ -107,6 +107,7 @@ from core import (
 from core import (
     tenant_settings as tenant_settings_mod,
 )
+from core import setup as core_setup
 from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
@@ -921,6 +922,12 @@ urlpatterns = [
          name="tenant-settings-report-cover"),
     # First-run onboarding wizard state (any tenant member; core/tenant_settings).
     path("onboarding/", tenant_settings_mod.onboarding_state, name="onboarding"),
+    # First-time setup wizard and the getting-started list (core/setup.py).
+    path("setup/", core_setup.setup_state, name="setup"),
+    path("setup/complete/", core_setup.setup_complete, name="setup-complete"),
+    path("setup/checklist/", core_setup.setup_checklist, name="setup-checklist"),
+    path("setup/checklist/dismiss/", core_setup.setup_checklist_dismiss,
+         name="setup-checklist-dismiss"),
     # Per-SITE settings (email v1) - site-admin gated, see core.site_settings.
     path("sites/<uuid:site_id>/settings/", site_settings_mod.site_settings,
          name="site-settings"),

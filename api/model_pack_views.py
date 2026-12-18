@@ -40,7 +40,7 @@ class ModelPackSerializer(serializers.ModelSerializer):
         fields = [
             "id", "kind", "slug", "name", "version", "license", "author", "source",
             "source_url", "filename", "sha256", "size", "status", "progress", "error",
-            "replace_photos", "overwrite", "requires", "bundle",
+            "replace_photos", "overwrite", "auto_install", "requires", "bundle",
             "types", "installable", "check_errors", "check_warnings",
             "created_at", "created_by", "installed_at", "installed_by",
         ]
@@ -282,13 +282,19 @@ class ModelPackViewSet(viewsets.GenericViewSet):
     def library_install(self, request):
         """Fetch and check a library pack or bundle by ``{"id": "…"}``: its
         zip URL and SHA-256 come from the library, never the request. The
-        row then goes on like any pack URL (check, then ``install``)."""
+        row then goes on like any pack URL (check, then ``install``). With
+        ``"auto": true`` it installs by itself once the check finds nothing
+        to review (api.model_pack_install.auto_review); otherwise it waits
+        on Settings → Device library like any other."""
         from . import model_pack_library as lib
 
         tenant = self._installer()
         pid = request.data.get("id") if isinstance(request.data, dict) else None
         if not isinstance(pid, str) or not pid.strip():
             raise ValidationError({"id": "A pack id from the library."})
+        auto = request.data.get("auto", False)
+        if not isinstance(auto, bool):
+            raise ValidationError({"auto": "true or false."})
         offline = lib.offline_detail()
         if offline:
             return Response({"detail": offline}, status=status.HTTP_400_BAD_REQUEST)
@@ -299,7 +305,8 @@ class ModelPackViewSet(viewsets.GenericViewSet):
         if row is None:
             raise ValidationError({"id": "Not a pack in the device library."})
         try:
-            pack = mpi.start_url(tenant, request.user, row["url"], sha256=row["sha256"])
+            pack = mpi.start_url(tenant, request.user, row["url"], sha256=row["sha256"],
+                                 auto=auto)
         except mpi.InstallRefused as exc:
             return Response({"detail": str(exc)}, status=exc.status)
         return Response(ModelPackDetailSerializer(pack).data, status=status.HTTP_202_ACCEPTED)
