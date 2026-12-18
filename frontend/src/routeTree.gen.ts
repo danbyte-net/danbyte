@@ -604,6 +604,7 @@ import { Route as RpkiCachesIdEditRouteImport } from './routes/rpki-caches.$id_.
 import { Route as ScriptsRunsRunIdRouteImport } from './routes/scripts.runs.$runId'
 import { Route as SensitivityLabelsIdEditRouteImport } from './routes/sensitivity-labels.$id_.edit'
 import { Route as ServiceTemplatesIdEditRouteImport } from './routes/service-templates.$id_.edit'
+import { Route as SettingsDeviceLibraryBrowseRouteImport } from './routes/settings.device-library_.browse'
 import { Route as SettingsVulnerabilitiesSyncRouteImport } from './routes/settings.vulnerabilities.sync'
 import { Route as SilencesIdEditRouteImport } from './routes/silences.$id_.edit'
 import { Route as SitesIdEditRouteImport } from './routes/sites.$id_.edit'
@@ -3612,6 +3613,12 @@ const ServiceTemplatesIdEditRoute = ServiceTemplatesIdEditRouteImport.update({
   path: '/service-templates/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsDeviceLibraryBrowseRoute =
+  SettingsDeviceLibraryBrowseRouteImport.update({
+    id: '/device-library_/browse',
+    path: '/device-library/browse',
+    getParentRoute: () => SettingsRoute,
+  } as any)
 const SettingsVulnerabilitiesSyncRoute =
   SettingsVulnerabilitiesSyncRouteImport.update({
     id: '/vulnerabilities/sync',
@@ -4359,6 +4366,7 @@ export interface FileRoutesByFullPath {
   '/scripts/runs/$runId': typeof ScriptsRunsRunIdRoute
   '/sensitivity-labels/$id/edit': typeof SensitivityLabelsIdEditRoute
   '/service-templates/$id/edit': typeof ServiceTemplatesIdEditRoute
+  '/settings/device-library/browse': typeof SettingsDeviceLibraryBrowseRoute
   '/settings/vulnerabilities/sync': typeof SettingsVulnerabilitiesSyncRoute
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
@@ -4903,6 +4911,7 @@ export interface FileRoutesByTo {
   '/scripts/runs/$runId': typeof ScriptsRunsRunIdRoute
   '/sensitivity-labels/$id/edit': typeof SensitivityLabelsIdEditRoute
   '/service-templates/$id/edit': typeof ServiceTemplatesIdEditRoute
+  '/settings/device-library/browse': typeof SettingsDeviceLibraryBrowseRoute
   '/settings/vulnerabilities/sync': typeof SettingsVulnerabilitiesSyncRoute
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
@@ -5530,6 +5539,7 @@ export interface FileRoutesById {
   '/scripts/runs/$runId': typeof ScriptsRunsRunIdRoute
   '/sensitivity-labels/$id_/edit': typeof SensitivityLabelsIdEditRoute
   '/service-templates/$id_/edit': typeof ServiceTemplatesIdEditRoute
+  '/settings/device-library_/browse': typeof SettingsDeviceLibraryBrowseRoute
   '/settings/vulnerabilities/sync': typeof SettingsVulnerabilitiesSyncRoute
   '/silences/$id_/edit': typeof SilencesIdEditRoute
   '/sites/$id_/edit': typeof SitesIdEditRoute
@@ -6158,6 +6168,7 @@ export interface FileRouteTypes {
     | '/scripts/runs/$runId'
     | '/sensitivity-labels/$id/edit'
     | '/service-templates/$id/edit'
+    | '/settings/device-library/browse'
     | '/settings/vulnerabilities/sync'
     | '/silences/$id/edit'
     | '/sites/$id/edit'
@@ -6702,6 +6713,7 @@ export interface FileRouteTypes {
     | '/scripts/runs/$runId'
     | '/sensitivity-labels/$id/edit'
     | '/service-templates/$id/edit'
+    | '/settings/device-library/browse'
     | '/settings/vulnerabilities/sync'
     | '/silences/$id/edit'
     | '/sites/$id/edit'
@@ -7328,6 +7340,7 @@ export interface FileRouteTypes {
     | '/scripts/runs/$runId'
     | '/sensitivity-labels/$id_/edit'
     | '/service-templates/$id_/edit'
+    | '/settings/device-library_/browse'
     | '/settings/vulnerabilities/sync'
     | '/silences/$id_/edit'
     | '/sites/$id_/edit'
@@ -11800,6 +11813,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ServiceTemplatesIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/device-library_/browse': {
+      id: '/settings/device-library_/browse'
+      path: '/device-library/browse'
+      fullPath: '/settings/device-library/browse'
+      preLoaderRoute: typeof SettingsDeviceLibraryBrowseRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/vulnerabilities/sync': {
       id: '/settings/vulnerabilities/sync'
       path: '/vulnerabilities/sync'
@@ -13149,6 +13169,7 @@ interface SettingsRouteChildren {
   SettingsTopologyRoute: typeof SettingsTopologyRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
+  SettingsDeviceLibraryBrowseRoute: typeof SettingsDeviceLibraryBrowseRoute
   SettingsVulnerabilitiesSyncRoute: typeof SettingsVulnerabilitiesSyncRoute
   SettingsDeviceLibraryPacksIdRoute: typeof SettingsDeviceLibraryPacksIdRoute
 }
@@ -13185,6 +13206,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsTopologyRoute: SettingsTopologyRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
   SettingsIndexRoute: SettingsIndexRoute,
+  SettingsDeviceLibraryBrowseRoute: SettingsDeviceLibraryBrowseRoute,
   SettingsVulnerabilitiesSyncRoute: SettingsVulnerabilitiesSyncRoute,
   SettingsDeviceLibraryPacksIdRoute: SettingsDeviceLibraryPacksIdRoute,
 }

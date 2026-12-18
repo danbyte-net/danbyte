@@ -77,6 +77,20 @@ const HIT_BOX = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5)
 export const PLUG_REACH_M = 0.06
 /** A free port's pick depth (m): flat as the opening. */
 const HIT_DEPTH_M = 0.0005
+
+/** How far (m) a port at `at` (portLocal) sits inside the model's box along
+ * its outward normal `n`: 0 on the surface. The box is the device's hit
+ * box - x and z centred, y from 0 to the height. */
+export function depthToBox(at: V3, n: V3, size: V3): number {
+  const lo: V3 = [-size[0] / 2, 0, -size[2] / 2]
+  const hi: V3 = [size[0] / 2, size[1], size[2] / 2]
+  let t = Infinity
+  for (let i = 0; i < 3; i++) {
+    if (n[i] > 1e-6) t = Math.min(t, (hi[i] - at[i]) / n[i])
+    else if (n[i] < -1e-6) t = Math.min(t, (lo[i] - at[i]) / n[i])
+  }
+  return Number.isFinite(t) && t > 0 ? t : 0
+}
 const _m = new THREE.Matrix4()
 const _r = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
@@ -161,10 +175,14 @@ export function ModelPortMarkers({
         port: fp,
         at: portLocal(fp.p!, size),
         normal: fp.n!,
-        reach:
+        // A recessed port (a stepped front, a jack under a ledge) reaches
+        // out to the model's box, or the device's own hit box takes it.
+        reach: Math.max(
           pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
             ? PLUG_REACH_M
             : 0,
+          depthToBox(portLocal(fp.p!, size), fp.n!, size)
+        ),
         front: plugOverlay?.fronts.get(fp.name) ?? 0,
         shape: markerShape(
           {

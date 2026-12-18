@@ -96,9 +96,9 @@ export function PrtgSensorTable({
 
   const tableId = variant === "alarms" ? "prtg-alarms" : "prtg-sensors"
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+    <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
       {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+      <div className="flex min-w-0 flex-col gap-2 p-3">
         {(toolbar || target) && (
           <div className="flex items-center justify-end gap-1.5">
             {target && <AddSensorButtons target={target} />}

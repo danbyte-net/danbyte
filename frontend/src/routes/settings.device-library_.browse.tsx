@@ -173,9 +173,9 @@ function BrowseLibraryPage() {
             onValueChange={setTab}
             label="Library sections"
           />
-          <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+          <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
             {f.rail}
-            <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+            <div className="flex min-w-0 flex-col gap-2 p-3">
               {tab === "packs" ? (
                 <DataTable
                   key="packs"
