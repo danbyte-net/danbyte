@@ -33,6 +33,7 @@ nav = [
     { "Danbyte's SBOM"    = "getting-started/sbom.md" },
     { "Dependencies"      = "getting-started/dependencies.md" },
     { "First-time setup"  = "features/onboarding.md" },
+    { "What's new"        = "features/whats-new.md" },
     { "Dev workflow"      = "getting-started/dev-workflow.md" },
   ] },
   { "Organization" = [

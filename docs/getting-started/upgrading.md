@@ -55,6 +55,16 @@ current `/opt` layout.
     "update available" badge** (airgapped mode hides it too, since no check
     runs).
 
+!!! info "What's new after an upgrade"
+    After an upgrade everyone gets the highlights of the releases they
+    missed, once, in a dialog ([What's new](../features/whats-new.md)).
+    **Settings → Updates → What's new → Show what's new after updates**
+    (on by default, same right as the other update settings) turns that off
+    for the whole install; the user menu still opens it. **Past
+    highlights** on the same page lists every release's highlights. The
+    dialog also tells deployment admins how many after-upgrade steps are
+    left.
+
 !!! tip "Open tabs reload themselves after an upgrade"
     A new release ships freshly-hashed frontend assets, so a browser tab still
     running the previous build would ask for chunk files that no longer exist.
