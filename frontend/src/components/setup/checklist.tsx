@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { BookOpen, Check, ChevronDown, ChevronRight, X } from "lucide-react"
+import { BookOpen, ChevronDown, ChevronRight, X } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { Checklist, ChecklistItem } from "@/lib/api"
@@ -10,6 +10,7 @@ import { docsUrl } from "@/lib/docs"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -77,17 +78,15 @@ export function ChecklistItems({
     <ul className="divide-y divide-border">
       {openFirst(items).map((item) => (
         <li key={item.id} className="flex items-center gap-3 py-2">
-          <span
+          {/* The shared checkbox, read only: done is worked out by the
+              server, so it is shown, never clicked. */}
+          <Checkbox
+            checked={item.done}
             aria-label={item.done ? "Done" : "Not done"}
-            className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-md border",
-              item.done
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "border-border"
-            )}
-          >
-            {item.done && <Check className="size-3" />}
-          </span>
+            aria-readonly
+            tabIndex={-1}
+            className="pointer-events-none"
+          />
           <span className="min-w-0 flex-1">
             <span
               className={cn(
