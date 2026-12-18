@@ -99,7 +99,9 @@ file).
 Locally, `make test-fast` runs the suite across every core
 (`--parallel auto`; `PARALLEL=<n>` caps it, `ARGS=` passes labels or
 `--keepdb`). Each worker gets its own test database and its own cache key
-prefix.
+prefix. The full-table flush after a `TransactionTestCase` runs one at a time
+across workers: a single flush holds about 4,700 of the 6,400 locks a default
+PostgreSQL has, so two at once fail with "out of shared memory".
 
 After the tag, on the branch for the next release, record the release's
 migration state and commit it:

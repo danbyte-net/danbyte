@@ -28,6 +28,13 @@ and fails unless they are disjoint and together hold the whole suite.
 takes about ten minutes to apply, so CI does it once, dumps the database and
 every shard restores it and runs with --keepdb.
 
+Flushes take turns. A TransactionTestCase empties every table when it ends,
+in one statement that locks each table, index and sequence: about 4,700
+locks, of the 6,400 a default PostgreSQL holds for the whole cluster. Two
+workers flushing at once got "out of shared memory", and the tests after
+them failed on the rows left behind. A file lock lets one flush run at a time,
+across workers and across runs on the same machine.
+
 DANBYTE_TEST_TIMINGS=<file> writes the wall time spent per test module, class
 setup and teardown included, as JSON - the source of danbyte/test_timings.json.
 Under --parallel each module is timed in its worker.
@@ -91,6 +98,29 @@ def _init_worker(counter, *args, **kwargs):
     from multiprocessing.util import Finalize
 
     Finalize(None, shutil.rmtree, args=(base, True), exitpriority=1)
+
+
+def _flushes_take_turns():
+    """One TransactionTestCase flush at a time on this machine (see the
+    module docstring). Set up before the workers fork, so they share the
+    lock file's path whatever their own temporary directory is."""
+    import fcntl
+    import tempfile
+
+    if getattr(TransactionTestCase, "_danbyte_flush_lock", None):
+        return
+    path = os.path.join(tempfile.gettempdir(), f"danbyte-test-flush-{os.getuid()}.lock")
+    plain = TransactionTestCase._fixture_teardown
+
+    def teardown(self):
+        if isinstance(self, TestCase):  # rolls back, flushes nothing
+            return plain(self)
+        with open(path, "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            return plain(self)
+
+    TransactionTestCase._fixture_teardown = teardown
+    TransactionTestCase._danbyte_flush_lock = path
 
 
 def _scope_cache_clear():
@@ -284,6 +314,7 @@ class DanbyteTestRunner(DiscoverRunner):
         super().setup_test_environment(**kwargs)
         from core import middleware
 
+        _flushes_take_turns()
         middleware._IDLE_CACHE_TTL = None  # no expiry: counts stop depending on time
         middleware.clear_idle_timeout_cache()
 
