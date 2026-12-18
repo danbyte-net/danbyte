@@ -21,7 +21,8 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { ChatDock } from "@/components/chat/chat-dock-panel"
 import { ChatDockProvider } from "@/components/chat/chat-dock"
 import { SiteHeader } from "@/components/site-header"
-import { OnboardingWizard } from "@/components/onboarding-wizard"
+import { SetupWizard } from "@/components/setup/setup-wizard"
+import { GettingStartedDialog } from "@/components/setup/checklist"
 import { WhatsNew } from "@/components/whats-new/whats-new-dialog"
 import { UpdatePrompt } from "@/components/update-prompt"
 import { PresenceProvider } from "@/lib/presence-context"
@@ -245,9 +246,11 @@ function AppLayout() {
                 </IntegrationGate>
               </ErrorBoundary>
             </div>
-            {/* First-run setup wizard - self-gates on a fresh tenant, renders
-              nothing otherwise. Mounted once here so it overlays any page. */}
-            <OnboardingWizard me={me} />
+            {/* First-time setup wizard - opens by itself on a fresh install
+              or tenant, else on request. Mounted once here so it overlays any
+              page; the getting-started list opens the same way. */}
+            <SetupWizard me={me} />
+            <GettingStartedDialog />
             {/* Release highlights after an update - waits for the shell, the
               setup wizard and any other dialog. */}
             <WhatsNew me={me} />

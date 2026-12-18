@@ -21,7 +21,10 @@ const EXTRA_SOURCES: Record<string, string[]> = {
   separation: ["src/components/settings/separation-deployment.tsx"],
   security: ["src/components/settings/chat-model-card.tsx"],
   directory: ["src/components/settings/ldap-directory.tsx"],
-  integrations: ["src/components/settings/plugins-section.tsx"],
+  integrations: [
+    "src/components/settings/plugins-section.tsx",
+    "src/components/settings/integration-catalog.ts",
+  ],
   updates: [
     "src/components/settings/services-section.tsx",
     "src/components/settings/whats-new-cards.tsx",

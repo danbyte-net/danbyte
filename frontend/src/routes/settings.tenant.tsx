@@ -8,7 +8,7 @@ import { Rocket } from "lucide-react"
 import { api, type TenantSettings } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
-import { openOnboardingWizard } from "@/components/onboarding-wizard"
+import { openSetupWizard } from "@/components/setup/setup-wizard"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FormCombobox, FormSelect, FormText } from "@/components/forms"
 import {
@@ -135,14 +135,10 @@ function TenantGeneralPage() {
 
       <SettingsCard
         title="First-time setup"
-        description="Re-open the guided wizard to add a site, prefix, VLAN or device."
+        description="Run the setup wizard again with this tenant's current choices."
         layout="plain"
         footer={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={openOnboardingWizard}
-          >
+          <Button type="button" variant="outline" onClick={openSetupWizard}>
             <Rocket className="h-3.5 w-3.5" /> Re-run setup
           </Button>
         }

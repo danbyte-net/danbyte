@@ -500,6 +500,8 @@ export interface Me {
   ssh_terminal_enabled?: boolean
   /** First-run wizard: true once this tenant has completed or skipped it. */
   onboarding_dismissed?: boolean
+  /** First-time setup: true once a deployment admin completed or skipped it. */
+  setup_completed?: boolean
   active_tenant?: { id: string; name: string; slug: string } | null
   /** Site-editor delegation: global toggle + sites this user may invite
    * viewers to ("all" for admins/global editors, else a list of site ids). */
@@ -20195,6 +20197,8 @@ export interface ModelPack {
   replace_photos: boolean
   /** Update from pack: the YAML replaced what was changed here. */
   overwrite: boolean
+  /** Installs by itself once the check finds nothing to review. */
+  auto_install: boolean
   requires: string[]
   /** The bundle a pack was installed from. */
   bundle: {
@@ -20231,6 +20235,11 @@ export interface ModelPackDetail extends ModelPack {
     }
     problems?: { level: "error" | "warning"; message: string }[]
     packs?: ModelPackSection[]
+    /** An auto install: where it stands, and why it waits for review. */
+    auto?: {
+      state: "review" | "waiting" | "installing" | ModelPackStatus
+      reasons?: string[]
+    }
   }
   result: Partial<ModelPackImport> & {
     packs?: ModelPackOutcome[]
@@ -20300,4 +20309,50 @@ export interface ModelPackLimits {
   allowed_hosts: string[]
   downloads: boolean
   can_install: boolean
+}
+
+/** First-time setup (GET /api/setup/, core/setup.py). */
+export type SetupStep =
+  | "welcome"
+  | "connectivity"
+  | "use"
+  | "site"
+  | "library"
+  | "integrations"
+  | "done"
+
+export interface SetupState {
+  /** Why the wizard opens by itself for this user, or null. */
+  auto_open: "deployment" | "tenant" | null
+  /** The steps this user may edit, in order. */
+  steps: SetupStep[]
+  deployment: {
+    completed_at: string | null
+    online: boolean
+    auto_update_enabled: boolean
+  } | null
+  tenant: {
+    dismissed: boolean
+    has_sites: boolean
+    interests: string[]
+    netbox_import: boolean
+  } | null
+  interest_choices: { id: string; label: string }[]
+}
+
+/** Getting started (GET /api/setup/checklist/, core/setup_checklist.py). */
+export interface ChecklistItem {
+  id: string
+  title: string
+  detail: string
+  to: string
+  docs: string
+  done: boolean
+}
+
+export interface Checklist {
+  items: ChecklistItem[]
+  done: number
+  total: number
+  dismissed: boolean
 }
