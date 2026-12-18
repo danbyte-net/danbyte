@@ -22,6 +22,7 @@ import { ChatDock } from "@/components/chat/chat-dock-panel"
 import { ChatDockProvider } from "@/components/chat/chat-dock"
 import { SiteHeader } from "@/components/site-header"
 import { OnboardingWizard } from "@/components/onboarding-wizard"
+import { WhatsNew } from "@/components/whats-new/whats-new-dialog"
 import { UpdatePrompt } from "@/components/update-prompt"
 import { PresenceProvider } from "@/lib/presence-context"
 import { ErrorBoundary } from "@/components/error-boundary"
@@ -247,6 +248,9 @@ function AppLayout() {
             {/* First-run setup wizard - self-gates on a fresh tenant, renders
               nothing otherwise. Mounted once here so it overlays any page. */}
             <OnboardingWizard me={me} />
+            {/* Release highlights after an update - waits for the shell, the
+              setup wizard and any other dialog. */}
+            <WhatsNew me={me} />
           </SidebarInset>
           {/* Docked beside the app rather than over it, so the page stays
             usable while the assistant is open. */}

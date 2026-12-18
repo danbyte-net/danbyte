@@ -77,6 +77,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Target,
   Snowflake,
   Split,
@@ -158,6 +159,7 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
+import { openWhatsNew } from "@/lib/whats-new"
 import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
@@ -2479,6 +2481,10 @@ function UserMenu() {
             </Link>
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem onSelect={() => openWhatsNew()}>
+          <Sparkles className="size-4" />
+          What&rsquo;s new
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a href={docsUrl()} target="_blank" rel="noreferrer">
             <BookOpen className="size-4" />
