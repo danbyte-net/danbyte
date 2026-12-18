@@ -11761,6 +11761,9 @@ export interface DeploymentSettings {
   release_repo_token_set: boolean
   disable_update_check: boolean
   hide_update_badge: boolean
+  /** "Show what's new after updates" - off, the highlights never open by
+   * themselves for anyone. */
+  whats_new_enabled: boolean
   auto_update_enabled: boolean
   update_channel: "stable" | "any"
   update_window_days: string

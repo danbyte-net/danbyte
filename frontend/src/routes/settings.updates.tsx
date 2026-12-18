@@ -26,6 +26,10 @@ import { Markdown } from "@/components/markdown"
 import { ServicesSection } from "@/components/settings/services-section"
 import { SiteCertificateCard } from "@/components/settings/site-certificate-card"
 import {
+  PastHighlightsCard,
+  WhatsNewDeploymentCard,
+} from "@/components/settings/whats-new-cards"
+import {
   SettingsCard,
   SettingsHeader,
 } from "@/components/settings/settings-card"
@@ -521,6 +525,7 @@ docker compose -f docker-compose.prod.yml up -d`}
               )}
             </div>
           </SettingsCard>
+          <WhatsNewDeploymentCard />
           {/* Offline / airgapped: upgrade by uploading a release bundle. */}
           <SettingsCard
             title="Upgrade from a bundle"
@@ -647,6 +652,7 @@ docker compose -f docker-compose.prod.yml up -d`}
               </p>
             </div>
           </SettingsCard>
+          <PastHighlightsCard />
         </div>
         <div className="space-y-4">
           <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">

@@ -714,6 +714,20 @@
       "keywords": ["repo", "release", "token", "airgap", "auto update"]
     },
     {
+      "key": "install.whats-new",
+      "label": "What's new",
+      "description": "Show the release highlights to everyone after an update",
+      "page": "updates",
+      "keywords": ["highlights", "release notes", "whats new", "after update"]
+    },
+    {
+      "key": "install.highlights",
+      "label": "Past highlights",
+      "description": "Every release's highlights",
+      "page": "updates",
+      "keywords": ["highlights", "release notes", "whats new", "history"]
+    },
+    {
       "key": "install.bundle",
       "label": "Upgrade from a bundle",
       "description": "Upload a release tarball for an offline install",
@@ -824,6 +838,13 @@
       "description": "How deep the prefix map draws, per family",
       "page": "preferences",
       "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"]
+    },
+    {
+      "key": "prefs.whats-new",
+      "label": "What's new",
+      "description": "Whether the release highlights open for you after an update",
+      "page": "preferences",
+      "keywords": ["highlights", "release notes", "whats new", "mute"]
     },
     {
       "key": "prefs.sidebar",

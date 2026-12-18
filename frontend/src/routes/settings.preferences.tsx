@@ -21,6 +21,7 @@ import { TwoFactorSection } from "@/components/two-factor-section"
 import { PasswordSection } from "@/components/password-section"
 import { ApiTokensSection } from "@/components/api-tokens-section"
 import { SidebarCard } from "@/components/settings/sidebar-card"
+import { WhatsNewPrefCard } from "@/components/settings/whats-new-cards"
 import {
   SettingsCard,
   SettingsGrid,
@@ -51,6 +52,7 @@ function PreferencesPage() {
         <NavigationCard />
         <TaskEmailsCard />
         <SpaceMapCard />
+        <WhatsNewPrefCard />
         <PasswordSection />
         <SiteMapCard />
         <TwoFactorSection />
