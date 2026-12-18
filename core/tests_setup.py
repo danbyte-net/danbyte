@@ -463,13 +463,13 @@ class ChecklistTests(_Base):
 
 
 class MigrationTests(TestCase):
-    """core 0072 marks installs that already hold data as set up."""
+    """core 0073 marks installs that already hold data as set up."""
 
     def run_it(self):
         from django.apps import apps
         from django.db import connection
 
-        mod = importlib.import_module("core.migrations.0072_setup_wizard")
+        mod = importlib.import_module("core.migrations.0073_setup_wizard")
         with connection.schema_editor() as editor:
             mod.mark_existing_installs_complete(apps, editor)
 

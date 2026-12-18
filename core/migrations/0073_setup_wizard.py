@@ -25,7 +25,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("api", "0001_initial"),
-        ("core", "0071_deploymentsettings_vault_allow_http"),
+        ("core", "0072_deploymentsettings_whats_new"),
     ]
 
     operations = [
