@@ -135,6 +135,9 @@ class SecretRedactionTests(TestCase):
     def test_deployment_secrets_redacted(self):
         from core.models import DeploymentSettings
 
+        # A single row, made after migrate; this test wants its own creation.
+        DeploymentSettings.objects.all().delete()
+        ChangeLogEntry.objects.filter(object_type="core.deploymentsettings").delete()
         s = DeploymentSettings.objects.create(
             id=2, secrets={"password": "hunter2-smtp"}
         )

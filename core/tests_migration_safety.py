@@ -69,6 +69,8 @@ def _needs_column_default(field: models.Field) -> bool:
 FIXED_LATER = {
     ("api.0306_module_bay_label", "modulebay", "label"),  # 0307
     ("api.0306_module_bay_label", "modulebaytemplate", "label"),  # 0307
+    ("core.0072_deploymentsettings_whats_new", "deploymentsettings",
+     "version_first_seen"),  # 0074
 }
 
 

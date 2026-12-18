@@ -853,7 +853,7 @@ class DeploymentSettings(TimestampedModel):
     # release (a 0.21.0-devN build counts as 0.21.0). Written once per
     # release after migrate (core.whats_new.record_first_run); a user who
     # joined after a release first ran never sees its highlights.
-    version_first_seen = models.JSONField(default=dict, blank=True)
+    version_first_seen = models.JSONField(default=dict, blank=True, db_default={})
     # "Show what's new after updates": off, the highlights dialog never opens
     # by itself for anyone; the user menu still opens it.
     whats_new_enabled = models.BooleanField(default=True, db_default=True)
