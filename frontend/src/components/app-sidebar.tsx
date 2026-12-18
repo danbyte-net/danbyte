@@ -2474,10 +2474,6 @@ function UserMenu() {
             Preferences
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={openGettingStarted}>
-          <ListChecks className="size-4" />
-          Getting started
-        </DropdownMenuItem>
         {canManage && (
           <DropdownMenuItem asChild>
             <Link to="/settings/admin">
@@ -2486,6 +2482,11 @@ function UserMenu() {
             </Link>
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={openGettingStarted}>
+          <ListChecks className="size-4" />
+          Getting started
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => openWhatsNew()}>
           <Sparkles className="size-4" />
           What&rsquo;s new

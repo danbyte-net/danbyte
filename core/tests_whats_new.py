@@ -394,7 +394,10 @@ class MigrationTests(TestCase):
     def _forward_then_record(self):
         from django.apps import apps
 
-        state = self._migrate(AFTER)
+        # On to the newest core migration, not just this one: the checks below
+        # read the live model, which has every later column too.
+        self._migrate(AFTER)
+        state = self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes("core")[0])
         wn.record_after_migrate(sender=apps.get_app_config("core"), apps=state)
 
     def test_upgrade_shows_the_highlights_to_existing_users(self):

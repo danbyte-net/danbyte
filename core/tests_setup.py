@@ -474,6 +474,7 @@ class MigrationTests(TestCase):
             mod.mark_existing_installs_complete(apps, editor)
 
     def test_fresh_database_is_left_for_the_wizard(self):
+        DeploymentSettings.objects.all().delete()
         self.run_it()
         self.assertFalse(DeploymentSettings.objects.exists())
         self.assertIsNone(DeploymentSettings.load().setup_completed_at)
