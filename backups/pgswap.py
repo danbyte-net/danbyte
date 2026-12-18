@@ -178,9 +178,14 @@ def _set_mark(connection, mark: str) -> None:
 
 
 def terminate_other_sessions(connection) -> int:
+    """End the other clients' sessions in this database. Only clients: an
+    autovacuum worker that happens to be in the database is PostgreSQL's
+    own, the application's role may not signal it, and asking made the
+    whole restore fail with "permission denied to terminate process"."""
     with connection.cursor() as c:
         return int(_one(c, "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
-                           "WHERE datname = current_database() AND pid <> pg_backend_pid()") or 0)
+                           "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                           "AND backend_type = 'client backend'") or 0)
 
 
 def drop_aside(connection) -> int:

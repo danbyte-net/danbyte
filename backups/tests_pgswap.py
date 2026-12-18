@@ -162,6 +162,15 @@ class PgSwapTests(SimpleTestCase):
         self.assertEqual(seen, [pgswap.MARK_MOVING])
         self.assertEqual(self.facts(), self.mutated)
 
+    def test_only_client_sessions_are_ended(self):
+        """Never PostgreSQL's own workers: the role may not signal an
+        autovacuum worker, and one in the database failed the restore."""
+        asked = []
+        with mock.patch.object(pgswap, "_one", side_effect=lambda c, sql, *a: asked.append(sql)):
+            pgswap.terminate_other_sessions(self.db)
+        self.assertIn("backend_type = 'client backend'", asked[0])
+        self.assertIn("pid <> pg_backend_pid()", asked[0])
+
     def test_a_replaced_schema_left_behind_is_dropped_first(self):
         pgswap.replace_public(self.dump, self.db)
         with self.db.cursor() as c:
