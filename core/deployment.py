@@ -182,6 +182,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "update_window_start",
             "update_window_end",
             "upgrade_notes_done",
+            "whats_new_enabled",
             "updated_at",
         ]
         read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",

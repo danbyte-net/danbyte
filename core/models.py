@@ -849,6 +849,14 @@ class DeploymentSettings(TimestampedModel):
     # Ids of the post-upgrade steps (core/upgrade_notes.py) an admin marked
     # done. A fresh install starts with everything up to its version.
     upgrade_notes_done = models.JSONField(default=list, blank=True)
+    # When each release first ran here: {"0.21.0": "<ISO time>"}, keyed by
+    # release (a 0.21.0-devN build counts as 0.21.0). Written once per
+    # release after migrate (core.whats_new.record_first_run); a user who
+    # joined after a release first ran never sees its highlights.
+    version_first_seen = models.JSONField(default=dict, blank=True)
+    # "Show what's new after updates": off, the highlights dialog never opens
+    # by itself for anyone; the user menu still opens it.
+    whats_new_enabled = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         verbose_name = "deployment settings"
@@ -871,14 +879,22 @@ class DeploymentSettings(TimestampedModel):
             # write, not created and then updated.
             # Same rule for the basemap (#467): a new install starts on vector
             # tiles; an upgraded one has its row and keeps raster.
-            from .upgrade_notes import ids_up_to
-            from .version import system_version
+            # The release it starts on first ran now, so nobody joining
+            # later is shown highlights from before the install.
+            from django.utils import timezone
 
+            from .upgrade_notes import ids_up_to
+            from .version import release_core, system_version
+
+            version = system_version()["version"]
             obj, _ = cls.objects.get_or_create(
                 pk=1,
                 defaults={
-                    "upgrade_notes_done": ids_up_to(system_version()["version"]),
+                    "upgrade_notes_done": ids_up_to(version),
                     "map_basemap": "vector",
+                    "version_first_seen": {
+                        release_core(version): timezone.now().isoformat(),
+                    },
                 },
             )
         return obj

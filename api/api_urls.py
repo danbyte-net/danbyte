@@ -100,6 +100,7 @@ from core import (
     upgrade,
 )
 from core import notifications_api as core_notifications
+from core import whats_new_api
 from core import (
     site_settings as site_settings_mod,
 )
@@ -955,6 +956,9 @@ urlpatterns = [
     path("system/upgrade-notes/", deployment.upgrade_notes, name="system-upgrade-notes"),
     path("system/upgrade-notes/ack/", deployment.upgrade_notes_ack,
          name="system-upgrade-notes-ack"),
+    # Release highlights for the signed-in user (core.whats_new).
+    path("whats-new/", whats_new_api.whats_new_state, name="whats-new"),
+    path("whats-new/seen/", whats_new_api.whats_new_seen, name="whats-new-seen"),
     path("system/upgrade/", upgrade.system_upgrade, name="system-upgrade"),
     path("system/upgrade/upload/", upgrade.system_upgrade_upload,
          name="system-upgrade-upload"),

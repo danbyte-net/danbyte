@@ -1,0 +1,31 @@
+{
+  "version": "0.21.0",
+  "date": "2026-12-18",
+  "title": "3D models and the device library",
+  "items": [
+    {
+      "title": "3D device models",
+      "body": "Devices in racks and DIN cabinets are drawn from real 3D models, with working ports and LEDs.",
+      "to": "/floorplans",
+      "docs": "features/floor-plans/#the-3d-room-view"
+    },
+    {
+      "title": "Device library",
+      "body": "Browse the public library and install model packs from Settings.",
+      "to": "/settings/device-library/browse",
+      "docs": "dcim/model-packs/#browse-the-library"
+    },
+    {
+      "title": "Siemens industrial pack",
+      "body": "S7-1500, ET 200 and SCALANCE, on S7 and TS 35 rails.",
+      "to": "/settings/device-library/browse",
+      "docs": "dcim/cabinets/"
+    },
+    {
+      "title": "Floor plan view defaults",
+      "body": "Save how a plan opens, per plan, without reloading it.",
+      "to": "/floorplans",
+      "docs": "features/floor-plans/#view-defaults"
+    }
+  ]
+}
