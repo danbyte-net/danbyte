@@ -20245,6 +20245,51 @@ export interface ModelPackDetail extends ModelPack {
   }[]
 }
 
+/** A pack or bundle in the public device library, as this tenant stands
+ * with it (GET /api/model-packs/library/). */
+export type LibraryPackStatus =
+  "not_installed" | "installed" | "update_available"
+
+export interface LibraryPack {
+  id: string
+  kind: "pack" | "bundle"
+  name: string
+  description: string
+  version: string
+  license: string
+  author: string
+  requires: string[]
+  includes: string[]
+  counts: Record<string, number>
+  types: number
+  size: number | null
+  installed_version: string | null
+  status: LibraryPackStatus
+}
+
+/** One type in the library, slimmed to what the Devices table shows. */
+export interface LibraryDevice {
+  id: string
+  kind: string
+  vendor: string
+  model: string
+  part_number: string
+  family: string
+  category: string
+  packs: string[]
+}
+
+export type ModelPackLibrary =
+  | { offline: true; detail: string; can_install: boolean }
+  | {
+      offline: false
+      can_install: boolean
+      generated: string
+      fetched_at: string
+      packs: LibraryPack[]
+      devices: LibraryDevice[]
+    }
+
 export interface ModelPackLimits {
   max_bytes: number
   source_url: string

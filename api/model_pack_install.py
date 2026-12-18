@@ -274,14 +274,16 @@ def start_upload(tenant, user, upload):
     return pack
 
 
-def start_url(tenant, user, url: str):
-    """Queue a download and check of the pack at ``url``."""
+def start_url(tenant, user, url: str, *, sha256: str = ""):
+    """Queue a download and check of the pack at ``url``. ``sha256``, when
+    given (the pack catalog's), is what the download must hash to."""
     url = (url or "").strip()
     refusal = url_refusal(url)
     if refusal:
         raise InstallRefused(refusal, field="url")
     name = posixpath.basename(urlsplit(url).path)[:255]
-    pack = _new_row(tenant, user, source="url", source_url=url[:1024], filename=name)
+    pack = _new_row(tenant, user, source="url", source_url=url[:1024], filename=name,
+                    sha256=sha256 if re.fullmatch(r"[0-9a-f]{64}", sha256 or "") else "")
     _enqueue(run_check, pack)
     pack.refresh_from_db()
     return pack
@@ -429,7 +431,12 @@ def _fetch(url: str, path: Path) -> tuple[str, int]:
 
 
 def _download(pack, path: Path) -> None:
+    expected = pack.sha256
     pack.sha256, pack.size = _fetch(pack.source_url, path)
+    if expected and pack.sha256 != expected:
+        path.unlink(missing_ok=True)
+        raise _Failed("The download's SHA-256 isn't the one the pack catalog gives.",
+                      "refused")
 
 
 # ── the pack catalog and what a pack requires ───────────────────────────────

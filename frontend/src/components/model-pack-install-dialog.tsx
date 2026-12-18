@@ -65,9 +65,13 @@ const toggle = (list: string[], id: string, on: boolean) =>
 export function ModelPackInstallDialog({
   open,
   onOpenChange,
+  startWith,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
+  /** A pack already added (a library install): the dialog opens at its
+   * check instead of the Upload / URL step. */
+  startWith?: ModelPackDetail | null
 }) {
   const qc = useQueryClient()
   const [source, setSource] = useState<Source>("upload")
@@ -89,6 +93,12 @@ export function ModelPackInstallDialog({
   })
   const pack = useModelPack(packId)
   const p = pack.data
+
+  useEffect(() => {
+    if (!open || !startWith) return
+    qc.setQueryData(["model-packs", startWith.id], startWith)
+    setPackId(startWith.id)
+  }, [open, startWith, qc])
 
   const reset = () => {
     setFile(null)

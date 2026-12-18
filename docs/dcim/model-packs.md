@@ -750,6 +750,40 @@ the whole tenant's. The background jobs check these again when they run.
 A pack that is checked but never installed is dropped after a day; a check
 or install that stops (a worker restart) is marked failed after two hours.
 
+### Browse the library {#browse-the-library}
+
+**Settings → Device library → Browse library** lists what the public device
+library offers, read from its `packs.json` (the pack catalog,
+[`MODEL_PACK_CATALOG_URL`](../reference/settings.md#3d-model-packs-model_pack_))
+and the `catalog.json` next to it:
+
+- **Packs**: every pack and [bundle](#bundles) with its description,
+  version, type count and size, and its status in this tenant:
+  **Installed**, **Update available** (with the installed version) or
+  nothing when it isn't installed. **Install** or **Update** starts it.
+- **Devices**: every type in the library - vendor, model, part number,
+  category, family and the pack it ships in - with a search box and vendor
+  and category filters. **Get pack** installs that pack (the one with an
+  update first, then one not installed).
+
+An install opens the install dialog at the check, as for a URL: the same
+download, check report, [required packs](#requires) and **Install** step.
+The zip's address and SHA-256 come from the library on the server; the
+browser never sends a URL and never talks to the library itself. A download
+whose SHA-256 isn't the library's is refused.
+
+The server reads the library through the same guards as a pack download
+(`https`, under the pack source or an allowed host, redirects only to an
+allowed host, the outbound-request guard) and keeps it for an hour.
+**Refresh** reads it again; it takes install rights. No device images are
+loaded from the library.
+
+On an airgapped install (**Disable update check**), or with
+`MODEL_PACK_CATALOG_URL` empty, the page makes no network call and says the
+library needs internet access; **Upload .zip…** opens the install dialog to
+upload a pack instead. Reading the page takes view on device types;
+installing takes the [install rights](#installing-in-the-app).
+
 ### Bundles
 
 A **bundle** is one download holding several packs: the library's
@@ -833,7 +867,7 @@ models still works. For a missing pack:
 
 - with a pack catalog configured
   ([`MODEL_PACK_CATALOG_URL`](../reference/settings.md#3d-model-packs-model_pack_),
-  the library's `packs.json`) that lists it, an **Install with it** tick
+  the library's `packs.json`, by default the public library's) that lists it, an **Install with it** tick
   downloads it, checks it and installs it **first**. The download passes the
   same guards as any pack URL (under the pack source or an allowed host,
   `https`, redirects only to allowed hosts, the size cap, the outbound-request
@@ -1822,6 +1856,8 @@ links only there; its next import creates the documents.
 | `POST /api/model-packs/` | Add a pack or a bundle: a multipart `file` (`.zip`) or JSON `{"url": …}`. Answers `202` with the row; poll it while `status` is `checking`. `413` over the size cap. Install rights. |
 | `POST /api/model-packs/{id}/install/` | Install a checked pack without check errors, or a checked bundle with at least one (`installable`). Body `{"replace_photos": bool, "overwrite": bool, "packs": [id, …], "with": [id, …]}` (`overwrite`: Update from pack; `packs`: a bundle's packs to install, default all - one with check errors is skipped; `with`: missing required packs the catalog offers, installed first). `202`; poll while `installing`. `400` for a `packs` id not in the bundle or a `with` id the catalog doesn't offer; `409` for a pack that isn't checked, has errors, a bundle with nothing installable picked, or while another installs. |
 | `DELETE /api/model-packs/{id}/` | Forget the pack: the record and its archive. The types stay. Forgetting a bundle leaves its packs' records. |
+| `GET /api/model-packs/library/` | The [device library](#browse-the-library): `{offline: false, can_install, generated, fetched_at, packs, devices}`. Each of `packs`: `id`, `kind` (`pack` or `bundle`), `name`, `description`, `version`, `license`, `author`, `requires`, `includes`, `counts`, `types`, `size`, `installed_version` (this tenant's, or null) and `status` (`not_installed`, `installed`, `update_available`). Each of `devices`: `id`, `kind`, `vendor`, `model`, `part_number`, `family`, `category` and `packs` (ids). Cached for an hour; `?refresh=1` reads it again (install rights, else `403`). Airgapped or with no catalog URL: `{offline: true, detail, can_install}`, without a network call. `502` with `detail` when the library can't be read. View on device types. |
+| `POST /api/model-packs/library/install/` | Add a library pack or bundle by `{"id": …}`: its zip URL and SHA-256 come from the library, and it goes on as a URL add (`202` with the row; then `install/`). `400` for an id the library doesn't list, or when offline. Install rights. |
 | `GET /api/model-packs/limits/` | `max_bytes`, `source_url`, `catalog_url`, `allowed_hosts`, `downloads` (false when airgapped) and `can_install`. |
 | `GET/POST/DELETE /api/module-types/{id}/model/` | A module type's model, as for device types. View / change on the module type. |
 | `GET/POST/DELETE /api/{device-types,module-types,devices}/{id}/model-far/` | The far copy. Needs the full model first; removing the full model removes it too. |

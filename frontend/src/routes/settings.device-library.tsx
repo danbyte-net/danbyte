@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Package } from "lucide-react"
+import { Library, Package } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ModelPack, ModelPackLimits, Paginated } from "@/lib/api"
@@ -64,15 +64,22 @@ function DeviceLibrarySettingsPage() {
         title="3D model packs"
         layout="plain"
         footer={
-          limits.data?.can_install ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setInstalling(true)}
-            >
-              <Package className="h-3.5 w-3.5" /> Install pack…
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/settings/device-library/browse">
+                <Library className="h-3.5 w-3.5" /> Browse library
+              </Link>
             </Button>
-          ) : undefined
+            {limits.data?.can_install && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setInstalling(true)}
+              >
+                <Package className="h-3.5 w-3.5" /> Install pack…
+              </Button>
+            )}
+          </div>
         }
       >
         {list.isError ? (

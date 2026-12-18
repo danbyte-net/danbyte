@@ -542,7 +542,9 @@ def _inline():
 class _AppBase(APITestCase):
     def setUp(self):
         self.media = tempfile.mkdtemp()
-        self._media = override_settings(MEDIA_ROOT=self.media)
+        # No pack catalog unless a test names one: the default is the public
+        # library, and a test must not reach it.
+        self._media = override_settings(MEDIA_ROOT=self.media, MODEL_PACK_CATALOG_URL="")
         self._media.enable()
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="T", slug="t")

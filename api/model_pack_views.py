@@ -247,6 +247,64 @@ class ModelPackViewSet(viewsets.GenericViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"])
+    def library(self, request):
+        """The public device library (api.model_pack_library): its packs and
+        bundles with this tenant's installed version and ``status``
+        (not_installed, installed, update_available), and its types. Cached
+        for an hour; ``?refresh=1`` (installers only) reads it again.
+        Airgapped or with no catalog URL: ``{"offline": true, "detail"}``,
+        without a network call."""
+        from . import model_pack_library as lib
+
+        tenant = self._viewer()
+        can_install = mpi.may_install(request.user, tenant)
+        offline = lib.offline_detail()
+        if offline:
+            return Response({"offline": True, "detail": offline, "can_install": can_install})
+        refresh = request.query_params.get("refresh") in ("1", "true")
+        if refresh and not can_install:
+            raise PermissionDenied("Refreshing the device library takes the rights to "
+                                   "install packs.")
+        try:
+            data = lib.load(refresh=refresh)
+        except lib.LibraryUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({
+            "offline": False,
+            "can_install": can_install,
+            "generated": data["generated"],
+            "fetched_at": data["fetched_at"],
+            "packs": lib.annotate(tenant, data["packs"]),
+            "devices": data["devices"],
+        })
+
+    @action(detail=False, methods=["post"], url_path="library/install")
+    def library_install(self, request):
+        """Fetch and check a library pack or bundle by ``{"id": "…"}``: its
+        zip URL and SHA-256 come from the library, never the request. The
+        row then goes on like any pack URL (check, then ``install``)."""
+        from . import model_pack_library as lib
+
+        tenant = self._installer()
+        pid = request.data.get("id") if isinstance(request.data, dict) else None
+        if not isinstance(pid, str) or not pid.strip():
+            raise ValidationError({"id": "A pack id from the library."})
+        offline = lib.offline_detail()
+        if offline:
+            return Response({"detail": offline}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            row = lib.find(pid.strip())
+        except lib.LibraryUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        if row is None:
+            raise ValidationError({"id": "Not a pack in the device library."})
+        try:
+            pack = mpi.start_url(tenant, request.user, row["url"], sha256=row["sha256"])
+        except mpi.InstallRefused as exc:
+            return Response({"detail": str(exc)}, status=exc.status)
+        return Response(ModelPackDetailSerializer(pack).data, status=status.HTTP_202_ACCEPTED)
+
+    @action(detail=False, methods=["get"])
     def limits(self, request):
         """What the install dialog needs: the upload cap, where downloads may
         come from, and whether the caller may install."""

@@ -205,7 +205,18 @@
       "to": "/settings/device-library",
       "group": "devices",
       "scopes": ["tenant"],
-      "keywords": ["3d", "model", "pack", "glb", "blender", "renders", "zip"]
+      "keywords": [
+        "3d",
+        "model",
+        "pack",
+        "glb",
+        "blender",
+        "renders",
+        "zip",
+        "browse",
+        "library",
+        "catalog"
+      ]
     },
     {
       "key": "connect-protocols",
