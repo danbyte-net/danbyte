@@ -148,7 +148,7 @@ in use, Danbyte warns you how many addresses reference it first.
 
 Separately, your own **Preferences** page controls how Danbyte looks and
 behaves for you. It is a set of small cards - *Appearance*, *Tables*, *Dates
-and times*, *Navigation*, *Task emails*, *Space map* - each with its own
+and times*, *Navigation*, *Task emails*, *Space map*, *Guides* - each with its own
 **Save** button; a card shows *Unsaved changes* until you press it. Only
 *Appearance* applies as you change it: theme and link styling live in the
 browser, not on your profile. Below the cards, *Sidebar* arranges your menu
@@ -161,7 +161,7 @@ tenant default.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | Light or dark - applied immediately. |
+| **Theme** | Light, dark or system (follow the operating system) - applied immediately. The top bar's toggle flips between light and dark. |
 | **Table density** | Comfortable or compact rows. |
 | **Page size** | How many rows per page in tables - 10 to 2000. |
 | **Timestamps** | Relative ("3h ago") or absolute in tables - the exact form is always on hover. |
@@ -172,6 +172,9 @@ tenant default.
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
 | **Confirm before deleting** | Whether delete actions ask for confirmation. |
+
+*Guides* has **Run setup again** and **Show getting started**: the
+[setup wizard and the getting-started list](onboarding.md), on demand.
 
 These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.

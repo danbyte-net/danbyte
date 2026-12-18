@@ -63,6 +63,13 @@ account's password lives (`password_source`: `local`, `ldap`, `sso` or
 Every request is scoped to your active tenant and enforced by RBAC - the schema
 describes the shape of each endpoint, but access is always checked server-side.
 
+## First-time setup
+
+The setup wizard and the getting-started list have their own endpoints,
+`/api/setup/`, `/api/setup/complete/`, `/api/setup/checklist/` and
+`/api/setup/checklist/dismiss/`, described with their payloads on
+[First-time setup → API](../features/onboarding.md#api).
+
 ## Grouping
 
 Operations are grouped by domain object (Prefixes, IP addresses, Devices, VLANs,
