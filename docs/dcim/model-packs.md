@@ -794,8 +794,7 @@ added with `auto`: after the check, a pack with **nothing to review**
 installs without anyone pressing **Install**. Nothing to review means the
 install dialog would have nothing in it to weigh:
 
-- no check errors and no warnings (a missing [required pack](#requires) is a
-  warning, so it holds the pack too);
+- no check errors, and no [required pack](#requires) missing;
 - a dry run without errors that only creates types: none of the tenant's
   existing types would change (`matched` is 0);
 - no other installed copy of the pack (or bundle) that it would replace;
@@ -805,9 +804,10 @@ install dialog would have nothing in it to weigh:
 
 Anything else stays **checked** and waits on **Settings → Device library**
 like a pack added by hand; `report.auto` is `{"state": "review", "reasons":
-[…]}` with what holds it (*2 warnings*, *changes 3 existing types*,
-*needs generic-connectors*). The install never overwrites, never replaces
-photos and never fetches required packs.
+[…]}` with what holds it (*check errors*, *changes 3 existing types*,
+*needs generic-connectors*). Check warnings hold nothing: they stay in the
+pack's report. The install never overwrites, never replaces photos and never
+fetches required packs.
 
 One pack installs at a time per tenant. An auto pack whose check ends while
 another installs waits (`"waiting"`) and starts when that one ends. The
@@ -1095,7 +1095,8 @@ model3d:
   file: models/Generic/RJ45-PLUG.glb
 ```
 
-`pack.yaml` lists them under `types: accessory: [RJ45-PLUG, …]`.
+`pack.yaml` lists them under `types: accessory: [RJ45-PLUG, …]`, each by its
+`name`, its file's name or one of its `parts`.
 
 | Key | Meaning |
 |---|---|

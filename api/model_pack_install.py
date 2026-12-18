@@ -310,9 +310,6 @@ def _review_one(check: dict, dry: dict | None, installed, need_rows, label: str)
     pre = f"{label}: " if label else ""
     if not check.get("ok") or int(check.get("errors") or 0):
         out.append(f"{pre}check errors")
-    warnings = int(check.get("warnings") or 0)
-    if warnings:
-        out.append(f"{pre}{warnings} warning{'s' if warnings != 1 else ''}")
     if dry is None:
         out.append(f"{pre}no dry run")
     else:
@@ -335,13 +332,16 @@ def auto_review(pack) -> list[str]:
     as short reasons; empty means nothing to review and an ``auto`` pack may
     install by itself.
 
-    Nothing to review is the install dialog with nothing in it to weigh: no
-    check errors or warnings (a missing required pack is a warning too), a
-    dry run without errors that only creates types (none of the tenant's
-    existing types would change), no other installed copy it would replace,
-    and the pack catalog was readable. A bundle needs that of every pack in
-    it, and no problems of its own. Anything else waits on Settings → Device
-    library as a pack added by hand does."""
+    Nothing to review is the install dialog with nothing in it to decide: no
+    check errors, no required pack missing, a dry run without errors that
+    only creates types (none of the tenant's existing types would change), no
+    other installed copy it would replace, and the pack catalog was readable.
+    A bundle needs that of every pack in it, and no problems of its own.
+    Anything else waits on Settings → Device library as a pack added by hand
+    does. Check warnings do not hold a pack: they are notes on what the
+    import leaves out (a label Danbyte does not print, a stray file), they
+    stay in the report, and most library packs carry some - holding on them
+    left the wizard's starter library waiting on every new install."""
     report = pack.report or {}
     if pack.status != "checked":
         return ["not checked"]

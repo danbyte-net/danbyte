@@ -148,6 +148,35 @@ class PackCheckTests(SimpleTestCase):
         part = next(p for p in rep.parts if p.kind == "accessory-type")
         self.assertEqual((part.part, part.triangles), ("RJ45-PLUG", 2))
 
+    def test_an_accessory_listed_by_its_file_name_or_part_number(self):
+        """A vendor's plug is filed and listed by its part number, not its
+        name (the Siemens IE FC RJ45 plug)."""
+        self.p.write("models/Acme/PN-1.glb", plug_glb())
+        self.p.write("accessory-types/Acme/PN-1.yaml", ACCESSORY.replace(
+            "name: RJ45-PLUG", "name: Acme field plug").replace("Generic/RJ45-PLUG", "Acme/PN-1"))
+        self.p.write("models/Acme/Y.glb", plug_glb())
+        self.p.write("accessory-types/Acme/Y.yaml", ACCESSORY.replace(
+            "name: RJ45-PLUG", "name: Acme other plug\nparts: [PN-2]").replace(
+                "Generic/RJ45-PLUG", "Acme/Y"))
+        path = os.path.join(self.p.root, "pack.yaml")
+        with open(path) as fh:
+            text = fh.read()
+        with open(path, "w") as fh:
+            fh.write(text.replace("accessory: [RJ45-PLUG]", "accessory: [RJ45-PLUG, PN-1, PN-2]"))
+        rep = self.check()
+        msgs = [f"{f.level} {f.path}: {f.message}" for f in rep.findings if f.path == "pack.yaml"]
+        self.assertEqual(msgs, [])
+        self.assertTrue(rep.ok, [f.message for f in rep.findings])
+
+    def test_a_listed_accessory_without_a_yaml(self):
+        path = os.path.join(self.p.root, "pack.yaml")
+        with open(path) as fh:
+            text = fh.read()
+        with open(path, "w") as fh:
+            fh.write(text.replace("accessory: [RJ45-PLUG]", "accessory: [RJ45-PLUG, GONE]"))
+        msgs = [f"{f.level} {f.path}: {f.message}" for f in self.check().findings]
+        self.assertIn("error pack.yaml: types.accessory lists GONE, which has no YAML.", msgs)
+
     def test_unlisted_and_broken_accessories(self):
         self.p.write("accessory-types/Generic/BAD.yaml", "name: BAD\nkind: cable\n")
         rep = self.check()

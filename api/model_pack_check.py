@@ -487,11 +487,19 @@ class _Checker:
                              f"{d.get('part_number') or d.get('model') or _stem(p)}.")
         listed = types.get("accessory") or []
         listed = {str(x) for x in listed} if isinstance(listed, list) else set()
-        have = {str(d.get("name") or "") for d in self.accessories.values()}
-        for name in sorted(listed - have):
+        # Listed by its name, its file's name or one of its part numbers, as a
+        # type is: a vendor's plug is filed under its part number.
+        own = {}
+        for p, d in self.accessories.items():
+            parts = d.get("parts")
+            own[p] = ({str(d.get("name") or ""), _stem(p)}
+                      | {str(x) for x in (parts if isinstance(parts, list) else [])}) - {""}
+        known = set().union(*own.values()) if own else set()
+        for name in sorted(listed - known):
             self.add("error", "pack.yaml", f"types.accessory lists {name}, which has no YAML.")
-        for name in sorted(have - listed):
-            if name:
+        for p, names in sorted(own.items()):
+            if not names & listed:
+                name = str(self.accessories[p].get("name") or "") or _stem(p)
                 self.add("warning", "pack.yaml", f"types.accessory doesn't list {name}.")
         for key, docs, attr in (("rack-kit", self.kits, "name"),
                                 ("rack-type", self.rack_types, "model")):

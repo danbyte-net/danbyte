@@ -332,17 +332,13 @@ class AutoInstallTests(_AppBase):
         self.assertIn("auto", r.json())
         g.assert_not_called()
 
-    def test_a_pack_with_warnings_waits_for_review(self):
+    def test_a_pack_with_only_warnings_installs_by_itself(self):
         self.p.write("models/Acme/stray.webp", img(FACE))
         r, _ = self.auto()
         pack = ModelPack.objects.get(pk=r.json()["id"])
-        self.assertEqual(pack.status, "checked", pack.error)
         self.assertGreater(pack.report["check"]["warnings"], 0)
-        self.assertEqual(pack.report["auto"]["state"], "review")
-        self.assertTrue(any("warning" in x for x in pack.report["auto"]["reasons"]))
-        self.assertFalse(DeviceType.objects.filter(tenant=self.tenant).exists())
-        # A person can still install it the usual way.
-        self.assertEqual(self.install(pack.pk).status_code, 202)
+        self.assertEqual(pack.status, "installed", (pack.error, pack.report.get("auto")))
+        self.assertEqual(pack.report["auto"], {"state": "installed"})
 
     def test_a_pack_that_changes_existing_types_waits(self):
         first, _ = self.auto()
@@ -429,10 +425,10 @@ class AutoReviewTests(SimpleTestCase):
     def test_a_clean_bundle(self):
         self.assertEqual(mpi.auto_review(self.bundle(self.sec("a"), self.sec("b"))), [])
 
-    def test_any_pack_in_the_bundle_holds_it(self):
+    def test_warnings_hold_nothing_but_any_pack_can_hold_the_bundle(self):
         reasons = mpi.auto_review(self.bundle(
             self.sec("a"), self.sec("b", check={"ok": True, "errors": 0, "warnings": 2})))
-        self.assertEqual(reasons, ["b: 2 warnings"])
+        self.assertEqual(reasons, [])
         reasons = mpi.auto_review(self.bundle(self.sec("a", installable=False,
                                                         check={"ok": False, "errors": 1})))
         self.assertIn("a: check errors", reasons)
