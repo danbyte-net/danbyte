@@ -472,9 +472,33 @@ def face_px(frame) -> tuple[int, int] | None:
     return px, max(1, tall)
 
 
-def _render_image(files, path, face, expect, notes):
+#: Half the step a type's width and height are stored in (0.1 mm).
+STORED_MM_SLACK = 0.05
+
+
+def face_px_ok(dt, size) -> bool:
+    """Whether a front or rear render of ``size`` px fits the type's face
+    frame. The pack frames its renders by the YAML's size, to a hundredth
+    of a millimetre; the type keeps tenths, so on a narrow DIN-rail unit the
+    stored frame can come out a pixel off (60 x 149.45 mm is 1644 px wide,
+    60 x 149.4 is 1645). A size the frame gives anywhere inside that
+    rounding passes; rack units are exact and get no slack."""
+    from .model_studio import frame_mm
+
+    w, h = frame_mm(dt)
+    if not w or not h:
+        return False
+    s = STORED_MM_SLACK
+    ws = (w - s, w, w + s) if dt.width_mm else (w,)
+    hs = (h - s, h, h + s) if not dt.u_height and dt.height_mm else (h,)
+    got = [face_px((a, b)) for a in ws for b in hs]
+    return (min(g[0] for g in got) <= size[0] <= max(g[0] for g in got)
+            and min(g[1] for g in got) <= size[1] <= max(g[1] for g in got))
+
+
+def _render_image(files, path, face, expect, notes, fits=None):
     """``(bytes, ext)`` of a render that passes the checks, else None with
-    a note."""
+    a note. ``fits(size)`` may pass a size other than ``expect``."""
     from PIL import Image
 
     from .model_studio import IMAGE_FORMATS, MAX_IMAGE_BYTES
@@ -498,7 +522,7 @@ def _render_image(files, path, face, expect, notes):
     if fmt not in IMAGE_FORMATS:
         notes.append(f"renders.{face}: {path} is not a WebP or PNG - skipped.")
         return None
-    if expect is not None and size != tuple(expect):
+    if expect is not None and size != tuple(expect) and not (fits and fits(size)):
         notes.append(f"renders.{face}: {path} is {size[0]} × {size[1]} px; the type's face "
                      f"frame needs {expect[0]} × {expect[1]} - skipped.")
         return None
@@ -688,7 +712,8 @@ def apply_renders(dt, block, files: PackFiles, *, pack_name: str = "", pack_vers
             notes.append(f"renders.{face}: the type has no rack units or height to check "
                          "the frame against - skipped.")
             continue
-        got = _render_image(files, str(path), face, None if face == "iso" else expect, notes)
+        got = _render_image(files, str(path), face, None if face == "iso" else expect, notes,
+                            fits=lambda size: face_px_ok(dt, size))
         if got is not None:
             images[face] = got
 

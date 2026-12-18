@@ -47,6 +47,46 @@ def _close(test, actual, expected, path="$"):
         test.assertEqual(actual, expected, path)
 
 
+class StoredFrameTests(SimpleTestCase):
+    """A type keeps its size in tenths of a millimetre, a pack frames its
+    renders by hundredths: the pixel between them is not a wrong size."""
+
+    @staticmethod
+    def _dt(width, height, u=0):
+        from decimal import Decimal
+        from types import SimpleNamespace
+
+        return SimpleNamespace(width_mm=width and Decimal(width), u_height=u, rack_width="",
+                               height_mm=height and Decimal(height))
+
+    def test_a_din_unit_rounded_to_tenths(self):
+        from .model_pack import face_px, face_px_ok
+
+        self.assertEqual(face_px((60.0, 149.45)), (1644, 4096))
+        dt = self._dt("60.0", "149.4")
+        self.assertEqual(face_px(model_studio.frame_mm(dt)), (1645, 4096))
+        self.assertTrue(face_px_ok(dt, (1644, 4096)))
+        self.assertTrue(face_px_ok(dt, (1645, 4096)))
+        self.assertFalse(face_px_ok(dt, (1640, 4096)))
+        self.assertFalse(face_px_ok(dt, (1644, 4000)))
+
+    def test_a_wide_din_unit(self):
+        from .model_pack import face_px, face_px_ok
+
+        self.assertEqual(face_px((120.0, 149.45)), (2000, 2491))
+        dt = self._dt("120.0", "149.4")
+        self.assertTrue(face_px_ok(dt, (2000, 2491)))
+        self.assertFalse(face_px_ok(dt, (2000, 2495)))
+
+    def test_rack_units_get_no_slack(self):
+        from .model_pack import face_px_ok
+
+        dt = self._dt(None, None, u=1)
+        self.assertTrue(face_px_ok(dt, (2000, 184)))
+        self.assertFalse(face_px_ok(dt, (2000, 185)))
+        self.assertFalse(face_px_ok(dt, (2000, 200)))
+
+
 class ProjectionParityTests(SimpleTestCase):
     """The SPA's lib/model-studio.test-side twin: studio-projection.test.ts
     runs these cases through the TypeScript."""

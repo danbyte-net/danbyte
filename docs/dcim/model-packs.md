@@ -583,7 +583,10 @@ contract for whoever renders the pack is the export spec's section 12
 PNG. A front or rear that isn't exactly the type's frame size is skipped
 with a note, and so is a missing file. The other faces still import.
 `model_sha256` must be the sha256 of the pack's `.glb`. If it isn't, or is
-missing, the renders are still imported but marked out of date.
+missing, the renders are still imported but marked out of date. A type
+keeps its width and height in tenths of a millimetre while a pack frames
+its renders by the YAML's size, so a render a pixel off for that rounding
+alone is taken.
 
 **Reference modules.** `modules` maps each bay to the part number of the
 module the renders show. The import looks for the tenant's module type with
