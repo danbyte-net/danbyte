@@ -105,6 +105,8 @@ A list of recommended next steps, shown
 - in full from the user menu → **Getting started**, which also brings back
   a dismissed list.
 
+The full list shows what is left first, then what is done.
+
 The card is not shown to a user who has nothing on the list, once
 everything on it is done, or after **Dismiss**. Dismissing is per user, in
 the active tenant.

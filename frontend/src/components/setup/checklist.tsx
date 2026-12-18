@@ -58,7 +58,13 @@ export function nextItems(items: ChecklistItem[], n = CARD_ITEMS) {
   return items.filter((i) => !i.done).slice(0, n)
 }
 
-/** One row per item: done mark, title and line, docs, then the link. */
+/** What is left first, then what is done, each in its recommended order. */
+export function openFirst(items: ChecklistItem[]) {
+  return [...items.filter((i) => !i.done), ...items.filter((i) => i.done)]
+}
+
+/** One row per item: done mark, title and line, the link, then docs - docs
+ * last, so it sits in one column whether or not a row has a link. */
 export function ChecklistItems({
   items,
   onNavigate,
@@ -69,7 +75,7 @@ export function ChecklistItems({
 }) {
   return (
     <ul className="divide-y divide-border">
-      {items.map((item) => (
+      {openFirst(items).map((item) => (
         <li key={item.id} className="flex items-center gap-3 py-2">
           <span
             aria-label={item.done ? "Done" : "Not done"}
@@ -97,13 +103,6 @@ export function ChecklistItems({
               </span>
             )}
           </span>
-          <IconTip label="Docs">
-            <Button size="icon-sm" variant="ghost" asChild>
-              <a href={docsUrl(item.docs)} target="_blank" rel="noreferrer">
-                <BookOpen className="size-3.5" />
-              </a>
-            </Button>
-          </IconTip>
           {!item.done && (
             <Button size="sm" variant="outline" asChild>
               <Link to={item.to as never} onClick={onNavigate}>
@@ -111,6 +110,13 @@ export function ChecklistItems({
               </Link>
             </Button>
           )}
+          <IconTip label="Docs">
+            <Button size="icon-sm" variant="ghost" asChild>
+              <a href={docsUrl(item.docs)} target="_blank" rel="noreferrer">
+                <BookOpen className="size-3.5" />
+              </a>
+            </Button>
+          </IconTip>
         </li>
       ))}
     </ul>
