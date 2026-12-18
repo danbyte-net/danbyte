@@ -1,25 +1,49 @@
 {
   "version": "0.21.0",
   "date": "2026-12-18",
-  "title": "3D models and the device library",
+  "title": "3D models, cable ways and the device library",
   "items": [
     {
       "title": "3D device models",
-      "body": "Devices in racks and DIN cabinets are drawn from real 3D models, with working ports and LEDs.",
+      "body": "Racks and rooms draw devices from real 3D models, with clickable ports, lit LEDs and the parts seated in them.",
       "to": "/floorplans",
-      "docs": "features/floor-plans/#the-3d-room-view"
+      "docs": "features/floor-plans/#the-3d-room-view",
+      "image": "models.webp"
     },
     {
       "title": "Device library",
-      "body": "Browse the public library and install model packs from Settings.",
+      "body": "Browse the public library in Settings and install model packs for your hardware.",
       "to": "/settings/device-library/browse",
-      "docs": "dcim/model-packs/#browse-the-library"
+      "docs": "dcim/model-packs/#browse-the-library",
+      "image": "library.webp"
     },
     {
-      "title": "Siemens industrial pack",
-      "body": "S7-1500, ET 200 and SCALANCE, on S7 and TS 35 rails.",
-      "to": "/settings/device-library/browse",
-      "docs": "dcim/cabinets/"
+      "title": "Cable ways",
+      "body": "Cables run through a rack's managers and pathways in 3D. Danbyte proposes the way and shows how full each manager is.",
+      "to": "/racks",
+      "docs": "dcim/racks/#pathways",
+      "image": "cable-ways.webp"
+    },
+    {
+      "title": "Switch stacks in 3D",
+      "body": "A stack draws as one unit with its stacking and StackPower cables, on the virtual chassis page and in the rack.",
+      "to": "/virtual-chassis",
+      "docs": "dcim/virtual-chassis/",
+      "image": "stacks.webp"
+    },
+    {
+      "title": "DIN cabinets and Siemens industrial",
+      "body": "Cabinets draw their devices as 3D models. A new pack brings S7-1500, ET 200 and SCALANCE on S7 and TS 35 rails.",
+      "to": "/cabinets",
+      "docs": "dcim/cabinets/",
+      "image": "siemens.webp"
+    },
+    {
+      "title": "Pluggables and inventory",
+      "body": "Transceivers and cords have their own pages, and Inventory lists every item and installed module in one place.",
+      "to": "/inventory",
+      "docs": "dcim/pluggables/",
+      "image": "pluggables.webp"
     },
     {
       "title": "Floor plan view defaults",
