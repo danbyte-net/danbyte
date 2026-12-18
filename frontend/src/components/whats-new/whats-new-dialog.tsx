@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, ExternalLink } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { Me } from "@/lib/api"
@@ -142,7 +142,7 @@ export function WhatsNew({
   if (!open) return null
   return (
     <Dialog open onOpenChange={(o) => !o && close()}>
-      <DialogContent size="2xl" showCloseButton={false}>
+      <DialogContent size="lg" showCloseButton={false}>
         {state.isPending || state.isError ? (
           <div className="w-[min(39rem,calc(100vw-5rem))]">
             <DialogTitle className="sr-only">What&rsquo;s new</DialogTitle>
@@ -268,7 +268,7 @@ function ReleaseSection({
   onNavigate: () => void
 }) {
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       {heading && (
         <h3 className="flex items-baseline gap-2 border-b border-border pb-1.5 text-sm">
           <span className="font-mono font-medium">{release.version}</span>
@@ -284,16 +284,18 @@ function ReleaseSection({
           )}
         </h3>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <ul className="list-disc space-y-2 pl-5 text-sm marker:text-muted-foreground">
         {release.items.map((item) => (
-          <HighlightCard key={item.title} item={item} onNavigate={onNavigate} />
+          <ChangeLine key={item.title} item={item} onNavigate={onNavigate} />
         ))}
-      </div>
+      </ul>
     </section>
   )
 }
 
-function HighlightCard({
+/** One change: its name (a link to the page when it has one), a line about
+ * it, and its docs page. */
+function ChangeLine({
   item,
   onNavigate,
 }: {
@@ -301,45 +303,32 @@ function HighlightCard({
   onNavigate: () => void
 }) {
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-      {item.image && (
-        <img
-          src={item.image}
-          alt=""
-          loading="lazy"
-          className="aspect-video w-full border-b border-border bg-muted object-cover"
-        />
+    <li>
+      {item.to ? (
+        <Link
+          to={item.to as never}
+          className="link font-medium"
+          onClick={onNavigate}
+        >
+          {item.title}
+        </Link>
+      ) : (
+        <span className="font-medium">{item.title}</span>
       )}
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <h4 className="text-sm font-medium">{item.title}</h4>
-        <p className="line-clamp-2 text-xs text-muted-foreground">
-          {item.body}
-        </p>
-        {(item.to || item.docs) && (
-          <div className="mt-auto flex items-center gap-3 pt-2 text-xs">
-            {item.to && (
-              <Link
-                to={item.to as never}
-                className="link inline-flex items-center gap-1 font-medium whitespace-nowrap"
-                onClick={onNavigate}
-              >
-                Show me
-                <ArrowRight className="size-3" />
-              </Link>
-            )}
-            {item.docs && (
-              <a
-                href={docsUrl(item.docs)}
-                target="_blank"
-                rel="noreferrer"
-                className="link whitespace-nowrap text-muted-foreground"
-              >
-                Docs
-              </a>
-            )}
-          </div>
-        )}
-      </div>
-    </article>
+      <span className="text-muted-foreground">: {item.body}</span>
+      {item.docs && (
+        <>
+          {" "}
+          <a
+            href={docsUrl(item.docs)}
+            target="_blank"
+            rel="noreferrer"
+            className="link text-xs whitespace-nowrap text-muted-foreground"
+          >
+            Docs
+          </a>
+        </>
+      )}
+    </li>
   )
 }

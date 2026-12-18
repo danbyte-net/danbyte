@@ -1,9 +1,9 @@
 """What's new: the highlights of the releases a user has not seen yet.
 
 Content ships with the code, so it works offline: one JSON file per release
-in this folder, ``<version>.json`` (``0.21.0.json``), with pictures under
-``frontend/public/whats-new/<version>/``. See docs/features/whats-new.md for
-the format.
+in this folder, ``<version>.json`` (``0.21.0.json``). A release is a short
+change list: a title and one line per item. See docs/features/whats-new.md
+for the format.
 
 Versions are compared as releases. A dev or pre-release build counts as the
 release it leads to (``0.21.0-dev3`` is ``0.21.0``, via
@@ -40,12 +40,9 @@ log = logging.getLogger(__name__)
 
 CONTENT_DIR = Path(__file__).resolve().parent
 #: Where a release's pictures live, relative to the repo root.
-IMAGE_ROOT = Path("frontend") / "public" / "whats-new"
-MAX_IMAGES = 6
 AUDIENCES = ("all", "admin")
 
 _RELEASE = re.compile(r"^\d+\.\d+\.\d+$")
-_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$")
 
 
 class WhatsNewError(ValueError):
@@ -58,7 +55,6 @@ class Item:
     body: str
     to: str = ""
     docs: str = ""
-    image: str = ""
     audience: str = "all"
 
 
@@ -81,7 +77,6 @@ class Release:
                     "body": i.body,
                     "to": i.to or None,
                     "docs": i.docs or None,
-                    "image": f"/whats-new/{self.version}/{i.image}" if i.image else None,
                     "audience": i.audience,
                 }
                 for i in self.items
@@ -129,7 +124,7 @@ def parse_release(raw, name: str = "") -> Release:
         at = f"{where} item {n}"
         if not isinstance(it, dict):
             raise WhatsNewError(f"{at}: expected an object")
-        unknown = set(it) - {"title", "body", "to", "docs", "image", "audience"}
+        unknown = set(it) - {"title", "body", "to", "docs", "audience"}
         if unknown:
             raise WhatsNewError(f"{at}: unknown keys {sorted(unknown)}")
         to = _text(it, "to", at)
@@ -138,19 +133,14 @@ def parse_release(raw, name: str = "") -> Release:
         docs = _text(it, "docs", at)
         if docs and (docs.startswith("/") or "://" in docs or ".." in docs):
             raise WhatsNewError(f"{at}: docs must be a docs path like features/whats-new/")
-        image = _text(it, "image", at)
-        if image and not _IMAGE.match(image):
-            raise WhatsNewError(f"{at}: image must be a .webp file name")
         audience = _text(it, "audience", at) or "all"
         if audience not in AUDIENCES:
             raise WhatsNewError(f"{at}: audience must be all or admin")
         items.append(Item(
             title=_text(it, "title", at, required=True),
             body=_text(it, "body", at, required=True),
-            to=to, docs=docs, image=image, audience=audience,
+            to=to, docs=docs, audience=audience,
         ))
-    if sum(1 for i in items if i.image) > MAX_IMAGES:
-        raise WhatsNewError(f"{where}: at most {MAX_IMAGES} images a release")
     return Release(version=version, date=day, title=title, items=tuple(items))
 
 

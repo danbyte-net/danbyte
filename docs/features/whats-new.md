@@ -4,10 +4,10 @@ icon: lucide/sparkles
 
 # What's new
 
-After an update, everyone gets one dialog with the highlights of the
-releases they missed - a few cards with a picture, a title, two lines and a
-**Show me** link to the page. Nobody has to read release notes to find out
-what changed, and installs on automatic updates hear about it too.
+After an update, everyone gets one dialog with a short change list for the
+releases they missed: a name and one line per change, the name linking to
+its page. Nobody has to read release notes to find out what changed, and
+installs on automatic updates hear about it too.
 
 The highlights ship inside the release, so the dialog works offline.
 
@@ -18,8 +18,8 @@ sign-in or two-factor page, never on top of another dialog and never while
 first-time setup is open or due. It shows:
 
 - the version and the release date at the top,
-- a card per highlight: an optional picture, the title, at most two lines,
-  **Show me** (goes to the page and closes the dialog) and **Docs**,
+- one line per change: its name (a link that goes to the page and closes
+  the dialog), a sentence about it and **Docs**,
 - several missed releases one under the other, each under its version, the
   newest first,
 - for deployment admins with [post-upgrade steps](../getting-started/upgrading.md#after-an-upgrade)
@@ -28,7 +28,7 @@ first-time setup is open or due. It shows:
   (hidden while the install is airgapped),
 - **Don't show after updates** and **Close**.
 
-However it is closed - Close, Escape, a click outside, Show me - the
+However it is closed - Close, Escape, a click outside, a change's link - the
 releases it showed count as seen, and it does not open by itself for them
 again.
 
@@ -70,9 +70,7 @@ instead.
 ## Writing a release's highlights
 
 One file per release in `core/whats_new/`, named after the release:
-`core/whats_new/0.21.0.json`. Pictures go in
-`frontend/public/whats-new/<version>/`, WebP, at most six a release, drawn
-16:9.
+`core/whats_new/0.21.0.json`. Keep it to a handful of lines.
 
 ```json
 {
@@ -85,7 +83,6 @@ One file per release in `core/whats_new/`, named after the release:
       "body": "Devices in racks and DIN cabinets are drawn from real 3D models, with working ports and LEDs.",
       "to": "/floorplans",
       "docs": "features/floor-plans/#the-3d-room-view",
-      "image": "3d-models.webp",
       "audience": "all"
     }
   ]
@@ -99,15 +96,13 @@ One file per release in `core/whats_new/`, named after the release:
 | `title` | | A few words for the release, shown beside its version when several stack. |
 | `items` | required | The highlights, in order. |
 | `items[].title` | required | A few words. |
-| `items[].body` | required | One sentence; the card shows two lines. |
-| `items[].to` | | An app path for **Show me** (`/floorplans`). |
+| `items[].body` | required | One sentence. |
+| `items[].to` | | An app path the name links to (`/floorplans`). |
 | `items[].docs` | | A docs path for **Docs** (`dcim/model-packs/#browse-the-library`). |
-| `items[].image` | | A `.webp` file name in the release's picture folder. A card without one is text only. |
 | `items[].audience` | | `all` (default) or `admin`. |
 
 `core/tests_whats_new.py` checks every shipped file: it parses, the version
-is unique, every `to` is a route of the app, every `docs` page exists and
-every picture is there.
+is unique, every `to` is a route of the app and every `docs` page exists.
 
 ## API
 
@@ -116,7 +111,7 @@ items, and none of it is tenant data.
 
 | Endpoint | |
 |---|---|
-| `GET /api/whats-new/` | `{current, seen, pending, history, muted, enabled}`, plus `pending_upgrade_notes` (a count) for deployment admins. `pending` and `history` are releases, newest first: `{version, date, title, release_url, items: [{title, body, to, docs, image, audience}]}`. `release_url` is null while airgapped; `image` is the served path. |
+| `GET /api/whats-new/` | `{current, seen, pending, history, muted, enabled}`, plus `pending_upgrade_notes` (a count) for deployment admins. `pending` and `history` are releases, newest first: `{version, date, title, release_url, items: [{title, body, to, docs, audience}]}`. `release_url` is null while airgapped. |
 | `POST /api/whats-new/seen/` | Marks the running release seen; `seen` only moves forward and a repeat changes nothing. `{"muted": true}` also stores the per-user switch, `"advance": false` stores the switch alone. Answers the same payload. |
 
 The frontend opens the dialog from anywhere with `openWhatsNew()`

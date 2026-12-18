@@ -54,6 +54,8 @@ const UNMIGRATED_FORMS = new Set<string>([
   // port and files it at a site, or the reverse - several writes in
   // sequence, not one object's form.
   "components/stock-place.tsx",
+  // Marks a release's change list as read: a per-user note, not an object.
+  "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and
   // editing floor-plan tiles both write positions as you move things.
   "components/floorplan3d/scene.tsx",

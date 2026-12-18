@@ -7,49 +7,49 @@
       "title": "3D device models",
       "body": "Racks and rooms draw devices from real 3D models, with clickable ports, lit LEDs and the parts seated in them.",
       "to": "/floorplans",
-      "docs": "features/floor-plans/#the-3d-room-view",
-      "image": "models.webp"
+      "docs": "features/floor-plans/#the-3d-room-view"
     },
     {
       "title": "Device library",
       "body": "Browse the public library in Settings and install model packs for your hardware.",
       "to": "/settings/device-library/browse",
-      "docs": "dcim/model-packs/#browse-the-library",
-      "image": "library.webp"
+      "docs": "dcim/model-packs/#browse-the-library"
     },
     {
       "title": "Cable ways",
       "body": "Cables run through a rack's managers and pathways in 3D. Danbyte proposes the way and shows how full each manager is.",
       "to": "/racks",
-      "docs": "dcim/racks/#pathways",
-      "image": "cable-ways.webp"
+      "docs": "dcim/racks/#pathways"
     },
     {
       "title": "Switch stacks in 3D",
       "body": "A stack draws as one unit with its stacking and StackPower cables, on the virtual chassis page and in the rack.",
       "to": "/virtual-chassis",
-      "docs": "dcim/virtual-chassis/",
-      "image": "stacks.webp"
+      "docs": "dcim/virtual-chassis/"
     },
     {
       "title": "DIN cabinets and Siemens industrial",
       "body": "Cabinets draw their devices as 3D models. A new pack brings S7-1500, ET 200 and SCALANCE on S7 and TS 35 rails.",
       "to": "/cabinets",
-      "docs": "dcim/cabinets/",
-      "image": "siemens.webp"
+      "docs": "dcim/cabinets/"
     },
     {
       "title": "Pluggables and inventory",
       "body": "Transceivers and cords have their own pages, and Inventory lists every item and installed module in one place.",
       "to": "/inventory",
-      "docs": "dcim/pluggables/",
-      "image": "pluggables.webp"
+      "docs": "dcim/pluggables/"
     },
     {
       "title": "Floor plan view defaults",
       "body": "Save how a plan opens, per plan, without reloading it.",
       "to": "/floorplans",
       "docs": "features/floor-plans/#view-defaults"
+    },
+    {
+      "title": "Setup and getting started",
+      "body": "A new first-time setup, a list of recommended next steps, and this list after every update.",
+      "to": "/settings/preferences",
+      "docs": "features/onboarding/"
     }
   ]
 }

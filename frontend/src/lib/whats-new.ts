@@ -12,7 +12,6 @@ export interface WhatsNewItem {
   /** A docs path, e.g. `features/whats-new/`. */
   docs: string | null
   /** A served path under /whats-new/<version>/. */
-  image: string | null
   audience: "all" | "admin"
 }
 

@@ -1,8 +1,9 @@
-import { ListChecks, Rocket } from "lucide-react"
+import { ListChecks, Rocket, Sparkles } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { SettingsCard } from "@/components/settings/settings-card"
+import { openWhatsNew } from "@/lib/whats-new"
 
 import { openGettingStarted } from "./checklist"
 import { openSetupWizard } from "./setup-wizard"
@@ -28,6 +29,12 @@ export const GUIDES: Guide[] = [
     label: "Show getting started",
     icon: ListChecks,
     open: openGettingStarted,
+  },
+  {
+    id: "whats-new",
+    label: "Show what's new",
+    icon: Sparkles,
+    open: openWhatsNew,
   },
 ]
 

@@ -59,13 +59,6 @@ class ShippedContentTests(SimpleTestCase):
                     self.assertTrue(_route_exists(item.to, routes),
                                     f"{rel.version}: {item.title} → {item.to}")
 
-    def test_every_image_exists(self):
-        for rel in wn.load_strict():
-            for item in rel.items:
-                if item.image:
-                    path = ROOT / wn.IMAGE_ROOT / rel.version / item.image
-                    self.assertTrue(path.is_file(), f"{rel.version}: {path}")
-
     def test_every_docs_link_has_a_page(self):
         for rel in wn.load_strict():
             for item in rel.items:
@@ -93,11 +86,11 @@ class ParserTests(SimpleTestCase):
 
     def test_a_good_release(self):
         rel = wn.parse_release(_release("1.2.0", {"title": "A", "body": "b", "to": "/x",
-                                                  "image": "a.webp", "audience": "admin"}),
+                                                  "audience": "admin"}),
                                "1.2.0.json")
         self.assertEqual(rel.items[0].audience, "admin")
         d = rel.as_dict(admin=True, release_url=None)
-        self.assertEqual(d["items"][0]["image"], "/whats-new/1.2.0/a.webp")
+        self.assertEqual(d["items"][0]["to"], "/x")
         self.assertEqual(rel.as_dict(admin=False, release_url=None)["items"], [])
 
     def test_rejects_what_does_not_follow_the_format(self):
@@ -108,11 +101,8 @@ class ParserTests(SimpleTestCase):
         self._bad({**_release("1.2.0"), "extra": 1})
         self._bad(_release("1.2.0", {"title": "A", "body": "b", "audience": "ops"}))
         self._bad(_release("1.2.0", {"title": "A", "body": "b", "to": "https://x"}))
-        self._bad(_release("1.2.0", {"title": "A", "body": "b", "image": "a.png"}))
-        self._bad(_release("1.2.0", {"title": "A", "body": "b", "image": "../a.webp"}))
+        self._bad(_release("1.2.0", {"title": "A", "body": "b", "image": "a.webp"}))
         self._bad(_release("1.2.0", {"title": "", "body": "b"}))
-        self._bad(_release("1.2.0", *[{"title": f"{n}", "body": "b", "image": f"{n}.webp"}
-                                      for n in range(7)]))
 
     def test_a_version_shipped_twice_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

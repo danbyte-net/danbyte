@@ -21,7 +21,6 @@ const rel = (version: string): WhatsNewRelease => ({
       body: "B",
       to: null,
       docs: null,
-      image: null,
       audience: "all",
     },
   ],

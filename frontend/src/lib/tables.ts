@@ -189,6 +189,8 @@ const ROWS: Row[] = [
   ["model-packs", "3D model packs", "DCIM", "/api/model-packs/"],
   ["model-pack-types", "3D model pack · Types", "DCIM", null, sub],
   ["model-pack-findings", "3D model pack · Checks", "DCIM", null, sub],
+  ["model-pack-library", "Device library · Packs", "DCIM", null, sub],
+  ["model-pack-library-devices", "Device library · Devices", "DCIM", null, sub],
   ["model-pack-parts", "3D model pack · Models", "DCIM", null, sub],
   ["virtual-chassis", "Virtual chassis", "DCIM", "/api/virtual-chassis/"],
   ["racks", "Racks", "DCIM", "/api/racks/", { ioType: "rack" }],

@@ -71,7 +71,6 @@ const rel = (
       body: "Drawn from real models.",
       to: "/floorplans",
       docs: null,
-      image: null,
       audience: "all",
     },
   ],
@@ -137,7 +136,6 @@ describe("WhatsNew", () => {
     mount()
     expect(await screen.findByText("Maps 0.21.0")).toBeTruthy()
     expect(screen.getByText(/Danbyte 0\.21\.0/)).toBeTruthy()
-    expect(document.querySelector("img")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     await waitFor(() => expect(seenCalls()).toEqual([{}]))
     expect(screen.queryByText("Maps 0.21.0")).toBeNull()
@@ -208,26 +206,13 @@ describe("WhatsNew", () => {
     await waitFor(() => expect(seenCalls()).toEqual([{ muted: true }]))
   })
 
-  it("Show me closes the dialog and marks it seen", async () => {
+  it("following a change closes the dialog and marks it seen", async () => {
     serve(state())
     mount()
     await screen.findByText("Maps 0.21.0")
-    fireEvent.click(screen.getByText("Show me"))
+    fireEvent.click(screen.getByText("Maps 0.21.0"))
     await waitFor(() => expect(seenCalls()).toEqual([{}]))
     expect(screen.queryByText("Maps 0.21.0")).toBeNull()
-  })
-
-  it("draws a picture when an item has one", async () => {
-    const withImage = rel("0.21.0")
-    withImage.items = [
-      { ...withImage.items[0], image: "/whats-new/0.21.0/maps.webp" },
-    ]
-    serve(state({ pending: [withImage] }))
-    mount()
-    await screen.findByText("Maps 0.21.0")
-    expect(document.querySelector("img")?.getAttribute("src")).toBe(
-      "/whats-new/0.21.0/maps.webp"
-    )
   })
 
   it("links the release notes, and hides them offline", async () => {
