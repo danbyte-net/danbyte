@@ -22,6 +22,7 @@ import { PasswordSection } from "@/components/password-section"
 import { ApiTokensSection } from "@/components/api-tokens-section"
 import { SidebarCard } from "@/components/settings/sidebar-card"
 import { WhatsNewPrefCard } from "@/components/settings/whats-new-cards"
+import { GuidesCard } from "@/components/setup/guides-card"
 import {
   SettingsCard,
   SettingsGrid,
@@ -57,6 +58,7 @@ function PreferencesPage() {
         <SiteMapCard />
         <TwoFactorSection />
         <ApiTokensSection />
+        <GuidesCard />
       </SettingsGrid>
       {/* Full width: the editor and its preview sit side by side. */}
       <SidebarCard />
@@ -95,7 +97,7 @@ const DATE_FORMAT_OPTIONS = [
 // Theme and link styling live in the browser (providers, not server
 // preferences) and apply as you pick them, so this card has no Save.
 function AppearanceCard() {
-  const { theme, toggleTheme } = useTheme()
+  const { mode, setMode } = useTheme()
   const { linkIcons, setLinkIcons, linkColor, setLinkColor } = useLinkPrefs()
   return (
     <SettingsCard
@@ -104,13 +106,14 @@ function AppearanceCard() {
     >
       <FormSelect
         label="Theme"
-        value={theme}
+        value={mode}
         onChange={(v) => {
-          if (v && v !== theme) toggleTheme()
+          if (v === "light" || v === "dark" || v === "system") setMode(v)
         }}
         options={[
           { value: "light", label: "Light" },
           { value: "dark", label: "Dark" },
+          { value: "system", label: "System" },
         ]}
       />
       <FormCheckbox

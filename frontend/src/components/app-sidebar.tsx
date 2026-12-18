@@ -160,6 +160,7 @@ import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
 import { openWhatsNew } from "@/lib/whats-new"
+import { openGettingStarted } from "@/components/setup/checklist"
 import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
@@ -2472,6 +2473,10 @@ function UserMenu() {
             <SlidersHorizontal className="size-4" />
             Preferences
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={openGettingStarted}>
+          <ListChecks className="size-4" />
+          Getting started
         </DropdownMenuItem>
         {canManage && (
           <DropdownMenuItem asChild>
