@@ -14,8 +14,9 @@ from .devicetype_import import (
     is_github_dir,
     positionize,
     to_raw_url,
+    with_member_tokens,
 )
-from .models import DeviceType
+from .models import DeviceType, ModuleType, render_module_component
 
 User = get_user_model()
 
@@ -84,7 +85,18 @@ class HelperTests(APITestCase):
         self.assertEqual(positionize("xe-0/0/0"), "xe-{position:0}/0/0")
         # No leading slot segment → untouched.
         self.assertEqual(positionize("con0"), "con0")
+        # Allied Telesis: member.module.port, with dots.
+        self.assertEqual(positionize("port1.0.27"), "port{position}.0.27")
+        self.assertEqual(positionize("vlan1.10"), "vlan1.10")
+        self.assertEqual(positionize("eth0"), "eth0")
         self.assertEqual(positionize("Ethernet48"), "Ethernet48")
+
+    def test_with_member_tokens(self):
+        self.assertEqual(
+            with_member_tokens({"a": [{"name": "Gi{vc_position:1}/0/1"}, "ge-{vc_position:0}/0",
+                                      "x{vc_position}", "{vc_position:3}", "Gi1/0/1", 5, None]}),
+            {"a": [{"name": "Gi{position}/0/1"}, "ge-{position:0}/0",
+                   "x{position:0}", "{position:3}", "Gi1/0/1", 5, None]})
 
     def test_to_raw_url(self):
         self.assertEqual(
@@ -291,6 +303,23 @@ class ImportEndpointTests(APITestCase):
         mgmt = dt.interface_templates.get(name="GigabitEthernet0/0")
         self.assertTrue(mgmt.mgmt_only)
 
+    def test_library_port_types_are_kept_exactly(self):
+        # Community library types (polish, VSFF, URM) are offered as they are.
+        from .dcim_choices import FRONT_PORT_TYPE_CHOICES, flatten_choices
+
+        doc = (PANEL_YAML.replace("24-port LC panel", "UPC panel")
+               .replace("type: lc\n    positions", "type: urm-p2\n    positions")
+               .replace("type: lc\n", "type: lc-upc\n", 1)
+               .replace("type: lc\n", "type: sn\n", 1))
+        r = self._import([doc]).json()["results"][0]
+        self.assertTrue(r["ok"], r)
+        dt = DeviceType.objects.get(tenant=self.tenant, name="UPC panel")
+        fronts = dict(dt.front_port_templates.values_list("name", "type"))
+        self.assertEqual(fronts, {"F1": "lc-upc", "F2": "sn"})
+        self.assertEqual(dt.rear_port_templates.get().type, "urm-p2")
+        offered = {v for v, _ in flatten_choices(FRONT_PORT_TYPE_CHOICES)}
+        self.assertLessEqual({"lc-upc", "sn", "urm-p2"}, offered)
+
     def test_weight_and_elevation_images(self):
         from unittest.mock import patch
 
@@ -321,6 +350,30 @@ class ImportEndpointTests(APITestCase):
         self.assertIn("GigabitEthernet{position:0}/0", names)
         # Console con0 has no slot segment - untouched.
         self.assertEqual(dt.console_port_templates.filter(name="con0").count(), 1)
+
+    def test_netbox_member_token_is_read_as_danbytes(self):
+        """NetBox's library writes stackable types with {vc_position:1}."""
+        text = SAMPLE_YAML.replace("Ethernet1/", "Ethernet{vc_position:1}/")
+        for stack in (False, True):
+            r = self._import([text], stack=stack).json()["results"][0]
+            self.assertTrue(r["ok"], r)
+            dt = DeviceType.objects.get(tenant=self.tenant, name="Catalyst 9300-48P")
+            names = set(dt.interface_templates.values_list("name", flat=True))
+            self.assertIn("GigabitEthernet{position}/0/1", names)
+            self.assertIn("TenGigabitEthernet{position}/1/1", names)
+            dt.delete()
+
+    def test_netbox_member_token_on_a_module_type(self):
+        r = self._import(["manufacturer: Cisco\nmodel: NM-4X\ninterfaces:\n"
+                          "  - name: TenGigabitEthernet{vc_position:1}/{module}/1\n"
+                          "    type: 10gbase-x-sfpp\n"]).json()["results"][0]
+        self.assertTrue(r["ok"], r)
+        mt = ModuleType.objects.get(tenant=self.tenant, name="NM-4X")
+        name = mt.interface_templates.get().name
+        self.assertEqual(name, "TenGigabitEthernet{position}/{module}/1")
+        self.assertEqual(render_module_component(name, "1", 2, "{position}"),
+                         "TenGigabitEthernet2/1/1")
+        self.assertEqual(render_module_component(name, "1", None), "TenGigabitEthernet1/1/1")
 
     def test_front_rear_port_mapping(self):
         resp = self._import([PANEL_YAML])

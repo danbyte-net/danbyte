@@ -128,6 +128,8 @@ beforeEach(() => {
   hour = HOUR
   apiMock.mockReset()
   apiMock.mockImplementation((path, init) => {
+    if (path === "/api/integrations/enabled/")
+      return Promise.resolve({ prtg: true })
     if (path.startsWith("/api/prtg/sensor-pins/")) {
       if (init?.method === "DELETE") return Promise.resolve(null)
       return Promise.resolve({
@@ -294,6 +296,26 @@ describe("PinnedSensorsCard", () => {
     pins = []
     const { container } = mount()
     await waitFor(() => expect(apiMock).toHaveBeenCalled())
+    expect(
+      container.querySelector("[data-testid=prtg-pinned-sensors]")
+    ).toBeNull()
+  })
+
+  it("asks no PRTG endpoint while the integration is off", async () => {
+    const base = apiMock.getMockImplementation()!
+    apiMock.mockImplementation((path, init) =>
+      path === "/api/integrations/enabled/"
+        ? Promise.resolve({ prtg: false })
+        : base(path, init)
+    )
+    const { container } = mount()
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/api/integrations/enabled/")
+    )
+    await new Promise((r) => setTimeout(r, 50))
+    expect(
+      apiMock.mock.calls.filter(([p]) => p.startsWith("/api/prtg/"))
+    ).toHaveLength(0)
     expect(
       container.querySelector("[data-testid=prtg-pinned-sensors]")
     ).toBeNull()

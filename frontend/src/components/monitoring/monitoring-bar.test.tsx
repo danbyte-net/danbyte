@@ -149,6 +149,8 @@ function answer({
   id?: string
 } = {}) {
   apiMock.mockImplementation((path) => {
+    if (path === "/api/integrations/enabled/")
+      return Promise.resolve({ prtg: true })
     if (path === "/api/monitoring/status/")
       return Promise.resolve({ statuses: checks ? { [id]: checks } : {} })
     if (path.startsWith("/api/zabbix/host-status/"))
@@ -204,6 +206,8 @@ describe("MonitoringBar", () => {
     mountWithRouter(() => (
       <MonitoringBar target={{ device: "d1" }} notify={{ device: "d1" }} />
     ))
+    // PRTG is asked once the integration toggles are read: wait for all four.
+    await screen.findByTestId("monitoring-view-all")
     await waitFor(() => expect(problems()).toHaveLength(3))
     expect(screen.getByTestId("monitoring-overall").textContent).toBe("Down")
     // One request for the checks, with their detail.

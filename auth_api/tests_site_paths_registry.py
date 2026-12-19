@@ -25,6 +25,8 @@ from auth_api.models import ObjectPermission, UserProfile
 from auth_api.object_types import _registry
 from auth_api.site_paths import (
     CATALOG_SITE_PATHS,
+    GENERIC_LINK_SCOPED,
+    GENERIC_LINK_SCOPING,
     SITE_PATH_EXEMPT,
     SITE_PATH_EXEMPT_CATALOGS,
     SITE_PATHS,
@@ -226,6 +228,24 @@ VULN_EXCEPTIONS = importlib.import_module(
 DEPENDENCIES = importlib.import_module(
     "auth_api.migrations.0054_site_roles_device_dependencies"
 )
+MODULE_POWER = importlib.import_module(
+    "auth_api.migrations.0055_site_roles_module_power_ports"
+)
+ACCESSORIES = importlib.import_module(
+    "auth_api.migrations.0056_site_roles_accessory_types"
+)
+PATHWAYS = importlib.import_module(
+    "auth_api.migrations.0057_site_roles_rack_pathways"
+)
+CABLE_WAYS = importlib.import_module(
+    "auth_api.migrations.0058_site_roles_cable_ways"
+)
+MODULE_PANEL_PORTS = importlib.import_module(
+    "auth_api.migrations.0059_site_roles_module_front_rear_ports"
+)
+MODULE_TYPE_LOCALITY = importlib.import_module(
+    "auth_api.migrations.0060_site_roles_module_type_locality"
+)
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -341,11 +361,14 @@ class SiteRoleUpgradeTests(TestCase):
             | set(PATHS.NEW_TYPES)
             | set(ROUTING_ROWS.NEW_TYPES)
             | set(VULN_EXCEPTIONS.NEW_TYPES)
-            | set(DEPENDENCIES.NEW_TYPES),
+            | set(DEPENDENCIES.NEW_TYPES)
+            | set(PATHWAYS.NEW_TYPES)
+            | set(CABLE_WAYS.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
-            MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES,
+            MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
+            | MODULE_TYPE_LOCALITY.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -414,6 +437,8 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + OUTLINES.NEW_CATALOGS + AREA_TYPES.NEW_CATALOGS
                 + ROUTING_ROWS.NEW_CATALOGS + RPKI.NEW_CATALOGS
                 + SENSITIVITY.NEW_CATALOGS + DEPENDENCIES.NEW_CATALOGS
+                + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
+                + MODULE_PANEL_PORTS.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -720,12 +745,8 @@ def _routed_viewsets():
     return out
 
 
-class RoutedViewsetsRestrictTests(TestCase):
-    """#426: every routed viewset of a site-scoped type runs its queryset
-    through the RBAC row restriction for each action. A viewset that built
-    its own queryset and returned it unrestricted ignored site limits and row
-    constraints - circuit, tunnel and L2VPN terminations and redistributions
-    listed, read and deleted another site's rows."""
+class _RoutedViewBase(TestCase):
+    """A site-A-limited user, and a routed viewset set up for one action."""
 
     ACTIONS = (
         ("list", "get", "view"),
@@ -758,6 +779,14 @@ class RoutedViewsetsRestrictTests(TestCase):
         view.request = Request(raw)
         view.request.user = self.user
         return view
+
+
+class RoutedViewsetsRestrictTests(_RoutedViewBase):
+    """#426: every routed viewset of a site-scoped type runs its queryset
+    through the RBAC row restriction for each action. A viewset that built
+    its own queryset and returned it unrestricted ignored site limits and row
+    constraints - circuit, tunnel and L2VPN terminations and redistributions
+    listed, read and deleted another site's rows."""
 
     maxDiff = None
 
@@ -902,3 +931,182 @@ class SiteRoleDependencyUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         self.assertNotIn("devicedependency", catalog.object_types)
         self.assertEqual(len(view.object_types), len(set(view.object_types)))
         self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleModulePowerUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0055 gives the viewers and the editors' catalog view module power
+    port templates; editors do not write them."""
+
+    def test_roles_gain_module_power_port_templates(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES):
+            mod.forwards(django_apps, None)
+        MODULE_POWER.forwards(django_apps, None)
+        MODULE_POWER.forwards(django_apps, None)
+        for perm in (view, edit, catalog, custom):
+            perm.refresh_from_db()
+        self.assertIn("modulepowerporttemplate", view.object_types)
+        self.assertNotIn("modulepowerporttemplate", edit.object_types)
+        self.assertIn("modulepowerporttemplate", catalog.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleAccessoryUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0056 gives the viewers and the editors' catalog view accessory
+    types; editors do not write them."""
+
+    def test_roles_gain_accessory_types(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER):
+            mod.forwards(django_apps, None)
+        ACCESSORIES.forwards(django_apps, None)
+        ACCESSORIES.forwards(django_apps, None)
+        for perm in (view, edit, catalog):
+            perm.refresh_from_db()
+        self.assertIn("accessorytype", view.object_types)
+        self.assertNotIn("accessorytype", edit.object_types)
+        self.assertIn("accessorytype", catalog.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
+
+
+class SiteRolePathwayUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0057 gives the site viewers and editors rack pathways."""
+
+    def test_roles_gain_rack_pathways(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES):
+            mod.forwards(django_apps, None)
+        PATHWAYS.forwards(django_apps, None)
+        PATHWAYS.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("rackpathway", view.object_types)
+        self.assertIn("rackpathway", edit.object_types)
+        self.assertEqual(len(edit.object_types), len(set(edit.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleCableWayUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0058 gives the site viewers and editors cable ways."""
+
+    def test_roles_gain_cable_ways(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS):
+            mod.forwards(django_apps, None)
+        CABLE_WAYS.forwards(django_apps, None)
+        CABLE_WAYS.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("cableway", view.object_types)
+        self.assertIn("cableway", edit.object_types)
+        self.assertEqual(len(edit.object_types), len(set(edit.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleModulePanelPortUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0059 gives the viewers and the editors' catalog view module front and
+    rear port templates (#544); editors do not write them."""
+
+    def test_roles_gain_module_front_rear_port_templates(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS):
+            mod.forwards(django_apps, None)
+        MODULE_PANEL_PORTS.forwards(django_apps, None)
+        MODULE_PANEL_PORTS.forwards(django_apps, None)
+        for perm in (view, edit, catalog, custom):
+            perm.refresh_from_db()
+        for slug in ("modulefrontporttemplate", "modulerearporttemplate"):
+            self.assertIn(slug, view.object_types)
+            self.assertNotIn(slug, edit.object_types)
+            self.assertIn(slug, catalog.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+def _generic_link_models():
+    """Every model that names its object generically by ``object_id``."""
+    return {
+        m._meta.label_lower: m
+        for m in django_apps.get_models()
+        if any(f.name == "object_id" for f in m._meta.concrete_fields)
+    }
+
+
+class GenericLinkScopingTests(_RoutedViewBase):
+    """A row that points at its object through ``(object_type, object_id)``
+    has no foreign key for SITE_PATHS to follow, so the FK checks above miss
+    it: documents, contact and certificate assignments, maintenance impacts,
+    planned changes and task links all listed, read, edited and deleted
+    other sites' rows for a site-limited user. Every such model declares how
+    it is scoped, and the ones scoped by their viewset are checked here."""
+
+    def test_every_generic_link_model_declares_its_scoping(self):
+        models = _generic_link_models()
+        self.assertEqual(
+            sorted(set(models) - set(GENERIC_LINK_SCOPING)), [],
+            "These models name an object by object_id but say nothing about "
+            "site scope. Cut their viewsets with audit.api.scope_generic_links "
+            "and add them to auth_api.site_paths.GENERIC_LINK_SCOPING.",
+        )
+        self.assertEqual(sorted(set(GENERIC_LINK_SCOPING) - set(models)), [])
+        for label, how in GENERIC_LINK_SCOPING.items():
+            self.assertTrue(how.strip(), label)
+
+    def test_scoped_generic_links_run_the_scope_on_every_action(self):
+        from audit import api as audit_api
+
+        scoped = {k for k, v in GENERIC_LINK_SCOPING.items() if v == GENERIC_LINK_SCOPED}
+        real = audit_api.scope_generic_links
+        checked, bypass = set(), []
+        for cls in sorted(_routed_viewsets(), key=lambda c: (c.__module__, c.__name__)):
+            queryset = getattr(cls, "queryset", None)
+            if queryset is None or queryset.model._meta.label_lower not in scoped:
+                continue
+            label = queryset.model._meta.label_lower
+            for action, method, _verb in self.ACTIONS:
+                seen = []
+
+                def record(request, qs, *a, _seen=seen, **kw):
+                    _seen.append(qs.model._meta.label_lower)
+                    return real(request, qs, *a, **kw)
+
+                view = self._view(cls, action, method)
+                with mock.patch.object(audit_api, "scope_generic_links", side_effect=record):
+                    view.get_queryset()
+                if label not in seen:
+                    bypass.append(f"{cls.__module__}.{cls.__name__}.{action} ({label})")
+            checked.add(label)
+        self.assertEqual(bypass, [])
+        self.assertEqual(sorted(scoped - checked), [], "a scoped model with no routed viewset")

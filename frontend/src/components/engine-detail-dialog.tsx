@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { FormCheckbox, FormText } from "@/components/forms"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
+import { useMe } from "@/lib/use-me"
 
 const STATUS_TONE: Record<string, string> = {
   up: "text-emerald-600 dark:text-emerald-400",
@@ -35,6 +36,7 @@ export function EngineDetailDialog({
   onClose: () => void
 }) {
   const qc = useQueryClient()
+  const { canManage } = useMe()
   const { formatDateTime } = useDateFormat()
   const open = !!engine
   const [name, setName] = useState("")
@@ -226,158 +228,164 @@ export function EngineDetailDialog({
           </div>
         )}
 
-        {/* Edit connection */}
-        <div className="grid gap-2 border-t border-border pt-3">
-          <div className="grid grid-cols-2 gap-2">
+        {/* Edit connection - tenant admins only, as the server enforces. */}
+        {canManage && (
+          <div className="grid gap-2 border-t border-border pt-3">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1 text-[11px] text-muted-foreground">
+                Name
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-8 text-sm"
+                />
+              </label>
+              <label className="space-y-1 text-[11px] text-muted-foreground">
+                Poll interval (s)
+                <Input
+                  type="number"
+                  min={5}
+                  value={poll}
+                  onChange={(e) => setPoll(e.target.value)}
+                  className="h-8 text-sm"
+                />
+              </label>
+            </div>
             <label className="space-y-1 text-[11px] text-muted-foreground">
-              Name
+              Description
               <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
                 className="h-8 text-sm"
               />
             </label>
-            <label className="space-y-1 text-[11px] text-muted-foreground">
-              Poll interval (s)
-              <Input
-                type="number"
-                min={5}
-                value={poll}
-                onChange={(e) => setPoll(e.target.value)}
-                className="h-8 text-sm"
-              />
-            </label>
-          </div>
-          <label className="space-y-1 text-[11px] text-muted-foreground">
-            Description
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="h-8 text-sm"
-            />
-          </label>
 
-          <FormCheckbox
-            label={
-              <>
-                Auto-update to the golden release{" "}
-                <span className="text-[11px] text-muted-foreground">
-                  - the agent self-updates to the default version in Outpost
-                  versions
-                </span>
-              </>
-            }
-            checked={autoUpdate}
-            onChange={setAutoUpdate}
-            className="text-[13px]"
-          />
-
-          <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2">
             <FormCheckbox
               label={
                 <>
-                  Resolve reverse DNS here{" "}
+                  Auto-update to the golden release{" "}
                   <span className="text-[11px] text-muted-foreground">
-                    - this Outpost looks up PTR records itself
+                    - the agent self-updates to the default version in Outpost
+                    versions
                   </span>
                 </>
               }
-              hint="PTR is the one lookup whose answer depends on where you ask from. An Outpost can often see its own site's DNS when the Danbyte server cannot. Off means the server resolves, as before."
-              checked={dnsLocal}
-              onChange={setDnsLocal}
+              checked={autoUpdate}
+              onChange={setAutoUpdate}
               className="text-[13px]"
             />
-            {dnsLocal && (
-              <FormText
-                label="Nameservers"
-                info="IP addresses, comma separated, asked in this order. Leave empty to use the Outpost machine's own resolver, which is usually already right for its site. Needs an agent new enough to report lookups back; older ones are ignored and the server keeps resolving."
-                value={dnsResolvers}
-                onChange={setDnsResolvers}
-                placeholder="10.20.0.5, 10.20.0.6"
-              />
-            )}
-          </div>
 
-          {isSsh && (
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2">
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="font-medium">SSH connection</span>
-                <span className="text-muted-foreground">
-                  Danbyte dials in to run the checks
-                </span>
-                {engine.ssh_configured ? (
-                  <Badge variant="secondary" className="ml-auto text-[10px]">
-                    configured
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive" className="ml-auto text-[10px]">
-                    not configured
-                  </Badge>
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <label className="col-span-2 space-y-1 text-[11px] text-muted-foreground">
-                  Host
+              <FormCheckbox
+                label={
+                  <>
+                    Resolve reverse DNS here{" "}
+                    <span className="text-[11px] text-muted-foreground">
+                      - this Outpost looks up PTR records itself
+                    </span>
+                  </>
+                }
+                hint="PTR is the one lookup whose answer depends on where you ask from. An Outpost can often see its own site's DNS when the Danbyte server cannot. Off means the server resolves, as before."
+                checked={dnsLocal}
+                onChange={setDnsLocal}
+                className="text-[13px]"
+              />
+              {dnsLocal && (
+                <FormText
+                  label="Nameservers"
+                  info="IP addresses, comma separated, asked in this order. Leave empty to use the Outpost machine's own resolver, which is usually already right for its site. Needs an agent new enough to report lookups back; older ones are ignored and the server keeps resolving."
+                  value={dnsResolvers}
+                  onChange={setDnsResolvers}
+                  placeholder="10.20.0.5, 10.20.0.6"
+                />
+              )}
+            </div>
+
+            {isSsh && (
+              <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2">
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="font-medium">SSH connection</span>
+                  <span className="text-muted-foreground">
+                    Danbyte dials in to run the checks
+                  </span>
+                  {engine.ssh_configured ? (
+                    <Badge variant="secondary" className="ml-auto text-[10px]">
+                      configured
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="destructive"
+                      className="ml-auto text-[10px]"
+                    >
+                      not configured
+                    </Badge>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="col-span-2 space-y-1 text-[11px] text-muted-foreground">
+                    Host
+                    <Input
+                      value={sshHost}
+                      onChange={(e) => setSshHost(e.target.value)}
+                      placeholder="10.9.0.5"
+                      className="h-8 font-mono text-sm"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px] text-muted-foreground">
+                    Port
+                    <Input
+                      type="number"
+                      value={sshPort}
+                      onChange={(e) => setSshPort(e.target.value)}
+                      className="h-8 text-sm"
+                    />
+                  </label>
+                </div>
+                <label className="space-y-1 text-[11px] text-muted-foreground">
+                  User
                   <Input
-                    value={sshHost}
-                    onChange={(e) => setSshHost(e.target.value)}
-                    placeholder="10.9.0.5"
+                    value={sshUser}
+                    onChange={(e) => setSshUser(e.target.value)}
+                    placeholder="danbyte"
                     className="h-8 font-mono text-sm"
                   />
                 </label>
                 <label className="space-y-1 text-[11px] text-muted-foreground">
-                  Port
-                  <Input
-                    type="number"
-                    value={sshPort}
-                    onChange={(e) => setSshPort(e.target.value)}
-                    className="h-8 text-sm"
+                  Private key{" "}
+                  {engine.ssh_configured && "(blank = keep current)"}
+                  <textarea
+                    value={sshKey}
+                    onChange={(e) => setSshKey(e.target.value)}
+                    placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                    rows={3}
+                    className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] text-muted-foreground">
+                  Host key - pins the server (blank = trust on first use)
+                  <textarea
+                    value={sshHostKey}
+                    onChange={(e) => setSshHostKey(e.target.value)}
+                    placeholder="ssh-ed25519 AAAAC3Nz…  (from: ssh-keyscan -t ed25519 host)"
+                    rows={2}
+                    className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
                   />
                 </label>
               </div>
-              <label className="space-y-1 text-[11px] text-muted-foreground">
-                User
-                <Input
-                  value={sshUser}
-                  onChange={(e) => setSshUser(e.target.value)}
-                  placeholder="danbyte"
-                  className="h-8 font-mono text-sm"
-                />
-              </label>
-              <label className="space-y-1 text-[11px] text-muted-foreground">
-                Private key {engine.ssh_configured && "(blank = keep current)"}
-                <textarea
-                  value={sshKey}
-                  onChange={(e) => setSshKey(e.target.value)}
-                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                  rows={3}
-                  className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
-                />
-              </label>
-              <label className="space-y-1 text-[11px] text-muted-foreground">
-                Host key - pins the server (blank = trust on first use)
-                <textarea
-                  value={sshHostKey}
-                  onChange={(e) => setSshHostKey(e.target.value)}
-                  placeholder="ssh-ed25519 AAAAC3Nz…  (from: ssh-keyscan -t ed25519 host)"
-                  rows={2}
-                  className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
-                />
-              </label>
-            </div>
-          )}
+            )}
 
-          <div className="flex justify-end">
-            <Button
-              size="sm"
-              className="h-8 text-xs"
-              disabled={save.isPending}
-              onClick={() => save.mutate()}
-            >
-              Save changes
-            </Button>
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                className="h-8 text-xs"
+                disabled={save.isPending}
+                onClick={() => save.mutate()}
+              >
+                Save changes
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   )

@@ -29,6 +29,7 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { hereUrl } from "@/lib/return-url"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import {
   AlertDialog,
@@ -74,7 +75,7 @@ function rate(kbps: number | null): React.ReactNode {
 
 function Body({ circuit: c }: { circuit: Circuit }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "terminations" | "journal" | "history"
+    "overview" | "terminations" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo, humanIds } = useMe()
@@ -132,6 +133,7 @@ function Body({ circuit: c }: { circuit: Circuit }) {
           label: "Terminations",
           count: c.terminations.length,
         },
+        { value: "documents", label: "Documents", count: c.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -160,6 +162,9 @@ function Body({ circuit: c }: { circuit: Circuit }) {
             />
           ))}
         </div>
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.circuit" objectId={c.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.circuit" objectId={c.id} />

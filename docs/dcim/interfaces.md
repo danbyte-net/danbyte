@@ -120,6 +120,7 @@ rest checkboxes:
 | **Enabled** | Administratively up. |
 | **Status** | Lifecycle: Active (default), Disabled, Planned, Not present, Decommissioning. Not present = hardware the agent reports as absent; it and Decommissioning don't count as capacity in port utilization. |
 | **Management only** | Out-of-band management port; excluded from data-plane views. Still a port in [port utilization](devices.md#the-device-page), like a disabled one. |
+| **Stack port** | The switch stack runs over this data port (VSF, IRF and the like): the 3D views draw it as a [stack port](virtual-chassis.md#in-3d), its media type unchanged. Dedicated stacking ports need no mark - their type says so. Copied from the interface template; in bulk edit too. |
 | **Mark connected** | A cable is physically in the port, just not documented yet - counts as connected in [port utilization](devices.md#the-device-page) and clears itself when a real cable is attached. |
 | **Reserved** | A [port reservation](cabling.md#port-reservations) - hold the port before the far end is known. Released automatically when a cable lands. |
 | **Uplink** | **Automatic** (default), **Always** or **Never**. Automatic leaves it to the [uplink rules](../features/snmp-discovery.md#uplinks) - an LLDP switch neighbour, a LAG, more learned MACs than *Uplink above*. **Always** marks the port as facing other network gear: discovery never suggests hosts on it, a MAC is located on it only as *behind uplink* when no access port reports it, and topology treats it as an infrastructure link. **Never** keeps a port an access port whatever the rules say - a server bond, a desk with a phone, PC and printer - so the MACs it learns are located there. |
@@ -153,7 +154,8 @@ On the device's **Interfaces** tab, each row shows the name, type, enabled state
 speed, VLAN, cable count, any **IP addresses** attached to it, and the
 description. Sub-interfaces are indented under their parent, and the **LAG**
 column ties a bundle together: members show their aggregate, the aggregate
-shows how many links it bundles. An aggregate is an interface of **type LAG**
+shows how many links it bundles. The optional **Transceiver** column (Columns
+menu) shows the part ID of the transceiver recorded in each port. An aggregate is an interface of **type LAG**
 with its own Bundle settings (protocol, LACP mode, min links) - see
 [Virtual & aggregate interfaces](virtual-interfaces.md).
 
@@ -177,6 +179,24 @@ it, and a cable trace. A port a PRTG traffic sensor measures gets a
 [Where sensors show up](../features/prtg.md#where-sensors-show-up). Its
 sensors and channels can be pinned to the interface's Overview
 ([Pinned sensors](../features/prtg.md#pinned-sensors)).
+
+On a port of a pluggable type (SFP, SFP+, QSFP28…), the **Interface** card
+has a **Transceiver** row: the part ID, serial and standard of the optic in
+it, with **Set**, **Change** and **Remove**. While a transceiver sits in
+it, the port keeps a pluggable type and stays on its device: remove the
+transceiver before changing either. See
+[Transceivers](inventory.md#transceivers). Beside it, a small 3D view
+shows the exact part the port shows - the transceiver, with its cord while
+a cable is in it, coloured by the cable. Drag it to turn it; the part's
+name under it opens its [Pluggables](pluggables.md) page (for a reader who
+may view pluggables).
+A port that shows no part has none.
+
+A stack port with no cable, in a stack's ring derived from member order,
+has a **Stack cable** row: `Stack cable (derived from member order) → sw3 ·
+StackPort3/1`, with the far member linked and **Record cable** to save it
+as a real cable. On the device's Interfaces tab its cable cell says
+*derived*. See [On a port's page](virtual-chassis.md#on-a-ports-page).
 
 On the Overview, the **Switching** card has an **Uplink** row: the
 interface's setting and, for Automatic, what the

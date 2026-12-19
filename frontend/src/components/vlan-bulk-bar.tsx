@@ -65,7 +65,11 @@ export function VlanBulkBar({ selected, onCleared }: VlanBulkBarProps) {
 
       <BulkDeleteConfirm
         ids={ids}
-        sample={selected.slice(0, 5).map((v) => `${v.vlan_id} ${v.name}`)}
+        // A VLAN ticked on another page is its id alone: named rows only.
+        sample={selected
+          .filter((v) => "name" in v)
+          .slice(0, 5)
+          .map((v) => `${v.vlan_id} ${v.name}`)}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDone={onCleared}

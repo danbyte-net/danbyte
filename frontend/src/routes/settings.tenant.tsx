@@ -8,7 +8,7 @@ import { Rocket } from "lucide-react"
 import { api, type TenantSettings } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
-import { openOnboardingWizard } from "@/components/onboarding-wizard"
+import { openSetupWizard } from "@/components/setup/setup-wizard"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FormCombobox, FormSelect, FormText } from "@/components/forms"
 import {
@@ -61,6 +61,15 @@ const DEVICE_FIELDS: { key: string; label: string; hint: string }[] = [
   { key: "longitude", label: "Longitude", hint: "GPS coordinates (for maps)" },
 ]
 
+/** "DWG, .bin" → ["bin", "dwg"], the shape the server stores. */
+function parseExtensions(text: string): string[] {
+  const out = text
+    .split(",")
+    .map((e) => e.trim().replace(/^\./, "").toLowerCase())
+    .filter(Boolean)
+  return [...new Set(out)].sort()
+}
+
 function TenantGeneralPage() {
   const timezoneOptions = useTimezoneOptions()
   const { canManage, isLoading } = useMe()
@@ -72,8 +81,12 @@ function TenantGeneralPage() {
   })
 
   const [form, setForm] = useState<TenantSettings | null>(null)
+  const [extText, setExtText] = useState("")
   useEffect(() => {
-    if (q.data) setForm(q.data)
+    if (q.data) {
+      setForm(q.data)
+      setExtText((q.data.document_extra_extensions ?? []).join(", "))
+    }
   }, [q.data])
 
   const save = useMutation({
@@ -122,14 +135,10 @@ function TenantGeneralPage() {
 
       <SettingsCard
         title="First-time setup"
-        description="Re-open the guided wizard to add a site, prefix, VLAN or device."
+        description="Run the setup wizard again with this tenant's current choices."
         layout="plain"
         footer={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={openOnboardingWizard}
-          >
+          <Button type="button" variant="outline" onClick={openSetupWizard}>
             <Rocket className="h-3.5 w-3.5" /> Re-run setup
           </Button>
         }
@@ -347,6 +356,83 @@ function TenantGeneralPage() {
             value={String(form.coverage_warning_days ?? "")}
             onChange={(v) =>
               set("coverage_warning_days", v === "" ? 0 : Number(v))
+            }
+          />
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Document file types"
+        description="File types documents may have besides the built-in ones."
+        layout="plain"
+        onSave={() =>
+          save.mutate({ document_extra_extensions: parseExtensions(extText) })
+        }
+        dirty={
+          !!server &&
+          parseExtensions(extText).join(",") !==
+            (server.document_extra_extensions ?? []).join(",")
+        }
+        saving={save.isPending}
+        saveLabel="Save file types"
+      >
+        <div className="grid gap-4 sm:max-w-md">
+          <FormText
+            label="Extra extensions"
+            info={`Comma-separated. Built in: ${(server?.document_builtin_extensions ?? []).join(", ")}. Executables, scripts, HTML and SVG are never allowed.`}
+            placeholder="dwg, bin"
+            mono
+            value={extText}
+            onChange={setExtText}
+          />
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Stored configs"
+        description="How long stored device config versions are kept."
+        layout="plain"
+        onSave={() =>
+          save.mutate({
+            config_retention_days: form.config_retention_days || null,
+            config_retention_versions: form.config_retention_versions || null,
+          })
+        }
+        dirty={
+          !!server &&
+          ((form.config_retention_days || null) !==
+            server.config_retention_days ||
+            (form.config_retention_versions || null) !==
+              server.config_retention_versions)
+        }
+        saving={save.isPending}
+        saveLabel="Save retention"
+      >
+        <div className="grid gap-4 sm:max-w-md sm:grid-cols-2">
+          <FormText
+            label="Keep for"
+            hint="days"
+            info="Versions older than this are deleted each night. Empty keeps them all. A device's newest version is always kept."
+            type="number"
+            min={1}
+            max={36500}
+            placeholder="Forever"
+            value={String(form.config_retention_days ?? "")}
+            onChange={(v) =>
+              set("config_retention_days", v === "" ? null : Number(v))
+            }
+          />
+          <FormText
+            label="Keep at most"
+            hint="versions"
+            info="Per device, the newest first. Empty keeps them all."
+            type="number"
+            min={1}
+            max={10000}
+            placeholder="All"
+            value={String(form.config_retention_versions ?? "")}
+            onChange={(v) =>
+              set("config_retention_versions", v === "" ? null : Number(v))
             }
           />
         </div>

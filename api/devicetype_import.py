@@ -11,22 +11,27 @@ nearly 1:1:
     interfaces              → InterfaceTemplate (type, mgmt_only, enabled)
     console-ports           → ConsolePortTemplate
     console-server-ports    → ConsoleServerPortTemplate
+    aux-ports               → AuxPortTemplate (Danbyte's key: USB, video,
+                              alarm contacts - type ``other`` for the rest)
     power-ports             → PowerPortTemplate (maximum/allocated draw)
     power-outlets           → PowerOutletTemplate (feeds via power_port name)
     rear-ports              → RearPortTemplate (positions)
-    front-ports             → FrontPortTemplate (rear_port name + position)
+    front-ports             → FrontPortTemplate (rear_port name + position,
+                              inline or from ``port-mappings``)
 
 Module-type files (``module-types/<Manufacturer>/*.yaml`` - line cards whose
 port names carry ``{module}``) are auto-detected (no ``u_height``/``slug``)
-and import as :class:`ModuleType` + interface templates. Rack-type files
+and import as :class:`ModuleType` + interface, power port, rear and front
+port templates (a patch-panel insert's, both front port forms). Rack-type files
 (``rack-types/<Manufacturer>/*.yaml``) carry ``form_factor``/``width``, which
 no device type has, and import as :class:`RackType`. Everything Danbyte
 doesn't model (device-bays, inventory-items) is *skipped and reported*, never
 silently dropped.
 
-The library's names are concrete (``GigabitEthernet1/0/1``) because NetBox has
-no stack-position token. The optional ``stack_positions`` flag rewrites the
-leading slot digit to Danbyte's ``{position}`` token (``1/…`` → ``{position}/…``,
+Newer library files write the stack member as NetBox's ``{vc_position:1}``,
+read as Danbyte's ``{position}`` (:func:`with_member_tokens`). Other names are
+concrete (``GigabitEthernet1/0/1``): the optional ``stack_positions`` flag
+rewrites their leading slot digit to Danbyte's ``{position}`` token (``1/…`` → ``{position}/…``,
 Juniper-style ``0/…`` → ``{position:0}/…``) so one imported type serves every
 member of a virtual chassis.
 """
@@ -37,9 +42,14 @@ import re
 import yaml
 from django.utils.text import slugify
 
-from .dcim_choices import AIRFLOW_CHOICES, COOLING_CAPABILITY_CHOICES
+from .dcim_choices import (
+    AIRFLOW_CHOICES,
+    AUX_PORT_TYPE_CHOICES,
+    COOLING_CAPABILITY_CHOICES,
+    flatten_choices,
+)
 from .models import (
-    AuxPortTemplate,  # noqa: F401 - future: library has no aux ports (yet)
+    AuxPortTemplate,
     ConsolePortTemplate,
     ConsoleServerPortTemplate,
     DeviceBayTemplate,
@@ -49,7 +59,10 @@ from .models import (
     InterfaceTemplate,
     Manufacturer,
     ModuleBayTemplate,
+    ModuleFrontPortTemplate,
     ModuleInterfaceTemplate,
+    ModulePowerPortTemplate,
+    ModuleRearPortTemplate,
     ModuleType,
     PowerOutletTemplate,
     PowerPortTemplate,
@@ -64,6 +77,8 @@ UNSUPPORTED_KEYS = ["modules"]
 VALID_AIRFLOW = {value for value, _label in AIRFLOW_CHOICES}
 VALID_COOLING_CAPABILITY = {value for value, _label in COOLING_CAPABILITY_CHOICES}
 VALID_WEIGHT_UNITS = {"kg", "g", "lb", "oz"}
+#: Aux port types a YAML ``aux-ports`` row may name.
+AUX_PORT_TYPES = {value for value, _label in flatten_choices(AUX_PORT_TYPE_CHOICES)}
 
 # The library keeps elevation images beside the YAML:
 #   elevation-images/<Manufacturer>/<slug>.front.png|jpg
@@ -157,7 +172,9 @@ def expand_github_dir(url: str, get, *, exts=(".yaml", ".yml")) -> list[str]:
 
 # Leading slot digit of a slash-numbered component name. Only 0 or 1 qualify -
 # they're what standalone hardware ships as (Cisco counts from 1, Juniper 0).
-_SLOT_RE = re.compile(r"^([A-Za-z\-]*)([01])(/)")
+# Allied Telesis spells it with dots, member.module.port (``port1.0.1``);
+# a dot counts only before two more numbers, so ``vlan1.10`` stays as it is.
+_SLOT_RE = re.compile(r"^([A-Za-z\-]*)([01])(/|\.(?=\d+\.\d+$))")
 
 
 def to_raw_url(url: str) -> str:
@@ -222,7 +239,8 @@ def elevation_image_base(repo: str) -> str:
 
 def positionize(name: str) -> str:
     """``GigabitEthernet1/0/1`` → ``GigabitEthernet{position}/0/1``;
-    ``xe-0/0/0`` → ``xe-{position:0}/0/0``. Names without a leading slot
+    ``xe-0/0/0`` → ``xe-{position:0}/0/0``; ``port1.0.1`` →
+    ``port{position}.0.1``. Names without a leading slot
     segment come back unchanged."""
 
     def _sub(m: re.Match) -> str:
@@ -230,6 +248,129 @@ def positionize(name: str) -> str:
         return f"{m.group(1)}{token}{m.group(3)}"
 
     return _SLOT_RE.sub(_sub, name, count=1)
+
+
+_VC_POSITION_RE = re.compile(r"\{vc_position(?::(\d+))?\}")
+
+
+def with_member_tokens(data):
+    """``data`` (a parsed library file) with NetBox's stack-member token
+    spelled as Danbyte's, in every string: ``{vc_position:1}`` is
+    ``{position}``, ``{vc_position:N}`` is ``{position:N}``, and the bare
+    ``{vc_position}`` is ``{position:0}`` - NetBox gives a device outside a
+    virtual chassis 0 there, Danbyte's bare token gives 1."""
+
+    def _sub(m: re.Match) -> str:
+        n = int(m.group(1) or 0)
+        return "{position}" if n == 1 else f"{{position:{n}}}"
+
+    if isinstance(data, str):
+        return _VC_POSITION_RE.sub(_sub, data) if "{vc_position" in data else data
+    if isinstance(data, list):
+        return [with_member_tokens(v) for v in data]
+    if isinstance(data, dict):
+        return {k: with_member_tokens(v) for k, v in data.items()}
+    return data
+
+
+def bay_modules(row: dict, notes: list[str] | None = None) -> list[str]:
+    """A ``module-bays`` entry's ``modules`` - Danbyte's extension: the part
+    numbers of the module types that fit the bay (api.module_suggestions).
+    An unreadable list is left out, with a note."""
+    from .module_suggestions import clean
+
+    try:
+        return clean(row.get("modules"))
+    except ValueError as exc:
+        if notes is not None:
+            notes.append(f"module bay {row.get('name')}: modules - {exc} Skipped.")
+        return []
+
+
+def _position(value) -> int:
+    try:
+        n = int(value or 1)
+    except (TypeError, ValueError):
+        return 1
+    return n if n > 0 else 1
+
+
+def with_port_mappings(data):
+    """The document with its ``port-mappings`` folded into its front ports.
+
+    The library's newer schema keeps a front port's links to rear ports in a
+    top-level ``port-mappings`` list (``front_port``, ``front_port_position``,
+    ``rear_port``, ``rear_port_position``); the older one carries
+    ``rear_port`` / ``rear_port_position`` on the front port itself, which is
+    what Danbyte's importers read. Returns ``(data, notes)``: a shallow copy
+    in the inline form (``port-mappings`` gone), or ``data`` unchanged when
+    it has no mappings - so a second call is a no-op.
+
+    Danbyte links a front port to one rear port (from a start position, over
+    the port's ``positions``). A front port with several mappings keeps its
+    first by front position, with a note naming the ones left out; a front
+    port with no mapping keeps no rear port, so the importers note it and
+    leave it out. A front port that also has its own ``rear_port`` takes the
+    mapping's, with a note."""
+    if not isinstance(data, dict) or "port-mappings" not in data:
+        return data, []
+    raw = data.get("port-mappings")
+    out = {k: v for k, v in data.items() if k != "port-mappings"}
+    notes: list[str] = []
+    if not isinstance(raw, list):
+        if raw not in (None, "", []):
+            notes.append("port-mappings: not a list - ignored.")
+        return out, notes
+    by_front: dict[str, list[dict]] = {}
+    for m in raw:
+        if not isinstance(m, dict) or m.get("front_port") in (None, ""):
+            notes.append("port-mappings: an entry without a front_port - ignored.")
+            continue
+        by_front.setdefault(str(m["front_port"]).strip(), []).append(m)
+    fronts = data.get("front-ports")
+    fronts = fronts if isinstance(fronts, list) else []
+    rows, inline, seen = [], [], set()
+    for r in fronts:
+        if not isinstance(r, dict):
+            rows.append(r)
+            continue
+        name = str(r.get("name") or "").strip()
+        seen.add(name)
+        row = {k: v for k, v in r.items() if k not in ("rear_port", "rear_port_position")}
+        if "rear_port" in r:
+            inline.append(name)
+        maps = sorted(by_front.get(name, []),
+                      key=lambda m: _position(m.get("front_port_position")))
+        if maps:
+            first = maps[0]
+            row["rear_port"] = first.get("rear_port")
+            row["rear_port_position"] = _position(first.get("rear_port_position"))
+            if len(maps) > 1:
+                left = "; ".join(
+                    f"position {_position(m.get('front_port_position'))} → "
+                    f"{m.get('rear_port')} position {_position(m.get('rear_port_position'))}"
+                    for m in maps[1:])
+                notes.append(
+                    f"front port {name}: {len(maps)} port mappings - Danbyte links a front "
+                    f"port to one rear port; imported with {first.get('rear_port')} "
+                    f"position {row['rear_port_position']}, left out: {left}.")
+        rows.append(row)
+    if fronts:
+        out["front-ports"] = rows
+    if inline and by_front:
+        notes.append("port-mappings: used instead of the front ports' own rear_port "
+                     f"fields ({len(inline)} front port{'s' if len(inline) != 1 else ''}).")
+    unknown = [n for n in by_front if n not in seen]
+    if unknown:
+        notes.append(f"port-mappings: front port{'s' if len(unknown) != 1 else ''} "
+                     f"{', '.join(unknown)} not in front-ports - ignored.")
+    return out, notes
+
+
+def no_mapping_note(name, tail: str = "the type is imported without it") -> str:
+    """The note for a front port that names no rear port."""
+    return (f"front port {name}: no rear port mapped - left out (a front port needs its "
+            f"rear port); {tail}.")
 
 
 def _get_or_create_manufacturer(tenant, name: str, owning_site=None):
@@ -247,20 +388,34 @@ def _get_or_create_manufacturer(tenant, name: str, owning_site=None):
 
 def import_devicetype_yaml(
     tenant, text: str, *, stack_positions: bool = False, owning_site=None,
-    image_inventory: set[str] | None = None,
+    image_inventory: set[str] | None = None, files=None, comment_links: bool = True,
+    data: dict | None = None,
 ) -> dict:
     """Create a DeviceType (+ templates) from one devicetype-library YAML doc.
+
+    ``comments`` becomes the description as plain text; its Markdown links
+    become link Documents on the type (:func:`_comment_links` - the model
+    pack import passes ``comment_links=False`` and tracks them itself).
 
     Returns ``{"ok", "name", "created", "skipped", "error"}`` - ``created`` is
     a per-kind count dict, ``skipped`` a list of human-readable notes. Never
     raises for content problems; the caller shows the report.
+
+    A ``model3d:`` block (a model pack's, api.model_pack) sets the type's 3D
+    model from ``files`` (a ``PackFiles``); without them it is skipped with
+    a note.
+
+    Front ports read both library forms (:func:`with_port_mappings`).
+    ``data`` is ``text`` already parsed, when the caller has it.
     """
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        return _err(f"Not valid YAML: {exc}")
+    if data is None:
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
         return _err("Expected a YAML mapping (one devicetype-library file).")
+    data, mapping_notes = with_port_mappings(with_member_tokens(data))
 
     manufacturer_name = str(data.get("manufacturer") or "").strip()
     model = str(data.get("model") or "").strip()
@@ -275,7 +430,7 @@ def import_devicetype_yaml(
     )
 
     # NetBox allows 0 / 0.5 / 1.5 U; Danbyte stores whole units.
-    skipped: list[str] = []
+    skipped: list[str] = list(mapping_notes)
     try:
         raw_u = float(data.get("u_height", 1) or 0)
     except (TypeError, ValueError):
@@ -298,9 +453,14 @@ def import_devicetype_yaml(
     if subdevice_role and subdevice_role not in ("parent", "child"):
         skipped.append(f"subdevice_role {subdevice_role!r} not recognised - dropped")
         subdevice_role = ""
+    from .rack_mount import read_yaml as read_rack_mount
+
+    rack_mount = (read_rack_mount(data.get("rack_mount"), skipped)
+                  if "rack_mount" in data else None)
     dt = DeviceType.objects.create(
         tenant=tenant,
         owning_site=owning_site,
+        rack_mount=rack_mount,
         name=model,
         manufacturer=manufacturer,
         model=part_number or model,
@@ -312,8 +472,10 @@ def import_devicetype_yaml(
         weight_unit=weight_unit if weight is not None else "",
         subdevice_role=subdevice_role,
         exclude_from_utilization=bool(data.get("exclude_from_utilization", False)),
-        description=str(data.get("comments") or "").strip(),
+        description=plain_comments(data),
     )
+    if comment_links:
+        skipped += _comment_links(dt, data)
 
     # Best-effort elevation images - the library stores them per manufacturer
     # + slug. Fetch failures degrade to a report note, never an error.
@@ -346,6 +508,8 @@ def import_devicetype_yaml(
             poe_type=str(r.get("poe_type") or ""),
             enabled=bool(r.get("enabled", True)),
             mgmt_only=bool(r.get("mgmt_only", False)),
+            # Danbyte's overlay key: a data port the switch stacks over.
+            stack_port=r.get("stack") is True,
         )
         for r in rows("interfaces") if r.get("name")
     ]
@@ -365,6 +529,22 @@ def import_devicetype_yaml(
         ]
         model_cls.objects.bulk_create(made)
         created[key.replace("-", "_")] = len(made)
+
+    made = []
+    for r in rows("aux-ports"):
+        if not r.get("name"):
+            continue
+        aux_type = str(r.get("type") or "").strip()
+        if aux_type and aux_type not in AUX_PORT_TYPES:
+            skipped.append(f"aux port {r.get('name')}: type {aux_type!r} not recognised "
+                           "- left blank")
+            aux_type = ""
+        made.append(AuxPortTemplate(
+            device_type=dt, name=name_of(r), type=aux_type,
+            description=str(r.get("description") or "").strip()[:255],
+        ))
+    AuxPortTemplate.objects.bulk_create(made)
+    created["aux_ports"] = len(made)
 
     made = [
         PowerPortTemplate(
@@ -409,6 +589,9 @@ def import_devicetype_yaml(
     for r in rows("front-ports"):
         if not r.get("name"):
             continue
+        if r.get("rear_port") in (None, ""):
+            skipped.append(no_mapping_note(r.get("name")))
+            continue
         rear = rears.get(maybe_pos(str(r.get("rear_port") or "")))
         if rear is None:
             skipped.append(
@@ -428,7 +611,9 @@ def import_devicetype_yaml(
     made = [
         ModuleBayTemplate(
             device_type=dt, name=name_of(r),
+            label=str(r.get("label") or "").strip()[:64],
             position=str(r.get("position") or "").strip(),
+            suggested_modules=bay_modules(r, skipped),
         )
         for r in rows("module-bays") if r.get("name")
     ]
@@ -464,6 +649,8 @@ def import_devicetype_yaml(
         skipped.append(
             f"{key}: {'%d entries ' % n if n else ''}not modelled in Danbyte - skipped"
         )
+
+    skipped += _model3d(dt, data, files)
 
     return {
         "ok": True,
@@ -534,16 +721,214 @@ def import_yaml_auto(
     }
 
 
-def import_moduletype_yaml(tenant, text: str, *, owning_site=None) -> dict:
-    """Create a ModuleType (+ interface templates) from a module-types YAML
-    doc. Port names keep their ``{module}`` token - it resolves to the bay
-    position at install time. Same report shape as the device-type importer."""
+def _comments(data: dict) -> str:
+    raw = data.get("comments")
+    return str(raw).strip() if isinstance(raw, (str, int, float)) else ""
+
+
+def plain_comments(data: dict) -> str:
+    """The YAML's ``comments`` as a description: its Markdown links taken
+    out (api.description_links), the plain text left."""
+    from .description_links import split
+
+    return split(_comments(data))[0]
+
+
+def _comment_links(obj, data: dict) -> list[str]:
+    """The Markdown links in ``comments`` as link Documents on the new type,
+    through the model pack's link machinery (one per URL, same categories,
+    a URL already attached left alone). The type is new, so nothing to
+    duplicate; an existing type is never re-imported here."""
+    from .description_links import link_rows, split
+    from .model_pack_update import Report, apply_links
+
+    links = split(_comments(data))[1]
+    if not links:
+        return []
+    notes: list[str] = []
+    report = Report()
+    apply_links(obj, {}, {}, overwrite=False, report=report, notes=notes,
+                extra=link_rows(links))
+    added = report.counts().get("added", 0)
+    if added:
+        notes.insert(0, f"comments: {added} link{'s' if added != 1 else ''} added "
+                     "as documents")
+    return notes
+
+
+def _model3d(obj, data: dict, files) -> list[str]:
+    """The notes of setting a type's 3D model from its ``model3d:`` block."""
+    from .model_pack import apply_model3d
+
+    return apply_model3d(obj, data.get("model3d"), files)
+
+
+def _watts(value):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 2_147_483_647 else None
+
+
+def add_device_power_ports(dt, data: dict) -> int:
+    """Power port templates from a device-types YAML's ``power-ports:`` that
+    ``dt`` lacks by name - a chassis' StackPower ports or inlets a pack
+    names after the type was imported. A type whose interfaces carry
+    ``{position}`` gets the names positionized as its import did. Returns
+    the created count; existing templates and devices are left as they
+    are (the type's Sync devices stamps the new ports)."""
+    rows = data.get("power-ports")
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if not rows:
+        return 0
+    stacked = dt.interface_templates.filter(name__contains="{position").exists()
+    have = set(dt.power_port_templates.values_list("name", flat=True))
+    made, seen = [], set()
+    for r in rows:
+        name = str(r.get("name") or "").strip()
+        if stacked:
+            name = positionize(name)
+        name = name[:64]
+        if not name or name in have or name in seen:
+            continue
+        seen.add(name)
+        made.append(PowerPortTemplate(
+            device_type=dt, name=name,
+            type=str(r.get("type") or "")[:32],
+            maximum_draw=_watts(r.get("maximum_draw")),
+            allocated_draw=_watts(r.get("allocated_draw")),
+        ))
+    PowerPortTemplate.objects.bulk_create(made)
+    return len(made)
+
+
+def interface_type_notes(owner, data: dict, *, module: bool = False) -> list[str]:
+    """Import notes for a matched type whose interface templates' types
+    differ from its YAML's ``interfaces:`` - reported, never changed (a
+    library type's ``cisco-stackwise`` port against a pack's
+    ``cisco-stackwise-480``, which picks the stack-cable head). A device
+    type whose interfaces carry ``{position}`` matches the names
+    positionized as its import did."""
+    rows = data.get("interfaces")
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if not rows:
+        return []
+    have = dict(owner.interface_templates.values_list("name", "type"))
+    stacked = not module and any("{position" in n for n in have)
+    notes: list[str] = []
+    for r in rows:
+        name = str(r.get("name") or "").strip()
+        want = str(r.get("type") or "").strip().lower()
+        if not name or not want:
+            continue
+        if name not in have and stacked:
+            name = positionize(name)
+        if name in have and (have[name] or "") != want:
+            notes.append(f"{name}: type {have[name] or 'none'} here, {want} in the pack "
+                         f"- set the template's type and sync the type to update.")
+    return notes
+
+
+def add_module_power_ports(mt, data: dict) -> int:
+    """Power port templates from a module-types YAML's ``power-ports:`` (a
+    PSU's inlet; ``{module}`` kept) that ``mt`` lacks by name. Returns the
+    created count - a re-import adds what a type is missing, never edits."""
+    rows = data.get("power-ports")
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    have = set(mt.power_port_templates.values_list("name", flat=True))
+    made, seen = [], set()
+    for r in rows:
+        name = str(r.get("name") or "").strip()[:64]
+        if not name or name in have or name in seen:
+            continue
+        seen.add(name)
+        made.append(ModulePowerPortTemplate(
+            module_type=mt, name=name,
+            type=str(r.get("type") or "")[:32],
+            maximum_draw=_watts(r.get("maximum_draw")),
+            allocated_draw=_watts(r.get("allocated_draw")),
+            description=str(r.get("description") or "")[:255],
+        ))
+    ModulePowerPortTemplate.objects.bulk_create(made)
+    return len(made)
+
+
+def add_module_panel_ports(mt, data: dict) -> tuple[int, int, list[str]]:
+    """Rear and front port templates from a module-types YAML's
+    ``rear-ports:`` / ``front-ports:`` (a patch-panel insert, #544;
+    ``{module}`` kept) that ``mt`` lacks by name. Front ports read both
+    library forms - ``rear_port`` / ``rear_port_position`` on the port, or
+    the top-level ``port-mappings`` (:func:`with_port_mappings`) - and must
+    name one of the type's own rear ports. Returns ``(rear ports, front
+    ports, notes)``; a re-import adds what a type is missing, never edits."""
+    data, notes = with_port_mappings(data)
+
+    def rows(key):
+        val = data.get(key)
+        return [r for r in val if isinstance(r, dict)] if isinstance(val, list) else []
+
+    def count(value):
+        try:
+            n = int(value or 1)
+        except (TypeError, ValueError):
+            return 1
+        return n if 0 < n <= 32767 else 1
+
+    have = set(mt.rear_port_templates.values_list("name", flat=True))
+    made, seen = [], set()
+    for r in rows("rear-ports"):
+        name = str(r.get("name") or "").strip()[:64]
+        if not name or name in have or name in seen:
+            continue
+        seen.add(name)
+        made.append(ModuleRearPortTemplate(
+            module_type=mt, name=name, type=str(r.get("type") or "")[:64],
+            positions=count(r.get("positions")),
+            is_splitter=bool(r.get("is_splitter")),
+            description=str(r.get("description") or "")[:255],
+        ))
+    ModuleRearPortTemplate.objects.bulk_create(made)
+    rears = {t.name: t for t in mt.rear_port_templates.all()}
+    have = set(mt.front_port_templates.values_list("name", flat=True))
+    fronts, seen = [], set()
+    for r in rows("front-ports"):
+        name = str(r.get("name") or "").strip()[:64]
+        if not name or name in have or name in seen:
+            continue
+        if r.get("rear_port") in (None, ""):
+            notes.append(no_mapping_note(name))
+            continue
+        rear = rears.get(str(r.get("rear_port")).strip())
+        if rear is None:
+            notes.append(f"front port {name}: unknown rear port {r.get('rear_port')!r}")
+            continue
+        seen.add(name)
+        fronts.append(ModuleFrontPortTemplate(
+            module_type=mt, name=name, type=str(r.get("type") or "")[:64],
+            rear_port_template=rear,
+            rear_port_position=count(r.get("rear_port_position")),
+            positions=count(r.get("positions")),
+            description=str(r.get("description") or "")[:255],
+        ))
+    ModuleFrontPortTemplate.objects.bulk_create(fronts)
+    return len(made), len(fronts), notes
+
+
+def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
+                           comment_links: bool = True) -> dict:
+    """Create a ModuleType (+ interface, power port, rear and front port
+    templates) from a module-types YAML doc. Port names keep their ``{module}`` token - it
+    resolves to the bay position at install time. Same report shape as the
+    device-type importer; a ``model3d:`` block and ``comments`` links are
+    handled as there."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
         return _err("Expected a YAML mapping (one module-types file).")
+    data = with_member_tokens(data)
 
     manufacturer_name = str(data.get("manufacturer") or "").strip()
     model = str(data.get("model") or "").strip()
@@ -561,8 +946,10 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None) -> dict:
         name=model,
         manufacturer=manufacturer,
         part_number=str(data.get("part_number") or "").strip(),
-        description=str(data.get("comments") or "").strip(),
+        description=plain_comments(data),
+        owning_site=owning_site,
     )
+    comment_notes = _comment_links(mt, data) if comment_links else []
 
     ifaces = data.get("interfaces")
     ifaces = [r for r in ifaces if isinstance(r, dict)] if isinstance(ifaces, list) else []
@@ -578,19 +965,26 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None) -> dict:
     ]
     ModuleInterfaceTemplate.objects.bulk_create(made)
 
-    # M1: module types carry interfaces only - report the rest.
+    power = add_module_power_ports(mt, data)
+    rear, front, port_notes = add_module_panel_ports(mt, data)
+
+    # Module types carry interfaces, power ports, rear and front ports -
+    # report the rest.
     skipped = [
-        f"{key}: not modelled on module types (M1) - skipped"
-        for key in ("console-ports", "console-server-ports", "power-ports",
-                    "power-outlets", "front-ports", "rear-ports",
-                    "module-bays")
+        f"{key}: not modelled on module types - skipped"
+        for key in ("console-ports", "console-server-ports", "aux-ports",
+                    "power-outlets", "module-bays")
         if data.get(key)
     ]
+    skipped += port_notes
+    skipped += comment_notes
+    skipped += _model3d(mt, data, files)
     return {
         "ok": True,
         "name": mt.name,
         "id": str(mt.id),
-        "created": {"interfaces": len(made)},
+        "created": {"interfaces": len(made), "power_ports": power,
+                    "rear_ports": rear, "front_ports": front},
         "skipped": skipped,
         "error": None,
     }
@@ -600,14 +994,17 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None) -> dict:
 _TO_MM = {"mm": 1.0, "in": 25.4}
 
 
-def import_racktype_yaml(tenant, text: str) -> dict:
+def import_racktype_yaml(tenant, text: str, *, kit_vendor: str = "") -> dict:
     """Create a RackType from a rack-types YAML doc: model, width, height,
     unit numbering, outer size and load budget, plus Danbyte's own
     ``max_power_w``, ``cooling_capability`` and ``cooling_capacity_w`` (the
     library carries no power or cooling figures). What Danbyte's rack types
     don't hold (form factor, outer height, own weight, mounting depth) is
-    reported as skipped."""
+    reported as skipped. The Look (api.rack_kits.read_look) comes from a
+    ``look:`` block, ``form_factor`` and ``mounting_depth``; ``look.kit``
+    names a rack kit of the tenant's (``kit_vendor``'s first)."""
     from .models import Rack, RackType
+    from .rack_kits import read_look, set_look
 
     try:
         data = yaml.safe_load(text)
@@ -677,6 +1074,10 @@ def import_racktype_yaml(tenant, text: str) -> dict:
             return None
         return int(w)
 
+    for key in ("outer_width", "outer_depth"):
+        # The export spec's rack types give millimetres outright (§14).
+        if data.get(key) in (None, "") and data.get(f"{key}_mm") not in (None, ""):
+            data[key] = data[f"{key}_mm"]
     outer_width = outer("outer_width", 100, 2000)
     outer_depth = outer("outer_depth", 100, 3000)
     max_weight = data.get("max_weight")
@@ -690,12 +1091,13 @@ def import_racktype_yaml(tenant, text: str) -> dict:
     if capability and capability not in VALID_COOLING_CAPABILITY:
         skipped.append(f"cooling_capability {capability!r} not recognised - dropped")
         capability = ""
-    for key in ("form_factor", "outer_height", "weight", "mounting_depth"):
+    for key in ("outer_height", "weight"):
         if data.get(key) not in (None, ""):
             skipped.append(f"{key}: not modelled on rack types - skipped")
+    look = read_look(data, skipped)
 
     description = str(data.get("description") or data.get("comments") or "").strip()
-    RackType.objects.create(
+    rt = RackType(
         tenant=tenant,
         manufacturer=_get_or_create_manufacturer(tenant, manufacturer_name),
         name=model, width=width, u_height=u_height, starting_unit=starting_unit,
@@ -708,6 +1110,8 @@ def import_racktype_yaml(tenant, text: str) -> dict:
         cooling_capacity_w=cooling_capacity,
         description=description,
     )
+    set_look(rt, look, skipped, kit_vendor)
+    rt.save()
     return {"ok": True, "name": model, "id": None, "created": {"rack_type": 1},
             "skipped": skipped, "error": None}
 

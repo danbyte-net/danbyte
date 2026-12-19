@@ -8,14 +8,88 @@ import type { StreamParser } from "@codemirror/language"
 import type { Extension } from "@codemirror/state"
 import { Tag, tags as t } from "@lezer/highlight"
 
+import { NETWORK_PARSERS, sniffNetwork } from "./network-modes"
+import type { NetworkHighlight } from "./network-modes"
+
 // Small line tokenizers for the file viewer's colouring. Each reads a line
 // left to right, one token per call, with regexes that cannot backtrack
 // (anchored, no nested or overlapping quantifiers), so a 20k-line file
 // costs one pass.
 
+/** Languages coloured by a mode in this bundle, at once. */
+export type BuiltinHighlight =
+  "json" | "xml" | "yaml" | "ini" | "netconf" | "log" | NetworkHighlight
+
+/** Languages whose package loads on first use (languages.ts). */
+export type LazyHighlight =
+  | "html"
+  | "javascript"
+  | "typescript"
+  | "css"
+  | "sql"
+  | "markdown"
+  | "python"
+  | "shell"
+  | "powershell"
+  | "toml"
+  | "nginx"
+  | "properties"
+  | "diff"
+  | "dockerfile"
+
 /** What the viewer colours a text as. */
-export type Highlight =
-  "json" | "xml" | "yaml" | "ini" | "netconf" | "log" | "text"
+export type Highlight = BuiltinHighlight | LazyHighlight | "text"
+
+const LAZY = new Set<string>([
+  "html",
+  "javascript",
+  "typescript",
+  "css",
+  "sql",
+  "markdown",
+  "python",
+  "shell",
+  "powershell",
+  "toml",
+  "nginx",
+  "properties",
+  "diff",
+  "dockerfile",
+])
+
+export function isLazy(lang: Highlight): lang is LazyHighlight {
+  return LAZY.has(lang)
+}
+
+/** The language picker's entries, in menu order. */
+export const HIGHLIGHT_OPTIONS: { value: Highlight; label: string }[] = [
+  { value: "cisco", label: "Cisco IOS / EOS" },
+  { value: "junos", label: "Junos" },
+  { value: "fortios", label: "FortiOS" },
+  { value: "routeros", label: "RouterOS" },
+  { value: "lancom", label: "LANCOM" },
+  { value: "netconf", label: "Network config" },
+  { value: "json", label: "JSON" },
+  { value: "yaml", label: "YAML" },
+  { value: "xml", label: "XML" },
+  { value: "html", label: "HTML" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "css", label: "CSS" },
+  { value: "sql", label: "SQL" },
+  { value: "markdown", label: "Markdown" },
+  { value: "python", label: "Python" },
+  { value: "shell", label: "Shell" },
+  { value: "powershell", label: "PowerShell" },
+  { value: "toml", label: "TOML" },
+  { value: "ini", label: "INI" },
+  { value: "properties", label: "Properties" },
+  { value: "nginx", label: "nginx" },
+  { value: "dockerfile", label: "Dockerfile" },
+  { value: "diff", label: "Diff" },
+  { value: "log", label: "Log" },
+  { value: "text", label: "Plain text" },
+]
 
 // ─── Shared word matching ────────────────────────────────────────────────
 const WORD = /^[\w.:/-]+/
@@ -419,8 +493,8 @@ const BY_EXT: Record<string, Highlight> = {
   json: "json",
   geojson: "json",
   xml: "xml",
-  html: "xml",
-  htm: "xml",
+  html: "html",
+  htm: "html",
   svg: "xml",
   xsd: "xml",
   xsl: "xml",
@@ -438,6 +512,30 @@ const BY_EXT: Record<string, Highlight> = {
   target: "ini",
   path: "ini",
   log: "log",
+  lcf: "lancom",
+  lcs: "lancom",
+  rsc: "routeros",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  css: "css",
+  sql: "sql",
+  md: "markdown",
+  markdown: "markdown",
+  py: "python",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  ps1: "powershell",
+  psm1: "powershell",
+  toml: "toml",
+  properties: "properties",
+  diff: "diff",
+  patch: "diff",
+  dockerfile: "dockerfile",
 }
 const TEMPLATE_EXT = /\.(?:j2|jinja2?|tmpl|tpl)$/i
 
@@ -448,6 +546,8 @@ export function highlightFromName(name: string | undefined): Highlight | null {
   const lower = base.toLowerCase()
   if (lower === "interfaces" || lower === "frr.conf" || lower === "daemons")
     return "netconf"
+  if (lower === "dockerfile" || lower === "containerfile") return "dockerfile"
+  if (lower === "nginx.conf") return "nginx"
   const dot = lower.lastIndexOf(".")
   if (dot <= 0) return null
   return BY_EXT[lower.slice(dot + 1)] ?? null
@@ -457,6 +557,8 @@ const INI_HEAD = /^\[[A-Za-z][\w .-]*\]\s*$/
 
 /** A cheap guess from the first meaningful line. */
 export function sniffHighlight(text: string): Highlight | null {
+  const network = sniffNetwork(text)
+  if (network) return network
   const head = text.slice(0, 4000)
   const lines = head.split("\n")
   for (const raw of lines) {
@@ -505,29 +607,68 @@ const TOKEN_TABLE = {
   logOk: logOkTag,
 }
 
-const PARSERS: Record<Exclude<Highlight, "text">, StreamParser<unknown>> = {
+const PARSERS: Record<BuiltinHighlight, StreamParser<unknown>> = {
   json: jsonParser,
   xml: xmlParser,
   yaml: yamlParser,
   ini: iniParser,
   netconf: netconfParser,
   log: logParser,
+  ...NETWORK_PARSERS,
 }
 
 // Colours come from the --syntax-* tokens in styles.css (both themes).
+// The packaged languages (languages.ts) emit more tags than the modes
+// above; they fold into the same few hues.
 export const syntaxStyle = HighlightStyle.define([
   {
-    tag: [t.propertyName, t.tagName, t.keyword, t.heading],
+    tag: [
+      t.propertyName,
+      t.tagName,
+      t.keyword,
+      t.heading,
+      t.definitionKeyword,
+      t.controlKeyword,
+      t.moduleKeyword,
+      t.operatorKeyword,
+    ],
     color: "var(--syntax-key)",
   },
+  { tag: [t.heading, t.strong], fontWeight: "600" },
+  { tag: t.emphasis, fontStyle: "italic" },
   {
-    tag: [t.string, t.attributeValue, t.special(t.string), addressTag],
+    tag: [
+      t.string,
+      t.attributeValue,
+      t.special(t.string),
+      t.regexp,
+      t.url,
+      t.link,
+      addressTag,
+    ],
     color: "var(--syntax-string)",
   },
   {
-    tag: [t.number, t.bool, t.null, t.attributeName, t.character],
+    tag: [
+      t.number,
+      t.bool,
+      t.null,
+      t.atom,
+      t.attributeName,
+      t.character,
+      t.typeName,
+      t.className,
+      t.self,
+      t.labelName,
+      t.escape,
+      t.special(t.variableName),
+      t.standard(t.variableName),
+    ],
     color: "var(--syntax-number)",
   },
+  { tag: t.modifier, color: "var(--syntax-warn)" },
+  { tag: t.inserted, color: "var(--syntax-ok)" },
+  { tag: t.deleted, color: "var(--destructive)" },
   {
     tag: [
       t.comment,
@@ -546,11 +687,12 @@ export const syntaxStyle = HighlightStyle.define([
 ])
 
 const cache = new Map<Highlight, Extension>()
+const NONE: Extension = []
 
 /** The colouring for `lang`; one shared instance per language, so a new
  * text does not rebuild the language. */
 export function syntaxFor(lang: Highlight): Extension {
-  if (lang === "text") return []
+  if (lang === "text" || isLazy(lang)) return NONE
   let ext = cache.get(lang)
   if (!ext) {
     const p = PARSERS[lang]
@@ -563,11 +705,86 @@ export function syntaxFor(lang: Highlight): Extension {
   return ext
 }
 
+// ─── Without an editor ────────────────────────────────────────────────────
+export function isBuiltin(lang: Highlight): lang is BuiltinHighlight {
+  return lang in PARSERS
+}
+
+/** The picker entries a plain-text view can colour (no package needed). */
+export const BUILTIN_HIGHLIGHT_OPTIONS = HIGHLIGHT_OPTIONS.filter(
+  (o) => o.value === "text" || isBuiltin(o.value)
+)
+
+/** One line of `text` as [text, style | null] runs, every character kept,
+ * for views that render text without CodeMirror. */
+export function highlightLines(
+  lang: BuiltinHighlight,
+  text: string
+): [string, string | null][][] {
+  const p = PARSERS[lang]
+  const state = p.startState ? p.startState(2) : {}
+  const out: [string, string | null][][] = []
+  for (const line of text.split("\n")) {
+    const runs: [string, string | null][] = []
+    if (line === "") p.blankLine?.(state, 2)
+    const stream = new StringStream(line, 4, 2)
+    while (!stream.eol()) {
+      stream.start = stream.pos
+      const style = p.token(stream, state) ?? null
+      if (stream.pos === stream.start) stream.pos++
+      const tok = stream.current()
+      const last = runs.at(-1)
+      if (last && last[1] === style) last[0] += tok
+      else runs.push([tok, style])
+    }
+    out.push(runs)
+  }
+  return out
+}
+
+/** The colour class for a mode's style name, matching `syntaxStyle`. */
+export function styleClass(style: string | null): string | undefined {
+  if (!style) return undefined
+  switch (style.split(" ")[0]) {
+    case "keyword":
+    case "propertyName":
+    case "tagName":
+    case "heading":
+      return "text-[var(--syntax-key)]"
+    case "string":
+    case "attributeValue":
+    case "address":
+      return "text-[var(--syntax-string)]"
+    case "number":
+    case "bool":
+    case "null":
+    case "typeName":
+    case "attributeName":
+      return "text-[var(--syntax-number)]"
+    case "modifier":
+    case "logWarn":
+      return "text-[var(--syntax-warn)]"
+    case "logOk":
+      return "text-[var(--syntax-ok)]"
+    case "logError":
+      return "text-destructive"
+    case "comment":
+    case "meta":
+    case "punctuation":
+    case "bracket":
+    case "operator":
+    case "timestamp":
+      return "text-muted-foreground"
+    default:
+      return undefined
+  }
+}
+
 // ─── Testing aid ──────────────────────────────────────────────────────────
 /** Run a parser over `text` the way the editor does, one line at a time.
  * Returns each line's styled tokens as [text, style] pairs. */
 export function tokenize(
-  lang: Exclude<Highlight, "text">,
+  lang: BuiltinHighlight,
   text: string
 ): [string, string][][] {
   const p = PARSERS[lang]

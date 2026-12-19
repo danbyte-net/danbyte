@@ -47,6 +47,26 @@ length - `{"slack_pct", "service_loop_mm", "step_mm",
 `cable_length_step_mm` and `cable_standalone_height_mm` (10 / 0 / 500 / 0
 without a row; Settings → Floor plans → Cable lengths;
 [stored routes and lengths](../features/floor-plans.md#lengths)).
+`cable_ways_mode(tenant)` returns `"propose"` (the default, no row) or
+`"record"` from `cable_ways_mode`: whether a cable's
+[way through a rack](../dcim/racks.md#cable-ways) waits to be accepted or
+is recorded when the cable's ends are set (Settings → Floor plans → Cable
+ways).
+`document_extra_extensions` is the tenant's own list of
+[document file types](../features/documents.md#file-types) on top of the
+built-in ones (tenant only, empty without a row; Settings → Tenant policy →
+Document file types). `api.document_files.allowed_extensions(tenant)` reads it
+and drops any refused type, so a row written past the serializer's validation
+still never lets an executable or script in. The GET payload carries the
+built-in list as `document_builtin_extensions`.
+`config_retention_days` and `config_retention_versions` (tenant only, both
+null without a row or when cleared - keep everything; Settings → Tenant
+policy → Stored configs) bound the
+[stored device config](../features/stored-configs.md#retention) versions:
+older than N days, beyond N per device, or either. `prune_stored_configs`
+(in the nightly `danbyte-prune` unit) reads them per tenant through
+`integrations.stored_configs.prune`, and never deletes a device's newest
+version.
 The PDF report cover's look is per tenant only (no deployment layer):
 `report_cover_style` (`waves`/`plain`/`upload`/`none`; `upload` needs an
 image), the colours `report_cover_horizon`, `report_cover_wave` and
@@ -64,8 +84,10 @@ image as its size and a short SHA-256, never the bytes.
 card on the topology Diagram shows under its name is an ordered list of keys
 from `core.deployment.TOPOLOGY_CARD_FIELDS` (`status`, `monitor`,
 `primary_ip`, `secondary_ip`, `oob_ip`, `loopback`, `serial`, `asset_tag`,
-`device_type`, `manufacturer`, `platform`, `role`, `site`, `location`, `rack`,
-`tags`, plus `cf_<key>` for device custom fields), at most 8. `status` and
+`device_type`, `manufacturer`, `platform`, `software_version`,
+`warranty_end`, `role`, `description`, `cluster`, `virtual_chassis`,
+`region`, `site`, `location`, `room`, `rack`, `cabinet`, `tags`, plus
+`cf_<key>` for device custom fields), at most 8. `status` and
 `monitor` draw the pill in the card's corner rather than a line.
 The global and per-role lists are edited under **Settings → Topology**
 (both tiers, the tenant one inheriting until its switch is on).

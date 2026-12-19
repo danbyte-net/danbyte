@@ -213,6 +213,12 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.Device", "Devices", "DCIM"),
     ("api.DeviceType", "Device types", "DCIM"),
     ("api.ModuleType", "Module types", "DCIM"),
+    # Its endpoints gate on device and module type rights
+    # (api.model_pack_install); listed so its change log reads like theirs.
+    ("api.ModelPack", "3D model packs", "DCIM"),
+    # Parts seated in cabled ports (api.port_plugs); its endpoints gate on
+    # module type rights, as the parts come with the module types.
+    ("api.AccessoryType", "Pluggables", "DCIM"),
     ("api.DeviceRole", "Device roles", "DCIM"),
     ("api.PlatformGroup", "Platform groups", "DCIM"),
     ("api.Platform", "Platforms", "DCIM"),
@@ -242,6 +248,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.RackRole", "Rack roles", "DCIM"),
     ("api.RackType", "Rack types", "DCIM"),
     ("api.RackTypeAccessory", "Rack type accessories", "DCIM"),
+    ("api.RackPathway", "Rack pathways", "DCIM"),
     ("api.Cabinet", "Cabinets", "DCIM"),
     ("api.CabinetRole", "Cabinet roles", "DCIM"),
     ("api.CabinetType", "Cabinet types", "DCIM"),
@@ -266,6 +273,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FrontPortTemplate", "Front port templates", "DCIM"),
     ("api.Cable", "Cables", "DCIM"),
     ("api.CableRoute", "Cable routes", "DCIM"),
+    ("api.CableWay", "Cable ways", "DCIM"),
     ("api.PortReservation", "Port reservations", "DCIM"),
     ("api.VirtualChassis", "Virtual chassis", "DCIM"),
     ("api.FloorPlan", "Floor plans", "DCIM"),
@@ -292,6 +300,9 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.ModuleBay", "Module bays", "DCIM"),
     ("api.ModuleBayTemplate", "Module bay templates", "DCIM"),
     ("api.ModuleInterfaceTemplate", "Module interface templates", "DCIM"),
+    ("api.ModulePowerPortTemplate", "Module power port templates", "DCIM"),
+    ("api.ModuleRearPortTemplate", "Module rear port templates", "DCIM"),
+    ("api.ModuleFrontPortTemplate", "Module front port templates", "DCIM"),
     ("api.InventoryItem", "Inventory items", "DCIM"),
     ("api.InventoryItemTemplate", "Inventory item templates", "DCIM"),
     # ─── Virtualization ─────────────────────────────────────────────

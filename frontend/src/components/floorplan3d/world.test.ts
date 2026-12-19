@@ -25,6 +25,8 @@ import {
   rackViewpoint,
   segmentCrossing,
   sideStripBoxM,
+  kitChannelSeat,
+  effectiveMount,
   stripPortLocalM,
   STRIP_D_M,
   STRIP_PORT_PITCH_M,
@@ -46,8 +48,12 @@ import {
   type SceneTray,
   type ScenePayload,
   occludesSightLine,
+  rackBaseM,
+  rackCapM,
+  rackRailPlanesM,
   tierFor,
 } from "./world"
+import { LEGACY_LOOK } from "./rack-kit-math"
 
 const plan: ScenePayload["plan"] = {
   id: "p",
@@ -560,6 +566,144 @@ describe("sideStripBoxM - vertical 0U strips hang on the rail", () => {
     )
     const rackTop = RACK_BASE_M + 42 * 0.04445
     expect(clamped.y + clamped.h).toBeLessThanOrEqual(rackTop + 1e-9)
+  })
+})
+
+describe("kitChannelSeat - 0U strips on their kit's channels", () => {
+  // The pack's CABINET: channels behind the rear rails, 42 mm in from
+  // the sides of its 600 x 1000 reference, facing in (api.rack_kits).
+  const kit = {
+    id: "k",
+    name: "CABINET",
+    frame: "cabinet" as const,
+    colours: {},
+    widths_mm: [600, 800],
+    depths_mm: [1000, 1200],
+    model_url: "/k.glb",
+    far_url: null,
+    parts: {
+      "post:segment": { stretch: "", ref_mm: null, hinge: false },
+      "channel:0u:left:rear": {
+        stretch: "",
+        ref_mm: null,
+        hinge: false,
+        at: [-0.258, 0.165, -0.9308] as [number, number, number],
+        out: [1, 0] as [number, number],
+      },
+      "channel:0u:right:rear": {
+        stretch: "",
+        ref_mm: null,
+        hinge: false,
+        at: [0.258, 0.165, -0.9308] as [number, number, number],
+        out: [-1, 0] as [number, number],
+      },
+    },
+  }
+  const look = { ...LEGACY_LOOK, kit }
+  const pdu = (over = {}) =>
+    dev(1, 0, { position: null, mount: "side_left", face: "rear", ...over })
+
+  it("seats a strip on the channel on its side, kept off the side and rear", () => {
+    const left = kitChannelSeat(look, pdu(), 0.8, 1.2)!
+    // Danbyte's left rail is −x, as without a kit.
+    expect(left.name).toBe("channel:0u:right:rear")
+    expect(left.x).toBeCloseTo(-0.4 + 0.042, 6)
+    expect(left.z).toBeCloseTo(0.6 - 0.0692, 6)
+    expect(left.out[0]).toBeCloseTo(1, 6)
+    const right = kitChannelSeat(look, pdu({ mount: "side_right" }), 0.8, 1.2)!
+    expect(right.name).toBe("channel:0u:left:rear")
+    expect(right.x).toBeCloseTo(0.4 - 0.042, 6)
+    expect(right.out[0]).toBeCloseTo(-1, 6)
+  })
+
+  it("falls back where the kit has no channel there, or no kit", () => {
+    expect(kitChannelSeat(look, pdu({ face: "front" }), 0.8, 1.2)).toBeNull()
+    expect(kitChannelSeat(LEGACY_LOOK, pdu(), 0.8, 1.2)).toBeNull()
+    expect(kitChannelSeat(look, pdu({ face: "" }), 0.8, 1.2)).not.toBeNull()
+    const old = {
+      ...look,
+      kit: { ...kit, parts: { "post:segment": kit.parts["post:segment"] } },
+    }
+    expect(kitChannelSeat(old, pdu(), 0.8, 1.2)).toBeNull()
+  })
+
+  it("puts the strip's box on the channel, running inward", () => {
+    const b = sideStripBoxM(
+      rack({ look, outer_width_mm: 800, outer_depth_mm: 1200 }),
+      pdu(),
+      0.8,
+      1.2
+    )
+    expect(b.seat).not.toBeNull()
+    expect(b.x).toBeCloseTo(-0.358 + STRIP_W_M / 2, 6)
+    expect(b.z).toBeCloseTo(b.seat!.z, 6)
+    const plain = sideStripBoxM(rack(), pdu(), 0.8, 1.2)
+    expect(plain.seat).toBeNull()
+  })
+
+  it("puts a seated strip's outlets on the face its channel faces", () => {
+    const d = pdu()
+    const b = sideStripBoxM(
+      rack({ look, outer_width_mm: 800, outer_depth_mm: 1200 }),
+      d,
+      0.8,
+      1.2
+    )
+    const p = stripPortLocalM(b, d, "C13-1")
+    // Facing in (+x), on the box's inner side - over the model's outlets.
+    expect(p.dir[0]).toBeCloseTo(1, 6)
+    expect(Math.abs(p.dir[1])).toBeCloseTo(0, 6)
+    expect(p.x).toBeCloseTo(b.x + STRIP_W_M / 2 + 0.002, 6)
+    expect(p.z).toBeCloseTo(b.z, 6)
+    // Off a channel: the rear face, as before.
+    const q = stripPortLocalM(sideStripBoxM(rack(), d, 0.8, 1.2), d, "C13-1")
+    expect(q.dir).toEqual([0, 1])
+  })
+})
+
+describe("effectiveMount - 0U gear with no side recorded", () => {
+  it("hangs left and right in turn by name, upright in its rack", () => {
+    const b = dev(1, 0, { id: "b", name: "PDU-B", position: null, mount: "" })
+    const a = dev(1, 0, { id: "a", name: "PDU-A", position: null, mount: "" })
+    const set = dev(1, 0, {
+      id: "s",
+      name: "PDU-0",
+      position: null,
+      mount: "side_right",
+    })
+    const r = rack({ devices: [b, a, set] })
+    expect(effectiveMount(r, a)).toBe("side_left")
+    expect(effectiveMount(r, b)).toBe("side_right")
+    expect(effectiveMount(r, set)).toBe("side_right")
+    expect(effectiveMount(r, dev(3, 1))).toBe("")
+    const box = sideStripBoxM(r, a, 0.6, 1.0)
+    expect(box.x).toBeLessThan(0)
+    expect(box.y).toBeCloseTo(RACK_BASE_M)
+  })
+})
+
+describe("deviceBoxM - reversed gear", () => {
+  it("turns a reversed device round on its own rail", () => {
+    const mount = {
+      ears: true,
+      position: "reversed" as const,
+      offset_mm: 0,
+      shift_mm: 0,
+      rails: "none" as const,
+      reversed: true,
+      ear_mm: 2,
+    }
+    const plainBox = deviceBoxM(rack(), dev(10, 1, { face: "front" }), 0.6, 1)
+    const box = deviceBoxM(
+      rack(),
+      dev(10, 1, { face: "front", rack_mount: mount }),
+      0.6,
+      1
+    )
+    expect(plainBox.mountedRear).toBe(false)
+    expect(box.mountedRear).toBe(true)
+    // Still on the front rail, its rear face where the faceplate was.
+    expect(box.dz).toBeCloseTo(plainBox.dz, 6)
   })
 })
 
@@ -1232,5 +1376,104 @@ describe("filletPath - no repeated points for the tube to kink on", () => {
     expect(path[0]).toEqual([1, 2, 3])
     expect(path[path.length - 1]).toEqual([4, 5, 6])
     expect(Math.min(...gaps(path))).toBeGreaterThan(1e-5)
+  })
+})
+
+describe("a kit's fit - gear stands where the kit's posts are", () => {
+  // api.rack_kits.kit_fit of the pack's kits.
+  const kitWith = (frame: "cabinet" | "4-post" | "2-post", fit: object) => ({
+    id: "k",
+    name: frame,
+    frame,
+    colours: {},
+    widths_mm: [600],
+    depths_mm: [1000],
+    model_url: "/k.glb",
+    far_url: null,
+    parts: {},
+    fit: { cap_mm: 18.1, ref_u: 42, ...fit } as {
+      u1_mm: number
+      rail_inset_mm: number
+      cap_mm: number
+      ref_u: number
+      post_outer_mm?: number
+      post_depth_mm?: number
+    },
+  })
+  const cabinet = {
+    ...LEGACY_LOOK,
+    rail_depth_mm: 740,
+    kit: kitWith("cabinet", { u1_mm: 130, rail_inset_mm: 100 }),
+  }
+
+  it("takes unit 1 and the frame's top from the kit", () => {
+    const r = rack({ look: cabinet, outer_depth_mm: 1000 })
+    expect(rackBaseM(r)).toBeCloseTo(0.13, 9)
+    expect(rackCapM(r)).toBeCloseTo(0.0181, 9)
+    expect(rackFootprintM(r).height).toBeCloseTo(
+      0.13 + 42 * 0.04445 + 0.0181,
+      9
+    )
+    expect(deviceYM(r, dev(1)).y).toBeCloseTo(0.13, 9)
+    // Without a fit (no kit, or one imported before it): as before.
+    expect(rackBaseM(rack())).toBe(RACK_BASE_M)
+    expect(
+      rackBaseM(
+        rack({ look: { ...cabinet, kit: { ...cabinet.kit, fit: null } } })
+      )
+    ).toBe(RACK_BASE_M)
+  })
+
+  it("puts the rails at the kit's inset behind the front", () => {
+    expect(rackRailPlanesM(1, cabinet)).toEqual({
+      front: expect.closeTo(-0.4, 9),
+      rear: expect.closeTo(0.34, 9),
+    })
+    // No rail depth: as far in from the rear.
+    const sym = rackRailPlanesM(1.2, { ...cabinet, rail_depth_mm: null })
+    expect(sym.front).toBeCloseTo(-0.5, 9)
+    expect(sym.rear).toBeCloseTo(0.5, 9)
+    // A 2-post's one rail, the kit's base plate ahead of it.
+    const telco = {
+      ...LEGACY_LOOK,
+      frame: "2-post" as const,
+      kit: kitWith("2-post", { u1_mm: 60, rail_inset_mm: 126.5 }),
+    }
+    const two = rackRailPlanesM(0.38, telco)
+    expect(two.front).toBeCloseTo(-0.19 + 0.1265, 9)
+    expect(two.rear).toBe(two.front)
+  })
+
+  it("bolts a 0U strip to a post of an open frame without channels", () => {
+    const open = {
+      ...LEGACY_LOOK,
+      frame: "4-post" as const,
+      rail_depth_mm: 740,
+      kit: kitWith("4-post", {
+        u1_mm: 130,
+        rail_inset_mm: 100,
+        post_outer_mm: 260,
+        post_depth_mm: 40,
+      }),
+    }
+    const r = rack({ look: open, outer_width_mm: 600, outer_depth_mm: 1000 })
+    const pdu = (over = {}) =>
+      dev(1, 0, { position: null, mount: "side_left", face: "rear", ...over })
+    const left = sideStripBoxM(r, pdu(), 0.6, 1)
+    expect(left.seat).toBeNull()
+    // Its inner side on the post's outer side, at the rear post.
+    expect(left.x - STRIP_W_M / 2).toBeLessThan(-0.26)
+    expect(left.x + STRIP_W_M / 2).toBeLessThan(-0.26 + 1e-9)
+    expect(left.x + STRIP_W_M / 2).toBeGreaterThan(-0.27)
+    expect(left.z).toBeCloseTo(0.34 - 0.02, 9)
+    expect(left.y).toBeCloseTo(0.13, 9)
+    const right = sideStripBoxM(
+      r,
+      pdu({ mount: "side_right", face: "front" }),
+      0.6,
+      1
+    )
+    expect(right.x).toBeCloseTo(-left.x, 9)
+    expect(right.z).toBeCloseTo(-0.4 + 0.02, 9)
   })
 })

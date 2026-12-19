@@ -125,6 +125,16 @@ class ConfigTextTests(SimpleTestCase):
                 with self.subTest(path=path.name, location=loc):
                     self.assertIn("X-Forwarded-Proto", body)
 
+    def test_upstreams_get_the_host_with_its_port(self):
+        # #557: $host drops the port, so on 8443 every absolute URL Django
+        # builds (SSO callbacks, spec sheets, labels) pointed at 443.
+        for path in [*TEMPLATES, DOCKER]:
+            with self.subTest(path=path.name):
+                text = re.sub(r"(?m)#.*$", "", path.read_text())
+                hosts = re.findall(r"proxy_set_header\s+Host\s+(\S+);", text)
+                self.assertTrue(hosts)
+                self.assertEqual(set(hosts), {"$http_host"})
+
     def test_hashed_assets_are_cached_for_good_from_disk(self):
         # #485: /assets/ comes off disk, with the .gz the build writes, and
         # the immutable header rides a map so the security headers stay.

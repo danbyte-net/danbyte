@@ -195,6 +195,15 @@ class PreviewPanelTests(_Panels):
         self.assertIsNone(prev["model"])
         self.assertIsNone(prev["model_ports"])
 
+    def test_a_ticked_type_previews_its_generated_model(self):
+        # Generate 3D model ticked: the preview draws the generated one (#544).
+        self.dt.model_3d.delete(save=True)
+        self.dt.model_3d_generate = True
+        self.dt.save()
+        self.admin()
+        prev = self.tile_panel(self.far_tile).json()["preview"]
+        self.assertTrue(prev["model"]["generated"])
+
     def test_no_preview_when_the_layout_leaves_it_out(self):
         from .models import PanelLayout
 

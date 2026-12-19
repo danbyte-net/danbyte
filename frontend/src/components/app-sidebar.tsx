@@ -23,6 +23,7 @@ import {
   Container,
   Cpu,
   DoorClosed,
+  Plug,
   ExternalLink,
   EyeOff,
   Factory,
@@ -76,6 +77,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Target,
   Snowflake,
   Split,
@@ -157,6 +159,8 @@ import {
 import { apiAll } from "@/lib/api-all"
 import { cn } from "@/lib/utils"
 import { docsUrl } from "@/lib/docs"
+import { openWhatsNew } from "@/lib/whats-new"
+import { openGettingStarted } from "@/components/setup/checklist"
 import { useMe } from "@/lib/use-me"
 import { useVulnSettings } from "@/components/vulnerabilities/use-vuln-settings"
 import { useBookmarks } from "@/lib/use-bookmarks"
@@ -698,6 +702,18 @@ export const sections: NavSection[] = [
             icon: Layers3,
             objectType: "deviceprofile",
           },
+          {
+            title: "Transceivers",
+            url: "/transceivers",
+            icon: CableIcon,
+            objectType: "inventoryitem",
+          },
+          {
+            title: "Inventory",
+            url: "/inventory",
+            icon: Boxes,
+            anyOf: ["inventoryitem", "module"],
+          },
         ],
       },
       {
@@ -720,6 +736,12 @@ export const sections: NavSection[] = [
             url: "/module-types",
             icon: ArrowDownUp,
             objectType: "moduletype",
+          },
+          {
+            title: "Pluggables",
+            url: "/pluggables",
+            icon: Plug,
+            objectType: "accessorytype",
           },
           {
             title: "Platforms",
@@ -2460,6 +2482,15 @@ function UserMenu() {
             </Link>
           </DropdownMenuItem>
         )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={openGettingStarted}>
+          <ListChecks className="size-4" />
+          Getting started
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openWhatsNew()}>
+          <Sparkles className="size-4" />
+          What&rsquo;s new
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a href={docsUrl()} target="_blank" rel="noreferrer">
             <BookOpen className="size-4" />

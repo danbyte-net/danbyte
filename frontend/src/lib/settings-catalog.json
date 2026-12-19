@@ -199,6 +199,26 @@
       "keywords": ["oid", "sensor", "temperature", "psu", "fan", "mib"]
     },
     {
+      "key": "device-library",
+      "label": "Device library",
+      "description": "3D model packs for device and module types",
+      "to": "/settings/device-library",
+      "group": "devices",
+      "scopes": ["tenant"],
+      "keywords": [
+        "3d",
+        "model",
+        "pack",
+        "glb",
+        "blender",
+        "renders",
+        "zip",
+        "browse",
+        "library",
+        "catalog"
+      ]
+    },
+    {
       "key": "connect-protocols",
       "label": "Connect protocols",
       "description": "How the Connect button reaches a device",
@@ -443,6 +463,20 @@
       ]
     },
     {
+      "key": "tenant.stored-configs",
+      "label": "Stored configs",
+      "description": "How long stored device config versions are kept",
+      "page": "tenant-policy",
+      "keywords": [
+        "config",
+        "running config",
+        "retention",
+        "versions",
+        "backup",
+        "prune"
+      ]
+    },
+    {
       "key": "tenant.vuln-priority",
       "label": "Vulnerability priority",
       "description": "When a matched record reads as Fix first, High or Medium",
@@ -638,6 +672,13 @@
       "keywords": ["oid", "sensor", "temperature", "psu", "fan"]
     },
     {
+      "key": "devices.model-packs",
+      "label": "3D model packs",
+      "description": "Install a pack of device and module type models",
+      "page": "device-library",
+      "keywords": ["3d", "glb", "zip", "install", "pack", "upload"]
+    },
+    {
       "key": "devices.connect",
       "label": "Protocols",
       "description": "The launch actions on a device's Connect menu",
@@ -671,6 +712,20 @@
       "description": "Which repo releases are read from, and automatic updates",
       "page": "updates",
       "keywords": ["repo", "release", "token", "airgap", "auto update"]
+    },
+    {
+      "key": "install.whats-new",
+      "label": "What's new",
+      "description": "Show the release highlights to everyone after an update",
+      "page": "updates",
+      "keywords": ["highlights", "release notes", "whats new", "after update"]
+    },
+    {
+      "key": "install.highlights",
+      "label": "Past highlights",
+      "description": "Every release's highlights",
+      "page": "updates",
+      "keywords": ["highlights", "release notes", "whats new", "history"]
     },
     {
       "key": "install.bundle",
@@ -783,6 +838,13 @@
       "description": "How deep the prefix map draws, per family",
       "page": "preferences",
       "keywords": ["space map", "subnet", "depth", "ipv4", "ipv6"]
+    },
+    {
+      "key": "prefs.whats-new",
+      "label": "What's new",
+      "description": "Whether the release highlights open for you after an update",
+      "page": "preferences",
+      "keywords": ["highlights", "release notes", "whats new", "mute"]
     },
     {
       "key": "prefs.sidebar",

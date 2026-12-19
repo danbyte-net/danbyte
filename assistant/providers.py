@@ -33,11 +33,13 @@ logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT = 15
 READ_TIMEOUT = 300
 MAX_TOKENS = 2048
+# Anthropic models that think count it against max_tokens, so they get room.
+ANTHROPIC_MAX_TOKENS = 16000
 
 PROVIDERS = ("anthropic", "openai", "local")
 
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-4-5",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o-mini",
     "local": "llama3.1",
 }
@@ -57,13 +59,16 @@ class ProviderError(RuntimeError):
 class Event:
     """One thing that happened while the model was answering."""
 
-    kind: str          # "text" | "tool" | "usage" | "stop"
+    kind: str          # "text" | "tool" | "usage" | "turn"
     text: str = ""
     tool_id: str = ""
     tool_name: str = ""
     tool_input: dict | None = None
     tokens_in: int = 0
     tokens_out: int = 0
+    #: For "turn": the assistant's content blocks in order, thinking included,
+    #: so a tool round can be sent back exactly as the model wrote it.
+    content: list | None = None
 
 
 @dataclass
@@ -182,7 +187,7 @@ def _stream_anthropic(conn: Connection, system: str, messages: list[dict],
                       tools: list[dict]) -> Iterator[Event]:
     body = {
         "model": conn.model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": ANTHROPIC_MAX_TOKENS,
         "system": system,
         "messages": messages,
         "stream": True,
@@ -197,26 +202,39 @@ def _stream_anthropic(conn: Connection, system: str, messages: list[dict],
     response = _post(conn, "/v1/messages", body, headers)
     with response:
         _check(response)
+        content: list[dict] = []
         block: dict | None = None
         partial = ""
         for event in _sse_lines(response):
             kind = event.get("type")
             if kind == "content_block_start":
-                block = event.get("content_block") or {}
+                block = dict(event.get("content_block") or {})
                 partial = ""
-            elif kind == "content_block_delta":
+            elif kind == "content_block_delta" and block is not None:
                 delta = event.get("delta") or {}
-                if delta.get("type") == "text_delta":
+                dtype = delta.get("type")
+                if dtype == "text_delta":
+                    block["text"] = block.get("text", "") + delta.get("text", "")
                     yield Event("text", text=delta.get("text", ""))
-                elif delta.get("type") == "input_json_delta":
+                elif dtype == "input_json_delta":
                     partial += delta.get("partial_json", "")
-            elif kind == "content_block_stop" and block and block.get("type") == "tool_use":
-                try:
-                    arguments = json.loads(partial) if partial.strip() else {}
-                except ValueError:
-                    arguments = {}
-                yield Event("tool", tool_id=block.get("id", ""),
-                            tool_name=block.get("name", ""), tool_input=arguments)
+                elif dtype == "thinking_delta":
+                    block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
+                elif dtype == "signature_delta":
+                    block["signature"] = block.get("signature", "") + delta.get("signature", "")
+            elif kind == "content_block_stop" and block is not None:
+                if block.get("type") == "tool_use":
+                    try:
+                        arguments = json.loads(partial) if partial.strip() else {}
+                    except ValueError:
+                        arguments = {}
+                    block["input"] = arguments
+                    yield Event("tool", tool_id=block.get("id", ""),
+                                tool_name=block.get("name", ""), tool_input=arguments)
+                # Thinking blocks go back unchanged on the next request of a
+                # tool round; other kinds the loop has no use for are kept too.
+                if not (block.get("type") == "text" and not block.get("text")):
+                    content.append(block)
                 block = None
             elif kind == "message_delta":
                 usage = event.get("usage") or {}
@@ -226,6 +244,7 @@ def _stream_anthropic(conn: Connection, system: str, messages: list[dict],
                 yield Event("usage", tokens_in=int(usage.get("input_tokens") or 0))
             elif kind == "error":
                 raise ProviderError(str((event.get("error") or {}).get("message") or event))
+        yield Event("turn", content=content)
 
 
 # ─── OpenAI-compatible (also the local kind) ────────────────────────────────

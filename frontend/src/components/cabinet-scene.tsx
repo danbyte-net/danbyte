@@ -8,9 +8,11 @@ import { legendIsEmpty } from "@/lib/faceplate-colors"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
+import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton } from "@/components/map-toolbar"
 import { useLegendCollector } from "@/components/speed-scale"
 import { PartMarkerMenu, useCanSetPartStatus } from "@/components/part-status"
+import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { PartMarkerAt } from "@/components/part-status"
 import {
   CabinetDeviceHoverHud,
@@ -47,7 +49,7 @@ import { cabinetBoxM, webglSupported } from "@/components/floorplan3d/world"
 /** What was clicked inside: a device, or a port on its photo. */
 type Picked = {
   deviceId: string
-  port?: { marker: string; kind: string }
+  port?: { marker: string; kind: string; side?: "front" | "model" }
 } | null
 
 /**
@@ -99,6 +101,8 @@ export default function CabinetScene({
   // A right-click on a part: its statuses at the pointer.
   const canSetStatus = useCanSetPartStatus()
   const [partMenu, setPartMenu] = useState<PartMarkerAt | null>(null)
+  // A right-click on a port or a module bay: the device menus.
+  const deviceMenus = useDeviceMenus()
   const card = useCardPlace()
   const [hover] = useState(createHoverStore)
   const hoverDevice = useCallback(
@@ -162,6 +166,7 @@ export default function CabinetScene({
               <BarButton onClick={() => look("front")}>Front</BarButton>
               <BarButton onClick={() => look("rear")}>Rear</BarButton>
             </div>
+            <CameraModeToggle />
             <BarButton
               className="ml-auto"
               onClick={() =>
@@ -187,10 +192,8 @@ export default function CabinetScene({
               controls={{
                 target: start.target,
                 maxDistance: dist * 3,
-                minDistance: 0.12,
                 requestRef: flyToRef,
                 keyboard: false,
-                dollyThrough: false,
               }}
               stamp={`${doorOpen}|${picked?.deviceId}|${picked?.port?.marker}`}
               invalidateRef={invalidateRef}
@@ -222,8 +225,22 @@ export default function CabinetScene({
                     port: { marker: marker.name, kind: marker.kind },
                   })
                 }
+                onSelectModelPort={(_, deviceId, pk) =>
+                  setPicked({
+                    deviceId,
+                    port: {
+                      marker: pk.port.marker,
+                      kind: pk.port.kind ?? "interface",
+                      side: "model",
+                    },
+                  })
+                }
                 onHoverPort={hoverPort}
                 onLegend={onLegend}
+                onDeviceMenu={(dev, target, at) => {
+                  setPartMenu(null)
+                  void deviceMenus.open(dev, target, at)
+                }}
                 onPortMenu={
                   canSetStatus
                     ? (_, deviceId, marker, at) =>
@@ -258,6 +275,7 @@ export default function CabinetScene({
                     deviceId: picked.deviceId,
                     marker: picked.port.marker,
                     kind: picked.port.kind,
+                    side: picked.port.side,
                   }}
                   showReserved
                   className={CARD_PLACE[card.place]}
@@ -271,6 +289,7 @@ export default function CabinetScene({
                 />
               ))}
             <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+            {deviceMenus.menus}
           </>
         ) : (
           <NoWebGL />

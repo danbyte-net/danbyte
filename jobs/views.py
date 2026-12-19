@@ -127,6 +127,7 @@ SCHEDULED_TASKS = [
     {"name": "flow-requirements", "label": "Flow requirements sweep", "cadence": "daily"},
     {"name": "prune-changelog", "label": "Prune changelog", "cadence": "daily"},
     {"name": "prune-results", "label": "Prune check results", "cadence": "daily"},
+    {"name": "prune-stored-configs", "label": "Prune stored configs", "cadence": "daily"},
 ]
 
 

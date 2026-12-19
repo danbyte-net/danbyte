@@ -320,7 +320,7 @@ register_secret_store(
             "label": "Vault address",
             "type": "text",
             "placeholder": "https://vault.danbyte.lan:8200",
-            # Allowed: a Vault on a trusted LAN often listens on plain HTTP.
+            # http:// also needs "Allow plain HTTP" below (#569).
             "warn_http": "Plain HTTP: the token and secrets are not encrypted in transit.",
         },
         {
@@ -336,6 +336,13 @@ register_secret_store(
             "type": "password",
             "placeholder": "hvs.…",
             "set_flag": "vault_token_set",
+        },
+        {
+            "name": "vault_allow_http",
+            "label": "Allow plain HTTP",
+            "type": "checkbox",
+            "default": False,
+            "hint": "The token and secrets cross the network unencrypted.",
         },
         {
             "name": "vault_verify_tls",

@@ -530,6 +530,12 @@ class DeploymentSettings(TimestampedModel):
         help_text="KV v2 mount path secrets are written under.",
     )
     vault_verify_tls = models.BooleanField(default=True)
+    # An http:// address sends the token and every secret unencrypted, so it
+    # takes this explicit opt-in (#569).
+    vault_allow_http = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Allow a plain http:// Vault address.",
+    )
 
     # Azure Key Vault connection (used only when secrets_provider == "azure").
     # The client secret is a secret and lives in ``secrets["azure_client_secret"]``,
@@ -843,6 +849,20 @@ class DeploymentSettings(TimestampedModel):
     # Ids of the post-upgrade steps (core/upgrade_notes.py) an admin marked
     # done. A fresh install starts with everything up to its version.
     upgrade_notes_done = models.JSONField(default=list, blank=True)
+    # When each release first ran here: {"0.21.0": "<ISO time>"}, keyed by
+    # release (a 0.21.0-devN build counts as 0.21.0). Written once per
+    # release after migrate (core.whats_new.record_first_run); a user who
+    # joined after a release first ran never sees its highlights.
+    version_first_seen = models.JSONField(default=dict, blank=True, db_default={})
+    # "Show what's new after updates": off, the highlights dialog never opens
+    # by itself for anyone; the user menu still opens it.
+    whats_new_enabled = models.BooleanField(default=True, db_default=True)
+
+    # ─── first-time setup (core/setup.py) ────────────────────────────────
+    # When a deployment admin completed or skipped the setup wizard. Null on
+    # a fresh install, which is what opens the wizard; the migration that
+    # added it marks every install that already had data as complete.
+    setup_completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "deployment settings"
@@ -865,14 +885,22 @@ class DeploymentSettings(TimestampedModel):
             # write, not created and then updated.
             # Same rule for the basemap (#467): a new install starts on vector
             # tiles; an upgraded one has its row and keeps raster.
-            from .upgrade_notes import ids_up_to
-            from .version import system_version
+            # The release it starts on first ran now, so nobody joining
+            # later is shown highlights from before the install.
+            from django.utils import timezone
 
+            from .upgrade_notes import ids_up_to
+            from .version import release_core, system_version
+
+            version = system_version()["version"]
             obj, _ = cls.objects.get_or_create(
                 pk=1,
                 defaults={
-                    "upgrade_notes_done": ids_up_to(system_version()["version"]),
+                    "upgrade_notes_done": ids_up_to(version),
                     "map_basemap": "vector",
+                    "version_first_seen": {
+                        release_core(version): timezone.now().isoformat(),
+                    },
                 },
             )
         return obj
@@ -976,6 +1004,50 @@ class SavedFilter(TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class SavedFilterDefault(TimestampedModel):
+    """The saved view a list opens with (#523): one per list, per person
+    (``user`` set) or for the whole tenant (``user`` empty - everyone without
+    a default of their own). A personal default is a preference like the
+    filter itself; the tenant's is change-logged.
+
+    The view must be one its readers can open: your own or a shared one for
+    yourself, a shared one for the tenant. Unsharing a view drops the defaults
+    other people had on it (``core.saved_filters``)."""
+
+    from django.conf import settings as _settings
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="saved_filter_defaults"
+    )
+    object_type = models.SlugField(max_length=64)
+    #: Empty: the tenant's default.
+    user = models.ForeignKey(
+        _settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="saved_filter_defaults",
+    )
+    saved_filter = models.ForeignKey(
+        SavedFilter, on_delete=models.CASCADE, related_name="defaults"
+    )
+
+    class Meta:
+        ordering = ["object_type"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "object_type", "user"],
+                name="uniq_saved_filter_default",
+                nulls_distinct=False,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        whose = self.user.get_username() if self.user_id else "tenant"
+        return f"{self.object_type} default ({whose})"
 
 
 class BookmarkFolder(TimestampedModel):
@@ -1322,12 +1394,48 @@ class TenantSettings(TimestampedModel):
         validators=[MaxValueValidator(20000)],
         help_text="Port height of a device standing on its own tile, in millimetres.",
     )
+    # ─── cable ways in racks (api.cable_ways) ───────────────────────────────
+    # Whether a worked-out way through a rack waits to be accepted (propose)
+    # or is recorded straight away (record). Tenant only. Read through
+    # ``core.effective_settings.cable_ways_mode``.
+    CABLE_WAYS_CHOICES = [("propose", "Propose"), ("record", "Record automatically")]
+    cable_ways_mode = models.CharField(
+        max_length=8, choices=CABLE_WAYS_CHOICES, default="propose", db_default="propose",
+        help_text="Propose a cable's way through a rack, or record it automatically.",
+    )
+
+    # ─── document file types (#545) ─────────────────────────────────────────
+    # Extensions a document upload may have on top of the built-in list
+    # (api.document_files), lowercase without the dot. Tenant only. A refused
+    # type (executables, scripts, HTML, SVG) is never accepted, listed or not.
+    document_extra_extensions = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="File extensions documents may have besides the built-in ones.",
+    )
+
+    # ─── stored device configs (integrations.DeviceConfigVersion) ──────────
+    # How long a device's stored config versions are kept. Either, both or
+    # neither; empty keeps everything. The newest version per device is never
+    # deleted. Tenant only. Applied daily by ``prune_stored_configs``.
+    config_retention_days = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(36500)],
+        help_text="Delete stored config versions older than this many days.",
+    )
+    config_retention_versions = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(10000)],
+        help_text="Keep at most this many stored config versions per device.",
+    )
 
     # ─── first-run onboarding ──────────────────────────────────────────────
     # Per-tenant bookkeeping (like digest_last_run) - not an inheritable
     # override. Set once the first-run wizard is completed or skipped, so it
     # never pops up again for this tenant.
     onboarding_dismissed = models.BooleanField(default=False)
+    # What the setup wizard asked the tenant (core/setup.py): ``interests``
+    # (the Use step, tailors the getting-started list), ``netbox_import``
+    # (adds the import to the list) and ``checklist_dismissed`` (ids of the
+    # users who closed the getting-started list in this tenant).
+    onboarding_state = models.JSONField(default=dict, blank=True, db_default={})
 
     # ─── report cover page (api/reports/cover.py) ───────────────────────────
     # The look of every PDF report's cover in this tenant. The uploaded

@@ -100,12 +100,14 @@ from core import (
     upgrade,
 )
 from core import notifications_api as core_notifications
+from core import whats_new_api
 from core import (
     site_settings as site_settings_mod,
 )
 from core import (
     tenant_settings as tenant_settings_mod,
 )
+from core import setup as core_setup
 from core.bookmarks import BookmarkFolderViewSet, BookmarkViewSet
 from core.dashboards import DashboardViewSet
 from core.saved_filters import SavedFilterViewSet
@@ -140,6 +142,11 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
+from integrations.stored_configs import (
+    DeviceConfigVersionDiffView,
+    DeviceConfigVersionsView,
+    DeviceConfigVersionView,
+)
 from integrations.virt_api import (
     VirtChangeViewSet,
     VirtNetworkViewSet,
@@ -199,11 +206,15 @@ from .io_views import (
     io_import_view,
     io_types_view,
 )
-from .lifecycle_api import lifecycle_overview
+from .lifecycle_list import LifecycleViewSet
+from .inventory_list import InventoryViewSet
+from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
 from .list_fields import list_fields_view
 from .mac_bulk import mac_bulk_remove_view, mac_object_bulk_delete_view
-from .mac_views import mac_detail_view, mac_list_view
+from .mac_views import MacListViewSet, mac_detail_view
+from .port_utilization_list import PortUtilizationViewSet
 from .oui_views import OuiRangeViewSet, oui_import, oui_import_run, oui_status
+from .led_state_api import device_leds_view
 from .panel_layouts_api import PanelLayoutViewSet
 from .platforms_api import PlatformViewSet
 from .presence_views import (
@@ -231,6 +242,12 @@ from .topology_views import (
     topology_summary_view,
     topology_view,
 )
+from .model_pack_views import ModelPackViewSet
+from .accessory_type_views import AccessoryTypeViewSet
+from .port_part_views import PortPartViewSet
+from .rack_kit_views import RackKitViewSet
+from .rack_pathway_views import RackPathwayViewSet
+from .cable_way_views import CableWayViewSet
 from .viewsets import (
     AggregateViewSet,
     AntennaTemplateViewSet,
@@ -310,6 +327,9 @@ from .viewsets import (
     ModuleBayTemplateViewSet,
     ModuleBayViewSet,
     ModuleInterfaceTemplateViewSet,
+    ModulePowerPortTemplateViewSet,
+    ModuleRearPortTemplateViewSet,
+    ModuleFrontPortTemplateViewSet,
     ModuleTypeViewSet,
     ModuleViewSet,
     NATRuleViewSet,
@@ -532,6 +552,12 @@ router.register(r"device-bays", DeviceBayViewSet, basename="device-bay")
 router.register(r"module-bay-templates", ModuleBayTemplateViewSet, basename="module-bay-template")
 router.register(r"module-bays", ModuleBayViewSet, basename="module-bay")
 router.register(r"module-types", ModuleTypeViewSet, basename="module-type")
+router.register(r"model-packs", ModelPackViewSet, basename="model-pack")
+router.register(r"accessory-types", AccessoryTypeViewSet, basename="accessory-type")
+router.register(r"port-parts", PortPartViewSet, basename="port-part")
+router.register(r"rack-kits", RackKitViewSet, basename="rack-kit")
+router.register(r"rack-pathways", RackPathwayViewSet, basename="rack-pathway")
+router.register(r"cable-ways", CableWayViewSet, basename="cable-way")
 router.register(r"topology-views", TopologyViewViewSet, basename="topology-view")
 router.register(r"floor-tile-types", FloorTileTypeViewSet, basename="floor-tile-type")
 router.register(r"floor-plans", FloorPlanViewSet, basename="floor-plan")
@@ -556,6 +582,9 @@ router.register(
 )
 router.register(r"cable-routes", CableRouteViewSet, basename="cable-route")
 router.register(r"module-interface-templates", ModuleInterfaceTemplateViewSet, basename="module-interface-template")
+router.register(r"module-power-port-templates", ModulePowerPortTemplateViewSet, basename="module-power-port-template")
+router.register(r"module-rear-port-templates", ModuleRearPortTemplateViewSet, basename="module-rear-port-template")
+router.register(r"module-front-port-templates", ModuleFrontPortTemplateViewSet, basename="module-front-port-template")
 router.register(r"modules", ModuleViewSet, basename="module")
 router.register(r"cables",        CableViewSet,       basename="cable")
 # Device dependencies and their media catalog (#450).
@@ -674,7 +703,27 @@ urlpatterns = [
     path("inventory/ansible/", ansible_inventory, name="inventory-ansible"),
     path("sbom/", sbom, name="sbom"),
     # The Lifecycle page (#436): end dates per device and VM, soonest first.
-    path("lifecycle/", lifecycle_overview, name="lifecycle-overview"),
+    # The Inventory page (docs/dcim/stock.md): items and installed modules.
+    path("inventory/", InventoryViewSet.as_view({"get": "list"}), name="inventory-list"),
+    path("inventory/facets/", InventoryViewSet.as_view({"get": "table_facets"}),
+         name="inventory-facets"),
+    path("inventory/table-ids/", InventoryViewSet.as_view({"get": "table_ids"}),
+         name="inventory-table-ids"),
+    path("inventory/counts/", InventoryViewSet.as_view({"get": "counts"}),
+         name="inventory-counts"),
+    path("inventory/report/", inventory_report_view, name="inventory-report"),
+    path("inventory/report/<str:token>/", inventory_report_file_view,
+         name="inventory-report-file"),
+    # The Counts view's rail: the same rows, so the same facets.
+    path("inventory/counts/facets/", InventoryViewSet.as_view({"get": "counts_facets"}),
+         name="inventory-counts-facets"),
+    path("lifecycle/", LifecycleViewSet.as_view({"get": "list"}), name="lifecycle-overview"),
+    path("lifecycle/facets/", LifecycleViewSet.as_view({"get": "table_facets"}),
+         name="lifecycle-facets"),
+    path("lifecycle/table-ids/", LifecycleViewSet.as_view({"get": "table_ids"}),
+         name="lifecycle-table-ids"),
+    path("lifecycle/summary/", LifecycleViewSet.as_view({"get": "summary"}),
+         name="lifecycle-summary"),
     path("lifecycle/versions/", software_versions_summary, name="lifecycle-versions"),
     path("virtual-machines/<uuid:pk>/render/", vm_render_view, name="vm-render"),
     # Generic round-trip export/import (any IO-capable object type).
@@ -695,6 +744,8 @@ urlpatterns = [
     # CSP violation report sink (unauthenticated; the browser posts here per the
     # Content-Security-Policy report-uri set at the nginx edge).
     path("csp-report/", csp_report, name="csp-report"),
+    # Status LED states for the 3D room, the viewers and LED overlays.
+    path("device-leds/", device_leds_view, name="device-leds"),
     path("topology/", topology_view, name="topology"),
     path("routing/topology/bgp/", bgp_topology_view, name="routing-topology-bgp"),
     path("topology/logical/", topology_logical_view, name="topology-logical"),
@@ -724,7 +775,15 @@ urlpatterns = [
     path("oui/status/", oui_status, name="oui-status"),
     path("oui/import/", oui_import, name="oui-import"),
     path("oui/import/<uuid:run_id>/", oui_import_run, name="oui-import-run"),
-    path("macs/", mac_list_view, name="macs"),
+    path("port-utilization/", PortUtilizationViewSet.as_view({"get": "list"}),
+         name="port-utilization"),
+    path("port-utilization/facets/", PortUtilizationViewSet.as_view({"get": "table_facets"}),
+         name="port-utilization-facets"),
+    path("port-utilization/table-ids/", PortUtilizationViewSet.as_view({"get": "table_ids"}),
+         name="port-utilization-table-ids"),
+    path("macs/", MacListViewSet.as_view({"get": "list"}), name="macs"),
+    path("macs/facets/", MacListViewSet.as_view({"get": "table_facets"}), name="macs-facets"),
+    path("macs/table-ids/", MacListViewSet.as_view({"get": "table_ids"}), name="macs-table-ids"),
     path("macs/bulk-remove/", mac_bulk_remove_view, name="macs-bulk-remove"),
     # Ahead of the router so it wins over the mac-addresses detail route.
     path(
@@ -739,6 +798,13 @@ urlpatterns = [
     path("monitoring/", include("monitoring.api_urls")),
     path("zabbix/", include("zabbix.api_urls")),
     path("oxidized/", include("oxidized.api_urls")),
+    # Configs a person stores on a device (integrations.stored_configs).
+    path("devices/<uuid:device_id>/stored-configs/", DeviceConfigVersionsView.as_view(),
+         name="device-stored-configs"),
+    path("devices/<uuid:device_id>/stored-configs/diff/",
+         DeviceConfigVersionDiffView.as_view(), name="device-stored-config-diff"),
+    path("devices/<uuid:device_id>/stored-configs/<uuid:version_id>/",
+         DeviceConfigVersionView.as_view(), name="device-stored-config"),
     path("prtg/", include("prtg.api_urls")),
     # Device profiles: /api/device-profiles/ and /api/device-profile-assignments/.
     path("", include("profiles.api_urls")),
@@ -856,6 +922,12 @@ urlpatterns = [
          name="tenant-settings-report-cover"),
     # First-run onboarding wizard state (any tenant member; core/tenant_settings).
     path("onboarding/", tenant_settings_mod.onboarding_state, name="onboarding"),
+    # First-time setup wizard and the getting-started list (core/setup.py).
+    path("setup/", core_setup.setup_state, name="setup"),
+    path("setup/complete/", core_setup.setup_complete, name="setup-complete"),
+    path("setup/checklist/", core_setup.setup_checklist, name="setup-checklist"),
+    path("setup/checklist/dismiss/", core_setup.setup_checklist_dismiss,
+         name="setup-checklist-dismiss"),
     # Per-SITE settings (email v1) - site-admin gated, see core.site_settings.
     path("sites/<uuid:site_id>/settings/", site_settings_mod.site_settings,
          name="site-settings"),
@@ -891,6 +963,9 @@ urlpatterns = [
     path("system/upgrade-notes/", deployment.upgrade_notes, name="system-upgrade-notes"),
     path("system/upgrade-notes/ack/", deployment.upgrade_notes_ack,
          name="system-upgrade-notes-ack"),
+    # Release highlights for the signed-in user (core.whats_new).
+    path("whats-new/", whats_new_api.whats_new_state, name="whats-new"),
+    path("whats-new/seen/", whats_new_api.whats_new_seen, name="whats-new-seen"),
     path("system/upgrade/", upgrade.system_upgrade, name="system-upgrade"),
     path("system/upgrade/upload/", upgrade.system_upgrade_upload,
          name="system-upgrade-upload"),

@@ -11,6 +11,30 @@ import {
 import { InfoTip } from "@/components/ui/info-tip"
 import { Slider } from "@/components/ui/slider"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
+import {
+  PLUGGABLES_LABEL,
+  PLUGGABLES_MODES,
+  setPluggablesMode,
+  usePluggablesMode,
+} from "@/lib/pluggables-pref"
+import type { PluggablesMode } from "@/lib/pluggables-pref"
+import {
+  STACKS_LABEL,
+  STACKS_MODES,
+  setStacksMode,
+  useStacksMode,
+} from "@/lib/stacks-pref"
+import type { StacksMode } from "@/lib/stacks-pref"
+import {
+  CABLE_WAYS_LABEL,
+  CABLE_WAYS_MODES,
+  setCableWaysFill,
+  setCableWaysMode,
+  useCableWaysFill,
+  useCableWaysMode,
+} from "@/lib/cable-ways-pref"
+import type { CableWaysMode } from "@/lib/cable-ways-pref"
+import { setBlanksShown, useBlanksShown } from "@/lib/blanks-pref"
 import { CABLE_SCALE_MAX, CABLE_SCALE_MIN } from "@/lib/render-quality"
 import type { CableLook, RenderQualitySetting } from "@/lib/render-quality"
 import { useMe } from "@/lib/use-me"
@@ -92,6 +116,13 @@ export function DisplayMenu({
   // choice, shared with the device page.
   const { faceplatePortLabels } = useMe()
   const portLabelsShown = usePortLabelsShown()
+  // The parts in the ports - this viewer's choice, shared with the device
+  // viewer and the rack's 3D view.
+  const pluggables = usePluggablesMode()
+  const stacks = useStacksMode()
+  const ways = useCableWaysMode()
+  const waysFill = useCableWaysFill()
+  const blanks = useBlanksShown()
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -349,6 +380,60 @@ export function DisplayMenu({
               label="Cables"
               checked={show3dCables}
               onChange={(v) => setViewPref("show_3d_cables", v)}
+              className="items-center rounded px-2 py-1.5 text-[13px] hover:bg-muted/60"
+            />
+            <div className="px-2 pt-1 pb-1.5">
+              <span className="mb-1 block text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+                Pluggables
+              </span>
+              <SegmentedTabs<PluggablesMode>
+                value={pluggables}
+                onValueChange={setPluggablesMode}
+                label="Pluggables"
+                items={PLUGGABLES_MODES.map((m) => ({
+                  value: m,
+                  label: PLUGGABLES_LABEL[m],
+                }))}
+              />
+            </div>
+            <div className="px-2 pt-1 pb-1.5">
+              <span className="mb-1 block text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+                Stacks
+              </span>
+              <SegmentedTabs<StacksMode>
+                value={stacks}
+                onValueChange={setStacksMode}
+                label="Stacks"
+                items={STACKS_MODES.map((m) => ({
+                  value: m,
+                  label: STACKS_LABEL[m],
+                }))}
+              />
+            </div>
+            <div className="px-2 pt-1 pb-1.5">
+              <span className="mb-1 block text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+                Cable ways
+              </span>
+              <SegmentedTabs<CableWaysMode>
+                value={ways}
+                onValueChange={setCableWaysMode}
+                label="Cable ways"
+                items={CABLE_WAYS_MODES.map((m) => ({
+                  value: m,
+                  label: CABLE_WAYS_LABEL[m],
+                }))}
+              />
+            </div>
+            <FormCheckbox
+              label="Fill"
+              checked={waysFill}
+              onChange={setCableWaysFill}
+              className="items-center rounded px-2 py-1.5 text-[13px] hover:bg-muted/60"
+            />
+            <FormCheckbox
+              label="Blanks"
+              checked={blanks}
+              onChange={setBlanksShown}
               className="items-center rounded px-2 py-1.5 text-[13px] hover:bg-muted/60"
             />
             <FormCheckbox

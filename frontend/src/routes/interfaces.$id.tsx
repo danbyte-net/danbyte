@@ -30,6 +30,10 @@ import { TagList } from "@/components/cells/tag-list"
 import { TimeCell } from "@/components/cells/time-ago"
 import { hereUrl } from "@/lib/return-url"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
+import {
+  DerivedStackLinkValue,
+  useDerivedStackLinks,
+} from "@/components/stack-link-row"
 import { QueryError } from "@/components/query-error"
 import { InterfaceDeleteDialog } from "@/components/interface-delete-dialog"
 import {
@@ -57,6 +61,9 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { VlanBadge } from "@/components/cells/vlan-badge"
 import { InterfaceRoutingCard } from "@/components/routing/interface-routing-card"
 import { useMe } from "@/lib/use-me"
+import { useDcimChoices } from "@/lib/use-dcim-choices"
+import { TransceiverValue } from "@/components/transceiver-dialog"
+import { PortPartThumb } from "@/components/pluggable-model"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { buildLearnedMacColumns } from "@/components/columns/learned-mac-columns"
 import { RefreshMacsButton, UplinkBadge } from "@/components/learned-macs-cell"
@@ -395,6 +402,13 @@ function InterfaceOverview({
   /** Its device reads a MAC table, so Automatic has an answer. */
   macTable: boolean
 }) {
+  const { canDo } = useMe()
+  const choices = useDcimChoices()
+  const pluggable = new Set(choices.pluggable_interface_types)
+  // A stack port in a ring derived from member order: where its cable
+  // would be (components/stack-link-row).
+  const stackLinks = useDerivedStackLinks(i.device.id, !i.cable)
+  const derived = (!i.cable && stackLinks.data?.[i.id]) || null
   const attributes: KvRow[] = [
     {
       label: "Device",
@@ -445,6 +459,25 @@ function InterfaceOverview({
         dash
       ),
     },
+    // The optic in the cage (docs/dcim/inventory.md → Transceivers).
+    ...(pluggable.has(i.type) || i.transceiver
+      ? [
+          {
+            label: "Transceiver",
+            value: (
+              <span className="flex flex-wrap items-start justify-between gap-3">
+                <TransceiverValue
+                  iface={i}
+                  canEdit={canDo("inventoryitem", "change")}
+                />
+                {/* The exact part in 3D, with its cord while cabled
+                    (docs/dcim/pluggables.md). */}
+                <PortPartThumb interfaceId={i.id} />
+              </span>
+            ),
+          } satisfies KvRow,
+        ]
+      : []),
     { label: "Speed", value: i.speed || dash },
     { label: "Duplex", value: i.duplex || dash },
     {
@@ -504,6 +537,20 @@ function InterfaceOverview({
         ),
     },
     { label: "Cables", value: <span className="num">{i.cable_count}</span> },
+    ...(derived
+      ? [
+          {
+            label: "Stack cable",
+            value: (
+              <DerivedStackLinkValue
+                portId={i.id}
+                deviceName={i.device.name}
+                link={derived}
+              />
+            ),
+          },
+        ]
+      : []),
     { label: "Description", value: i.description || dash },
   ]
 

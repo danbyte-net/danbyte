@@ -365,6 +365,7 @@ function RenderedFile({
       height={height}
       storageKey={height === "fill" ? "config" : undefined}
       hotkey={hotkey}
+      pickLanguage
     />
   )
 }

@@ -23,10 +23,54 @@ def load_racks(racks, devices=None) -> dict:
     """``{rack id: rack}`` for the ``racks`` queryset, with everything
     ``rack_geo`` reads prefetched. ``devices`` (a Device queryset) narrows
     each rack's devices - to the ones a caller may view; None keeps all."""
+    from .models import RackPathway
+
     lookups: list = list(RACK_DEVICE_LOOKUPS)
     if devices is not None:
         lookups.insert(0, Prefetch("devices", queryset=devices))
+    # The pathways ``pathways_geo`` resolves, the rack's and its type's.
+    rows = RackPathway.objects.select_related("accessory_type", "device__device_type").order_by(
+        "created_at", "id")
+    lookups += [Prefetch("pathways", queryset=rows),
+                Prefetch("rack_type__pathways", queryset=rows)]
+    # The Look reads the rack's type and both kits (api.rack_look).
+    racks = racks.select_related("rack_type__kit", "kit")
     return {r.id: r for r in racks.prefetch_related(*lookups)}
+
+
+def look_context(user, tenant) -> dict:
+    """What every rack's ``look`` in one scene shares: whether the reader
+    gets the kits' own URLs (api.rack_kits.kit_doc), and the blanking
+    panels the fill draws - the tenant's ``blanking`` accessory types with a
+    model, for a reader who may view pluggables (else the room draws plain
+    panels)."""
+    from .models import AccessoryType
+    from .port_plugs import may_view_types
+    from .rack_kits import may_view
+
+    blanks = []
+    if may_view_types(user, tenant):
+        from .model_3d import version_of
+
+        for a in AccessoryType.objects.filter(
+                tenant=tenant, kind="blanking", u_height__isnull=False
+        ).exclude(model_3d="").exclude(model_3d__isnull=True).order_by("u_height", "name"):
+            blanks.append({"u_height": a.u_height, "name": a.name,
+                           "model_url": f"/api/accessory-types/{a.pk}/model/"
+                                        f"?v={version_of(a.model_3d)}"})
+    return {"kit_shared": may_view(user, tenant), "blanks": blanks}
+
+
+def rack_look_geo(r, ctx: dict | None) -> dict:
+    """The rack's resolved Look (api.rack_look.look_geo) with its kit's
+    drawing doc and, when it fills empty units, the blanking panels."""
+    from .rack_kits import kit_doc
+    from .rack_look import look_geo
+
+    ctx = ctx or {"kit_shared": False, "blanks": []}
+    look = look_geo(r, lambda kit: kit_doc(kit, r, ctx["kit_shared"]))
+    look["blanks"] = ctx["blanks"] if look["blanking_fill"] else []
+    return look
 
 
 def power_feed_types(racks) -> dict:
@@ -66,10 +110,15 @@ def power_feed_types(racks) -> dict:
 
 
 def image_url(request):
-    """An image field → its absolute URL, or None when it is empty."""
+    """An image field → its URL, or None when it is empty.
+
+    A same-origin path, not an absolute URL: one built from the request
+    loses a non-443 port behind nginx, and the page's ``img-src 'self'``
+    then refuses it (#557). ``request`` stays for the callers' signature.
+    """
 
     def img(f):
-        return request.build_absolute_uri(f.url) if f else None
+        return f.url if f else None
 
     return img
 
@@ -78,6 +127,8 @@ def device_geo(d, img, feed_types) -> dict:
     """One racked device: placement, footprint, look and power names.
     ``img`` is ``image_url(request)``; ``feed_types`` is
     ``power_feed_types(...)``."""
+    from .rack_mount import mount_of
+
     dt = d.device_type
     return {
         "id": str(d.id),
@@ -96,6 +147,13 @@ def device_geo(d, img, feed_types) -> dict:
         "u_height": dt.u_height if dt else 1,
         "rack_width": (dt.rack_width if dt else "full") or "full",
         "is_full_depth": dt.is_full_depth if dt else True,
+        # Ears and the faceplate's offset from the rail (api.rack_mount).
+        "rack_mount": mount_of(dt, d.ear_position),
+        # Its own measured size, else its type's: earless gear stands in
+        # its units at this size, not stretched to the rack face.
+        "width_mm": _mm(d.effective_width_mm),
+        "height_mm": _mm(d.effective_height_mm),
+        "depth_mm": _mm(d.effective_depth_mm),
         # Port labels on this device's quads: inherit / on / off.
         "port_labels": d.port_labels,
         # Effective airflow (device override, else type default) so the
@@ -141,8 +199,122 @@ def device_geo(d, img, feed_types) -> dict:
     }
 
 
-def rack_geo(r, img, feed_types) -> dict:
-    """One rack and the devices it holds, as the 3D views draw it."""
+def prepare_rack_models(racks, user, tenant) -> set:
+    """Ready ``racks``' devices for their 3D models: what each has in its
+    module bays (one batch, the reader's scope) and the ids of their types
+    the reader may view - pass the result to ``rack_geo``."""
+    from .model_3d import installed_parts
+
+    devices = [d for r in racks for d in r.devices.all()]
+    installed_parts(devices, user, tenant)
+    return viewable_type_ids(user, tenant, devices)
+
+
+def racked_device_geo(d, img, feed_types, viewable_types) -> dict:
+    """A racked device and, with ``viewable_types`` (``prepare_rack_models``),
+    the 3D model the room draws in its slot (``model_3d.effective``) - or,
+    side-mounted 0U gear, on its rack kit's 0U channel."""
+    from .model_3d import effective
+
+    geo = device_geo(d, img, feed_types)
+    dt = d.device_type
+    # A 0U device with no side recorded hangs on a rail too (the room's
+    # world.effectiveMount).
+    placed = d.position is not None or bool(d.mount) or (
+        dt is not None and dt.u_height == 0)
+    geo["model"] = None if viewable_types is None or not placed else effective(
+        d, type_viewable=bool(dt and dt.id in viewable_types), load_parts=False
+    )
+    return geo
+
+
+def _outer(r, field: str):
+    """The rack's outer size in mm: its own, else its rack type's (a rack
+    made without the form, which copies them, still draws its model's
+    size), else null (the room's default)."""
+    own = getattr(r, field)
+    if own is not None:
+        return own
+    rt = r.rack_type if r.rack_type_id else None
+    return getattr(rt, field, None) if rt is not None else None
+
+
+#: A resolved pathway's fields the 3D views read (api.rack_pathways).
+PATHWAY_FIELDS = ("key", "source", "kind", "subkind", "side", "face", "surface", "u_from",
+                  "u_to", "inner_w_mm", "inner_d_mm", "fill_limit_pct", "label", "addon", "geo")
+
+
+def pathways_geo(r) -> list[dict]:
+    """The rack's shown pathways as the 3D views draw them: each manager,
+    entry and 0U channel with its place in the rack (``geo``, mm:
+    api.rack_pathways.Room) - the ones a cable way names by ``key``."""
+    from .rack_pathways import resolve_rack
+
+    type_rows = list(r.rack_type.pathways.all()) if r.rack_type_id else None
+    out = []
+    for it in resolve_rack(r, rows=list(r.pathways.all()), type_rows=type_rows):
+        if it["hidden"] or it["orphan"] or it["geo"] is None:
+            continue
+        doc = {f: it.get(f) for f in PATHWAY_FIELDS}
+        doc["id"] = it["id"]
+        out.append(doc)
+    return out
+
+
+def ways_geo(racks, user, tenant) -> dict:
+    """``{rack id: [way]}``: the stored cable ways (recorded and proposed;
+    dismissed ones draw nothing) of the cables ``user`` may view, with what
+    the 3D views draw them by - the cable's colour, type, label and outer
+    diameter, and its ends in that rack (device, port name and kind)."""
+    from .cable_scope import viewable_cable_ids
+    from .models import CableTermination, CableWay
+
+    rack_ids = [r.pk for r in racks]
+    if not rack_ids:
+        return {}
+    rows = list(CableWay.objects.filter(rack_id__in=rack_ids).exclude(state="dismissed")
+                .select_related("cable").order_by("rack_id", "cable_id"))
+    shown = viewable_cable_ids(user, tenant, {w.cable_id for w in rows})
+    rows = [w for w in rows if w.cable_id in shown]
+    if not rows:
+        return {}
+    fields = [f for f in CableTermination.POINT_FIELDS
+              if f not in ("power_feed", "circuit_termination")]
+    terms: dict = {}
+    values = ["cable_id", "end"]
+    for f in fields:
+        values += [f"{f}__device_id", f"{f}__name"]
+    for t in CableTermination.objects.filter(cable_id__in=shown).values(*values).order_by(
+            "cable_id", "end", "created_at", "pk"):
+        for f in fields:
+            dev = t[f"{f}__device_id"]
+            if dev is not None:
+                terms.setdefault(t["cable_id"], []).append(
+                    {"end": t["end"], "device": str(dev), "port": t[f"{f}__name"] or "",
+                     "kind": f})
+                break
+    out: dict = {}
+    for w in rows:
+        c = w.cable
+        ends = [e for e in terms.get(w.cable_id, []) if e["end"] in w.end]
+        out.setdefault(w.rack_id, []).append({
+            "id": str(w.pk), "cable_id": str(c.pk), "label": c.label or "",
+            "color": c.color or "", "type": c.type or "",
+            "outer_diameter_mm": getattr(c, "outer_diameter_mm", None),
+            "end": w.end, "state": w.state, "source": w.source, "exit": w.exit,
+            "hops": [{"key": h.get("key"), "kind": h.get("kind"), "enter_u": h.get("enter_u"),
+                      "leave_u": h.get("leave_u")} for h in w.hops or []],
+            "length_mm": w.length_mm, "ends": ends,
+        })
+    return out
+
+
+def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) -> dict:
+    """One rack and the devices it holds, as the 3D views draw it. With
+    ``viewable_types`` each positioned or side-mounted device carries its 3D model; its
+    ``look`` the kit URLs and blanks of ``look_ctx`` (``look_context``). Its
+    shown pathways with their places (``pathways_geo``) and, given
+    ``ways`` (``ways_geo``), the cable ways through it."""
     return {
         "id": str(r.id),
         "name": r.name,
@@ -150,15 +322,18 @@ def rack_geo(r, img, feed_types) -> dict:
         "starting_unit": r.starting_unit,
         "desc_units": r.desc_units,
         "width": r.width,
-        "outer_width_mm": r.outer_width_mm,
-        "outer_depth_mm": r.outer_depth_mm,
+        "outer_width_mm": _outer(r, "outer_width_mm"),
+        "outer_depth_mm": _outer(r, "outer_depth_mm"),
+        "look": rack_look_geo(r, look_ctx),
         "devices": [
-            device_geo(d, img, feed_types)
+            racked_device_geo(d, img, feed_types, viewable_types)
             for d in r.devices.all()
             # Positioned gear AND side-mounted 0U strips - a mounted
             # PDU has no U position but very much exists in the room.
             if d.position is not None or d.mount
         ],
+        "pathways": pathways_geo(r),
+        "ways": (ways or {}).get(r.pk, []),
     }
 
 
@@ -219,11 +394,8 @@ def placed_device_geo(d, img, viewable_types) -> dict:
     dt = d.device_type
     geo = device_geo(d, img, {})
     geo["position"] = None
+    # Its own measured size, else its type's, comes with device_geo.
     geo.update({
-        # Its own measured size, else its type's.
-        "width_mm": _mm(d.effective_width_mm),
-        "height_mm": _mm(d.effective_height_mm),
-        "depth_mm": _mm(d.effective_depth_mm),
         "model": effective(d, type_viewable=bool(dt and dt.id in viewable_types)),
         # The ports mapped onto that model: its bounds fit the model before
         # the file loads, so a cable ends at its port from the first frame.

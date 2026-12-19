@@ -49,7 +49,7 @@ server {
     # certificate): the CA fetches the token over plain HTTP, Danbyte answers.
     location /.well-known/acme-challenge/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
     }
     location / {
         return 301 https://$host$request_uri;
@@ -145,6 +145,8 @@ server {
     proxy_hide_header Cross-Origin-Opener-Policy;
 
     client_max_body_size 512m;
+    # Upstreams get Host as the browser sent it, port included ($http_host,
+    # not $host): on 8443 an absolute URL Django builds must keep :8443 (#557).
     # Room for an upstream's response headers: 8k, twice the default page.
     # A larger header block from Django answered 502 (#503); Django keeps
     # its own headers short, this is the margin.
@@ -168,7 +170,7 @@ server {
     }
     location @danbyte_frontend_assets {
         proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         # The server-level immutable header stands in for vite's no-cache.
         proxy_hide_header Cache-Control;
@@ -197,7 +199,7 @@ server {
     #    to download a document without logging in (#227).
     location /media/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         access_log off;
     }
@@ -209,14 +211,14 @@ server {
         # redirects (notably the add-a-trailing-slash one) come back without
         # the prefix and land on the SPA as a 404 (#123). Put it back.
         proxy_redirect / /docs/;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # ── Backup archives: multi-GB uploads and downloads, streamed.
     location /api/backups/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -233,7 +235,7 @@ server {
     # The same token path over HTTPS - a CA that followed the redirect above.
     location /.well-known/acme-challenge/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
     }
     # The unauthenticated endpoints that check a password, a code or a
     # reset token, or send mail (#499). SSO callbacks are not limited: an
@@ -242,7 +244,7 @@ server {
         limit_req zone=danbyte_auth burst=5 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -254,21 +256,21 @@ server {
         limit_req_status 429;
         client_max_body_size 16k;
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
     location /api/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
     location /admin/ {
         proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -280,7 +282,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $danbyte_conn_upgrade;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -293,7 +295,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $danbyte_conn_upgrade;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }

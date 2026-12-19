@@ -63,8 +63,8 @@ class PrefixListTests(_Base):
 
 class PrefixListScaleTests(_Base):
     """A page of prefixes must not pay for every prefix in the tenant: no
-    grouping, no per-row containment scan in SQL, and a plain COUNT for the
-    paginator (#337)."""
+    grouping, a containment count for the page's rows alone (#533), and a
+    plain COUNT for the paginator (#337)."""
 
     # The per-row scan the list used to run; the batched count must agree.
     SQL_DESCENDANTS = (
@@ -90,9 +90,12 @@ class PrefixListScaleTests(_Base):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["count"], 60)
         self.assertEqual(len(ctx.captured_queries), small)
+        scans = [q["sql"] for q in ctx.captured_queries if "<<=" in q["sql"]]
+        self.assertEqual(len(scans), 1, scans)
+        # Over the page's five rows, not a scan per prefix of the tenant.
+        self.assertIn("FROM unnest(", scans[0])
         for q in ctx.captured_queries:
             sql = q["sql"]
-            self.assertNotIn("<<=", sql, "no per-row containment scan in SQL")
             self.assertNotIn("COUNT(DISTINCT", sql)
             if 'AS "__count"' in sql and "api_prefix" in sql:
                 self.assertNotIn("GROUP BY", sql, "the paginator counts plain rows")
@@ -223,11 +226,15 @@ class RackListTests(_Base):
 
     def test_page_cost_is_flat_and_figures_match(self):
         from .models import Rack, Region
+        from .test_utils import status_for
 
         region = Region.objects.create(tenant=self.tenant, name="Nordics")
         site = Site.objects.create(tenant=self.tenant, name="HQ", region=region)
+        # Every rack with a status: the status is joined, not read per rack (#530).
+        statuses = [status_for(self.tenant), status_for(self.tenant, "planned")]
         for i in range(6):
-            r = Rack.objects.create(tenant=self.tenant, site=site, name=f"r{i}")
+            r = Rack.objects.create(
+                tenant=self.tenant, site=site, name=f"r{i}", status=statuses[i % 2])
             for k in range(8):
                 Device.objects.create(
                     tenant=self.tenant, name=f"d-{i}-{k}", site=site, rack=r, position=k + 1
@@ -241,6 +248,9 @@ class RackListTests(_Base):
         self.assertEqual(row["used_units"], 8)
         self.assertEqual(row["document_count"], 0)
         self.assertEqual(row["power"]["allocated_w"], 0)
+        self.assertEqual(
+            {r["name"]: r["status"]["slug"] for r in body["results"]},
+            {f"r{i}": ("active", "planned")[i % 2] for i in range(6)})
 
 
 class IpListTests(_Base):
@@ -380,7 +390,11 @@ class IpListOrderIndexTests(_Base):
             cur.execute("RESET enable_seqscan")
             cur.execute("RESET enable_sort")
         self.assertIn("ip_tenant_addr_idx", plan)
-        self.assertNotIn("Sort", plan)
+        # The id breaking address ties (#529) is sorted within each address
+        # the index already orders, never over the whole tenant.
+        self.assertNotRegex(plan, r"(^|->  )Sort  \(")
+        if "Incremental Sort" in plan:
+            self.assertRegex(plan, r"Presorted Key: (api_ipaddress\.)?ip_address")
 
 
 class VrfListTests(_Base):
@@ -632,13 +646,18 @@ class DeviceListTests(_Base):
         self.assertIsNone(rows["d-04"]["din_rail"])
         with CaptureQueriesContext(connection) as ctx:
             self.client.get("/api/devices/?page_size=12")
-        page = [
+        # Paged by id first (#524): the page's ids, then those rows in full.
+        device_reads = [
             q["sql"] for q in ctx.captured_queries
-            if q["sql"].startswith('SELECT "api_device"') and " LIMIT " in q["sql"]
+            if q["sql"].startswith('SELECT "api_device"')
         ]
-        self.assertEqual(len(page), 1)
-        self.assertNotIn('JOIN "api_cabinet"', page[0])
-        self.assertNotIn('JOIN "api_dinrail"', page[0])
+        ids = [s for s in device_reads if s.startswith('SELECT "api_device"."id" AS "pk" ')]
+        rows = [s for s in device_reads if s not in ids and '"api_device"."id" IN (' in s]
+        self.assertEqual(len(ids), 1, ids)
+        self.assertEqual(len(rows), 1, rows)
+        for sql in (ids[0], rows[0]):
+            self.assertNotIn('JOIN "api_cabinet"', sql)
+            self.assertNotIn('JOIN "api_dinrail"', sql)
 
     def test_a_site_scoped_user_pays_one_permission_query_per_page(self):
         """A site-scoped grant always yields a Q, so the per-row lookup was
@@ -1094,3 +1113,52 @@ class CatalogListTests(_Base):
         self.assertEqual([r["name"] for r in lt["roles_detail"]], ["role"])
         self.assertEqual(self._rows("manufacturers")["mf0"]["owning_site"]["name"], "HQ")
         self.assertEqual(self._rows("nat-rules")["nat0"]["source_prefix"]["vlan"]["name"], "vl0")
+
+
+class StatusJoinTests(_Base):
+    """Every list whose rows show a status joins it (#530): a status read per
+    row cost one query per rack, and would on any other list too."""
+
+    def test_every_list_with_a_status_selects_it(self):
+        from django.urls import get_resolver
+        from rest_framework.request import Request
+        from rest_framework.test import APIRequestFactory
+
+        from .serializers import StatusSerializerMixin
+
+        admin = User.objects.get(username="admin")
+        factory = APIRequestFactory()
+        seen, missing = set(), []
+
+        def visit(patterns):
+            for p in patterns:
+                if hasattr(p, "url_patterns"):
+                    visit(p.url_patterns)
+                    continue
+                cb = getattr(p, "callback", None)
+                cls = getattr(cb, "cls", None)
+                actions = getattr(cb, "actions", None) or {}
+                if cls is None or actions.get("get") != "list" or cls in seen:
+                    continue
+                seen.add(cls)
+                ser = getattr(cls, "serializer_class", None)
+                if not (isinstance(ser, type) and issubclass(ser, StatusSerializerMixin)):
+                    continue
+                django_req = factory.get("/")
+                django_req.user = admin
+                django_req.session = self.client.session
+                view = cls(action="list", request=None, format_kwarg=None, kwargs={}, args=())
+                view.request = Request(django_req)
+                view.request.user = admin
+                if view.get_serializer_class() is not ser:
+                    continue
+                qs = view.get_queryset()
+                sr = qs.query.select_related
+                prefetched = {str(getattr(x, "prefetch_to", x)) for x in qs._prefetch_related_lookups}
+                if not (sr is True or (isinstance(sr, dict) and "status" in sr)
+                        or "status" in prefetched):
+                    missing.append(f"{cls.__module__}.{cls.__name__}")
+
+        visit(get_resolver().url_patterns)
+        self.assertGreater(len(seen), 10)
+        self.assertEqual(sorted(missing), [])

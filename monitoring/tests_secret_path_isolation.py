@@ -95,6 +95,7 @@ def _enable_vault():
     dep = DeploymentSettings.load()
     dep.secrets_provider = "vault"
     dep.vault_addr = "http://vault.example:8200"
+    dep.vault_allow_http = True
     dep.vault_mount = "danbyte"
     dep.secrets = {"vault_token": "tok"}
     dep.save()

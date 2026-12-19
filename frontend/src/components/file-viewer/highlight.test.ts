@@ -10,11 +10,11 @@ import {
   syntaxFor,
   tokenize,
 } from "./highlight"
-import type { Highlight } from "./highlight"
+import type { BuiltinHighlight } from "./highlight"
 
 /** The style of the first token whose text is `text` on any line. */
 function styleOf(
-  lang: Exclude<Highlight, "text">,
+  lang: BuiltinHighlight,
   src: string,
   text: string
 ): string | undefined {
@@ -293,13 +293,19 @@ describe("editor wiring", () => {
 
 describe("large input", () => {
   it("tokenizes 20k lines of every language quickly", () => {
-    const samples: Record<Exclude<Highlight, "text">, string> = {
+    const samples: Record<BuiltinHighlight, string> = {
       json: '  "key-name": ["value", 12.5, true, null],',
       xml: "  <item name=\"a\" b='c'>text &amp; more</item> <!-- c -->",
       yaml: "  - key: value 10 # comment",
       ini: "Address=2001:db8::1/64 10.0.0.1/24 yes",
       netconf: " neighbor 192.0.2.1 remote-as 65001 fe80::1",
       log: "2026-11-07T10:00:00Z step ok: [r1] WARNING failed=0 exit code 1",
+      cisco: " ip address 10.0.0.1 255.255.255.0 ! interface Gi1/0/1",
+      junos:
+        'set interfaces ge-0/0/0 unit 0 family inet address 10.0.0.1/24 "x"',
+      fortios: '    set ip 10.0.0.1 255.255.255.0 "port1" enable',
+      routeros: 'add address=10.0.0.1/24 interface=ether1 comment="x" \\',
+      lancom: "set /Setup/IP-Router/IP-Routing-Table 10.0.0.0 255.0.0.0 yes",
     }
     // Pathological lines too: long runs that defeat a backtracking regex.
     const nasty = [
@@ -313,7 +319,7 @@ describe("large input", () => {
     for (const [lang, line] of Object.entries(samples)) {
       const text = [...Array(20000).fill(line), ...nasty].join("\n")
       const start = performance.now()
-      const lines = tokenize(lang as Exclude<Highlight, "text">, text)
+      const lines = tokenize(lang as BuiltinHighlight, text)
       const ms = performance.now() - start
       expect(lines.length).toBe(20000 + nasty.length)
       // Generous for slow CI; a backtracking regex takes seconds here.

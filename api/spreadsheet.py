@@ -6,30 +6,16 @@ file of whoever exports it. Exported text is always text:
 
 * CSV cells get a leading apostrophe, which spreadsheets read as "text";
   :func:`csv_unescape` takes it off again on import, so a round trip keeps
-  the name as it was.
+  the name as it was. The CSV helpers live in :mod:`danbyte_sdk.spreadsheet`
+  so a script's ``run.output_csv`` shares them; they are re-exported here.
 * XLSX cells are stored as strings (:func:`xlsx_text_row`), which needs no
   marker at all.
 """
 from __future__ import annotations
 
-FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+from danbyte_sdk.spreadsheet import FORMULA_START, csv_cell, csv_row, csv_unescape
 
-
-def csv_cell(value):
-    if isinstance(value, str) and value[:1] in FORMULA_START:
-        return "'" + value
-    return value
-
-
-def csv_row(values) -> list:
-    return [csv_cell(v) for v in values]
-
-
-def csv_unescape(value):
-    if isinstance(value, str) and len(value) > 1 and value[0] == "'" \
-            and value[1] in FORMULA_START:
-        return value[1:]
-    return value
+__all__ = ["FORMULA_START", "csv_cell", "csv_row", "csv_unescape", "xlsx_text_row"]
 
 
 def xlsx_text_row(ws) -> None:

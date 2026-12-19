@@ -57,6 +57,7 @@ import {
 import { PinScopeProvider, PinToggle, sensorParent } from "./sensor-pins"
 import { LinkActionsMenu, SensorActionsMenu } from "./sensor-actions"
 import { AddSensorButtons, MANUAL_TAG } from "./add-sensor"
+import { usePrtgQueriesEnabled } from "./group-picker"
 import { SensorStatePill, TileCorner } from "./tile-corner"
 import {
   PrtgObjectStateCard,
@@ -121,8 +122,9 @@ async function quiet<T>(fetcher: () => Promise<T>, empty: T): Promise<T> {
  * integration is off, which is what hides the Sensors tab. */
 export function usePrtgLinks(parent: PrtgParent, enabled = true) {
   const qs = parentQuery(parent)
+  const prtgOn = usePrtgQueriesEnabled()
   return useQuery({
-    enabled,
+    enabled: enabled && prtgOn,
     queryKey: ["prtg-links", qs],
     queryFn: () =>
       quiet(
@@ -149,6 +151,7 @@ export function linkedSensorCount(links: PrtgDeviceLink[] | undefined) {
  * while the integration is off, which is what hides a Sensors tab. */
 export function usePrtgSensors(scope: PrtgScope, enabled = true) {
   const qs = parentQuery(scope)
+  const prtgOn = usePrtgQueriesEnabled()
   return useQuery({
     queryKey: ["prtg-sensors", qs],
     queryFn: () =>
@@ -158,7 +161,7 @@ export function usePrtgSensors(scope: PrtgScope, enabled = true) {
             .results,
         [] as PrtgSensor[]
       ),
-    enabled,
+    enabled: enabled && prtgOn,
     staleTime: 60_000,
     refetchInterval: 2 * 60_000,
   })

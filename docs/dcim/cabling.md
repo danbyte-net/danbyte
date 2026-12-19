@@ -26,6 +26,12 @@ ports** - so USB console links or video runs are first-class cables.
    - **tick the port(s)** on that device. Selected ports appear as chips; switch
      the device or type and keep ticking to add ports from **several devices**
      on the same end (breakout).
+
+   Each port in the list, and its chip once picked, shows the port's **label**
+   after its name (`Gi1/0/7  Uplink core`), or its **description** when it
+   has no label; console, power and aux ports have no label, so they show
+   the description. **Filter ports…** matches the name, the label and the
+   description.
 3. Optionally set the cable's **type**, **status**, **length**, **color**, and a
    description.
 4. Save with **Create cable** (or **Enter**), or keep going with **Save and
@@ -129,6 +135,15 @@ too: the check applies when an end's ports change, in any order.
 `manage.py check_dcim_integrity` lists cables with an empty end or with ends
 that don't match, and changes nothing.
 
+### Finding cables
+
+The **Cables** list's search matches a cable's label, description and type,
+its interface, front and rear port names and the devices on its interfaces
+(case-insensitive, any part). `GET /api/cables/?device=<id>` lists every
+cable with an end on that device, whatever the end's kind: interfaces,
+front and rear ports, console and console server ports, power ports and
+outlets (a PDU's cords, StackPower cables) and aux ports.
+
 ## Port reservations
 
 Sometimes you know a port will be needed before you know where its cable will
@@ -210,6 +225,11 @@ routes and lengths on the plan, and makes them on the plan's Save in a
 status marked **Planned** - all or nothing, through the same checks as
 **Many at once**. Mark a cable status *Planned* (Settings → Statuses) to
 use it; none is created for you.
+
+A cable with an end in a rack gets a **Way** card on its page: the rack's
+[pathways](racks.md#cable-ways) it runs along, proposed from where its
+ports are, to accept, change or dismiss, and the length that adds up from
+its ways and its floor-plan route.
 
 A cable between two floors is routed through a
 [riser](../features/floor-plans.md#cables-between-floors-risers): on each

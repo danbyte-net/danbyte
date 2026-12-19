@@ -93,6 +93,8 @@ export interface ExportOptions {
 
 // A cell that starts like a formula runs in the spreadsheet of whoever opens
 // the file; a leading apostrophe makes it text (the import takes it off).
+// Mirrors api/spreadsheet.py. Every CSV the browser writes goes through
+// toCsv(), so this stays the one copy on the client.
 const FORMULA_START = /^[=+\-@\t\r]/
 
 function csvEscape(s: string): string {
@@ -100,7 +102,10 @@ function csvEscape(s: string): string {
   return `"${text.replace(/"/g, '""')}"`
 }
 
-export function toCsv(columns: ExportColumn[], rows: string[][]): string {
+export function toCsv(
+  columns: Pick<ExportColumn, "header">[],
+  rows: string[][]
+): string {
   const lines = [columns.map((c) => csvEscape(c.header)).join(",")]
   for (const r of rows) lines.push(r.map(csvEscape).join(","))
   return lines.join("\r\n")

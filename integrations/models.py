@@ -491,6 +491,48 @@ class DeviceConfigSnapshot(TimestampedModel):
         return f"{self.device_id} · {self.status} @ {self.created_at:%Y-%m-%d %H:%M}"
 
 
+class DeviceConfigVersion(TimestampedModel):
+    """A device's configuration as a person stored it: append-only versions.
+
+    For teams that neither render config with Danbyte nor run Oxidized but
+    want the running config in the source of truth. Each save (a pasted text
+    or an uploaded file) is a new row; nothing edits a row. The newest one
+    stands in as the "actual" config for drift (``stored_configs``). Old rows
+    go only through the tenant's retention (``prune_stored_configs``), which
+    always keeps the newest per device.
+    """
+
+    SOURCE_CHOICES = [("upload", "Upload"), ("manual", "Manual")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="device_config_versions"
+    )
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, related_name="config_versions"
+    )
+    #: The configuration text. Running configs carry secrets: the change log
+    #: and exports scrub it (core.secret_fields).
+    config = models.TextField(blank=True, default="")
+    size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default="")
+    source = models.CharField(max_length=16, choices=SOURCE_CHOICES, default="manual")
+    file_name = models.CharField(max_length=255, blank=True, default="")
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["device", "-created_at"])]
+
+    def __str__(self) -> str:
+        when = f"{self.created_at:%Y-%m-%d %H:%M}" if self.created_at else "new"
+        return f"Stored config @ {when}"
+
+
 class NetBoxImportRun(TimestampedModel):
     """One NetBox → Danbyte import, run off the RQ ``low`` queue so the UI can
     poll its progress. Mirrors ``DeployRun``'s job-record shape.

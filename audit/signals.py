@@ -69,9 +69,18 @@ def _ser(v):
 # big the value is. Change detection still compares the raw values.
 _SUMMARISED_JSON_FIELDS: dict[str, frozenset[str]] = {
     "api.topologyview": frozenset({"state"}),
+    # A floor plan's view defaults (the Display menu's choices, the eyes'
+    # hidden tiles); the view-defaults endpoint logs its own compact entry.
+    "api.floorplan": frozenset({"state"}),
     # A CAD drawing's layer list and cached renders can run to thousands of
     # entries; what changed is enough.
     "api.floorplandrawing": frozenset({"layers", "variants"}),
+    # A 3D model's scanned anchors: every port and LED with its position.
+    # A model-pack import's record of every template it set (pack_state).
+    "api.devicetype": frozenset({"model_anchors", "image_leds", "pack_state"}),
+    "api.device": frozenset({"model_anchors"}),
+    "api.moduletype": frozenset({"model_anchors", "pack_state"}),
+    "api.racktype": frozenset({"pack_state"}),
 }
 
 

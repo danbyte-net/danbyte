@@ -180,9 +180,12 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ),
     ScheduledTask(
         unit="danbyte-prune",
-        commands=("prune_check_results", "prune_changelog", "housekeeping"),
+        commands=(
+            "prune_check_results", "prune_changelog", "prune_stored_configs", "housekeeping",
+        ),
         at=("04:17",),
-        label="Retention - old check results, changelog rows and stale files",
+        label="Retention - old check results, changelog rows, stored device configs "
+              "and stale files",
     ),
     ScheduledTask(
         unit="danbyte-backups",
@@ -198,9 +201,9 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ),
     ScheduledTask(
         unit="danbyte-search-reindex",
-        commands=("rebuild_search_index",),
+        commands=("rebuild_search_index", "list_summaries"),
         at=("03:40",),
-        label="Rebuild the global search index",
+        label="Rebuild the global search index; build and reconcile the list summaries",
     ),
     ScheduledTask(
         unit="danbyte-cleanup",

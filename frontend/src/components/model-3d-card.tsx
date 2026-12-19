@@ -4,16 +4,26 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, deleteModel3D } from "@/lib/api"
 import type {
   ImagePorts,
+  ImagesSource,
+  Model3DEffective,
   Model3DFit,
   Model3DFront,
+  Model3DOwnerKind,
   Model3DUp,
   ModelPortsState,
+  ModelScan,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card"
 import {
   Dialog,
   DialogContent,
@@ -26,7 +36,14 @@ import {
   FRONT_CHOICES,
   UP_CHOICES,
 } from "@/components/model-3d-choice"
+import { InfoTip } from "@/components/ui/info-tip"
 import { lazyChunk } from "@/lib/lazy-chunk"
+import { imagesSourceLabel } from "@/lib/model-studio"
+import {
+  DeviceStudioDialog,
+  DeviceTypeStudioDialog,
+  ModelReferenceDialog,
+} from "@/components/model-studio-dialog"
 
 // three.js stays in the 3D chunk: the converter and the port editor load
 // only when their dialog opens.
@@ -38,16 +55,21 @@ const ModelPortsEditor = lazy(
 )
 
 /**
- * The "3D model" card on a device type's and a device's Overview: what the
- * 3D room draws for it, and upload / replace / remove. The model itself is
- * drawn once, by the Overview's viewer (model-viewer-card). A device shows its type's model until it gets its own. "Map
- * ports" opens the editor that places the ports on the model
- * (floorplan3d/model-ports-editor).
+ * The "3D model" card on a device type's, a module type's and a device's
+ * Overview: what the 3D room draws for it, and upload / replace / remove,
+ * for the model and its optional far-distance copy. The model itself is
+ * drawn once, by the Overview's viewer (model-viewer-card). A device shows
+ * its type's model until it gets its own. "Anchors" sums up the model's
+ * named nodes (bays, ports, LEDs) and what matched nothing in the type.
+ * "Map ports" opens the editor that places the ports on a model that names
+ * none itself (floorplan3d/model-ports-editor).
  */
 export function Model3DCard({
   kind,
   id,
   own,
+  farUrl = null,
+  scan = null,
   inherited,
   fit,
   up,
@@ -56,11 +78,18 @@ export function Model3DCard({
   queryKey,
   typeId,
   ownImagePorts,
+  studio,
+  deviceModel,
+  generated = null,
 }: {
-  kind: "device-types" | "devices"
+  kind: Model3DOwnerKind
   id: string
   /** The object's own model URL, or null. */
   own: string | null
+  /** Its own model's far-distance copy, or null. */
+  farUrl?: string | null
+  /** What its own model's named nodes hold. */
+  scan?: ModelScan | null
   /** A device's type's model, drawn while it has none of its own. */
   inherited?: {
     url: string
@@ -79,10 +108,25 @@ export function Model3DCard({
   typeId?: string | null
   /** A device's own photo-port override. */
   ownImagePorts?: ImagePorts | null
+  /** A device type's generated images (model-studio-dialog). */
+  studio?: {
+    pending: boolean
+    generated: boolean
+    reference: Record<string, string> | null
+    /** Where each face came from (a pack, a browser render, by hand). */
+    source?: ImagesSource | null
+  }
+  /** A device: what it draws, to render its own faces from. */
+  deviceModel?: Model3DEffective | null
+  /** The model Danbyte generates while there is none (#544): its URL and
+   * slot count. */
+  generated?: { url: string; bays?: number } | null
 }) {
   const qc = useQueryClient()
-  const [uploading, setUploading] = useState(false)
+  const [uploading, setUploading] = useState<"full" | "far" | null>(null)
   const [mapping, setMapping] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [referencing, setReferencing] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey })
 
   const patch = useMutation({
@@ -95,7 +139,7 @@ export function Model3DCard({
     onError: (e) => apiErrorToast(e),
   })
   const remove = useMutation({
-    mutationFn: () => deleteModel3D(kind, id),
+    mutationFn: (lod: "full" | "far") => deleteModel3D(kind, id, lod),
     onSuccess: refresh,
     onError: (e) => apiErrorToast(e),
   })
@@ -109,14 +153,25 @@ export function Model3DCard({
           front: inherited.front,
           fit: inherited.fit ?? "auto",
         }
-      : null
+      : generated
+        ? {
+            url: generated.url,
+            up: "y" as Model3DUp,
+            front: "-z" as Model3DFront,
+            fit: "native" as Model3DFit,
+          }
+        : null
+  // A module type's ports come from its model's anchors only.
+  const mapsPorts = kind !== "module-types"
   const ports = useQuery({
     queryKey: ["model-ports", kind, id],
     queryFn: () => api<ModelPortsState>(`/api/${kind}/${id}/model-ports/`),
-    enabled: !!shown,
+    enabled: !!shown && mapsPorts,
   })
   const drawn =
-    kind === "devices" ? ports.data?.effective : ports.data?.model_ports
+    kind === "devices"
+      ? ports.data?.effective
+      : (ports.data?.effective ?? ports.data?.model_ports)
   const mappedN = drawn?.ports.length ?? 0
   const rows: KvRow[] = [
     {
@@ -124,7 +179,13 @@ export function Model3DCard({
       value: (
         <div className="flex flex-wrap items-center gap-2">
           <span>
-            {own ? "Uploaded" : inherited ? "From device type" : dash}
+            {own
+              ? "Uploaded"
+              : inherited
+                ? "From device type"
+                : generated
+                  ? "Generated"
+                  : dash}
           </span>
           {canEdit && (
             <>
@@ -132,7 +193,7 @@ export function Model3DCard({
                 size="sm"
                 variant="outline"
                 className="h-7"
-                onClick={() => setUploading(true)}
+                onClick={() => setUploading("full")}
               >
                 {own ? "Replace" : "Upload"}
               </Button>
@@ -142,9 +203,11 @@ export function Model3DCard({
                   variant="ghost"
                   className="h-7"
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate()}
+                  onClick={() => remove.mutate("full")}
                 >
-                  {remove.isPending ? "Removing…" : "Remove"}
+                  {remove.isPending && remove.variables === "full"
+                    ? "Removing…"
+                    : "Remove"}
                 </Button>
               )}
             </>
@@ -176,10 +239,121 @@ export function Model3DCard({
     rows.push(
       choice("Size", "model_3d_fit", fit, FIT_CHOICES),
       choice("Up axis", "model_3d_up", up, UP_CHOICES),
-      choice("Front", "model_3d_front", front, FRONT_CHOICES)
+      choice("Front", "model_3d_front", front, FRONT_CHOICES),
+      {
+        label: "Far model",
+        value: (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{farUrl ? "Uploaded" : dash}</span>
+            {canEdit && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  onClick={() => setUploading("far")}
+                >
+                  {farUrl ? "Replace" : "Upload"}
+                </Button>
+                {farUrl && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate("far")}
+                  >
+                    {remove.isPending && remove.variables === "far"
+                      ? "Removing…"
+                      : "Remove"}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        ),
+      }
     )
+    if (scan)
+      rows.push({ label: "Anchors", value: <ScanSummary scan={scan} /> })
   }
-  if (shown) {
+  // Images from the model - an uploaded one, or the generated one (#544).
+  if (studio && (own || generated)) {
+    const refN = Object.keys(studio.reference ?? {}).length
+    if ((own ? (scan?.counts.bays ?? 0) : (generated?.bays ?? 0)) > 0)
+      rows.push({
+        label: "Modules",
+        value: (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              {refN ? (
+                <>
+                  <span className="num">{refN}</span> in the images
+                </>
+              ) : (
+                "Covers"
+              )}
+            </span>
+            {canEdit && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7"
+                onClick={() => setReferencing(true)}
+              >
+                Edit
+              </Button>
+            )}
+          </div>
+        ),
+      })
+    rows.push({
+      label: "Images",
+      value: (
+        <div className="flex flex-wrap items-center gap-2">
+          {studio.pending && <Badge variant="warning">Pending</Badge>}
+          {studio.source !== undefined ? (
+            <span>{imagesSourceLabel(studio.source) ?? dash}</span>
+          ) : (
+            !studio.pending && (
+              <span>{studio.generated ? "Generated" : dash}</span>
+            )
+          )}
+          {studio.source?.pack?.note && (
+            <InfoTip>{studio.source.pack.note}</InfoTip>
+          )}
+          {canEdit && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => setGenerating(true)}
+            >
+              Generate images
+            </Button>
+          )}
+        </div>
+      ),
+    })
+  }
+  if (deviceModel && canEdit)
+    rows.push({
+      label: "Faces",
+      value: (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          onClick={() => setGenerating(true)}
+        >
+          Render faces
+        </Button>
+      ),
+    })
+  // Ports the model's own `port:` nodes place: nothing to map by hand.
+  const anchored =
+    (scan?.counts.ports ?? 0) > 0 || ports.data?.source === "anchors"
+  if (shown && mapsPorts) {
     rows.push({
       label: "Ports",
       value: (
@@ -187,14 +361,15 @@ export function Model3DCard({
           <span>
             {mappedN ? (
               <>
-                <span className="num">{mappedN}</span> mapped
+                <span className="num">{mappedN}</span>{" "}
+                {anchored ? "on the model" : "mapped"}
                 {ports.data?.source === "type" ? " · from device type" : ""}
               </>
             ) : (
               dash
             )}
           </span>
-          {canEdit && typeId && (
+          {canEdit && typeId && !anchored && (
             <Button
               size="sm"
               variant="outline"
@@ -212,11 +387,20 @@ export function Model3DCard({
   return (
     <>
       <KvCard title="3D model" rows={rows} />
-      <Dialog open={uploading} onOpenChange={setUploading}>
+      <Dialog
+        open={uploading !== null}
+        onOpenChange={(o) => !o && setUploading(null)}
+      >
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
-              {own ? "Replace 3D model" : "Upload 3D model"}
+              {uploading === "far"
+                ? farUrl
+                  ? "Replace far model"
+                  : "Upload far model"
+                : own
+                  ? "Replace 3D model"
+                  : "Upload 3D model"}
             </DialogTitle>
           </DialogHeader>
           {uploading && (
@@ -224,13 +408,18 @@ export function Model3DCard({
               <ModelUpload
                 kind={kind}
                 id={id}
+                lod={uploading}
                 // A replaced model may keep the mapping when it matches.
                 portsBounds={
-                  own ? (ports.data?.model_ports?.bounds ?? null) : null
+                  own && uploading === "full"
+                    ? (ports.data?.model_ports?.bounds ?? null)
+                    : null
                 }
-                onCancel={() => setUploading(false)}
+                onCancel={() => setUploading(null)}
                 onSaved={() => {
-                  setUploading(false)
+                  // A new model on a type: offer its images straight away.
+                  if (studio && uploading === "full") setGenerating(true)
+                  setUploading(null)
                   void refresh()
                   void ports.refetch()
                 }}
@@ -247,7 +436,7 @@ export function Model3DCard({
           {mapping && shown && typeId && (
             <Suspense fallback={<Loading />}>
               <ModelPortsEditor
-                kind={kind}
+                kind={kind as "device-types" | "devices"}
                 id={id}
                 typeId={typeId}
                 url={shown.url}
@@ -267,6 +456,56 @@ export function Model3DCard({
           )}
         </DialogContent>
       </Dialog>
+      {studio && (
+        <>
+          <DeviceTypeStudioDialog
+            deviceTypeId={id}
+            open={generating}
+            onOpenChange={setGenerating}
+          />
+          <ModelReferenceDialog
+            deviceTypeId={id}
+            open={referencing}
+            onOpenChange={setReferencing}
+          />
+        </>
+      )}
+      {deviceModel && (
+        <DeviceStudioDialog
+          deviceId={id}
+          model={deviceModel}
+          open={generating}
+          onOpenChange={setGenerating}
+        />
+      )}
     </>
+  )
+}
+
+/** "7 bays, 53 ports, 54 LEDs", with the mismatches on hover. */
+function ScanSummary({ scan }: { scan: ModelScan }) {
+  const n = scan.warnings.length
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="num">{scan.summary}</span>
+      {n > 0 && (
+        <HoverCard openDelay={100} closeDelay={60}>
+          <HoverCardTrigger asChild>
+            <button type="button" className="inline-flex">
+              <Badge variant="warning">
+                {n === 1 ? "1 mismatch" : `${n} mismatches`}
+              </Badge>
+            </button>
+          </HoverCardTrigger>
+          <HoverCardContent className="w-96 text-xs">
+            <ul className="list-disc space-y-1 pl-4">
+              {scan.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </HoverCardContent>
+        </HoverCard>
+      )}
+    </div>
   )
 }

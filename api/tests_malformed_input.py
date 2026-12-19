@@ -60,6 +60,10 @@ LIST_BODY_ROUTES: tuple[str, ...] = ()
 # seconds a call.
 SKIP_ROUTES = ("api/schema/", "api/docs/", "api/docs/redoc/")
 
+#: Reads that fetch from another host and answer 502 when it can't be
+#: reached, which is every time here: outbound connections are stubbed.
+GATEWAY_READS = ("/api/model-packs/library/",)
+
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 
@@ -202,6 +206,8 @@ class MalformedInputSweep(APITestCase):
                 r = getattr(self.client, method)(url, **kwargs)
                 if "logout" in url or r.status_code == 401:
                     self._login()
+                if r.status_code == 502 and url.split("?")[0] in GATEWAY_READS:
+                    continue
                 if r.status_code >= 500:
                     exc = getattr(r, "exc_info", None)
                     failures.append(

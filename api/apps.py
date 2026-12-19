@@ -26,6 +26,10 @@ class ApiConfig(AppConfig):
         from . import applications, dependencies, io, signals  # noqa: F401
 
         applications.connect_signals()
+        # The stored list summaries follow their sources (#527, #535).
+        from . import summary_hooks
+
+        summary_hooks.connect()
         from . import flow_requirements
 
         flow_requirements.connect_signals()
@@ -39,10 +43,26 @@ class ApiConfig(AppConfig):
         from .search_index import connect_signals
 
         connect_signals()
+        # A generated 3D model's layout follows its type's templates (#544).
+        from . import model_generated
+
+        model_generated.connect_signals()
+        # ... and its tenant's port parts.
+        from . import port_parts
+
+        port_parts.connect_signals()
         # Stored cable routes go out of date when their tiles or trays move.
         from . import cable_routing
 
         cable_routing.connect_signals()
+        # A cable's automatic ways through racks follow its ends.
+        from . import cable_ways
+
+        cable_ways.connect_signals()
+        # A stack's auto-connect cables follow its members (api.stack_cables).
+        from . import stack_cables
+
+        stack_cables.connect_signals()
         # The `tunnels` block of a device or VM render: each tunnel end with
         # its far end(s) resolved, WireGuard keys and ports included.
         from .export_templates import register_context_provider

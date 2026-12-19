@@ -33,8 +33,10 @@ a lot of data fast - typography and spacing serve that, not decoration.
   `--primary`. Canvas surfaces (3D, floor plan, site map, topology) can't read
   CSS variables today and hard-code `#0ea5e9` in ~19 places, which is a
   *different* blue - so selection currently reads as two colours depending on
-  which surface you're on. Until a `readCssVar()` bridge exists, keep new canvas
-  code on the shared constant rather than adding another literal.
+  which surface you're on. Keep new canvas code on the shared constant rather
+  than adding another literal; a canvas that must follow a theme token reads
+  it with `readCssColor` (`lib/css-color.ts`, which turns the tokens' `oklch()`
+  into hex) - the 3D cable trace takes its colour that way.
 - **Links**: never blue. Use the `.link` class (`styles.css`) - it inherits the
   surrounding text colour and reveals an underline only on **hover** and
   keyboard **focus** (with a focus ring). This keeps link-dense pages from
@@ -48,6 +50,16 @@ a lot of data fast - typography and spacing serve that, not decoration.
 - **Tabular nums**: on every counter, percentage, timestamp.
 - **Radii**: `rounded-md` and `rounded-lg` only. `rounded-full` for presence/health dots and avatars.
 - **Statuses are pills, never dots.** A status renders as its `ColorBadge` pill everywhere it appears - table cells, dropdown options, the selected value of a select. A colored dot beside a plain name is not an acceptable compact form of a status.
+- **Hardware LEDs are not status dots.** A device's own status lights - drawn
+  on its 3D model or over its rack-face image (`LedOverlay`,
+  `components/led-overlay.tsx`) - are part of the picture of the hardware:
+  small lights at the places the LEDs sit on the device, in the light's own
+  colour (green, amber, red, blue, a dim neutral white), glowing and blinking
+  as the real one would. They never stand beside a name as a status, so the
+  rule above doesn't apply to them, and they never replace a status pill: a
+  device's status beside its name is still its `StatusBadge`. Their colours
+  are the indicator hues of `lib/led-state.ts`, not the UI palette, and their
+  glow is the light itself, not a decorative shadow.
 - **Badges are squarish, never pills.** Every count/label chip uses the
   `Badge` primitive (`rounded-[5px]`) - including chips floating over a
   canvas (map, floor plan, topology). Do not hand-roll `rounded-full` pill
@@ -299,19 +311,26 @@ can't drift page to page (source of truth:
   page size (#479). The header checkbox ticks the page's rows, never a whole
   group behind a banner; *Select all N* ticks the rest. `pagedWhenGrouped={false}`
   opts out, only for a grouped table that stays short.
-- The big lists - Devices, Interfaces, Cables, Virtual machines - page, sort
-  and filter on the server through `useServerList` (`lib/server-list.ts`,
-  #482): it keeps the page, `ordering`, search and the rail in the URL, reads
-  the rail's counts from `<list>/facets/`, asks for the slim `view=table` row
-  (plus the catalog columns on show), and hands `DataTable` its
+- The big lists - Devices, Interfaces, Cables, Virtual machines, Prefixes,
+  VLANs, Circuits, Racks - page, sort and filter on the server through
+  `useServerList` (`lib/server-list.ts`, #482, #549): it keeps the page,
+  `ordering`, search and the rail in the URL, reads the rail's counts from
+  `<list>/facets/`, asks for the `view=table` row (slim where the spec names
+  `fields`, else the full row, plus the catalog columns on show), and hands
+  `DataTable` its
   `serverPagination` (with *Select all N* across pages), `serverSorting`
   (only what the server sorts keeps a sortable header) and an `exportAll`
   that walks every matching row. The rail is `useServerTableFilters`: the
   same URL params and saved-view snapshot as `useUrlTableFilters`, with
   counts from the server. A facet the server does not count (one filled from
-  another request, like Monitoring) is left out of `facets`. A new big list
-  adds a `TableSpec` in `api/list_specs.py` and the `TableListMixin` on its
-  viewset.
+  another request, like Monitoring) is left out of `facets`, and its header
+  does not sort. A row ticked on another page reaches `onSelectedRowsChange`
+  as `{ id }` alone, so a bulk bar reads ids and names only the rows it has.
+  Custom-field facets go in `customFacets` (the spec sets
+  `custom_facets`); `include` adds fixed tokens (the rack list's `ports`);
+  `viewExtras` keeps page state beside the rail in a saved view (the prefix
+  list's free space). A new big list adds a `TableSpec` in
+  `api/list_specs.py` and the `TableListMixin` on its viewset.
 - A list page that fetches its rows in one capped request hands the shell the
   server's answer, `page={query.data}`. When `count` exceeds the rows that
   arrived, the count chip reads *N of M* in the `warning` badge, an amber notice

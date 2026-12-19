@@ -24,12 +24,15 @@ export const CABINET_DOOR_M = 0.018
 export const PLATE_T_M = 0.003
 export const PLATE_STANDOFF_M = 0.012
 /** How far each rail profile stands proud of the plate, mm: the TS 35 top
- * hat 7.5, the TS 15 5.5, the G rail 15. Its height on the plate is the
+ * hat 7.5, the TS 15 5.5, the G rail 15, the SIMATIC S7-1500 rail 16 (its
+ * data sheet) and the S7-300 rail 16 as well. Its height on the plate is the
  * band the 2D drawing gives it (`PROFILE_HEIGHT_MM`). */
 export const RAIL_DEPTH_MM: Record<DinProfile, number> = {
   ts35: 7.5,
   ts15: 5.5,
   g32: 15,
+  "s7-1500": 16,
+  "s7-300": 16,
 }
 /** How deep a device is drawn when its type records no depth, mm. */
 export const DEVICE_DEPTH_FALLBACK_MM = 90
@@ -284,4 +287,37 @@ export function swingPoint(
   const c = Math.cos(angle)
   const s = Math.sin(angle)
   return [x * c + z * s, -x * s + z * c]
+}
+
+/** The box a device's 3D model is fitted into, m: its body's width and
+ * height on the plate, and its type's depth where the type records one -
+ * the drawn box's stand-in depth would squeeze a model to it. */
+export function dinModelTargetM(
+  body: PlateBox,
+  depthMm: number | null | undefined
+): { w: number; h: number; d?: number } {
+  return {
+    w: mm(body.width),
+    h: mm(body.height),
+    ...(depthMm && depthMm > 0 ? { d: mm(depthMm) } : {}),
+  }
+}
+
+/**
+ * Where a device's fitted model stands in the cabinet (its frame, m): the
+ * model's own origin - the bottom of its box, centred across and front to
+ * back (device-model `fittedModel`) - placed so the model sits where the
+ * photo box sits. Centred across and up the body, so a model the body's
+ * size lies on it exactly and the rail runs through it at the type's
+ * `din_rail_mm`; its back on the rail's face, as the box's is; its front
+ * out of the cabinet (−Z, the fitted model's own front), so no turn.
+ * `size` is the fitted model's upright size.
+ */
+export function dinModelPose(
+  box: Box3M,
+  size: readonly [number, number, number]
+): { position: [number, number, number]; rotY: number } {
+  const [x, y, z] = box.center
+  const back = z + box.size[2] / 2
+  return { position: [x, y - size[1] / 2, back - size[2] / 2], rotY: 0 }
 }

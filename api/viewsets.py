@@ -6,11 +6,12 @@ the old Django UI used) so a user can never see another tenant's data.
 from __future__ import annotations
 
 import re
+import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models.functions import Coalesce
-from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
 from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -27,7 +28,6 @@ from rest_framework.decorators import (
     permission_classes as drf_permission_classes,
 )
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
@@ -51,11 +51,12 @@ from .bulk_update import (  # noqa: F401
 from .bulk_validation import clean_bulk_updates
 from . import listed
 from .list_table import TableListMixin
+from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
 from .filters import apply_tag_filter
 from .floor_plan_from_map import FromMapRequestSerializer
 from .natural import natural, natural_key
 from .prefix_space_views import PrefixSpaceMixin
-from .pagination import StandardResultsSetPagination
+from .pagination import StablePagination, StandardResultsSetPagination
 from .visible_counts import (
     path_count_expr,
     related_count_expr,
@@ -74,6 +75,7 @@ from . import (
     list_specs,
     object_report,
     ip_usage,
+    revision_scope,
     scene_geo,
     software_target,
     software_versions,
@@ -115,9 +117,11 @@ from .models import (
     DeviceBay, DeviceBayTemplate, InventoryItem, InventoryItemTemplate,
     TopologyView,
     Module,
-    ModuleBay, ModuleBayTemplate, ModuleInterfaceTemplate, ModuleType,
+    ModuleBay, ModuleBayTemplate, ModuleInterfaceTemplate, ModulePowerPortTemplate,
+    ModuleFrontPortTemplate, ModuleRearPortTemplate,
+    ModuleType,
     NATRule,
-    ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module,
+    ModuleInstallConflict, ModuleRemovalUnconfirmed, install_module_report,
     reinstall_module, uninstall_module,
     CableTermination, PortReservation,
     CoolingFeed, CoolingIntake, CoolingIntakeTemplate, CoolingOutflow,
@@ -178,6 +182,9 @@ from .serializers import (
     ModuleBaySerializer,
     ModuleBayTemplateSerializer,
     ModuleInterfaceTemplateSerializer,
+    ModulePowerPortTemplateSerializer,
+    ModuleFrontPortTemplateSerializer,
+    ModuleRearPortTemplateSerializer,
     ModuleSerializer,
     ModuleTypeMiniSerializer,
     TopologyDefaultViewSerializer,
@@ -788,28 +795,52 @@ class CatalogLocalityMixin:
                 "tenant-wide change grant."
             )
 
+    def _guard_locality_change(self, obj):
+        """The rules update and destroy apply, for promote and assign-site:
+        the viewset's own guard (a legacy global tag is a superuser's), and
+        the entry must belong to the active tenant. A row the queryset shows
+        for reading only - one shared by every tenant - is not one tenant's
+        to re-home."""
+        guard = getattr(self, "_guard_legacy", None)
+        if guard is not None:
+            guard(obj)
+        tenant = _get_active_tenant(self.request)
+        owner = getattr(obj, "tenant_id", None)
+        if self.request.user.is_superuser:
+            return
+        if tenant is None or owner != tenant.pk:
+            raise PermissionDenied("This entry does not belong to the active tenant.")
+
     @action(detail=True, methods=["post"], url_path="promote")
     def promote(self, request, pk=None):
         """Make a site-local catalog entry global (owning_site → NULL)."""
         self._require_unscoped_change(request)
         obj = self.get_object()
+        self._guard_locality_change(obj)
         obj.owning_site = None
         obj.save()
         return Response(self.get_serializer(obj).data)
 
     @action(detail=True, methods=["post"], url_path="assign-site")
     def assign_site(self, request, pk=None):
-        """Re-home a catalog entry to a site (global → local, or move)."""
+        """Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant."""
         self._require_unscoped_change(request)
         obj = self.get_object()
+        self._guard_locality_change(obj)
         site_id = (request.data or {}).get("site_id")
         site = None
         if site_id:
-            site = Site.objects.filter(
-                pk=site_id, tenant=_get_active_tenant(request)
-            ).first()
+            tenant = _get_active_tenant(request)
+            owner = getattr(obj, "tenant_id", None)
+            try:
+                site = Site.objects.filter(
+                    pk=site_id, tenant=tenant, tenant_id=owner
+                ).first()
+            except (ValueError, DjangoValidationError):
+                site = None
             if site is None:
-                raise ValidationError({"site_id": "Not found in this tenant."})
+                raise ValidationError({"site_id": "Not a site of this entry's tenant."})
         obj.owning_site = site
         obj.save()
         return Response(self.get_serializer(obj).data)
@@ -819,7 +850,8 @@ def _is_module_ownership(field) -> bool:
     """A component's link to the installed module that stamped it, or to the
     module template it came from - set by install only, never copied."""
     return field.is_relation and field.related_model in (
-        Module, ModuleInterfaceTemplate,
+        Module, ModuleInterfaceTemplate, ModulePowerPortTemplate,
+        ModuleRearPortTemplate, ModuleFrontPortTemplate,
     )
 
 
@@ -1160,7 +1192,9 @@ def _tag_params_filter(qs, params):
     return qs
 
 
-class PrefixViewSet(PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
+class PrefixViewSet(
+    TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
+):
     # Mirrors what this viewset's own bulk_update action already accepts, so
     # api.editable_fields can describe prefixes without a second list. The
     # bespoke action stays the enforcer; a test asserts the two agree.
@@ -1176,6 +1210,8 @@ class PrefixViewSet(PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, Tenan
         .all()
     )
     serializer_class = PrefixSerializer
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.PREFIX_TABLE
     rbac_action_map = {
         "bulk_delete": "delete", **object_report.RBAC_ACTIONS,
         **PrefixSpaceMixin.space_rbac_actions, "tree": "view",
@@ -2206,7 +2242,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
 # pickers always show every option in the active tenant so the user can
 # scroll/search inside the combobox.
 
-class _PickerPagination(PageNumberPagination):
+class _PickerPagination(StablePagination):
     page_size = 500
     max_page_size = 5000
 
@@ -2468,16 +2504,18 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return Response({"updated": updated_count}, status=drf_status.HTTP_200_OK)
 
 
-class VLANViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
+class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet):
     # Mirrors this viewset's own bulk_update action (see PrefixViewSet).
     editable_str_fields = ("description",)
     editable_fk_fields = {"site_id": Site, "zone_id": Zone, "vrf_id": VRF, "status_id": Status}
     queryset = (
         VLAN.objects.select_related("site", "group", "zone", "vrf", "status")
-        .prefetch_related(TAGS).all().order_by("vlan_id")
+        .prefetch_related(TAGS).all().order_by("vlan_id", "pk")
     )
     serializer_class = VLANSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.VLAN_TABLE
     rbac_action_map = {"bulk_delete": "delete"}
     # The VID (vlan_id) + name are the identity; carry site/group/description.
     clone_fields = ("site", "group", "description")
@@ -2885,6 +2923,16 @@ class TenantGroupViewSet(viewsets.ModelViewSet):
     queryset = TenantGroup.objects.select_related("parent").order_by(NATURAL_NAME)
     serializer_class = TenantGroupSerializer
 
+    def get_permissions(self):
+        # Reads stay open to members; writes need the tenantgroup right,
+        # as tenants themselves do (#552).
+        perms = super().get_permissions()
+        if self.request and self.request.method in permissions.SAFE_METHODS:
+            return perms
+        from auth_api.drf import RBACObjectPermission
+
+        return [*perms, RBACObjectPermission()]
+
     def get_queryset(self):
         qs = super().get_queryset()
         if not self.request:
@@ -3177,6 +3225,10 @@ class StatusViewSet(_IpCatalogViewSet):
             avail = self.request.query_params.get("available_to")
             if avail:
                 qs = qs.filter(available_to__contains=[avail])
+        if self.action == "list" and self.get_serializer_class() is self.picker_serializer_class:
+            # The picker shape has no usage count: don't pay 18 counts per
+            # status for it (#531).
+            return qs
         return qs.annotate(usage_count_annotated=_status_usage_expr(self.request))
 
     def _after_save(self, obj):
@@ -3795,10 +3847,20 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
             dt.front_image = downscale_image(request.FILES["front_image"])
         if "rear_image" in request.FILES:
             dt.rear_image = downscale_image(request.FILES["rear_image"])
+        if "iso_image" in request.FILES:
+            dt.iso_image = downscale_image(request.FILES["iso_image"])
         if request.data.get("clear_front"):
             dt.front_image = None
         if request.data.get("clear_rear"):
             dt.rear_image = None
+        if request.data.get("clear_iso"):
+            dt.iso_image = None
+        # A face set or cleared by hand is no longer the generated one
+        # (api.model_studio): generating again asks before replacing it.
+        from .model_studio import FACES, forget
+
+        forget(dt, *(f for f in FACES
+                     if f"{f}_image" in request.FILES or request.data.get(f"clear_{f}")))
         # A new or cleared photo's guides no longer stand where the old one's
         # did (#277); a resize below keeps them, being the same picture.
         from .face_ports import drop_calibration
@@ -3813,7 +3875,7 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
 
         from django.core.files import File
 
-        for face in ("front", "rear"):
+        for face in ("front", "rear", "iso"):
             raw = request.data.get(f"resize_{face}")
             if not raw:
                 continue
@@ -3824,7 +3886,7 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
                     {"detail": "Resize takes a pixel count."}, status=400
                 )
             cap = max(200, min(4000, cap))
-            field = dt.front_image if face == "front" else dt.rear_image
+            field = getattr(dt, f"{face}_image")
             if not field or not field.name:
                 return Response(
                     {"detail": f"No {face} image to resize."}, status=400
@@ -3858,10 +3920,66 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         from . import model_3d
 
         dt = self.get_object()
-        resp = model_3d.handle(request, dt, slugify(dt.name) or "model")
-        if resp is not None:
-            return resp
-        return Response(DeviceTypeSerializer(dt, context={"request": request}).data)
+        out = model_3d.handle(request, dt, slugify(dt.name) or "model")
+        return model_3d.respond(
+            out, DeviceTypeSerializer(dt, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+        }}},
+        responses={200: OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get", "post", "delete"], url_path="model-far",
+            parser_classes=[MultiPartParser, FormParser])
+    def model_far_file(self, request, pk=None):
+        """The type's far-distance 3D model (api.model_3d), drawn instead of
+        the full one from afar. GET / POST ``file`` / DELETE, as ``model/``;
+        it needs the full model first."""
+        from . import model_3d
+
+        dt = self.get_object()
+        out = model_3d.handle(request, dt, slugify(dt.name) or "model", far=True)
+        return model_3d.respond(
+            out, DeviceTypeSerializer(dt, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The 3D model Danbyte generates for a type without one (#544,
+        api.model_generated): its layout, which the browser builds the model
+        from. 404 when the type has a model, or a face photo of its own."""
+        from django.http import Http404
+
+        from . import model_generated
+
+        dt = self.get_object()
+        if not model_generated.generates(dt):
+            raise Http404("The type draws its own model or photo.")
+        return model_generated.respond(request, dt)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get", "post"], url_path="studio",
+            parser_classes=[MultiPartParser, FormParser])
+    def studio(self, request, pk=None):
+        """Images generated from the type's 3D model (api.model_studio). GET
+        is what the browser renders from; POST stores what it rendered -
+        ``front_image`` / ``rear_image`` / ``iso_image`` files with
+        ``image_ports`` / ``image_leds`` JSON and the ``token`` - keeping
+        anything made by hand unless ``overwrite`` names it. Reading needs
+        view on the type, writing change."""
+        from . import model_studio
+
+        dt = self.get_object()
+        if request.method == "GET":
+            return Response(model_studio.type_payload(
+                dt, request.user, self._tenant_or_403()))
+        with transaction.atomic():
+            out = model_studio.store(dt, request)
+        return Response({**out, "device_type": DeviceTypeSerializer(
+            dt, context=self.get_serializer_context()).data})
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get", "put"], url_path="model-ports")
@@ -4183,6 +4301,20 @@ class DeviceViewSet(
     pagination_class = StandardPagination
     # Server paging, sorting, facets and the slim row (#482, #487).
     table_spec = list_specs.DEVICE_TABLE
+
+    def get_object(self):
+        """The device, with what its module bays hold where its 3D model
+        names bays (api.model_3d.installed_parts): the detail read's
+        ``model_3d_effective`` lists them, scoped to the reader."""
+        from . import model_3d
+
+        obj = super().get_object()
+        # One device: its template names are only read by a drawn model.
+        model_3d.installed_parts(
+            [obj], self.request.user, _get_active_tenant(self.request),
+            names=model_3d.effective_owner(obj) is not None,
+        )
+        return obj
     rbac_action_map = {
         **PrtgCleanupDeleteMixin.rbac_action_map, **object_report.RBAC_ACTIONS,
         "bulk_create": "add",
@@ -4206,7 +4338,8 @@ class DeviceViewSet(
     clone_fields = (
         "device_type", "role", "platform", "status", "site", "location", "room",
         "cluster", "airflow", "cooling_method", "description", "comments",
-        "topology_card", "topology_photo_size", "width_mm", "height_mm", "depth_mm",
+        "topology_card", "topology_photo_size", "topology_port_name",
+        "width_mm", "height_mm", "depth_mm",
     )
 
     @action(detail=True, methods=["get"], url_path="spec-sheet")
@@ -4289,10 +4422,133 @@ class DeviceViewSet(
         from . import model_3d
 
         device = self.get_object()
-        resp = model_3d.handle(request, device, slugify(device.name) or "model")
-        if resp is not None:
-            return resp
-        return Response(DeviceSerializer(device, context={"request": request}).data)
+        out = model_3d.handle(request, device, slugify(device.name) or "model")
+        return model_3d.respond(
+            out, DeviceSerializer(device, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+        }}},
+        responses={200: OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get", "post", "delete"], url_path="model-far",
+            parser_classes=[MultiPartParser, FormParser])
+    def model_far_file(self, request, pk=None):
+        """The far-distance copy of the device's 3D model: GET serves the
+        drawn model's (its own, else its type's), POST / DELETE set or remove
+        its own, beside its own full model."""
+        from . import model_3d
+
+        device = self.get_object()
+        out = model_3d.handle(request, device, slugify(device.name) or "model", far=True)
+        return model_3d.respond(
+            out, DeviceSerializer(device, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The generated 3D model the device draws (#544,
+        api.model_generated), for a reader who may view the device but not
+        its type; ``module=<id>`` with ``slot=w,h,d`` an installed module's,
+        generated for its bay. 404 when it draws a model of its own."""
+        from django.http import Http404
+
+        from . import model_3d, model_generated
+
+        # get_object loaded its parts, scoped to the reader.
+        device = self.get_object()
+        module_id = request.query_params.get("module")
+        if not module_id:
+            owner = model_generated.generated_owner(device)
+            if owner is None:
+                raise Http404("No generated model.")
+            return model_generated.respond(request, owner.type, built=owner.built,
+                                           device=device)
+        row = next((r for r in model_3d.parts_of(device)
+                    if r["module"] is not None and str(r["module"].pk) == str(module_id)), None)
+        mt = row["type"] if row else None
+        if mt is None or mt.model_3d:
+            raise Http404("No generated model.")
+        slot = model_generated.parse_slot(request.query_params.get("slot"))
+        return model_generated.respond(request, mt, slot, device=device)
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"],
+            url_path=r"port-part/(?P<part_id>[0-9a-fA-F-]{36})")
+    def port_part(self, request, pk=None, part_id=None):
+        """A port part's 3D model (api.port_parts) for a reader who may view
+        the device but not device types: its generated model places it. The
+        part must be the device's tenant's."""
+        from django.http import Http404
+
+        from . import model_3d, port_parts
+        from .models import PortPart
+
+        device = self.get_object()
+        part = PortPart.objects.filter(tenant_id=device.tenant_id, pk=part_id).first()
+        if part is None or not part.model_3d:
+            raise Http404("No 3D model.")
+        return model_3d.serve(part.model_3d, port_parts.filename_of(part))
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"],
+            url_path=r"module-model/(?P<module_id>[0-9a-fA-F-]{36})")
+    def module_model(self, request, pk=None, module_id=None):
+        """The 3D model of the module installed as ``module_id`` (its module
+        type's), for a reader who may view the device and that module. The
+        3D room uses it when the reader may not view the module type."""
+        from . import model_3d
+
+        # get_object loaded its parts, scoped to the reader.
+        device = self.get_object()
+        return model_3d.serve_module(device, module_id)
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"],
+            url_path=r"module-model-far/(?P<module_id>[0-9a-fA-F-]{36})")
+    def module_model_far(self, request, pk=None, module_id=None):
+        """The far-distance copy of an installed module's 3D model."""
+        from . import model_3d
+
+        # get_object loaded its parts, scoped to the reader.
+        device = self.get_object()
+        return model_3d.serve_module(device, module_id, far=True)
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"],
+            url_path=r"accessory-model/(?P<accessory_id>[0-9a-fA-F-]{36})")
+    def accessory_model(self, request, pk=None, accessory_id=None):
+        """The 3D model of an accessory type (a plug seated in a cabled
+        port, api.port_plugs) for a reader who may view the device but not
+        module types. The part must be the device's tenant's."""
+        from django.http import Http404
+
+        from . import model_3d
+        from .models import AccessoryType
+
+        device = self.get_object()
+        acc = AccessoryType.objects.filter(tenant_id=device.tenant_id, pk=accessory_id).first()
+        if acc is None or not acc.model_3d:
+            raise Http404("No 3D model.")
+        return model_3d.serve(acc.model_3d, f"{slugify(acc.name) or 'accessory'}.glb")
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="studio")
+    def studio(self, request, pk=None):
+        """What the browser needs to render this device's own faces - its
+        installed modules - and project its ports (api.model_studio). Nothing
+        is stored here: the port map it makes is saved as the device's photo
+        port override."""
+        from . import model_3d, model_studio
+
+        device = self.get_object()
+        tenant = self._tenant_or_403()
+        # The reader's bays and modules only, as the room loads them.
+        model_3d.installed_parts([device], request.user, tenant)
+        return Response(model_studio.device_payload(device, request.user, tenant))
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get", "put"], url_path="model-ports")
@@ -4304,6 +4560,44 @@ class DeviceViewSet(
         from . import model_ports
 
         return model_ports.handle(request, self.get_object())
+
+    @extend_schema(
+        summary="The device's locate beacon",
+        request=inline_serializer(name="DeviceLocateRequest", fields={
+            "on": serializers.BooleanField(),
+            "minutes": serializers.IntegerField(required=False, min_value=1,
+                                                    max_value=480),
+        }),
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["get", "post"], url_path="locate")
+    def locate(self, request, pk=None):
+        """The locate beacon (api.led_state): ``{locate: {until, at, by} |
+        null}``. POST ``{on: true}`` lights it for 30 minutes (``minutes``,
+        1-480; on again renews it), ``{on: false}`` puts it out. Lighting it
+        needs change on the device; each switch is in its change log."""
+        from django.utils import timezone
+
+        from auth_api import rbac
+
+        from .led_state import LOCATE_MINUTES, locate_state, set_locate
+        from .views import _get_active_tenant
+
+        device = self.get_object()
+        if request.method == "GET":
+            return Response({"locate": locate_state(device, timezone.now())})
+        tenant = _get_active_tenant(request)
+        if not rbac.can_act_on(request.user, tenant, "device", "change", device):
+            raise PermissionDenied("Locating a device needs change on it.")
+        data = request.data if isinstance(request.data, dict) else {}
+        on = data.get("on")
+        if not isinstance(on, bool):
+            raise ValidationError({"on": "true or false."})
+        minutes = data.get("minutes", LOCATE_MINUTES)
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not (
+                1 <= minutes <= 480):
+            raise ValidationError({"minutes": "A whole number of minutes, 1-480."})
+        return Response({"locate": set_locate(device, on, request.user, minutes=minutes)})
 
     @action(detail=True, methods=["get"], url_path="config-context")
     def config_context(self, request, pk=None):
@@ -4353,6 +4647,17 @@ class DeviceViewSet(
             Device.objects.filter(pk=device.pk),
             count_virtual=port_count_virtual(_get_active_tenant(request)),
         ))
+
+    @action(detail=True, methods=["get"], url_path="stack-links")
+    def stack_links(self, request, pk=None):
+        """The device's stack ports in a ring derived from member order, by
+        port id, with the far end (``api.stack_cables.derived_for_device``)
+        - for the port pages and tabs, where no cable is recorded."""
+        from .stack_cables import derived_for_device
+
+        device = self.get_object()
+        return Response({"ports": derived_for_device(
+            device, request.user, _get_active_tenant(request))})
 
     @action(detail=False, methods=["get"], url_path="port-utilization")
     def port_utilization_rollup(self, request):
@@ -4843,11 +5148,21 @@ class DeviceViewSet(
 
         device = self.get_object()
         if request.method == "GET":
+            from auth_api import rbac
+
             state = DeviceConfigState.objects.filter(device=device).first()
             if state is None:
                 return Response({"detail": "No config state reported yet."},
                                 status=drf_status.HTTP_404_NOT_FOUND)
-            return Response(DeviceConfigStateSerializer(state).data)
+            data = DeviceConfigStateSerializer(state).data
+            # The config text (a runner's report or a stored config) can hold
+            # secrets: it takes view_config, as stored configs and Oxidized
+            # backups do. The drift status stays readable with device view.
+            if not rbac.can_act_on(request.user, _get_active_tenant(request), "device",
+                                   "view_config", device):
+                data.update(intended_config="", actual_config="", diff="",
+                            config_hidden=True)
+            return Response(data)
 
         tenant = _get_active_tenant(request)
         data = request.data or {}
@@ -5002,8 +5317,10 @@ class DeviceViewSet(
             # Devices whose type mounts on a DIN rail of this profile (#277).
             profile = self.request.query_params.get("din_profile")
             if profile:
-                if profile not in {"ts35", "ts15", "g32"}:
-                    raise ValidationError({"din_profile": "One of ts35, ts15, g32."})
+                from .model_pack import DIN_PROFILES
+
+                if profile not in DIN_PROFILES:
+                    raise ValidationError({"din_profile": f"One of {', '.join(DIN_PROFILES)}."})
                 qs = qs.filter(device_type__din_profiles__contains=[profile])
             qs = self._cooling_filters(qs)
             # The physical hosts behind a virtualization source. There is no
@@ -5318,6 +5635,8 @@ class DeviceViewSet(
             device.interfaces.select_related(
                 "device", "vlan", "vrf", "status",
                 "parent__device", "lag__device", "bridge__device",
+                # The transceiver recorded in the port, read per row.
+                "transceiver",
             )
             .prefetch_related(
                 TAGS, "children", "lag_members", "tagged_vlans", "mac_addresses",
@@ -5450,6 +5769,8 @@ def _interface_list_prefetch():
         listed.prefetch(
             "tunnel_terminations", TunnelTermination.objects.select_related("tunnel"),
         ),
+        # The transceiver recorded in the port (InventoryItem.interface).
+        "transceiver",
     )
 
 
@@ -5470,7 +5791,7 @@ class InterfaceViewSet(
     )
     bulk_bool_fields = (
         "enabled", "mgmt_only", "mark_connected", "is_uplink", "never_uplink",
-        "macsec_enabled",
+        "macsec_enabled", "stack_port",
     )
     bulk_int_fields = ("mtu", "lag_min_links", "lag_miimon", "macsec_replay_window")
     bulk_fk_fields = {
@@ -5552,7 +5873,7 @@ class InterfaceViewSet(
             ),
             TAGS, "terminations__cable__status", "reservations", "children",
             "lag_members", "tagged_vlans", "mac_addresses",
-            "tunnel_terminations__tunnel",
+            "tunnel_terminations__tunnel", "transceiver",
             *FAR_END_PREFETCH,
         )
         .order_by(natural("device__name"), NATURAL_NAME)
@@ -5663,6 +5984,16 @@ class InterfaceViewSet(
                 qs, many=True, context={"request": request}
             ).data,
         })
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="parts")
+    def parts(self, request, pk=None):
+        """The 3D parts this port shows - its transceiver and the cord in it
+        (api.port_plugs.port_parts) - for the interface page's thumbnail."""
+        from .port_plugs import port_parts
+
+        iface = self.get_object()  # tenant-scoped via device__tenant
+        return Response(port_parts(iface, request.user, iface.device.tenant))
 
     @action(detail=True, methods=["get"], url_path="lag")
     def lag(self, request, pk=None):
@@ -5939,11 +6270,17 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
             "terminations__interface__device",
             "terminations__front_port__device",
             "terminations__rear_port__device",
+            "terminations__console_port__device",
+            "terminations__console_server_port__device",
+            "terminations__power_port__device",
+            "terminations__power_outlet__device",
+            "terminations__aux_port__device",
             # A power feed hangs off a panel, not a device - the read shape
             # names the panel, so prefetch it like the device-side kinds.
             "terminations__power_feed__power_panel",
             # Same for a circuit end: it names its circuit, not a device.
             "terminations__circuit_termination__circuit",
+            "ways__rack",
             TAGS,
         ).order_by("-created_at")
     )
@@ -5969,7 +6306,8 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
-                qs = (qs.filter(description__icontains=s)
+                qs = (qs.filter(label__icontains=s)
+                      | qs.filter(description__icontains=s)
                       | qs.filter(type__icontains=s)
                       | qs.filter(terminations__interface__name__icontains=s)
                       | qs.filter(terminations__interface__device__name__icontains=s)
@@ -5977,14 +6315,31 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
                       | qs.filter(terminations__rear_port__name__icontains=s)) | qs.filter(cf_text_q(qs.model, s))
             device_id = self.request.query_params.get("device")
             if device_id:
-                qs = (qs.filter(terminations__interface__device_id=device_id)
-                      | qs.filter(terminations__front_port__device_id=device_id)
-                      | qs.filter(terminations__rear_port__device_id=device_id))
+                # Every kind of end on the device - a PDU's power cords and
+                # StackPower cables too, not only interfaces and panel ports.
+                from .cable_points import on_device_q
+
+                try:
+                    device_id = str(uuid.UUID(device_id))
+                except ValueError as exc:
+                    raise ValidationError({"device": "Not an id."}) from exc
+                qs = qs.filter(Exists(CableTermination.objects.filter(
+                    on_device_q([device_id]), cable_id=OuterRef("pk"))))
             # "What lands on this feed" - the power feed detail page's
             # Terminations tab. Site-level power has no device to filter by.
             feed_id = self.request.query_params.get("power_feed")
             if feed_id:
                 qs = qs.filter(terminations__power_feed_id=feed_id)
+            # The cables with a recorded way through one rack pathway - the
+            # rack's Pathways tab links here (api.cable_ways).
+            pathway = self.request.query_params.get("pathway")
+            if pathway:
+                try:
+                    pathway = str(uuid.UUID(pathway))
+                except ValueError as exc:
+                    raise ValidationError({"pathway": "Not an id."}) from exc
+                qs = qs.filter(ways__state="recorded",
+                               ways__hops__contains=[{"pathway": pathway}])
             vnet = self.request.query_params.get("pve_vnet")
             if vnet is not None and vnet != "":
                 qs = qs.filter(pve_vnet=vnet.strip())
@@ -6332,6 +6687,8 @@ class _DevicePortViewSet(NameRangeCreateMixin, ComponentBulkMixin, TenantScopedV
     bulk_str_fields = ("type", "description")
     bulk_tags = True
     bulk_name_scope_field = "device_id"
+    # More text fields ``search`` matches besides the name and the device's.
+    search_extra: tuple[str, ...] = ()
 
     def get_queryset(self):
         tenant = _get_active_tenant(self.request)
@@ -6341,7 +6698,10 @@ class _DevicePortViewSet(NameRangeCreateMixin, ComponentBulkMixin, TenantScopedV
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
-                qs = qs.filter(name__icontains=s) | qs.filter(device__name__icontains=s) | qs.filter(cf_text_q(qs.model, s))
+                hit = Q(name__icontains=s) | Q(device__name__icontains=s)
+                for f in self.search_extra:
+                    hit |= Q(**{f"{f}__icontains": s})
+                qs = qs.filter(hit) | qs.filter(cf_text_q(qs.model, s))
             device_id = self.request.query_params.get("device")
             if device_id:
                 qs = qs.filter(device_id=device_id)
@@ -6399,8 +6759,16 @@ class FiberSettingsViewSet(viewsets.ViewSet):
         return Response(FiberSettingsSerializer(self._obj()).data)
 
     def create(self, request):
+        # The palette colours every cable in the tenant, so saving it needs
+        # change on cables tenant-wide: a site-limited grant does not reach
+        # it (#552).
+        from auth_api import rbac
+
+        tenant = _get_active_tenant(request)
+        if not rbac.has_unscoped_action(request.user, tenant, "cable", "change"):
+            raise PermissionDenied("Changing the fibre palette needs change on cables.")
         ser = FiberSettingsSerializer(
-            self._obj(), data=request.data, partial=True
+            FiberSettings.for_tenant(tenant), data=request.data, partial=True
         )
         ser.is_valid(raise_exception=True)
         ser.save()
@@ -6702,23 +7070,115 @@ class InventoryItemTemplateViewSet(_ComponentTemplateViewSet):
     serializer_class = InventoryItemTemplateSerializer
 
 
-class InventoryItemViewSet(_DevicePortViewSet):
+class InventoryItemViewSet(InventoryMoveMixin, _DevicePortViewSet):
     queryset = (
         InventoryItem.objects
-        .select_related("device", "manufacturer", "parent")
+        .select_related("device", "device__site", "manufacturer", "parent", "interface",
+                        "accessory_type", "status", "site", "location", "module_type")
         .prefetch_related(TAGS)
-        .order_by(natural("device__name"), NATURAL_NAME)
+        .order_by(natural("device__name"), natural("site__name"), NATURAL_NAME)
     )
+    # Moving a part (docs/dcim/stock.md) changes it; installing a module
+    # from stock changes the item and needs add on modules where it lands.
+    rbac_action_map = {**_DevicePortViewSet.rbac_action_map,
+                       "move": "change", "install_module": "change"}
     serializer_class = InventoryItemSerializer
     # InventoryItem has no `type` column - its own allowlist. kind/media are
     # choice-backed CharFields (validated against the model choices); status
-    # is the tenant's Status catalog; capacity is raw bytes.
+    # is the tenant's Status catalog; capacity is raw bytes. The port is set
+    # one item at a time (it is unique per interface).
     bulk_str_fields = (
         "description", "part_id", "serial_number", "asset_tag",
-        "kind", "media", "speed",
+        "kind", "media", "speed", "standard", "connector",
     )
-    bulk_int_fields = ("capacity_bytes",)
+    bulk_int_fields = ("capacity_bytes", "wavelength_nm", "reach_m")
     bulk_fk_fields = {"status_id": Status}
+
+    # ``picker=1`` from the transceiver picker: the full row is light enough.
+    extra_query_params = ("picker",)
+    search_extra = ("serial_number", "part_id", "asset_tag")
+
+    def get_queryset(self):
+        # ``kind=transceiver`` and ``in_port=false``: the set-transceiver
+        # dialog's free optics on one device.
+        # The Transceivers list (docs/dcim/inventory.md → Transceivers list)
+        # adds ``site``, ``part``, ``standard`` and ``cabled``. The stock
+        # pool (docs/dcim/stock.md) adds ``home``, ``location``, ``status``,
+        # ``fits`` and ``near_site``.
+        tenant = _get_active_tenant(self.request)
+        if tenant is None:
+            return self.queryset.none()
+        # A part on a device is its device's tenant's; one in stock its
+        # site's.
+        qs = self.queryset.filter(Q(device__tenant=tenant)
+                                  | Q(device__isnull=True, site__tenant=tenant))
+        if not self.request:
+            return restrict_for_view(self, qs)
+        p = self.request.query_params
+        s = p.get("search", "").strip()
+        if s:
+            hit = Q(name__icontains=s) | Q(device__name__icontains=s)
+            for f in self.search_extra:
+                hit |= Q(**{f"{f}__icontains": s})
+            qs = qs.filter(hit) | qs.filter(cf_text_q(qs.model, s))
+        if device_id := p.get("device"):
+            qs = qs.filter(device_id=device_id)
+        qs = restrict_for_view(self, qs)
+        if kind := p.get("kind"):
+            qs = qs.filter(kind=kind)
+        in_port = p.get("in_port")
+        if in_port in ("true", "false"):
+            qs = qs.filter(interface__isnull=in_port == "false")
+        if site := p.get("site"):
+            qs = qs.filter(Q(device__site_id=site) | Q(device__isnull=True, site_id=site))
+        qs = self._stock_filters(qs, p)
+        if part := p.get("part", "").strip():
+            qs = qs.filter(part_id__icontains=part)
+        if standard := p.get("standard", "").strip():
+            qs = qs.filter(standard__iexact=standard)
+        from django.db.models import BooleanField, Exists, ExpressionWrapper
+
+        cabled = Q(Exists(CableTermination.objects.filter(interface=OuterRef("interface_id"))))
+        cabled |= Q(interface__mark_connected=True)
+        qs = qs.annotate(_iface_cabled=ExpressionWrapper(cabled, output_field=BooleanField()))
+        if p.get("cabled") in ("true", "false"):
+            qs = qs.filter(_iface_cabled=p.get("cabled") == "true")
+        return qs
+
+    def _stock_filters(self, qs, p):
+        from .stock_filters import stock_filters
+
+        return stock_filters(qs, p, _get_active_tenant(self.request))
+
+    def _check(self, serializer):
+        # A part in stock has no device to check; its site is the tenant's
+        # (the serializer's scoped field) and names repeat freely there.
+        device = serializer.validated_data.get("device", (
+            serializer.instance.device if serializer.instance else None))
+        if device is None:
+            self._tenant_or_403()
+            return
+        super()._check(serializer)
+
+    def perform_update(self, serializer):
+        before = (serializer.instance.device_id, serializer.instance.site_id,
+                  serializer.instance.location_id)
+        super().perform_update(serializer)
+        item = serializer.instance
+        if (item.device_id, item.site_id, item.location_id) != before:
+            from .stock import _follow
+
+            _follow(item)
+
+    def check_bulk_rows(self, rows, updates):
+        # Only a transceiver sits in a port, in bulk as one by one.
+        if "kind" in updates and updates["kind"] != "transceiver":
+            seated = [r.name for r in rows if r.interface_id]
+            if seated:
+                raise ValidationError(
+                    {"kind": "Only a transceiver sits in a port. Remove these from "
+                     f"their ports first: {', '.join(sorted(seated)[:5])}."}
+                )
 
 
 class DeviceBayTemplateViewSet(_ComponentTemplateViewSet):
@@ -6869,7 +7329,10 @@ class TopologyViewViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return Response({"id": str(view.pk) if view else None})
 
 
-class ModuleTypeViewSet(TenantScopedViewSet):
+class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+    """Module types - local or global under enhanced site separation, as
+    device types are (#559, CatalogLocalityMixin)."""
+
     queryset = (
         ModuleType.objects.select_related("manufacturer")
         .prefetch_related(TAGS).order_by(NATURAL_NAME)
@@ -6900,8 +7363,64 @@ class ModuleTypeViewSet(TenantScopedViewSet):
             )
         return restrict_for_view(self, qs)
 
-    def perform_create(self, serializer):
-        serializer.save(tenant=self._tenant_or_403())
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+            "fit": {"type": "string"}, "up": {"type": "string"},
+            "front": {"type": "string"},
+        }}},
+        responses={200: OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get", "post", "delete"], url_path="model",
+            parser_classes=[MultiPartParser, FormParser])
+    def model_file(self, request, pk=None):
+        """The module type's 3D model (api.model_3d), drawn in every device
+        it is installed in, posed at the bay's ``bay:`` anchor. GET downloads
+        it; POST a multipart ``file`` sets or replaces it (the answer carries
+        the anchor scan, ``model_scan``); DELETE removes it. Reading needs
+        view on the module type, writing change."""
+        from . import model_3d
+
+        mt = self.get_object()
+        out = model_3d.handle(request, mt, slugify(mt.name) or "module")
+        return model_3d.respond(
+            out, ModuleTypeSerializer(mt, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(
+        request={"multipart/form-data": {"type": "object", "properties": {
+            "file": {"type": "string", "format": "binary"},
+        }}},
+        responses={200: OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get", "post", "delete"], url_path="model-far",
+            parser_classes=[MultiPartParser, FormParser])
+    def model_far_file(self, request, pk=None):
+        """The module type's far-distance 3D model, beside its full one."""
+        from . import model_3d
+
+        mt = self.get_object()
+        out = model_3d.handle(request, mt, slugify(mt.name) or "module", far=True)
+        return model_3d.respond(
+            out, ModuleTypeSerializer(mt, context=self.get_serializer_context()).data
+        )
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="model-generated")
+    def model_generated(self, request, pk=None):
+        """The 3D model Danbyte generates for a module type without one
+        (#544, api.model_generated); ``slot=w,h,d`` (mm, from the host's
+        layout) sizes it to fill a generated chassis' bay. 404 when the
+        module type has a model."""
+        from django.http import Http404
+
+        from . import model_generated
+
+        mt = self.get_object()
+        if mt.model_3d:
+            raise Http404("The module type has its own model.")
+        slot = model_generated.parse_slot(request.query_params.get("slot"))
+        return model_generated.respond(request, mt, slot)
 
 
 class ModuleInterfaceTemplateViewSet(NameRangeCreateMixin, TenantScopedViewSet):
@@ -6945,20 +7464,62 @@ class ModuleInterfaceTemplateViewSet(NameRangeCreateMixin, TenantScopedViewSet):
         serializer.save()
 
 
+class ModulePowerPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
+    """Power port templates on a MODULE type (a PSU's inlet) - scoped and
+    range-expanded exactly as its interface templates; ?module_type=."""
+
+    queryset = (
+        ModulePowerPortTemplate.objects.select_related("module_type").order_by(NATURAL_NAME)
+    )
+    serializer_class = ModulePowerPortTemplateSerializer
+
+
+class ModuleRearPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
+    """Rear port templates on a MODULE type (a patch-panel insert's trunk
+    side, #544) - scoped and range-expanded as its interface templates;
+    ?module_type=."""
+
+    queryset = (
+        ModuleRearPortTemplate.objects.select_related("module_type").order_by(NATURAL_NAME)
+    )
+    serializer_class = ModuleRearPortTemplateSerializer
+
+
+class ModuleFrontPortTemplateViewSet(ModuleInterfaceTemplateViewSet):
+    """Front port templates on a MODULE type, each on one of the type's own
+    rear port templates (#544); ?module_type=. A ranged name fans out over
+    consecutive rear positions, as device-type front port templates do."""
+
+    queryset = (
+        ModuleFrontPortTemplate.objects
+        .select_related("module_type", "rear_port_template").order_by(NATURAL_NAME)
+    )
+    serializer_class = ModuleFrontPortTemplateSerializer
+
+    def _range_row(self, data, base, i) -> None:
+        from .serializers import check_front_port_template_mapping
+
+        width = base.get("positions") or 1
+        rear = data.get("rear_port_template")
+        step = 0 if rear is not None and rear.is_splitter else i * width
+        data["rear_port_position"] = (base.get("rear_port_position") or 1) + step
+        check_front_port_template_mapping(rear, data["rear_port_position"], width)
+
+
 class ModuleBayViewSet(_DevicePortViewSet):
     # Bays have no `type` field - the shared port base declares one for
     # front/rear ports, and bulk-updating `type` here used to 500 inside
     # the choices lookup instead of returning a 400.
     bulk_str_fields = ("description",)
     queryset = (
-        ModuleBay.objects.select_related("device")
-        .prefetch_related(TAGS, "module__module_type")
+        ModuleBay.objects.select_related("device__device_type__manufacturer")
+        .prefetch_related(TAGS, "module__module_type", "module__status")
         .order_by(natural("device__name"), NATURAL_NAME)
     )
     serializer_class = ModuleBaySerializer
 
 
-class ModuleViewSet(TenantScopedViewSet):
+class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
     """Installed modules. Creating one stamps the module type's interfaces
     onto the host device, owned by the module; changing its type, bay or
     device re-stamps them; deleting it (or its bay) removes exactly those."""
@@ -6967,12 +7528,15 @@ class ModuleViewSet(TenantScopedViewSet):
 
     queryset = (
         Module.objects.select_related(
-            "device", "module_bay", "module_type"
+            "device", "module_bay", "module_type", "status"
         ).prefetch_related(TAGS).order_by(natural("device__name"), natural("module_bay__name"))
     )
     serializer_class = ModuleSerializer
     pagination_class = StandardPagination
     tenant_field = None
+    # Taking a module out (into stock or onto its device as a loose part)
+    # removes its interfaces, as deleting it does (api.stock_views).
+    rbac_action_map = {"remove": "delete"}
 
     def get_queryset(self):
         tenant = _get_active_tenant(self.request)
@@ -6994,23 +7558,51 @@ class ModuleViewSet(TenantScopedViewSet):
             )
         # create() runs in a transaction: a refused install rolls the module
         # row back with it.
-        serializer.save()
-        # Stamp the module's interfaces onto the host device.
-        self._created_interfaces = self._install(install_module, serializer.instance)
+        self._created_module = serializer.save()
+        # Stamp the module's interfaces and power ports onto the host device;
+        # with adopt_components, take over same-named components it has.
+        adopt = self._flag("adopt_components")
+        self._install_report = self._install(
+            lambda m: install_module_report(m, adopt=adopt), serializer.instance
+        )
+
+    def _flag(self, name) -> bool:
+        return self.request.data.get(name) in (True, "true", "1", 1)
 
     @staticmethod
-    def _install(fn, module) -> int:
+    def _suggestion_warnings(module) -> list[str]:
+        """A module type outside its bay's suggestions is installed, with a
+        note to say so (api.module_suggestions) - never refused."""
+        from .module_suggestions import install_warning
+
+        note = install_warning(module.module_bay, module.module_type)
+        return [note] if note else []
+
+    @staticmethod
+    def _install(fn, module):
         try:
             return fn(module)
         except ModuleInstallConflict as exc:
-            raise ValidationError({"module_type_id": str(exc)}) from exc
+            detail = {"module_type_id": str(exc)}
+            # What an install with adopt_components would take over - the
+            # dialog offers the option when this is present.
+            if exc.adoptable:
+                detail["adoptable"] = exc.adoptable
+            raise ValidationError(detail) from exc
 
     def create(self, request, *args, **kwargs):
+        self._install_report = None
         resp = super().create(request, *args, **kwargs)
-        if resp.status_code == 201:
-            resp.data["created_interfaces"] = getattr(
-                self, "_created_interfaces", 0
-            )
+        rep = self._install_report
+        if resp.status_code == 201 and rep is not None:
+            resp.data["created_interfaces"] = rep["created"]["interfaces"]
+            resp.data["created_power_ports"] = rep["created"]["power_ports"]
+            resp.data["created_rear_ports"] = rep["created"]["rear_ports"]
+            resp.data["created_front_ports"] = rep["created"]["front_ports"]
+            resp.data["adopted"] = rep["adopted"]
+            module = getattr(self, "_created_module", None)
+            if module is not None:
+                resp.data["warnings"] = self._suggestion_warnings(module)
         return resp
 
     def perform_update(self, serializer):
@@ -7033,25 +7625,34 @@ class ModuleViewSet(TenantScopedViewSet):
             or module.module_bay_id != before["module_bay_id"]
             or module.device_id != before["device_id"]
         ):
-            confirm = self.request.data.get("confirm_remove") in (True, "true", "1", 1)
+            confirm = self._flag("confirm_remove")
+            adopt = self._flag("adopt_components")
             try:
                 self._interface_report = self._install(
-                    lambda m: reinstall_module(m, before, confirm_remove=confirm),
+                    lambda m: reinstall_module(
+                        m, before, confirm_remove=confirm, adopt=adopt),
                     module,
                 )
             except ModuleRemovalUnconfirmed as exc:
                 raise ValidationError({"confirm_remove": str(exc)}) from exc
+        if (module.module_type_id != before["module_type_id"]
+                or module.module_bay_id != before["module_bay_id"]):
+            self._warnings = self._suggestion_warnings(module)
 
     def update(self, request, *args, **kwargs):
         self._interface_report = None
+        self._warnings = None
         resp = super().update(request, *args, **kwargs)
         if resp.status_code == 200 and self._interface_report is not None:
             resp.data["interfaces"] = self._interface_report
+        if resp.status_code == 200 and self._warnings is not None:
+            resp.data["warnings"] = self._warnings
         return resp
 
     def perform_destroy(self, instance):
-        # Interface.module cascades: the module's own interfaces go with it,
-        # whichever path deletes it (this, its bay, its device).
+        # Interface.module and PowerPort.module cascade: the module's own
+        # components go with it, whichever path deletes it (this, its bay,
+        # its device).
         uninstall_module(instance)
         instance.delete()
 
@@ -7216,7 +7817,7 @@ class ClusterViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("type", "group", "site")
+            .select_related("type", "group", "site", "status")
             .prefetch_related(TAGS)
             .annotate(vm_count_annotated=_visible_n(self, "virtual_machines"))
         )
@@ -7805,7 +8406,7 @@ class RackTypeViewSet(TenantScopedViewSet):
     """Rack model catalog - manufacturer/model profiles whose dims pre-fill
     the rack form and whose accessories can stamp 0U strips onto new racks."""
 
-    queryset = RackType.objects.select_related("manufacturer").prefetch_related(
+    queryset = RackType.objects.select_related("manufacturer", "kit").prefetch_related(
         TAGS, "accessories__device_type__manufacturer"
     ).order_by(NATURAL_NAME)
     serializer_class = RackTypeSerializer
@@ -8067,6 +8668,50 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
             for d in moved
         ]})
 
+    @extend_schema(
+        summary="The 3D models of a cabinet's devices, as the 3D room draws them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`devices`: the 3D model drawn for each device in the cabinet the "
+                "caller may view, by device id - the same object a racked device "
+                "carries in a floor-plan scene (`model`). A device without an "
+                "uploaded model is left out."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="models")
+    @revision_scope.scoped
+    def device_models(self, request, pk=None):
+        """The models an opened cabinet draws on its rails (#277), fetched with
+        its insides: only the devices the caller may view, an inherited model
+        at its type's URL only when the caller may view the type (the scene's
+        rule, api.scene_geo). Never a generated model: a DIN device with no
+        upload keeps its photo box."""
+        from auth_api import rbac
+
+        from .model_3d import effective, installed_parts
+
+        cabinet = self.get_object()
+        tenant = _get_active_tenant(request)
+        devices = list(
+            rbac.restrict_queryset(
+                Device.objects.filter(tenant=tenant, cabinet=cabinet),
+                request.user, tenant, "device", "view",
+            ).select_related("device_type")
+        )
+        installed_parts(devices, request.user, tenant)
+        types = scene_geo.viewable_type_ids(request.user, tenant, devices)
+        out = {}
+        for d in devices:
+            model = effective(
+                d, type_viewable=d.device_type_id in types, generate=False
+            )
+            if model:
+                out[str(d.id)] = model
+        return Response({"devices": out})
+
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
         """Re-align this cabinet with its type - the twin of the rack action.
@@ -8155,12 +8800,15 @@ RACK_INCLUDE_PARAMETER = OpenApiParameter(
     ]),
     retrieve=extend_schema(parameters=[RACK_INCLUDE_PARAMETER]),
 )
-class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
+class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, TenantScopedViewSet):
     queryset = Rack.objects.all().order_by(natural("site__name"), NATURAL_NAME)
     serializer_class = RackSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.RACK_TABLE
     # A PDF of the elevation is a way of looking at the rack.
-    rbac_action_map = {"export_pdf": "view", "export_pdf_file": "view"}
+    rbac_action_map = {"export_pdf": "view", "export_pdf_file": "view",
+                       "bulk_delete": "delete"}
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -8177,7 +8825,7 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         # them (#188).
         from .models import Document
 
-        if self.action in ("scene", "export_pdf_file", "move"):
+        if self.action in ("scene", "export_pdf_file", "move", "kit_model"):
             # The scene loads its own geometry (api.scene_geo), and a print
             # link only checks the rack is still in view; the figures below
             # would only be thrown away.
@@ -8192,8 +8840,8 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         qs = (
             super().get_queryset()
             .select_related(
-                "site", "site__region", "role", "location", "room",
-                "rack_type__manufacturer",
+                "site", "site__region", "role", "location", "room", "status",
+                "rack_type__manufacturer", "rack_type__kit", "kit",
             )
             .prefetch_related(TAGS, capacity.racked_devices_prefetch(), "power_feeds", "cooling_feeds")
             .annotate(document_n=Coalesce(Subquery(documents), 0))
@@ -8582,6 +9230,7 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         ),
     )
     @action(detail=True, methods=["get"], url_path="scene")
+    @revision_scope.scoped
     def scene(self, request, pk=None):
         """This rack alone for a 3D view (#248): the same ``rack`` object a
         floor-plan scene tile carries (api.scene_geo), its devices limited to
@@ -8590,9 +9239,32 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         loaded = scene_geo.load_racks(
             Rack.objects.filter(pk=rack.pk), devices=self._viewable_devices(rack)
         )[rack.pk]
+        from .views import _get_active_tenant
+
+        tenant = _get_active_tenant(request)
+        types = scene_geo.prepare_rack_models([loaded], request.user, tenant)
         return Response(scene_geo.rack_geo(
-            loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded])
+            loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded]),
+            types, scene_geo.look_context(request.user, tenant),
+            scene_geo.ways_geo([loaded], request.user, tenant),
         ))
+
+    @extend_schema(responses={200: OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"], url_path="kit-model")
+    def kit_model(self, request, pk=None):
+        """The rack kit this rack is built from (binary glTF; ``?far=1`` its
+        far box), for a reader who may view the rack but not rack types
+        (api.rack_kits.kit_doc)."""
+        from django.http import Http404
+
+        from .rack_kit_views import serve_kit
+        from .rack_look import resolve
+
+        rack = self.get_object()
+        kit = resolve(rack)["kit"]
+        if kit is None:
+            raise Http404("No rack kit.")
+        return serve_kit(kit, request)
 
     @elevation_pdf.pdf_schema("rack")
     @action(detail=True, methods=["post"], url_path="export/pdf")
@@ -8617,6 +9289,16 @@ class RackViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 status=drf_status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
+
+    def bulk_blockers(self, rows) -> dict:
+        """The single delete's rule, for all the rows in one query: a rack
+        that still holds devices stays."""
+        from django.db.models import Count
+
+        held = dict(Rack.objects.filter(pk__in=[r.pk for r in rows])
+                    .annotate(n=Count("devices")).filter(n__gt=0).values_list("pk", "n"))
+        return {pk: f"{n} device{'s' if n != 1 else ''} are racked here - remove them first."
+                for pk, n in held.items()}
 
 
 # ─── Device roles + platforms ────────────────────────────────────────────────
@@ -8874,7 +9556,7 @@ class IPRangeViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("vrf", "role", "prefix")
+            .select_related("vrf", "role", "prefix", "status")
             .prefetch_related(TAGS)
             # Backs a DHCP exclusion? → serializer `dhcp` flag ("exclusion").
             # Reverse accessor - no integrations import.
@@ -9433,7 +10115,11 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
             role = self.request.query_params.get("role")
             if role:
                 qs = qs.filter(role_id=role)
-        return qs
+        # Only assignments on objects the caller may view, row- and
+        # site-scoped whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs)
 
     def _check_target(self, serializer):
         """The generic (object_type, object_id) target must belong to the
@@ -9460,14 +10146,29 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
             raise ValidationError({"object_type": "Unknown object type."})
         if not model.objects.filter(pk=oid, tenant=tenant).exists():
             raise ValidationError({"object_id": "Not found in this tenant."})
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, ot, str(oid)):
+            raise PermissionDenied("You can't assign a contact to an object you can't view.")
+
+    def _check_current_target(self, instance):
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
 
     def perform_create(self, serializer):
         self._check_target(serializer)
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
+        self._check_current_target(serializer.instance)
         self._check_target(serializer)
         super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        self._check_current_target(instance)
+        super().perform_destroy(instance)
 
 
 # ─── Circuits ────────────────────────────────────────────────────────────────
@@ -9554,11 +10255,13 @@ class CircuitTypeViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return f"In use: {n} circuit{'s' if n != 1 else ''}." if n else None
 
 
-class CircuitViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
+class CircuitViewSet(TableListMixin, SafeBulkDeleteMixin, TenantScopedViewSet):
     rbac_action_map = {"bulk_delete": "delete"}
     queryset = Circuit.objects.all().order_by(natural("cid"))
     serializer_class = CircuitSerializer
     pagination_class = StandardPagination
+    # Server paging, sorting and facets for the list page (#549).
+    table_spec = list_specs.CIRCUIT_TABLE
 
     def get_queryset(self):
         qs = (
@@ -9866,7 +10569,7 @@ class PowerFeedViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedView
         qs = (
             super()
             .get_queryset()
-            .select_related("power_panel", "rack")
+            .select_related("power_panel", "rack", "status")
             .prefetch_related(TAGS)
             # The Terminations tab's count: distinct cables among the feed's
             # terminations, annotated so the list stays one query.
@@ -10194,7 +10897,7 @@ class WirelessLANViewSet(SafeBulkDeleteMixin, SecretPSKViewSetMixin, TenantScope
         qs = (
             super()
             .get_queryset()
-            .select_related("group", "vlan")
+            .select_related("group", "vlan", "status")
             .prefetch_related(TAGS)
         )
         if self.request:
@@ -10304,7 +11007,7 @@ class TunnelViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("group", "ipsec_profile")
+            .select_related("group", "ipsec_profile", "status")
             .prefetch_related(
                 TAGS,
                 Prefetch("terminations", queryset=ends),
@@ -10805,7 +11508,7 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return LocationSerializer
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related("site", "parent", "location_type")
+        qs = super().get_queryset().select_related("site", "parent", "location_type", "status")
         # Detail tabs show Devices/Racks/Cabinets counts; annotated so the
         # serializer serves them without an N+1 per row, and narrowed to the
         # rows the reader may view (#438).
@@ -11224,6 +11927,17 @@ class ExportTemplateViewSet(
         except (ValueError, TemplateError) as exc:
             return None, exc
 
+    @staticmethod
+    def _render_error(exc):
+        """A failed render as a 400. A render stopped by a render limit
+        (time, output size, loop steps) also names ``template_code``."""
+        from .export_templates import is_render_limit_error
+
+        body = {"detail": str(exc)}
+        if is_render_limit_error(exc):
+            body["template_code"] = [str(exc)]
+        return Response(body, status=drf_status.HTTP_400_BAD_REQUEST)
+
     @extend_schema(parameters=[OpenApiParameter(
         "object", OpenApiTypes.UUID, description="Render for this one object of the template's type.",
     )])
@@ -11234,7 +11948,7 @@ class ExportTemplateViewSet(
         ``?object=<id>`` renders that one object instead."""
         out, info = self._render(request, preview=True)
         if out is None:
-            return Response({"detail": str(info)}, status=drf_status.HTTP_400_BAD_REQUEST)
+            return self._render_error(info)
         if isinstance(out, dict):
             # A directory template: each file on its own, keyed by path.
             return Response({"output": "", "files": out})
@@ -11251,7 +11965,7 @@ class ExportTemplateViewSet(
 
         out, info = self._render(request)
         if out is None:
-            return Response({"detail": str(info)}, status=drf_status.HTTP_400_BAD_REQUEST)
+            return self._render_error(info)
         from .export_templates import safe_mime_type
 
         tmpl = info
@@ -11641,15 +12355,45 @@ class DocumentCategoryViewSet(TenantScopedViewSet):
     pagination_class = StandardPagination
 
 
+def _in_tenant(label, object_id, tenant) -> bool:
+    """True when the ``(label, id)`` target belongs to ``tenant``: its own
+    tenant, a shared (tenant-less) catalog row, or its site's tenant. The view
+    gate already implies this for everyone but a superuser, whose grant spans
+    tenants - a document is stored in the active tenant, so its target must be
+    there too."""
+    from django.apps import apps as django_apps
+
+    from auth_api.site_paths import site_path_for, site_tenant_q
+
+    try:
+        model = django_apps.get_model(label)
+    except (LookupError, ValueError):
+        return False
+    if model._meta.label_lower == "core.tenant":
+        return str(object_id) == str(tenant.pk)
+    qs = model._default_manager.filter(pk=object_id)
+    field = next((f for f in model._meta.fields if f.name == "tenant"), None)
+    if field is not None:
+        q = Q(tenant=tenant)
+        if field.null:
+            q |= Q(tenant__isnull=True)
+        return qs.filter(q).exists()
+    sp = site_path_for(model._meta.model_name, tenant)
+    if sp and sp != "id":
+        return qs.filter(site_tenant_q(sp, tenant)).exists()
+    return False
+
+
 class DocumentViewSet(TenantScopedViewSet):
     """Files / external links attached to any object.
 
     List is scoped to one object via ``?object_type=&object_id=`` (the detail-
     page Documents tab) - and only when the caller can *view* that exact target,
-    so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-    wide list is row/site-scoped through the stored ``object_site_id`` (Document
-    has no ``site`` field). Files are served privately by ``download``; a raw
-    ``/media`` URL is never exposed.
+    so a foreign object UUID can't enumerate its documents (IDOR). Every
+    action holds only documents whose object the caller may view, row- and
+    site-scoped with separation on or off (``audit.api.scope_generic_links``);
+    update and delete re-check the object. Files are served privately by
+    ``download``; a raw ``/media`` URL is never exposed.
     """
 
     queryset = Document.objects.all()
@@ -11659,7 +12403,14 @@ class DocumentViewSet(TenantScopedViewSet):
     parser_classes = [ObjectJSONParser, MultiPartParser, FormParser]
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related("category", "supersedes")
+        from audit.api import scope_generic_links
+
+        # Every action - list, detail, update, delete, download - holds only
+        # documents on objects the caller may view, row- and site-scoped
+        # whatever the separation setting (the journal-note rule).
+        qs = scope_generic_links(
+            self.request, super().get_queryset().select_related("category", "supersedes")
+        )
         p = getattr(self.request, "query_params", None)
         if p is None:
             return qs
@@ -11677,40 +12428,7 @@ class DocumentViewSet(TenantScopedViewSet):
             return qs.filter(object_type=label, object_id=oid)
         if otype:
             qs = qs.filter(object_type=label_for(otype) or otype)
-        # Tenant-wide list: under enhanced site separation a site-scoped user
-        # sees only documents whose stored object_site_id is a site they may
-        # view (the object_site_id mechanism; NULL = shared, stays visible).
-        sites = self._viewable_sites()
-        if sites is not None:
-            qs = qs.filter(
-                Q(object_site_id__in=sites) | Q(object_site_id__isnull=True)
-            )
         return qs
-
-    def _viewable_sites(self):
-        """Site ids the caller may view (aggregated across site-bound types), or
-        ``None`` when unrestricted - superuser, separation OFF, or any view grant
-        is site-unscoped. Mirrors ``rbac.editable_sites`` for the view action."""
-        user = getattr(self.request, "user", None)
-        if user is None or user.is_superuser:
-            return None
-        tenant = _get_active_tenant(self.request)
-        if tenant is None:
-            return None
-        from core.effective_settings import separation_enabled
-
-        if not separation_enabled(tenant):
-            return None
-        from auth_api import rbac
-        from auth_api.site_paths import site_role_types
-
-        ids: set = set()
-        for slug in site_role_types():
-            scope = rbac.site_scope(user, tenant, slug, "view")
-            if scope is None:
-                return None  # an unscoped view grant → any site
-            ids |= scope
-        return ids
 
     def perform_create(self, serializer):
         # A document may only be attached to an object the caller can view
@@ -11719,27 +12437,52 @@ class DocumentViewSet(TenantScopedViewSet):
 
         otype = serializer.validated_data.get("object_type")
         oid = serializer.validated_data.get("object_id")
-        if not _can_view_object(self.request, otype, str(oid)):
+        tenant = self._tenant_or_403()
+        if not _can_view_object(self.request, otype, str(oid)) or not _in_tenant(
+            otype, oid, tenant
+        ):
             raise PermissionDenied(
                 "You can't attach a document to an object you can't view."
             )
+        self._check_supersedes(serializer)
         serializer.save(
-            tenant=self._tenant_or_403(),
+            tenant=tenant,
             object_site_id=_object_site_id(otype, str(oid)),
         )
+
+    def _check_target(self, instance):
+        """Re-check the document's object on a write: the caller must still
+        be able to view it."""
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
+
+    def _check_supersedes(self, serializer):
+        """A newer version may only replace a document the caller can see."""
+        from audit.api import _can_view_object
+
+        old = serializer.validated_data.get("supersedes")
+        if old is not None and not _can_view_object(
+            self.request, old.object_type, str(old.object_id)
+        ):
+            raise ValidationError({"supersedes": "Not found."})
 
     def perform_update(self, serializer):
         # A document is bound to its target - retargeting object_type/object_id
         # would move it onto an object the caller can't view, bypassing the
         # create-time gate. Reject any such change (JournalEntry rule).
+        self._check_target(serializer.instance)
         inst = serializer.instance
         new_type = serializer.validated_data.get("object_type", inst.object_type)
         new_id = serializer.validated_data.get("object_id", inst.object_id)
         if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
             raise PermissionDenied("A document can't be moved to another object.")
+        self._check_supersedes(serializer)
         serializer.save()
 
     def perform_destroy(self, instance):
+        self._check_target(instance)
         # Remove the stored file, then the row (mirrors ImageAttachment).
         if instance.file:
             instance.file.delete(save=False)
@@ -11767,9 +12510,18 @@ class DocumentViewSet(TenantScopedViewSet):
             raise Http404("The stored file is missing.") from exc
         import os
 
-        return FileResponse(
-            fh, as_attachment=True, filename=os.path.basename(doc.file.name)
+        from .document_files import download_type
+
+        name = os.path.basename(doc.file.name)
+        # Always a download, never a page on this origin: an attachment,
+        # nosniff, a sandbox policy, and octet-stream for any type the browser
+        # has no business opening.
+        resp = FileResponse(
+            fh, as_attachment=True, filename=name, content_type=download_type(name)
         )
+        resp["X-Content-Type-Options"] = "nosniff"
+        resp["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return resp
 
 
 # ─── Floor plans ─────────────────────────────────────────────────────────────
@@ -13157,6 +13909,27 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 }
         return Response({"as_of": timezone.now().isoformat(), "tiles": out})
 
+    @action(detail=True, methods=["patch"], url_path="view-defaults")
+    def view_defaults(self, request, pk=None):
+        """Change some of the plan's view defaults (``state``) and keep the
+        rest: ``{"show_3d_ceiling": true, "shell_3d": "xray"}``; ``null``
+        removes a key. Merged into the stored object in one statement, so
+        editors changing different keys never undo each other. Needs change
+        on the plan. Answers ``{"state": {...}}``, the whole merged object.
+        One change-log entry with the changed keys only."""
+        from . import floor_plan_view_defaults as vd
+
+        plan = self.get_object()
+        put, drop = vd.validate_patch(request.data)
+        with transaction.atomic():
+            try:
+                old, new = vd.merge(plan, put, drop)
+            except ValidationError as e:
+                raise ValidationError({"state": e.detail}) from None
+            self._assert_bulk_write_in_site_scope([plan.pk])
+            vd.log_change(plan, old, new)
+        return Response({"state": new})
+
     @action(detail=True, methods=["get"], url_path="contents")
     def contents(self, request, pk=None):
         """Everything the 2D editor draws, in one read: every tile, tray, wall,
@@ -14113,6 +14886,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         return Response({"ports": [p.data() for p in rows]})
 
     @action(detail=True, methods=["get"], url_path="scene")
+    @revision_scope.scoped
     def scene(self, request, pk=None):
         """Everything the 3D room view needs, in one fetch: the plan's physical
         dimensions, every tile (racks carrying their racked devices' geometry +
@@ -14202,9 +14976,16 @@ class FloorPlanViewSet(TenantScopedViewSet):
         )
         feed_types = scene_geo.power_feed_types(racks.values())
         img = scene_geo.image_url(request)
+        # Racked devices draw their 3D models in their slots: their module
+        # bays in one batch, and which types the reader may view.
+        rack_types = scene_geo.prepare_rack_models(racks.values(), user, tenant)
+
+        look_ctx = scene_geo.look_context(user, tenant)
+        # The cable ways through the racks, of the cables the reader may view.
+        ways = scene_geo.ways_geo(racks.values(), user, tenant)
 
         def rack_geo(r):
-            return scene_geo.rack_geo(r, img, feed_types)
+            return scene_geo.rack_geo(r, img, feed_types, rack_types, look_ctx, ways)
 
         def cabinet_geo(c):
             return scene_geo.cabinet_geo(c, cabinet_counts.get(c.id, 0))
@@ -14218,6 +14999,11 @@ class FloorPlanViewSet(TenantScopedViewSet):
             )
         )
         viewable_types = scene_geo.viewable_type_ids(user, tenant, placed.values())
+        # What each one has in its module bays, for models that name bays:
+        # one batch for the whole room (api.model_3d.installed_parts).
+        from . import model_3d as _model_3d
+
+        _model_3d.installed_parts(placed.values(), user, tenant)
 
         def placed_geo(t):
             d = placed.get(t.device_id) if t.device_id else None

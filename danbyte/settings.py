@@ -762,9 +762,43 @@ STATICFILES_DIRS: list = []
 # at 8 MB by its serializer, and file uploads stream to disk regardless.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
+# Bounds on one render of a user-written template (export, config, label;
+# api.export_templates): wall-clock seconds, characters of output (any one
+# string the template builds counts too), and loop iterations. A render past
+# one is stopped with a field error, so no template holds or bloats a worker.
+TEMPLATE_RENDER_SECONDS = float(os.getenv("DANBYTE_TEMPLATE_RENDER_SECONDS", "30"))
+TEMPLATE_RENDER_MAX_CHARS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_CHARS", str(32 * 1024 * 1024)))
+TEMPLATE_RENDER_MAX_ITERATIONS = int(os.getenv("DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS", "10000000"))
+
 # The largest 3D model (binary glTF) a device type or device takes, in bytes
 # (api.model_3d). 25 MB by default.
 DEVICE_MODEL_MAX_BYTES = int(os.getenv("DEVICE_MODEL_MAX_BYTES", str(25 * 1024 * 1024)))
+# 3D model packs installed in the app (api.model_pack_install,
+# docs/dcim/model-packs.md). The largest .zip an upload or download may be
+# (keep it at or under nginx client_max_body_size: 512m, 100m on Docker), and
+# where a download may come from: a URL under MODEL_PACK_SOURCE_URL, or any
+# https URL on a host in MODEL_PACK_ALLOWED_HOSTS (comma-separated; the public
+# device library's host by default). A download may redirect only to those, or
+# to a host in MODEL_PACK_REDIRECT_HOSTS (GitHub's release-asset hosts by
+# default).
+MODEL_PACK_MAX_BYTES = int(os.getenv("MODEL_PACK_MAX_BYTES", str(200 * 1024 * 1024)))
+MODEL_PACK_SOURCE_URL = os.getenv(
+    "MODEL_PACK_SOURCE_URL", "https://github.com/danbyte-net/device-models/releases/download/")
+MODEL_PACK_ALLOWED_HOSTS = [
+    h.strip().lower() for h in os.getenv(
+        "MODEL_PACK_ALLOWED_HOSTS", "danbyte-net.github.io").split(",") if h.strip()]
+MODEL_PACK_REDIRECT_HOSTS = [
+    h.strip().lower() for h in os.getenv(
+        "MODEL_PACK_REDIRECT_HOSTS",
+        "objects.githubusercontent.com,release-assets.githubusercontent.com",
+    ).split(",") if h.strip()]
+# The pack catalog (the library's packs.json): Settings -> Device library ->
+# Browse library lists it (with its sibling catalog.json), and a required pack
+# it lists can be installed with the pack that needs it. Under
+# MODEL_PACK_SOURCE_URL or on an allowed host, like a pack URL. Empty: no
+# catalog and nothing to browse.
+MODEL_PACK_CATALOG_URL = os.getenv(
+    "MODEL_PACK_CATALOG_URL", "https://danbyte-net.github.io/device-library/packs.json")
 # Largest vulnerability data file an admin may upload (#451): NVD feeds, OSV
 # zips, KEV, EPSS. Keep it at or under nginx client_max_body_size (512m).
 VULN_IMPORT_MAX_BYTES = int(

@@ -1,4 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  EAR_POSITION_LABELS,
+  earPositions,
+  rackMountOf,
+} from "@/lib/rack-mount"
+import type { EarPosition } from "@/lib/rack-mount"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
 import { toast } from "sonner"
@@ -24,7 +30,9 @@ import {
   type Status,
   type TagOption,
 } from "@/lib/api"
+import type { ResolvedPathways } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { channelKeyOf, channelOptions } from "@/lib/cable-ways"
 import {
   Field,
   FormCombobox,
@@ -45,6 +53,10 @@ import {
   photoSizeOf,
   TopologyPhotoSizeSelect,
 } from "@/components/topology-photo-size-select"
+import {
+  TopologyPortNameSelect,
+  portNameOf,
+} from "@/components/topology-port-name-select"
 import {
   BindingDraftsProvider,
   useBindingDraftsRoot,
@@ -231,9 +243,16 @@ export function DeviceForm({
   const [mountOffset, setMountOffset] = useState(
     device?.mount_offset_mm != null ? String(device.mount_offset_mm) : ""
   )
+  // Which of the type's ear positions it is fitted at (api.rack_mount).
+  const [earPosition, setEarPosition] = useState<string>(
+    device?.ear_position ?? ""
+  )
   const [mountSpan, setMountSpan] = useState(
     device?.mount_span_u != null ? String(device.mount_span_u) : ""
   )
+  // The rack's 0U channel it sits in, by key (api.rack_pathways); null
+  // until picked - the saved one stands.
+  const [channelKey, setChannelKey] = useState<string | null>(null)
   // A cabinet's DIN rail instead of a rack (#277): picking either clears
   // the other. The tabs only choose which one the section shows.
   const [mountIn, setMountIn] = useState<"rack" | "cabinet">(
@@ -311,6 +330,9 @@ export function DeviceForm({
   const [photoSize, setPhotoSize] = useState(
     photoSizeOf(seed?.topology_photo_size)
   )
+  const [portName, setPortName] = useState(
+    portNameOf(seed?.topology_port_name)
+  )
   const [icon, setIcon] = useState(seed?.icon ?? "")
 
   useEffect(() => {
@@ -338,6 +360,7 @@ export function DeviceForm({
       device.mount_offset_mm != null ? String(device.mount_offset_mm) : ""
     )
     setMountSpan(device.mount_span_u != null ? String(device.mount_span_u) : "")
+    setEarPosition(device.ear_position ?? "")
     setMountIn(device.cabinet ? "cabinet" : "rack")
     setCabinetId(device.cabinet?.id ?? null)
     setRailId(device.din_rail?.id ?? null)
@@ -365,6 +388,7 @@ export function DeviceForm({
     setVcPriority(device.vc_priority != null ? String(device.vc_priority) : "")
     setTopologyCard(device.topology_card ?? null)
     setPhotoSize(photoSizeOf(device.topology_photo_size))
+    setPortName(portNameOf(device.topology_port_name))
     setIcon(device.icon ?? "")
     reset()
   }, [device, reset])
@@ -515,6 +539,7 @@ export function DeviceForm({
   const rackWidth: "full" | "half" =
     selectedType?.rack_width === "half" ? "half" : "full"
   const deviceHeight = Math.max(1, selectedType?.u_height ?? 1)
+  const earOffered = earPositions(selectedType?.rack_mount)
   // No type is drawn, and refused, as full depth (#375).
   const fullDepth = selectedType?.is_full_depth ?? true
 
@@ -545,6 +570,31 @@ export function DeviceForm({
     if (position !== "") setPosition("")
     if (side !== "") setSide("")
   }, [mount, position, side])
+
+  // The 0U channels of the rack on the strip's rail and face. A channel no
+  // longer offered (another rail, face or rack) goes on the next save.
+  const sideMounted = !!rackId && isZeroU && mount !== ""
+  const rackPathways = useQuery({
+    queryKey: ["rack-pathways", rackId],
+    queryFn: () =>
+      api<ResolvedPathways>(`/api/rack-pathways/resolved/?rack=${rackId}`),
+    enabled: sideMounted && canDo("rackpathway", "view"),
+  })
+  const channelOpts = channelOptions(
+    rackPathways.data?.items ?? [],
+    mount,
+    face
+  )
+  const savedChannel =
+    device?.rack?.id === rackId
+      ? channelKeyOf(rackPathways.data?.items ?? [], device.mount_pathway)
+      : ""
+  const wantChannel = channelKey ?? savedChannel
+  const pickedChannel = channelOpts.some((o) => o.value === wantChannel)
+    ? wantChannel
+    : ""
+  const channelChanged =
+    sideMounted && !!rackPathways.data && pickedChannel !== savedChannel
 
   // One option per possible *lowest* unit, in the rack's visual order (top
   // first). Units where the device would collide render disabled with the
@@ -641,6 +691,11 @@ export function DeviceForm({
           rackId && mount !== "" && mountSpan.trim() !== ""
             ? Number(mountSpan)
             : null,
+        ...(channelChanged ? { mount_pathway_key: pickedChannel } : {}),
+        // A position the new type doesn't offer goes back to its default.
+        ear_position: (earOffered as string[]).includes(earPosition)
+          ? (earPosition as EarPosition)
+          : "",
         // No offset with a rail: the server takes the first gap that fits.
         cabinet_id: cabinetId,
         din_rail_id: cabinetId ? railId : null,
@@ -669,6 +724,7 @@ export function DeviceForm({
           vcId && vcPriority.trim() !== "" ? Number(vcPriority) : null,
         topology_card: topologyCard,
         topology_photo_size: photoSize ?? "",
+        topology_port_name: portName ?? "",
         icon,
         // Only while PRTG is on: the field is not shown otherwise.
         ...(prtgOn ? { prtg_sync: prtgSync, prtg_host: prtgHost.trim() } : {}),
@@ -949,6 +1005,11 @@ export function DeviceForm({
               onChange={setPhotoSize}
               error={fieldErrors.topology_photo_size}
             />
+            <TopologyPortNameSelect
+              value={portName}
+              onChange={setPortName}
+              error={fieldErrors.topology_port_name}
+            />
             <FormIcon
               label="Icon"
               hint="blank uses the type's, then the role's"
@@ -1215,6 +1276,19 @@ export function DeviceForm({
                     ]}
                     error={fieldErrors.face}
                   />
+                  {earOffered.length > 1 && mount === "" && (
+                    <FormSelect
+                      label="Ear position"
+                      value={earPosition || null}
+                      onChange={(v) => setEarPosition(v ?? "")}
+                      noneLabel={`Type's (${EAR_POSITION_LABELS[rackMountOf(selectedType?.rack_mount).position || "front"]})`}
+                      options={earOffered.map((p) => ({
+                        value: p,
+                        label: EAR_POSITION_LABELS[p],
+                      }))}
+                      error={fieldErrors.ear_position}
+                    />
+                  )}
                   {rackWidth === "half" && (
                     <FormSelect
                       label="Side (half-width)"
@@ -1264,6 +1338,19 @@ export function DeviceForm({
                           ]}
                           error={fieldErrors.face}
                         />
+                        {channelOpts.length > 0 && (
+                          <FormSelect
+                            label="0U channel"
+                            value={pickedChannel || null}
+                            onChange={(v) => setChannelKey(v ?? "")}
+                            noneLabel="None"
+                            options={channelOpts}
+                            error={
+                              fieldErrors.mount_pathway_key ||
+                              fieldErrors.mount_pathway_id
+                            }
+                          />
+                        )}
                         <div className="grid gap-3 @md:grid-cols-2">
                           <FormText
                             label="Offset from base (mm)"

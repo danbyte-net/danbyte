@@ -343,6 +343,25 @@ class SiteMapHealthTests(SiteMapTests.__bases__[0]):
         devs = {d["name"]: d for d in body["devices"]}
         self.assertEqual(devs["d1"]["check"], "down")
 
+    def test_device_photo_keeps_a_non_443_port(self):
+        # A same-origin path, not https://host/... without :8443 (#557).
+        from api.models import Device, DeviceType
+
+        dt = DeviceType.objects.create(tenant=self.tenant, name="Cam")
+        dt.front_image.name = "device-type-images/front-cam.webp"
+        dt.save()
+        Device.objects.create(
+            tenant=self.tenant, name="cam1", device_type=dt, site=self.site,
+            latitude="55.0", longitude="12.0",
+        )
+        with self.settings(ALLOWED_HOSTS=["danbyte.test"]):
+            r = self.client_api.get("/api/site-map/", HTTP_HOST="danbyte.test:8443")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(
+            r.json()["devices"][0]["front_image"],
+            "/media/device-type-images/front-cam.webp",
+        )
+
 
 class SiteMarkerTests(SiteMapHealthTests.__bases__[0]):
     """Free markers + device FOV in the map payload."""

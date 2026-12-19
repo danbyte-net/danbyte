@@ -11,6 +11,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type * as Api from "@/lib/api"
 import type { TopologyCardConfig } from "@/lib/api"
 import { Field } from "@/components/forms/field"
 import {
@@ -23,7 +24,10 @@ import type { CardLinesTarget } from "./card-lines-dialog"
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 }))
-vi.mock("@/lib/api", () => ({ api: apiMock }))
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<typeof Api>()),
+  api: apiMock,
+}))
 // The save goes through useSaveObject, which reads the location for plan
 // mode; outside a plan it is a plain PATCH.
 vi.mock("@tanstack/react-router", () => ({
@@ -333,6 +337,27 @@ describe("CardLinesDialog", () => {
     await within(dialog).findByText("Serial")
     expect(within(dialog).getByText("From this view")).toBeTruthy()
     expect(within(dialog).queryByText("Loopback")).toBeNull()
+  })
+
+  it("saves the device's port names with its lines (#541)", async () => {
+    // The select scrolls its picked option into view; jsdom has no layout.
+    Element.prototype.scrollIntoView = () => {}
+    const { onClose } = renderDialog()
+    const dialog = await screen.findByRole("dialog")
+    await within(dialog).findByText("Loopback")
+    fireEvent.click(
+      within(dialog).getByRole("combobox", { name: "Port names" })
+    )
+    fireEvent.click(await screen.findByRole("option", { name: "Description" }))
+    expect(save().hasAttribute("disabled")).toBe(false)
+    fireEvent.click(save())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(patches()).toEqual([
+      [
+        "/api/devices/d1/",
+        { topology_card: null, topology_port_name: "description" },
+      ],
+    ])
   })
 
   it("puts a device with its own list back on inherit with null", async () => {

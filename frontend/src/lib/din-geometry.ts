@@ -10,21 +10,32 @@ import type { DeviceTypeMini, DinProfile, DinRail } from "@/lib/api"
 // checks compare whole tenths, as the server's Decimals do, so a rail that
 // touches an edge at 0.1 + 0.2 never reads as a hair past it.
 
-/** The band a rail of each profile takes on the plate, in mm. */
+/** The band a rail of each profile takes on the plate, in mm. The Siemens
+ * SIMATIC mounting rails are as tall as their data sheets give them. */
 export const PROFILE_HEIGHT_MM: Record<DinProfile, number> = {
   ts35: 35,
   ts15: 15,
   g32: 32,
+  "s7-1500": 155,
+  "s7-300": 122,
 }
 
 export const PROFILE_LABELS: Record<DinProfile, string> = {
   ts35: "TS 35",
   ts15: "TS 15",
   g32: "G 32",
+  "s7-1500": "S7-1500",
+  "s7-300": "S7-300",
 }
 
 /** The profiles in the order a picker offers them. */
-export const DIN_PROFILES: DinProfile[] = ["ts35", "ts15", "g32"]
+export const DIN_PROFILES: DinProfile[] = [
+  "ts35",
+  "ts15",
+  "g32",
+  "s7-1500",
+  "s7-300",
+]
 
 /** What the geometry reads off a rail. */
 export type RailGeometry = Pick<
@@ -74,7 +85,8 @@ export function span(
   return [rail.x_mm, rail.x_mm + rail.length_mm]
 }
 
-// The same intervals in whole tenths. Half a band is 17.5, 7.5 or 16 mm, so
+// The same intervals in whole tenths. Half a band is 17.5, 7.5, 16, 77.5 or
+// 61 mm, so
 // a band edge is a whole number of tenths too.
 const tenths = (v: number) => Math.round(v * 10)
 

@@ -14,10 +14,17 @@ import { SideStripMesh } from "./side-strip-mesh"
 import { RackRuler } from "./rack-ruler"
 import type { PortLabelSource } from "@/lib/api"
 import { FaceLabel } from "./text-sprite"
+import { RackKitFar, RackKitShell } from "./rack-kit"
+import type { KitSeat, UNumbering } from "./rack-kit"
+import { LEGACY_LOOK, isEnclosed } from "./rack-kit-math"
+import type { SceneLook } from "./rack-kit-math"
+import { BlankingFill, RackShell } from "./rack-shell"
+import { PANEL_MM } from "@/lib/faceplate-geometry"
+
 import {
+  mm,
+  rackBaseM,
   rackOpeningM,
-  RACK_BASE_M,
-  RACK_CAP_M,
   TRANSPARENT_ORDER,
   tileWorldPose,
   deviceBoxM,
@@ -26,10 +33,30 @@ import {
   rackFootprintM,
   occludesSightLine,
   rackViewpoint,
+  effectiveMount,
+  sideStripBoxM,
   tierFor,
 } from "./world"
 import type { ScenePayload, SceneTile, Tier } from "./world"
 import type { PointerMenuAt } from "@/components/pointer-menu"
+import type { OnDeviceMenu } from "@/components/model-viewer-menus"
+import type { DeviceLeds } from "@/lib/led-state"
+import { useDeviceLeds } from "@/lib/use-device-leds"
+import { stackModeLeds } from "@/lib/stacks"
+import { useStacksMode } from "@/lib/stacks-pref"
+import { useCableWaysFill, useCableWaysMode } from "@/lib/cable-ways-pref"
+import { RackCableWays } from "./cable-ways-3d"
+import { pathwayFills } from "./way-geometry"
+import type { ScenePathway, Vec3 } from "./way-geometry"
+import { useBlanksShown } from "@/lib/blanks-pref"
+
+import type { ModelBudget } from "./rack-models"
+import {
+  RackModelInstances,
+  useDrawnModelDevices,
+  useModelBudget,
+  useRackModels,
+} from "./rack-model-draw"
 
 /** Monitoring worst-status → beacon color (same semantics as the 2D rings).
  * A DIN-rail cabinet's outline takes the same colours. */
@@ -61,15 +88,21 @@ export function rackFrameColor({
   tint,
   selected,
   hovered,
+  base,
 }: {
   tint: string | null | undefined
   selected: boolean
   hovered: boolean
+  /** The rack's own colour (its Look); left out, painted steel. */
+  base?: string | null
 }): string {
   if (selected) return FRAME_SELECTED
   if (tint) return hovered ? lighter(tint) : tint
+  if (base) return hovered ? lighter(base) : base
   return hovered ? FRAME_HOVER : FRAME_COLOR
 }
+
+const NO_PATHWAYS: readonly ScenePathway[] = []
 
 /** A focus-ghosted rack (everything that is NOT the focused one). */
 const FOCUS_GHOST_OPACITY = 0.08
@@ -132,12 +165,15 @@ export function RackMesh({
   onFlyTo,
   onLegend,
   onPortMenu,
+  onDeviceMenu,
   portLabelSource = "",
   portLabelColor = "#ffffff",
   engaged: engagedProp = false,
   markReserved = false,
   tint = null,
   highlighted = false,
+  leds: roomLeds,
+  budget: roomBudget,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -167,6 +203,9 @@ export function RackMesh({
   onLegend?: LegendReporter
   /** A hardware marker right-clicked: the port it is, at the pointer. */
   onPortMenu?: (sel: Sel, at: PointerMenuAt) => void
+  /** A port or module bay of a device right-clicked (photo face or model):
+   * the device menus for it, at the pointer. */
+  onDeviceMenu?: OnDeviceMenu
   /** Deployment port-label choice and colour, forwarded to each device. */
   portLabelSource?: PortLabelSource
   portLabelColor?: string
@@ -182,13 +221,28 @@ export function RackMesh({
   tint?: string | null
   /** Pointed at from outside the room - a row in the plan's rack table. */
   highlighted?: boolean
+  /** The room's status LEDs by device (one request for the room). Left
+   * out, the rack asks for its own model-drawn devices'. */
+  leds?: Readonly<Record<string, DeviceLeds>>
+  /** The room's triangle budget (rack-model-draw); left out, the rack has
+   * its own. */
+  budget?: ModelBudget
 }) {
   const rack = tile.rack!
   const { width, depth, height } = rackFootprintM(rack)
   // U-positioned gear renders per tier; side-mounted 0U strips render in
   // BOTH tiers (one box each - a PDU that pops in/out reads as a glitch).
-  const positioned = rack.devices.filter((d) => d.position != null)
-  const mounted = rack.devices.filter((d) => d.mount && d.position == null)
+  const positioned = useMemo(
+    () => rack.devices.filter((d) => d.position != null),
+    [rack.devices]
+  )
+  const mounted = useMemo(
+    () =>
+      rack.devices.filter(
+        (d) => d.position == null && effectiveMount(rack, d) !== ""
+      ),
+    [rack]
+  )
   // Turned by its whole facing about the tile's centre (tile-pose.ts).
   const {
     centre: [cx, cz],
@@ -277,12 +331,37 @@ export function RackMesh({
 
   const rackSelected =
     selection?.tileId === tile.id && selection.kind === "rack"
+  // What it is built as (rack-shell, rack-kit); an older cached payload
+  // draws the cabinet it always did.
+  const look = rack.look ?? LEGACY_LOOK
   const frameColor = rackFrameColor({
     tint,
     selected: rackSelected || highlighted,
     hovered: hovered && !ghosted,
+    base: rack.look ? look.colour : null,
   })
   const beacon = check ? (CHECK_COLOR[check] ?? null) : null
+  // The viewer's Blanks choice over the Look's fill (lib/blanks-pref).
+  const blanksShown = useBlanksShown()
+  // Side-mounted 0U gear on its kit's channels: a bracket behind each.
+  const seats = useMemo<KitSeat[]>(
+    () =>
+      mounted.flatMap((d) => {
+        const b = sideStripBoxM(rack, d, width, depth)
+        return b.seat ? [{ name: b.seat.name, y: b.y, h: b.h }] : []
+      }),
+    [mounted, rack, width, depth]
+  )
+  // A kit with U-number strips prints the numbers on them, in place of the
+  // ruler.
+  const kitLabels = !!(look.kit?.model_url && look.kit.parts["label:u"])
+  const numbering = useMemo<UNumbering | null>(
+    () =>
+      showUNumbers
+        ? { start: rack.starting_unit, desc: rack.desc_units }
+        : null,
+    [showUNumbers, rack.starting_unit, rack.desc_units]
+  )
 
   const flyTo = () => {
     // Same math as the HUD's front↔rear flip (world.rackViewpoint), so
@@ -309,6 +388,82 @@ export function RackMesh({
   const engaged =
     engagedProp || selection?.tileId === tile.id || focusDeviceId != null
   const liveData = tier === "detail" && !dimmed && engaged
+
+  // Racked devices with a 3D model draw it in their slot while the rack is
+  // near (rack-model-draw): full up close, the far copy instanced further
+  // off, the photo box past the room's triangle budget. Focus-ghosted
+  // siblings keep their ghost box.
+  const ghostIds = useMemo(
+    () =>
+      focusDeviceId == null
+        ? null
+        : new Set(
+            positioned
+              .filter(
+                (d) =>
+                  d.id !== focusDeviceId &&
+                  !(
+                    (selection?.kind === "device" ||
+                      selection?.kind === "port") &&
+                    selection.deviceId === d.id
+                  )
+              )
+              .map((d) => d.id)
+          ),
+    [focusDeviceId, positioned, selection]
+  )
+  const rackCentre = useMemo(() => [cx, cz] as const, [cx, cz])
+  const budget = useModelBudget(roomBudget)
+  const models = useRackModels({
+    owner: tile.id,
+    rack,
+    devices: positioned,
+    rackDepthM: depth,
+    centre: rackCentre,
+    rotY,
+    active: tier === "detail" && !dimmed,
+    skip: ghostIds,
+    budget,
+  })
+  // Their LEDs: the room's, else this rack's own request.
+  const drawn = useDrawnModelDevices(budget)
+  const ownLeds = useDeviceLeds(
+    roomLeds === undefined ? drawn : [],
+    roomLeds === undefined
+  )
+  // As the viewer's Stacks choice draws them (lib/stacks).
+  const stacksMode = useStacksMode()
+  const rawLeds = roomLeds ?? ownLeds
+  const leds = useMemo(
+    () => stackModeLeds(rawLeds, stacksMode),
+    [rawLeds, stacksMode]
+  )
+  // Cable ways (cable-ways-3d): the viewer's choice, the fill overlay, and
+  // what the kit draws of them (its managers, their covers, their fill).
+  const waysMode = useCableWaysMode()
+  const waysFill = useCableWaysFill()
+  const pathways = rack.pathways ?? NO_PATHWAYS
+  const fills = useMemo(
+    () =>
+      waysFill
+        ? pathwayFills(
+            new Map(pathways.map((p) => [p.key, p])),
+            rack.ways ?? []
+          )
+        : null,
+    [waysFill, pathways, rack.ways]
+  )
+  const covers =
+    waysMode === "show" ? "hide" : waysMode === "ghost" ? "ghost" : "solid"
+  const toLocal = useMemo(() => {
+    const c = Math.cos(rotY)
+    const sn = Math.sin(rotY)
+    return (p: Vec3): Vec3 => {
+      const dx = p[0] - cx
+      const dz = p[2] - cz
+      return [dx * c - dz * sn, p[1], dx * sn + dz * c]
+    }
+  }, [cx, cz, rotY])
 
   return (
     <group
@@ -345,13 +500,31 @@ export function RackMesh({
         <group>
           {/* X-ray up close = the open cutaway frame; the see-through story
               is told by the ghosted DEVICES, not by transparent tin. */}
-          <Shell
+          <RackBody
+            rackId={rack.id}
+            look={look}
+            units={rack.u_height}
             w={width}
             h={height}
             d={depth}
             color={frameColor}
             mode={xray ? "cutaway" : shellMode}
+            seats={seats}
+            numbering={showOverlays ? numbering : null}
+            baseM={rackBaseM(rack)}
+            shiftM={(rackOpeningM(rack) - mm(PANEL_MM.opening)) / 2}
+            pathways={pathways}
+            covers={covers}
+            fills={fills}
           />
+          {look.blanking_fill && blanksShown && (
+            <BlankingFill
+              rack={rack}
+              look={look}
+              devices={positioned}
+              depth={depth}
+            />
+          )}
           {positioned.map((d) => {
             const isSel =
               (selection?.kind === "device" || selection?.kind === "port") &&
@@ -368,6 +541,20 @@ export function RackMesh({
                 key={d.id}
                 rack={rack}
                 dev={d}
+                model={models.get(d.id) ?? null}
+                leds={leds[d.id] ?? null}
+                showModelPorts={liveData}
+                onDeviceMenu={onDeviceMenu}
+                onSelectModelPort={(deviceId, pk) =>
+                  onSelect({
+                    kind: "port",
+                    tileId: tile.id,
+                    deviceId,
+                    portName: pk.port.marker,
+                    portKind: pk.port.kind ?? "interface",
+                    portSide: "model",
+                  })
+                }
                 rackWidthM={width}
                 rackDepthM={depth}
                 selected={isSel}
@@ -429,6 +616,7 @@ export function RackMesh({
               />
             )
           })}
+          <RackModelInstances draws={models} leds={leds} />
         </group>
       ) : (
         <group>
@@ -438,6 +626,30 @@ export function RackMesh({
               h={height}
               d={depth}
               color={tint ?? undefined}
+            />
+          ) : !isEnclosed(look.frame) ? (
+            // An open frame is never a closed box, near or far: Danbyte's
+            // own posts and frame, a few boxes.
+            <RackShell
+              rackId={rack.id}
+              look={look}
+              w={width}
+              h={height}
+              d={depth}
+              color={frameColor}
+              mode="cutaway"
+            />
+          ) : tier === "mid" && look.kit?.far_url ? (
+            // Mid range: the kit's far box; far off, the plain one.
+            <RackKitFar
+              url={look.kit.far_url}
+              w={width}
+              h={height}
+              d={depth}
+              color={frameColor}
+              fallback={
+                <Frame w={width} h={height} d={depth} color={frameColor} />
+              }
             />
           ) : (
             <Frame w={width} h={height} d={depth} color={frameColor} />
@@ -452,6 +664,16 @@ export function RackMesh({
             />
           )}
         </group>
+      )}
+      {!dimmed && (
+        <RackCableWays
+          rack={rack}
+          tier={tier}
+          mode={waysMode}
+          fill={waysFill}
+          kitDrawn={!!look.kit?.model_url}
+          toLocal={toLocal}
+        />
       )}
       {!dimmed &&
         mounted.map((d) => (
@@ -470,8 +692,10 @@ export function RackMesh({
                 ? selection.portName
                 : null
             }
-            // Outlet quads are a near-range affordance, like every overlay.
+            // Outlet quads are a near-range affordance, like every overlay;
+            // so is a seated strip's model.
             showPorts={tier === "detail"}
+            showModel={tier === "detail"}
             onSelect={() =>
               onSelect({ kind: "device", tileId: tile.id, deviceId: d.id })
             }
@@ -494,7 +718,7 @@ export function RackMesh({
       )}
       {/* Overlays - near tier only, and drawn FLAT on the front face so they
           stay anchored (billboards piled up in the aisle). */}
-      {showOverlays && showUNumbers && (
+      {showOverlays && showUNumbers && !kitLabels && (
         <RackRuler rack={rack} width={width} depth={depth} />
       )}
       {showOverlays &&
@@ -641,128 +865,75 @@ function OutlineShell({
   )
 }
 
-/** Corner-post size and how far posts sit in from the outer planes.
- *
- * Slim on purpose (was 50 mm): a fat front post stood over the outer ~20 mm
- * of every faceplate, so in cutaway and x-ray the "big pillars" hid the edges
- * of the gear. A real 19" upright is a thin channel; 18 mm reads as a frame
- * without covering a single port. */
-const POST = 0.018
-const POST_INSET = 0.006
 /**
- * Top/base overhang past the panel planes - on the DEPTH axis only.
- *
- * The lip used to run all four sides, which meant two cabinets bayed side by
- * side overlapped each other's caps by 12 mm: intersecting geometry that
- * z-fights and flickers as the camera moves. Real cabinets in a row butt
- * flush, so the width axis gets no lip and the front/rear lip (where it
- * actually reads) stays.
+ * Near-tier cabinet: built from its rack kit when it has one (rack-kit),
+ * else Danbyte's own drawn rack from its Look (rack-shell), which also
+ * stands in while the kit loads.
  */
-const CAP_LIP = 0.012
-
-/**
- * Near-tier cabinet shell:
- *  - cutaway: overhung top + plinth on four inset corner posts
- *  - solid:   overhung top + plinth, side panels, smoked-glass doors
- * Every piece is strictly inset or outset from its neighbours - the first
- * version ended posts, panels and caps on the SAME planes, which was
- * invisible under flat light and shimmered the moment shadows, AO and the
- * dynamic near-plane landed (classic coplanar z-fighting).
- */
-function Shell({
+function RackBody({
+  rackId,
+  look,
+  units,
   w,
   h,
   d,
   color,
   mode,
+  seats,
+  numbering,
+  baseM,
+  shiftM,
+  pathways,
+  covers,
+  fills,
 }: {
+  rackId: string
+  look: SceneLook
+  units: number
   w: number
   h: number
   d: number
   color: string
   mode: "solid" | "cutaway"
+  seats: readonly KitSeat[]
+  numbering: UNumbering | null
+  baseM: number
+  shiftM: number
+  pathways: readonly ScenePathway[]
+  covers: "hide" | "ghost" | "solid"
+  fills: ReadonlyMap<string, string> | null
 }) {
-  const t = RACK_CAP_M // panel thickness - also the cap headroom in rackFootprintM
-  const steel = (
-    key: string,
-    pos: [number, number, number],
-    size: [number, number, number]
-  ) => (
-    <mesh key={key} position={pos} castShadow receiveShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial
-        color={color}
-        roughness={STEEL_ROUGHNESS}
-        metalness={STEEL_METALNESS}
-      />
-    </mesh>
+  const own = (
+    <RackShell
+      rackId={rackId}
+      look={look}
+      w={w}
+      h={h}
+      d={d}
+      color={color}
+      mode={mode}
+    />
   )
-  const px = w / 2 - POST / 2 - POST_INSET
-  const pz = d / 2 - POST / 2 - POST_INSET
-  const sideH = h - RACK_BASE_M - t
+  if (!look.kit?.model_url) return own
   return (
-    <group>
-      {/* Top cap + plinth overhang everything below them. */}
-      {steel("top", [0, h - t / 2, 0], [w, t, d + CAP_LIP])}
-      {steel("base", [0, RACK_BASE_M / 2, 0], [w, RACK_BASE_M, d + CAP_LIP])}
-      {mode === "cutaway" ? (
-        <>
-          {steel("p1", [-px, h / 2, -pz], [POST, h - t, POST])}
-          {steel("p2", [px, h / 2, -pz], [POST, h - t, POST])}
-          {steel("p3", [-px, h / 2, pz], [POST, h - t, POST])}
-          {steel("p4", [px, h / 2, pz], [POST, h - t, POST])}
-        </>
-      ) : (
-        <>
-          {steel(
-            "left",
-            [-w / 2 + t / 2, RACK_BASE_M + sideH / 2, 0],
-            [t, sideH, d]
-          )}
-          {steel(
-            "right",
-            [w / 2 - t / 2, RACK_BASE_M + sideH / 2, 0],
-            [t, sideH, d]
-          )}
-          <GlassDoor w={w} h={h} z={-(d / 2 + 0.006)} />
-          <GlassDoor w={w} h={h} z={d / 2 + 0.006} />
-        </>
-      )}
-    </group>
-  )
-}
-
-/** Door clearance under the top cap (panel thickness plus a hair). */
-const DOOR_HEADROOM = 0.034
-
-/**
- * Solid mode's door: one smoked-glass pane - gear silhouettes read through,
- * and no busy texture. Casts no shadow (a solid shadow from glass lies) and
- * is raycast-INERT: glass that ate clicks made every photo port behind it
- * unclickable in solid mode. Clicks pass through to devices and ports; the
- * cabinet itself still catches via panels, caps and gear.
- */
-function GlassDoor({ w, h, z }: { w: number; h: number; z: number }) {
-  const doorH = h - RACK_BASE_M - DOOR_HEADROOM
-  return (
-    <mesh
-      position={[0, RACK_BASE_M + doorH / 2, z]}
-      raycast={() => null}
-      // Fixed order instead of three.js's per-frame depth sort. Glass, ghosts
-      // and the lifted floor all compete in the same transparent pass; letting
-      // distance decide made them swap order as the camera moved, which is
-      // what "buggy when switching solid/cutaway/x-ray" looked like.
-      renderOrder={TRANSPARENT_ORDER.glass}
-    >
-      <boxGeometry args={[w - 0.02, doorH, 0.008]} />
-      <meshStandardMaterial
-        color="#0b0b0e"
-        roughness={0.15}
-        metalness={0.1}
-        transparent
-        opacity={0.35}
-        depthWrite={false}
-      />
-    </mesh>
+    <RackKitShell
+      rackId={rackId}
+      kit={look.kit}
+      look={look}
+      units={units}
+      w={w}
+      h={h}
+      d={d}
+      color={color}
+      mode={mode}
+      seats={seats}
+      numbering={numbering}
+      baseM={baseM}
+      shiftM={shiftM}
+      pathways={pathways}
+      covers={covers}
+      fills={fills}
+      fallback={own}
+    />
   )
 }

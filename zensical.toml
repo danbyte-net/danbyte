@@ -33,6 +33,7 @@ nav = [
     { "Danbyte's SBOM"    = "getting-started/sbom.md" },
     { "Dependencies"      = "getting-started/dependencies.md" },
     { "First-time setup"  = "features/onboarding.md" },
+    { "What's new"        = "features/whats-new.md" },
     { "Dev workflow"      = "getting-started/dev-workflow.md" },
   ] },
   { "Organization" = [
@@ -57,6 +58,8 @@ nav = [
     { "Devices"           = "dcim/devices.md" },
     { "Virtual chassis"   = "dcim/virtual-chassis.md" },
     { "Device catalog"    = "dcim/device-catalog.md" },
+    { "3D model packs"    = "dcim/model-packs.md" },
+    { "Pluggables"        = "dcim/pluggables.md" },
     { "Hardware lifecycle (EoL)" = "features/lifecycle.md" },
     { "Lifecycle overview" = "features/lifecycle-overview.md" },
     { "Support & warranty coverage" = "features/support-coverage.md" },
@@ -68,6 +71,8 @@ nav = [
     { "Cabinets"          = "dcim/cabinets.md" },
     { "Rooms"             = "dcim/rooms.md" },
     { "Interfaces"        = "dcim/interfaces.md" },
+    { "Inventory & transceivers" = "dcim/inventory.md" },
+    { "Inventory & stock" = "dcim/stock.md" },
     { "Virtual & aggregate interfaces" = "dcim/virtual-interfaces.md" },
     { "Assigning IP addresses" = "dcim/ip-assignment.md" },
     { "Cabling & connections" = "dcim/cabling.md" },
@@ -165,6 +170,7 @@ nav = [
     { "VMware vCenter sync" = "features/virt-vcenter.md" },
     { "VMware Cloud Director sync" = "features/virt-vcloud.md" },
     { "Oxidized config backups" = "features/oxidized.md" },
+    { "Stored device configs" = "features/stored-configs.md" },
   ] },
   { "Administration" = [
     "access/index.md",

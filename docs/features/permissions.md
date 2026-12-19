@@ -278,6 +278,9 @@ support contracts (without their cost), applications, application groups, device
 never change those catalogs: that stays with administrators, or with the site
 editor's own local entries under
 [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries).
+Module types became local or global in 0.21: a site editor role made while
+separation is on writes its sites' local module types; one made before keeps
+reading them only until it is made again.
 
 !!! note "Upgrading to 0.18"
     Site roles created earlier gain view on their sites, and the services, NAT

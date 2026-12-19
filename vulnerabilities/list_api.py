@@ -447,6 +447,9 @@ def table_params(request) -> None:
 class Order:
     keys: tuple
     annotate: dict = field(default_factory=dict)
+    #: The whole order when descending, in place of ``-keys`` + the default:
+    #: the default order upside down reads an index backwards (#550).
+    desc: tuple = ()
 
 
 def _ordered(qs, request, orders: dict[str, Order], default: tuple):
@@ -460,6 +463,8 @@ def _ordered(qs, request, orders: dict[str, Order], default: tuple):
         raise ValidationError({"ordering": f"This list can't sort by {col or '-'}."})
     if order.annotate:
         qs = qs.annotate(**order.annotate)
+    if desc and order.desc:
+        return qs.order_by(*order.desc)
     terms = []
     for k in order.keys:
         expr = F(k) if isinstance(k, str) else k
@@ -498,11 +503,17 @@ def _host_name():
     return Coalesce("device__name", "virtual_machine__name")
 
 
+#: A page of matches reads its ids first (``match_api._counted_page``), so a
+#: sort joins only what it orders by (#550). The score is the match's own
+#: copy of the record's, behind ``vuln_match_open_score``; ``-priority`` is
+#: the default order reversed, which ``vuln_match_open_order`` reads backwards.
 MATCH_ORDERS: dict[str, Order] = {
     "record": Order(("cve__vuln_id",)),
-    "priority": Order(("rank",)),
+    "priority": Order(("rank",), desc=(
+        F("rank").desc(), F("cvss_score").asc(nulls_first=True), F("cve_id").desc(),
+        F("id").desc())),
     "severity": Order(("_sev",), {"_sev": _severity_rank("cve__cvss_severity")}),
-    "score": Order(("cve__cvss_score",)),
+    "score": Order(("cvss_score",)),
     "kev": Order(("cve__kev_added",)),
     "epss": Order(("cve__epss",)),
     "host": Order((natural("_host"),), {"_host": _host_name()}),

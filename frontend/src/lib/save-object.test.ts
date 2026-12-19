@@ -46,7 +46,16 @@ const UNMIGRATED_FORMS = new Set<string>([
   // Multi-step wizards: they create several objects in sequence, which is not a
   // single-object save and has no meaning as one planned change.
   "components/automation-target-wizard.tsx",
-  "components/onboarding-wizard.tsx",
+  // Seats a transceiver in a port: creates the item, takes the old one out
+  // and seats the new one - several writes in sequence, not one object's
+  // form, and no plan path leads to the interface page's Transceiver row.
+  "components/transceiver-dialog.tsx",
+  // Moves a part between a device and stock: takes it out of its bay or
+  // port and files it at a site, or the reverse - several writes in
+  // sequence, not one object's form.
+  "components/stock-place.tsx",
+  // Marks a release's change list as read: a per-user note, not an object.
+  "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and
   // editing floor-plan tiles both write positions as you move things.
   "components/floorplan3d/scene.tsx",
@@ -56,6 +65,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/dashboard/named-board.tsx",
   // Uploads a file to a generic attachment endpoint.
   "components/object-documents.tsx",
+  // Uploads a 3D model pack archive and starts its check / install job: a
+  // background run that creates many types, not a single-object save.
+  "components/model-pack-install-dialog.tsx",
   // Row action, not the object's form: flips `monitored` on one service.
   "routes/services.$id.tsx",
   // Deployment settings, not a domain object.

@@ -24,7 +24,6 @@ import { useCadDrawing } from "./use-cad-drawing"
 import { useFloorPlanData } from "./use-floor-plan-data"
 import { usePlanCapacity, popoverShowsPorts } from "./use-plan-capacity"
 import { usePlanEditState } from "./use-plan-edit-state"
-import { usePlanMutations } from "./use-plan-mutations"
 import { usePlanViewPrefs } from "./use-plan-view-prefs"
 import { useShapeEdits } from "./use-shape-edits"
 import { useStructureEdits } from "./use-structure-edits"
@@ -110,9 +109,8 @@ export function PlanView({ id }: { id: string }) {
     data.serverShapes,
     data.serverStructure
   )
-  const { patchPlan } = usePlanMutations(id)
   // A viewer's prefs: the plan's saved state; nothing written back.
-  const prefs = usePlanViewPrefs({ id, plan, canEdit: false, patchPlan })
+  const prefs = usePlanViewPrefs({ id, plan, canEdit: false })
   const edits = useTileEdits({ id, plan, ed })
   const structure = useStructureEdits({ id, plan, ed })
   const shapeEdits = useShapeEdits({ plan, ed })

@@ -137,7 +137,7 @@ import { useLeaveGuard } from "./use-leave-guard"
 import { popoverShowsPorts, usePlanCapacity } from "./use-plan-capacity"
 import { TOOL_MODE, usePlanEditState } from "./use-plan-edit-state"
 import type { EditorTool } from "./use-plan-edit-state"
-import { usePlanMutations } from "./use-plan-mutations"
+import { usePlanMutations, useViewDefaults } from "./use-plan-mutations"
 import { usePlanViewPrefs } from "./use-plan-view-prefs"
 import { useShapeEdits } from "./use-shape-edits"
 import { useOutlineDetect } from "./outline-tool"
@@ -367,7 +367,8 @@ export function FloorPlanEditor({
 
   const leaveGuard = useLeaveGuard(isDirty, ed.isDirtyRef)
   const { uploadBackground, patchPlan } = usePlanMutations(id)
-  const prefs = usePlanViewPrefs({ id, plan, canEdit, patchPlan })
+  const saveDefaults = useViewDefaults(id)
+  const prefs = usePlanViewPrefs({ id, plan, canEdit, saveDefaults })
   const { hidden, setHiddenPref, colorBy, showRacks, showObjects } = prefs
   const edits = useTileEdits({ id, plan, ed })
   const structure = useStructureEdits({

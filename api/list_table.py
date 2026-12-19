@@ -1,10 +1,11 @@
 """Server-side paging, sorting and filtering for the big lists (#482, #487).
 
 The Devices, Interfaces, Cables and Virtual machines lists page on the
-server: the SPA asks for one page at a time and the API sorts, filters and
-counts. A viewset opts in with :class:`TableListMixin` and a
-:class:`TableSpec`; every parameter below is ignored by every other action,
-so API clients and detail views see the list exactly as before.
+server, and since #549 Prefixes, VLANs, Circuits and Racks: the SPA asks for
+one page at a time and the API sorts, filters and counts. A viewset opts in
+with :class:`TableListMixin` and a :class:`TableSpec`; every parameter below
+is ignored by every other action, so API clients and detail views see the
+list exactly as before.
 
 ``GET <list>/?…``
 
@@ -21,7 +22,10 @@ so API clients and detail views see the list exactly as before.
   compiled to SQL here with the client's semantics.
 * ``view=table`` - the slim row: only what the table's columns, custom
   columns and row actions read (:attr:`TableSpec.fields`). ``include=a,b``
-  adds full-row fields a catalog column (#243) shows.
+  adds full-row fields a catalog column (#243) shows. A spec without
+  ``fields`` answers the whole row.
+* ``f_cf_<key>=a`` - a custom field's facet, where the spec has
+  ``custom_facets``; ``facets/?cf_facets=a,b`` counts those fields.
 
 ``GET <list>/facets/?…`` - the rail: ``{facets: {id: [{value, label, color,
 text_color, count}]}, sortable: [...]}``. Each facet counts the rows every
@@ -32,7 +36,9 @@ RBAC rows, site scope.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
+import operator
 import re
 import uuid
 from collections.abc import Callable, Mapping
@@ -138,6 +144,22 @@ class Facet:
     buckets: Callable | None = None
     #: ``range``: ``(qs, request, lo, hi) -> qs``.
     between: Callable | None = None
+    #: ``buckets``, counted by grouping instead: ``request -> (fields,
+    #: bucket_of)`` - the rows grouped by ``fields`` once, each group's
+    #: bucket ``bucket_of(row)`` (None for none). For buckets over a
+    #: correlated subquery, which a ``COUNT(...) FILTER (WHERE …)`` per
+    #: bucket evaluated once per bucket per row (#525). Must agree with
+    #: ``buckets``.
+    classify: Callable | None = None
+    #: ``buckets``, counted by hand: ``(qs, request) -> {bucket: count}`` -
+    #: a count from the related rows' side (the hosts' worst vulnerability)
+    #: that beats any per-row form. Must agree with ``buckets``.
+    counter: Callable | None = None
+    #: ``custom``: a facet the list filters and counts itself (a summary
+    #: row's tags, which live on other rows) - ``filter_fn(qs, request,
+    #: values) -> qs`` and ``count_fn(qs, request, selected) -> [bucket]``.
+    filter_fn: Callable | None = None
+    count_fn: Callable | None = None
 
     def filter(self, qs, request, values):
         if self.kind == "range":
@@ -150,6 +172,8 @@ class Facet:
             return qs
         if len(wanted) > MAX_VALUES:
             raise ValidationError({"facets": "Too many values in one facet."})
+        if self.kind == "custom":
+            return self.filter_fn(qs, request, wanted)
         if self.kind == "tags":
             model = qs.model
             holders = model.objects.filter(tags__slug__in=wanted).values("pk")
@@ -173,32 +197,61 @@ class Facet:
                 q |= Q(**{self.field: ""})
         return qs.filter(q)
 
+    def _bucket_out(self, known, got) -> list[dict]:
+        out = [
+            {"value": v, "label": (self.labels or {}).get(v), "count": got[f"b{i}"]}
+            for i, v in enumerate(known)
+        ]
+        out = [o for o in out if o["count"]]
+        out.sort(key=lambda o: -o["count"])
+        return out
+
     def count(self, qs, request, selected: list[str]) -> list[dict]:
         if self.kind == "range":
             return []
         if self.kind == "tags":
             return _tag_buckets(qs, selected)
+        if self.kind == "custom":
+            return self.count_fn(qs, request, selected)
+        if self.kind == "buckets" and self.counter is not None:
+            known = self.buckets(request)
+            if not known:
+                return []
+            n = self.counter(qs, request)
+            got = {f"b{i}": n.get(v, 0) for i, v in enumerate(known)}
+            return self._bucket_out(known, got)
         if self.prepare:
             qs = self.prepare(qs, request)
         if self.kind == "buckets":
             known = self.buckets(request)
-            got = qs.order_by().aggregate(**{
-                f"b{i}": Count("pk", filter=q, distinct=True)
-                for i, q in enumerate(known.values())
-            })
-            out = [
-                {"value": v, "label": (self.labels or {}).get(v), "count": got[f"b{i}"]}
-                for i, v in enumerate(known)
-            ]
-            out = [o for o in out if o["count"]]
-            out.sort(key=lambda o: -o["count"])
-            return out
+            if not known:
+                return []
+            if self.classify is not None:
+                fields, bucket_of = self.classify(request)
+                grouped = qs.order_by().values(*fields)
+                n: dict[str, int] = {}
+                for row in grouped.annotate(
+                        _n=Count("pk", distinct=fans_out(grouped))).order_by():
+                    b = bucket_of(row)
+                    if b is not None:
+                        n[b] = n.get(b, 0) + row["_n"]
+                got = {f"b{i}": n.get(v, 0) for i, v in enumerate(known)}
+            else:
+                # The buckets' own joins count too: a bucket over a to-many
+                # path repeats a row inside the aggregate.
+                probe = qs.filter(functools.reduce(operator.or_, known.values()))
+                distinct = fans_out(probe)
+                got = qs.order_by().aggregate(**{
+                    f"b{i}": Count("pk", filter=q, distinct=distinct)
+                    for i, q in enumerate(known.values())
+                })
+            return self._bucket_out(known, got)
         labels = self.labels() if callable(self.labels) else self.labels
         paths = [p for p in (self.label, self.color) if p]
-        rows = (
-            qs.order_by().values(self.field, *paths)
-            .annotate(_n=Count("pk", distinct=True)).order_by("-_n")
-        )
+        grouped = qs.order_by().values(self.field, *paths)
+        # Counted distinct only where a row can repeat (#525): COUNT(DISTINCT)
+        # sorts every group's ids, a plain COUNT does not.
+        rows = grouped.annotate(_n=Count("pk", distinct=fans_out(grouped))).order_by("-_n")
         merged: dict[str, dict] = {}
         for r in rows:
             raw = r[self.field]
@@ -217,8 +270,130 @@ class Facet:
                     if self.text_color is not None:
                         got["text_color"] = self.text_color(r[self.color])
             got["count"] += r["_n"]
-        out = sorted(merged.values(), key=lambda o: -o["count"])
-        return _cap(out, selected)
+        return _cap(_by_count(merged.values()), selected)
+
+
+def group_count(rows, key: str) -> list[tuple]:
+    """``[(value, rows)]`` of ``rows`` (a ``values`` queryset selecting the
+    annotation ``key``) grouped by ``key``, counted in SQL over it as a
+    derived table: each of its rows counts once, and the expression behind
+    ``key`` is computed once per row."""
+    from django.db import connections
+
+    if key not in rows.query.annotation_select:
+        raise ValueError(f"{key} is not an annotation the rows select")
+    from django.core.exceptions import EmptyResultSet
+
+    try:
+        sql, params = rows.query.sql_with_params()
+    except EmptyResultSet:
+        # A filter that can match nothing (``pk__in=[]``, ``none()``).
+        return []
+    col = connections[rows.db].ops.quote_name(key)
+    with connections[rows.db].cursor() as cur:
+        cur.execute(f"SELECT s.{col}, COUNT(*) FROM ({sql}) s GROUP BY s.{col}", params)
+        return cur.fetchall()
+
+
+def row_count(qs) -> int:
+    """How many objects ``qs`` holds, distinct when a row can repeat."""
+    qs = qs.order_by()
+    if fans_out(qs):
+        return qs.values("pk").distinct().count()
+    return qs.count()
+
+
+def fans_out(qs) -> bool:
+    """Can ``qs`` give an object more than one row - DISTINCT, or a join
+    across a to-many relation (a filter, a grouped value or a bucket over
+    one)? Then its counts must be distinct (#525)."""
+    from django.db.models.sql.datastructures import Join
+
+    q = qs.query
+    if q.distinct:
+        return True
+    for join in q.alias_map.values():
+        f = join.join_field if isinstance(join, Join) else None
+        if f is None:
+            continue
+        # A reverse join's ``join_field`` is the relation object; the forward
+        # side of a many-to-many is the field itself.
+        if getattr(f, "many_to_many", False) or getattr(f, "one_to_many", False):
+            return True
+    return False
+
+
+def _by_count(rows) -> list[dict]:
+    """Most used first; equal counts by label, then value, so the order is
+    stable from one request to the next (#525)."""
+    return sorted(rows, key=lambda o: (
+        -o["count"], str(o.get("label") or o["value"]).casefold(), str(o["value"])))
+
+
+def ordering_annotations(qs) -> list[str]:
+    """The annotations ``qs``'s ORDER BY reads, by name."""
+    from django.db.models.expressions import Ref
+
+    known = qs.query.annotations
+    names: list[str] = []
+
+    def walk(e):
+        if isinstance(e, str):
+            name = e.lstrip("-")
+        elif isinstance(e, F):
+            name = e.name
+        elif isinstance(e, Ref):
+            name = e.refs
+        elif isinstance(e, Q):
+            # A condition in the order (``When(vrf__isnull=True)``): the
+            # annotations its lookups and values name.
+            for child in e.children:
+                if isinstance(child, tuple):
+                    walk(child[0].split("__")[0])
+                    if hasattr(child[1], "get_source_expressions"):
+                        walk(child[1])
+                else:
+                    walk(child)
+            return
+        else:
+            for s in e.get_source_expressions():
+                if s is not None:
+                    walk(s)
+            return
+        if name in known and name not in names:
+            names.append(name)
+
+    for term in qs.query.order_by:
+        walk(term)
+    return names
+
+
+def page_by_ids(queryset, paginate):
+    """One page of ``queryset`` in two steps (#524): ``paginate`` (the
+    viewset's own ``paginate_queryset``) over the page's ids alone - the
+    filters and the ORDER BY, the annotations it reads and nothing else -
+    then those rows with every join, prefetch and per-row subquery the
+    serializer reads, in the page's order.
+
+    Paged in one query, Postgres sorted every row of the list with all its
+    joined columns, and computed each per-row subquery (support coverage,
+    software end, vulnerabilities) for every row an OFFSET skipped too.
+    The ids step reads narrow rows: a deep page or a sort on a joined column
+    costs about the same as page 1. One query more per page.
+
+    A DISTINCT queryset (a to-many filter) is paged as before: its ORDER BY
+    must be in its SELECT, and those lists are already narrow."""
+    if queryset.query.distinct:
+        return paginate(queryset)
+    sort_by = ordering_annotations(queryset)
+    got = paginate(queryset.values_list("pk", *sort_by).prefetch_related(None))
+    if got is None:
+        return None
+    ids = [row[0] for row in got]
+    if not ids:
+        return []
+    rows = {obj.pk: obj for obj in queryset.order_by().filter(pk__in=ids)}
+    return [rows[pk] for pk in ids if pk in rows]
 
 
 def _is_uuid(v: str) -> bool:
@@ -248,24 +423,31 @@ def _cap(out: list[dict], selected: list[str]) -> list[dict]:
 
 
 def _tag_buckets(qs, selected):
-    rows = (
+    """Rows per tag. Counted over the distinct (tag, row) pairs - hashed -
+    rather than ``COUNT(DISTINCT)`` per tag, which sorted every tag's ids
+    and was four times slower (#525); a tag on a row twice still counts
+    once."""
+    from core.models import Tag
+
+    pairs = (
         qs.order_by().filter(tags__isnull=False)
-        .values("tags__id", "tags__slug", "tags__name", "tags__color")
-        .annotate(_n=Count("pk", distinct=True)).order_by("-_n")
+        .annotate(_tag=F("tags__id")).values("_tag", "pk").distinct()
     )
+    counts = dict(group_count(pairs, "_tag"))
+    tags = (Tag.objects.filter(pk__in=list(counts)).order_by("name", "id")
+            .values("id", "slug", "name", "color"))
     merged: dict[str, dict] = {}
-    for r in rows:
-        slug = r["tags__slug"]
-        got = merged.get(slug)
+    for t in tags:
+        got = merged.get(t["slug"])
         if got is None:
-            got = merged[slug] = {
-                "value": slug, "label": r["tags__name"], "count": 0,
-                "color": r["tags__color"] or None,
-                "text_color": _text_color(r["tags__color"]),
-                "id": r["tags__id"],
+            got = merged[t["slug"]] = {
+                "value": t["slug"], "label": t["name"], "count": 0,
+                "color": t["color"] or None,
+                "text_color": _text_color(t["color"]),
+                "id": t["id"],
             }
-        got["count"] += r["_n"]
-    return _cap(sorted(merged.values(), key=lambda o: -o["count"]), selected)
+        got["count"] += counts[t["id"]]
+    return _cap(_by_count(merged.values()), selected)
 
 
 def fk(field: str, *, label: str = "name", color: str = "", none_label: str | None = None,
@@ -290,6 +472,69 @@ def value(field: str, *, labels: Mapping[str, str] | None = None,
 
 
 TAGS_FACET = Facet(kind="tags")
+
+#: Custom-field facets one rail request counts at most.
+MAX_CF_FACETS = 50
+#: Distinct values of one custom field a filter resolves its ticks against.
+_CF_VALUES = 5000
+
+
+def _js_text(v) -> str:
+    """``String(v)`` in the SPA, for a value decoded from JSON."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, (dict, list)):
+        return json.dumps(v)
+    return str(v)
+
+
+def cf_bucket(v) -> str | None:
+    """A custom field's value as its facet bucket - ``cfFacetKey`` in
+    components/columns/auto-columns.tsx: Yes/No, a list joined, else its
+    text; no value is no bucket."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if isinstance(v, list):
+        return ", ".join(_js_text(x) for x in v)
+    return _js_text(v)
+
+
+def custom_field_facet(key: str) -> Facet:
+    """The facet of the custom field ``key`` (#549): values grouped in SQL
+    and named in Python as the SPA names them; a tick matches the stored
+    values that read as it."""
+
+    def stored(qs):
+        return qs.annotate(_cfv=KeyTransform(key, "custom_fields"))
+
+    def filter_fn(qs, request, wanted):
+        values = (
+            stored(qs).filter(_cfv__isnull=False).order_by()
+            .values_list("_cfv", flat=True).distinct()[:_CF_VALUES]
+        )
+        want = set(wanted)
+        q = Q(pk__in=[])
+        for raw in values:
+            if cf_bucket(raw) in want:
+                q |= Q(_cfv=raw)
+        return stored(qs).filter(q)
+
+    def count_fn(qs, request, selected):
+        grouped = stored(qs).order_by().values("_cfv")
+        merged: dict[str, dict] = {}
+        for r in grouped.annotate(_n=Count("pk", distinct=fans_out(grouped))):
+            b = cf_bucket(r["_cfv"])
+            if b is None:
+                continue
+            got = merged.setdefault(b, {"value": b, "label": None, "count": 0})
+            got["count"] += r["_n"]
+        return _cap(_by_count(merged.values()), selected)
+
+    return Facet(kind="custom", filter_fn=filter_fn, count_fn=count_fn)
 
 
 # ─── Sorting ─────────────────────────────────────────────────────────────────
@@ -328,7 +573,8 @@ class TableSpec:
     facets: Mapping[str, Facet] = field(default_factory=dict)
     #: Column id → Sort. Catalog keys resolve from the model by themselves.
     sorts: Mapping[str, Sort] = field(default_factory=dict)
-    #: The slim row's serializer fields (``view=table``).
+    #: The slim row's serializer fields (``view=table``). Empty: the table
+    #: reads the whole row, as the plain list answers it (#549).
     fields: tuple[str, ...] = ()
     #: Full-row fields ``include`` may add without the full queryset, and
     #: what each needs on the queryset: ``(qs) -> qs`` or None.
@@ -336,6 +582,17 @@ class TableSpec:
     #: The advanced filter's field paths that name something else on the
     #: model (``device_type`` for the SPA's ``type``…): path → ORM path.
     aliases: Mapping[str, str] = field(default_factory=dict)
+    #: Advanced-filter fields read from annotations rather than model
+    #: fields: path → ``(kind, annotation)``, the annotations added by
+    #: ``expr_prepare(qs, request)`` before the filter applies.
+    expr_fields: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    expr_prepare: Callable | None = None
+    #: Custom fields facet too: ``f_cf_<key>`` filters, and the rail asks
+    #: for their counts with ``facets/?cf_facets=a,b`` (#549).
+    custom_facets: bool = False
+    #: The table's order when the request names none (``view=table`` and
+    #: Select all); None keeps the list's own.
+    default_sort: Sort | None = None
 
 
 def _catalog_sort(model, key: str, serializer_cls) -> Sort | None:
@@ -501,6 +758,8 @@ class _Expr:
             if not _CF_KEY.match(key):
                 raise ValidationError({"expr": f"Unknown field: {fld}."})
             return ("json", key)
+        if fld in self.spec.expr_fields:
+            return self.spec.expr_fields[fld]
         alias = self.spec.aliases.get(fld)
         path = alias or _orm_path(self.model, fld, self.serializer_cls)
         if path is None and fld.endswith((".name", ".slug", ".label")):
@@ -635,9 +894,18 @@ class TableListMixin:
         raw = self._params().get("include") or ""
         return [v for v in (s.strip() for s in raw.split(",")) if v][:100]
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        # The table always sends ``view=table`` (and ``include``). A list
+        # that answers one shape reads neither, and the unknown-parameter
+        # check (core.query_params) then refused the table's own request.
+        # ``include`` still only counts with ``view=table``.
+        if self.is_table_view():
+            self.table_include()
+
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
-        if self.is_table_view():
+        if self.is_table_view() and self.table_spec.fields:
             include = self.table_include()
             ctx["table_fields"] = frozenset({*self.table_spec.fields, *include})
             ctx["table_include"] = frozenset(include)
@@ -666,7 +934,7 @@ class TableListMixin:
             if not key.startswith("f_"):
                 continue
             fid = key[2:]
-            facet = facets.get(fid)
+            facet = facets.get(fid) or self.table_cf_facet(fid)
             if facet is None:
                 raise ValidationError({key: f"Unknown filter: {fid}."})
             if fid == skip:
@@ -674,6 +942,8 @@ class TableListMixin:
             qs = facet.filter(qs, self.request, params.get(key))
         raw = params.get("expr")
         if raw:
+            if self.table_spec.expr_prepare is not None:
+                qs = self.table_spec.expr_prepare(qs, self.request)
             qs = qs.filter(self._expr_q(raw))
         return qs
 
@@ -703,7 +973,14 @@ class TableListMixin:
     def apply_table_ordering(self, qs):
         raw = (self._params().get("ordering") or "").strip()
         if not raw:
-            return qs
+            default = self.table_spec.default_sort
+            if default is None or not (
+                self.is_table_view() or getattr(self, "action", None) == "table_ids"
+            ):
+                return qs
+            if default.prepare:
+                qs = default.prepare(qs, self.request)
+            return qs.order_by(*_order_terms(default, False), "pk")
         desc = raw.startswith("-")
         column = raw.lstrip("-")
         sort = self.table_sort(column) if column else None
@@ -712,6 +989,20 @@ class TableListMixin:
         if sort.prepare:
             qs = sort.prepare(qs, self.request)
         return qs.order_by(*_order_terms(sort, desc), "pk")
+
+    #: Page the list by id first (:func:`page_by_ids`, #524).
+    page_ids_first = True
+
+    def paginate_queryset(self, queryset):
+        if not self.page_ids_first or getattr(self, "action", None) != "list":
+            return super().paginate_queryset(queryset)
+        rows = page_by_ids(queryset, super().paginate_queryset)
+        # The paginator's page holds the rows rather than the ids it was cut
+        # from, for a list that reads it afterwards (prefix free space).
+        page = getattr(getattr(self, "paginator", None), "page", None)
+        if rows is not None and page is not None:
+            page.object_list = rows
+        return rows
 
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)
@@ -737,7 +1028,22 @@ class TableListMixin:
             qs = self.apply_table_filters(base, skip=fid)
             selected = decode_list(params.get(f"f_{fid}"))
             out[fid] = facet.count(qs, request, selected)
+        if self.table_spec.custom_facets:
+            for key in decode_list(params.get("cf_facets"))[:MAX_CF_FACETS]:
+                fid = f"cf_{key}"
+                facet = self.table_cf_facet(fid)
+                if facet is None or fid in out:
+                    continue
+                qs = self.apply_table_filters(base, skip=fid)
+                out[fid] = facet.count(qs, request, decode_list(params.get(f"f_{fid}")))
         return Response({"facets": out, "sortable": self.table_sortable()})
+
+    def table_cf_facet(self, fid: str) -> Facet | None:
+        """``cf_<key>``: a custom field's facet, where the list has them."""
+        if not self.table_spec.custom_facets or not fid.startswith("cf_"):
+            return None
+        key = fid[3:]
+        return custom_field_facet(key) if _CF_KEY.match(key) else None
 
     def table_sortable(self) -> list[str]:
         """The column ids and catalog keys this list sorts by."""

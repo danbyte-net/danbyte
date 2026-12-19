@@ -49,6 +49,16 @@ ergonomics on top:
     journal history. A Site-A viewer never sees Site-B rows through a side door,
     and a note can only be attached to an object the author may actually view.
 
+    Rows attached to an object - documents, contact and certificate
+    assignments, maintenance impacts, planned changes, task links and Zabbix
+    provisioning rules - follow the scope of the object they are attached to,
+    with separation on or off. A site-limited user lists, opens, edits and
+    deletes only the rows on objects they may view; another site's row is a
+    404, even with a grant on the row's own type, and a user who may not view
+    the object's type at all sees none of its rows. Creating one needs view on
+    the object, and an edit or delete checks the object again. A planned
+    create, which names no object yet, stays visible with its task.
+
     A row the viewer *may* read never names a related row they can't: an IP
     address shows its prefix, device, interface, switch and VM as empty when
     those belong to another site - in the API, the spreadsheet export and the
@@ -134,7 +144,19 @@ A site-limited grant narrows all of these, for reading and writing. Types
 that only *refer* to a site-bound row stay tenant-wide: FHRP groups, wireless
 LANs, prefix-list rules, notification channels, virtualization networks and
 placement rules, Zabbix connections and adoption rules. Check assignments,
-monitoring policies, alert rules and silences follow the object they target.
+monitoring policies, alert rules and silences follow the object they target,
+and cables follow their ends.
+
+A site limit never writes the tenant itself or its tenant-wide
+configuration, even on a grant for every type (`*`): the tenant row (deleting
+it would take every other site with it), export templates, webhooks, model
+packs, and the PRTG, Zabbix, virtualization and Windows Server connections.
+The grant still reads them. Give those rights with a second grant that has no
+site limit.
+
+A grant limited to some tenants likewise never creates a tenant and never
+adds, changes or deletes a tenant group; both are organisation-wide. It may
+still change the tenants it names.
 
 Circuits, tunnels and L2VPNs are tenant-wide, but their ends are not: a
 circuit, tunnel or L2VPN lists only the terminations the reader may view.
@@ -163,8 +185,10 @@ global plan.
 
 ## Local vs global catalog entries
 
-Catalogs - tags, device types, manufacturers, statuses, IP roles, VRFs, route
-targets, custom fields, [zones](../models/zone.md) - are shared per tenant.
+Catalogs - tags, device types, module types, manufacturers, statuses, IP
+roles, VRFs, route targets, custom fields, [zones](../models/zone.md) - are
+shared per tenant. Component templates take the locality of their device or
+module type.
 With separation **on**, they gain a locality dimension so a site can't "fix"
 (break) what every other site relies on:
 
@@ -181,7 +205,9 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
   import mints along the way).
 - **Promote / re-home**: tenant-wide editors (HQ, admins) can promote a good
   local entry to global, or assign a global one to a site, from the entry's
-  detail page.
+  detail page. The entry must belong to the active tenant and the site to
+  the entry's tenant. A legacy tag with no tenant (shared by every tenant)
+  is a superuser's to promote, and is never tied to one tenant's site.
 - VLANs use their existing *site* field as locality: HQ pushes site-less
   (shared) VLANs everyone can read; sites create their own.
 

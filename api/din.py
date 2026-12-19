@@ -16,8 +16,15 @@ from decimal import Decimal
 from rest_framework.exceptions import ValidationError
 
 #: The band a rail of each profile takes on the plate, in mm.
-PROFILE_HEIGHT_MM = {"ts35": Decimal(35), "ts15": Decimal(15), "g32": Decimal(32)}
-PROFILE_LABELS = {"ts35": "TS 35", "ts15": "TS 15", "g32": "G 32"}
+#: The Siemens rails are the SIMATIC mounting rails, as tall as their data
+#: sheets give them (S7-1500 6ES7590-1A...: 155 mm, S7-300 6ES7390-1A...: 122 mm).
+PROFILE_HEIGHT_MM = {
+    "ts35": Decimal(35), "ts15": Decimal(15), "g32": Decimal(32),
+    "s7-1500": Decimal(155), "s7-300": Decimal(122),
+}
+PROFILE_LABELS = {
+    "ts35": "TS 35", "ts15": "TS 15", "g32": "G 32", "s7-1500": "S7-1500", "s7-300": "S7-300",
+}
 RAIL_FIELDS = ("label", "profile", "x_mm", "y_mm", "length_mm")
 
 

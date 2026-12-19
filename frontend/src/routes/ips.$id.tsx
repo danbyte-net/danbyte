@@ -10,6 +10,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { useObjectReportItem } from "@/components/object-report"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
 
 import { api, type IPAddress, type IPRange } from "@/lib/api"
@@ -84,6 +85,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
     | "sensors"
     | "certificates"
     | "flows"
+    | "documents"
     | "journal"
     | "history"
   >("overview")
@@ -550,6 +552,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
         ...(canDo("applicationflow", "view")
           ? [{ value: "flows", label: "Flows" }]
           : []),
+        { value: "documents", label: "Documents", count: ip.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -646,6 +649,9 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
         <ApplicationFlowPane scope={{ kind: "ip", id: ip.id }} />
       </DetailTab>
 
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.ipaddress" objectId={ip.id} />
+      </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.ipaddress" objectId={ip.id} />
       </DetailTab>

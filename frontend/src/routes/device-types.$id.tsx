@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { rackMountSummary } from "@/lib/rack-mount"
 import { useUrlTab } from "@/lib/use-url-tab"
+import { plainDescription } from "@/lib/description-links"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useState } from "react"
 
@@ -158,6 +160,7 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
       hero={
         <DetailHero
           title={d.name}
+          image={d.iso_image}
           badges={
             <>
               <LifecycleBadge state={d.lifecycle_state} />
@@ -176,7 +179,7 @@ function Body({ deviceType: d }: { deviceType: DeviceType }) {
               <TagList tags={d.tags} listTo="/device-types" />
             )
           }
-          description={d.description}
+          description={plainDescription(d.description)}
         />
       }
       tabs={[
@@ -321,6 +324,10 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
       value: <span className="num">{d.u_height}U</span>,
     },
     {
+      label: "Rack mounting",
+      value: rackMountSummary(d.rack_mount),
+    },
+    {
       label: "Airflow",
       value: d.airflow ? choiceLabel(choices.airflow, d.airflow) : dash,
     },
@@ -442,7 +449,7 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
         )}
       </div>
       <div className="grid gap-6">
-        {d.model_3d && (
+        {d.model_3d ? (
           <ModelViewerCard
             source={{
               model: {
@@ -455,6 +462,21 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
               templatePorts: d.model_ports ?? null,
             }}
           />
+        ) : (
+          d.model_3d_generated && (
+            <ModelViewerCard
+              sourceLabel="Generated"
+              source={{
+                model: {
+                  url: d.model_3d_generated.url,
+                  fit: "native",
+                  up: "y",
+                  front: "-z",
+                },
+                templatePorts: d.model_3d_generated.model_ports,
+              }}
+            />
+          )
         )}
         <KvCard title="Usage" rows={usage} />
         <KvCard title="Monitoring" rows={monitoring} />
@@ -468,12 +490,21 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
           kind="device-types"
           id={d.id}
           own={d.model_3d ?? null}
+          farUrl={d.model_3d_far ?? null}
+          scan={d.model_3d_scan ?? null}
           fit={d.model_3d_fit ?? "auto"}
           up={d.model_3d_up ?? "y"}
           front={d.model_3d_front ?? "+z"}
           canEdit={objCan(d, "change", canDo("devicetype", "change"))}
           queryKey={["device-type", d.id]}
           typeId={d.id}
+          generated={d.model_3d_generated ?? null}
+          studio={{
+            pending: !!d.images_pending,
+            generated: !!(d.front_image || d.rear_image || d.iso_image),
+            reference: d.model_reference ?? null,
+            source: d.images_source ?? null,
+          }}
         />
       </div>
     </div>

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from api.models import Cable, Device, Interface
+from api.models import Device, Interface
 from api.topology_views import _status_mini
 
 from .models import DeviceSnmp
@@ -83,28 +83,66 @@ def _neighbor_rows(tenant, devices, st: _Stacks, snmp: dict) -> dict:
     return out
 
 
+class _Snmp:
+    """The two things the ghost edges read from a polled device."""
+
+    __slots__ = ("neighbors", "data")
+
+    def __init__(self, neighbors, sys_name):
+        self.neighbors = neighbors
+        self.data = {"sys_name": sys_name} if sys_name else {}
+
+
 def _snmp_rows(tenant, device_ids) -> dict:
+    """``{device id: _Snmp}``. Only the neighbours and sysName are read: a
+    polled row also carries its interface, ARP, FDB and sensor tables, which
+    made reading every device's row the cost of an empty answer (#528)."""
+    from django.db.models.fields.json import KT
+
     return {
-        s.device_id: s
-        for s in DeviceSnmp.objects.filter(tenant=tenant, device_id__in=list(device_ids))
+        device_id: _Snmp(neighbors, sys_name)
+        for device_id, neighbors, sys_name in DeviceSnmp.objects.filter(
+            tenant=tenant, device_id__in=list(device_ids)
+        ).order_by().values_list("device_id", "neighbors", KT("data__sys_name"))
     }
+
+
+def has_neighbors(tenant) -> bool:
+    """Whether any device of ``tenant`` has an LLDP neighbour at all. Without
+    one there is no ghost edge to draw, whatever the devices in scope."""
+    return (
+        DeviceSnmp.objects.filter(tenant=tenant, device__isnull=False)
+        .exclude(neighbors=[])
+        .exclude(neighbors__isnull=True)
+        .exists()
+    )
 
 
 def _cabled_pairs(tenant, device_ids) -> set:
     """Set of ``frozenset({device_id, device_id})`` that already share a cable -
-    so we never draw a ghost over a real one."""
-    pairs: set = set()
-    cables = Cable.objects.filter(tenant=tenant).prefetch_related(
-        "terminations__interface__device",
-        "terminations__front_port__device",
-        "terminations__rear_port__device",
+    so we never draw a ghost over a real one.
+
+    Read as ``(cable, device)`` values, not cables with their terminations,
+    ports and devices as model objects: a tenant's every cable costs one
+    narrow query (#528)."""
+    from django.db.models.functions import Coalesce
+
+    from api.models import CableTermination
+
+    by_cable: dict = {}
+    rows = (
+        CableTermination.objects.filter(cable__tenant=tenant)
+        .annotate(dev=Coalesce(
+            "interface__device_id", "front_port__device_id", "rear_port__device_id"))
+        .filter(dev__isnull=False)
+        .order_by()
+        .values_list("cable_id", "dev")
     )
-    for cab in cables:
-        devs = set()
-        for t in cab.terminations.all():
-            p = t.interface or t.front_port or t.rear_port
-            if p is not None and p.device_id in device_ids:
-                devs.add(str(p.device_id))
+    for cable_id, dev in rows.iterator(chunk_size=20000):
+        if dev in device_ids:
+            by_cable.setdefault(cable_id, set()).add(str(dev))
+    pairs: set = set()
+    for devs in by_cable.values():
         for a in devs:
             for b in devs:
                 if a != b:
@@ -147,12 +185,7 @@ def ghost_graph_for_device(tenant, device, candidates_qs=None) -> dict:
     if candidates_qs is None:
         candidates_qs = Device.objects.filter(tenant=tenant)
     candidates = list(candidates_qs.select_related("status", "site"))
-    cand_snmp = {
-        s.device_id: s
-        for s in DeviceSnmp.objects.filter(
-            tenant=tenant, device_id__in=[c.id for c in candidates]
-        )
-    }
+    cand_snmp = _snmp_rows(tenant, {c.id for c in candidates})
     matched = []
     for c in candidates:
         if c.id == device.id:
@@ -190,6 +223,9 @@ def ghost_edges(tenant, devices) -> list[dict]:
     st = _Stacks(tenant, devices)
     snmp = _snmp_rows(tenant, device_ids | set(st.of))
     rows = _neighbor_rows(tenant, devices, st, snmp)
+    if not any(rows.values()):
+        # No LLDP neighbour to draw: nothing to match against the cables.
+        return []
     # name / observed-sysName → device, for resolving LLDP remote names.
     by_key: dict[str, Device] = {}
     for d in devices:

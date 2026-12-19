@@ -161,11 +161,15 @@ def circuit_ref(circuit) -> dict:
 
 
 def network_ref(pn) -> dict:
+    """``color`` is what the maps paint the network: its own, else its
+    provider's, else blank for the neutral card (#540)."""
     return {
         "id": str(pn.id),
         "name": pn.name,
         "service_id": pn.service_id,
-        "provider": {"id": str(pn.provider_id), "name": pn.provider.name},
+        "color": pn.effective_color,
+        "provider": {"id": str(pn.provider_id), "name": pn.provider.name,
+                     "color": pn.provider.color},
     }
 
 
@@ -352,10 +356,13 @@ def _ensure_port(node, port, kind) -> None:
     port's row with it."""
     from .topology_views import _KIND_OF
 
+    from .topology_views import _port_texts
+
     ports = node["data"].setdefault("ports", [])
     if any(port.name in (p.get("name"), p.get("pair")) for p in ports):
         return
-    ports.append({"name": port.name, "kind": _KIND_OF.get(kind, "interface")})
+    ports.append({"name": port.name, "kind": _KIND_OF.get(kind, "interface"),
+                  **_port_texts(port)})
 
 
 def _load(user, tenant, scope_q, collapse):

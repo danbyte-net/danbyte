@@ -1,2 +1,6 @@
 export { FileViewer } from "./file-viewer"
 export type { FileViewerProps, FileLanguage } from "./file-viewer"
+export { LanguagePicker } from "./language-picker"
+export { useSyntax, loadSyntax } from "./languages"
+export { pickHighlight, HIGHLIGHT_OPTIONS } from "./highlight"
+export type { Highlight } from "./highlight"

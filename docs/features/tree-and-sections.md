@@ -10,13 +10,17 @@ This page explains how that view behaves and when it switches to a flat table.
 
 ## Two views, chosen by how you sort
 
-| Sort by | You get | Pages? |
-|---|---|---|
-| **CIDR** (default) | Sections per VRF, with a tree inside each section | No - sections show in full |
-| **Updated, Created, Status, or Site** | A flat, sortable table | Yes - paged (25 per page by default) |
+| Sort by | You get |
+|---|---|
+| Nothing picked (default) | Sections per VRF, with a tree inside each section |
+| Any column - **Prefix**, **Status**, **Utilisation**, **Updated**… | A flat, ranked table, still in VRF sections |
 
-Sort by CIDR when you want the hierarchy. Sort by anything else when you want a
-plain ranked list.
+Leave the sort alone when you want the hierarchy; pick a column when you want
+a plain ranked list. Either way the list pages on the server, at your page
+size (25 rows by default): the server sorts and counts every prefix, and a
+page holds only its own rows. The tree is drawn within each page, so a page
+that starts partway through a block starts at the top level, and the block's
+parent is on the page before.
 
 The list's rail can also show a **Tree** of one VRF's prefixes, to browse
 the hierarchy and scope the table to a prefix - see
@@ -60,6 +64,10 @@ When you apply a filter and a parent prefix is filtered out but its children
 match, the children **rise to the top level** of their section rather than
 hanging under an invisible parent. Danbyte never draws a "ghost" parent just to
 keep the indentation - you only ever see rows that match.
+
+The filter rail's counts cover every prefix the other filters leave, not only
+the page. The **Monitoring** column reads its status for the page's rows, so
+it does not sort or filter; filter by a custom field from its own facet.
 
 ## Edge cases
 

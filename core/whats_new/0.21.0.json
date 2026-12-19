@@ -1,0 +1,47 @@
+{
+  "version": "0.21.0",
+  "date": "2026-12-19",
+  "title": "3D models, cable ways and the device library",
+  "items": [
+    {
+      "title": "3D device models",
+      "body": "Racks and floor plans show devices in 3D, with clickable ports and LEDs.",
+      "to": "/floorplans"
+    },
+    {
+      "title": "Device library",
+      "body": "Install model packs for your hardware from Settings.",
+      "to": "/settings/device-library/browse"
+    },
+    {
+      "title": "Cable ways",
+      "body": "Cables follow a rack's cable managers and pathways in 3D.",
+      "to": "/racks"
+    },
+    {
+      "title": "Switch stacks in 3D",
+      "body": "A stack shows as one unit with its stack cables.",
+      "to": "/virtual-chassis"
+    },
+    {
+      "title": "DIN cabinets and Siemens industrial",
+      "body": "Cabinets show their devices in 3D, with a new Siemens pack.",
+      "to": "/cabinets"
+    },
+    {
+      "title": "Pluggables and inventory",
+      "body": "Transceivers, cords, modules and inventory items in one place.",
+      "to": "/inventory"
+    },
+    {
+      "title": "Floor plan view defaults",
+      "body": "Save how each floor plan opens.",
+      "to": "/floorplans"
+    },
+    {
+      "title": "Setup and getting started",
+      "body": "A first-time setup and a list of next steps.",
+      "to": "/settings/preferences"
+    }
+  ]
+}

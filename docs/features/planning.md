@@ -219,7 +219,7 @@ sync and no "which fields are plannable" question.
 IPAM, DCIM, connectivity, organization and customization form goes through the one
 save path, so its type is plan-capable. The exceptions are deliberate - a **cable
 connection**, whose form is a pair of termination pickers rather than a set of
-fields; the multi-step **wizards** (onboarding, automation target), which build
+fields; the multi-step **wizards** (first-time setup, automation target), which build
 several objects in sequence; **tags**, which a planned change can't point at
 because their primary keys aren't UUIDs; and **users, groups and
 permissions**, which are changed directly: the server refuses to stage or

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { Camera } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
@@ -6,14 +6,54 @@ import * as THREE from "three"
 
 import { api } from "@/lib/api"
 import { legendIsEmpty } from "@/lib/faceplate-colors"
+import {
+  PLUGGABLES_LABEL,
+  PLUGGABLES_MODES,
+  readPluggablesMode,
+  setPluggablesMode,
+  usePluggablesMode,
+} from "@/lib/pluggables-pref"
+import {
+  STACKS_LABEL,
+  STACKS_MODES,
+  readStacksMode,
+  setStacksMode,
+  useStacksMode,
+} from "@/lib/stacks-pref"
+import { stackOf } from "@/lib/stacks"
+import {
+  CABLE_WAYS_LABEL,
+  CABLE_WAYS_MODES,
+  readCableWaysMode,
+  setCableWaysFill,
+  setCableWaysMode,
+  useCableWaysFill,
+  useCableWaysMode,
+} from "@/lib/cable-ways-pref"
+import { CableWayStore } from "@/lib/cable-way-store"
+import { CordEndStore } from "@/lib/cord-run"
+import { PickedWayCard } from "@/components/cable-way-pick-card"
+import { setBlanksShown, useBlanksShown } from "@/lib/blanks-pref"
+import { useDeviceLedsPayload } from "@/lib/use-device-leds"
+import { cn } from "@/lib/utils"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
-import { BarButton } from "@/components/map-toolbar"
+import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { BarButton, BarMenuTrigger, BarToggle } from "@/components/map-toolbar"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { QueryError } from "@/components/query-error"
+import { StackCableCard, StackCablesMenu } from "@/components/stack-cable-tools"
 import { useLegendCollector } from "@/components/speed-scale"
 import { PartMarkerMenu, useCanSetPartStatus } from "@/components/part-status"
+import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { PartMarkerAt } from "@/components/part-status"
 
 import type { FlyToRequest } from "./camera-rig"
@@ -33,6 +73,18 @@ import {
 } from "./object-view"
 import type { ObjectView } from "./object-view"
 import { RackMesh } from "./rack-mesh"
+import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
+import { TraceControls, TraceHighlight, TraceHopLabel } from "./trace-highlight"
+import { TraceStore } from "./trace-store"
+import { CordEndsContext } from "./cord-ends"
+import type { CableWaysScene } from "./cable-ways-3d"
+import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
+import {
+  StackCables,
+  StackSceneContext,
+  newStackScene,
+  useStackScene,
+} from "./stack-scene"
 import type { Sel } from "./rack-mesh"
 import {
   NoWebGL,
@@ -73,9 +125,13 @@ export function useRackScene(rackId: string) {
 export function RackScene({
   rackId,
   lead,
+  cableId = null,
 }: {
   rackId: string
   lead?: ReactNode
+  /** A cable to light the way of from the start (the Way card's Show in
+   * rack). */
+  cableId?: string | null
 }) {
   const supported = useMemo(webglSupported, [])
   const scene = useRackScene(rackId)
@@ -109,7 +165,54 @@ export function RackScene({
         <Loading className="h-[40rem] max-h-[80vh]" />
       </div>
     )
-  return <RackView rack={scene.data} toolbar={toolbar} />
+  return (
+    <StackRoot>
+      <WaysRoot cableId={cableId}>
+        <RackView rack={scene.data} toolbar={toolbar} />
+      </WaysRoot>
+    </StackRoot>
+  )
+}
+
+/** The view's cable ways (cable-ways-3d): the picked cable, for the canvas
+ * and the card. */
+function WaysRoot({
+  cableId,
+  children,
+}: {
+  cableId: string | null
+  children: ReactNode
+}) {
+  // The cords drawn in the rack (port-plugs publish them): a way starts at
+  // its plug's tail, and a tail no way continues ends in a taper.
+  const [ways] = useState<CableWaysScene>(() => {
+    const store = new CableWayStore()
+    if (cableId) store.select(cableId)
+    return {
+      store,
+      cords: new CordEndStore(),
+      tails: true,
+      trace: new TraceStore(),
+    }
+  })
+  return (
+    <CordEndsContext.Provider value={ways.cords ?? null}>
+      <CableWaysContext.Provider value={ways}>
+        {children}
+      </CableWaysContext.Provider>
+    </CordEndsContext.Provider>
+  )
+}
+
+/** The view's switch stacks (stack-scene), for the canvas and the cards;
+ * the canvas bridges the context in. */
+function StackRoot({ children }: { children: ReactNode }) {
+  const [stackScene] = useState(newStackScene)
+  return (
+    <StackSceneContext.Provider value={stackScene}>
+      {children}
+    </StackSceneContext.Provider>
+  )
 }
 
 export default RackScene
@@ -127,6 +230,19 @@ function RackView({
   const { faceplatePortLabels, faceplatePortLabelColor } = useMe()
   const portLabelsShown = usePortLabelsShown()
   const tile = useMemo(() => soloTile(rack.id, { rack }), [rack])
+  const tiles = useMemo(() => [tile], [tile])
+  // The rack's model budget and LED request, held here so the stacks in
+  // the same answer reach the stack cables and the device card.
+  const [budget] = useState(newModelBudget)
+  const { devices: leds, stacks } = useDeviceLedsPayload(
+    useDrawnModelDevices(budget)
+  )
+  const stacksMode = useStacksMode()
+  const waysMode = useCableWaysMode()
+  const waysFill = useCableWaysFill()
+  const ways = useContext(CableWaysContext)!
+  const pluggables = usePluggablesMode()
+  const blanks = useBlanksShown()
   const { width, depth, height } = rackFootprintM(rack)
   const size = Math.max(width, depth, height)
   const dist = fitDistance({ width, height, depth })
@@ -135,9 +251,19 @@ function RackView({
   const start = viewpoint("angle")
 
   const [selection, setSelection] = useState<Sel | null>(null)
+  // The stack cables' picked one (stack-cable-tools); a click on a port
+  // with a stack cable picks that cable.
+  const stackLinks = useStackScene()!.links
+  const portSel = selection?.kind === "port" ? selection : null
+  useEffect(() => {
+    if (portSel?.deviceId && portSel.portName)
+      stackLinks.selectPort(portSel.deviceId, portSel.portName)
+  }, [stackLinks, portSel?.deviceId, portSel?.portName])
   // A right-click on a disk or a PSU: its part's statuses at the pointer.
   const canSetStatus = useCanSetPartStatus()
   const [partMenu, setPartMenu] = useState<PartMarkerAt | null>(null)
+  // A right-click on a port or a module bay: the device menus.
+  const deviceMenus = useDeviceMenus()
   const card = useCardPlace()
   const { content: legend, report: onLegend } = useLegendCollector()
   const flyToRef = useRef<FlyToRequest | null>(null)
@@ -166,6 +292,38 @@ function RackView({
             <BarButton onClick={() => look("front")}>Front</BarButton>
             <BarButton onClick={() => look("rear")}>Rear</BarButton>
           </div>
+          <CameraModeToggle />
+          <ModeMenu
+            label="Pluggables"
+            value={pluggables}
+            modes={PLUGGABLES_MODES}
+            labels={PLUGGABLES_LABEL}
+            onChange={(v) => setPluggablesMode(readPluggablesMode(v))}
+          />
+          <ModeMenu
+            label="Stacks"
+            value={stacksMode}
+            modes={STACKS_MODES}
+            labels={STACKS_LABEL}
+            onChange={(v) => setStacksMode(readStacksMode(v))}
+          />
+          {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
+          <ModeMenu
+            label="Cable ways"
+            value={waysMode}
+            modes={CABLE_WAYS_MODES}
+            labels={CABLE_WAYS_LABEL}
+            onChange={(v) => setCableWaysMode(readCableWaysMode(v))}
+          />
+          <BarToggle
+            pressed={waysFill}
+            onClick={() => setCableWaysFill(!waysFill)}
+          >
+            Fill
+          </BarToggle>
+          <BarToggle pressed={blanks} onClick={() => setBlanksShown(!blanks)}>
+            Blanks
+          </BarToggle>
           <BarButton
             className="ml-auto"
             onClick={() =>
@@ -188,18 +346,21 @@ function RackView({
           controls={{
             target: start.target,
             maxDistance: dist * 2,
-            minDistance: 0.15,
             requestRef: flyToRef,
             keyboard: false,
-            dollyThrough: false,
           }}
           stamp={`${selection?.deviceId ?? ""}|${selection?.portName ?? ""}`}
           invalidateRef={invalidateRef}
           captureRef={captureRef}
-          onPointerMissed={() => setSelection(null)}
+          onPointerMissed={() => {
+            setSelection(null)
+            ways.store.select(null)
+          }}
         >
           <RackMesh
             plan={SOLO_PLAN}
+            leds={leds}
+            budget={budget}
             tile={tile}
             selection={selection}
             showUNumbers
@@ -218,6 +379,10 @@ function RackView({
               invalidateRef.current?.()
             }}
             onLegend={onLegend}
+            onDeviceMenu={(dev, target, at) => {
+              setPartMenu(null)
+              void deviceMenus.open(dev, target, at)
+            }}
             onPortMenu={
               canSetStatus
                 ? (sel, at) =>
@@ -232,12 +397,16 @@ function RackView({
                 : undefined
             }
           />
+          <StackCables stacks={stacks} mode={stacksMode} />
+          <WayTraceParts plan={SOLO_PLAN} tiles={tiles} />
+          <TraceHighlight />
           <ShadowFloor size={size * 3} />
         </Stage>
         {picked && selection?.kind === "device" && (
           <DeviceHud
             tile={tile}
             dev={picked}
+            stack={stackOf(leds, picked.id)}
             className={CARD_PLACE[card.place]}
           />
         )}
@@ -250,7 +419,20 @@ function RackView({
             className={CARD_PLACE[card.place]}
           />
         )}
+        <StackCableCard store={stackLinks} />
+        <PickedWayCard
+          store={ways.store}
+          ways={rack.ways ?? []}
+          className="right-2 bottom-2"
+          trace={
+            <>
+              <TraceControls store={ways.trace} className="mt-1.5" />
+              <TraceHopLabel store={ways.trace} />
+            </>
+          }
+        />
         <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+        {deviceMenus.menus}
       </div>
       {/* The room's key, to what the faces actually draw - under the view,
           as the 2D plate keeps its own, so it never sits under a card. */}
@@ -258,5 +440,41 @@ function RackView({
         <FaceplateLegend className="mt-3" observed content={legend} />
       )}
     </div>
+  )
+}
+
+/** A Show / Ghost / Hide choice on the toolbar, muted at its default. */
+function ModeMenu<TMode extends string>({
+  label,
+  value,
+  modes,
+  labels,
+  onChange,
+}: {
+  label: string
+  value: TMode
+  modes: readonly TMode[]
+  labels: Record<TMode, string>
+  onChange: (v: string) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <BarMenuTrigger
+          className={cn(value === modes[0] && "text-muted-foreground")}
+        >
+          {label}
+        </BarMenuTrigger>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-32">
+        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+          {modes.map((m) => (
+            <DropdownMenuRadioItem key={m} value={m}>
+              {labels[m]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

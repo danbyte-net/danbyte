@@ -66,6 +66,7 @@ import {
 } from "./link-geometry"
 import { captionPill, captionWith, PHOTO } from "./photo-anchors"
 import { nubRun } from "./plan"
+import { portTip } from "../port-names"
 import type { PhotoShown } from "./photo-anchors"
 import type {
   Anchor,
@@ -230,7 +231,7 @@ export function cardNode(
       w: r.w,
       h: r.h,
       side: DOC_SIDE[n.side],
-      ...(n.port ? { label: n.port } : {}),
+      ...(n.port ? { label: portTip(n.port, n.text) } : {}),
     }
   })
   return {
@@ -313,7 +314,7 @@ export function photoDocNode(
       w: r.w,
       h: r.h,
       side: DOC_SIDE[n.side],
-      ...(n.port ? { label: n.port } : {}),
+      ...(n.port ? { label: portTip(n.port, n.text) } : {}),
     })
   }
   const common = {
@@ -496,7 +497,9 @@ export function fitBox(
   size: { w: number; h: number },
   measure?: Measure
 ): CardBox {
-  const box = cardLayout({ ...input, color: null }, null, measure, {}, size.w)
+  // The fill is the input's (a coloured provider network, #540); a site
+  // or location card passes none and stays neutral.
+  const box = cardLayout(input, null, measure, {}, size.w)
   const dx = (size.w - box.w) / 2
   const titleRows = box.titleRows.map((r) => ({ ...r, x: r.x + dx }))
   return {
@@ -1056,11 +1059,14 @@ export function toDocument(
       kind?: string
       provider?: { name: string }
       provider_network_id?: string
+      color?: string
     }
     const count = group.device_count
     const network = group.kind === "provider_network"
     const groupCard: CardLayoutInput = {
       name: group.name ?? "",
+      // A provider network wears its colour (#540); a site card none.
+      ...(network && group.color ? { color: group.color } : {}),
       lines: network
         ? group.provider
           ? [{ key: "provider", text: group.provider.name }]
@@ -1195,10 +1201,11 @@ export function toDocument(
       ): DiagramEndLabel | undefined => {
         if (overlay || !anchor || placed === null) return undefined
         // A photo port is named in either mode, like a Detailed nub.
+        // What the port prints (#541), else its name.
         const text =
           anchor.k === "point"
-            ? !d.labels.noPorts && anchor.port
-            : anchor.k === "side" && named && anchor.port
+            ? !d.labels.noPorts && (anchor.text || anchor.port)
+            : anchor.k === "side" && named && (anchor.text || anchor.port)
         if (!text) return undefined
         return { text, ...(placed ? { at: placed } : {}) }
       }

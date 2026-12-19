@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type React from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import type { ColumnDef, SortingState } from "@tanstack/react-table"
 
@@ -7,15 +8,21 @@ import type { Paginated } from "@/lib/api"
 import { decodeText, useListSearch, useSearchWriter } from "@/lib/url-filters"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { useServerTableFilters } from "@/components/table-filters"
-import type { ServerFacetExtra, ServerFacets } from "@/components/table-filters"
+import { useDefaultView } from "@/components/saved-views"
+import type {
+  FilterSnapshot,
+  ServerFacetExtra,
+  ServerFacets,
+} from "@/components/table-filters"
 
 // ─── A list paged, sorted and filtered on the server (#482, #487) ────────
 //
-// The Devices, Interfaces, Cables and Virtual machines lists fetch one page
-// at a time instead of walking the whole list with apiAll (which stopped at
-// 10,000 rows and took seconds): the page, its sort, the search box and the
-// rail's selection all go to the API (api/list_table.py), which answers the
-// page in the slim `view=table` row. The rail's counts come from
+// The Devices, Interfaces, Cables and Virtual machines lists - and Prefixes,
+// VLANs, Circuits and Racks (#549) - fetch one page at a time instead of
+// walking the whole list with apiAll (which stopped at 10,000 rows and took
+// seconds): the page, its sort, the search box and the rail's selection all
+// go to the API (api/list_table.py), which answers the page in the
+// `view=table` row (slim where the list's spec says). The rail's counts come from
 // `<list>/facets/`, over every row the other filters leave. Everything lives
 // in the URL as on any list page: `?page=3&ordering=-site&status=…&q=…`.
 //
@@ -51,6 +58,27 @@ export interface ServerListOpts<T> {
   params?: Record<string, string | undefined>
   /** The search box's URL param. */
   searchKey?: string
+  /** The list's saved-view object type (`"device"`): a visit with no
+   * filter in the URL waits for the pinned view and opens with it (#523).
+   * Returns `savedViews` for `ListPageShell`. */
+  savedViews?: string
+  /** Controls the rail shows under its facets (a page's own toggle). */
+  railExtras?: React.ReactNode
+  /** Custom fields the rail facets, by key: their `cf_<key>` facets are
+   * counted with the others (the list's spec must allow them). */
+  customFacets?: string[]
+  /** Tokens every page's `include` carries beside the catalog columns',
+   * e.g. the rack list's `ports`. */
+  include?: string[]
+  /** Last part of the page query's key, for an invalidation that picks
+   * queries by it (`WITH_PORTS` in lib/port-utilization). */
+  pageKeyTail?: string
+  /** Page state a saved view keeps beside the rail (the prefix list's free
+   * space): merged into the snapshot and restored from it. */
+  viewExtras?: {
+    save: () => FilterSnapshot
+    restore: (saved: FilterSnapshot | null | undefined) => void
+  }
 }
 
 const str = (v: unknown) => decodeText(v)
@@ -88,7 +116,7 @@ export function useServerList<T extends { id: string }>(
   const page = Math.max(1, Math.floor(Number(str(search.page)) || 1))
   const ordering = str(search.ordering)
 
-  const { values: prefs, setPref } = useUserPrefs()
+  const { values: prefs, setPref, isLoading: prefsLoading } = useUserPrefs()
   const prefSize = Number(prefs.page_size) || 25
   const pageSize = prefSize > 0 ? Math.min(prefSize, MAX_PAGE) : MAX_PAGE
 
@@ -108,6 +136,7 @@ export function useServerList<T extends { id: string }>(
     extra: opts.extraFacets,
     params: opts.facetParams,
     counts: counts?.facets,
+    railExtras: opts.railExtras,
   })
 
   // Search, the rail and the fixed params: what the rows answer to.
@@ -118,14 +147,57 @@ export function useServerList<T extends { id: string }>(
     return p.toString()
   }, [fixed, q, filters.apiParams])
 
+  // The pinned view, applied before the first request: a big list's
+  // unfiltered page is exactly what the pin is there to skip (#523).
+  const searchKey = opts.searchKey ?? "q"
+  const writeQ = useCallback(
+    (v: string) =>
+      write((prev) => ({ ...prev, [searchKey]: v === "" ? undefined : v })),
+    [write, searchKey]
+  )
+  const extrasRef = useRef(opts.viewExtras)
+  extrasRef.current = opts.viewExtras
+  const { snapshot: railSnapshot, restore: railRestore } = filters
+  const viewFilters = useMemo(
+    () => ({
+      snapshot: (): FilterSnapshot => ({
+        ...railSnapshot(),
+        ...extrasRef.current?.save(),
+      }),
+      restore: (saved: FilterSnapshot | null | undefined) => {
+        railRestore(saved)
+        extrasRef.current?.restore(saved)
+      },
+      activeCount: filters.activeCount,
+    }),
+    [railSnapshot, railRestore, filters.activeCount]
+  )
+  const defaultView = useDefaultView({
+    objectType: opts.savedViews ?? "",
+    q,
+    onQ: writeQ,
+    filters: viewFilters,
+    enabled: !!opts.savedViews,
+  })
+  // The page size is a preference too: asking before it is in fetched the
+  // first page twice, at 25 and then at the real size.
+  const ready = !defaultView.holding && !prefsLoading
+
+  const customFacets = (opts.customFacets ?? []).join(",")
+  const facetsParams = useMemo(() => {
+    const p = new URLSearchParams(filterParams)
+    if (customFacets) p.set("cf_facets", customFacets)
+    return p.toString()
+  }, [filterParams, customFacets])
   const facetsQuery = useQuery({
-    queryKey: [queryKey, "facets", filterParams],
+    queryKey: [queryKey, "facets", facetsParams],
     queryFn: () =>
       api<FacetCounts>(
-        `${endpoint}facets/${filterParams ? `?${filterParams}` : ""}`
+        `${endpoint}facets/${facetsParams ? `?${facetsParams}` : ""}`
       ),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    enabled: ready,
   })
   useEffect(() => setCounts(facetsQuery.data), [facetsQuery.data])
 
@@ -148,6 +220,7 @@ export function useServerList<T extends { id: string }>(
     setInclude((prev) => (prev.join(",") === next.join(",") ? prev : next))
   }, [])
 
+  const fixedInclude = (opts.include ?? []).join(",")
   const pageUrl = useCallback(
     (n: number, size: number) => {
       const p = new URLSearchParams(filterParams)
@@ -155,16 +228,28 @@ export function useServerList<T extends { id: string }>(
       p.set("page", String(n))
       p.set("page_size", String(size))
       if (effectiveOrdering) p.set("ordering", effectiveOrdering)
-      if (include.length) p.set("include", include.join(","))
+      const wanted = [
+        ...new Set([
+          ...(fixedInclude ? fixedInclude.split(",") : []),
+          ...include,
+        ]),
+      ]
+      if (wanted.length) p.set("include", wanted.join(","))
       return `${endpoint}?${p.toString()}`
     },
-    [endpoint, filterParams, effectiveOrdering, include]
+    [endpoint, filterParams, effectiveOrdering, include, fixedInclude]
   )
 
   const query = useQuery({
-    queryKey: [queryKey, "page", pageUrl(page, pageSize)],
+    queryKey: [
+      queryKey,
+      "page",
+      pageUrl(page, pageSize),
+      ...(opts.pageKeyTail ? [opts.pageKeyTail] : []),
+    ],
     queryFn: () => api<Paginated<T>>(pageUrl(page, pageSize)),
     placeholderData: keepPreviousData,
+    enabled: ready,
   })
   const data = query.data
   useEffect(() => setRows(data?.results ?? []), [data])
@@ -246,7 +331,9 @@ export function useServerList<T extends { id: string }>(
 
   return {
     rows: data?.results ?? [],
-    query,
+    // Waiting for the pin or the page size reads as loading, not as an
+    // empty list.
+    query: ready ? query : { ...query, isLoading: true },
     facetsQuery,
     total,
     search: q,
@@ -261,8 +348,18 @@ export function useServerList<T extends { id: string }>(
      * - see `wireFacetColumns`. */
     selectedValues: filters.selectedValues,
     toggleValue: filters.toggleValue,
-    snapshot: filters.snapshot,
-    restore: filters.restore,
+    snapshot: viewFilters.snapshot,
+    restore: viewFilters.restore,
     activeCount: filters.activeCount,
+    /** Whether the list is in its own order (no column sort picked). */
+    defaultOrder: !effectiveOrdering,
+    /** `ListPageShell`'s `savedViews`, when the list has them. */
+    savedViews: opts.savedViews
+      ? {
+          objectType: opts.savedViews,
+          filters: viewFilters,
+          defaultView,
+        }
+      : undefined,
   }
 }

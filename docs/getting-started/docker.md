@@ -205,6 +205,11 @@ bug.
 so browsers that force HTTPS still connect (one-time cert warning). Put a real
 TLS terminator in front for production and set `DANBYTE_HTTPS=True`.
 
+The stack's nginx passes `Host` on as the browser sent it (`$http_host`), port
+included, so opened directly on `https://<host>:8443/` the links Danbyte
+builds (SSO callbacks, spec sheets, labels) keep `:8443`. Images and the
+favicon are same-origin paths and work on any port.
+
 The documentation is built into the `web` image (`zensical build` in the
 Dockerfile's `docs` stage) and served as static files at **`/docs/`** on the
 same ports, e.g. `http://localhost:8080/docs/`. The in-app Docs links point
@@ -252,8 +257,8 @@ BASE_IMAGE_REGISTRY=harbor.example.com/dockerhub-proxy/library
 
 The compose files use it for `postgres` and `redis` and pass it to the build,
 so the next `build` pulls `node`, `nginx` and `python` from there too. The
-mirror needs the same tags (`postgres:17`, `redis:7`, `node:22-slim`,
-`nginx:1.27.5-alpine`, `python:3.13-slim`). A plain `docker build` takes it as
+mirror needs the same tags (`postgres:17`, `redis:7`, `node:22-trixie-slim`,
+`nginx:1.30.9-alpine`, `python:3.13-slim`). A plain `docker build` takes it as
 `--build-arg BASE_IMAGE_REGISTRY=…`.
 
 ## TLS
@@ -301,7 +306,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 3600s;
     }
@@ -309,14 +314,15 @@ server {
     location / {
         proxy_pass https://danbyte_stack;
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 }
 ```
 
-`Host $host` is what makes Django see the public name, so `.env` needs:
+`Host $http_host` is what makes Django see the public name, with its port
+when it has one, so `.env` needs:
 
 ```ini
 ALLOWED_HOSTS=danbyte.example.com
@@ -465,14 +471,30 @@ ghcr.io/danbyte-net/danbyte-web:<version>       # nginx + TLS
 ghcr.io/danbyte-net/danbyte-frontend:<version>  # vite preview (SSR)
 ```
 
-To run from the registry instead of building locally, set the `image:` fields
-in `docker-compose.prod.yml` to the ghcr paths (and drop the `build:` blocks),
-or keep a small override file. `latest` tracks the newest release.
+The images are public: no login is needed to pull them. A tag is the release
+version without the `v` (`0.21.0`); `latest` tracks the newest release.
+
+To run from the registry instead of building locally, add
+`docker-compose.ghcr.yml` on top of the production file. It points every
+service at its release image:
+
+```sh
+# Pin the release in .env (or leave it out for latest)
+echo "DANBYTE_IMAGE_TAG=0.21.0" >> .env
+
+docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.prod.yml -f docker-compose.ghcr.yml up -d --no-build
+```
+
+`--no-build` keeps Compose from building the images itself. To upgrade,
+change `DANBYTE_IMAGE_TAG` and run the same two commands; the backend applies
+migrations as it starts. With Podman, use `podman-compose` and the same files.
 
 !!! info "Where to host"
     **ghcr.io** is the default - it ships with the GitHub repo, authenticates
-    with the built-in `GITHUB_TOKEN`, and is free for public images (make the
-    package public in the repo's *Packages* settings). Docker Hub, Quay, or a
+    with the built-in `GITHUB_TOKEN`, and is free for public images. In a
+    fork, make each package public in its *Package settings*, or ghcr refuses
+    anonymous pulls. Docker Hub, Quay, or a
     self-hosted **Harbor** work identically - change the `registry`/image
     prefix in the workflow. For fully **air-gapped** installs, prefer the
     offline tarball from the [release workflow](upgrading.md) over a registry.

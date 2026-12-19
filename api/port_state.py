@@ -24,6 +24,7 @@ from collections import defaultdict
 
 from core.tags import tags_of
 
+from .anchor_names import chassis_interface
 from .face_ports import (
     FACE_PORT_KINDS,
     ComponentIndex,
@@ -210,6 +211,15 @@ class FacePortLoader:
 
     def __init__(self, devices, rows=None, *, user=None, tenant=None):
         self.devices = list(devices)
+        # Ports placed by a modular model's anchors depend on the modules
+        # installed (api.model_ports.anchored_model_ports): one batch for
+        # every device, unless a caller loaded them already.
+        from .model_3d import installed_parts
+
+        installed_parts(
+            [d for d in self.devices if not hasattr(d, "_installed_parts")],
+            user, tenant,
+        )
         self._rows = dict(rows or {})
         self._user, self._tenant = user, tenant
         needed = {FACE_PORT_KINDS[k][0] for k in _SYNTHETIC_KINDS}
@@ -272,6 +282,12 @@ class FacePortLoader:
         model = self._resolve(device, mapped, peer, with_vlan=True)
         for entry, m in zip(model, mapped, strict=False):
             entry["p"], entry["n"] = m.get("p"), m.get("n")
+            # The opening's exact size where the model's anchors name it
+            # (api.model_anchors): ``s``/``r`` shares of the longest edge,
+            # ``u`` the width axis.
+            for key in ("s", "u", "r"):
+                if key in m:
+                    entry[key] = m[key]
         # Power components no photo marker covers still have to be clickable
         # and cable-able in the 3D room (a PDU strip has no photo at all, and
         # many rear photos never got their inlets marked). Emit them as
@@ -328,6 +344,14 @@ class FacePortLoader:
             if mapping:
                 relation, term_kind = mapping
                 comp = self._index(relation, device.id).match(name)
+                if comp is None and kind == "interface":
+                    # A marker authored as stack member 1 (a model pack's
+                    # ``Gi1/0/1`` over ``Gi{position}/0/1`` templates), or
+                    # spelled long over short names (``GigabitEthernet1/0/1``
+                    # over ``Gi1/0/1``), names this device's own port
+                    # (api.anchor_names).
+                    comp = self._index(relation, device.id).match(
+                        chassis_interface(device, raw))
                 if comp is not None and kind == "module-bay":
                     # Module bay - reads occupied/empty, never cable-able.
                     # The reverse OneToOne raises (an AttributeError
@@ -578,16 +602,19 @@ def faceplate_slot_kinds(doc) -> set[str]:
 def module_interfaces(module) -> list:
     """The interfaces ``module`` contributes to its device, named as they
     land there - ``{module}`` → the bay's position, ``{position}`` → the
-    device's stack position - with their type for cage sizing. Reads the
-    module's device, bay, type and the type's interface templates."""
-    from .models import render_component_name, render_module_name
+    device's stack position - with their type for cage sizing and the
+    ``template`` they come from, which a module faceplate's slots name. Reads
+    the module's device, bay, type and the type's interface templates."""
+    from .models import device_member_token, render_module_component
 
     pos = module.device.vc_position
     bay_pos = module.module_bay.position
+    token = device_member_token(module.device)
     return [
         {
-            "name": render_component_name(render_module_name(t.name, bay_pos), pos),
+            "name": render_module_component(t.name, bay_pos, pos, token),
             "type": t.type,
+            "template": t.name,
         }
         for t in module.module_type.interface_templates.all()
     ]
@@ -609,7 +636,7 @@ class FaceplateParts:
     def __init__(self, devices, user, tenant):
         from auth_api import rbac
 
-        from .models import Device, Module
+        from .models import Device, Module, prime_member_tokens
         from .natural import natural
 
         devices = list(devices)
@@ -623,6 +650,7 @@ class FaceplateParts:
             .order_by(natural("module_bay__name")),
             user, tenant, "module", "view",
         )) if ids else []
+        prime_member_tokens([m.device for m in loaded])
         kinds_of: dict = defaultdict(set)
         for module in loaded:
             self._modules[module.device_id].append({

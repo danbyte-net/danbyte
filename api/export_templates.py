@@ -161,8 +161,227 @@ def _tenant_path(model, depth: int = 0) -> str | None:
     return None
 
 
+# ─── Render limits ───────────────────────────────────────────────────────────
+# The sandbox keeps a template away from code and data; these keep it from
+# holding or bloating the worker it runs in. Every render has a wall-clock
+# budget, a cap on the characters it writes (and on any one string or list
+# it builds on the way), and a cap on loop iterations. The checks run from
+# the sandbox's own hooks - attribute and item lookups, calls, operators,
+# filters, every loop step and every join of output - so no thread or
+# signal is involved. Values: settings.TEMPLATE_RENDER_* (docs/reference/
+# settings.md, "Template render limits").
+
+#: Longest list or tuple one operation may build.
+MAX_SEQUENCE_ITEMS = 1_000_000
+#: Largest integer (in bits) a ``*`` or ``**`` may produce.
+MAX_INT_BITS = 100_000
+#: Name of the filter every ``{% for %}`` iterable is passed through.
+LOOP_FILTER = "_render_budget"
+
+
+def render_limits() -> tuple[float, int, int]:
+    """``(seconds, characters, loop iterations)`` one render may take."""
+    from django.conf import settings
+
+    return (
+        float(getattr(settings, "TEMPLATE_RENDER_SECONDS", 30)),
+        int(getattr(settings, "TEMPLATE_RENDER_MAX_CHARS", 32 * 1024 * 1024)),
+        int(getattr(settings, "TEMPLATE_RENDER_MAX_ITERATIONS", 10_000_000)),
+    )
+
+
+@cache
+def _limit_error_class():
+    from jinja2.sandbox import SecurityError
+
+    class RenderLimitError(SecurityError):
+        """A render went past one of the render limits."""
+
+    return RenderLimitError
+
+
+def render_limit_error(message: str):
+    return _limit_error_class()(message)
+
+
+def is_render_limit_error(exc) -> bool:
+    return isinstance(exc, _limit_error_class())
+
+
+_PCT_SPEC = re.compile(r"%(?:\([^)]*\))?[#0\- +]*(\*|\d+)?(?:\.(\*|\d+))?")
+_FMT_FIELD = re.compile(r"\{[^{}]*\}")
+
+
+def _spec_number(digits: str, limit: int) -> int:
+    # A run too long to be a sane width is refused before int() sees it.
+    if len(digits) > len(str(limit)):
+        raise render_limit_error("A format width in the template is too large.")
+    return int(digits)
+
+
+def _check_format(fmt: str, limit: int, *, percent: bool) -> None:
+    """Refuse a ``%`` or ``str.format`` pattern whose widths alone would
+    write more than ``limit`` characters."""
+    total = len(fmt)
+    if percent:
+        for m in _PCT_SPEC.finditer(fmt):
+            for g in m.groups():
+                if g == "*":
+                    raise render_limit_error("A '*' width is not allowed in a template.")
+                if g:
+                    total += _spec_number(g, limit)
+    else:
+        if re.search(r"\{[^{}]*:[^{}]*\{", fmt):
+            raise render_limit_error("A nested format width is not allowed in a template.")
+        for m in _FMT_FIELD.finditer(fmt):
+            _, _, spec = m.group(0)[1:-1].partition(":")
+            for digits in re.findall(r"\d+", spec):
+                total += _spec_number(digits, limit)
+    if total > limit:
+        raise render_limit_error(
+            f"The format pattern would write more than {limit} characters."
+        )
+
+
+def _as_int(value, default=0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+    return value
+
+
+def _replace_size(s: str, old, new, count) -> int:
+    old, new = str(old), str(new)
+    hits = len(s) + 1 if not old else s.count(old)
+    if count is not None and _as_int(count, -1) >= 0:
+        hits = min(hits, _as_int(count))
+    return len(s) + hits * max(0, len(new) - len(old))
+
+
+@cache
+def _guarded_code_generator():
+    from jinja2.compiler import CodeGenerator
+
+    class GuardedCodeGenerator(CodeGenerator):
+        """Sends every ``~`` concatenation through the size check: unlike
+        the arithmetic operators it is not one the sandbox can intercept."""
+
+        def visit_Concat(self, node, frame):  # noqa: N802
+            self.write("environment.capped_text(")
+            super().visit_Concat(node, frame)
+            self.write(")")
+
+    return GuardedCodeGenerator
+
+
+class _Budgeted:
+    """A loop's iterable, counted and timed one step at a time. ``len()``
+    still answers where the iterable has one, so ``loop.length`` and
+    ``loop.last`` behave as before."""
+
+    __slots__ = ("_env", "_iterable")
+
+    def __init__(self, env, iterable):
+        self._env = env
+        self._iterable = iterable
+
+    def __len__(self):
+        return len(self._iterable)
+
+    def __iter__(self):
+        step = self._env.loop_step
+        for item in self._iterable:
+            step()
+            yield item
+
+
+def _filter_prechecks():
+    """Per-filter checks run before the filter: ``(env, value, rest,
+    kwargs) -> (value, rest)``. A filter not named here is only timed and
+    size-checked afterwards."""
+
+    def center(env, v, rest, kw):
+        width = rest[0] if rest else kw.get("width", 80)
+        env.check_size(max(len(str(v)), _as_int(width)))
+        return v, rest
+
+    def indent(env, v, rest, kw):
+        width = rest[0] if rest else kw.get("width", 4)
+        pad = len(width) if isinstance(width, str) else _as_int(width)
+        text = str(v)
+        env.check_size(len(text) + (text.count("\n") + 1) * max(pad, 0))
+        return v, rest
+
+    def replace(env, v, rest, kw):
+        old = rest[0] if len(rest) > 0 else kw.get("old", "")
+        new = rest[1] if len(rest) > 1 else kw.get("new", "")
+        count = rest[2] if len(rest) > 2 else kw.get("count")
+        env.check_size(_replace_size(str(v), old, new, count))
+        return v, rest
+
+    def fmt(env, v, rest, kw):
+        _check_format(str(v), env.max_chars, percent=True)
+        return v, rest
+
+    def join(env, v, rest, kw):
+        items = env.take(v)
+        sep = rest[0] if rest else kw.get("d", "")
+        attribute = rest[1] if len(rest) > 1 else kw.get("attribute")
+        if attribute is None:
+            env.check_size(
+                sum(len(str(x)) for x in items) + len(str(sep)) * max(len(items) - 1, 0)
+            )
+        return items, rest
+
+    def wordwrap(env, v, rest, kw):
+        text = str(v)
+        width = _as_int(rest[0] if rest else kw.get("width", 79), 79)
+        wrap = rest[2] if len(rest) > 2 else kw.get("wrapstring") or "\n"
+        env.check_size(len(text) + (len(text) // max(width, 1) + 1) * len(str(wrap)))
+        return v, rest
+
+    def batch(env, v, rest, kw):
+        env.check_items(_as_int(rest[0] if rest else kw.get("linecount", 0)))
+        return v, rest
+
+    def slice_(env, v, rest, kw):
+        env.check_items(_as_int(rest[0] if rest else kw.get("slices", 0)))
+        return v, rest
+
+    def to_list(env, v, rest, kw):
+        return env.take(v), rest
+
+    return {
+        "center": center, "indent": indent, "replace": replace, "format": fmt,
+        "join": join, "wordwrap": wordwrap, "batch": batch, "slice": slice_,
+        "list": to_list,
+    }
+
+
+def _guard_filter(env, fn, pre):
+    """``fn`` timed, with ``pre`` (if any) checked first and the result's
+    size checked after. A pass-through argument (context, environment) is
+    kept in front."""
+    pass_arg = getattr(fn, "jinja_pass_arg", None)
+    head = 1 if pass_arg is not None else 0
+
+    def guarded(*args, **kwargs):
+        env.tick()
+        if pre is not None and len(args) > head:
+            value, rest = pre(env, args[head], list(args[head + 1:]), kwargs)
+            args = (*args[:head], value, *rest)
+        return env.capped(fn(*args, **kwargs))
+
+    if pass_arg is not None:
+        guarded.jinja_pass_arg = pass_arg
+    return guarded
+
+
 def _template_environment_class():
     from django.db.models import Manager, Q, QuerySet
+    from jinja2 import pass_environment
     from jinja2.sandbox import SandboxedEnvironment, SecurityError
 
     class _Environment(SandboxedEnvironment):
@@ -197,6 +416,201 @@ def _template_environment_class():
                 from core.hidden_fields import RowFieldGate
 
                 self._gate = RowFieldGate(user, tenant)
+            self._install_limits()
+
+        # ── render limits ──────────────────────────────────────────────
+        intercepted_binops = frozenset({"*", "**", "+", "%"})
+        code_generator_class = _guarded_code_generator()
+
+        def _install_limits(self):
+            import time
+
+            from jinja2.sandbox import safe_range
+
+            self._clock = time.monotonic
+            seconds, self.max_chars, self.max_iterations = render_limits()
+            self._seconds = seconds
+            self._deadline = self._clock() + seconds
+            self._iterations = 0
+            prechecks = _filter_prechecks()
+            self.filters = {
+                name: _guard_filter(self, fn, prechecks.get(name))
+                for name, fn in self.filters.items()
+            }
+
+            @pass_environment
+            def budget(env, iterable):
+                return _Budgeted(env, iterable)
+
+            self.filters[LOOP_FILTER] = budget
+
+            def capped_range(*args):
+                self.tick()
+                try:
+                    return safe_range(*args)
+                except OverflowError as exc:
+                    raise render_limit_error(str(exc)) from None
+
+            self.globals["range"] = capped_range
+            lipsum = self.globals.get("lipsum")
+            if lipsum is not None:
+
+                def capped_lipsum(n=5, html=True, min=20, max=100):  # noqa: A002
+                    if _as_int(n) > 1000 or _as_int(max) > 1000:
+                        raise render_limit_error("lipsum() asks for too much text.")
+                    return lipsum(n=n, html=html, min=min, max=max)
+
+                self.globals["lipsum"] = capped_lipsum
+
+        def tick(self):
+            if self._clock() > self._deadline:
+                raise render_limit_error(
+                    f"The template took longer than {self._seconds:g} seconds to "
+                    "render and was stopped."
+                )
+
+        def loop_step(self):
+            self._iterations += 1
+            if self._iterations > self.max_iterations:
+                raise render_limit_error(
+                    f"The template ran more than {self.max_iterations} loop steps "
+                    "and was stopped."
+                )
+            self.tick()
+
+        def check_size(self, chars):
+            if chars > self.max_chars:
+                raise render_limit_error(
+                    f"The template would write more than {self.max_chars} characters."
+                )
+
+        def check_items(self, items):
+            if items > MAX_SEQUENCE_ITEMS:
+                raise render_limit_error(
+                    f"The template would build a list of more than {MAX_SEQUENCE_ITEMS} items."
+                )
+
+        def capped(self, value):
+            if isinstance(value, (str, bytes)):
+                self.check_size(len(value))
+            elif isinstance(value, (list, tuple, dict, set)):
+                self.check_items(len(value))
+            elif isinstance(value, int) and not isinstance(value, bool):
+                if value.bit_length() > MAX_INT_BITS:
+                    raise render_limit_error("A number in the template is too large.")
+            return value
+
+        def capped_text(self, value):
+            self.tick()
+            return self.capped(value)
+
+        def take(self, iterable):
+            """``iterable`` as a list, refused past the item cap."""
+            if isinstance(iterable, (list, tuple)):
+                self.check_items(len(iterable))
+                return list(iterable)
+            out = []
+            for item in iterable:
+                out.append(item)
+                if len(out) > MAX_SEQUENCE_ITEMS:
+                    self.check_items(len(out))
+                if len(out) % 1024 == 0:
+                    self.tick()
+            return out
+
+        def concat(self, parts):
+            """Join a render's output (the whole render, a macro, a block,
+            a ``caller()``), stopping once it passes the character cap."""
+            out = []
+            total = 0
+            for part in parts:
+                total += len(part)
+                if total > self.max_chars:
+                    self.check_size(total)
+                out.append(part)
+                self.tick()
+            return "".join(out)
+
+        def call_binop(self, context, operator, left, right):
+            self.tick()
+            seqs = (str, bytes, list, tuple)
+            if operator == "*":
+                if isinstance(left, seqs) and isinstance(right, int):
+                    seq, n = left, right
+                elif isinstance(right, seqs) and isinstance(left, int):
+                    seq, n = right, left
+                else:
+                    seq, n = None, 0
+                if seq is not None:
+                    size = len(seq) * max(n, 0)
+                    if isinstance(seq, (str, bytes)):
+                        self.check_size(size)
+                    else:
+                        self.check_items(size)
+                elif isinstance(left, int) and isinstance(right, int):
+                    if left.bit_length() + right.bit_length() > MAX_INT_BITS:
+                        raise render_limit_error("A number in the template is too large.")
+            elif operator == "**":
+                if isinstance(left, int) and isinstance(right, int) and right > 0:
+                    if max(abs(left).bit_length(), 1) * right > MAX_INT_BITS:
+                        raise render_limit_error("A number in the template is too large.")
+            elif operator == "%" and isinstance(left, str):
+                _check_format(left, self.max_chars, percent=True)
+            elif operator == "+" and isinstance(left, seqs) and isinstance(right, seqs):
+                size = len(left) + len(right)
+                if isinstance(left, (str, bytes)):
+                    self.check_size(size)
+                else:
+                    self.check_items(size)
+            return self.capped(super().call_binop(context, operator, left, right))
+
+        def wrap_str_format(self, value):
+            fmt = super().wrap_str_format(value)
+            if fmt is not None:
+                _check_format(value.__self__, self.max_chars, percent=False)
+            return fmt
+
+        def _precheck_str_call(self, target, name, args, kwargs):
+            if name in ("center", "ljust", "rjust", "zfill"):
+                width = args[0] if args else kwargs.get("width", 0)
+                self.check_size(max(len(target), _as_int(width)))
+            elif name == "expandtabs":
+                size = args[0] if args else kwargs.get("tabsize", 8)
+                self.check_size(len(target) + target.count("\t") * max(_as_int(size), 0))
+            elif name == "replace":
+                count = args[2] if len(args) > 2 else kwargs.get("count")
+                if len(args) >= 2:
+                    self.check_size(_replace_size(target, args[0], args[1], count))
+            elif name == "join" and args:
+                items = self.take(args[0])
+                self.check_size(
+                    sum(len(x) for x in items if isinstance(x, str))
+                    + len(target) * max(len(items) - 1, 0)
+                )
+                return (items, *args[1:])
+            return args
+
+        def handle_exception(self, source=None):
+            import sys
+
+            exc = sys.exc_info()[1]
+            if isinstance(exc, RecursionError):
+                raise render_limit_error("The template calls itself too deeply.") from None
+            if isinstance(exc, MemoryError):
+                raise render_limit_error("The render ran out of memory and was stopped.") from None
+            if isinstance(exc, OverflowError):
+                raise render_limit_error(f"A number in the template is too large: {exc}") from None
+            return super().handle_exception(source)
+
+        def _parse(self, source, name, filename):
+            from jinja2 import nodes
+
+            tree = super()._parse(source, name, filename)
+            for node in list(tree.find_all(nodes.For)):
+                node.iter = nodes.Filter(
+                    node.iter, LOOP_FILTER, [], [], None, None, lineno=node.lineno
+                )
+            return tree
 
         # ── rows ───────────────────────────────────────────────────────
         def _row_open(self, obj, attr) -> bool:
@@ -337,17 +751,28 @@ def _template_environment_class():
                         raise SecurityError(f"'{key}' walks a relation.")
 
         def call(__self, __context, __obj, *args, **kwargs):  # noqa: N805
+            __self.tick()
             target = getattr(__obj, "__self__", None)
             if isinstance(target, (Manager, QuerySet)) and (
                 getattr(__obj, "__name__", "") in _LOOKUP_METHODS
             ):
                 __self._check_lookups(target.model, __obj.__name__, args, kwargs)
-            return __self._fence(super().call(__context, __obj, *args, **kwargs))
+            if isinstance(target, str):
+                args = __self._precheck_str_call(
+                    target, getattr(__obj, "__name__", ""), args, kwargs
+                )
+            result = __self._fence(super().call(__context, __obj, *args, **kwargs))
+            if isinstance(target, (list, dict, set)):
+                # extend()/update() grow the container in place.
+                __self.capped(target)
+            return __self.capped(result)
 
         def getattr(self, obj, attribute):
+            self.tick()
             return self._fence(super().getattr(obj, attribute))
 
         def getitem(self, obj, argument):
+            self.tick()
             return self._fence(super().getitem(obj, argument))
 
     return _Environment
@@ -437,6 +862,11 @@ class _FileSink:
             self.files[name] = str(caller())
         finally:
             self.open = False
+        limit = render_limits()[1]
+        if sum(len(text) for text in self.files.values()) > limit:
+            raise render_limit_error(
+                f"The template's files add up to more than {limit} characters."
+            )
 
 
 @cache

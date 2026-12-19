@@ -55,6 +55,16 @@ current `/opt` layout.
     "update available" badge** (airgapped mode hides it too, since no check
     runs).
 
+!!! info "What's new after an upgrade"
+    After an upgrade everyone gets the highlights of the releases they
+    missed, once, in a dialog ([What's new](../features/whats-new.md)).
+    **Settings → Updates → What's new → Show what's new after updates**
+    (on by default, same right as the other update settings) turns that off
+    for the whole install; the user menu still opens it. **Past
+    highlights** on the same page lists every release's highlights. The
+    dialog also tells deployment admins how many after-upgrade steps are
+    left.
+
 !!! tip "Open tabs reload themselves after an upgrade"
     A new release ships freshly-hashed frontend assets, so a browser tab still
     running the previous build would ask for chunk files that no longer exist.
@@ -822,6 +832,42 @@ Global search runs on an index table. An upgrade starts a rebuild in the
 background once the site is back (`danbyte-search-reindex.service`), and the
 container entrypoint rebuilds it after migrating; if you migrate by hand, run
 `manage.py rebuild_search_index` once afterwards (it also runs nightly).
+
+## List summaries
+
+The MAC list and the Port utilization list read stored summaries - one row
+per MAC, one per device - so they page, filter and sort in the database (see
+[Stored list summaries](../architecture/data-model.md#stored-list-summaries)).
+The migration that adds a summary creates its table only. The rows are built
+by `manage.py list_summaries`, which the same background unit runs right after
+the search index once the site is back, the container entrypoint starts after
+migrating, and the nightly timer repeats:
+
+- it builds each tenant's summaries a batch of 5,000 rows at a time, each
+  batch committed on its own with its place saved - an interrupted build
+  (a restart, a worker killed) resumes where it stopped on the next run;
+- until a tenant's build finishes, its list shows the rows built so far and
+  says **Building**; a small tenant (up to 5,000 MACs or devices) is built on
+  the spot the first time its list is opened;
+- on an already built summary it reconciles: every row is compared with its
+  sources and only those that differ are written. The output names how many
+  rows it walked and wrote.
+
+On a test tenant with 200,000 MACs the MAC build took about 30 seconds, and
+20,000 devices' port counts about 3; it runs beside normal use. If you migrate by hand, run it once afterwards:
+
+```bash
+manage.py list_summaries            # build what is missing, reconcile the rest
+manage.py list_summaries --missing  # only summaries never built
+manage.py list_summaries --check    # count the rows that differ, write nothing (exit 1 on drift)
+manage.py list_summaries --kind mac --tenant acme --restart
+```
+
+Between builds every write that changes a summary row marks it, in the same
+transaction, and a background job on the `low` queue rebuilds the marked rows
+within seconds; the list also works off a backlog of marks before it reads.
+With the workers down the marks wait for the next list read or the nightly
+run - nothing is lost.
 
 ## Database extensions
 

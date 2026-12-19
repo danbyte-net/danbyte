@@ -16,6 +16,7 @@ import contextvars
 import logging
 import re
 import unicodedata
+import uuid
 from dataclasses import dataclass
 
 from django.apps import apps
@@ -60,25 +61,28 @@ SPECS: dict[str, IndexSpec] = {
     "device": IndexSpec("api.Device", "/devices/{id}", weight=10, subtitle="device_type.model",
                         body=("device_type.model", "device_type.manufacturer.name",
                               "primary_ip.ip_address", "platform.name", "rack.name",
-                              "cabinet.name"),
+                              "cabinet.name", "role.name"),
                         facets=("role", "status", "platform", "device_type", "cluster", "rack",
                                 "cabinet")),
     "prefix": IndexSpec("api.Prefix", "/prefixes/{id}", weight=10, title="cidr",
                         subtitle="description", body=("vrf.name",), facets=("status", "role", "vrf")),
     "ipaddress": IndexSpec("api.IPAddress", "/ips/{id}", weight=9, title="ip_address",
                            subtitle="dns_name", body=("dns_name", "reservation_note",
-                                                      "assigned_device.name", "mac_address"),
+                                                      "assigned_device.name", "mac_address",
+                                                      "role.name"),
                            facets=("status", "role", "vrf")),
     "site": IndexSpec("api.Site", "/sites/{id}", weight=10, site=None,
                       subtitle="description", body=("location", "region.name"), facets=("status", "region")),
     "vlan": IndexSpec("api.VLAN", "/vlans/{id}", weight=9, subtitle="description",
                       facets=("status", "role", "group")),
     "virtualmachine": IndexSpec("api.VirtualMachine", "/virtual-machines/{id}", weight=9,
-                                subtitle="cluster.name", body=("primary_ip.ip_address", "platform.name"),
+                                subtitle="cluster.name",
+                                body=("primary_ip.ip_address", "platform.name", "role.name"),
                                 facets=("role", "status", "platform", "cluster")),
-    "rack": IndexSpec("api.Rack", "/racks/{id}", weight=8, subtitle="site.name", facets=("status", "role")),
+    "rack": IndexSpec("api.Rack", "/racks/{id}", weight=8, subtitle="site.name",
+                      body=("role.name",), facets=("status", "role")),
     "cabinet": IndexSpec("api.Cabinet", "/cabinets/{id}", weight=8, subtitle="site.name",
-                         facets=("status", "role")),
+                         body=("role.name",), facets=("status", "role")),
     "location": IndexSpec("api.Location", "/locations/{id}", weight=7, subtitle="site.name",
                           body=("code", "location_type.name")),
     "room": IndexSpec("api.Room", "/rooms/{id}", weight=7, site="location.site",
@@ -92,7 +96,7 @@ SPECS: dict[str, IndexSpec] = {
     "macaddress": IndexSpec("api.MACAddress", "/macs/{mac_address}", weight=6, site=None,
                             title="mac_address", subtitle="assigned_interface.device.name"),
     "iprange": IndexSpec("api.IPRange", "/ip-ranges/{id}", weight=8, subtitle="description",
-                         facets=("status", "role")),
+                         body=("role.name",), facets=("status", "role")),
     "aggregate": IndexSpec("api.Aggregate", "/aggregates/{id}", weight=7, site=None, title="prefix",
                            subtitle="description", facets=("rir",)),
     "asn": IndexSpec("api.ASN", "/asns/{id}", weight=6, site=None, title="asn", subtitle="description",
@@ -167,7 +171,8 @@ SPECS: dict[str, IndexSpec] = {
     "iprole": IndexSpec("api.IPRole", "/ip-roles/{id}", weight=4, site=None),
     "rir": IndexSpec("api.RIR", "/rirs/{id}", weight=4, site=None),
     "circuit": IndexSpec("api.Circuit", "/circuits/{id}", weight=8, site=None, title="cid",
-                         subtitle="provider.name", facets=("status", "provider", "type")),
+                         subtitle="provider.name", body=("provider.name", "type.name"),
+                         facets=("status", "provider", "type")),
     "provider": IndexSpec("api.Provider", "/providers/{id}", weight=6, site=None),
     "supportcontract": IndexSpec("api.SupportContract", "/support-contracts/{id}", weight=6,
                                  site=None, title="contract_number",
@@ -225,7 +230,7 @@ SPECS: dict[str, IndexSpec] = {
     "floorplan": IndexSpec("api.FloorPlan", "/floorplans/{id}", weight=5, site="site",
                            subtitle="stack.name", body=("location.name", "site.name")),
     "cluster": IndexSpec("api.Cluster", "/clusters/{id}", weight=7, subtitle="type.name",
-                         facets=("type", "group")),
+                         body=("type.name",), facets=("type", "group")),
     "clustertype": IndexSpec("api.ClusterType", "/cluster-types/{id}", weight=4, site=None),
     "clustergroup": IndexSpec("api.ClusterGroup", "/cluster-groups/{id}", weight=4, site=None),
     "virtualmachinegroup": IndexSpec("api.VirtualMachineGroup", "/vm-groups/{id}", weight=5,
@@ -569,9 +574,123 @@ def indexed_models() -> list:
     return out
 
 
+# Rows read and written per round trip of a rebuild.
+_CHUNK = 1000
+
+# Properties a spec path may name that read a foreign key underneath: a
+# routing row's ``owner`` is its device or its virtual machine.
+_PATH_ALIASES = {"owner": ("device", "virtual_machine"),
+                 "owner_name": ("device", "virtual_machine")}
+
+
+def _related_paths(model, path: str) -> set[str]:
+    """``a.b.c`` as the ``select_related`` paths that cover it: the forward
+    foreign-key and one-to-one hops it follows, through the aliases above."""
+    out: set[str] = set()
+
+    def walk(cur, parts, hops):
+        if not parts:
+            if hops:
+                out.add("__".join(hops))
+            return
+        head, rest = parts[0], parts[1:]
+        try:
+            f = cur._meta.get_field(head)
+        except Exception:  # noqa: BLE001 - a property, not a field
+            f = None
+        if f is not None and f.is_relation and f.concrete and (f.many_to_one or f.one_to_one):
+            walk(f.related_model, rest, [*hops, head])
+            return
+        if f is None and head in _PATH_ALIASES:
+            for alias in _PATH_ALIASES[head]:
+                try:
+                    af = cur._meta.get_field(alias)
+                except Exception:  # noqa: BLE001
+                    continue
+                if af.is_relation and af.concrete:
+                    walk(af.related_model, rest, [*hops, alias])
+        if hops:
+            out.add("__".join(hops))
+
+    walk(model, path.split("."), [])
+    return out
+
+
+def rebuild_queryset(model, spec: IndexSpec):
+    """``model``'s rows with every relation :func:`entry_values` reads joined
+    in and the tags prefetched, so a row costs no query of its own (#567)."""
+    from core.tags import TAGS
+
+    paths = [spec.tenant, spec.site, spec.title, spec.subtitle, *spec.body, *spec.facets,
+             *_FACET_RELATIONS, *(attr for attr, _key in _CONTEXT_RELATIONS),
+             "din_rail", "device.site"]
+    related: set[str] = set()
+    for path in paths:
+        if path:
+            related |= _related_paths(model, path)
+    # Drop prefixes: ``device__site`` already joins ``device``.
+    keep = sorted(p for p in related if not any(q.startswith(p + "__") for q in related))
+    qs = model.objects.all()
+    if keep:
+        qs = qs.select_related(*keep)
+    try:
+        tags = model._meta.get_field("tags")
+    except Exception:  # noqa: BLE001
+        tags = None
+    if tags is not None and tags.many_to_many:
+        qs = qs.prefetch_related(TAGS)
+    return qs
+
+
+_UPDATE_FIELDS = ("tenant", "site", "numid", "title", "subtitle", "body", "facets", "context",
+                  "url", "weight", "updated_at")
+
+
+def _reindex(slug: str, spec: IndexSpec, model, **filters) -> int:
+    """Rewrite the rows of ``model`` (narrowed by ``filters``) ``_CHUNK`` at
+    a time; the number of rows written."""
+    from .models import SearchEntry
+
+    qs = rebuild_queryset(model, spec).filter(**filters).order_by("pk")
+    total = 0
+    last = None
+    while True:
+        page = qs.filter(pk__gt=last) if last is not None else qs
+        objs = list(page[:_CHUNK])
+        if not objs:
+            break
+        last = objs[-1].pk
+        rows, skipped = [], []
+        for obj in objs:
+            values = entry_values(obj, spec)
+            if values is None:
+                skipped.append(obj.pk)
+            else:
+                rows.append(SearchEntry(**values))
+        with transaction.atomic():
+            if rows:
+                SearchEntry.objects.bulk_create(
+                    rows, update_conflicts=True,
+                    unique_fields=["object_type", "object_id"],
+                    update_fields=list(_UPDATE_FIELDS),
+                )
+            if skipped:
+                SearchEntry.objects.filter(object_type=slug, object_id__in=skipped).delete()
+        total += len(rows)
+    return total
+
+
 def rebuild(slugs=None, *, log=None) -> dict[str, int]:
-    """Rebuild the index for every spec (or the given slugs) - one transaction
-    per type so a half-built table is never visible."""
+    """Rebuild the index for every spec (or the given slugs).
+
+    Each type is read in primary-key order, ``_CHUNK`` rows at a time with
+    its relations joined in, and every chunk is upserted on its own, so
+    memory stays bounded and no transaction is held for long. Rows are
+    replaced in place, never deleted first: search keeps answering from the
+    rows that are there while a rebuild runs, each old until it is rewritten.
+    Rows of objects that are gone, or no longer indexable, are dropped."""
+    from django.db.models import Exists, OuterRef
+
     from .models import SearchEntry
 
     counts: dict[str, int] = {}
@@ -582,19 +701,19 @@ def rebuild(slugs=None, *, log=None) -> dict[str, int]:
             model = apps.get_model(spec.model)
         except LookupError:
             continue
-        rows: list[SearchEntry] = []
-        qs = model.objects.all()
-        for obj in qs.iterator(chunk_size=500):
-            values = entry_values(obj, spec)
-            if values is not None:
-                rows.append(SearchEntry(**values))
-        with transaction.atomic():
-            SearchEntry.objects.filter(object_type=slug).delete()
-            for i in range(0, len(rows), 1000):
-                SearchEntry.objects.bulk_create(rows[i : i + 1000])
-        counts[slug] = len(rows)
+        total = _reindex(slug, spec, model)
+        gone = SearchEntry.objects.filter(object_type=slug)
+        if model._meta.pk.get_internal_type() == "UUIDField":
+            gone = gone.exclude(Exists(model.objects.filter(pk=OuterRef("object_id"))))
+        else:
+            # An integer key (tags) is stored as UUID(int=pk), so it can't be
+            # joined; such types are small, so compare the ids directly.
+            gone = gone.exclude(object_id__in=[
+                uuid.UUID(int=pk) for pk in model.objects.values_list("pk", flat=True)])
+        gone.delete()
+        counts[slug] = total
         if log:
-            log(f"{slug}: {len(rows)}")
+            log(f"{slug}: {total}")
     return counts
 
 
@@ -620,7 +739,10 @@ def deferred(flush: bool = True):
         _deferred.reset(token)
         if flush:
             for instance in pending.values():
-                index_object(instance)
+                if callable(instance):
+                    instance()  # a rename's dependents, see _on_related_save
+                else:
+                    index_object(instance)
 
 
 def _on_save(sender, instance, **kwargs):
@@ -637,10 +759,149 @@ def _on_delete(sender, instance, **kwargs):
     unindex(sender, instance.pk)
 
 
+# ─── renames ───────────────────────────────────────────────────────────────
+#
+# A row's entry carries the names of related rows - a device's role and
+# platform, an interface's device - in its body, facets and context. When
+# one of those is renamed, the rows that point at it are rewritten: a
+# handful inline, a large fan-out on the low queue. The nightly rebuild
+# still catches what a bulk update() bypasses.
+
+# The attributes an entry reads off a related row (see _facet_values, _display).
+_NAME_ATTRS = ("name", "slug", "model", "cid", "ssid", "cidr", "prefix", "ip_address", "label")
+# Above this many dependent rows the rewrite is queued instead of run inline.
+_CASCADE_INLINE = 2000
+
+_links_cache: dict | None = None
+
+
+def _cascade_links() -> dict:
+    """``{related model: [(spec slug, fk attname), ...]}`` - every one-hop
+    foreign key whose target's name an entry shows or matches on."""
+    global _links_cache
+    if _links_cache is not None:
+        return _links_cache
+    out: dict = {}
+    for slug, spec in SPECS.items():
+        try:
+            model = apps.get_model(spec.model)
+        except LookupError:
+            continue
+        heads = {p.split(".")[0] for p in (*spec.body, *spec.facets, spec.subtitle or "")
+                 if "." in p}
+        heads |= {p for p in spec.facets if "." not in p}
+        heads |= set(_FACET_RELATIONS) | {attr for attr, _key in _CONTEXT_RELATIONS}
+        tenant_head = (spec.tenant or "").split(".")[0]
+        for head in sorted(heads):
+            if not head or head == tenant_head:
+                continue
+            try:
+                f = model._meta.get_field(head)
+            except Exception:  # noqa: BLE001 - a property, not a field
+                continue
+            if not (f.is_relation and f.concrete and (f.many_to_one or f.one_to_one)):
+                continue
+            links = out.setdefault(f.related_model, [])
+            if (slug, f.attname) not in links:
+                links.append((slug, f.attname))
+    _links_cache = out
+    return out
+
+
+def _name_attrs(model) -> tuple[str, ...]:
+    names = []
+    for attr in _NAME_ATTRS:
+        try:
+            f = model._meta.get_field(attr)
+        except Exception:  # noqa: BLE001
+            continue
+        if f.concrete and not f.is_relation:
+            names.append(f.attname)
+    return tuple(names)
+
+
+def _snapshot(instance) -> tuple:
+    deferred_fields = instance.get_deferred_fields()
+    return tuple(None if a in deferred_fields else getattr(instance, a, None)
+                 for a in _name_attrs(type(instance)))
+
+
+def _on_related_init(sender, instance, **kwargs):
+    instance._search_names = _snapshot(instance)
+
+
+def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
+    """Rewrite the entries of every row pointing at ``label``/``pk``; the
+    number of rows written. Fan-outs above ``inline_max`` go to the queue."""
+    try:
+        related = apps.get_model(label)
+    except LookupError:
+        return 0
+    total = 0
+    for slug, attname in _cascade_links().get(related, []):
+        spec = SPECS[slug]
+        model = apps.get_model(spec.model)
+        if inline_max is not None and (
+            model._default_manager.filter(**{attname: pk})[: inline_max + 1].count() > inline_max
+        ):
+            _enqueue_dependents(label, pk)
+            return total
+    for slug, attname in _cascade_links().get(related, []):
+        spec = SPECS[slug]
+        total += _reindex(slug, spec, apps.get_model(spec.model), **{attname: pk})
+    return total
+
+
+def _enqueue_dependents(label: str, pk) -> None:
+    def go():
+        try:
+            import django_rq
+
+            django_rq.get_queue("low").enqueue(reindex_dependents, label, str(pk),
+                                               job_timeout=3600)
+        except Exception:  # noqa: BLE001 - the nightly rebuild catches up
+            logger.warning("search index: could not queue the rewrite after a rename",
+                           exc_info=True)
+
+    transaction.on_commit(go)
+
+
+def _cascade(label: str, pk) -> None:
+    try:
+        reindex_dependents(label, pk, inline_max=_CASCADE_INLINE)
+    except Exception:  # noqa: BLE001 - the index must not break a save
+        logger.exception("search index: failed to rewrite the rows of %s %s", label, pk)
+
+
+def _on_related_save(sender, instance, created=False, **kwargs):
+    if kwargs.get("raw"):
+        return
+    before = getattr(instance, "_search_names", None)
+    now = _snapshot(instance)
+    instance._search_names = now
+    if created or before is None or before == now:
+        return
+    label = instance._meta.label_lower
+    pending = _deferred.get()
+    if pending is not None:
+        pending[("cascade", label, str(instance.pk))] = (
+            lambda label=label, pk=instance.pk: _cascade(label, pk))
+        return
+    _cascade(label, instance.pk)
+
+
 def connect_signals() -> None:
-    from django.db.models.signals import post_delete, post_save
+    from django.db.models.signals import post_delete, post_init, post_save
 
     for model in indexed_models():
         key = model._meta.label_lower
         post_save.connect(_on_save, sender=model, dispatch_uid=f"search:save:{key}", weak=False)
         post_delete.connect(_on_delete, sender=model, dispatch_uid=f"search:delete:{key}", weak=False)
+    for model in _cascade_links():
+        if not _name_attrs(model):
+            continue
+        key = model._meta.label_lower
+        post_init.connect(_on_related_init, sender=model, dispatch_uid=f"search:init:{key}",
+                          weak=False)
+        post_save.connect(_on_related_save, sender=model,
+                          dispatch_uid=f"search:rename:{key}", weak=False)

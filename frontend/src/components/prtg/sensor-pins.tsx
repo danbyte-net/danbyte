@@ -40,6 +40,7 @@ import {
   seriesFor,
   trendOf,
 } from "./channel-view"
+import { usePrtgQueriesEnabled } from "./group-picker"
 import type { PrtgParent } from "./sensors-tab"
 import { TileCorner } from "./tile-corner"
 
@@ -105,6 +106,7 @@ export function sensorParent(s: PrtgSensor): PrtgParent | null {
  * caller has no grant on pins - the Overview simply shows no card. */
 export function usePins(parent: PinParent | null) {
   const qs = parent ? parentQuery(parent) : ""
+  const prtgOn = usePrtgQueriesEnabled()
   return useQuery({
     queryKey: ["prtg-pins", qs],
     queryFn: async () => {
@@ -117,7 +119,7 @@ export function usePins(parent: PinParent | null) {
         throw e
       }
     },
-    enabled: !!parent,
+    enabled: !!parent && prtgOn,
     staleTime: 60_000,
   })
 }

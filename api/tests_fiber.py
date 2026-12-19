@@ -17,6 +17,19 @@ from .models import (
 )
 from .topology_views import cable_strand_path
 
+#: The front-port / rear-port ``type`` enum of the community device-type
+#: library schema (schema/generated_schema.json), which follows NetBox.
+LIBRARY_PORT_TYPES = (
+    "8p8c", "8p6c", "8p4c", "8p2c", "6p6c", "6p4c", "6p2c", "4p4c", "4p2c", "gg45",
+    "tera-4p", "tera-2p", "tera-1p", "110-punch", "bnc", "f", "n", "mrj21", "fc",
+    "fc-pc", "fc-upc", "fc-apc", "lc", "lc-pc", "lc-upc", "lc-apc", "mu", "mu-pc",
+    "mu-upc", "mu-apc", "lsh", "lsh-pc", "lsh-upc", "lsh-apc", "lx5", "lx5-pc",
+    "lx5-upc", "lx5-apc", "mpo", "mtrj", "sc", "sc-pc", "sc-upc", "sc-apc", "st", "cs",
+    "sn", "mdc", "sma-905", "sma-906", "urm-p2", "urm-p4", "urm-p8", "splice", "usb-a",
+    "usb-b", "usb-c", "usb-mini-a", "usb-mini-b", "usb-micro-a", "usb-micro-b",
+    "usb-micro-ab", "other",
+)
+
 User = get_user_model()
 
 
@@ -283,8 +296,29 @@ class FrontPortPositionsTests(_Base):
         vals = {c["value"] for c in data["front_port_types"]}
         self.assertIn("lc-duplex", vals)
         self.assertIn("mpo-12", vals)
+        # A copper panel's punch-down rear, as NetBox names it.
+        self.assertIn("110-punch", vals)
         self.assertEqual(data["connector_fibers"]["lc-duplex"], 2)
         self.assertEqual(data["connector_fibers"]["mpo-12"], 12)
+        # Every front/rear port type of the community device-type library
+        # schema (and NetBox) is offered under its own slug.
+        self.assertLessEqual(set(LIBRARY_PORT_TYPES), vals)
+        # Danbyte's own extras stay.
+        self.assertLessEqual({"lc-duplex", "lc-apc-duplex", "sc-duplex", "mpo-8",
+                              "mpo-16", "mpo-24"}, vals)
+        for duplex in ("cs", "sn", "mdc"):
+            self.assertEqual(data["connector_fibers"][duplex], 2)
+        self.assertNotIn("lc-upc", data["connector_fibers"])
+
+    def test_new_connector_types_have_a_medium(self):
+        from .cable_connect import connector_media
+
+        for t in ("lc-upc", "sc-pc", "fc-apc", "mu", "lsh-apc", "lx5-upc", "cs", "sn",
+                  "mdc", "mpo", "urm-p4", "sma-905", "splice"):
+            self.assertEqual(connector_media(t), "fibre", t)
+        for t in ("6p4c", "4p4c", "tera-1p", "n"):
+            self.assertEqual(connector_media(t), "copper", t)
+        self.assertEqual(connector_media("usb-c"), "")
 
     def test_strand_modelling_setting(self):
         resp = self.client.post(
@@ -512,3 +546,74 @@ class SplitterTests(_Base):
         graph, names = self._trace_names(("interface", olt_if))
         self.assertFalse(graph["complete"])
         self.assertNotIn("ont-1", names)
+
+
+class FiberAndTenantGroupWriteRbacTests(APITestCase):
+    """#552: saving the fibre palette and adding tenant groups need a grant;
+    tenant membership or view rights alone are refused."""
+
+    def setUp(self):
+        from auth_api.models import UserProfile
+
+        from .models import Site
+
+        self.org = Organization.objects.create(name="Acme", slug="acme")
+        self.tenant = Tenant.objects.create(org=self.org, name="Acme", slug="acme")
+        self.site = Site.objects.create(tenant=self.tenant, name="s1")
+        self.user = User.objects.create_user("member", password="x")
+        UserProfile.objects.create(user=self.user).tenants.add(self.tenant)
+        self.client.force_login(self.user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+
+    def _grant(self, types, actions, sites=None):
+        from auth_api.models import ObjectPermission
+
+        g = ObjectPermission.objects.create(
+            name="g" + str(ObjectPermission.objects.count()),
+            object_types=types, actions=actions,
+        )
+        g.users.add(self.user)
+        if sites:
+            g.sites.set(sites)
+        return g
+
+    def _save_palette(self):
+        return self.client.post(
+            "/api/fiber-settings/",
+            {"colors": [{"name": "X", "hex": "#111111"}]}, format="json",
+        )
+
+    def test_member_without_grant_cannot_save_palette(self):
+        self.assertEqual(self._save_palette().status_code, 403)
+        self.assertEqual(self.client.get("/api/fiber-settings/").status_code, 200)
+        self.assertNotEqual(FiberSettings.for_tenant(self.tenant).colors[0]["name"], "X")
+
+    def test_viewer_cannot_save_palette(self):
+        self._grant(["*"], ["view"])
+        self.assertEqual(self._save_palette().status_code, 403)
+
+    def test_site_limited_cable_change_cannot_save_palette(self):
+        self._grant(["cable"], ["view", "change"], sites=[self.site])
+        self.assertEqual(self._save_palette().status_code, 403)
+
+    def test_cable_change_saves_palette(self):
+        self._grant(["cable"], ["change"])
+        self.assertEqual(self._save_palette().status_code, 200)
+        self.assertEqual(FiberSettings.for_tenant(self.tenant).colors[0]["name"], "X")
+
+    def test_member_and_viewer_cannot_add_tenant_group(self):
+        from core.models import TenantGroup
+
+        url = "/api/tenant-groups/"
+        self.assertEqual(self.client.post(url, {"name": "g1"}, format="json").status_code, 403)
+        self._grant(["*"], ["view"])
+        self.assertEqual(self.client.post(url, {"name": "g2"}, format="json").status_code, 403)
+        self.assertFalse(TenantGroup.objects.exists())
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_tenantgroup_add_creates_group(self):
+        self._grant(["tenantgroup"], ["view", "add"])
+        resp = self.client.post("/api/tenant-groups/", {"name": "g1"}, format="json")
+        self.assertEqual(resp.status_code, 201, resp.content)

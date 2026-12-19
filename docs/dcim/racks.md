@@ -15,8 +15,9 @@ familiar front/rear diagram showing what's mounted in each rack unit.
 3. Optionally assign a **site**, a **rack role**, and tags.
 4. Optionally record the cabinet's **outer width / depth (mm)** - the physical
    footprint including the frame. These drive the 3D room view and scaled
-   drawings; left blank, plausible defaults are used (depth 1000 mm, width
-   derived from the rail width plus a 150 mm frame).
+   drawings; left blank, the 3D view takes the rack type's, else plausible
+   defaults (depth 1000 mm, width derived from the rail width plus a 150 mm
+   frame).
 
 Picking a [**rack type**](#rack-types) fills the height, width, outer
 dimensions, weight budget, power budget and cooling from the cabinet model in
@@ -55,8 +56,10 @@ devicetype-library's `rack-types/` folder - single files, pasted YAML, uploads,
 or a `/tree/` link to a manufacturer - through the same import the device types
 use. The model, width, height, starting unit, top-down numbering, outer width
 and depth (converted from inches when the file uses them) and load budget come
-across; the form factor, outer height, the rack's own weight and mounting depth
-aren't held on a rack type, and the import report lists them as skipped. The
+across, and the form factor and mounting depth become the
+[Look](#look)'s frame and rail depth. The outer height and the rack's own
+weight aren't held on a rack type, and the import report lists them as
+skipped. A file may also carry a `look:` block with the Look's fields. The
 library has no power or cooling figures, but a file of your own may add
 Danbyte's keys: `max_power_w` and `cooling_capacity_w` (whole watts) and
 `cooling_capability` (`air`, `hybrid`, `liquid` or `immersion`). A value that
@@ -79,6 +82,61 @@ devices at the rack's site** - without it the rack is refused wholly (no
 half-created rack). The stamp is create-only: re-saving a rack never
 duplicates its strips. Deleting a rack type never touches racks or devices
 (and is refused with a conflict while racks still use it).
+
+### Look
+
+The **Look** card on the rack type and rack forms says what the
+[3D view](#the-rack-in-3d) builds the rack as:
+
+| Field | Values | Default |
+|---|---|---|
+| Frame | Cabinet, 4-post, 2-post, Wall cabinet | Cabinet |
+| Rail depth | front to rear rail, mm | derived from the outer depth |
+| Front door, Rear door | None, Perforated, Glass, Solid, Split perforated, Split solid | Perforated / Split perforated |
+| Hinge | Left, Right (as you face the door) | Left |
+| Side panels | yes / no | yes |
+| Top | Vented, Solid, Fans, Brush, None | Vented |
+| Base | Plinth, Casters, Feet, Base plate, None | Plinth |
+| Colour | Black, Grey, White or a custom hex colour | Black |
+| Kit | a [rack kit](model-packs.md#rack-kits) from a model pack | none: Danbyte's own drawing |
+| Blanking fill | yes / no | no |
+
+Doors, hinge, side panels and top apply to cabinets and wall cabinets; an
+open 4-post or 2-post frame has none.
+
+A rack type holds a value for each. A **rack** holds the same fields as
+overrides: left blank (the form's *Type's* option) a field takes its rack
+type's value, so changing the type changes every rack that didn't set it;
+a rack without a type takes the defaults. The rack page's Look card shows
+the values the rack is drawn with, the inherited ones muted. A rack can set
+a kit of its own but can't take away its type's; pick a kit-less rack type
+for that.
+
+**Blanking fill** draws blanking panels in the rack's empty front units in
+3D, so a cabinet looks finished. They are drawing only: never devices,
+never counted in space or utilisation. A pack's `BLANK-1U` / `BLANK-2U`
+[accessory types](model-packs.md#rack-accessories) give them their look,
+for a reader who may view pluggables; otherwise they are plain panels.
+Two empty units next to each other take one 2U panel when there is a 2U
+model. Each panel goes in from the front like an eared device: its ears'
+back on the front rail's face. A blanking panel you record as a device
+stays a real device.
+
+The **Blanks** toggle on the 3D toolbars (the rack's 3D view, and the
+floor plan's **Display** menu in 3D) hides the fill everywhere for you; on,
+each rack shows the fill its Look asks for. It is kept in this browser.
+
+The API carries the fields under their names (`frame`, `rail_depth_mm`,
+`front_door`, `rear_door`, `hinge`, `side_panels`, `top`, `base`, `colour`,
+`kit` / `kit_id`, `blanking_fill`) on the rack type, the rack (null =
+the type's) and the `rack_type` a rack embeds. A rack's `look` is the
+resolved set, with `inherited` naming the fields that came from its type
+or the defaults. Rack types and racks are audited, Look changes included.
+
+!!! note "New in 0.21"
+    Racks used to be one drawn cabinet with smoked-glass doors. A rack with
+    no Look of its own now draws its type's, else the defaults above:
+    perforated doors, split at the rear.
 
 #### Syncing a rack with its type
 
@@ -111,6 +169,17 @@ is applied. Syncing twice does nothing the second time.
 `POST /api/racks/{id}/sync-from-type/` is the same operation
 (`apply`, plus `dims` / `accessories` to narrow it); without `apply` it is
 a dry run that returns the diff.
+
+## Work on several racks at once
+
+Tick racks in the **Racks** list to bring up the selection bar:
+
+- **Print labels**: one label per rack, from a rack
+  [label template](../features/label-templates.md). Shown when a rack template exists.
+- **Export**: the selected racks as CSV, JSON or YAML.
+- **Delete**: Danbyte first shows what would go. A rack that still holds
+  devices is skipped with the reason, as when you delete one rack; remove
+  or move its devices first.
 
 ## Move a rack to another site
 
@@ -261,8 +330,388 @@ know which channel they're in, so neither view claims otherwise.
 The elevation grows a slim **rail lane on each side** of the U grid listing
 that rail's strips (click one to open it; **+** hangs a new one with the
 rack and rail pre-picked), and the 3D room draws the strip on the cabinet's
-flank. **0U gear never counts against used units** - including 0U types
+flank. In a rack built from a [kit](model-packs.md#rack-kits) with 0U
+channels, the strip is seated on the kit's channel on its side (the left
+rail is the one the rack draws on the left without a kit) at its channel's
+end, rear by default, with the kit's PDU bracket behind it; up close it
+draws its device type's 3D model there when it has one. Without a kit, or
+without a channel there, it stands where it always did. A 0U device in a rack with neither a unit nor a side mount takes the
+rails in turn in 3D, by name - the first on the left, the next on the
+right - so it stands in its rack instead of not at all. **0U gear never counts against used units** - including 0U types
 parked at a U position, which previously (and wrongly) charged a full unit.
+
+A side-mounted device can also name the **0U channel** it sits in, one of
+the rack's [pathways](#pathways): the device form's **0U channel** lists
+the rack's shown channels on the strip's rail and, with a face, at that
+face (`mount_pathway_id` on the device, a row of `/api/rack-pathways/`;
+or `mount_pathway_key`, the channel's key, which pins the row for an
+inherited channel itself; blank clears it). A power cord to a strip in a
+channel is [proposed](#cable-ways) along that channel.
+The channel must be on the device's rail side and, when the device has a
+face, at that face. Moving the device to another rack or taking away its
+side mount clears it. Without one the device is placed exactly as above.
+
+## Pathways {#pathways}
+
+The rack page's **Pathways** tab lists where cables run in the rack: its
+vertical cable managers and corner channels, horizontal managers, cable
+**entries** (roof cut-outs, brush grommets, floor and side-panel openings)
+and **0U channels** (where vertical PDUs mount), with the **Cables** whose
+recorded [way](#cable-ways) runs through each (a link to them). The 3D
+views draw them, and the cables along them ([In 3D](#cable-ways-3d)).
+
+| Kind | Where | Size |
+|---|---|---|
+| Vertical | side (left, right), face (front, rear, full depth), units | inner width × depth, mm |
+| Horizontal | face, units (or its device in the units) | inner width × depth, mm |
+| Entry | roof, floor or side panel; across from the centre and back from the front, mm | opening width × height, mm |
+| 0U channel | side, face (front, rear), units, offset above the first unit and depth behind the front rail, mm | |
+
+Each has a type (finger, D-ring, channel, lacing bar for managers; open,
+brush, gland, sealed for entries), a fill limit (the usable share of its
+cross-section, 40 % unless set) and optionally a name, a description and
+the cable manager model it is.
+
+**Where they come from.** Each row's **Source**:
+
+- **Kit**: the rack's [kit](model-packs.md#rack-kits) names them, fitted to
+  the rack: vertical ones run its full height, a full-depth manager grows
+  with its depth, a 0U channel keeps the units it leaves free at the top,
+  and an entry keeps its place as a share of the roof or base. Entries come
+  with the roof and base the [Look](#look) uses (none for Top *None*). The
+  vertical managers a kit's racks have from the start are the ones its
+  `kit.yaml` lists under `pathways: installed:`; a kit that lists none
+  installs a cabinet's front managers and rear corner channels, and on
+  other frames one per side - rear first, then full depth, then front. The
+  others are **add-ons**, hidden until shown.
+- **Default**: a rack without a kit, or with a kit imported before 0.21,
+  gets its frame's: a cabinet a front vertical manager each side, two rear
+  corner channels, a roof and a floor entry and two rear 0U channels; a
+  wall cabinet a roof and a floor entry; a 2-post a vertical finger manager
+  each side; an open 4-post none.
+- **Type**: added on the rack type's **Pathways** tab, for every rack of
+  the type.
+- **Manual**: added on this rack.
+
+**Inheritance.** The rack type's tab changes its kit's or frame's pathways
+for all its racks, and the rack's tab changes them, or the type's, for this
+rack, like the Look: **Edit** an inherited pathway and only what you change
+is kept on the rack (*Changed*), the rest keeps following the kit, so a
+pack re-import that resizes a kit's channel resizes it on every rack that
+didn't. **Hide** takes one away (and **Show** brings back an add-on),
+**Reset** undoes the changes. A pathway the kit no longer has stays listed
+as *Not in kit* while the rack still has changes on it; delete them there.
+Kit, default and type pathways are only stored for a rack once changed or
+pointed at; the list is worked out each time.
+
+**Where they are.** Each pathway also has its place in the rack (`geo`, in
+mm: across from the centre seen from the front, back from the front, up
+from the floor), where the 3D views draw it and the [ways](#cable-ways) run.
+A kit's manager stands where its part is in the kit's reference rack: as far
+in from the nearer side panel (an open frame: beside its posts), a front one
+as far behind the front, a rear one as far from the rear, a full-depth one
+both, and up the pathway's units; its inside is its `path` empty's. A kit
+imported before Danbyte stored the places is read from its model once (and
+cached); a re-import stores them. A pathway without a kit part, a default
+or one of a type or rack stands where its frame has room: a cabinet's
+between the rail opening and the side panel, a 2-post's outside its posts,
+an entry where its across and back say, a 0U channel at its depth.
+
+**Checks.** A vertical or 0U channel needs its side and face, an entry its
+surface; a 0U channel is at the front or the rear; a 2-post frame's
+managers are full depth; an open frame has no entries; a side-panel entry
+needs side panels. Units stay inside the rack's, and a shown pathway may not
+overlap another of its kind on the same side and face (full depth meets both
+faces; 0U channels at different depths may share units). A vertical
+manager's model is a 0U [cable manager](model-packs.md#rack-accessories);
+its type and size come from the model unless set.
+
+**Permissions.** Pathways are the *Rack pathways* object type, scoped by the
+rack's site. A rack type's rows have no site: readable to all who may view
+them, written only by users not bound to sites, and they need change on rack
+types too. Every row is audited.
+
+**API.** `GET /api/rack-pathways/resolved/?rack=<id>` (or
+`?rack_type=<id>`) is the merged list: `frame`, `kit`, `units`,
+`fill_limit_pct` (the default) and `items`, each with its `key`, `source`
+(`kit`, `default`, `type`, `manual`), `id` (this level's row, or null),
+`kind`, `subkind`, `side`, `face`, `surface`, `u_from`, `u_to`,
+`offset_mm`, `depth_mm`, `x_mm`, `y_mm`, `inner_w_mm`, `inner_d_mm`,
+`fill_limit_pct`, `label`, `hidden`, `addon`, `orphan`, `overridden` (the
+fields changed), `accessory_type`, `device` and, for a 0U channel,
+`devices`. `/api/rack-pathways/` holds the rows (`?rack=`, `?rack_type=`):
+`rack_id` or `rack_type_id`, and `key` for one that changes an inherited
+pathway (`path:vertical:left:rear`, `entry:top:roof`,
+`channel:0u:right:rear`, `type:<id>`), else `kind` for one of its own. On
+a row with a `key` a blank or null field inherits and `hidden` is true,
+false or null (inherit). The owner and key never change.
+`POST /api/rack-pathways/pin/` with `{rack_id, key}` returns the rack's row
+for that pathway, making it (201) when there is none. On a rack, each
+resolved item also has `cables`: the recorded cable ways through it, of the
+cables the reader may view (absent without a grant on cable ways).
+
+### On the elevation {#pathways-elevation}
+
+Tick **Pathways** in the [elevation](#rack-elevations)'s **Display ▾** to draw
+the rack's shown pathways on its 2D faces (off by default; your browser
+keeps the choice):
+
+- **Vertical managers and 0U channels** are bars in a strip beside each
+  rail, over their units: a face's own and the full-depth ones, managers
+  nearest the rails, channels (dashed) outside them. Each says its type
+  (*Finger*, *Channel*, *0U*), its source (*Kit*, *Default*, *Type*,
+  *Manual*) and a pin when the rack has its row.
+- **Horizontal managers** sit dashed in their units over the gear, marked
+  with a cable icon.
+- **Roof and floor entries** are marks above and below the units, at their
+  place across the rack.
+
+With **Fill** (next to Pathways, the 3D views' choice) the managers and
+entries take the fill overlay's colour from the cables recorded through
+them ([In 3D](#cable-ways-3d)); otherwise they stay grey. Hidden pathways
+and rows left from a kit are only on the Pathways tab.
+
+Press a pathway to open it in the panel beside the faces: the Pathways
+tab's form (an inherited one keeps only what you change), with **Reset**,
+**Hide** and **Delete** where the tab offers them. Who may not change
+pathways sees what it is, and no drag handles or add spots.
+
+- **Add**: press an empty unit in a strip - the dashed lane at its outer
+  edge is always free - for a vertical manager over the free units there
+  (a 0U channel where a manager already runs), an empty unit of the rack
+  for a horizontal manager, or the roof or floor for an entry. The form
+  opens with that side, face, units or place filled in.
+- **Drag** a bar's top or bottom end to other units, or a horizontal
+  manager (one not tied to a device) to free units: it saves at once, as a
+  device dragged on the elevation does. The From and To fields do the same
+  from the keyboard.
+
+The SVG and PDF [exports](#export) draw the devices only; Render's PNG is
+a picture of the screen, so it has the pathways when they are on.
+
+## Cable ways {#cable-ways}
+
+A cable's **way** is the pathways it runs along inside a rack: from its
+port, maybe through the horizontal manager next to it, along a vertical
+manager to the far port's unit or to the rack's top or bottom, and out of a
+roof or floor entry. The cable page's **Way** card shows it per rack the
+cable is in, as one chain:
+
+```
+Gi1/0/12 → Right rear → Roof rear-right → tray OH-A
+```
+
+with its length, the end it is (A, B, or A + B for both ends in this rack)
+and its state: **Proposed**, **Recorded** (*Automatic* when Danbyte
+recorded it), **Dismissed**, or **Out of date** (a pathway it names is gone
+or hidden, the cable's ends in the rack changed, or the port's device moved
+to another unit, face or side since it was recorded). **Show in rack** opens
+the rack's 3D view with the cable's way lit.
+
+- **Accept** records the proposal; **Change** opens the hops: one of the
+  rack's shown pathways each, in order, and for a vertical manager or a 0U
+  channel the units it enters and leaves at; **Dismiss** records that this
+  rack has no way to propose; **Reset** removes a recorded or dismissed
+  way, so the proposal shows again.
+- A way someone sets is *manual*: it is never replaced. An automatic one
+  follows the cable's ends.
+
+**Propose or record.** Settings → Floor plans → **Cable ways**, per
+tenant: *Propose* (the default) shows the worked-out way on the cable until
+someone accepts it, and it counts (Pathways tab, lengths) only then.
+*Record automatically* records it when the cable is made or its ends
+change; when the ends change again, an automatic way is worked out again.
+In Propose mode an accepted automatic way whose proposal changes goes back
+to Proposed.
+
+Every writer of cable ends counts, not only the cable form and the API: a
+switch stack's [auto-connected](virtual-chassis.md) cables, imports and
+integrations too. **A device that moves** - another unit, face, rack, half
+or 0U channel - refreshes its cables' ways the same way: an automatic way
+is worked out again (recorded again in Record mode; back to Proposed in
+Propose mode when it changed), and a manual one is kept but shows **Out of
+date**.
+
+### How a way is proposed
+
+Only shown pathways take part, and a rack with none (an open 4-post
+without pathways) gets no proposal. For each end the engine reads:
+
+- **the port's unit**: its device's middle unit (a 0U device's channel's
+  middle);
+- **its face and side**: from the port's photo marker, the face it is on
+  (a rear-facing device's front ports are at the rack's rear) and the half
+  of the faceplate it is in, seen from the front; without a marker, the
+  face is a guess from its kind (interfaces, front and console ports at the
+  device's front; rear ports and power at its rear) and the side unknown.
+
+Then, of every way that serves the port, the one with the fewest
+compromises, then the shortest, then by pathway key - so the same cable
+always gets the same proposal:
+
+- a vertical manager on the port's side at the port's face (or full
+  depth), reaching the port's unit; one on the other side counts as a
+  compromise, a full-depth one as a small one;
+- the horizontal manager at or next to the port's units on its face, when
+  there is one, first;
+- **both ends in one rack**: the manager reaching both units; front to rear
+  prefers a full-depth manager, else crosses the depth; two ports next to
+  one horizontal manager go through it alone;
+- **a power cord to a 0U PDU**: across to the PDU's channel (its
+  `mount_pathway`, else the rack's channel on its rail and face); a PDU's
+  own cord runs along its channel and out;
+- **out of the rack**: to the top of the manager and the roof entry, or
+  the bottom and the floor entry, by where the room route meets the rack
+  (below); with no route, the first entry there is; without entries (an
+  open frame), out of the top of the manager;
+- no manager reaches the port: straight to the entry.
+
+The next distinct ways are offered as **alternatives**
+(`accept/` with `alternative`). Each way carries short **reasons**:
+
+| Reason | |
+|---|---|
+| `side-left`, `side-right` | The port's half of its face. |
+| `side-guessed`, `face-guessed` | Not known from a photo marker. |
+| `other-side` | No manager on the port's side. |
+| `full-depth`, `crosses-depth` | Front to rear. |
+| `horizontal-manager` | Through the horizontal manager next to the port. |
+| `pdu-channel` | Along or to a PDU's 0U channel. |
+| `exit-overhead`, `exit-underfloor`, `exit-default`, `exit-against-route` | The way out. |
+| `no-vertical`, `no-entry`, `same-rack` | |
+
+### Lengths and the room route {#cable-way-lengths}
+
+A way's length is its run in the rack, square (across, front to back and up
+and down), through the pathways' [places](#pathways): a unit is 44.45 mm
+from unit 1 where the 3D rack stands it (its kit's, else 100 mm up), the
+ports a little in front of the front rail (behind the rear one), and the
+roof entries at the rack's height.
+
+When the cable has a stored [floor-plan route](../features/floor-plans.md#lengths)
+between racks, the route's first or last tray at each rack chooses the way
+out: a tray at or above half the rack's height means the **roof** entry
+(overhead), below it the **floor** entry (underfloor or on the floor). With
+a recorded way, the route's drop at that end runs from the entry (the
+rack's top, or the floor) to the tray instead of from the port, and the
+way's own length adds:
+
+```
+length = route run + level changes
+       + (way A + entry A ↔ first tray) + (way B + last tray ↔ entry B)
+       + service loop × 2, then + slack %, rounded up to the step
+```
+
+An end without a recorded way keeps the floor plan's own drop. For a cable
+with both ends in one rack the estimate is its way, by the same rules.
+Recording or changing a way re-measures the cable's stored routes, and a
+cable length a route computed follows; a length a person entered is never
+changed. The Way card shows the estimate.
+
+### Permissions and API
+
+Ways are the *Cable ways* object type, scoped by the rack's site, and the
+cable must be one the reader may view; site roles get it. Every way is
+audited.
+
+- `GET /api/cable-ways/summary/?cable=<id>` (and `POST
+  /api/cable-ways/propose/` with `{cable_id}`, the same): `mode`, `racks`
+  (each `rack`, `end`, `ports`, `route` - `{exit, elevation_mm, tray}` from
+  the stored route, or null - `proposal` with `hops`, `exit`, `points`,
+  `length_mm`, `reasons`, `alternatives`, and the stored `way`), `orphans`
+  (ways of racks the cable left) and `length` (`length_mm`, `ways`,
+  `route`, `run_mm`, `drop_a_mm`, `drop_b_mm`, `way_a_mm`, `way_b_mm`,
+  `extra_mm`, `slack_mm`). Nothing is written.
+- `POST /api/cable-ways/accept/` `{cable_id, rack_id, alternative?}`
+  records the proposal (an automatic way); `POST /api/cable-ways/dismiss/`
+  `{cable_id, rack_id}` records a dismissed one.
+- `/api/cable-ways/` (`?cable=`, `?rack=`, `?pathway=`, `?state=`): a way
+  is `cable_id`, `rack_id`, `state` (`recorded` or `dismissed`), `hops`
+  (`[{key or pathway_id, enter_u, leave_u}]`) and, optionally, `exit`
+  (`top`, `bottom`, `side`; an entry as the last hop says it, and a way
+  between two ports in one rack ends at the far `port`). The hops must be
+  the rack's shown pathways, an entry last, a run's units inside the
+  pathway and joining the hop before; `points` (mm in the rack: across
+  from the centre, back from the front, up from the floor), `length_mm`
+  and `end` are worked out. Every hop is stored with its pathway's row
+  (`pathway`, pinned for an inherited one) and its `key`.
+- A cable's `ways` (on `/api/cables/<id>/`) sums them up; `/api/cables/
+  ?pathway=<row id>` lists the cables with a recorded way through one.
+
+### In 3D {#cable-ways-3d}
+
+The rack's 3D view and the floor plan's 3D room draw each rack's pathways and
+the cables along their ways:
+
+- **Managers and entries.** A kit's vertical managers stand in their
+  [places](#pathways), stretched to their units; an add-on only once it is
+  shown. Horizontal managers are devices, drawn by their models. A kit's
+  roof and plinth carry their entries' cut-outs and brushes. A manager's
+  cover (a kit part `<manager>:cover`, spec §14 v1.16) is left off while the
+  ways are shown, see-through while they are ghosted and closed while they
+  are hidden. Without a kit, and for pathways of a type or a rack, Danbyte
+  draws its own: a thin channel open on the side its cables enter (with
+  fingers at their pitch for a finger manager or D-ring), and an entry as a
+  framed opening with its brush.
+- **Cables along their ways.** Each stored way starts where its port's
+  seated cord ends - the tail of the plug the device's model draws, in the
+  cord's jackets and colour - or, with no cord drawn, at the port's own
+  anchor past a plug's reach. From there it runs on along the tail by a
+  bend's clearance, then down to a lane just under the panel's port rows
+  (over the top row when the run heads up and the tail does not hang
+  down), along that lane in front of the plugs to its manager, into it,
+  along it, and to the far port the same way mirrored, or under the roof
+  (over the floor) to its entry and out. Cords off one panel fan out a
+  cable's width apart in depth, then in height, the one nearest the
+  manager innermost, so they read as a bundle. In the rack view a cord's
+  tail that no shown way continues ends in a short taper. Cables sharing a
+  manager lie side by side in its inside, in lanes fixed by cable, one
+  diameter apart and never outside it. Colour is the cable's; thickness
+  its outer diameter, else its type's (Cat6 6.1 mm, fibre 3 mm, a DAC
+  4.5 mm, a power cord 8 mm).
+  **Recorded** ways are solid; **proposed** ones see-through, as they count
+  for nothing until accepted. Dismissed ways draw nothing. A way that names a
+  pathway the rack no longer shows skips that hop.
+- **Near and far.** Up close each cable is drawn; further off each manager's
+  cables are one bundle, as thick as their cross-sections together.
+- **In the room** a cable with a way leaves its rack by the entry and the
+  room's run carries on from there along its trays to the other rack's entry,
+  so it reads as one cable, rack → tray → rack. A cable without a way, or with
+  **Cable ways** on *Hide*, runs port to port as before.
+- **Cable ways: Show / Ghost / Hide** (the rack view's toolbar; the room's
+  View menu) - Ghost draws the cables see-through with the managers and
+  entries solid. Kept in this browser, shared by both views.
+- **Fill** marks each manager with a narrow strip down its front, coloured
+  by how full it is: the recorded cables' cross-sections over its inside
+  times its fill limit - green, amber from 70 %, red past the limit. The
+  manager itself keeps its colour; a roof or floor entry takes the colour. Indicative only: it uses type diameters where a
+  cable records none; the [Pathways](#pathways) tab's counts are the record.
+- **Trace.** Click a cable in a rack (or a run in the room) to pick it: the
+  cable itself becomes the highlight - its real path through both racks
+  and the trays drawn as one tube in the trace colour, never thinner on
+  screen than about 6 px however far off, and unlit so no shadow hides it.
+  Where it runs behind a cabinet, a panel or other gear it still shows,
+  faint and see-through, so you see both where it goes and that it is
+  behind something. The other cables and ways step back to a faint ghost.
+  A ring marks each end port with a short label (**A** / **B** ·
+  device · port). When the cable's
+  [trace](cabling.md#tracing-a-connection) carries on through patch
+  panels (front and rear ports), the other cables of that path drawn in
+  the view are traced with it and each panel it passes is a numbered ring
+  (1, 2, …). On a pick one bright band runs along it once from A to B;
+  after that it stands still (with reduced motion on, there is no band).
+  The card has **Fit** - the camera frames the whole traced path, looking
+  at its ports - and, with panels on the path, **‹ ›** to step the camera
+  from one panel to the next (the card names the panel and its ports). A
+  click elsewhere or **Esc** lets it go. The trace colour is the theme's
+  `--syntax-number` violet, kept apart from the blue the app uses for a
+  selection and from the usual jacket colours.
+
+`manage.py propose_cable_ways --tenant <slug> [--rack <name or id>]
+[--cable <id>]` prints the way it would propose for each cable with an end
+in those racks, its length and reasons; nothing is written without
+`--apply`, which records them (Record automatically) or stores them as
+proposals to accept (Propose). Manual and dismissed ways are kept.
 
 ## Rack elevations
 
@@ -279,14 +728,15 @@ searchable list of the rack's devices. Three
 | Mode | Shows |
 |---|---|
 | **Names** | Clean labeled blocks (position, name, height). |
-| **Images** | The device type's [rack-face image](device-catalog.md#rack-face-images) stretched across the block, name overlaid. |
+| **Images** | The device type's [rack-face image](device-catalog.md#rack-face-images) stretched across the block, name overlaid. Gear without ears and with a recorded width or height is drawn at its size instead, centred on its lowest unit ([rack mounting](device-catalog.md#rack-mounting)). |
 | **Render** | The type's **faceplate drawn as hardware** (the same mm-true port rendering as the device page), whole rack at true proportions. |
 
 **Display ▾**, after the modes, holds the drawing's ticks: **Text** (Images
 and Render) writes the names over the photos and drawings, so a photo-real
 rack stays clean when you want it to; **Ports** draws each device's live
-ports - see [below](#live-ports-on-the-elevation); and **Show** picks the
-gear to show. On a narrow screen the button is its icon.
+ports - see [below](#live-ports-on-the-elevation); **Pathways** draws the
+rack's [pathways](#pathways-elevation) to edit, with **Fill** beside it;
+and **Show** picks the gear to show. On a narrow screen the button is its icon.
 
 **Depth-aware faces:** a device mounts on one face, but if its device type is
 **full depth** (the default) it fills the other face too, and shows its
@@ -380,6 +830,12 @@ one request while the Overview is open (the
   card - or a right-click on it - sets the part's
   [status](devices.md#part-status); the rest of the part is edited on the
   device.
+- **Right-click** a port for the device's port menu - connect a cable,
+  trace, disconnect, reserve, mark connected, edit - and a module bay on a
+  photo for its module menu (install, replace, edit, remove), the
+  [device page's menus](devices.md#right-click-menus), each item shown only
+  when you may do it. The [rack in 3D](#the-rack-in-3d) offers the same on its
+  devices' photo ports, mapped model ports and module bays.
 - Every block shows its **ports in use** over its counted ports - `38 / 48`,
   in all three modes, on the face the device is mounted on only - by the
   [port counting rule](devices.md#what-counts-as-a-port): ports cabled or
@@ -421,13 +877,40 @@ devices you can view.
 **2D | 3D**, first on the Elevation toolbar, swaps the drawing for the rack in
 3D (`?viz=3d` keeps it in the URL) - the same cabinet, devices and photo
 faceplates as the floor plan's [3D room](../features/floor-plans.md#the-3d-room-view),
-this rack alone. Drag to turn it and scroll to zoom toward the pointer; **Front** and **Rear**
+this rack alone. Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does; **Front** and **Rear**
 look straight at either face, and a double-click on a device frames it.
 Ports on the photos are coloured as the room colours them - cabled by
 speed, free faint, disabled grey, live SNMP where it is polled - and a port
 held for a cable shows amber. Click a device or a port for its card;
 **PNG** saves the view. The view draws at the quality picked in a floor
-plan's 3D View menu on this device. Cables are not drawn in this view yet.
+plan's 3D View menu on this device. **Pluggables** and **Stacks** choose
+how the parts in model ports and a switch stack's
+[stack cables](virtual-chassis.md#in-3d) draw (**Show**, **Ghost** or
+**Hide**, kept in this browser), and **Blanks** shows or hides the
+[blanking fill](#look). **Cable ways** and **Fill** draw the rack's
+[cables along their ways](#cable-ways-3d) and how full its managers are;
+`?cable=<id>` (the Way card's **Show in rack**) opens it with that cable's
+way lit.
+
+The cabinet is built from its [Look](#look): its frame, doors, side
+panels, top, base and colour, from its rack kit's parts when it has one.
+A kit's split doors and side panels keep their frame members at their real
+size on any rack, glass doors are see-through, and with **U numbers** on
+the rack's own numbering is printed on the kit's U strips, on every post.
+**Click a door to open it**: it swings out on its hinge side, and a split
+door's leaves open one at a time; click it again to close it. Open doors
+are yours alone and last until the page reloads - nothing is saved. With
+reduced motion set in the system, doors snap open. A closed door catches
+the click, so open it before picking a device behind it, or use **Cutaway**
+or **X-ray**, which draw no doors. The shell modes keep their meaning:
+**Solid** draws the doors and panels, **Cutaway** the frame only, **X-ray**
+the frame up close and an outline far off.
+
+Gear stands on the rails: a front-mounted device's faceplate on the front
+rail, a rear-mounted one's on the rear rail (**Rail depth** behind the
+front one), and on a 2-post frame both on the one mid-depth rail. A device
+fitted at its type's mid or rear ear position stands out from the rail by
+that position's offset - see [Rack mounting](device-catalog.md#rack-mounting).
 
 Racks roll up **power**: supply is every *primary* power
 feed delivered to the rack (volts × amps × max-utilisation%,
@@ -450,8 +933,8 @@ in W below 1 kW) and turns red when over; a rack drawing power with neither
 a feed nor a PDU rating says *No feed*. The floor plan's tile popover and
 rack panel read the same figure, and so does the racks list's **Power**
 column, with a bar in front: it is offered in the list's **Columns** menu,
-hidden until you tick it, and sorts by how much of the supply the demand
-takes.
+hidden until you tick it. The list pages on the server, which works the
+figure out for the page's racks only, so the column does not sort.
 
 The rack's **Power feeds** tab lists the feeds delivered to it, the same rows
 as the feeds list; tick them to edit or delete several at once (see
@@ -468,8 +951,8 @@ immersion hardware the rack takes - air-cooled gear goes in any rack - and a
 device it does not take is refused. See [Cooling](../features/cooling.md).
 
 The racks list offers **Ports** and **Panel ports** the same way - hidden
-until ticked, each a bar and *in use / counted* (`46 / 48`), sorting by the
-share in use and opening the Port utilization page on the rack. Counting
+until ticked, each a bar and *in use / counted* (`46 / 48`), opening the
+Port utilization page on the rack; like **Power**, neither sorts. Counting
 ports costs the list a few queries, so it asks for them
 (`?include=ports`) only while one of the two is shown.
 
@@ -610,10 +1093,20 @@ PDU inlet, its power feed) is one you can view.
 
 `GET /api/racks/{id}/scene/` returns the rack alone for a 3D view. It is the
 same object a [floor plan's](../features/floor-plans.md#the-3d-room-view) 3D
-scene carries for a rack tile: size, numbering and outer dimensions, plus the
+scene carries for a rack tile: size, numbering and outer dimensions (its
+type's when the rack has none), plus the
 positioned and side-mounted devices with their photos, port markers, power
 component names and the feed type of each PDU. The devices are limited to the
-ones you can view.
+ones you can view. `pathways` are its shown pathways with their places
+(`key`, `source`, `kind`, `subkind`, `side`, `face`, `surface`, `u_from`,
+`u_to`, `inner_w_mm`, `inner_d_mm`, `fill_limit_pct`, `label`, `addon` and
+`geo`: a manager's `x0`/`x1`, `y0`/`y1`, `z0`/`z1`, `cx`/`cy` (its inside's
+centre), `wall`, `open` and `pitch_mm`; an entry's `x`, `y`, `z`, `w`, `d`;
+a 0U channel's `x`, `y`, `z0`, `z1` - mm as above). `ways` are the stored
+recorded and proposed [cable ways](#cable-ways) through it of the cables you
+can view: `cable_id`, `label`, `color`, `type`, `outer_diameter_mm`, `end`,
+`state`, `source`, `exit`, `hops` and `ends` (each `end`, `device`, `port`
+and `kind`).
 
 ## API: the elevation as a PDF
 

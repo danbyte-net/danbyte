@@ -11,6 +11,7 @@ import { BarButton, BarTip } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 
 import { PortHud } from "./hud-cards"
+import type { Sel } from "./rack-mesh"
 import type { SceneTile } from "./world"
 
 /**
@@ -188,6 +189,23 @@ export interface CabinetPortRef {
   deviceId: string
   marker: string
   kind: string
+  /** Where the marker is: the front photo (default) or the device's 3D
+   * model (`FacePorts.model`). */
+  side?: "front" | "model"
+}
+
+/** The room's selection for a port on a device in a cabinet: on its front
+ * photo, or on its 3D model (`FacePorts.model`) - the port card reads the
+ * port from that side's list. */
+export function cabinetPortSelection(port: CabinetPortRef): Sel {
+  return {
+    kind: "port",
+    tileId: port.tileId,
+    deviceId: port.deviceId,
+    portName: port.marker,
+    portKind: port.kind,
+    portSide: port.side ?? "front",
+  }
 }
 
 /** A port as the hover store keys it. A marker's name can hold a slash
@@ -232,14 +250,7 @@ export function CabinetPortHud({
       {...card}
       device={d}
       position={cabinetPosition(cabinet.name, d)}
-      selection={{
-        kind: "port",
-        tileId: port.tileId,
-        deviceId: d.id,
-        portName: port.marker,
-        portKind: port.kind,
-        portSide: "front",
-      }}
+      selection={cabinetPortSelection(port)}
     />
   )
 }

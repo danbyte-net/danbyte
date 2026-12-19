@@ -35,7 +35,7 @@ imports, operator muscle memory, and external tooling carry over 1:1.
 | Serial / WAN | `t1`, `e1`, `t3`, `e3` |
 | Broadband (DSL / coax) | `xdsl`, `docsis`, `moca` |
 | PON | `bpon` → `50g-pon` (all ITU-T / IEEE generations) |
-| Stacking | Cisco StackWise family, Juniper VCP, Extreme SummitStack |
+| Stacking | Cisco StackWise family, Juniper VCP, Extreme SummitStack, HPE Aruba 2930 stacking, Dell stacking |
 | Other | `other` |
 
 **Fixed vs pluggable:** media-specific slugs (`10gbase-lr`) say *what the
@@ -43,6 +43,22 @@ link is*; transceiver slugs (`10gbase-x-sfpp`) say *what the port accepts*.
 Use the form-factor slug for switch ports that take optics, and the
 media-specific slug when the medium is fixed (RJ45, BiDi OLT/ONT ports,
 fixed-optic gear).
+
+## Power port type groups
+
+| Group | Examples |
+|---|---|
+| IEC 60320 | `iec-60320-c14`, `iec-60320-c20` |
+| NEMA (non-locking / locking) | `nema-5-15p`, `nema-l6-30p` |
+| DC | `dc-terminal`, `saf-d-grid` |
+| Stack power | `cisco-stackpower` |
+| Other | `hardwired`, `other` |
+
+**Stack power** is Danbyte's own (the standard vocabulary has none): a
+switch's power-sharing ports, such as the Catalyst 9300's `StackPower1/A` /
+`B`. They are power ports, not interfaces, because they carry power; the 3D
+views draw a stack's [StackPower cables](virtual-chassis.md#stackpower)
+between them.
 
 ## Cable type groups
 
@@ -92,8 +108,11 @@ Added in the 2026-07 expansion:
   in AI-fabric gear.
 - **SONET/SDH OC-3 → OC-3840** - legacy carrier/WAN links still in every
   telco inventory.
-- **Stacking media** (StackWise, VCP, SummitStack) - stack ports are cabled
-  ports; without a type they pollute "other".
+- **Stacking media** (StackWise, VCP, SummitStack, the HPE Aruba 2930
+  stacking module, Dell stacking ports) - stack ports are cabled ports;
+  without a type they pollute "other". A stack that runs over ordinary data
+  ports keeps their real type and marks them **Stack port** instead
+  ([interfaces](interfaces.md)).
 - **PON generations** `bpon`, `25g-pon`, `50g-pon` on top of the existing
   GPON/XGS-PON set - 50G-PON (ITU-T G.9804) is the current build-out edge.
 - **Wi-Fi 7 / LR-WPAN / MoCA / DOCSIS / 4G / 5G** - access-edge completeness.

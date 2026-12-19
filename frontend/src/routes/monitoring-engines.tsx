@@ -34,6 +34,7 @@ import { OutpostRootBadge } from "@/components/outpost-root-badge"
 import { OutpostVersions } from "@/components/outpost-versions"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useUrlSearch } from "@/lib/url-filters"
+import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/monitoring-engines")({
   component: MonitoringEnginesPage,
@@ -69,6 +70,10 @@ function MonitoringEnginesPage() {
   const driverOf = (e: MonitoringEngine) =>
     e.is_local ? undefined : driverKinds[e.kind]
   const qc = useQueryClient()
+  // Engines and the monitoring settings are tenant-admin writes; the
+  // package store is deployment-admin only, reads included. The server
+  // refuses both either way - this only keeps the controls off the page.
+  const { canManage, canManageDeployment } = useMe()
   const [search, setSearch] = useUrlSearch()
   const [adding, setAdding] = useState(false)
   const [enrollFor, setEnrollFor] = useState<MonitoringEngine | null>(null)
@@ -268,11 +273,11 @@ function MonitoringEnginesPage() {
     // Outpost-only row actions: (re)enroll, enable/disable, remove. The local
     // engine is built in, so it has none.
     actionsColumn<MonitoringEngine>({
-      canDelete: (e) => !e.is_local,
+      canDelete: (e) => canManage && !e.is_local,
       onDelete: (e) => remove.mutate(e),
       deleteLabel: "Remove engine",
       extra: (e) =>
-        e.is_local ? null : (
+        e.is_local || !canManage ? null : (
           <>
             {driverOf(e) && (
               <Button size="sm" variant="ghost" className="h-7 text-xs" asChild>
@@ -316,9 +321,11 @@ function MonitoringEnginesPage() {
         placeholder: "Filter by name, version…",
       }}
       add={
-        <Button size="sm" onClick={() => setAdding(true)}>
-          Add Outpost
-        </Button>
+        canManage ? (
+          <Button size="sm" onClick={() => setAdding(true)}>
+            Add Outpost
+          </Button>
+        ) : undefined
       }
       query={q}
     >
@@ -365,62 +372,66 @@ function MonitoringEnginesPage() {
               ]}
               searchPlaceholder="Search engines…"
               emptyText="No engines."
-              disabled={!settings.data}
+              disabled={!settings.data || !canManage}
               className="text-[13px]"
             />
           </div>
 
-          <form
-            className="space-y-2 rounded-lg border border-border bg-card p-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              saveRepo.mutate()
-            }}
-          >
-            <div>
-              <h3 className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                Outpost repo
-              </h3>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Source for the versions in the package store.
-              </p>
-            </div>
-            <Input
-              aria-label="Outpost repo URL"
-              className="h-9 font-mono text-xs"
-              placeholder="https://github.com/danbyte-net/danbyte-outpost"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-            />
-            <div className="flex gap-2">
+          {canManage && (
+            <form
+              className="space-y-2 rounded-lg border border-border bg-card p-4"
+              onSubmit={(e) => {
+                e.preventDefault()
+                saveRepo.mutate()
+              }}
+            >
+              <div>
+                <h3 className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  Outpost repo
+                </h3>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Source for the versions in the package store.
+                </p>
+              </div>
               <Input
-                aria-label="Outpost repo token"
+                aria-label="Outpost repo URL"
                 className="h-9 font-mono text-xs"
-                type="password"
-                placeholder={
-                  settings.data?.outpost_repo_token_set
-                    ? "token set - leave blank"
-                    : "token (private repo)"
-                }
-                value={repoToken}
-                onChange={(e) => setRepoToken(e.target.value)}
+                placeholder="https://github.com/danbyte-net/danbyte-outpost"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
               />
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                className="h-9 shrink-0 text-xs"
-                disabled={saveRepo.isPending}
-              >
-                Save
-              </Button>
-            </div>
-          </form>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Outpost repo token"
+                  className="h-9 font-mono text-xs"
+                  type="password"
+                  placeholder={
+                    settings.data?.outpost_repo_token_set
+                      ? "token set - leave blank"
+                      : "token (private repo)"
+                  }
+                  value={repoToken}
+                  onChange={(e) => setRepoToken(e.target.value)}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  className="h-9 shrink-0 text-xs"
+                  disabled={saveRepo.isPending}
+                >
+                  Save
+                </Button>
+              </div>
+            </form>
+          )}
         </div>
 
-        <div className="border-t border-border pt-6">
-          <OutpostVersions />
-        </div>
+        {canManageDeployment && (
+          <div className="border-t border-border pt-6">
+            <OutpostVersions />
+          </div>
+        )}
       </div>
 
       <AddOutpostDialog

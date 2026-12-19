@@ -1333,6 +1333,39 @@ class DeploymentFaviconApiTests(APITestCase):
         self.assertFalse(DeploymentSettings.load().favicon)
 
 
+@override_settings(ALLOWED_HOSTS=["danbyte.test"])
+class BrandingUrlPortTests(APITestCase):
+    """Behind nginx on a non-443 port (Docker's 8443) the branding URLs keep
+    working: same-origin paths, never an absolute URL that drops the port
+    (#557)."""
+
+    HOST = "danbyte.test:8443"
+
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            "admin", "admin@acme.com", "pw"
+        )
+        ds = DeploymentSettings.load()
+        ds.favicon.name = "branding/f.png"
+        ds.login_logo.name = "branding/logo.png"
+        ds.save()
+
+    def _check(self, body):
+        self.assertEqual(body["favicon_url"], "/media/branding/f.png")
+        self.assertEqual(body["login_logo_url"], "/media/branding/logo.png")
+
+    def test_me_before_sign_in(self):
+        self._check(self.client.get("/api/me/", HTTP_HOST=self.HOST).json())
+
+    def test_me_signed_in(self):
+        self.client.force_login(self.admin)
+        self._check(self.client.get("/api/me/", HTTP_HOST=self.HOST).json())
+
+    def test_deployment_settings(self):
+        self.client.force_login(self.admin)
+        self._check(self.client.get("/api/deployment/email/", HTTP_HOST=self.HOST).json())
+
+
 class HealthApiTests(APITestCase):
     def test_health_is_public_and_reports_version(self):
         # No auth - a load balancer / install-smoke hits it anonymously.

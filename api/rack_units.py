@@ -14,6 +14,31 @@ from __future__ import annotations
 
 from rest_framework.exceptions import ValidationError
 
+#: One rack unit (EIA-310), mm.
+U_MM = 44.45
+#: How far a rack-mounted type's recorded body height may pass its units:
+#: datasheets round 1U to 44.5 mm and 3U to 133.5 mm.
+HEIGHT_SLACK_MM = 0.5
+
+
+def body_height_error(u_height, height_mm, din_profiles=None) -> str | None:
+    """Why a rack-mounted type's body is too tall for its units (#560), or
+    None. A 0U type, a DIN-rail type (placed on its rails by its body size,
+    whatever ``u_height`` it was left at) or no height is never judged."""
+    if din_profiles:
+        return None
+    try:
+        u, h = float(u_height or 0), float(height_mm or 0)
+    except (TypeError, ValueError):
+        return None
+    if u <= 0 or h <= 0:
+        return None
+    most = u * U_MM
+    if h <= most + HEIGHT_SLACK_MM:
+        return None
+    return (f"Taller than its {u:g} U - a rack-mounted body is at most "
+            f"{most:.1f} mm.")
+
 
 def height(device_type) -> int:
     """Units a device of ``device_type`` takes at a position."""

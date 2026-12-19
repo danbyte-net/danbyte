@@ -23,6 +23,19 @@ export function usePrtgEnabled(): boolean {
   return !!toggles.data?.prtg
 }
 
+/** Whether an object page may ask the PRTG endpoints at all: not while the
+ * toggle list loads, not when it says PRTG is off (every PRTG endpoint then
+ * answers 404, #553). If the list can't be read, ask as before. */
+export function usePrtgQueriesEnabled(): boolean {
+  const toggles = useQuery({
+    queryKey: ["integrations-enabled"],
+    queryFn: () => api<Record<string, boolean>>("/api/integrations/enabled/"),
+    staleTime: 5 * 60_000,
+  })
+  if (toggles.isError) return true
+  return !!toggles.data?.prtg
+}
+
 /**
  * Pick the PRTG probe or group new devices go under. The list is what the
  * server kept from its last read of PRTG; the refresh button asks PRTG again.

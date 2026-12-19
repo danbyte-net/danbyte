@@ -58,6 +58,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { useObjectReportItem } from "@/components/object-report"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import {
   formatCustomValue,
   hasCustomValue,
@@ -156,6 +157,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
     | "dns"
     | "static-routes"
     | "flows"
+    | "documents"
     | "journal"
     | "history"
   >("overview")
@@ -401,6 +403,7 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
         ...(canDo("applicationflow", "view")
           ? [{ value: "flows", label: "Flows" }]
           : []),
+        { value: "documents", label: "Documents", count: p.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -484,6 +487,9 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
         <ApplicationFlowPane scope={{ kind: "prefix", id: p.id }} />
       </DetailTab>
 
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.prefix" objectId={p.id} />
+      </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.prefix" objectId={p.id} />
       </DetailTab>

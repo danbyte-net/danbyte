@@ -64,6 +64,16 @@ def _needs_column_default(field: models.Field) -> bool:
     return not field.has_db_default()
 
 
+#: Columns added without a default whose default a later migration of the
+#: same unreleased batch adds, so they ship together: (migration, model, field).
+FIXED_LATER = {
+    ("api.0306_module_bay_label", "modulebay", "label"),  # 0307
+    ("api.0306_module_bay_label", "modulebaytemplate", "label"),  # 0307
+    ("core.0072_deploymentsettings_whats_new", "deploymentsettings",
+     "version_first_seen"),  # 0074
+}
+
+
 def problems(loader: MigrationLoader | None = None,
              baseline: dict[str, str] | None = None,
              only_apps: set[str] | None = None) -> list[str]:
@@ -97,7 +107,8 @@ def problems(loader: MigrationLoader | None = None,
                         f"{where}: {op.model_name}.{op.name} is a NOT NULL foreign "
                         "key - make it nullable so processes still on the previous "
                         "release can insert")
-                elif not field.is_relation and _needs_column_default(field):
+                elif (not field.is_relation and _needs_column_default(field)
+                      and (where, op.model_name_lower, op.name) not in FIXED_LATER):
                     found.append(f"{where}: {op.model_name}.{op.name} - {HINT}")
             elif isinstance(op, ops.AlterField):
                 if op.model_name_lower in created or op.field.null:
@@ -139,3 +150,64 @@ class MigrationSafetyTests(SimpleTestCase):
         # Nullable columns are fine, and 0184 is only defaults.
         self.assertNotIn("availability_since", joined)
         self.assertNotIn("0184", joined)
+
+
+#: The database views, each with its module (``READS``, ``DROP_SQL``), its
+#: name and every app's leaf when it was added: every migration after these
+#: runs with the view in place, so a column the view reads is altered only
+#: with the view dropped around it.
+VIEWS = [
+    ("api.lifecycle_view", "api_lifecycle_entry",
+     {"api": "0298_port_stats_lifecycle", "compliance": "0010_vulnerabilities_rule"}),
+    ("api.inventory_view", "api_inventory_entry", {"api": "0299_stock_pool"}),
+]
+
+
+def view_problems(loader: MigrationLoader | None = None) -> list[str]:
+    """Migrations after a view's that alter, rename or remove a column the
+    view reads without dropping the view in the same migration -
+    PostgreSQL refuses them half-way through an upgrade."""
+    import importlib
+
+    loader = loader or MigrationLoader(None, ignore_no_migrations=True)
+    found = []
+    for module, view, baseline in VIEWS:
+        mod = importlib.import_module(module)
+        found += _view_problems(loader, view, baseline, mod.READS, mod.DROP_SQL)
+    return found
+
+
+def _view_problems(loader, view, baseline, reads_by_table, drop_sql) -> list[str]:
+    before: set = set()
+    for app, name in baseline.items():
+        if (app, name) in loader.graph.nodes:
+            before.update(loader.graph.forwards_plan((app, name)))
+    found = []
+    for key in sorted(loader.graph.nodes):
+        if key in before or key[0] not in baseline:
+            continue
+        migration = loader.graph.nodes[key]
+        drops = any(isinstance(op, ops.RunSQL) and drop_sql in str(op.sql)
+                    for op in migration.operations)
+        for op in migration.operations:
+            if not isinstance(op, (ops.AlterField, ops.RemoveField, ops.RenameField)):
+                continue
+            try:
+                model = apps.get_model(key[0], op.model_name)
+            except LookupError:
+                continue
+            reads = reads_by_table.get(model._meta.db_table, set())
+            name = getattr(op, "old_name", None) or op.name
+            try:
+                column = model._meta.get_field(name).column
+            except Exception:  # noqa: BLE001 - removed since
+                column = name
+            if (column in reads or f"{name}_id" in reads) and not drops:
+                found.append(f"{key[0]}.{key[1]}: {op.model_name}.{name} is read by "
+                             f"{view} - drop the view before and create it after")
+    return found
+
+
+class LifecycleViewMigrationTests(SimpleTestCase):
+    def test_columns_the_view_reads_are_altered_around_it(self):
+        self.assertEqual(view_problems(), [])

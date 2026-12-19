@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import { Scan } from "lucide-react"
 import * as THREE from "three"
 
@@ -29,6 +30,7 @@ import { InstallModuleDialog } from "@/components/device-modules-pane"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Loading } from "@/components/loading"
+import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -41,6 +43,7 @@ import {
 } from "@/components/ui/dialog"
 import { CableForm } from "@/components/cable-form"
 import { QueryError } from "@/components/query-error"
+import { StackCableCard } from "@/components/stack-cable-tools"
 import { useMe } from "@/lib/use-me"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 
@@ -49,6 +52,7 @@ import {
   cableRunBox,
   CablesLayer,
   CableTrace3D,
+  roomWayExits,
   useCablePaths,
 } from "./cable-trace-3d"
 import {
@@ -66,12 +70,18 @@ import { CabinetMesh } from "./cabinet-mesh"
 import { DeviceHud, PortHud, rackPortPosition } from "./hud-cards"
 import { PartMarkerMenu, useCanSetPartStatus } from "@/components/part-status"
 import type { PartMarkerAt } from "@/components/part-status"
+import { useDeviceMenus } from "@/components/model-viewer-menus"
+import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { FlyToRequest, NavApi } from "./camera-rig"
 import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { Room } from "./room"
 import type { DrawingFloor } from "./room"
 import { RackMesh } from "./rack-mesh"
+import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
+import { useDeviceLedsPayload } from "@/lib/use-device-leds"
+import { stackCableIds, stackOf } from "@/lib/stacks"
+import { useStacksMode } from "@/lib/stacks-pref"
 import type { Sel, ShellMode } from "./rack-mesh"
 import { RackHud } from "./rack-hud"
 import { roomStamp } from "./room-stamp"
@@ -100,6 +110,16 @@ import { useScene } from "./use-scene"
 import { BuildingLevels, RiserRuns, Roofline, Slab } from "./building"
 import { levelsBounds, placeLevels } from "./building-math"
 import { ExplodeDriver } from "./level-explode-3d"
+import { CordEndsContext } from "./cord-ends"
+import { StackCables, StackSceneContext, newStackScene } from "./stack-scene"
+import { CableWaysContext, WayTraceParts } from "./cable-ways-3d"
+import { TraceCard, TraceHighlight } from "./trace-highlight"
+import { TraceStore } from "./trace-store"
+import { CableWayStore } from "@/lib/cable-way-store"
+import type { CableWaysScene } from "./cable-ways-3d"
+import { useCableWaysMode } from "@/lib/cable-ways-pref"
+import type { StackScene } from "./stack-scene"
+import { CordEndStore } from "@/lib/cord-run"
 import { poseBounds, tilePose } from "../floorplan/tile-pose"
 import type { LevelMode } from "./building-math"
 import {
@@ -138,7 +158,7 @@ export interface Building3D {
  * cabinets at their tile positions (clickable devices at true U positions up
  * close), trays at their recorded elevations, monitoring beacons from the same
  * `/state/` poll the 2D canvas uses. Double-click a rack to fly the camera to
- * its front; `traceCableId` draws that cable's run as a marching line.
+ * its front; `traceCableId` traces that cable (trace-highlight).
  *
  * This module (and everything under `floorplan3d/`) is the ONLY place three.js
  * may be imported; the route loads it via `React.lazy` so the 3D stack stays
@@ -291,11 +311,60 @@ export default function FloorScene3D({
   // viewer's own switch (View menu) can clear the labels off this screen.
   const { faceplatePortLabels, faceplatePortLabelColor } = useMe()
   const portLabelsShown = usePortLabelsShown()
+  // One triangle budget for every model in the room - floor devices first,
+  // racked ones nearest first (rack-model-draw) - and one polled LED
+  // request for every device drawing a model.
+  const [modelBudget] = useState(newModelBudget)
+  const rackModelIds = useDrawnModelDevices(modelBudget)
+  const sceneTiles = scene.data?.tiles
+  const floorModelIds = useMemo(
+    () =>
+      (sceneTiles ?? []).flatMap((t) => (t.device?.model ? [t.device.id] : [])),
+    [sceneTiles]
+  )
+  const { devices: roomLeds, stacks: roomStacks } = useDeviceLedsPayload(
+    useMemo(
+      () => [...floorModelIds, ...rackModelIds],
+      [floorModelIds, rackModelIds]
+    )
+  )
+  // Switch stacks (stack-scene): their cables are drawn by the stack
+  // layer, as the viewer's Stacks choice says - never twice by the room's.
+  const [stackScene] = useState(newStackScene)
+  const stacksMode = useStacksMode()
+  const stackCables = useMemo(() => stackCableIds(roomStacks), [roomStacks])
   const [selection, setSelection] = useState<Sel | null>(null)
+  // A click on a port with a stack cable picks that cable (the card,
+  // stack-cable-tools).
+  const portSel = selection?.kind === "port" ? selection : null
+  useEffect(() => {
+    if (portSel?.deviceId && portSel.portName)
+      stackScene.links.selectPort(portSel.deviceId, portSel.portName)
+  }, [stackScene, portSel?.deviceId, portSel?.portName])
   // A right-click on a disk or a PSU: its part's statuses at the pointer.
   const canSetStatus = useCanSetPartStatus()
   const [partMenu, setPartMenu] = useState<PartMarkerAt | null>(null)
+  // A right-click on a port or a module bay (photo face or model): the
+  // device menus the 3D viewer opens. A write there redraws the room's
+  // cables and seated modules from the scene payload.
+  const deviceMenus = useDeviceMenus({
+    onChanged: () =>
+      void qc.invalidateQueries({ queryKey: ["floor-plan-scene"] }),
+  })
+  const onDeviceMenu = useCallback<OnDeviceMenu>(
+    (dev, target, at) => {
+      setPartMenu(null)
+      void deviceMenus.open(dev, target, at)
+    },
+    [deviceMenus.open]
+  )
   const [cableSel, setCableSel] = useState<string | null>(null)
+  // Cable ways (cable-ways-3d): the picked cable lights its way through
+  // the racks; a click on one in a rack opens its card like a run's.
+  const [waysStore] = useState(() => new CableWayStore())
+  const [traceStore] = useState(() => new TraceStore())
+  const waysMode = useCableWaysMode()
+  const pickWayRef = useRef<(id: string) => void>(() => {})
   /** An opened tray: near rail dropped in 3D, contents listed in the HUD. */
   const [traySel, setTraySel] = useState<string | null>(null)
   const flyToRef = useRef<FlyToRequest | null>(null)
@@ -410,6 +479,44 @@ export default function FloorScene3D({
   // outside the <Canvas>, and with frameloop="demand" a bare flyToRef
   // mutation would sit unnoticed until something else rendered a frame.
   const invalidateRef = useRef<(() => void) | null>(null)
+  // Where the room's drawn cords start their cables (cord-ends).
+  const [cordEnds] = useState(() => new CordEndStore())
+  const waysScene = useMemo<CableWaysScene>(
+    () => ({
+      store: waysStore,
+      cords: cordEnds,
+      trace: traceStore,
+      onPick: (id) => pickWayRef.current(id),
+    }),
+    [waysStore, cordEnds, traceStore]
+  )
+  // Where the racks' ways leave them: the room's runs carry on from there.
+  const wayExits = useMemo(
+    () =>
+      !scene.data || waysMode === "hide" ? null : roomWayExits(scene.data),
+    [scene.data, waysMode]
+  )
+  const wayCableIds = useMemo(
+    () =>
+      new Set(
+        (scene.data?.tiles ?? []).flatMap((t) =>
+          (t.rack?.ways ?? []).map((w) => w.cable_id)
+        )
+      ),
+    [scene.data]
+  )
+  const wayPicked =
+    waysMode !== "hide" && cableSel != null && wayCableIds.has(cableSel)
+  useEffect(() => {
+    waysStore.select(cableSel ?? traceCableId ?? null)
+  }, [waysStore, cableSel, traceCableId])
+  pickWayRef.current = (id: string) => {
+    setSelection(null)
+    setStructSel(null)
+    setTraySel(null)
+    setCableSel(id)
+    onOpenCable?.(id)
+  }
 
   // ── Cable building ─────────────────────────────────────────────────────────
   // `connecting` holds the resolved A end while the user picks the far end in
@@ -594,7 +701,8 @@ export default function FloorScene3D({
   // first, then isolation, then the selection - flying back to the whole
   // plan (the connect flow's own Esc wins while it is arming, and an open
   // dialog keeps its Esc to itself).
-  const dialogOpen = !!modal || !!installBay || !!partEdit || !!partMenu
+  const dialogOpen =
+    !!modal || !!installBay || !!partEdit || !!partMenu || deviceMenus.isOpen
   useEffect(() => {
     const editable = (t: EventTarget | null) =>
       t instanceof Element &&
@@ -1053,366 +1161,396 @@ export default function FloorScene3D({
           setFocusOn(false)
         }}
       >
-        <ExplodeDriver store={explodeStore} />
-        <Room
-          scene={data}
-          xray={shellMode === "xray"}
-          ceiling={showCeiling}
-          drawingFloor={drawingFloor}
-          muted={muteBackground}
-          slab={!(building && levels.length > 1 && building.mode !== "only")}
-        />
-        {building && levels.length > 1 && building.mode !== "only" && (
-          <>
-            <Slab scene={data} sink />
-            <BuildingLevels
-              levels={levels}
-              explode={explodeStore}
-              onGo={building.onGoLevel}
-              ghostWalls={showCables}
-              muted={muteBackground}
-            />
-            {roofLevel && roofLevel !== activeLevel && (
-              <Roofline placement={roofLevel} explode={explodeStore} />
-            )}
-            {showCables && (
-              <RiserRuns
+        <RoomContexts cordEnds={cordEnds} stacks={stackScene} ways={waysScene}>
+          <ExplodeDriver store={explodeStore} />
+          <Room
+            scene={data}
+            xray={shellMode === "xray"}
+            ceiling={showCeiling}
+            drawingFloor={drawingFloor}
+            muted={muteBackground}
+            slab={!(building && levels.length > 1 && building.mode !== "only")}
+          />
+          {building && levels.length > 1 && building.mode !== "only" && (
+            <>
+              <Slab scene={data} sink />
+              <BuildingLevels
                 levels={levels}
                 explode={explodeStore}
-                selectedId={cableSel}
-                onSelect={(id) => {
-                  setSelection(null)
-                  setStructSel(null)
-                  setTraySel(null)
-                  setCableSel(id)
-                  onOpenCable?.(id)
-                }}
+                onGo={building.onGoLevel}
+                ghostWalls={showCables}
+                muted={muteBackground}
               />
-            )}
-          </>
-        )}
-        {cameraViews.length > 0 && (
-          <CameraFanMeshes plan={plan} views={cameraViews} />
-        )}
-        {areas.map((a) => (
-          <AreaFloorMesh
-            key={a.id}
-            plan={plan}
-            area={a}
-            selected={structSel?.kind === "area" && structSel.id === a.id}
-            onPick={(ids, frame) => {
-              // Floor inside an area: what a click into nothing does, and
-              // the area (the innermost under the pointer) as the target.
-              const hit = smallestArea(areas, ids, plan)
-              setSelection(null)
-              setConnecting(null)
-              setCableSel(null)
-              setTraySel(null)
-              setFocusOn(false)
-              setStructSel(hit ? { kind: "area", id: hit.id } : null)
-              const box = hit && frame ? areaBox(plan, hit) : null
-              if (box) navRef.current?.frame(box.min, box.max)
-            }}
-          />
-        ))}
-        {shownRacks.map((t) => (
-          <RackMesh
-            key={t.id}
-            plan={plan}
-            tile={t}
-            check={liveState?.tiles[t.id]?.check ?? null}
-            tint={tints?.get(t.id) ?? null}
-            highlighted={!!pointTileIds?.has(t.id)}
-            selection={selection}
-            attention={attention}
-            showUNumbers={showUNumbers}
-            showNames={showNames}
-            namesScope={namesScope}
-            namesAtEdge={namesAtEdge}
-            portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
-            portLabelColor={faceplatePortLabelColor}
-            showAirflow={showAirflow}
-            shellMode={shellMode}
-            ghosted={
-              (focusOn && !!selection && selection.tileId !== t.id) ||
-              !!recedeTileIds?.has(t.id)
-            }
-            focusDeviceId={
-              focusOn && selection?.tileId === t.id
-                ? (selection.deviceId ?? null)
-                : null
-            }
-            onSelect={handleSelect}
-            onLegend={onLegend}
-            onPortMenu={
-              canSetStatus
-                ? (sel, at) =>
-                    sel.deviceId &&
-                    sel.portName &&
-                    setPartMenu({
-                      ...at,
-                      deviceId: sel.deviceId,
-                      marker: sel.portName,
-                      side: sel.portSide === "model" ? undefined : sel.portSide,
-                    })
-                : undefined
-            }
-            onFlyTo={(target, position) => {
-              flyToRef.current = { target, position }
-              setViewSide("front")
-            }}
-          />
-        ))}
-        {shownCabinets.map((t) => (
-          <CabinetMesh
-            key={t.id}
-            plan={plan}
-            tile={t}
-            check={liveState?.tiles[t.id]?.check ?? null}
-            selected={
-              selection?.tileId === t.id && selection.kind === "cabinet"
-            }
-            ghosted={
-              (focusOn && !!selection && selection.tileId !== t.id) ||
-              !!recedeTileIds?.has(t.id)
-            }
-            xray={shellMode === "xray"}
-            attention={attention}
-            doorOpen={openDoors.has(t.id)}
-            selectedDeviceId={
-              selection?.tileId === t.id &&
-              (selection.kind === "device" || selection.kind === "port")
-                ? (selection.deviceId ?? null)
-                : null
-            }
-            selectedPort={
-              selection?.tileId === t.id &&
-              selection.kind === "port" &&
-              selection.deviceId &&
-              selection.portName
-                ? { deviceId: selection.deviceId, marker: selection.portName }
-                : null
-            }
-            // A hold on a port inside draws amber, as on the rack page.
-            markReserved
-            portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
-            portLabelColor={faceplatePortLabelColor}
-            onSelect={handleSelect}
-            onHover={hoverStore.set}
-            onSelectDevice={(tileId, deviceId) =>
-              handleSelect({ kind: "device", tileId, deviceId })
-            }
-            onHoverDevice={hoverCabinetDevice}
-            onSelectPort={(tileId, deviceId, marker) =>
-              handleSelect({
-                kind: "port",
-                tileId,
-                deviceId,
-                portName: marker.name,
-                portKind: marker.kind,
-                portSide: "front",
-              })
-            }
-            onHoverPort={hoverCabinetPort}
-            onPortMenu={
-              canSetStatus
-                ? (_, deviceId, marker, at) =>
-                    setPartMenu({
-                      ...at,
-                      deviceId,
-                      marker: marker.name,
-                      side: "front",
-                    })
-                : undefined
-            }
-            onLegend={onLegend}
-            onFlyTo={(target, position) => {
-              flyToRef.current = { target, position }
-              setViewSide("front")
-            }}
-          />
-        ))}
-        {data.trays.map((tr) => (
-          <TrayMesh
-            key={tr.id}
-            plan={plan}
-            tray={tr}
-            areas={scene.data.raised_floors}
-            junctions={trayJointPoints}
-            selected={traySel === tr.id}
-            onSelect={(id) => {
-              setSelection(null)
-              setStructSel(null)
-              setCableSel(null)
-              setTraySel((cur) => (cur === id ? null : id))
-            }}
-          />
-        ))}
-        {/* One plate per joint, at scene level: a crossing belongs to both
-            runs, so drawing it per tray would stack two in one place. */}
-        {trayJoints.map((j, i) => {
-          const owner = data.trays.find((t) => t.id === j.trayIds[0])
-          if (!owner) return null
-          return (
-            <TrayJunctionMesh
-              key={`joint-${i}`}
-              at={j.at}
-              y={trayElevationM(plan, owner, scene.data.raised_floors)}
-              color={owner.color || undefined}
-            />
-          )
-        })}
-        {raisedPads.map((rg) => (
-          <RaisedFloorMesh
-            key={rg.rows[0].id}
-            plan={plan}
-            region={rg}
-            // X-ray lifts every raised floor - the plenum is half the point.
-            peek={
-              floorPeek ||
-              shellMode === "xray" ||
-              rg.rows.some((r) => liftedIds.has(r.id))
-            }
-            onToggleLift={(ids) =>
-              setLiftedIds((prev) => {
-                const next = new Set(prev)
-                const lifted = ids.some((id) => next.has(id))
-                for (const id of ids)
-                  if (lifted) next.delete(id)
-                  else next.add(id)
-                return next
-              })
-            }
-          />
-        ))}
-        {showWalls &&
-          (scene.data.walls ?? []).map((wl) => (
-            <WallMesh
-              key={wl.id}
+              {roofLevel && roofLevel !== activeLevel && (
+                <Roofline placement={roofLevel} explode={explodeStore} />
+              )}
+              {showCables && (
+                <RiserRuns
+                  levels={levels}
+                  explode={explodeStore}
+                  selectedId={cableSel}
+                  onSelect={(id) => {
+                    setSelection(null)
+                    setStructSel(null)
+                    setTraySel(null)
+                    setCableSel(id)
+                    onOpenCable?.(id)
+                  }}
+                />
+              )}
+            </>
+          )}
+          {cameraViews.length > 0 && (
+            <CameraFanMeshes plan={plan} views={cameraViews} />
+          )}
+          {areas.map((a) => (
+            <AreaFloorMesh
+              key={a.id}
               plan={plan}
-              wall={wl}
-              mode={shellMode === "xray" ? "ghost" : "solid"}
-              selected={structSel?.kind === "wall" && structSel.id === wl.id}
-              onPick={(frame) => {
+              area={a}
+              selected={structSel?.kind === "area" && structSel.id === a.id}
+              onPick={(ids, frame) => {
+                // Floor inside an area: what a click into nothing does, and
+                // the area (the innermost under the pointer) as the target.
+                const hit = smallestArea(areas, ids, plan)
                 setSelection(null)
+                setConnecting(null)
                 setCableSel(null)
                 setTraySel(null)
                 setFocusOn(false)
-                setStructSel({ kind: "wall", id: wl.id })
-                const box = frame ? wallBox(plan, wl) : null
+                setStructSel(hit ? { kind: "area", id: hit.id } : null)
+                const box = hit && frame ? areaBox(plan, hit) : null
                 if (box) navRef.current?.frame(box.min, box.max)
               }}
             />
           ))}
-        {/* Unlinked / non-rack tiles as ghost massing - a typed tile holds
-            its ground before any object is linked ("build in advance"). */}
-        {scene.data.tiles
-          .filter(
-            (t) =>
-              !t.is_zone &&
-              !t.rack &&
-              !t.cabinet &&
-              !isPlacedDevice(t) &&
-              !hiddenTileIds?.has(t.id) &&
-              (!isolation || isolation.ids.has(t.id))
-          )
-          .map((t) => (
-            <TileGhostMesh
-              key={`ghost-${t.id}`}
+          {shownRacks.map((t) => (
+            <RackMesh
+              key={t.id}
               plan={plan}
               tile={t}
-              showName={!readableNames}
-              selected={selection?.kind === "tile" && selection.tileId === t.id}
+              check={liveState?.tiles[t.id]?.check ?? null}
+              tint={tints?.get(t.id) ?? null}
+              highlighted={!!pointTileIds?.has(t.id)}
+              selection={selection}
+              attention={attention}
+              showUNumbers={showUNumbers}
+              showNames={showNames}
+              namesScope={namesScope}
+              namesAtEdge={namesAtEdge}
+              portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
+              portLabelColor={faceplatePortLabelColor}
+              showAirflow={showAirflow}
+              shellMode={shellMode}
               ghosted={
                 (focusOn && !!selection && selection.tileId !== t.id) ||
                 !!recedeTileIds?.has(t.id)
               }
-              onSelect={(at) => {
-                handleSelect({ kind: "tile", tileId: t.id })
-                onOpenTile?.(t.id, at)
+              focusDeviceId={
+                focusOn && selection?.tileId === t.id
+                  ? (selection.deviceId ?? null)
+                  : null
+              }
+              onSelect={handleSelect}
+              onLegend={onLegend}
+              onDeviceMenu={onDeviceMenu}
+              onPortMenu={
+                canSetStatus
+                  ? (sel, at) =>
+                      sel.deviceId &&
+                      sel.portName &&
+                      setPartMenu({
+                        ...at,
+                        deviceId: sel.deviceId,
+                        marker: sel.portName,
+                        side:
+                          sel.portSide === "model" ? undefined : sel.portSide,
+                      })
+                  : undefined
+              }
+              onFlyTo={(target, position) => {
+                flyToRef.current = { target, position }
+                setViewSide("front")
+              }}
+              leds={roomLeds}
+              budget={modelBudget}
+            />
+          ))}
+          {shownCabinets.map((t) => (
+            <CabinetMesh
+              key={t.id}
+              plan={plan}
+              tile={t}
+              check={liveState?.tiles[t.id]?.check ?? null}
+              selected={
+                selection?.tileId === t.id && selection.kind === "cabinet"
+              }
+              ghosted={
+                (focusOn && !!selection && selection.tileId !== t.id) ||
+                !!recedeTileIds?.has(t.id)
+              }
+              xray={shellMode === "xray"}
+              attention={attention}
+              doorOpen={openDoors.has(t.id)}
+              selectedDeviceId={
+                selection?.tileId === t.id &&
+                (selection.kind === "device" || selection.kind === "port")
+                  ? (selection.deviceId ?? null)
+                  : null
+              }
+              selectedPort={
+                selection?.tileId === t.id &&
+                selection.kind === "port" &&
+                selection.deviceId &&
+                selection.portName
+                  ? { deviceId: selection.deviceId, marker: selection.portName }
+                  : null
+              }
+              // A hold on a port inside draws amber, as on the rack page.
+              markReserved
+              portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
+              portLabelColor={faceplatePortLabelColor}
+              onSelect={handleSelect}
+              onHover={hoverStore.set}
+              onSelectDevice={(tileId, deviceId) =>
+                handleSelect({ kind: "device", tileId, deviceId })
+              }
+              onHoverDevice={hoverCabinetDevice}
+              onSelectPort={(tileId, deviceId, marker) =>
+                handleSelect({
+                  kind: "port",
+                  tileId,
+                  deviceId,
+                  portName: marker.name,
+                  portKind: marker.kind,
+                  portSide: "front",
+                })
+              }
+              onSelectModelPort={(tileId, deviceId, pk) =>
+                handleSelect({
+                  kind: "port",
+                  tileId,
+                  deviceId,
+                  portName: pk.port.marker,
+                  portKind: pk.port.kind ?? "interface",
+                  portSide: "model",
+                })
+              }
+              onHoverPort={hoverCabinetPort}
+              leds={roomLeds}
+              budget={modelBudget}
+              onDeviceMenu={onDeviceMenu}
+              onPortMenu={
+                canSetStatus
+                  ? (_, deviceId, marker, at) =>
+                      setPartMenu({
+                        ...at,
+                        deviceId,
+                        marker: marker.name,
+                        side: "front",
+                      })
+                  : undefined
+              }
+              onLegend={onLegend}
+              onFlyTo={(target, position) => {
+                flyToRef.current = { target, position }
+                setViewSide("front")
               }}
             />
           ))}
-        {/* Devices placed on the floor: their rack-unit box or 3D model. */}
-        <FloorDevicesLayer
-          scene={data}
-          tiles={data.tiles.filter(
-            (t) =>
-              isPlacedDevice(t) &&
-              !hiddenTileIds?.has(t.id) &&
-              (!isolation || isolation.ids.has(t.id))
-          )}
-          checks={(id) => liveState?.tiles[id]?.check ?? null}
-          selection={selection}
-          focusTileId={focusOn && selection ? selection.tileId : null}
-          recedeTileIds={recedeTileIds}
-          showNames={!readableNames}
-          onSelect={handleSelect}
-          onFlyTo={(target, position) => {
-            flyToRef.current = { target, position }
-            setViewSide("front")
-          }}
-          onTooDetailed={setTooDetailed}
-        />
-        <PlanTextDriver bus={textBus} />
-        <PlanTextLayer
-          bus={textBus}
-          items={activeTexts}
-          plan={plan}
-          readable={readableNames}
-          walls={sceneData?.walls}
-        />
-        {building &&
-          levels.length > 1 &&
-          building.mode !== "only" &&
-          levels
-            .filter((lv) => lv.look === "solid")
-            .map((lv) => (
-              <LevelPlanText
-                key={`text-${lv.floor.id}`}
-                placement={lv}
-                explode={explodeStore}
-                bus={textBus}
-                show={textShow}
-                readable={readableNames}
+          {data.trays.map((tr) => (
+            <TrayMesh
+              key={tr.id}
+              plan={plan}
+              tray={tr}
+              areas={scene.data.raised_floors}
+              junctions={trayJointPoints}
+              selected={traySel === tr.id}
+              onSelect={(id) => {
+                setSelection(null)
+                setStructSel(null)
+                setCableSel(null)
+                setTraySel((cur) => (cur === id ? null : id))
+              }}
+            />
+          ))}
+          {/* One plate per joint, at scene level: a crossing belongs to both
+            runs, so drawing it per tray would stack two in one place. */}
+          {trayJoints.map((j, i) => {
+            const owner = data.trays.find((t) => t.id === j.trayIds[0])
+            if (!owner) return null
+            return (
+              <TrayJunctionMesh
+                key={`joint-${i}`}
+                at={j.at}
+                y={trayElevationM(plan, owner, scene.data.raised_floors)}
+                color={owner.color || undefined}
+              />
+            )
+          })}
+          {raisedPads.map((rg) => (
+            <RaisedFloorMesh
+              key={rg.rows[0].id}
+              plan={plan}
+              region={rg}
+              // X-ray lifts every raised floor - the plenum is half the point.
+              peek={
+                floorPeek ||
+                shellMode === "xray" ||
+                rg.rows.some((r) => liftedIds.has(r.id))
+              }
+              onToggleLift={(ids) =>
+                setLiftedIds((prev) => {
+                  const next = new Set(prev)
+                  const lifted = ids.some((id) => next.has(id))
+                  for (const id of ids)
+                    if (lifted) next.delete(id)
+                    else next.add(id)
+                  return next
+                })
+              }
+            />
+          ))}
+          {showWalls &&
+            (scene.data.walls ?? []).map((wl) => (
+              <WallMesh
+                key={wl.id}
+                plan={plan}
+                wall={wl}
+                mode={shellMode === "xray" ? "ghost" : "solid"}
+                selected={structSel?.kind === "wall" && structSel.id === wl.id}
+                onPick={(frame) => {
+                  setSelection(null)
+                  setCableSel(null)
+                  setTraySel(null)
+                  setFocusOn(false)
+                  setStructSel({ kind: "wall", id: wl.id })
+                  const box = frame ? wallBox(plan, wl) : null
+                  if (box) navRef.current?.frame(box.min, box.max)
+                }}
               />
             ))}
-        {readableNames && (
-          <ReadableNames3D
-            textBus={textBus}
-            plan={plan}
-            tiles={namedTiles}
-            icons={readableIcons}
-            callouts={readableCallouts}
-            pinned={() => [selection?.tileId, hoverStore.get()]}
-            summaries={summaryStore}
-          />
-        )}
-        {showCables && (
-          <CablesLayer
-            planId={planId}
+          {/* Unlinked / non-rack tiles as ghost massing - a typed tile holds
+            its ground before any object is linked ("build in advance"). */}
+          {scene.data.tiles
+            .filter(
+              (t) =>
+                !t.is_zone &&
+                !t.rack &&
+                !t.cabinet &&
+                !isPlacedDevice(t) &&
+                !hiddenTileIds?.has(t.id) &&
+                (!isolation || isolation.ids.has(t.id))
+            )
+            .map((t) => (
+              <TileGhostMesh
+                key={`ghost-${t.id}`}
+                plan={plan}
+                tile={t}
+                showName={!readableNames}
+                selected={
+                  selection?.kind === "tile" && selection.tileId === t.id
+                }
+                ghosted={
+                  (focusOn && !!selection && selection.tileId !== t.id) ||
+                  !!recedeTileIds?.has(t.id)
+                }
+                onSelect={(at) => {
+                  handleSelect({ kind: "tile", tileId: t.id })
+                  onOpenTile?.(t.id, at)
+                }}
+              />
+            ))}
+          {/* Devices placed on the floor: their rack-unit box or 3D model. */}
+          <FloorDevicesLayer
             scene={data}
-            xray={shellMode === "xray"}
-            scale={cableScale}
-            look={cableLook}
-            selectedId={cableSel}
-            onSelect={(id) => {
-              setSelection(null)
-              setStructSel(null)
-              setTraySel(null)
-              setCableSel(id)
-              onOpenCable?.(id)
+            tiles={data.tiles.filter(
+              (t) =>
+                isPlacedDevice(t) &&
+                !hiddenTileIds?.has(t.id) &&
+                (!isolation || isolation.ids.has(t.id))
+            )}
+            checks={(id) => liveState?.tiles[id]?.check ?? null}
+            selection={selection}
+            focusTileId={focusOn && selection ? selection.tileId : null}
+            recedeTileIds={recedeTileIds}
+            showNames={!readableNames}
+            onSelect={handleSelect}
+            onFlyTo={(target, position) => {
+              flyToRef.current = { target, position }
+              setViewSide("front")
             }}
+            onTooDetailed={setTooDetailed}
+            onDeviceMenu={onDeviceMenu}
+            leds={roomLeds}
+            budget={modelBudget}
           />
-        )}
-        {traceCableId && traceCableId !== cableSel && (
-          <CableTrace3D
-            planId={planId}
-            scene={data}
-            cableId={traceCableId}
-            scale={cableScale}
+          <PlanTextDriver bus={textBus} />
+          <PlanTextLayer
+            bus={textBus}
+            items={activeTexts}
+            plan={plan}
+            readable={readableNames}
+            walls={sceneData?.walls}
           />
-        )}
+          {building &&
+            levels.length > 1 &&
+            building.mode !== "only" &&
+            levels
+              .filter((lv) => lv.look === "solid")
+              .map((lv) => (
+                <LevelPlanText
+                  key={`text-${lv.floor.id}`}
+                  placement={lv}
+                  explode={explodeStore}
+                  bus={textBus}
+                  show={textShow}
+                  readable={readableNames}
+                />
+              ))}
+          {readableNames && (
+            <ReadableNames3D
+              textBus={textBus}
+              plan={plan}
+              tiles={namedTiles}
+              icons={readableIcons}
+              callouts={readableCallouts}
+              pinned={() => [selection?.tileId, hoverStore.get()]}
+              summaries={summaryStore}
+            />
+          )}
+          {showCables && (
+            <CablesLayer
+              planId={planId}
+              scene={data}
+              xray={shellMode === "xray"}
+              scale={cableScale}
+              look={cableLook}
+              selectedId={cableSel}
+              skip={stackCables}
+              exits={wayExits}
+              dimOthers={wayPicked}
+              onSelect={(id) => {
+                setSelection(null)
+                setStructSel(null)
+                setTraySel(null)
+                setCableSel(id)
+                onOpenCable?.(id)
+              }}
+            />
+          )}
+          {!showCables && (
+            <CableTrace3D
+              planId={planId}
+              scene={data}
+              scale={cableScale}
+              exits={wayExits}
+            />
+          )}
+          <WayTraceParts plan={data.plan} tiles={data.tiles} />
+          <TraceHighlight />
+          <StackCables stacks={roomStacks} mode={stacksMode} />
+        </RoomContexts>
       </Stage>
       {readableNames && (
         <SummaryMembers3D
@@ -1488,6 +1626,7 @@ export default function FloorScene3D({
               deviceId: selection.deviceId,
               marker: selection.portName,
               kind: selection.portKind ?? "",
+              side: selection.portSide === "model" ? "model" : "front",
             }}
             planId={planId}
             showReserved
@@ -1525,6 +1664,8 @@ export default function FloorScene3D({
           onToggleFocus={() => setFocusOn((v) => !v)}
         />
       )}
+      <StackCableCard store={stackScene.links} className="bottom-3 left-3" />
+      <TraceCard store={traceStore} className="bottom-3 left-3" />
       {tooDetailed.length > 0 && (
         <div className="pointer-events-none absolute right-3 bottom-3 max-w-72 rounded-lg border border-border bg-popover/95 px-3 py-2 text-[12px] text-popover-foreground shadow-lg backdrop-blur">
           <Badge variant="warning">Model too detailed</Badge>
@@ -1541,6 +1682,7 @@ export default function FloorScene3D({
           <DeviceHud
             tile={selTile}
             dev={selDevice}
+            stack={stackOf(roomLeds, selDevice.id)}
             focused={focusOn}
             onToggleFocus={() => setFocusOn((v) => !v)}
           />
@@ -1583,6 +1725,7 @@ export default function FloorScene3D({
         <CableHud planId={planId} cableId={cableSel} />
       )}
       <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
+      {deviceMenus.menus}
       {traySel && (
         <TrayHud
           planId={planId}
@@ -1741,6 +1884,7 @@ export default function FloorScene3D({
           ports is in view, and then explains only those colours - in the maps'
           legend frame. The overlay toggles live in the route's View popover. */}
       <div className="absolute top-3 right-3 flex flex-col items-end gap-2">
+        <CameraModeToggle buttonClassName="bg-popover/95" tipSide="left" />
         <BarIconButton
           label="Fit all"
           shortcut="0"
@@ -1973,4 +2117,28 @@ function cameraViewsStamp(views: readonly CameraView[]): string {
       return `${v.id}:${v.polygon.length}:${v.color}:${p[0].toFixed(3)},${p[1].toFixed(3)}`
     })
     .join(";")
+}
+
+/** The room's shared stores inside the canvas: its cords' ends
+ * (cord-ends) and its switch stacks (stack-scene). */
+function RoomContexts({
+  cordEnds,
+  stacks,
+  ways,
+  children,
+}: {
+  cordEnds: CordEndStore
+  stacks: StackScene
+  ways: CableWaysScene
+  children: ReactNode
+}) {
+  return (
+    <CordEndsContext.Provider value={cordEnds}>
+      <StackSceneContext.Provider value={stacks}>
+        <CableWaysContext.Provider value={ways}>
+          {children}
+        </CableWaysContext.Provider>
+      </StackSceneContext.Provider>
+    </CordEndsContext.Provider>
+  )
 }

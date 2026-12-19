@@ -13,6 +13,7 @@ import {
 import { SimpleTable } from "@/components/ui/simple-table"
 import { TimeCell } from "@/components/cells/time-ago"
 import { TagList } from "@/components/cells/tag-list"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { KvCard, dash, mono } from "@/components/kv-card"
 import { PhoneLink } from "@/components/cells/phone-link"
 import { BusinessHoursSummary } from "@/components/business-hours-field"
@@ -23,6 +24,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EmbeddedCircuitTable } from "@/components/embedded-tables"
 import { useMe } from "@/lib/use-me"
@@ -51,7 +53,7 @@ function ProviderDetail() {
 
 function Body({ provider: p }: { provider: Provider }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "circuits" | "networks" | "journal" | "history"
+    "overview" | "circuits" | "networks" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo } = useMe()
@@ -76,7 +78,9 @@ function Body({ provider: p }: { provider: Provider }) {
       }
       hero={
         <DetailHero
-          title={p.name}
+          title={
+            p.color ? <ColorBadge name={p.name} color={p.color} /> : p.name
+          }
           tags={
             p.tags.length > 0 && <TagList tags={p.tags} listTo="/providers" />
           }
@@ -86,6 +90,7 @@ function Body({ provider: p }: { provider: Provider }) {
         { value: "overview", label: "Overview" },
         { value: "circuits", label: "Circuits", count: p.circuit_count },
         { value: "networks", label: "Networks", count: p.network_count },
+        { value: "documents", label: "Documents", count: p.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -104,6 +109,9 @@ function Body({ provider: p }: { provider: Provider }) {
       </DetailTab>
       <DetailTab value="networks">
         <ProviderNetworksTable providerId={p.id} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.provider" objectId={p.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.provider" objectId={p.id} />

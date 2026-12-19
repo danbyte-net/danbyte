@@ -131,6 +131,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "vault_addr",
             "vault_mount",
             "vault_verify_tls",
+            "vault_allow_http",
             "vault_token",
             "vault_token_set",
             "azure_vault_url",
@@ -181,24 +182,19 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "update_window_start",
             "update_window_end",
             "upgrade_notes_done",
+            "whats_new_enabled",
             "updated_at",
         ]
         read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",
                         "login_logo_url", "upgrade_notes_done"]
 
+    # Same-origin paths: an absolute URL built from the request loses a
+    # non-443 port behind nginx (#557).
     def get_favicon_url(self, obj) -> str | None:
-        if not obj.favicon:
-            return None
-        url = obj.favicon.url
-        request = self.context.get("request")
-        return request.build_absolute_uri(url) if request else url
+        return obj.favicon.url if obj.favicon else None
 
     def get_login_logo_url(self, obj) -> str | None:
-        if not obj.login_logo:
-            return None
-        url = obj.login_logo.url
-        request = self.context.get("request")
-        return request.build_absolute_uri(url) if request else url
+        return obj.login_logo.url if obj.login_logo else None
 
     def validate_ssrf_allowlist(self, value):
         """Each entry must parse as an address/CIDR - a typo that silently
@@ -246,6 +242,21 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
         TileJSON or a MapLibre style. The browser fetches it, not the server,
         so the SSRF guard is not the rule here; scheme and host are (#467)."""
         return clean_vector_url(value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if "vault_addr" in attrs or "vault_allow_http" in attrs:
+            from monitoring.secret_store_vault import vault_addr_problem
+
+            inst = self.instance
+            addr = attrs.get("vault_addr", getattr(inst, "vault_addr", "") or "")
+            allow = attrs.get("vault_allow_http", getattr(inst, "vault_allow_http", False))
+            addr = (addr or "").strip()
+            if addr:
+                problem = vault_addr_problem(addr, allow_http=bool(allow))
+                if problem:
+                    raise serializers.ValidationError({"vault_addr": problem})
+        return attrs
 
     def validate_azure_vault_url(self, value):
         """Blank = not configured. Otherwise https only: the bearer token and
@@ -671,10 +682,18 @@ TOPOLOGY_CARD_FIELDS = [
     "device_type",
     "manufacturer",
     "platform",
+    "software_version",
+    "warranty_end",
     "role",
+    "description",
+    "cluster",  # printed only while the cluster device field is shown
+    "virtual_chassis",  # the stack's name and the member's position
+    "region",  # the site's region
     "site",
     "location",
+    "room",
     "rack",
+    "cabinet",  # and the DIN rail
     "tags",
 ]
 TOPOLOGY_CARD_PILLS = ("status", "monitor")

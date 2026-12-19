@@ -7,11 +7,14 @@ denormalised onto the impact so site separation keeps working after the fact.
 """
 from __future__ import annotations
 
+from datetime import UTC
+
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
+from django.utils.dateparse import parse_datetime
 from rest_framework import serializers, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
@@ -63,6 +66,13 @@ class MaintenanceEventSerializer(StatusSerializerMixin, TenantScopedModelSeriali
     )
     impacts = EventImpactSerializer(many=True, read_only=True)
     is_open = serializers.BooleanField(read_only=True)
+    recurrence_weekdays = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=6), required=False,
+    )
+    recurrence_start_time = serializers.TimeField(
+        required=False, allow_null=True, format="%H:%M",
+    )
+    recurrence_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = MaintenanceEvent
@@ -70,10 +80,76 @@ class MaintenanceEventSerializer(StatusSerializerMixin, TenantScopedModelSeriali
             "id", "kind", "status", "status_id", "name", "description",
             "provider", "provider_name", "external_ref",
             "starts_at", "ends_at", "etr",
+            "recurrence", "recurrence_weekdays", "recurrence_start_time",
+            "recurrence_duration", "timezone", "recurrence_summary",
             "raw_email", "impacts", "is_open",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_recurrence_summary(self, obj) -> str:
+        """``Every day 21:55-07:00 until 27 Nov``; blank for a one-off."""
+        rule = obj.rule
+        return rule.summary() if rule is not None else ""
+
+    def _validate_recurrence(self, attrs, kind):
+        from datetime import timedelta
+
+        from core.timezones import resolve_timezone
+
+        from .recurrence import FREQUENCIES, MAX_DURATION, MIN_DURATION, WEEKLY
+
+        current = self.instance
+
+        def get(f, default=None):
+            return attrs.get(f, getattr(current, f, default))
+
+        freq = get("recurrence", "") or ""
+        if not freq:
+            # One-off: nothing of a rule is kept.
+            attrs.update(recurrence="", recurrence_weekdays=[],
+                         recurrence_start_time=None, recurrence_duration=None)
+            return
+        if freq not in FREQUENCIES:
+            raise serializers.ValidationError({"recurrence": "None, daily or weekly."})
+        if kind != MaintenanceEventKind.MAINTENANCE:
+            raise serializers.ValidationError(
+                {"recurrence": "Only maintenance repeats; an outage is a one-off."}
+            )
+        if get("recurrence_start_time") is None:
+            raise serializers.ValidationError(
+                {"recurrence_start_time": "A repeating window needs a start time."}
+            )
+        minutes = get("recurrence_duration")
+        if not minutes:
+            raise serializers.ValidationError(
+                {"recurrence_duration": "A repeating window needs a duration."}
+            )
+        if not MIN_DURATION <= timedelta(minutes=minutes) <= MAX_DURATION:
+            raise serializers.ValidationError(
+                {"recurrence_duration": "Between 5 minutes and 24 hours."}
+            )
+        days = sorted(set(get("recurrence_weekdays") or []))
+        if freq == WEEKLY and not days:
+            raise serializers.ValidationError(
+                {"recurrence_weekdays": "Pick at least one day."}
+            )
+        attrs["recurrence_weekdays"] = days if freq == WEEKLY else []
+        zone = resolve_timezone(get("timezone", "") or "")
+        if zone is None:
+            raise serializers.ValidationError(
+                {"timezone": "Not a time zone this server knows (e.g. Europe/Copenhagen)."}
+            )
+        if not zone:
+            # Fixed at save, so a later change of the tenant's display zone
+            # does not move the windows.
+            from api.views import _get_active_tenant
+            from core.effective_settings import effective_datetime_values
+
+            request = self.context.get("request")
+            tenant = _get_active_tenant(request) if request is not None else None
+            zone = effective_datetime_values(tenant)["timezone"] if tenant else "UTC"
+        attrs["timezone"] = zone
 
     def validate(self, attrs):
         current = self.instance
@@ -93,9 +169,12 @@ class MaintenanceEventSerializer(StatusSerializerMixin, TenantScopedModelSeriali
                               "events - add the type on the status, or pick "
                               "another (Settings → Statuses)."}
             )
+        self._validate_recurrence(attrs, kind)
+        recurring = bool(attrs.get("recurrence"))
         if kind == MaintenanceEventKind.MAINTENANCE:
             # A maintenance window has a planned end; ETR is outage vocabulary.
-            if ends is None:
+            # A repeating one may run until somebody changes it.
+            if ends is None and not recurring:
                 raise serializers.ValidationError(
                     {"ends_at": "A maintenance window needs an end."}
                 )
@@ -162,7 +241,27 @@ class MaintenanceEventViewSet(BulkEditMixin, TenantScopedViewSet):
             qs = qs.filter(starts_at__lte=now).filter(
                 Q(ends_at__gte=now) | Q(ends_at__isnull=True)
             )
-        return qs
+            # A recurring event is open only inside an occurrence, not across
+            # its whole validity span.
+            moment = parse_datetime(str(now))
+            if moment is not None:
+                if moment.tzinfo is None:
+                    moment = moment.replace(tzinfo=UTC)
+                idle = [
+                    e.pk for e in MaintenanceEvent.objects.filter(
+                        pk__in=qs.exclude(recurrence="").values("pk")
+                    ) if e.rule is not None and e.rule.at(moment) is None
+                ]
+                if idle:
+                    qs = qs.exclude(pk__in=idle)
+        # An event lists only the impacts on objects the caller may view.
+        from api.views import _get_active_tenant
+        from audit.api import scope_generic_links
+
+        impacts = scope_generic_links(
+            self.request, EventImpact.objects.filter(tenant=_get_active_tenant(self.request))
+        )
+        return qs.prefetch_related(None).prefetch_related(Prefetch("impacts", queryset=impacts))
 
     def perform_create(self, serializer):
         # ``impacts`` may come along on a create - the derived impact of a
@@ -258,7 +357,11 @@ class MaintenanceEventViewSet(BulkEditMixin, TenantScopedViewSet):
                 **({} if existing else {"created_by": request.user}),
             )
             if impacts is not None:
-                event.impacts.all().delete()
+                # Replace only the impacts the caller may see: a site-limited
+                # token must not drop another site's objects from the event.
+                from audit.api import scope_generic_links
+
+                scope_generic_links(request, event.impacts.all()).delete()
                 _write_impacts(request, tenant, event, impacts)
             event.sync_silence()
 
@@ -285,7 +388,26 @@ class EventImpactViewSet(TenantScopedViewSet):
             if label is None:
                 return qs.none()
             qs = qs.filter(object_type=label, object_id=p["object_id"])
-        return qs
+        # Only impacts on objects the caller may view, row- and site-scoped
+        # whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs)
+
+    def _check_current_target(self, instance):
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
+            raise NotFound("Not found.")
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        self._check_current_target(inst)
+        new_type = serializer.validated_data.get("object_type", inst.object_type)
+        new_id = serializer.validated_data.get("object_id", inst.object_id)
+        if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
+            raise PermissionDenied("An impact can't be moved to another object.")
+        super().perform_update(serializer)
 
     def perform_create(self, serializer):
         from audit.api import _can_view_object, _object_site_id
@@ -304,6 +426,7 @@ class EventImpactViewSet(TenantScopedViewSet):
         serializer.instance.event.sync_silence()
 
     def perform_destroy(self, instance):
+        self._check_current_target(instance)
         event = instance.event
         super().perform_destroy(instance)
         event.sync_silence()

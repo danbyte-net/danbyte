@@ -103,10 +103,14 @@ export default function MiniMap({
   // Create the map once.
   useEffect(() => {
     if (!el.current || mapRef.current) return
+    // maxZoom on the map itself, as the full map has: the marker clusterer
+    // refuses a map without one, and with the vector basemap no tile layer
+    // has set it by the time the markers go on - the dashboard crashed.
     const map = L.map(el.current, {
       zoomControl: false,
       attributionControl: true,
       worldCopyJump: true,
+      maxZoom: 19,
     })
     map.setView([30, 10], 2)
     mapRef.current = map

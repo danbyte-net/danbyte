@@ -358,3 +358,158 @@ class SceneTests(_Base):
         model = self._tile()["device"]["model"]
         self.assertEqual((model["source"], model["front"]), ("device", "-z"))
         self.assertTrue(model["url"].startswith(f"/api/devices/{self.device.id}/model/"))
+
+
+# ── #556: what a model makes a viewer's browser build ───────────────────────
+
+def _bomb(accessors: int = 4, count: int = 150_000_000) -> bytes:
+    """The reporter's file: one mesh whose primitives' POSITION accessors
+    declare ``count`` VEC3 floats each with no buffer view and no buffers -
+    all zeros by the spec, allocated in full by the browser's loader."""
+    acc = {"componentType": 5126, "count": count, "type": "VEC3",
+           "min": [0, 0, 0], "max": [1, 1, 1]}
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+           "nodes": [{"mesh": 0}],
+           "meshes": [{"primitives": [{"attributes": {"POSITION": i}}
+                                      for i in range(accessors)]}],
+           "accessors": [dict(acc) for _ in range(accessors)]}
+    return glb(doc, bin_data=b"")
+
+
+def _doc(**extra) -> dict:
+    """A model with one 12-byte BIN buffer and one view over it."""
+    return {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 12}],
+            "bufferViews": [{"buffer": 0, "byteLength": 12}], **extra}
+
+
+def _png(w: int, h: int) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("L", (w, h)).save(out, "PNG")
+    return out.getvalue()
+
+
+class GlbBudgetTests(SimpleTestCase):
+    def test_reporter_file_refused(self):
+        data = _bomb()
+        self.assertLess(len(data), 1024)  # a few hundred bytes…
+        with self.assertRaisesMessage(ValidationError, "empty geometry"):
+            validate_glb(data)  # …declaring 7.2 GB
+
+    def test_single_huge_accessor_refused(self):
+        with self.assertRaises(ValidationError):
+            validate_glb(_bomb(accessors=1, count=1_000_000_000))
+
+    def test_small_zero_filled_accessor_allowed(self):
+        # A morph target's empty base is legitimately buffer-less.
+        validate_glb(_bomb(accessors=1, count=300))
+
+    def test_accessor_past_its_view(self):
+        doc = _doc(accessors=[{"bufferView": 0, "componentType": 5126,
+                               "count": 2, "type": "VEC3"}])
+        with self.assertRaisesMessage(ValidationError, "past its buffer view"):
+            validate_glb(glb(doc))
+        doc["accessors"][0]["count"] = 1
+        validate_glb(glb(doc))
+
+    def test_view_past_its_buffer(self):
+        doc = _doc()
+        doc["bufferViews"][0]["byteLength"] = 4096
+        with self.assertRaisesMessage(ValidationError, "past its buffer"):
+            validate_glb(glb(doc))
+
+    def test_buffer_longer_than_bin_chunk(self):
+        doc = _doc()
+        doc["buffers"][0]["byteLength"] = 1 << 30
+        with self.assertRaisesMessage(ValidationError, "binary chunk"):
+            validate_glb(glb(doc))
+
+    def test_sparse_past_its_view(self):
+        doc = _doc(accessors=[{"componentType": 5126, "count": 3, "type": "SCALAR",
+                               "sparse": {"count": 100,
+                                          "indices": {"bufferView": 0, "componentType": 5125},
+                                          "values": {"bufferView": 0}}}])
+        with self.assertRaisesMessage(ValidationError, "sparse accessor"):
+            validate_glb(glb(doc))
+
+    def test_meshopt_view_decoding_past_its_length(self):
+        doc = _doc(extensionsUsed=["EXT_meshopt_compression"])
+        doc["bufferViews"][0]["extensions"] = {"EXT_meshopt_compression": {
+            "buffer": 0, "byteLength": 12, "byteStride": 4, "count": 1 << 28}}
+        with self.assertRaisesMessage(ValidationError, "decodes past"):
+            validate_glb(glb(doc))
+
+    def test_shared_child_refused(self):
+        # Node 2 under both 0 and 1: cloned per parent, 2^depth in a chain.
+        doc = _doc(nodes=[{"children": [2]}, {"children": [2]}, {}])
+        with self.assertRaisesMessage(ValidationError, "two parents"):
+            validate_glb(glb(doc))
+
+    def test_cycle_refused(self):
+        doc = _doc(nodes=[{"children": [1]}, {"children": [0]}])
+        with self.assertRaisesMessage(ValidationError, "node tree"):
+            validate_glb(glb(doc))
+
+    def test_too_deep_refused(self):
+        nodes = [{"children": [i + 1]} for i in range(400)] + [{}]
+        with self.assertRaisesMessage(ValidationError, "deeper than"):
+            validate_glb(glb(_doc(nodes=nodes)))
+
+    def test_triangle_budget_counts_instances(self):
+        # 12 index bytes = 6 uint16 = 2 triangles, drawn 600,000 times.
+        inst = 600_000 * 12
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 12 + inst}],
+               "bufferViews": [{"buffer": 0, "byteLength": 12},
+                               {"buffer": 0, "byteOffset": 12, "byteLength": inst}],
+               "accessors": [
+                   {"bufferView": 0, "componentType": 5123, "count": 6, "type": "SCALAR"},
+                   {"bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3"},
+                   {"bufferView": 1, "componentType": 5126, "count": 600_000,
+                    "type": "VEC3"}],
+               "meshes": [{"primitives": [{"attributes": {"POSITION": 1}, "indices": 0}]}],
+               "nodes": [{"mesh": 0, "extensions": {"EXT_mesh_gpu_instancing": {
+                   "attributes": {"TRANSLATION": 2}}}}],
+               "scenes": [{"nodes": [0]}]}
+        with self.assertRaisesMessage(ValidationError, "1200000 triangles"):
+            validate_glb(glb(doc, bin_data=b"\0" * (12 + inst)))
+
+    def test_oversized_embedded_image(self):
+        import base64
+
+        png = _png(9000, 1)
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(png)}],
+               "bufferViews": [{"buffer": 0, "byteLength": len(png)}],
+               "images": [{"bufferView": 0, "mimeType": "image/png"}]}
+        with self.assertRaisesMessage(ValidationError, "9000 × 1 px"):
+            validate_glb(glb(doc, bin_data=png))
+        uri = "data:image/png;base64," + base64.b64encode(png).decode()
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 12}],
+               "images": [{"uri": uri}]}
+        with self.assertRaisesMessage(ValidationError, "9000 × 1 px"):
+            validate_glb(glb(doc))
+        small = _png(64, 64)
+        doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(small)}],
+               "bufferViews": [{"buffer": 0, "byteLength": len(small)}],
+               "images": [{"bufferView": 0, "mimeType": "image/png"}]}
+        validate_glb(glb(doc, bin_data=small))
+
+
+class GlbBudgetUploadTests(_Base):
+    """The reporter's upload paths answer 400 and store nothing."""
+
+    def test_reporter_file_refused_on_every_model_endpoint(self):
+        from .models import ModuleType
+
+        mt = ModuleType.objects.create(tenant=self.tenant, name="NM-1")
+        for obj, url in ((self.dt, f"/api/device-types/{self.dt.id}/model/"),
+                         (self.device, f"/api/devices/{self.device.id}/model/"),
+                         (mt, f"/api/module-types/{mt.id}/model/")):
+            with self.subTest(url=url):
+                res = self._upload(url, _bomb())
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertIn("empty geometry", json.dumps(res.json()["file"]))
+                obj.refresh_from_db()
+                self.assertFalse(obj.model_3d)

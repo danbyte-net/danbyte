@@ -99,7 +99,7 @@ class ConnectionTests(_Base):
         dep.save()
         conn = providers.connection_from(DeploymentSettings.load())
         self.assertEqual(conn.provider, "anthropic")
-        self.assertEqual(conn.model, "claude-sonnet-4-5")
+        self.assertEqual(conn.model, "claude-sonnet-5-5")
         self.assertEqual(conn.base_url, "https://api.anthropic.com")
 
     def test_local_needs_no_key_and_defaults_to_ollama(self):
@@ -174,6 +174,48 @@ class ProviderStreamTests(_Base):
         call = next(e for e in events if e.kind == "tool")
         self.assertEqual((call.tool_name, call.tool_input), ("search", {"q": "core"}))
 
+    def test_anthropic_thinking_goes_back_unchanged_with_the_tool_round(self):
+        # A model that thinks rejects or loses a tool round whose thinking was
+        # stripped; the next request must carry it ahead of the tool call.
+        conn = providers.Connection("anthropic", "claude", "https://api.anthropic.com", "k")
+        first = sse([
+            {"type": "content_block_start",
+             "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
+            {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": ""}},
+            {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "sig1"}},
+            {"type": "content_block_stop"},
+            {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_stop"},
+            {"type": "content_block_start",
+             "content_block": {"type": "tool_use", "id": "t1", "name": "list", "input": {}}},
+            {"type": "content_block_delta",
+             "delta": {"type": "input_json_delta", "partial_json": '{"type": "device"}'}},
+            {"type": "content_block_stop"},
+        ])
+        second = sse([
+            {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "One."}},
+            {"type": "content_block_stop"},
+        ])
+        sent = []
+
+        def post(*args, **kwargs):
+            sent.append(json.loads(json.dumps(kwargs["json"])))
+            return FakeResponse(second if len(sent) > 1 else first)
+
+        with mock.patch("assistant.providers.safe_post", side_effect=post):
+            frames = list(loop.answer(conn, self.ctx(), [], "devices?"))
+        self.assertEqual(frames[-1]["t"], "final")
+        self.assertEqual(sent[0]["max_tokens"], providers.ANTHROPIC_MAX_TOKENS)
+        turn = sent[1]["messages"][-2]
+        self.assertEqual(turn["role"], "assistant")
+        self.assertEqual(
+            turn["content"],
+            [{"type": "thinking", "thinking": "", "signature": "sig1"},
+             {"type": "tool_use", "id": "t1", "name": "list", "input": {"type": "device"}}],
+        )
+        self.assertEqual(sent[1]["messages"][-1]["content"][0]["type"], "tool_result")
+
     def test_the_tool_schema_is_translated_per_provider(self):
         spec = {"name": "list", "description": "d",
                 "inputSchema": {"type": "object", "properties": {}}}
@@ -193,6 +235,12 @@ class ProviderStreamTests(_Base):
                 with self.assertRaises(providers.ProviderError) as caught:
                     list(providers.stream(conn, "s", [{"role": "user", "content": "x"}], []))
             self.assertIn(expected, str(caught.exception))
+
+
+class PromptTests(APITestCase):
+    def test_the_prompt_says_zero_results_prove_nothing(self):
+        self.assertIn("Zero results is not proof something does not exist", loop.SYSTEM)
+        self.assertIn("unless a tool result in this answer shows it", loop.SYSTEM)
 
 
 class LoopTests(_Base):

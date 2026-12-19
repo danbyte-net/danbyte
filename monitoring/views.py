@@ -3278,7 +3278,7 @@ def snmp_topology_ghosts_view(request):
 
     ``?site=`` narrows the device set the same way the topology page does.
     """
-    from .snmp_topology import ghost_edges, ghost_graph_for_device
+    from .snmp_topology import ghost_edges, ghost_graph_for_device, has_neighbors
 
     tenant = _get_active_tenant(request)
     if tenant is None:
@@ -3300,10 +3300,15 @@ def snmp_topology_ghosts_view(request):
             ghost_graph_for_device(tenant, device, candidates_qs=viewable)
         )
     # Site/tenant-wide: edges only (the topology page already has the nodes).
+    if not has_neighbors(tenant):
+        # No LLDP data anywhere: answer before reading a single device (#528).
+        return Response({"edges": []})
     devices = viewable
     site = request.query_params.get("site")
     if site:
         devices = devices.filter(site_id=site)
+    # The edges read a device's id, name and stack alone (#528).
+    devices = devices.only("id", "name", "virtual_chassis_id")
     return Response({"edges": ghost_edges(tenant, list(devices))})
 
 
@@ -4146,6 +4151,19 @@ def snmp_vrf_binding_view(request, scope, object_id):
             {"detail": f"You do not have permission to {action} {slugs[0]}s."},
             status=403,
         )
+    # The bound object itself must be in reach, as for the profile binding:
+    # a Site-A grant must not read or rebind a Site-B device or site by id.
+    target = _binding_target(tenant, scope, object_id)
+    if target is None:
+        return Response({"detail": "Not found."}, status=404)
+    if scope in (SnmpVrfBinding.SCOPE_ROLE, SnmpVrfBinding.SCOPE_TYPE):
+        reachable = request.user.is_superuser or rbac.can_act_on(
+            request.user, tenant, slugs[0], action, target
+        ) or _device_grant_covers_site(request.user, tenant, action, None)
+    else:
+        reachable = _can_access_binding_target(request.user, tenant, scope, target, action)
+    if not reachable:
+        return Response({"detail": "Not found."}, status=404)
 
     def _payload():
         b = (

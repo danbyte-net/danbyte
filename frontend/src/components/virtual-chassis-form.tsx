@@ -11,14 +11,21 @@ import { apiAll } from "@/lib/api-all"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import {
   Field,
+  FormCheckbox,
   FormFooter,
   FormSection,
+  FormSelect,
   FormText,
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { useSaveObject } from "@/lib/save-object"
+
+const TOPOLOGIES = [
+  { value: "ring", label: "Ring" },
+  { value: "chain", label: "Chain" },
+]
 
 export interface VirtualChassisFormProps {
   item?: VirtualChassis
@@ -40,6 +47,11 @@ export function VirtualChassisForm({
   const saveObject = useSaveObject()
   const [name, setName] = useState(item?.name ?? "")
   const [domain, setDomain] = useState(item?.domain ?? "")
+  const [topology, setTopology] = useState<"ring" | "chain">(
+    item?.stack_topology ?? "ring"
+  )
+  const [autoStack, setAutoStack] = useState(!!item?.auto_connect_stack)
+  const [autoPower, setAutoPower] = useState(!!item?.auto_connect_power)
   const [description, setDescription] = useState(item?.description ?? "")
   const [comments, setComments] = useState(item?.comments ?? "")
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(
@@ -58,6 +70,9 @@ export function VirtualChassisForm({
     if (!item) return
     setName(item.name)
     setDomain(item.domain)
+    setTopology(item.stack_topology ?? "ring")
+    setAutoStack(!!item.auto_connect_stack)
+    setAutoPower(!!item.auto_connect_power)
     setDescription(item.description)
     setComments(item.comments)
     setCustomFields(item.custom_fields ?? {})
@@ -70,6 +85,9 @@ export function VirtualChassisForm({
       const payload: VirtualChassisWritePayload = {
         name: name.trim(),
         domain: domain.trim(),
+        stack_topology: topology,
+        auto_connect_stack: autoStack,
+        auto_connect_power: autoPower,
         description: description.trim(),
         comments: comments.trim(),
         custom_fields: customFields,
@@ -124,6 +142,34 @@ export function VirtualChassisForm({
             placeholder="stack-domain-1"
             error={fieldErrors.domain}
           />
+          <FormSelect
+            label="Topology"
+            value={topology}
+            onChange={(v) => setTopology(v === "chain" ? "chain" : "ring")}
+            options={TOPOLOGIES}
+            info="How the members are cabled. A ring closes back from the last member to the first; a chain does not. The 3D views draw the stack cables this way when none are recorded."
+            error={fieldErrors.stack_topology}
+          />
+        </div>
+        <div className="grid gap-2">
+          <FormCheckbox
+            label="Auto-connect stack ports"
+            checked={autoStack}
+            onChange={setAutoStack}
+            info="Records the ring of stack ports as cables and keeps it in step with the members. A port with another cable is left alone; editing an auto cable makes it an ordinary one."
+          />
+          <FormCheckbox
+            label="Auto-connect StackPower ports"
+            checked={autoPower}
+            onChange={setAutoPower}
+            info="The same for the StackPower ports, in rings of at most four."
+          />
+          {(fieldErrors.auto_connect_stack ||
+            fieldErrors.auto_connect_power) && (
+            <p className="text-xs text-destructive">
+              {fieldErrors.auto_connect_stack || fieldErrors.auto_connect_power}
+            </p>
+          )}
         </div>
       </FormSection>
 

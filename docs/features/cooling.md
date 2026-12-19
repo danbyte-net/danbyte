@@ -144,8 +144,8 @@ is the **Cooling** row of the rack page's **Capacity** card, under
 racks' one scale - green up to the tenant's warning level, amber above it,
 red above its critical level (80 % and 95 % unless changed under **Settings →
 Tenant policy → Rack capacity**) - offered in **Columns**, hidden until you
-tick it, sorting by the share of the capacity the heat takes; the rail
-filters by capability. A site's [Capacity](../models/site.md#capacity) API
+tick it (like **Power**, it does not sort: the list works the figure out
+for the page's racks only); the rail filters by capability. A site's [Capacity](../models/site.md#capacity) API
 adds the racks up.
 
 ## On the floor plan

@@ -1,4 +1,10 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router"
+import { lookKvRows } from "@/components/rack-look-fields"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { ShowOnFloorPlan } from "@/components/show-on-floor-plan"
 import { PrintLabelMenuItem } from "@/components/print-label-button"
@@ -9,6 +15,7 @@ import { Minus, Plus } from "lucide-react"
 import {
   Suspense,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -39,6 +46,8 @@ import {
 import { QueryError } from "@/components/query-error"
 import { RackDeleteDialog } from "@/components/rack-delete-dialog"
 import { RackElevation } from "@/components/rack-elevation"
+import { cn } from "@/lib/utils"
+import { RackPathwaysPane } from "@/components/rack-pathways-pane"
 import type { RackDisplayMode, RackShow } from "@/components/rack-elevation"
 import { StatusBadge } from "@/components/status-badge"
 import { KvCard, dash, mono, type KvRow } from "@/components/kv-card"
@@ -51,6 +60,13 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { BarIconButton } from "@/components/map-toolbar"
 import { DrawingDisplayMenu } from "@/components/drawing-display-menu"
 import { setLivePortsShown, useLivePortsShown } from "@/lib/live-ports-pref"
+import {
+  setRackPathwaysShown,
+  useRackPathwaysShown,
+} from "@/lib/rack-pathways-pref"
+import { setCableWaysFill, useCableWaysFill } from "@/lib/cable-ways-pref"
+import { PathwayPanel } from "@/components/rack-pathway-layer"
+import type { PathwayTarget } from "@/components/rack-pathway-layer"
 import { RackExportMenu } from "@/components/rack-export-menu"
 import { Loading } from "@/components/loading"
 import { useMe } from "@/lib/use-me"
@@ -84,6 +100,7 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
     | "power"
     | "cooling"
     | "documents"
+    | "pathways"
     | "journal"
     | "history"
   >("overview")
@@ -134,6 +151,7 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
         { value: "power", label: "Power feeds" },
         { value: "cooling", label: "Cooling feeds" },
         { value: "documents", label: "Documents", count: r.document_count },
+        { value: "pathways", label: "Pathways" },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -173,6 +191,9 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
       </DetailTab>
       <DetailTab value="documents">
         <ObjectDocuments objectType="api.rack" objectId={r.id} />
+      </DetailTab>
+      <DetailTab value="pathways">
+        <RackPathwaysPane rackId={r.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.rack" objectId={r.id} />
@@ -526,6 +547,9 @@ function RackOverview({ rack: r }: { rack: Rack }) {
             layout="cards"
           />
           <KvCard title="Capacity" rows={capacityRows} />
+          {r.look && (
+            <KvCard title="Look" rows={lookKvRows(r.look, r.look.inherited)} />
+          )}
         </div>
         <RackFaces rack={r} ports={portState.data} />
       </div>
@@ -562,6 +586,9 @@ const SHOW_OPTIONS: readonly { value: RackShow; label: string }[] = [
 function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
   // The rack in 2D or in 3D, in the URL as the cabinet keeps its plate's.
   const [viz, setViz] = useUrlTab<Viz>("2d", "viz", VIZ)
+  // The Way card's Show in rack: the cable whose way the 3D view lights.
+  const search: Record<string, unknown> = useSearch({ strict: false })
+  const wayCable = typeof search.cable === "string" ? search.cable : null
   const vizSwitch = (
     <SegmentedTabs<Viz>
       value={viz}
@@ -578,6 +605,42 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
   // a choice this browser keeps (Ports, shared with the cabinet's plate).
   const [show, setShow] = useUrlTab<RackShow>("all", "show", SHOWS)
   const livePorts = useLivePortsShown()
+  // The Pathways layer, a choice this browser keeps, and what its panel
+  // shows.
+  const pathwaysOn = useRackPathwaysShown()
+  const waysFill = useCableWaysFill()
+  const [pathway, setPathway] = useState<PathwayTarget | null>(null)
+  const layer = useMemo(
+    () =>
+      pathwaysOn
+        ? {
+            selected: pathway && "key" in pathway ? pathway.key : null,
+            onOpen: setPathway,
+          }
+        : undefined,
+    [pathwaysOn, pathway]
+  )
+  // The panel narrows the faces: keep the pathway pressed (or the face
+  // pressed to add one) in sight once the zoom has settled.
+  useEffect(() => {
+    if (!pathway) return
+    const t = window.setTimeout(() => {
+      const frame = frameRef.current
+      const faces = facesRef.current
+      const el =
+        "key" in pathway
+          ? faces?.querySelector('[data-pathway][aria-pressed="true"]')
+          : pathway.preset.face
+            ? faces?.querySelector(`[data-face="${pathway.preset.face}"]`)
+            : null
+      if (!frame || !el) return
+      const f = frame.getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      if (r.right > f.right) frame.scrollLeft += r.right - f.right + 8
+      else if (r.left < f.left) frame.scrollLeft -= f.left - r.left + 8
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [pathway])
   const [zoom, setZoom] = useState(DEFAULT_ZOOM.names)
   const facesRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -592,9 +655,25 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
     ro.observe(frame)
     return () => ro.disconnect()
   }, [viz])
+  // The faces' own width: the Pathways layer's strips widen them once its
+  // pathways load, and the zoom steps down for them too.
+  const [facesWidth, setFacesWidth] = useState(0)
   useLayoutEffect(() => {
+    const faces = facesRef.current
+    if (!faces) return
+    const ro = new ResizeObserver(() => setFacesWidth(faces.scrollWidth))
+    ro.observe(faces)
+    return () => ro.disconnect()
+  }, [viz])
+  const panelOpen = !!layer && !!pathway
+  // Front and rear one above the other: when even the smallest zoom can't
+  // fit them side by side (the Pathways layer's strips, a narrow page, the
+  // panel), rather than cutting the rear off.
+  const [stacked, setStacked] = useState(false)
+  useLayoutEffect(() => {
+    setStacked(false)
     if (!manual) setZoom(DEFAULT_ZOOM[mode])
-  }, [frameWidth, manual, mode])
+  }, [frameWidth, manual, mode, pathwaysOn, panelOpen])
   useLayoutEffect(() => {
     const frame = frameRef.current
     const faces = facesRef.current
@@ -602,8 +681,12 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
     if (faces.scrollWidth > frame.clientWidth) {
       const smaller = [...ZOOM_STEPS].reverse().find((z) => z < zoom)
       if (smaller) setZoom(smaller)
+      else if (!stacked) {
+        setStacked(true)
+        setZoom(DEFAULT_ZOOM[mode])
+      }
     }
-  }, [zoom, manual, frameWidth])
+  }, [zoom, manual, frameWidth, facesWidth, stacked, mode])
 
   // Reset to the mode's sensible default zoom when switching modes.
   const changeMode = (m: RackDisplayMode) => {
@@ -636,7 +719,7 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
               </>
             }
           >
-            <RackScene rackId={rack.id} lead={vizSwitch} />
+            <RackScene rackId={rack.id} lead={vizSwitch} cableId={wayCable} />
           </Suspense>
         ) : (
           <>
@@ -664,6 +747,23 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
                     checked: livePorts,
                     onChange: setLivePortsShown,
                   },
+                  {
+                    label: "Pathways",
+                    checked: pathwaysOn,
+                    onChange: (on) => {
+                      setRackPathwaysShown(on)
+                      if (!on) setPathway(null)
+                    },
+                  },
+                  ...(pathwaysOn
+                    ? [
+                        {
+                          label: "Fill",
+                          checked: waysFill,
+                          onChange: setCableWaysFill,
+                        },
+                      ]
+                    : []),
                 ]}
                 choice={{
                   label: "Show",
@@ -697,31 +797,52 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
                 className="ml-auto"
               />
             </div>
-            <HScroll viewportRef={frameRef} label="Rack faces">
-              <div
-                ref={facesRef}
-                className="mx-auto flex w-max items-start gap-8"
+            <div className="flex items-start gap-3">
+              <HScroll
+                viewportRef={frameRef}
+                label="Rack faces"
+                outerClassName="flex-1"
               >
-                {(["front", "rear"] as const).map((f) => (
-                  <div key={f}>
-                    <h3 className="mb-2 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                      {f}
-                    </h3>
-                    <RackElevation
-                      rack={rack}
-                      face={f}
-                      mode={mode}
-                      labels={labels}
-                      showHeader={false}
-                      scale={zoom}
-                      draggable
-                      ports={livePorts ? ports : undefined}
-                      show={show}
-                    />
-                  </div>
-                ))}
-              </div>
-            </HScroll>
+                <div
+                  ref={facesRef}
+                  className={cn(
+                    "mx-auto flex w-max items-start gap-8",
+                    stacked && "flex-col"
+                  )}
+                >
+                  {(["front", "rear"] as const).map((f) => (
+                    <div key={f} data-face={f}>
+                      <h3 className="mb-2 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                        {f}
+                      </h3>
+                      <RackElevation
+                        rack={rack}
+                        face={f}
+                        mode={mode}
+                        labels={labels}
+                        showHeader={false}
+                        scale={zoom}
+                        draggable
+                        ports={livePorts ? ports : undefined}
+                        show={show}
+                        pathways={layer}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </HScroll>
+              {layer && pathway && (
+                // The panel beside the faces, which shrink to fit beside it.
+                <div className="relative min-h-[34rem] w-[20.75rem] shrink-0 self-stretch">
+                  <PathwayPanel
+                    rackId={rack.id}
+                    target={pathway}
+                    onClose={() => setPathway(null)}
+                    onSelect={(key) => setPathway({ key })}
+                  />
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>

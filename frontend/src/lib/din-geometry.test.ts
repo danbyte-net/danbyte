@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { DinProfile } from "@/lib/api"
 import {
+  DIN_PROFILES,
   PROFILE_HEIGHT_MM,
   PROFILE_LABELS,
   adjacentRail,
@@ -55,19 +56,30 @@ const rail = (
 })
 
 describe("profiles", () => {
-  it("takes a 35, 15 or 32 mm band, labelled as the server labels it", () => {
-    expect(PROFILE_HEIGHT_MM).toEqual({ ts35: 35, ts15: 15, g32: 32 })
+  it("takes a 35, 15, 32, 155 or 122 mm band, labelled as the server labels it", () => {
+    expect(PROFILE_HEIGHT_MM).toEqual({
+      ts35: 35,
+      ts15: 15,
+      g32: 32,
+      "s7-1500": 155,
+      "s7-300": 122,
+    })
     expect(PROFILE_LABELS).toEqual({
       ts35: "TS 35",
       ts15: "TS 15",
       g32: "G 32",
+      "s7-1500": "S7-1500",
+      "s7-300": "S7-300",
     })
+    expect(DIN_PROFILES).toEqual(["ts35", "ts15", "g32", "s7-1500", "s7-300"])
   })
 
   it("spans the band around the centreline and the length from the left end", () => {
     expect(band({ profile: "ts35", y_mm: 75 })).toEqual([57.5, 92.5])
     expect(band({ profile: "ts15", y_mm: 20 })).toEqual([12.5, 27.5])
     expect(band({ profile: "g32", y_mm: 100 })).toEqual([84, 116])
+    expect(band({ profile: "s7-1500", y_mm: 100 })).toEqual([22.5, 177.5])
+    expect(band({ profile: "s7-300", y_mm: 100 })).toEqual([39, 161])
     expect(span({ x_mm: 12.5, length_mm: 300 })).toEqual([12.5, 312.5])
   })
 
@@ -144,6 +156,27 @@ describe("railErrors", () => {
     expect(
       railErrors([rail("A", 75), rail("B", 100, { profile: "ts15" })], 500, 600)
     ).toEqual([{}, {}])
+    // An S7-1500 at 100 ends at 177.5; an S7-300 at 238.5 starts there.
+    expect(
+      railErrors(
+        [
+          rail("A", 100, { profile: "s7-1500" }),
+          rail("B", 238.5, { profile: "s7-300" }),
+        ],
+        500,
+        600
+      )
+    ).toEqual([{}, {}])
+    expect(
+      railErrors(
+        [
+          rail("A", 100, { profile: "s7-1500" }),
+          rail("B", 238.4, { profile: "s7-300" }),
+        ],
+        500,
+        600
+      )
+    ).toEqual([{}, { y_mm: ["Overlaps rail A."] }])
     // Two half rails on one line.
     expect(
       railErrors(

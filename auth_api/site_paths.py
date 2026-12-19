@@ -24,6 +24,10 @@ SITE_PATHS: dict[str, str] = {
     # site on the address wins (first set alternative, see site_in_q).
     "ipaddress": "site|prefix__site",
     "rack": "site",
+    # A rack's pathways are its site's; a rack type's (rack NULL) are shared.
+    "rackpathway": "rack__site",
+    # A cable's way through a rack is that rack's site's.
+    "cableway": "rack__site",
     "cabinet": "site",
     "cluster": "site",
     "virtualmachine": "site",
@@ -52,7 +56,9 @@ SITE_PATHS: dict[str, str] = {
     "antenna": "device__site",
     # Denormalized on the row (its port could be any of nine kinds).
     "portreservation": "site",
-    "inventoryitem": "device__site",
+    # A part on a device is its device's site's; a part in stock is its
+    # stock site's (docs/dcim/stock.md) - it has one or the other.
+    "inventoryitem": "device__site|site",
     "devicebay": "device__site",
     "modulebay": "device__site",
     "module": "device__site",
@@ -228,6 +234,8 @@ SITE_PATH_EXEMPT: dict[str, str] = {
     "wirelesslan": "tenant-wide; its VLAN is a reference",
     "prefixlistrule": "child of a tenant-wide prefix list; prefix is a reference",
     "virtnetwork": "tenant-wide integration record; its VLAN is a reference",
+    # Scoped by its viewset through its terminations (api.cable_scope).
+    "cable": "scoped through its ends; auto_chassis names the stack that made it",
     # Integration configuration naming a site as a target, managed tenant-wide.
     "virtplacementrule": "integration config; the site is where it places VMs",
     "zabbixadoptionrule": "integration config; the site is where it adopts hosts",
@@ -236,6 +244,34 @@ SITE_PATH_EXEMPT: dict[str, str] = {
     "prtgconnection": "integration config; adopt_site is a default",
     "prtgpolicy": "integration config; site and location are what it applies to",
 }
+
+#: Tenant-wide types a site-limited grant reads but never writes, each with
+#: the reason. A site limit can't narrow them, and changing them reaches past
+#: the holder's sites: the tenant row (deleting it cascades through every
+#: site) and the integration configuration that acts on the whole tenant.
+#: Other types with no site path keep their own scoping (generic links,
+#: viewset scopes) or stay tenant-wide by design (catalogs with separation
+#: off, tenant-wide inventory).
+SITE_LIMIT_READ_ONLY: dict[str, str] = {
+    "tenant": "the tenant itself; a delete cascades through every site",
+    "exporttemplate": "automation templates are administration",
+    "prtgconnection": "integration configuration; holds the API key",
+    "zabbixconnection": "integration configuration; holds the API token",
+    "virtualizationsource": "integration configuration; holds credentials",
+    "windowsserverconnection": "integration configuration; holds credentials",
+    "webhook": "sends the tenant's changes to an outside URL",
+    "modelpack": "installs device types for the whole tenant",
+}
+
+#: Organisation-wide types: a grant limited to some tenants reads them but
+#: writes none of them - a tenant group spans tenants, and a new tenant is
+#: by definition outside the grant's tenants. ``"tenant"`` here covers
+#: ``add`` only: a tenant's own admin may still rename it.
+ORG_WIDE_WRITES: dict[str, frozenset[str]] = {
+    "tenantgroup": frozenset({"add", "change", "delete"}),
+    "tenant": frozenset({"add"}),
+}
+
 
 # Tenant-wide catalogs that link to a site-bound row and that the site roles
 # still read, each with the reason. Their site links are references a reader
@@ -286,6 +322,13 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "modulebaytemplate": "device_type__owning_site",
     "inventoryitemtemplate": "device_type__owning_site",
     "devicetypeservice": "device_type__owning_site",
+    # Module types are local or global like device types (#559); their
+    # templates follow the module type.
+    "moduletype": "owning_site",
+    "moduleinterfacetemplate": "module_type__owning_site",
+    "modulepowerporttemplate": "module_type__owning_site",
+    "modulerearporttemplate": "module_type__owning_site",
+    "modulefrontporttemplate": "module_type__owning_site",
 }
 
 
@@ -319,6 +362,41 @@ SITE_ROLE_REFERENCE_EXCLUDED: dict[str, str] = {
     "exporttemplate": "automation templates are administration",
     "oxidizedconnection": "integration configuration",
     "prtgconnection": "integration configuration; holds the API key",
+}
+
+
+#: The value for a model whose routed viewsets cut every action to the rows
+#: whose object the caller may view (``audit.api.scope_generic_links``).
+GENERIC_LINK_SCOPED = "viewset: audit.api.scope_generic_links"
+
+# Models that name their object generically - ``object_id`` plus a type or
+# scope column - so no foreign key carries site scope and SITE_PATHS cannot
+# see them. Each says how a site-limited caller is kept to the rows of
+# objects they may view, with separation on or off. tests_site_paths_registry
+# fails when a model with an ``object_id`` is missing here, and checks that
+# every GENERIC_LINK_SCOPED model's viewsets run the scope on each action.
+GENERIC_LINK_SCOPING: dict[str, str] = {
+    "api.document": GENERIC_LINK_SCOPED,
+    "api.contactassignment": GENERIC_LINK_SCOPED,
+    "monitoring.certificateassignment": GENERIC_LINK_SCOPED,
+    "monitoring.eventimpact": GENERIC_LINK_SCOPED,
+    "planning.tasklink": GENERIC_LINK_SCOPED,
+    "planning.plannedchange": GENERIC_LINK_SCOPED,
+    "zabbix.zabbixprovisionrule": GENERIC_LINK_SCOPED,
+    "audit.journalentry": "stored object_site_id, filtered by audit.api._visibility_q",
+    "audit.changelogentry": "stored object_site_id, filtered by audit.api._visibility_q",
+    "monitoring.slamember": "the SLA viewsets keep members the caller may view (_visible_keys)",
+    "api.imageattachment": "served only nested under its parent's own detail endpoint",
+    "api.searchentry": "search re-checks every hit with rbac.restrict_queryset",
+    "compliance.compliancetriage": "written by the triage endpoint, which checks each object",
+    "monitoring.monitoringenginebinding": "binding endpoint checks the bound object's scope",
+    "monitoring.snmpprofilebinding": "binding endpoint checks the target's scope",
+    "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
+    "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
+    "profiles.deviceprofileitemlink": "no API; read through its device profile",
+    "core.taggeditem": "read through the tagged object; tag usage counts what the reader may view",
+    "taggit.taggeditem": "the library's own through model; Danbyte tags use core.taggeditem",
+    "admin.logentry": "Django admin history, superusers only",
 }
 
 

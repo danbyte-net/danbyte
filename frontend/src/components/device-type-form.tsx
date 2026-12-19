@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react"
+import { RackMountFields } from "@/components/rack-mount-fields"
+import { rackMountDraft, rackMountPayload } from "@/lib/rack-mount"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -98,6 +100,7 @@ export function DeviceTypeForm({
   const [subdeviceRole, setSubdeviceRole] = useState<string | null>(
     src?.subdevice_role || null
   )
+  const [generate3d, setGenerate3d] = useState(src?.model_3d_generate ?? false)
   const [excludeUtil, setExcludeUtil] = useState(
     src?.exclude_from_utilization ?? false
   )
@@ -109,6 +112,9 @@ export function DeviceTypeForm({
     src?.din_profiles ?? []
   )
   const [dinRailMm, setDinRailMm] = useState(mmText(src?.din_rail_mm))
+  const [rackMount, setRackMount] = useState(() =>
+    rackMountDraft(src?.rack_mount)
+  )
   const [tagIds, setTagIds] = useState<number[]>(
     src?.tags?.map((t) => t.id) ?? []
   )
@@ -139,11 +145,13 @@ export function DeviceTypeForm({
     setWeightUnit(deviceType.weight_unit || "kg")
     setSubdeviceRole(deviceType.subdevice_role || null)
     setExcludeUtil(deviceType.exclude_from_utilization ?? false)
+    setGenerate3d(deviceType.model_3d_generate ?? false)
     setWidthMm(mmText(deviceType.width_mm))
     setHeightMm(mmText(deviceType.height_mm))
     setDepthMm(mmText(deviceType.depth_mm))
     setDinProfiles(deviceType.din_profiles)
     setDinRailMm(mmText(deviceType.din_rail_mm))
+    setRackMount(rackMountDraft(deviceType.rack_mount))
     setTagIds(deviceType.tags.map((t) => t.id))
     setCustomFields(deviceType.custom_fields ?? {})
     setLifecycle(lifecycleFormValue(deviceType))
@@ -183,11 +191,13 @@ export function DeviceTypeForm({
         weight_unit: String(weight).trim() === "" ? "" : weightUnit,
         subdevice_role: subdeviceRole ?? "",
         exclude_from_utilization: excludeUtil,
+        model_3d_generate: generate3d,
         width_mm: mmOrNull(widthMm),
         height_mm: mmOrNull(heightMm),
         depth_mm: mmOrNull(depthMm),
         din_profiles: DIN_PROFILES.filter((p) => dinProfiles.includes(p)),
         din_rail_mm: mmOrNull(dinRailMm),
+        rack_mount: rackMountPayload(rackMount),
         tag_ids: tagIds,
         custom_fields: customFields,
         ...lifecyclePayload(lifecycle),
@@ -336,6 +346,12 @@ export function DeviceTypeForm({
             </div>
           </FormSection>
 
+          <RackMountFields
+            value={rackMount}
+            onChange={setRackMount}
+            error={fieldErrors.rack_mount}
+          />
+
           <FormSection title="Notes" card>
             <FormTextarea
               label="Description"
@@ -466,6 +482,12 @@ export function DeviceTypeForm({
                 hint="blanking panels, cable management"
                 checked={excludeUtil}
                 onChange={setExcludeUtil}
+              />
+              <FormCheckbox
+                label="Generate 3D model"
+                hint="from its ports and bays, while it has no model"
+                checked={generate3d}
+                onChange={setGenerate3d}
               />
             </div>
           </FormSection>

@@ -27,7 +27,12 @@ Every check runs on a **monitoring engine**:
   transport or agent version; it shows the system it answers through and a
   **Configure** link to that system's page.
 
-Manage them in **Monitoring → Engines** (admin only).
+Manage them in **Monitoring → Engines**. Every member can read the engine list
+and the default engine. Adding, editing, enrolling or removing an engine and the
+**Default engine** and **Outpost repo** settings need a tenant admin; the
+**Outpost versions** package store needs a deployment admin, even to read. The
+page shows each control only to those who can use it, and the API refuses the
+rest with 403.
 
 !!! note "A driver engine is only chosen when it can answer"
     An engine whose driver is unusable - the tenant switched the integration
@@ -70,7 +75,8 @@ Over the API, `PUT /api/monitoring/engine-binding/<scope>/<id>/` takes
 `{"engine_id": "<uuid>"}` to bind and `{"engine_id": null}` to inherit. A body
 without `engine_id`, or with `""`, is refused with a 400 rather than read as
 *Inherit*. The SNMP profile and VRF binding endpoints follow the same rule for
-`profile_id` and `vrf_id`.
+`profile_id` and `vrf_id`. All three read and write only bindings on an
+object the caller may reach: another site's device, site or location is a 404.
 
 An SNMP poll resolves the same way for the polled object: a **device** by its
 own binding, its location (and parents), then its site - its own, else its

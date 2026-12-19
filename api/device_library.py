@@ -87,7 +87,7 @@ COMPONENT_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("front_ports", "front_port_templates",
      ("name", "description", "type", "rear_port_position", "positions")),
     ("module_bays", "module_bay_templates",
-     ("name", "description", "position")),
+     ("name", "description", "position", "suggested_modules")),
     ("device_bays", "device_bay_templates", ("name", "description")),
     ("inventory_items", "inventory_item_templates",
      ("name", "description", "part_id", "kind", "media", "capacity_bytes",
@@ -335,9 +335,11 @@ def _check_type_fields(payload: dict, existing) -> None:
     if "din_profiles" in data:
         # Profiles this build doesn't know are dropped, not refused (the
         # write below keeps only the known ones).
+        from .model_pack import DIN_PROFILES
+
         raw = data["din_profiles"]
         data["din_profiles"] = [
-            p for p in ("ts35", "ts15", "g32") if isinstance(raw, list) and p in raw
+            p for p in DIN_PROFILES if isinstance(raw, list) and p in raw
         ]
     for f in ("faceplate", "image_ports"):
         if payload.get(f):
@@ -456,9 +458,11 @@ def import_bundle(
         fields["manufacturer"] = manufacturer
         if "din_profiles" in fields:
             # Only the profiles there are, as the type form allows.
+            from .model_pack import DIN_PROFILES
+
             raw = fields["din_profiles"]
             fields["din_profiles"] = [
-                p for p in ("ts35", "ts15", "g32") if isinstance(raw, list) and p in raw
+                p for p in DIN_PROFILES if isinstance(raw, list) and p in raw
             ]
         if payload.get("faceplate"):
             fields["faceplate"] = payload["faceplate"]
@@ -588,6 +592,12 @@ def _import_components(dt, comps: dict, report: dict) -> None:
                     )
                     continue
                 kwargs["rear_port_template"] = rear
+            elif key == "module_bays" and "suggested_modules" in kwargs:
+                from .devicetype_import import bay_modules
+
+                kwargs["suggested_modules"] = bay_modules(
+                    {"name": row["name"], "modules": kwargs["suggested_modules"]},
+                    report["warnings"])
             elif key == "inventory_items" and row.get("manufacturer"):
                 from .devicetype_import import _get_or_create_manufacturer
 

@@ -15,6 +15,11 @@ replaces it wholesale. The doc::
   it survives re-fitting and scaling;
 * ``n`` is the surface's outward normal there, in the same upright frame,
   unit length;
+* a mapping a model's ``port:`` anchors give (``anchored_model_ports``)
+  may also carry each opening's exact size from the export spec's size
+  extras (api.model_anchors): ``s`` ``[w, h]`` and ``r`` (corner radius) as
+  shares of the upright box's longest edge, and ``u``, the opening's width
+  axis, unit length in the upright frame. Hand mappings have none;
 * ``bounds`` is the upright box's size in model units when the mapping was
   made: what the 3D room fits the model with before the file has loaded,
   and what a replacement model is compared with ("keep mappings").
@@ -110,7 +115,14 @@ def effective_model_ports(device) -> dict | None:
 
     The device's own (an override) when it has one; else its type's, but
     only while the type's model is the one drawn - a device with its own
-    model has nothing to borrow from a mapping made on another."""
+    model has nothing to borrow from a mapping made on another.
+
+    A model that names its ports (``port:`` anchors, api.model_anchors) on
+    the chassis or on the installed modules' models gives those instead:
+    hand-placed markers are for models that don't."""
+    anchored = anchored_model_ports(device)
+    if anchored is not None:
+        return anchored
     if device.model_ports is not None:
         return device.model_ports or None
     if device.model_3d:
@@ -119,6 +131,42 @@ def effective_model_ports(device) -> dict | None:
     if dt is None or not dt.model_3d:
         return None
     return dt.model_ports or None
+
+
+def anchored_model_ports(device) -> dict | None:
+    """The ports the drawn model's anchors place: the chassis' ``port:``
+    nodes plus every installed module's, posed at its ``bay:`` node, names
+    named as the device's interfaces (api.anchor_names: the template an
+    anchor matches, ``{module}`` → the bay's position, ``{position}`` → the
+    stack member). None when none apply."""
+    from .anchor_names import chassis_port, module_port, prime
+    from .model_3d import drawn_owner, has_bays, parts_of
+    from .model_anchors import port_doc
+    from .model_generated import module_anchors
+
+    # A generated model's anchors place its ports as a scanned one's do.
+    owner = drawn_owner(device)
+    anchors = (owner.model_anchors or {}) if owner is not None else {}
+    if not anchors:
+        return None
+    parts = []
+    if has_bays(owner):
+        for row in parts_of(device):
+            mt = row["type"]
+            mod = module_anchors(owner, mt, row["name"])
+            if not mod.get("ports"):
+                continue
+            parts.append((
+                row["name"],
+                lambda name, mt=mt, pos=row["position"]: module_port(
+                    device, mt, name, pos),
+                mod,
+            ))
+    if not anchors.get("ports") and not parts:
+        return None
+    prime([device])
+    # A power inlet's anchor gives a power-port marker (spec 1.6).
+    return port_doc(owner, parts, rename=lambda name: chassis_port(device, name))
 
 
 def similar_bounds(a, b, tol: float = SIMILAR_TOL) -> bool:
@@ -218,15 +266,25 @@ def carry_type_frame(device_type, old: tuple[str, str]) -> None:
 def payload(obj) -> dict:
     """What the ``model-ports/`` action answers: the object's own mapping and
     its version; on a device also the mapping it draws and where that comes
-    from (``own`` / ``type`` / null)."""
-    from .models import Device
+    from (``anchors`` / ``own`` / ``type`` / null)."""
+    from .model_generated import generates
+    from .models import Device, DeviceType
 
     out = {"model_ports": obj.model_ports, "version": doc_version(obj.model_ports)}
+    if isinstance(obj, DeviceType) and generates(obj):
+        # A generated model names its ports: nothing to map by hand.
+        from .model_anchors import port_doc
+        from .model_generated import GeneratedOwner, generated
+
+        out["effective"] = port_doc(GeneratedOwner(obj, generated(obj)), [])
+        out["source"] = "anchors" if out["effective"] else None
     if isinstance(obj, Device):
         eff = effective_model_ports(obj)
         out["effective"] = eff
         out["source"] = (
-            None if eff is None else "own" if obj.model_ports is not None else "type"
+            None if eff is None
+            else "anchors" if anchored_model_ports(obj) is not None
+            else "own" if obj.model_ports is not None else "type"
         )
     return out
 

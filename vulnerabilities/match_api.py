@@ -224,8 +224,32 @@ def _paginate(request, qs, rows):
     from api.viewsets import StandardPagination
 
     pager = StandardPagination()
-    page = pager.paginate_queryset(qs, request)
+    if isinstance(qs, _Counted):
+        page = _counted_page(pager, request, qs)
+    else:
+        page = pager.paginate_queryset(qs, request)
     return pager.get_paginated_response(rows(page))
+
+
+def _counted_page(pager, request, counted: _Counted):
+    """A page of a list whose total is known, by its ids first (#550), as
+    every other list is paged (#532, ``api.list_table.page_by_ids``).
+
+    In one query, a sort on a joined column (score, host, mapping) made
+    Postgres join every match to its record, host and mapping with all their
+    columns, sort the lot and keep a page. The ids step joins only what the
+    order reads; the page's rows are then read in full."""
+    from api.list_table import page_by_ids
+    from api.pagination import _pages_by_ids, stable_order
+
+    qs = stable_order(counted.qs)
+    if not _pages_by_ids(qs):
+        return pager.paginate_queryset(counted, request)
+    rows = page_by_ids(qs, lambda ids: pager.paginate_queryset(_Counted(ids, counted.n),
+                                                                request))
+    if rows is not None:
+        pager.page.object_list = rows
+    return rows
 
 
 # ─── serialisation ───────────────────────────────────────────────────────────

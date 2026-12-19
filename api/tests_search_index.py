@@ -105,6 +105,52 @@ class IndexTests(_Base):
         self.assertEqual(SearchEntry.objects.get(object_id=self.sw.id).title, "renamed-by-bulk")
         self.assertEqual(SearchEntry.objects.count(), before)
 
+    def test_rebuild_rewrites_in_place_and_drops_stale_rows(self):
+        """Rows are upserted, not deleted first (#567): an entry keeps its
+        id, a gone object's row is dropped, a missing one is written."""
+        from . import search_index
+
+        kept = SearchEntry.objects.get(object_id=self.fw.id).pk
+        ghost = SearchEntry.objects.create(object_type="device", object_id=uuid.uuid4(),
+                                           tenant=self.tenant, title="ghost", url="/x")
+        SearchEntry.objects.filter(object_id=self.sw.id).delete()
+        with mock.patch.object(search_index, "_CHUNK", 2):
+            counts = rebuild(["device"])
+        self.assertEqual(counts["device"], 4)
+        self.assertEqual(SearchEntry.objects.get(object_id=self.fw.id).pk, kept)
+        self.assertFalse(SearchEntry.objects.filter(pk=ghost.pk).exists())
+        self.assertTrue(SearchEntry.objects.filter(object_id=self.sw.id).exists())
+        self.assertEqual(SearchEntry.objects.filter(object_type="device").count(), 4)
+
+    def test_rebuild_query_count_does_not_grow_with_rows(self):
+        """Relations and tags are joined in per chunk, not read per row (#567)."""
+        from .models import Interface
+
+        tag = Tag.objects.create(tenant=self.tenant, name="edge", slug="edge")
+        for d in (self.fw, self.sw):
+            d.tags.add(tag)
+            for i in range(3):
+                Interface.objects.create(device=d, name=f"eth{i}")
+
+        def queries(slug):
+            with CaptureQueriesContext(connection) as ctx:
+                rebuild([slug])
+            return len(ctx.captured_queries)
+
+        small = {s: queries(s) for s in ("device", "interface")}
+        for n in range(10):
+            d = Device.objects.create(tenant=self.tenant, name=f"bulk-{n}", site=self.site,
+                                      role=self.role)
+            d.tags.add(tag)
+            for i in range(3):
+                Interface.objects.create(device=d, name=f"eth{i}")
+        self.assertEqual({s: queries(s) for s in ("device", "interface")}, small)
+        entry = SearchEntry.objects.get(object_type="device", object_id=self.fw.id)
+        self.assertEqual(entry.facets["tag"], ["edge"])
+        self.assertEqual(entry.facets["role"], ["firewall"])
+        iface = SearchEntry.objects.filter(object_type="interface", tenant=self.tenant).first()
+        self.assertEqual(iface.context["site"], "Århus DC")
+
 
 class QueryTests(_Base):
     def test_folding_and_ranking(self):
@@ -273,3 +319,61 @@ class ShortTermTests(_Base):
             with self.subTest(q=q):
                 self.assertEqual(self._ranked(q)[0], self._full(q))
 
+
+
+class IntegerKeyRebuildTests(_Base):
+    def test_a_rebuild_keeps_tags_and_drops_a_gone_one(self):
+        from core.models import Tag
+
+        from .models import SearchEntry
+        from .search_index import rebuild
+
+        tenant = self.tenant
+        tag = Tag.objects.create(tenant=tenant, name="keep", slug="keep")
+        rebuild(["tag"])
+        self.assertTrue(SearchEntry.objects.filter(object_type="tag",
+                                                   object_id=uuid.UUID(int=tag.pk)).exists())
+        SearchEntry.objects.create(object_type="tag", object_id=uuid.UUID(int=999999),
+                                   tenant=tenant, title="gone", url="/tags/999999")
+        rebuild(["tag"])
+        tags = SearchEntry.objects.filter(object_type="tag")
+        self.assertFalse(tags.filter(object_id=uuid.UUID(int=999999)).exists())
+        self.assertTrue(tags.filter(object_id=uuid.UUID(int=tag.pk)).exists())
+
+
+class RoleNameTests(_Base):
+    def test_a_device_is_found_by_its_role_name(self):
+        rebuild()
+        titles = [h["title"] for h in self._hits("firewall", type="device")["hits"]]
+        self.assertNotIn("aarhus-sw1", titles)
+        self.assertIn("esbjerg-fw1", titles)
+
+    def test_renaming_a_role_rewrites_its_devices(self):
+        rebuild()
+        self.role.name = "Perimeter"
+        self.role.save()
+        entry = SearchEntry.objects.get(object_type="device", object_id=self.esb.pk)
+        self.assertIn("Perimeter", entry.body)
+        self.assertIn("perimeter", entry.facets["role"])
+        self.assertEqual(entry.context.get("role"), "Perimeter")
+        titles = [h["title"] for h in self._hits("perimeter", type="device")["hits"]]
+        self.assertEqual(sorted(titles), ["aarhus-fw1", "esbjerg-fw1"])
+
+    def test_saving_a_role_without_renaming_it_rewrites_nothing(self):
+        rebuild()
+        with mock.patch("api.search_index._reindex") as rewrite:
+            self.role.color = "ff0000"
+            self.role.save()
+        rewrite.assert_not_called()
+
+    def test_a_large_fan_out_is_queued(self):
+        from api import search_index
+
+        rebuild()
+        with mock.patch.object(search_index, "_CASCADE_INLINE", 1), \
+                mock.patch.object(search_index, "_enqueue_dependents") as queued, \
+                mock.patch.object(search_index, "_reindex") as rewrite:
+            self.role.name = "Edge"
+            self.role.save()
+        queued.assert_called_once_with("api.devicerole", self.role.pk)
+        rewrite.assert_not_called()

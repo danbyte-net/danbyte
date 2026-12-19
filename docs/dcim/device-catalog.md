@@ -49,6 +49,11 @@ Fields:
   A change to the height, width or full depth that would put a racked device
   of the type over another or past the top of its rack is refused, naming the
   devices.
+- **Generate 3D model** - draw a 3D model built from the type's ports and
+  bays while it has none ([generated models](model-packs.md#generated-models)).
+  Off by default.
+- **Rack mounting** - its rack ears and where they fit
+  (`rack_mount`, see [Rack mounting](#rack-mounting))
 - **Airflow**, **weight** - hardware facts (airflow also exists per device as
   an override). The airflow directions - front to rear, rear to front, left
   to right, right to left, passive, mixed - are the `airflow` list of
@@ -67,9 +72,18 @@ Fields:
   devices on floor plans: a free plan places a device at its width × depth
   ([True size](../features/floor-plans.md#true-size)), and the 3D room
   stands one with no model as a box of that size. A device can carry its
-  own size over the type's ([Size](devices.md#size)).
+  own size over the type's ([Size](devices.md#size)). A rack-mounted type
+  (Height (U) above 0 and no DIN rail profiles) can't record a body taller
+  than its units: more than 44.45 mm a unit, plus 0.5 mm for datasheet
+  rounding, is refused on the height (a 1U type takes up to 44.95 mm). The
+  rule is checked when the height, the units or the DIN profiles change,
+  so an older record can still be edited. A
+  wider body than the rack takes is not refused - racks come 10 to 23 inches
+  wide, and many datasheets give the width across the ears - but a
+  [generated model](model-packs.md#generated-models) draws no wider than the
+  19-inch rack face.
 - **DIN rail** - the rail profiles the type mounts on (*TS 35*, *TS 15*,
-  *G 32*) and the rail's position: its centreline below the body's top edge,
+  *G 32*, *S7-1500*, *S7-300*) and the rail's position: its centreline below the body's top edge,
   the middle when left empty. A type with a profile needs its width and
   height. See [mounting devices](cabinets.md#mounting-devices).
 - **Icon** - a Lucide icon (`icon`, e.g. `router`, `network`, `shield`)
@@ -84,6 +98,95 @@ Device types accept [custom fields](../features/tags-and-custom-fields.md)
 warranty window or an end-of-life date that belongs to the model, not the
 individual device.
 
+### Rack mounting {#rack-mounting}
+
+The **Rack mounting** card says how the hardware sits on a rack's rails:
+
+- **Rack ears** - unticked for gear with none (shelf gear, a server on a
+  sliding rail kit, free-standing boxes).
+- **Front**, **Mid**, **Rear (mm)** - the ear positions the install guide
+  offers, each as the faceplate's distance in front of the ear plane,
+  positive toward the rack front: `0` for ears flush with the faceplate,
+  `220` for ears fitted mid-chassis, a negative value for a recessed front
+  fitting. Leave a position blank when the hardware doesn't offer it.
+- **Reversed (mm)** - the box turned round in its U, its rear panel toward
+  the rack front (Cisco's C9300 "rear mount"): the rear face's distance in
+  front of the ear plane, `0` for ears flush with the rear panel.
+- **Default position** - the fitting it ships with.
+- **Ear plate (mm)** - the ears' plate thickness, 0.5-10 mm; blank is 2.
+- **Rails** - none, fixed or sliding.
+
+Not recorded, a type has front ears flush with its faceplate, as every type
+had before. A device of the type picks its **Ear position** on the device
+form (shown when the type offers more than one); blank takes the type's
+default, and a position the type doesn't offer is refused. A type can't
+drop a position its devices are fitted at. The device page's Rack card shows
+the fitting.
+
+The library and pack import read a `rack_mount:` block (the export spec's
+§8 "Rack mounting"):
+
+```yaml
+rack_mount:
+  ears: true
+  positions: { front: 0, mid: 220, rear: 430, reversed: 0 }
+  default: front
+  rails: none
+  ear_mm: 2        # optional
+```
+
+Next to it, a type may give its body size and rack width:
+
+```yaml
+width_mm: 310.6     # the body, not the ears
+height_mm: 28.9
+depth_mm: 205.7
+rack_width: half    # full (default) or half
+```
+
+A desktop or half-width unit is drawn and framed by this size: without it a
+1U type is drawn the full rack width. The import sets them on new and matched
+types alike; a rack width change waits while devices of the type are racked,
+and is reported. A height taller than the type's rack units is skipped and
+reported.
+
+A block that can't be used is dropped and reported. The API carries the
+block as `rack_mount` on the type, and on a device `ear_position` plus a
+read-only `rack_mount`: `{ears, position, offset_mm, shift_mm, rails,
+reversed, ear_mm}`, where `shift_mm` is how far the device's 3D model stands
+in front of the rail (its origin is the front of its ears in the front
+position) and `reversed` says it is turned round. `ear_position` takes
+`front`, `mid`, `rear` or `reversed`.
+
+In the [3D racks](racks.md#the-rack-in-3d) a device stands on its rack's
+rail plane, out by its fitting: its faceplate `offset_mm` in front of the
+front rail, so gear fitted mid-chassis sticks out of the rack front by its
+mid offset. A rear-mounted device stands on the rear rail and moves toward
+the rear by the same rule. A reversed device is turned round on its rail,
+its rear face `offset_mm` in front of it and its faceplate toward the other
+aisle. Ears are drawn at their plate thickness (2 mm unless the type gives
+its own), their back on the rail's face, so eared gear stands that much
+further out. Gear without ears
+has its faceplate on the rail. Gear without ears and with a recorded
+width or height (the device's own [size](devices.md#size), else its
+type's) - a desktop router or firewall on a shelf - is drawn at that
+size, centred across the rack and standing on its lowest unit, never
+stretched to fill its units; it is still drawn no wider than the rail
+opening nor taller than its units. The 2D elevation's Images mode draws
+its rack-face image the same way. Gear with ears keeps filling the rack
+face, a model wider than the face shrunk to it.
+A 3D model stands by its origin - the front of its ears, or the faceplate
+of earless gear - not by the front of its box, so whatever the model has
+ahead of its ears (handles, a bezel, the adapters of a fibre panel) stands
+out in front of the rail and the ears stay on the rail's face. A model
+whose origin lies outside its own box (not made to the
+[spec](model-packs.md)) is stood by its box's front instead, as is a
+reversed device by its rear face.
+On a 2-post frame both sides share the one mid-depth rail. Its model,
+plugs, port markers, hover box and cable ends move with it.
+
+!!! note "New in 0.21"
+
 ### Picking an icon {#icon-picker}
 
 The role, device type and device forms share one **icon picker**: a search
@@ -93,6 +196,12 @@ power, PDU, storage, patch panel, load balancer, VPN, cloud and monitor.
 The group's icons are found by what they stand for too: type `firewall` or
 `ups`. **Clear** sets it back to blank. Nothing is pre-filled; every icon is
 optional.
+
+!!! tip "3D model packs"
+    **Install pack…** on the Device types page installs a Danbyte
+    [model pack](model-packs.md#installing-in-the-app): types with their 3D
+    models, photos, photo ports and LEDs. It opens the same dialog as
+    **Settings → Device library**, and shows for users who may install packs.
 
 ### Importing from the NetBox devicetype-library
 
@@ -130,10 +239,53 @@ dialog from the same **Import from library** button, right after
 **Every construct in the library schema now maps** - anything unrecognised in
 a file would still be reported, never silently dropped.
 
+**Front ports and their rear ports.** A front port's rear port is read from
+either library form: `rear_port` / `rear_port_position` on the front port
+(older files), or the top-level `port-mappings` list (newer ones; it wins
+when a file has both). A Danbyte front port links to one rear port, so a front
+port with several mappings keeps its first and the import notes the rest; one
+with no mapping is left out with a note. Module types don't carry front or
+rear ports, so a module-type file's are reported as skipped.
+
+**Aux ports.** The library has no aux ports; Danbyte's own `aux-ports` key
+(rows with `name`, `type` and an optional `description`) becomes the type's
+aux port templates. The type is one of the aux port types (`usb-a`, `hdmi`,
+`rj11`, …), `other` for a connector none of them fits, such as an alarm
+contact block; a type Danbyte doesn't know is left blank, with a note.
+Module types have no aux ports: a module-type file's are reported as skipped.
+
 Each file needs **add** on what it creates: a device-type file needs add on
 device types, a module-type file on module types, a rack-type file on rack
 types. A file you can't add is reported as refused and the rest of the batch
 goes on. A folder import checks the same when it runs in the background.
+
+**Vendor links in `comments`.** Library files put a type's vendor links in
+`comments` as Markdown - `[… Data Sheet](https://…)`. A device or module
+type imports them as link documents on its **Documents** tab, one per URL,
+in a category picked from the link text (*Datasheet* for a data sheet,
+*Install guide*, *Config guide*, *EoL notice*, otherwise *Other*; created
+the first time one is needed, as [a model pack's links](model-packs.md#meta)
+are). The description keeps the plain text: each link becomes its label,
+and `comments` that are nothing but links leave it empty. Only public
+`http(s)` URLs are taken; anything else (an image, a `mailto:`, an internal
+host) stays in the description as written. A rack type has no documents:
+its `comments` are its description unchanged.
+
+Types imported before this carry the Markdown in their description. The
+pages show its plain text either way; to move the links to the documents,
+run
+
+```bash
+.venv/bin/python manage.py description_links [--tenant <slug>]   # dry run: lists the types
+.venv/bin/python manage.py description_links [--tenant <slug>] --apply
+```
+
+It converts every device and module type (of the tenant, or all) whose
+description holds a Markdown link: the link documents are added (a URL
+already attached is left alone), the description becomes the plain text,
+and on a type from a model pack the documents join its pack record and an
+emptied description takes the pack's summary. The change log records it
+with *Description links* as the cause. A second run finds nothing to do.
 
 **Stackable switches:** the upstream library has no stack-position concept, so
 its port names are literal (`GigabitEthernet1/0/1`).
@@ -141,6 +293,10 @@ Tick **Stackable** during import and Danbyte rewrites the leading slot digit
 to the [`{position}` token](virtual-chassis.md#position-aware-interface-names)
 (`1/…` → `{position}/…`, Juniper-style `0/…` → `{position:0}/…`) so one
 imported type serves every member of a stack.
+
+Library files that already write the stack member as NetBox's
+`{vc_position:1}` need no option: it is always read as `{position}`
+(`{vc_position:N}` as `{position:N}`).
 
 **Server without internet access?** Tick **Fetch with my browser**. The links
 you pasted - single files or a whole `/tree/` folder - are downloaded by your
@@ -236,6 +392,22 @@ photos stored since without it. It removes an old file only once the new one
 has been read back clean with all its frames, and reports any photo it
 kept instead.
 
+A type with a 3D model can have these images **generated** from it, with a
+third **3D** image (a three-quarter view) and its ports and status lights
+placed on the faces - see
+[Generated images](model-packs.md#generated-images). The 3D image shows
+beside the title on the type's and its devices' pages and in spec sheets and
+PDF reports. It can be uploaded or removed by hand like the faces
+(`iso_image` / `clear_iso` on the `images/` action). A face uploaded by hand
+is never replaced by generated images unless you tick it in the generate
+dialog.
+
+A [model pack](model-packs.md#rendered-photos) can also ship the faces
+rendered in Blender. Its import uses them as the type's photos and places
+the ports and LEDs on them. They count as generated: a later pack import or
+**Generate images** replaces them. A face uploaded by hand is kept unless
+the import is given `--replace-photos`.
+
 ### Recovering lost images {#reimport-images}
 
 Images live in the media folder; the device types live in the database. Lose
@@ -287,15 +459,28 @@ A device type can carry a **3D model** of the hardware. The
 [3D room view](../features/floor-plans.md#the-3d-room-view) draws every
 device of the type that stands on the floor with it, fitted to the
 hardware's size. A [device](devices.md#3d-model) can have its own model,
-which wins over its type's.
+which wins over its type's. A type without one draws a model Danbyte
+[generates](model-packs.md#generated-models) from its size and components;
+the card reads **Model: Generated** and the viewer shows it.
 
 A type with a model shows it on its Overview in a **3D model** viewer at
 the top of the right-hand column. The model stands the way the room stands
-it, front toward you. Drag to orbit and scroll to zoom; the toolbar has
-**Front**, **Rear** and **Top** views, **Fit**, **Ports** (the
-[mapped ports](#model-ports), in one neutral colour - a type has no port
-state; hovering one names it) and **Fullscreen**. The type's rack-face
-photos stay in their own section below the cards.
+it, front toward you. It moves like every
+[3D view](../features/floor-plans.md#navigate-3d) (click to pivot, drag to
+orbit, right-drag to pan, scroll to zoom; **Orbit** / **Pan** on the
+toolbar); the toolbar has
+**Front**, **Rear** and **Top** (straight at that face, no perspective,
+like a photo), **3D** (the perspective three-quarter view), **Fit**,
+**Ports** (the [mapped ports](#model-ports), outlined in one neutral
+colour - a type has no port state; hovering one names it) and
+**Fullscreen**. A device's viewer also has **Pluggables** - **Show**,
+**Ghost** or **Hide** the transceivers, cords and plugs in its ports
+([Show, ghost or hide](model-packs.md#pluggables-show-ghost-hide)); with
+**Ports** on they ghost, so the port colours read through them. A module type's Overview has the same viewer. The type's rack-face
+photos stay in their own section below the cards. The viewer lights the
+model like a studio product shot - soft shadows, ambient occlusion in port
+cages and vents on a capable graphics card, a pack's baked occlusion - see
+[How the viewer lights a model](model-packs.md#how-the-viewer-lights-a-model).
 
 The **3D model** card manages it - **Upload** / **Replace** and **Remove**,
 then:
@@ -306,9 +491,21 @@ then:
 | **Up axis** | **Y up** (glTF's convention) or **Z up** (most CAD exports). |
 | **Front** | The model axis its front faces: +Z (glTF's convention), −Z, +X or −X. The room turns that face to the tile's front edge. |
 
+| **Far model** | An optional low-detail copy, drawn instead from about 14 m away. **Upload** / **Replace** / **Remove**; it needs the model first, and goes with it when the model is removed. |
+| **Anchors** | What the model's named nodes hold - module bays, ports, status lights - and, on a warning badge, the names that match nothing in the type. See [3D model packs](model-packs.md#names-the-models-carry). |
+| **Modules** | A modular model only: the modules the generated images show - **Covers**, or how many bays show a module. **Edit** picks a module type per bay. See [Generated images](model-packs.md#generated-images). |
+| **Images** | Where the faces came from: *From pack …* (a [model pack's renders](model-packs.md#rendered-photos)), *Generated* or *Uploaded*. **Generate images** renders the rack-face images, the 3D image, the photo ports and the LED positions from the model. **Pending** while they are missing or were made from an older model. |
+
 Uploading, replacing and removing need **change** on the type; anyone who can
 view the type sees the card read-only. Each change lands in the type's
 change log.
+
+A model can be **modular**: the chassis names its module bays, and each
+[module type](#module-types) has a model of its own. A device then draws
+with its installed modules in their bays and covers on its empty ones, and
+the ports the models name are its port markers. Saving a model shows what
+it names (*7 bays, 53 ports, 54 LEDs*) and what matched nothing. Whole
+families come as [3D model packs](model-packs.md).
 
 #### What can be uploaded
 
@@ -377,7 +574,25 @@ The server checks every upload, whichever way it arrives:
   Draco (`KHR_draco_mesh_compression`) and Basis textures are refused.
   A meshopt-compressed model is decoded by bundled WebAssembly, which the
   page policy allows with `'wasm-unsafe-eval'` ([Hardening →
-  Content-Security-Policy](../getting-started/hardening.md#content-security-policy)).
+  Content-Security-Policy](../getting-started/hardening.md#content-security-policy));
+- what it declares is no more than a viewer's browser should build. A few
+  hundred bytes of glTF can declare gigabytes of geometry, so the server
+  refuses a model whose:
+    - accessors read past their buffer view, views past their buffer, or a
+      buffer is longer than its data;
+    - accessors with no buffer view (all zeros, but allocated in full) come to
+      over **16 MB**, or all accessors and meshopt-decoded views to over
+      **256 MB**;
+    - node hierarchy is not a set of trees (a node with two parents, a cycle)
+      or is deeper than **256** levels;
+    - default scene draws over **1,000,000 triangles**, GPU instances counted;
+    - embedded images are over **8192 px** a side;
+    - top-level lists (nodes, meshes, accessors, …) have over 100,000 entries.
+
+  The browser checks the same numbers before it parses a model, so one
+  stored before these checks shows as a failed model instead of freezing
+  the page. Pack models also meet their tighter
+  [triangle budgets](model-packs.md).
 
 The file is stored under the media folder but never served from `/media/`:
 only through the type's (or device's) `model/` endpoint, to a signed-in user
@@ -388,14 +603,20 @@ who may view it, as a download (`model/gltf-binary`, `nosniff`, attachment).
 | Call | Does |
 |---|---|
 | `GET /api/device-types/{id}/model/` | Downloads the model (view on the type). |
-| `POST /api/device-types/{id}/model/` | Sets or replaces it: multipart `file`, optional `fit` (`auto` / `native`), `up` (`y` / `z`), `front` (`+z` / `-z` / `+x` / `-x`). Change on the type. Answers the type. |
+| `POST /api/device-types/{id}/model/` | Sets or replaces it: multipart `file`, optional `fit` (`auto` / `native`), `up` (`y` / `z`), `front` (`+z` / `-z` / `+x` / `-x`). Change on the type. Answers the type, with the scan as `model_scan`. |
 | `DELETE /api/device-types/{id}/model/` | Removes it (change on the type). |
+| `GET/POST/DELETE /api/device-types/{id}/model-far/` | The far-distance copy, the same way. Needs the model first. |
+| `GET/POST /api/device-types/{id}/studio/` | [Generated images](model-packs.md#generated-images): what the renderer needs (view), and storing what it rendered (change). |
 
 The type's `model_3d` is the model's download URL (never a file path), or
 null; `model_3d_fit`, `model_3d_up` and `model_3d_front` are plain fields you
 can `PATCH`. The spreadsheet export carries the three settings; the file
 itself is never imported or exported. Library bundles and the NetBox
-library import don't carry models.
+library import don't carry models; a library YAML with a `model3d:` block
+imports without it, and a [model pack](model-packs.md) brings the files:
+installed under **Settings → Device library → 3D model packs**
+([installing in the app](model-packs.md#installing-in-the-app)) or with
+[`import_model_pack`](model-packs.md#importing-a-pack).
 
 ### Jumping to the devices
 
@@ -826,6 +1047,10 @@ count per kind.
   photo's markers project onto the model's front, the rear photo's onto its
   back, each dropped onto the surface, ready to adjust. Ports already mapped
   stay where they are.
+- **Move the camera** as in every
+  [3D view](../features/floor-plans.md#navigate-3d); a click that places a
+  port also pivots there. **Orbit** / **Pan** on the editor's bar sets what
+  a drag off a marker does.
 - **Undo / redo** (Ctrl+Z / Ctrl+Shift+Z) work inside the dialog. Nothing is
   written until **Save**, which sends the whole mapping in one request. If
   someone saved a mapping since you opened the editor, Save is refused and
@@ -869,6 +1094,10 @@ upright size, JSON `[w, h, d]`) to keep the mapping; the server keeps it only
 when the proportions match. Each device's `face-ports/` answer lists the
 mapped ports under `model`, resolved to the device's real components like
 photo markers, with their `p` and `n` and an interface's untagged VLAN.
+Ports a model's anchors place may also carry their opening's exact size
+([port sizes](model-packs.md#port-sizes)): `s` (`[w, h]`) and `r` (corner
+radius) as shares of the upright box's longest edge, and `u`, the
+opening's width axis - in the `effective` mapping and in `face-ports/`.
 
 ## Device bays (chassis nesting)
 
@@ -964,29 +1193,69 @@ add, from the dialog or the API. A range written with curly braces
 own **cooling** method (`cooling_method`) too; it is a fact about the module
 and does not change its host device's.
 
+A module type can also carry **power port templates** - a PSU's inlet - in
+the **Power port templates** table under its interface templates (API
+`/api/module-power-port-templates/?module_type=<id>`: `name`, `type`,
+`maximum_draw`, `allocated_draw`, `description`). Names take `{module}`,
+`{position}` and `[1-2]` ranges as interface templates do, so a PSU type
+with `PSU{module}` gives the device `PSU0` in bay position 0 and `PSU1` in
+position 1. The resulting power port is a normal device power port: cable it
+to a PDU's power outlet like any other, and it counts towards the rack's
+power. RBAC object type: **Module power port templates**
+(`modulepowerporttemplate`).
+
+A module type can carry **rear and front port templates** as well - the
+ports of a patch-panel insert. See [Patch panels with
+inserts](#patch-panels-with-inserts).
+
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a module type is **Global** or **Local - \<site\>** like a device type
+(`owning_site` in the API, the **Scope** column and the badge on its page).
+A site-limited user sees global module types and their own sites' local
+ones, and changes only their own local ones - the type, its 3D model and its
+templates, whose locality is the module type's. What they create, or import
+from YAML, is local to their site, and a module can't be installed from
+another site's local type. A tenant-wide editor promotes a local module type
+with **Promote to global** (`POST /api/module-types/{id}/promote/`) or
+re-homes one (`POST /api/module-types/{id}/assign-site/ {site_id}`). With
+separation off, module types stay tenant-wide.
+
 The workflow:
 
 1. Give a device type **module bay** templates (Components → Module bays) -
-   each bay names the slot and sets its position. Optionally pick a **Default
+   each bay names the slot and sets its position, and optionally its
+   **label**: what the hardware prints on the slot (a drive bay's `00`). The
+   label is copied to each device's bay, read from a library or pack YAML's
+   `label`, and printed on an installed module's 3D model
+   ([Bay labels](model-packs.md#bay-labels)). Optionally pick a **Default
    module** on a bay template: a module of that type is pre-installed when the
    bay is stamped onto a new device, and seated into an empty matching bay when
-   you **sync from type** on an existing device (see below).
+   you **sync from type** on an existing device (see below). List the bay's
+   [suggested modules](#suggested-modules) to have the install picker offer
+   them first.
 2. Devices of the type get concrete bays stamped at creation, with any default
    modules already seated.
 3. On the device page's **Hardware** tab, **Install…** a module type into an
-   empty bay - its interfaces appear on the device (and its faceplate)
-   instantly. **Remove** takes exactly those interfaces away again.
+   empty bay - its interfaces and power ports appear on the device (and its
+   faceplate) instantly. **Remove** takes exactly those away again, and asks
+   where the module goes: to stock, kept on the device as a part, out as
+   scrap or RMA, or deleted. **Install…** can also take a module **From
+   stock**. See [Inventory & stock](stock.md).
 
-A module **owns** the interfaces it creates (`module_id` on each interface in
-the API; null for the device's own ports). Ownership survives renaming the
-interface, and decides what goes when the module does:
+A module **owns** the interfaces, power ports, rear and front ports it
+creates (`module_id` on each in the API; null for the device's own ports).
+Ownership survives renaming the component, and decides what goes when the
+module does. Power ports, rear and front ports follow every rule below
+exactly as interfaces do:
 
-- **Install** refuses a module whose interface names the device already uses -
-  its own ports or another module's. Rename or remove the clashing interface
-  first; nothing is adopted.
-- **Remove** deletes the module's own interfaces and nothing else, with the
-  usual interface delete rules: a cable left with no port on that end is
-  removed (see [Cabling](cabling.md)) and IP addresses stay, unassigned.
+- **Install** refuses a module whose component names the device already
+  uses - its own ports or another module's - unless you
+  [adopt them](#adopting-existing-components). The refusal names them and
+  says which can be adopted.
+- **Remove** deletes the module's own interfaces and power ports and nothing
+  else - whether the module itself goes to [stock](stock.md#removing-a-part)
+  with its serial or is deleted - with the usual delete rules: a cable left with no port on that end
+  is removed (see [Cabling](cabling.md)) and IP addresses stay, unassigned.
 - **Deleting a module bay** removes its module the same way, as does deleting
   the device.
 - **Moving a module to another bay, or changing its type**, keeps the
@@ -1003,6 +1272,119 @@ interface, and decides what goes when the module does:
 - A **default module** whose interface names clash with the device's is not
   seated.
 
+### Patch panels with inserts
+
+A modular patch panel is a panel with empty slots that take inserts - LC or
+MPO cassettes, copper modules, or single keystone jacks. Model it as:
+
+- A **device type** for the panel itself, with one **module bay** template
+  per slot. The bay's **position** is what the insert's port names number
+  from: `1`, `2`, `3` for a three-slot panel.
+- A **module type** per insert, carrying **rear port templates** (the trunk
+  side: `type`, `positions`, `is_splitter`) and **front port templates**
+  (the jacks: `type`, the rear port template, `rear_port_position`,
+  `positions`), with `description` on both. A front port maps onto a rear
+  port of the **same** module type, and its positions must fit that rear
+  port and not overlap a sibling, as on device types.
+
+Installing an insert into a bay stamps its rear ports first, then its front
+ports, each on the rear port its own module stamped. They are ordinary
+device rear and front ports: they show on the panel's **Front ports** and
+**Rear ports** tabs, cable and trace like any other, and carry the
+module's `module_id`. Removing, moving or replacing the insert follows the
+rules above: a bay move renames them in place and keeps their cables;
+removing it deletes them, and a cable left with no port on that end goes.
+
+The naming convention Danbyte uses (and its pack follows): front port
+`{module}-N`, and the rear port behind it `{module}-N-R` when each jack has
+its own, or one `{module}-MPO` (or `{module}-R`) for a cassette's trunk. A
+six-port LC insert in bay 2 gives the panel front ports `2-1` … `2-6` on
+rear ports `2-1-R` … `2-6-R`; an MPO-12 cassette in bay 1 gives `1-1` …
+`1-12` on positions 1-12 of `1-MPO`.
+
+A **keystone panel** is the same with one-port inserts: a device type with
+one bay per keystone hole (position `1` … `24`), and a module type per
+keystone kind (Cat6 coupler, LC duplex, HDMI…) with one front port `{module}`
+on one rear port `{module}-R`. Snapping a Cat6 keystone into hole 7 gives
+the panel front port `7` on rear port `7-R`.
+
+The module type page lists **Rear port templates** and **Front port
+templates** under its power ports, with the same columns and dialog as a
+device type's (`[1-6]` ranges take consecutive rear positions). API:
+`/api/module-rear-port-templates/?module_type=<id>` and
+`/api/module-front-port-templates/?module_type=<id>` (`rear_port_template_id`
+must name a rear port template of the same module type in the current
+tenant). RBAC object types: **Module rear port templates**
+(`modulerearporttemplate`) and **Module front port templates**
+(`modulefrontporttemplate`); site roles read them as part of the module
+catalog.
+
+The NetBox device-type library's module-type YAML and [model
+packs](model-packs.md) read `rear-ports` and `front-ports` on a module type,
+with a front port's rear port either on the port (`rear_port`,
+`rear_port_position`) or in the top-level `port-mappings`:
+
+```yaml
+manufacturer: Generic
+model: LC-6 insert
+rear-ports:
+  - name: "{module}-1-R"
+    type: lc
+  # … {module}-2-R to {module}-6-R
+front-ports:
+  - name: "{module}-1"
+    type: lc
+    rear_port: "{module}-1-R"
+    rear_port_position: 1
+  # … {module}-2 to {module}-6
+---
+manufacturer: Generic
+model: MPO-12 cassette
+rear-ports:
+  - name: "{module}-MPO"
+    type: mpo
+    positions: 12
+front-ports:
+  - name: "{module}-1"
+    type: lc
+  # … {module}-2 to {module}-12
+port-mappings:
+  - front_port: "{module}-1"
+    rear_port: "{module}-MPO"
+    rear_port_position: 1
+  # … one mapping per front port
+```
+
+A front port that names no rear port, or one the module type lacks, is left
+out with a note.
+
+### Adopting existing components
+
+A device type sometimes models a module's ports as fixed ones - a C9300
+type with the `TenGigabitEthernet1/1/1-8` uplinks a C9300-NM-8X brings, or
+PSU inlets a PSU module also carries. Installing the module then clashes.
+When the install or replace dialog reports the clash, it offers **Adopt
+existing components**: tick it and save again, and each clashing interface
+or power port is handed to the module instead of a new one being created.
+It is the same row, so its cables, IP addresses, MACs, VLANs, tags, custom
+fields, description and journal stay; one with no media type, or type
+`Other`, takes the template's.
+
+Only a component without a module and of the template's media type (or
+with no type or `Other` on either side) is adoptable. `Other` counts as no
+type because the device library gives a chassis's module uplinks and PSU
+inlets that type as placeholders. If any clashing component is
+another module's or of another type, nothing is adopted and the install is
+refused. In the API, send `"adopt_components": true` with
+`POST /api/modules/` or the `PATCH` that replaces the type; a refused
+install's error carries `adoptable` with the names an adopting install
+would take over. The response lists what was taken over in `adopted` (on a
+replace, `interfaces.adopted`). Each adoption is a change-log update on the
+component.
+
+An adopted component belongs to the module from then on: removing the
+module removes it, and sync-from-type creates the device type's port again.
+
 Modules installed before 0.17.2 had no recorded owner. The upgrade marks an
 existing interface as the module's only when that is unambiguous: its name is
 one the module's templates render to, no other module on the device renders
@@ -1011,11 +1393,24 @@ marker), and it was created no earlier than the module. Anything else stays
 the device's own - it survives removing the module, and you delete it by hand
 if it was the module's.
 
+### A module type's 3D model {#module-3d-model}
+
+A module type can carry a **3D model** of its own, on the **3D model** card
+of its Overview (with the viewer above it): **Upload** / **Replace** /
+**Remove**, and an optional **Far model**. Its origin is the module's mount
+point, so a device whose chassis model names the bay (`bay:<bay name>`)
+draws the module there - in the 3D room and in the device's 3D viewer. Ports
+the module's model names keep the `{module}` token and resolve to the bay's
+position. See [3D model packs](model-packs.md). Reading needs **view** on
+the module type, changing it **change**.
+
 ### Re-stamping a module
 
-Each module interface remembers the template it was stamped from. On a bay
-move or type change (`PATCH /api/modules/<id>/` with `module_bay_id` or
-`module_type_id`), every interface is matched to its successor:
+Each module interface, power port, rear and front port remembers the
+template it was stamped from. On a bay move or type change (`PATCH
+/api/modules/<id>/` with `module_bay_id` or `module_type_id`), every one is
+matched to its successor (interfaces against interface templates, power
+ports against power port templates, and so on):
 
 - **Same type, new bay**: each template continues as itself. The interface
   is renamed to the template's new rendering (`Te1/1/1` → `Te1/2/1`).
@@ -1027,20 +1422,50 @@ move or type change (`PATCH /api/modules/<id>/` with `module_bay_id` or
   longer be traced (renamed before 0.18, or its template deleted) is left
   as it is.
 
-Removing an interface that carries a **cable or an IP address** needs
-`"confirm_remove": true` in the request. Without it the change is refused
+Removing an interface that carries a **cable or an IP address**, or a power,
+rear or front port that carries a cable, needs `"confirm_remove": true` in
+the request. Without it the change is refused
 with a `confirm_remove` error naming those interfaces, and nothing changes.
-With it, the usual interface delete rules apply. A name clash with an
-interface the module does not own refuses the change. Either way the
-module stays as it was.
+With it, the usual interface delete rules apply. A name clash with a
+component the module does not own refuses the change unless
+`adopt_components` takes it over (see [Adopting existing
+components](#adopting-existing-components)). Either way the module stays
+as it was.
 
-The response carries what happened under `interfaces`:
-`kept`, `renamed` (`{"from", "to"}`), `created` and `removed`.
+The response carries what happened under `interfaces`: `kept`, `renamed`
+(`{"from", "to"}`), `created` and `removed` for the interfaces, the same
+four under `interfaces.power_ports`, `interfaces.rear_ports` and
+`interfaces.front_ports`, and `interfaces.adopted`. A kept front port
+follows its successor's rear port; one whose rear port the change removes
+is removed and made again on the new one.
 
 A **default module** only decides what's *pre-seated* - it never locks a bay.
 Sync-from-type fills empty matching bays with the default but **never
 overwrites** a module you installed (or deliberately left out until the next
 sync), so hand-placed hardware is safe.
+
+### Suggested modules
+
+A module bay template may list **Suggested modules**: the part numbers of
+the module types that fit it, for a C9300's `PS-A` the three PSUs
+`PWR-C1-350WAC-P, PWR-C1-715WAC-P, PWR-C1-1100WAC-P`. Set them in the bay
+template's dialog, comma-separated (`suggested_modules` in the API, a list),
+or from a YAML or [model pack](model-packs.md#suggested-modules) import.
+
+- **Install picker.** Installing or replacing a module in the bay, from the
+  Hardware tab, a photo face, the 3D viewer or the 3D room, lists the
+  tenant's module types with those part numbers under **Suggested**, then
+  every other type under **All module types**. Part numbers compare ignoring
+  case. A bay with no suggestions (or none the tenant has) lists the
+  chassis manufacturer's module types first, as before.
+- **Devices.** A device's bay reads the list through its type's template
+  (`suggested_modules` on `/api/module-bays/`, read-only), so a change on
+  the type reaches every device of it at once, built before the change or
+  after. A stack member's `Uplink {position}` template is its `Uplink 2`.
+- **Not a rule.** Any module type can still be installed. One outside a
+  non-empty list installs with a warning: the `POST /api/modules/` (and a
+  `PATCH` changing the type or bay) response carries it under `warnings`,
+  shown as a toast.
 
 Module types have their own **Faceplate** tab - the same drag-and-drop
 builder device types get, with the module's interface templates as the
@@ -1050,6 +1475,12 @@ the device type's layout places that bay, otherwise appended (`{module}` in
 slot names resolves to the bay position, so the cages light up with the real
 interfaces' state). Editing a module type's faceplate refreshes every device
 that has one of its modules installed.
+
+A module type has a **Documents** tab too, after Faceplate: data sheets,
+install guides and links attached to the model, as on a device type (see
+[Documents](../features/documents.md)). A [model pack](model-packs.md#meta)
+adds its `meta.links` there. RBAC: view on the module type to see them,
+plus the document grant to add or change them.
 
 Module-type YAMLs from the devicetype-library import through the same
 **Import from library** dialog - they're auto-detected (no `u_height`), so
@@ -1147,6 +1578,13 @@ released, end of sale, end of security updates, end of support - which drive
 a lifetime progress bar and an at-risk badge across the catalog, the devices
 table, and each device's overview. See
 [Hardware & OS lifecycle](../features/lifecycle.md).
+
+A [model pack](model-packs.md#meta) fills a device type's dates and vendor
+notice URL from its `meta.lifecycle`, and adds its vendor links to the type's
+**Documents** tab. A month-only date (`2017-06`) is stored as the first of the
+month for the release date and the month's last day for an end date, since
+the fields hold whole dates. A re-import never overwrites a date you changed
+on the type; see [What a re-import changes](model-packs.md#what-a-re-import-changes).
 
 ---
 

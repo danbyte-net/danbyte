@@ -63,6 +63,13 @@ account's password lives (`password_source`: `local`, `ldap`, `sso` or
 Every request is scoped to your active tenant and enforced by RBAC - the schema
 describes the shape of each endpoint, but access is always checked server-side.
 
+## First-time setup
+
+The setup wizard and the getting-started list have their own endpoints,
+`/api/setup/`, `/api/setup/complete/`, `/api/setup/checklist/` and
+`/api/setup/checklist/dismiss/`, described with their payloads on
+[First-time setup → API](../features/onboarding.md#api).
+
 ## Grouping
 
 Operations are grouped by domain object (Prefixes, IP addresses, Devices, VLANs,
@@ -101,6 +108,14 @@ Every list endpoint pages its answer:
 - **`next`** / **`previous`** - full links to the neighbouring pages, with
   your filters and `page_size` kept, or `null` at either end. To read a
   whole list, follow `next` until it is `null`.
+- **The order is total.** Rows that tie on a list's sort (VLANs with the
+  same ID at different sites, change-log entries written at the same
+  instant) are ordered by their `id` as well, so walking the pages returns
+  every row exactly once. Before 0.21 a walk of the VLAN list could repeat
+  some VLANs and skip others.
+- **Any page costs about the same.** Every list reads a page's ids first,
+  with only its filters and its sort, then those rows in full; the last page
+  of 400,000 addresses takes about as long as the first.
 
 ```bash
 # Every interface, 1,000 at a time
@@ -135,16 +150,19 @@ times for one client's fewer round trips.
 
 A few lists page differently. Tags, statuses, IP roles and zones answer 500
 rows a page whatever `page_size` says; follow `next` for more. The monitoring check and history lists and
-the MAC lists answer `{count, page, page_size, num_pages, results}` with
-their own default and cap, as their schema entries say. The script SDK's
+the learned MAC sightings (`/api/monitoring/mac-sightings/`) answer
+`{count, page, page_size, num_pages, results}` with their own default and
+cap, as their schema entries say. The script SDK's
 `db.list()` follows `next` for you ([Scripts SDK](scripts-sdk.md)).
 
 ## Sorting and facets on the big lists
 
 The device (`/api/devices/`), interface (`/api/interfaces/`), cable
-(`/api/cables/`) and virtual machine (`/api/virtual-machines/`) lists sort,
-filter and count on the server - the web app pages them this way. Every
-parameter here is optional, and a request without them answers as before.
+(`/api/cables/`), virtual machine (`/api/virtual-machines/`), prefix
+(`/api/prefixes/`), VLAN (`/api/vlans/`), circuit (`/api/circuits/`) and
+rack (`/api/racks/`) lists sort, filter and count on the server - the web
+app pages them this way. Every parameter here is optional, and a request
+without them answers as before.
 
 | Parameter | What it does |
 |---|---|
@@ -152,8 +170,8 @@ parameter here is optional, and a request without them answers as before.
 | `f_<facet>=a,b` | Rows in any of the listed buckets of one facet (`f_status=<id>,<id>`, `f_tags=core`, `f_manufacturer=Acme`). `__none__` is the empty bucket (the interface list's status uses `none`, which reads as Active). A comma inside a value is written `\,`. Facets combine with AND. An unknown facet is a `400`. |
 | `f_<facet>=min..max` | A range facet (the device list's `f_ips=2..10`); either side may be left out. |
 | `expr=<json>` | The Advanced filter as its JSON tree (`{"kind": "cmp", "field": "status.name", "cmp": "=", "value": "active"}`, groups as `{"kind": "group", "op": "and", "terms": [...]}`). Strings compare without case. A field the list does not have is a `400`. |
-| `view=table` | The slim row: only what the web app's table reads. The default row stays the full one. |
-| `include=a,b` | With `view=table`: add these fields of the full row. |
+| `view=table` | The slim row: only what the web app's table reads. The default row stays the full one. The prefix, VLAN, circuit and rack lists answer their full row either way. |
+| `include=a,b` | With `view=table`: add these fields of the full row. The rack list also reads `ports` here, as without `view=table`. |
 
 `GET <list>/facets/` takes the same filters and answers the rail:
 `{"facets": {"<facet>": [{"value", "label", "count", "color", "text_color"}]}, "sortable": [...]}`.
@@ -161,7 +179,16 @@ Each facet counts the rows every other filter leaves, so its own selection
 does not hide its other buckets; at most 500 buckets per facet, the selected
 ones always. `GET <list>/table-ids/` answers every matching id in list
 order (`{"count", "truncated", "results"}`, at most 50,000). Both are scoped
-exactly like the list: tenant, permissions and site scope.
+exactly like the list: tenant, permissions and site scope. A facet's
+buckets come most used first, equal counts by label, so the order is the
+same from one request to the next.
+
+A page costs about the same whatever its number and its sort: the list reads
+the page's ids first, with only the filters and the sort, then those rows in
+full. A deep page or a sort on a joined column (site, type, status) does not
+make the server build every row it skips.
+
+The MAC list (`/api/macs/`, below) takes the same parameters.
 
 The facets per list:
 
@@ -173,6 +200,56 @@ The facets per list:
 - **Virtual machines**: `cluster` and `group` (by name), `status`, `power`,
   `synced_from`, `site`, `role`, `platform`, `eol`, `software_version`,
   `software_target`, `tags`.
+- **Prefixes**: `family` (`4`, `6`), `status`, `dhcp` (`scope`, `__none__`),
+  `vlan`, `zone`, `site`, `utilisation` (range, percent), `vrfName` (the VRF;
+  `__global__` is the global table), `tags`, and `cf_<key>` for each custom
+  field: `GET /api/prefixes/facets/?cf_facets=owner,rack_row` counts those,
+  and `f_cf_owner=net` filters by the value as the table shows it (`Yes` /
+  `No` for a boolean, a list joined with `, `). Sorts `cidr` (by address),
+  `status`, `dhcp`, `vlan`, `zone`, `site`, `utilisation`, `vrfName`, `tags`,
+  `updated`. With `view=table` and no `ordering` the list comes global table
+  first, then each VRF by name, each in address order - the order the web
+  app nests by; without `view=table` it keeps its address order.
+  Utilisation sorts and filters by the network's fill even where a prefix
+  allocates from its ranges, whose figure the row reports.
+- **VLANs**: `status`, `vlan_id` (range), `site`, `vrf` (`__global__`: no
+  VRF), `zone`, `tags`. Sorts `vlan_id`, `name`, `status`, `site`, `group`,
+  `vrf`, `zone`, `prefixes`, `tags`, `updated`.
+- **Circuits**: `provider`, `type`, `status`, `tags`. Sorts `cid`,
+  `provider`, `type`, `status`, `commit`, `tags`, `updated`.
+- **Racks**: `site`, `role`, `status`, `cooling` (the capability;
+  `__none__`: not recorded), `tags`. Sorts `name`, `site`, `role`, `status`,
+  `height`, `devices`, `utilisation` (units used over height), `tags`,
+  `updated`. Power, cooling and port figures are worked out for the page's
+  racks only, so they do not sort.
+
+- **Port utilization** (`/api/port-utilization/`): `site`, `rack` (ids),
+  `role`, `type` (names); sorts `name`, `site`, `rack`, `role`, `type`,
+  `utilization` (the default, fullest first), `used`, `reserved`, `free`.
+  The rows are the roll-up's (`/api/devices/port-utilization/`, unchanged).
+- **Lifecycle** (`/api/lifecycle/`): see
+  [Lifecycle overview](../features/lifecycle-overview.md#api).
+- **MAC list**: `vendor` (by name), `location` (the learned site by name,
+  `__nosite__`, `__none__`), `interfaces`, `ips`, `description` (each `yes` /
+  `no`: carried by an interface, an IP, a MAC object), `tags`.
+
+### The MAC list {#mac-list}
+
+`GET /api/macs/` pages like every other list since 0.21 (#527): 100 rows by
+default, `?page_size=` up to the cap, `next` to the rest. It used to answer
+every MAC of the tenant in one response - 90 MB at 200,000 MACs; a script
+that read `results` once now reads the first page only, so follow `next`.
+Each row is unchanged (`mac`, `vendor`, `interfaces`, `vm_interfaces`, `ips`,
+`objects`, `location`) and has an `id`: the MAC as the list keys it (trimmed,
+lower case), which `POST /api/macs/bulk-remove/` takes as a value. It sorts
+by `ordering=mac` (the default) or `location`, searches with `search=`, and
+filters by the facets above and the `expr` fields `mac`, `vendor.name`,
+`location.site.name`, `location.location.name`, `location.device.name` and
+`location.port_name`. `facets/` and `table-ids/` (MAC values) answer as on
+the other lists. The answer also carries `summary: {building, updating}`:
+`building` while the list's stored summary is still being built after an
+upgrade (the rows built so far are listed), `updating` while recent writes
+are still being worked in.
 
 ```bash
 # The second page of planned devices at one site, by site then name

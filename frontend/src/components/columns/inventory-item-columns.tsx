@@ -1,4 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table"
+import { Link } from "@tanstack/react-router"
 
 import {
   formatBytes,
@@ -51,6 +52,7 @@ export function hardwareSummary(it: InventoryItemRow): string {
 export type InventoryItemColumnId =
   | "name"
   | "slot"
+  | "port"
   | "kind"
   | "hardware"
   | "status"
@@ -59,10 +61,16 @@ export type InventoryItemColumnId =
   | "serial_number"
   | "description"
   | "asset_tag"
+  // The Transceivers list (docs/dcim/inventory.md → Transceivers list).
+  | "device"
+  | "site"
+  | "standard"
+  | "cabled"
 
 export const INVENTORY_ITEM_COLUMNS: InventoryItemColumnId[] = [
   "name",
   "slot",
+  "port",
   "kind",
   "hardware",
   "status",
@@ -73,14 +81,34 @@ export const INVENTORY_ITEM_COLUMNS: InventoryItemColumnId[] = [
   "asset_tag",
 ]
 
+/** The Transceivers list's columns: every transceiver in the tenant. */
+export const TRANSCEIVER_COLUMNS: InventoryItemColumnId[] = [
+  "part_id",
+  "serial_number",
+  "standard",
+  "device",
+  "port",
+  "cabled",
+  "site",
+  "name",
+]
+
 export function buildInventoryItemColumns({
   include = INVENTORY_ITEM_COLUMNS,
   driftFor,
+  linkTypes = false,
+  facets = false,
   actions,
 }: {
   include?: InventoryItemColumnId[]
   /** Observed health disagreeing with the set status, per part. */
   driftFor?: (id: string) => SnmpDriftItem[]
+  /** A transceiver's part ID links to its part on the Pluggables page
+   * (the reader may view module types). */
+  linkTypes?: boolean
+  /** Filter facets on part, standard, device, site, port and cabled (a
+   * flat list; the device inventory is a tree). */
+  facets?: boolean
   /** Row actions; omitted, the table is read-only. */
   actions?: {
     onEdit: (r: InventoryItemRow) => void
@@ -118,6 +146,40 @@ export function buildInventoryItemColumns({
       ),
     }),
     slot: () => muted("slot", "Slot"),
+    // A transceiver's port (docs/dcim/inventory.md → Transceivers).
+    port: () => ({
+      id: "port",
+      header: "Port",
+      accessorFn: (r) => r.interface?.name ?? "",
+      ...(facets
+        ? {
+            meta: {
+              facet: {
+                kind: "enum",
+                label: "In a port",
+                get: (r: InventoryItemRow) => (r.interface ? "port" : "spare"),
+                formatValue: (v: string) => ({
+                  label: v === "port" ? "In a port" : "Spare",
+                }),
+              },
+            },
+          }
+        : {}),
+      cell: ({ row }) => {
+        const i = row.original.interface
+        return i ? (
+          <Link
+            to="/interfaces/$id"
+            params={{ id: i.id }}
+            className="link font-mono text-xs"
+          >
+            {i.name}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        )
+      },
+    }),
     kind: () => ({
       id: "kind",
       accessorFn: (r) =>
@@ -163,7 +225,132 @@ export function buildInventoryItemColumns({
         </span>
       ),
     }),
-    part_id: () => muted("part_id", "Part ID", true),
+    part_id: () => ({
+      id: "part_id",
+      accessorFn: (r) => r.part_id,
+      header: "Part ID",
+      cell: ({ row }) => {
+        const r = row.original
+        const t = r.pluggable
+        if (!r.part_id && !t)
+          return <span className="text-muted-foreground">-</span>
+        return linkTypes && t ? (
+          <Link
+            to="/pluggables/$id"
+            params={{ id: t.id }}
+            className="link font-mono text-xs"
+          >
+            {r.part_id || t.name}
+          </Link>
+        ) : (
+          <span className="font-mono text-xs">{r.part_id || "-"}</span>
+        )
+      },
+      ...(facets
+        ? {
+            meta: {
+              facet: {
+                kind: "enum",
+                label: "Part",
+                get: (r: InventoryItemRow) => r.part_id || "__none__",
+                formatValue: (v: string) => ({
+                  label: v === "__none__" ? "None" : v,
+                }),
+              },
+            },
+          }
+        : {}),
+    }),
+    standard: () => ({
+      ...muted("standard", "Standard"),
+      ...(facets
+        ? {
+            meta: {
+              facet: {
+                kind: "enum",
+                label: "Standard",
+                get: (r: InventoryItemRow) => r.standard || "__none__",
+                formatValue: (v: string) => ({
+                  label: v === "__none__" ? "None" : v,
+                }),
+              },
+            },
+          }
+        : {}),
+    }),
+    device: () => ({
+      id: "device",
+      header: "Device",
+      accessorFn: (r) => r.device?.name ?? "",
+      cell: ({ row }) => {
+        const d = row.original.device
+        return d ? (
+          <Link
+            to="/devices/$id"
+            params={{ id: d.id }}
+            className="link font-medium"
+          >
+            {d.name}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">In stock</span>
+        )
+      },
+      ...(facets
+        ? {
+            meta: {
+              facet: {
+                kind: "enum",
+                label: "Device",
+                get: (r: InventoryItemRow) => r.device?.id ?? "__none__",
+                formatValue: (v: string, s: InventoryItemRow) => ({
+                  label: v === "__none__" ? "In stock" : (s.device?.name ?? v),
+                }),
+              },
+            },
+          }
+        : {}),
+    }),
+    site: () => ({
+      id: "site",
+      header: "Site",
+      accessorFn: (r) => r.site?.name ?? "",
+      cell: ({ row }) => {
+        const s = row.original.site
+        return s ? (
+          <Link to="/sites/$id" params={{ id: s.id }} className="link text-xs">
+            {s.name}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        )
+      },
+      ...(facets
+        ? {
+            meta: {
+              facet: {
+                kind: "enum",
+                label: "Site",
+                get: (r: InventoryItemRow) => r.site?.id ?? "__none__",
+                formatValue: (v: string, s: InventoryItemRow) => ({
+                  label: v === "__none__" ? "No site" : (s.site?.name ?? v),
+                }),
+              },
+            },
+          }
+        : {}),
+    }),
+    cabled: () => ({
+      id: "cabled",
+      header: "Cabled",
+      accessorFn: (r) =>
+        r.interface ? (r.interface.cabled ? "Yes" : "No") : "",
+      cell: ({ getValue }) => (
+        <span className="text-xs text-muted-foreground">
+          {getValue<string>() || "-"}
+        </span>
+      ),
+    }),
     serial_number: () => muted("serial_number", "Serial", true),
     description: () => ({
       id: "description",

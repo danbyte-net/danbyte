@@ -1,4 +1,6 @@
+import { useDerivedStackLinks } from "@/components/stack-link-row"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
+import { EAR_POSITION_LABELS } from "@/lib/rack-mount"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import {
   SoftwareVersionSourceText,
@@ -98,6 +100,7 @@ import { QueryError } from "@/components/query-error"
 import { usePlannedChangeMap } from "@/components/planning/planned-change-badge"
 import { PendingFieldsProvider } from "@/lib/pending-fields"
 import { DeviceDeleteDialog } from "@/components/device-delete-dialog"
+import { DeviceLocateButton } from "@/components/device-locate"
 import { DeviceSyncTypeDialog } from "@/components/device-sync-type-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -191,6 +194,7 @@ import {
 } from "@/components/device-dependencies/device-dependencies-tab"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
+import { DeviceStoredConfigs } from "@/components/device-stored-configs"
 import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
@@ -234,7 +238,6 @@ const DEVICE_TABS = [
   "overview",
   "ips",
   "components",
-  "images",
   "photo-ports",
   "monitoring",
   "sensors",
@@ -255,6 +258,12 @@ const DEVICE_TABS = [
   "history",
 ] as const
 type DeviceTab = (typeof DEVICE_TABS)[number]
+
+// Retired tab values and the tab that holds their content now, so old links
+// and pinned defaults keep landing on it. Images moved into Documents.
+const DEVICE_TAB_ALIASES: Readonly<Record<string, DeviceTab>> = {
+  images: "documents",
+}
 
 // The sub-tab strip inside the Components tab. Declared here (not just where
 // the strip renders) so the route can validate `?sub=` and a typed `Link`
@@ -288,7 +297,9 @@ export const Route = createFileRoute("/devices/$id")({
     ...vulnTabSearch(s),
     ...(typeof s.tab === "string" && DEVICE_TABS.includes(s.tab as DeviceTab)
       ? { tab: s.tab as DeviceTab }
-      : {}),
+      : typeof s.tab === "string" && Object.hasOwn(DEVICE_TAB_ALIASES, s.tab)
+        ? { tab: DEVICE_TAB_ALIASES[s.tab] }
+        : {}),
     ...(typeof s.sub === "string" &&
     DEVICE_COMPONENT_SUBS.includes(s.sub as DeviceComponentSub)
       ? { sub: s.sub as DeviceComponentSub }
@@ -343,7 +354,12 @@ function Body({ device: d }: { device: Device }) {
   const report = useObjectReportItem("device", d.id, d.name)
   // The hook reads `?tab=` itself; seeding the *default* from the URL made
   // re-clicking the active tab clear the param and bounce you to Overview.
-  const [tab, setTab] = useUrlTab<DeviceTab>("overview", "tab", DEVICE_TABS)
+  const [tab, setTab] = useUrlTab<DeviceTab>(
+    "overview",
+    "tab",
+    DEVICE_TABS,
+    DEVICE_TAB_ALIASES
+  )
   // The device's Change log also holds its dependencies' (#450).
   const dependencyIds = useDeviceDependencyIds(
     d.id,
@@ -409,6 +425,15 @@ function Body({ device: d }: { device: Device }) {
             }}
           />
           <HostConnectMenu host={deviceConnectHost(d)} />
+          {/* The beacon lights the model's BEACON LED: offered where the
+              device draws a model. */}
+          {d.model_3d_effective && (
+            <DeviceLocateButton
+              deviceId={d.id}
+              locate={d.locate}
+              canChange={canEdit}
+            />
+          )}
         </>
       }
       exports={
@@ -442,6 +467,7 @@ function Body({ device: d }: { device: Device }) {
       hero={
         <DetailHero
           title={d.name}
+          image={d.device_type?.iso_image}
           mono
           badges={
             <>
@@ -500,7 +526,6 @@ function Body({ device: d }: { device: Device }) {
               (d.front_port_count || 0) +
               (d.rear_port_count || 0) || undefined,
         },
-        { value: "images", label: "Images", count: d.image_count || undefined },
         // Only when the type has a rack-face photo to place markers on.
         ...(d.device_type?.front_image || d.device_type?.rear_image
           ? [{ value: "photo-ports", label: "Photo ports" }]
@@ -562,7 +587,8 @@ function Body({ device: d }: { device: Device }) {
         {
           value: "documents",
           label: "Documents",
-          count: d.document_count || undefined,
+          // Images sit at the top of this tab.
+          count: (d.image_count || 0) + (d.document_count || 0) || undefined,
         },
         ...(pkgs.show
           ? [{ value: "packages", label: "Packages", count: pkgs.count }]
@@ -647,6 +673,7 @@ function Body({ device: d }: { device: Device }) {
             roleId={d.role?.id}
             bound={d.config_template}
           />
+          <DeviceStoredConfigs deviceId={d.id} deviceName={d.name} />
           <DeviceConfigBackups deviceId={d.id} />
           <ConfigContextPanel endpoint="devices" id={d.id} />
           <DeviceInventoryPanel deviceId={d.id} />
@@ -685,9 +712,6 @@ function Body({ device: d }: { device: Device }) {
           canAssignIp={canDo("ipaddress", "change")}
         />
       </DetailTab>
-      <DetailTab value="images">
-        <ObjectImages apiBase={`/api/devices/${d.id}`} objectType="device" />
-      </DetailTab>
       <DetailTab value="photo-ports">
         <DevicePhotoPortsTab device={d} />
       </DetailTab>
@@ -719,19 +743,22 @@ function Body({ device: d }: { device: Device }) {
         <ContactsPanel objectType="api.device" objectId={d.id} />
       </DetailTab>
       <DetailTab value="documents">
-        <ObjectDocuments
-          objectType="api.device"
-          objectId={d.id}
-          inheritedFrom={
-            d.device_type
-              ? {
-                  objectType: "api.devicetype",
-                  objectId: d.device_type.id,
-                  label: "From device type",
-                }
-              : undefined
-          }
-        />
+        <div className="space-y-6">
+          <ObjectImages apiBase={`/api/devices/${d.id}`} objectType="device" />
+          <ObjectDocuments
+            objectType="api.device"
+            objectId={d.id}
+            inheritedFrom={
+              d.device_type
+                ? {
+                    objectType: "api.devicetype",
+                    objectId: d.device_type.id,
+                    label: "From device type",
+                  }
+                : undefined
+            }
+          />
+        </div>
       </DetailTab>
       {pkgs.show && (
         <DetailTab value="packages">
@@ -1468,8 +1495,18 @@ function DeviceOverview({
         kind="devices"
         id={d.id}
         own={d.model_3d ?? null}
+        farUrl={d.model_3d_far ?? null}
+        scan={d.model_3d_scan ?? null}
         inherited={
-          d.model_3d_effective?.source === "type" ? d.model_3d_effective : null
+          d.model_3d_effective?.source === "type" &&
+          !d.model_3d_effective.generated
+            ? d.model_3d_effective
+            : null
+        }
+        generated={
+          d.model_3d_effective?.generated
+            ? { url: d.model_3d_effective.url }
+            : null
         }
         fit={d.model_3d_fit ?? "auto"}
         up={d.model_3d_up ?? "y"}
@@ -1478,6 +1515,7 @@ function DeviceOverview({
         queryKey={["device", d.id]}
         typeId={d.device_type?.id ?? null}
         ownImagePorts={d.image_ports ?? null}
+        deviceModel={d.model_3d_effective ?? null}
       />
       <CustomFieldValues
         model="device"
@@ -1586,6 +1624,16 @@ function rackRows(d: Device): KvRow[] {
         ),
     },
     { label: "Face", value: d.face || dash },
+    ...(d.rack_mount && d.position != null
+      ? [
+          {
+            label: "Ears",
+            value: d.rack_mount.ears
+              ? EAR_POSITION_LABELS[d.rack_mount.position || "front"]
+              : "None",
+          },
+        ]
+      : []),
   ]
 }
 
@@ -1709,6 +1757,8 @@ function DeviceFrontPanel({
   const [lead, setLead] = usePreviewKind("device", {
     photo: hasTypeImage,
     model,
+    // A generated model (#544) is offered, never the first view.
+    modelLeads: !model?.generated,
     // The Rendered schematic is a view beside the model too.
     other: device.interface_count > 0,
   })
@@ -1812,8 +1862,26 @@ function DeviceFrontPanel({
       {effView === "model" && model ? (
         <div className="overflow-hidden rounded-lg border border-border bg-card">
           <ModelViewerFrame
-            source={{ model, sizeMm: dt, deviceId }}
-            note={model.source === "type" ? "From type" : "Own model"}
+            source={{
+              model,
+              sizeMm: dt,
+              deviceId,
+              deviceName: device.name,
+              manufacturerId: dt?.manufacturer_id,
+              stackId: device.virtual_chassis?.id ?? null,
+            }}
+            note={
+              model.generated
+                ? "Generated"
+                : model.source === "type"
+                  ? "From type"
+                  : "Own model"
+            }
+          />
+          <FaceplateLegend
+            className="border-t border-border px-4 py-2"
+            observed={!!observed}
+            trunk={false}
           />
         </div>
       ) : (
@@ -2016,6 +2084,13 @@ function DeviceInterfacesPane({
     () => learnedByInterface(stackMacsQ.data, { deviceId, view: "observed" }),
     [stackMacsQ.data, deviceId]
   )
+  // Stack ports in a ring derived from member order say so in their cable
+  // cell (components/stack-link-row).
+  const stackLinks = useDerivedStackLinks(deviceId, !!virtualChassis)
+  const derivedStack = useMemo(
+    () => new Set(Object.keys(stackLinks.data ?? {})),
+    [stackLinks.data]
+  )
   const columns = useMemo<ColumnDef<NestedInterface>[]>(() => {
     // Same columns + same row actions as the whole-stack table (shared builders)
     // - the two views must never drift apart.
@@ -2038,11 +2113,13 @@ function DeviceInterfacesPane({
         driftByIface,
         planned: plannedMap,
         learnedMacs,
+        derivedStack,
       }),
       ...actions,
     ]
   }, [
     deviceId,
+    derivedStack,
     canAddIp,
     canAssignIp,
     canEdit,
@@ -2217,6 +2294,7 @@ function DeviceInterfacesPane({
             choices: "interface_duplex",
           },
           { key: "mgmt_only", label: "Management only", kind: "bool" },
+          { key: "stack_port", label: "Stack port", kind: "bool" },
           {
             // One choice, two fields (#284) - see uplinkFields.
             key: "uplink",

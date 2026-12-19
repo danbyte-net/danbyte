@@ -225,7 +225,11 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
 
       <BulkDeleteConfirm
         ids={ids}
-        sample={selected.slice(0, 5).map((p) => p.cidr)}
+        // A prefix ticked on another page is its id alone: named rows only.
+        sample={selected
+          .filter((p) => "cidr" in p)
+          .slice(0, 5)
+          .map((p) => p.cidr)}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDone={onCleared}

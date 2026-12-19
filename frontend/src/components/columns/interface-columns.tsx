@@ -1,3 +1,4 @@
+import { DerivedStackNote } from "@/components/stack-link-row"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
@@ -89,6 +90,7 @@ export type InterfaceColumnId =
   | "device"
   | "name"
   | "type"
+  | "transceiver"
   | "lag"
   | "mac"
   | "learned_macs"
@@ -108,6 +110,7 @@ const CANONICAL_ORDER: InterfaceColumnId[] = [
   "device",
   "name",
   "type",
+  "transceiver",
   "lag",
   "mac",
   "learned_macs",
@@ -131,6 +134,7 @@ const CANONICAL_ORDER: InterfaceColumnId[] = [
 export const DEVICE_INTERFACE_COLUMNS: InterfaceColumnId[] = [
   "name",
   "type",
+  "transceiver",
   "lag",
   "mac",
   "learned_macs",
@@ -176,6 +180,9 @@ export interface InterfaceColumnOpts<T extends Interface> {
   cableControl?: { canEdit: boolean }
   /** Wire tag chips to a page-level tag filter (defaults to inert). */
   tagFilter?: { activeSlugs: Set<string>; onToggle: (slug: string) => void }
+  /** Ids of uncabled stack ports in a ring derived from member order
+   * (components/stack-link-row): their cable cell says `derived`. */
+  derivedStack?: ReadonlySet<string>
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -444,6 +451,26 @@ export function buildInterfaceColumns<T extends Interface = NestedInterface>(
           dash
         ),
     }),
+    // The optic recorded in the port, by part ID (docs/dcim/inventory.md →
+    // Transceivers). Hidden until picked in the Columns menu.
+    transceiver: () => ({
+      id: "transceiver",
+      accessorFn: (r) => r.transceiver?.part_id || r.transceiver?.name || "",
+      header: "Transceiver",
+      meta: {
+        label: "Transceiver",
+        defaultHidden: true,
+        field: ["transceiver"],
+      },
+      cell: ({ row }) => {
+        const t = row.original.transceiver
+        return t ? (
+          <span className="font-mono text-xs">{t.part_id || t.name}</span>
+        ) : (
+          dash
+        )
+      },
+    }),
     mtu: () => ({
       id: "mtu",
       accessorKey: "mtu",
@@ -525,6 +552,8 @@ export function buildInterfaceColumns<T extends Interface = NestedInterface>(
         if (!cable && row.original.mark_connected) return <UndocumentedBadge />
         const resv = row.original.reservation
         if (!cable && resv) return <ReservedBadge reservation={resv} />
+        if (!cable && opts.derivedStack?.has(row.original.id))
+          return <DerivedStackNote />
         return (
           <span className="num text-xs text-muted-foreground">
             {row.original.cable_count || "-"}

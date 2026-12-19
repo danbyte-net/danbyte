@@ -684,30 +684,41 @@ site-sized map never hides the ground and its map.
 Trays render at their recorded level/elevation (overhead runs hang below the
 ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
 
-- **Navigate**: every gesture works on what is under the pointer, so a
-  site-wide plan is as quick to get around as a single room:
+- **Navigate**{ #navigate-3d }: every 3D view - this room, a building's
+  levels, a [rack](../dcim/racks.md#the-rack-in-3d) or
+  [cabinet](../dcim/cabinets.md) in 3D, the device
+  [3D model viewer](../dcim/devices.md#3d-model) and its stack view, the
+  [model ports editor](../dcim/device-catalog.md#model-ports) - moves the
+  same way:
 
     | Control | What it does |
     | --- | --- |
-    | Scroll, or pinch | Zooms toward the point under the pointer - a rack, the floor, a building - and makes it the orbit centre. Each notch covers the same share of the distance to that point, so a far corner of a campus is a few notches away and the last metre never crawls. Zoom stops just short of the surface. |
-    | Drag | Orbits around the point under the pointer when pressed. ++alt++ + drag orbits around the current centre instead. One finger on a touch screen. |
-    | Right-drag, middle-drag, or ++shift++ + drag | Pans: the point pressed stays under the pointer, so near things move slowly and the distant floor quickly. Two fingers pan and pinch together. |
-    | Click | Selects a rack, cabinet, device, area (a building on a site plan) or wall. A press that drags never selects. |
+    | Click | Makes the point clicked the **pivot**: later drags turn around it. Nothing moves, and a small marker fades in on the point. The click still selects - a rack, cabinet, device, area (a building on a site plan), wall or port. A press that drags never selects. |
+    | Drag | Orbits around the pivot (while it is on screen, else around the middle of the view). The horizon stays level. In a room or rack the camera stays above the pivot's horizon, so it never sinks under the floor or tips over the top; a lone model can be seen from below. ++alt++ + drag orbits around the point under the pointer. One finger on a touch screen. |
+    | Right-drag, middle-drag, or ++shift++ + drag | Pans: the view slides with no rotation, and the point pressed stays under the pointer. |
+    | **Orbit** / **Pan** | On the view's toolbar. In **Pan**, a plain drag pans too and rotation is off. The choice is shared by every 3D view and kept in this browser. |
+    | Scroll, or pinch | Zooms toward the point under the pointer, each notch the same share of the distance to it, so a far corner of a campus is a few notches away and the last metre never crawls. Zoom stops just short of the surface; scrolling on walks through it (below). There is no zoom limit in or out. In the flat Front, Rear and Top views of a model, zoom grows the picture around the pointer. |
+    | Trackpad | Two-finger swipe pans, pinch zooms. A swipe straight up or down zooms like a mouse wheel. |
     | Double-click | Flies to frame what was clicked: a rack or cabinet face-on, a device at its faceplate, an area or wall from a three-quarter view. |
     | ++f++ | On a selected rack, cabinet or device: flies to its front and turns **Focus** on. On a selected area or wall: frames it. |
     | ++0++, ++home++, or **Fit all** | Flies back to the whole plan. |
     | ++esc++ | Unwinds Focus, then isolation, then the selection - and flies back to the whole plan. |
-    | Arrows or WASD | Glide level with the floor in the direction the camera faces - the way to walk the aisles. ++space++ rises, ++c++ descends (++page-up++ / ++page-down++ too), holding ++shift++ sprints at 4x. Speed tracks the distance to the orbit centre. |
+    | Arrows or WASD | Glide level with the floor in the direction the camera faces - the way to walk the aisles. ++space++ rises, ++c++ descends (++page-up++ / ++page-down++ too), holding ++shift++ sprints at 4x. Speed tracks the distance to the orbit centre. The room and a building's levels only. |
 
-    Any input interrupts a fly-to, and when the system asks for reduced
-    motion a fly-to lands at once instead of animating. The camera moves
-    without re-rendering the room, so navigating a large plan costs only
-    the drawing.
-- **Zoom has no wall**: at a rack's face, scrolling on walks the camera
-  forward - through the rack front and out into the aisle behind it - so
-  orbit turns into fly exactly when orbiting stops being useful. The floor
-  is never passed through. Zoom-out reaches far enough to frame a
-  campus-sized plan.
+    Drags and zooms ease in, and framing flights take about 0.3 s. Any
+    input interrupts a flight. When the system asks for reduced motion,
+    everything lands at once and the pivot marker shows without fading.
+    The camera moves without re-rendering the room, so navigating a large
+    plan costs only the drawing.
+- **Zoom has no wall**: at a face, scrolling on walks the camera forward -
+  through the rack front and out into the aisle behind it, or into a
+  chassis - so zoom never gets stuck. The floor is never passed through.
+- **Nothing is cut off up close**: the camera's near clipping distance
+  follows the nearest surface in view, so a cabinet door beside the camera
+  draws whole however far away the orbit centre is, and the far distance
+  grows with a zoom-out. It never comes closer than 5 cm (in the device
+  viewers, half a millimetre), so floor zones and door panels don't
+  flicker against what they lie on.
 - **Cabinet shell** (View menu, 3D): a three-position mode, not a checkbox.
   **Solid** closes every cabinet - side panels plus smoked-glass doors
   front and rear, so the gear reads as silhouettes - the room as a visitor
@@ -755,7 +766,10 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
       the model's settings say - **Fit to size** fits it to the device's
       own size, else its type's. The model wins over the box. The box - or
       the flat tile for 0U gear - stands in while the model loads, and stays
-      if it fails to;
+      if it fails to. A type with neither a model nor a photo of its own
+      draws the model Danbyte
+      [generates](../dcim/model-packs.md#generated-models) from its size and
+      components, in racks too;
     - **0U, unmeasured, with no model**, as the flat tile it always was.
 
     Click selects one (its card says *On the floor*), double-click flies to
@@ -765,8 +779,78 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
     else on its box's port side - at the port's photo marker where there is
     one, else the middle of the panel - and rise straight up from there. Far off, every box in the room is one draw call
     without photos. A model over 500,000 triangles, or past the room's
-    budget of 2,000,000 for all models together, draws as its bounding box,
-    and a **Model too detailed** card names it.
+    budget for all models together (6,000,000 triangles on a capable GPU,
+    2,000,000 on a software renderer or a device under 4 GB; the browser's
+    `danbyte:model-budget` key, `low`, `high` or a number, overrides it;
+    setting `danbyte:3d-stats` shows a 3D view's draw calls and triangles
+    in its corner),
+    draws as its bounding box,
+    and a **Model too detailed** card names it. A
+    [modular model](../dcim/model-packs.md) draws with its installed
+    modules in their bays, every part counted: past the budget it draws its
+    chassis alone, then its box. From about 14 m off, a model with a far
+    copy draws that instead.
+- **Devices in racks with a 3D model** (the device's own, else its type's)
+  draw that model in their slot once the rack is near enough to show its
+  gear one by one:
+    - **Fitted to the slot**: as wide as the frame between the ears (482.6
+      mm in a 19 inch rack, half that for half-width gear) and its units
+      tall, the model's own depth kept. Gear without ears and with a
+      recorded size is drawn at that size instead, centred and standing on
+      its lowest unit, never grown to fill the slot
+      ([rack mounting](../dcim/device-catalog.md#rack-mounting)); its box
+      without a model is that size too. A front-mounted device's ears sit
+      on the front rails - its origin, the front of its ears, a plate's
+      thickness in front of them, so handles and bezels stand out ahead -
+      and it runs back from there; a rear-mounted one is turned round on
+      the rear rails. Its
+      [ear position](../dcim/device-catalog.md#rack-mounting) moves it out
+      from the rail by its offset (toward the rear for rear-mounted gear),
+      and on a 2-post frame it sits on the one mid-depth rail; the box it
+      draws without a model stands the same way. It turns with the rack.
+    - **Assembled**: installed modules in their bays, covers over the empty
+      ones, as on the floor ([model packs](../dcim/model-packs.md)). Up
+      close, on the full model, cabled ports show their plugs
+      ([accessory types](../dcim/model-packs.md#accessory-types)); the far
+      copies draw none.
+    - **By size on screen**: a device turns to its full model once its
+      face is about 100 px across on screen (back below 80 px), and to
+      its far copy - the full model when there is none - from about 40 px
+      (back below 32 px); smaller than that, or when the rack's gear is
+      not drawn one by one, it is the box with its face photos, which the
+      [generated images](../dcim/model-packs.md#generated-images) make
+      look the same from there. On a rack page's canvas that is full
+      within about 3.5 m and far within about 9 m; a bigger window, or a
+      closer zoom, brings the detail in from further off, and half-width
+      gear switches closer in.
+    - **Instanced**: every device in the rack drawing the same model at
+      the same level, with the same installed modules, is one instanced
+      mesh per part of the model - full models as well as far copies - so
+      a rack of identical switches costs one model's draw calls, not one
+      per switch. A device with modules of its own forms a group of one.
+      Each device's port covers still hide by its own cabling, its status
+      LEDs (all of a model's lights are one draw for the whole group)
+      light by its own state, and its plugs, stack heads, port markers,
+      bay menus, hover and selection stay its own.
+    - **Budget**: the room's triangle budget (above) is shared with the
+      devices on the floor, which spend first; racked devices take what is
+      left across every rack, the biggest on screen first and those in
+      view before those behind you: the ones up close get their far copy
+      (with up to half of it), the biggest of them are then raised to
+      their full model, and the rest get far copies with what remains.
+      Every instance counts its triangles - instancing saves draw calls,
+      not the GPU's work per device. Past it a device steps down to its
+      far copy, then its box - silently, as the box looks right.
+    - **Status LEDs** glow on the model, the locate beacon included (blinking
+      up close, steady on the far copy). The room asks for every
+      model-drawn device's lights in one request every 30 seconds.
+    - Click selects the device, double-click flies to it, focus ghosts its
+      siblings back to boxes. In the rack you are working on, its
+      [model's ports](#port-markers-on-3d-models) show up close, as on a
+      floor device, and a right-click on one, or on an installed module or
+      an empty bay's cover, opens its
+      [device menu](#device-menus-in-the-room); the photo ports and their
+      right-click part menus stay with the box.
 - **Light that grounds the room**: one shadow-casting key light plus a
   procedural studio environment (no downloaded assets - it works
   airgapped), so cabinets stand *on* the floor instead of floating in
@@ -776,6 +860,27 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
 - **Port labels** (View menu, 3D, shown when the deployment prints them):
   turns the labels on the port quads off for this browser only - the same
   switch as the device page's Panel header.
+- **Pluggables** (View menu, 3D, under Cables): **Show**, **Ghost** or
+  **Hide** the transceivers, cords and plugs seated in model ports. Kept
+  in this browser and shared with the device viewer and the rack's 3D view;
+  **Hide** starts cable runs at the port again. See
+  [Show, ghost or hide](../dcim/model-packs.md#pluggables-show-ghost-hide).
+- **Stacks** (View menu, 3D, under Pluggables): **Show**, **Ghost** or
+  **Hide** the stack cables between switch stack members - recorded, or
+  the ring derived from member order when none is recorded. Kept in this
+  browser and shared with the rack's 3D view. See
+  [Virtual chassis → In 3D](../dcim/virtual-chassis.md#in-3d).
+- **Cable ways** (View menu, 3D, under Stacks): **Show**, **Ghost** or
+  **Hide** for the cables drawn along their [ways](../dcim/racks.md#cable-ways-3d)
+  inside each rack, and **Fill** marks the racks' managers with a strip coloured by how
+  full they are (indicative). A cable with a way leaves its rack by its roof or floor
+  entry, and its run in the room starts there, so rack → tray → rack reads as
+  one cable; **Hide** starts runs at the port again. Picking a cable lights
+  its way through both racks and its trays and ghosts the other cables.
+- **Blanks** (View menu, 3D, under Stacks): off hides every rack's
+  blanking fill; on, each rack shows the fill its Look asks for. Kept in
+  this browser and shared with the rack's 3D view. See
+  [Look](../dcim/racks.md#look).
 - **Device names** (View menu, 3D): name plates per device. Underneath,
   **All racks / Highlighted rack** limits them to the rack you have selected
   or are focused on, and **Names off the gear** starts each plate at the
@@ -846,6 +951,13 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   mounting plate, its rails, and each device on its rail at its type's true
   size, wearing its front photo with the ports marked on it, coloured as a
   racked device's (a port held for a cable amber) and in the room's key.
+  A device with a [3D model](../dcim/device-catalog.md#3d-models) draws the
+  model in that place instead, as a racked device does (below): the room's
+  triangle budget, full and far copies by size on screen - measured across
+  the mounting plate, as a rack measures across its frame - instancing and
+  status LEDs are the racks' own, and up close its mapped ports are picked
+  and right-clicked like a racked model's. Without a model, past the
+  budget or while it loads, it is the photo box.
   Hover a device or a port for its card; click a device for the card with
   **Open device**, a port for the same card a racked port gets - its cable
   and far end, **Connect cable**, **Trace run**. **Close door** on the
@@ -891,8 +1003,9 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   bay's card carries the part's **status** as pills to pick from, and a
   right-click on the bay - pressed and let go without dragging, since a
   right-drag pans - opens the same choices at the pointer (see
-  [part status](../dcim/devices.md#part-status)). The same goes for a rack's
-  3D view and a cabinet's. Marker names
+  [part status](../dcim/devices.md#part-status)). A right-click on a port
+  or a module bay opens its [device menu](#device-menus-in-the-room). The
+  same goes for a rack's 3D view and a cabinet's. Marker names
   match their components case-insensitively, so a photo marked `Psu 1` still
   resolves a port named `PSU 1`.
 - **Power ports the photo doesn't mark still exist**: any power port or
@@ -901,8 +1014,19 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   cables exactly like a photo port, and power cords anchor on it instead of
   the middle of the face.
 - Arriving with a **cable trace** (`?trace=<cable>` - e.g. "Show on floor
-  plan" from a cable) draws the run as an animated line riding its assigned
-  trays and dropping into both end racks.
+  plan" from a cable), or clicking a run, traces the cable: its run - and
+  the other cables of its path through patch panels, where it has one -
+  is drawn as one solid tube in the trace colour along its real route,
+  out of the ports, through the racks' cable ways and along its trays,
+  never thinner on screen than about 6 px, from across the hall as up
+  close. The stretches behind racks and gear show faint and see-through;
+  everything else ghosts. A ring marks each end, labelled **A** / **B** ·
+  device · port, and each panel the path passes through gets a numbered
+  ring. One bright band runs along it from A to B when it is picked, then
+  it stands still (none with reduced motion). The **Trace** card at the
+  bottom left has **Fit**, which frames the whole path facing its ports,
+  and **‹ ›** to step the camera from panel to panel. See
+  [Racks → Cable ways in 3D](../dcim/racks.md#cable-ways-3d).
 - **Cables are real geometry**: each run renders as a lit tube whose jacket
   thickness follows its kind (power fatter than copper, copper fatter than
   fibre), leaves its port with a rounded bend into a corner channel just
@@ -910,6 +1034,12 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   in a **lane of its own**, so ten runs in one duct read as ten parallel
   runs. Hover glows; click opens the cable card. Past a couple hundred runs
   the layer falls back to simple lines for performance.
+- **Runs start at the cord.** Where a device is drawn at full detail with a
+  cord in the port (a pack's accessory types), the run leaves the cord's
+  cable end instead of the port, at the cord's own size: an LC zip cord as
+  two jackets side by side, a ribbon as its jackets, an MPO trunk as one, its corners no tighter than
+  the cord's bend radius where there is room. See
+  [Accessory types](../dcim/model-packs.md#which-parts-a-port-shows).
 - **Same-rack runs dress at the rail.** A lead between two devices in one
   cabinet takes the corner channel nearest the two ports (2 cm outside the
   rail opening, 3 cm in front of the face) and gets a small lane of its own,
@@ -953,13 +1083,22 @@ Upload the largest faceplate photo you have.
 ### Port markers on 3D models
 
 A floor-placed device whose model has
-[ports mapped onto it](../dcim/device-catalog.md#model-ports) shows them as
-small squares on the model's surface, 8 mm across, facing out of it:
+[ports mapped onto it](../dcim/device-catalog.md#model-ports) marks them on the model's surface, facing out of it. Each marker is the
+port's opening - the exact size a model's `port:` anchor names
+([port sizes](../dcim/model-packs.md#port-sizes)), else the standard size
+for the port's type - and is quiet: a free port draws nothing until
+hovered, a cabled one a faint wash, a held one a thin amber rim, so the
+port itself stays visible:
 
 - **Colour** is the port's state, as on every faceplate: live SNMP where the
   device is polled (up by its speed, down red, shut grey), else its cable -
-  a cabled port by its speed, a free or disabled one grey. A mapped name the
-  device has no component for is dark.
+  a cabled port by its speed, a free or disabled one grey, a held one
+  amber. Hover rims and washes the port; the selected port takes the
+  selection colour.
+- **Over a transceiver or cord**, a hovered or selected port's wash sits on
+  the front of the part in it, not behind it. With **Pluggables** on
+  **Ghost**, every port's does, the parts turn see-through and the rims
+  thicken; the hovered or selected port's part stays solid.
 - **Hover** names the port, its state, the far end of its cable and an
   interface's untagged VLAN. **Click** selects it and opens the room's port
   card - connect, trace the run, open the cable - as a photo port's does.
@@ -971,13 +1110,37 @@ small squares on the model's surface, 8 mm across, facing out of it:
   model. A port with no mapping falls back to the box's port side, as
   before.
 - **Up close only.** The markers draw within about 3.5 m of the device and
-  go again past 4.5 m, one draw call per device, so a hall of mapped
+  go again past 4.5 m, a few draw calls per device, so a hall of mapped
   devices costs nothing until you walk up to one. A model drawn as its
   bounding box (over the triangle budget) or ghosted by focus shows no
   markers.
 
-Racked devices still draw as boxes in the rack, so their mapped ports are
-not shown there; their photo ports are.
+A racked device drawn as its full model shows its mapped ports the same
+way, up close, in the rack you have selected (or the rack's own page); a
+racked device drawn as its box shows its photo ports. A device in an open
+[DIN-rail cabinet](../dcim/cabinets.md#the-plate-in-3d) drawn as its full
+model shows its mapped ports the same way, and its photo ports when it is
+the photo box.
+
+### Device menus in the room
+
+A **right-click** on a port - a photo port on a racked or cabinet device, or
+a port mapped onto a floor, racked or cabinet device's model - opens the port menu
+of the device page's [3D model](../dcim/devices.md#3d-model): **Open**,
+**Connect cable…**, **Trace cable**, **Disconnect…**, **Reserve…** /
+**Reservation…**, **Mark connected** / **Clear mark** and **Edit**. A
+right-click on a module bay - a photo's bay marker, or an installed module
+or an empty bay's cover on a model drawn up close - opens the module menu:
+**Install module…** on an empty bay; **Open module type**, **Edit…**,
+**Replace…** and **Remove from bay…** on a full one. They are the port
+tables' and the Hardware tab's dialogs, and each item shows only when you
+may do it (cable add / delete, port reservation add, the port's change
+permission, module add / change / delete); the server checks again. A
+press and release without dragging opens the menu, so a right-drag still
+pans; a left-click still selects the port or the device. A hardware bay's
+right-click stays its [part status](../dcim/devices.md#part-status) menu.
+After a change the room redraws the cables and seated modules and reads
+the lights again. A rack's and a cabinet's 3D views offer the same menus.
 
 ### Drift in the room
 
@@ -2301,6 +2464,13 @@ The older way stays: arm a tile type in the **Tiles** palette, place the
 tile, then **Link** it to an object in the inspector. Such a tile keeps its
 type's look.
 
+Deleting a placed object (a rack, cabinet, device, power panel, power feed,
+cooling source or linked floor plan) removes its tiles that have no type
+or role of their own: they only showed that object. A tile with a type or
+role stays on the plan, unlinked. This holds however the object goes - on
+its own, in a bulk delete or with its site - and the change log records
+each removed tile.
+
 ### Not placed
 
 In Edit, **Objects** opens with **Not placed** on top: the devices, racks
@@ -2410,6 +2580,34 @@ the row as it is now; **Save** then saves again. A whole row wins or loses:
 fields are never merged, since a position from one edit and a turn from
 another would give a place nobody chose.
 
+### View defaults {#view-defaults}
+
+The **Display** choices (Ceiling, Cabinet shell, Detail, walls, labels,
+Color by, the eyes' hidden types, roles and tiles, the area names' look…)
+are the plan's view defaults, stored in its `state`. For someone who may
+change the plan, each choice is saved there at once and is what everyone
+else sees first; a viewer's choices last for the session and are not
+saved.
+
+- **Only the choice changed is sent.** The server merges it into what the
+  plan holds now, so two editors - or one editor in two tabs - who change
+  different choices keep each other's. Two who change the same one: the
+  later wins.
+- **Other editors' choices show up** when the page reads the plan again,
+  as it does on returning to the tab.
+- **The 3D room is not reloaded.** A choice changes how the room is drawn,
+  not what is in it.
+- **One change-log entry per save**, with the cause *View defaults*: the
+  keys changed, each with its old and new value (a long value, such as a
+  long list of hidden tiles, by its size). An ordinary plan `PATCH` that
+  writes `state` logs the keys it changed and the object's size, never two
+  whole copies of it.
+- **Bounded.** `state` is an object of at most 64 KB. A Display choice
+  must have the right type: on/off choices `true` or `false`, the others a
+  name, `hidden` and `area_names` objects. Other keys (the server's
+  `from_map`) are free. A save over the limit is refused with a `state`
+  error and nothing is written.
+
 ### API
 
 | Call | |
@@ -2419,6 +2617,7 @@ another would give a place nobody chose.
 | Tiles | `display`: `icon` (default) or `photo`; `z`: stacking order. Read-only `photo` (`url`, `aspect` - height over width -, `source`: `device`, `rack` or `type`, `width_mm`), null without one or without view on the object; `linked` adds the object's `room` and `role` (`id`, `name`, `color`, `icon`) for a device, rack or cabinet. |
 | `POST /api/floor-plans/<id>/bulk/` | A create (or a relink) of a tile linked to a device, rack or cabinet that already has a tile on this plan is refused with a `link_id` field error (400), as on `/api/floor-plan-tiles/`. An update may carry `version` (the row's `updated_at`), and a delete may be `{"id", "version"}`. A row changed since answers **409** `{"detail", "conflicts": [{kind, id, current, changed_by}]}` (`current` null when it was deleted) and nothing is written. Without a version the last save wins, as before. |
 | `PATCH` / `DELETE` on `/api/floor-plan-tiles/`, `-areas/`, `-labels/` | The same check: `version` in the body, or `?version=` on a delete. |
+| `PATCH /api/floor-plans/<id>/view-defaults/` | Changes some [view defaults](#view-defaults) and keeps the rest: `{"show_3d_ceiling": true, "shell_3d": "xray"}`; `null` removes a key. Merged into the stored `state` in one statement. Needs `floorplan · change` on the plan (403 without, 404 for a plan outside your tenant or site scope). Answers `{"state": {…}}`, the whole merged object; 400 with field errors per key, or a `state` error over 64 KB. `PATCH /api/floor-plans/<id>/` with `state` still replaces the whole object, under the same checks. |
 
 ## Opening a plan
 
@@ -2602,8 +2801,10 @@ out, and so is a section left empty.
 
 The **Preview** block shows the device type's rack-face photo when it has
 one, else the device's [3D model](../dcim/devices.md#3d-model) - small and
-interactive (drag to orbit, scroll to zoom), its mapped ports coloured by
-state; clicking an interface opens it. With both, **Photo** / **3D** picks
+interactive ([navigates](#navigate-3d) like every 3D view), seen straight from the front
+without perspective, its mapped ports outlined by state; clicking an
+interface opens it, and a right-click on a port or a module bay opens the
+same menu as the device page's viewer. With both, **Photo** / **3D** picks
 one, and the pick is kept for the next panel (in this browser). With
 neither, it is left out. While the plan is in 3D the room is already
 drawing the model, so the block shows only the photo (or nothing) rather
@@ -2994,9 +3195,12 @@ Auto-route picks a path for you. The **Routing** card on a cable's own page is
 the manual twin - and the answer to "what is this run actually set to
 follow?", which nothing used to show:
 
-- **Point-to-point** - the cable follows no tray and draws as a direct A↔B
-  run. This is the default, and the usual reason a cable in the 3D room
-  ignores a tray it visibly passes.
+- **Point-to-point** (*No tray between racks*) - the cable follows no tray
+  and draws as a direct run between its ends. This is the default, and the
+  usual reason a cable in the 3D room ignores a tray it visibly passes.
+  Trays run between racks, so a cable with both ends in one rack has no
+  Routing card: its [way](../dcim/racks.md#cable-ways) card shows its run
+  in the rack.
 - **Through trays** - pick the ducts yourself, **as many as the run needs**,
   and order them with the arrows so the path reads the way the cable
   travels. Removing every tray puts it back to point-to-point.
@@ -3374,6 +3578,9 @@ lengths**:
 | **Standalone port height** | 0 mm | Ports of a device on its own tile or in a cabinet. |
 
 A run with no tray stays at the ports' height and climbs only between them.
+An end in a rack with a recorded [cable way](../dcim/racks.md#cable-way-lengths)
+drops from the rack's roof or floor entry instead of from the port, and the
+way's length in the rack adds to that drop.
 Lengths are as right as the plan's scale: with a CAD drawing whose scale
 was never set (`scale_source` *assumed*), Document routes warns
 *Drawing not calibrated - lengths may be wrong*.

@@ -388,6 +388,24 @@ takes, in bytes. The default is `26214400` (25 MB); a larger upload is
 refused with the limit in the message. Keep it under the web server's
 `client_max_body_size` (512 MB in the shipped nginx templates).
 
+## 3D model packs (`MODEL_PACK_*`)
+
+These govern [installing model packs in the app](../dcim/model-packs.md#installing-in-the-app).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL_PACK_MAX_BYTES` | `209715200` (200 MB) | The largest pack `.zip` an upload or a download may be. Keep it at or under the web server's `client_max_body_size`: 512 MB in the shipped nginx templates, 100 MB in the Docker stack's. |
+| `MODEL_PACK_SOURCE_URL` | `https://github.com/danbyte-net/device-models/releases/download/` | The configured pack source: a download URL under it is allowed. Empty turns it off. |
+| `MODEL_PACK_ALLOWED_HOSTS` | `danbyte-net.github.io` | Hosts any `https` pack URL may come from, comma-separated: the public device library's, and an internal mirror. Setting it replaces the default, so keep `danbyte-net.github.io` in the list to keep the public library. |
+| `MODEL_PACK_CATALOG_URL` | `https://danbyte-net.github.io/device-library/packs.json` | The pack catalog: the library's `packs.json`. [Browse library](../dcim/model-packs.md#browse-the-library) lists it and the `catalog.json` next to it, and a missing [required pack](../dcim/model-packs.md#requires) it lists can be installed with the pack that needs it. It must be under `MODEL_PACK_SOURCE_URL` or on an allowed host, like any pack URL, and so must each zip it names. Empty: no catalog and nothing to browse; the check names the zip to upload instead. |
+| `MODEL_PACK_REDIRECT_HOSTS` | `objects.githubusercontent.com,release-assets.githubusercontent.com` | Hosts a download may be redirected to, and only redirected to: GitHub serves release assets from these. |
+
+Every download also passes the outbound-request guard: the host must
+resolve to a public address (or one in `DANBYTE_SSRF_ALLOWLIST`). An
+airgapped install (*Disable update check*) downloads nothing; upload the
+`.zip` instead. Archives wait in `MEDIA_ROOT/model-packs/` between the check
+and the install, then are deleted; the folder is not served under `/media/`.
+
 ## Vulnerability data uploads (`DANBYTE_VULN_IMPORT_MAX_BYTES`)
 
 `DANBYTE_VULN_IMPORT_MAX_BYTES` is the largest file a deployment admin may
@@ -409,6 +427,24 @@ month is 4 to 30 MB and Microsoft revises old months often, so most of the
 window is read again on a weekly refresh: a longer window costs bandwidth
 and time on every run. Windows builds are cumulative, so twelve months find
 every fix a host that is patched at least once a year is missing.
+
+## Template render limits (`DANBYTE_TEMPLATE_RENDER_*`)
+
+Every render of a user-written template - [export templates](../features/export-templates.md#preview-and-download),
+device and VM configs, bundles, label templates - runs in the template
+sandbox under three limits. A render past one stops with a 400 naming
+`template_code`, so one template cannot hold a web worker until the
+gunicorn timeout or grow it by gigabytes.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `DANBYTE_TEMPLATE_RENDER_SECONDS` | `30` | Wall-clock seconds one render may take. Keep it below gunicorn's `timeout` (60). |
+| `DANBYTE_TEMPLATE_RENDER_MAX_CHARS` | `33554432` (32 MiB) | Characters one render may write, and the longest string any one step may build (`*`, `+`, `~`, `%`, padding, `join`, `replace`). |
+| `DANBYTE_TEMPLATE_RENDER_MAX_ITERATIONS` | `10000000` | Loop steps one render may run, all loops together. |
+
+Lists built in one step are capped at one million items. The limits are
+checked from the sandbox's own hooks (lookups, calls, operators, filters,
+loop steps, output joins); no thread or signal is used.
 
 ## PDF reports (`DANBYTE_REPORT_JOB_TIMEOUT`)
 
@@ -497,9 +533,14 @@ Cloud Director), Windows server connections, a public assistant provider, the
 [vulnerability data](../features/vulnerabilities.md#server-mode) services and
 mirrors (NVD, OSV, Microsoft's MSRC CVRF API, CISA KEV, FIRST EPSS), and
 **per-tenant** SMTP/LDAP hosts - are
-validated before each request: the host is resolved and rejected if it points at
-a loopback / RFC1918 / link-local / `169.254.0.0/16` (cloud metadata) / ULA /
-reserved address. This stops a tenant admin pointing a webhook (or a tenant SMTP
+validated before each request: the host is resolved and rejected unless every
+address is public unicast. Refused are loopback, RFC1918, RFC 6598 shared
+address space `100.64.0.0/10` (carrier-grade NAT, Tailscale, NetBird),
+link-local `169.254.0.0/16` (cloud metadata), ULA, site-local, multicast,
+documentation, benchmarking (`198.18.0.0/15`), `192.0.0.0/24`, `240.0.0.0/4`
+and the other IANA special-purpose ranges, plus every IPv6 form that carries
+one of those IPv4 addresses: IPv4-mapped `::ffff:0:0/96`, translated
+`::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo. This stops a tenant admin pointing a webhook (or a tenant SMTP
 relay) at internal services and reading the response back - critical for the
 cloud-hosted, multi-tenant deployments.
 
@@ -527,7 +568,13 @@ Environment=DANBYTE_SSRF_ALLOWLIST=192.168.0.0/24,10.1.2.3
 ```
 
 Comma-separated CIDRs/IPs whose resolved addresses are permitted. Empty by
-default (all internal addresses blocked).
+default (all internal addresses blocked). A deployment admin can keep the same
+list under Settings → Security → Outbound connections; tenant admins cannot
+widen it. An allow-listed IPv4 range also covers its IPv4-mapped and NAT64
+forms. Allow-listing a translation prefix such as `64:ff9b::/96` does not open
+the internal IPv4 addresses inside it; list those separately. A server on a
+Tailscale or NetBird network that must reach a peer lists that peer (or
+`100.64.0.0/10`) here - since 0.21 the range is refused like RFC1918.
 
 ACME issuers are not behind this guard: an internal CA on a private address
 is what an issuer is for, and only a user with the issuer `add`/`change`
@@ -563,8 +610,9 @@ inside a network to monitor internal hosts - reaching loopback/RFC1918 is the
 point) and in the **central server** (where a tenant-defined check target of
 `127.0.0.1` or an RFC1918 neighbour is an SSRF oracle onto internal services).
 The cloud-metadata endpoint (`169.254.0.0/16`) and the unspecified address are
-refused everywhere. To also refuse loopback / RFC1918 / reserved targets on the
-central runner - the posture for a **cloud, multi-tenant** deployment - set:
+refused everywhere, in IPv4-mapped form too. To also refuse loopback / RFC1918
+/ shared address space / reserved targets (the same ranges as the outbound
+guard above) on the central runner - the posture for a **cloud, multi-tenant** deployment - set:
 
 ```text
 Environment=DANBYTE_CHECK_BLOCK_INTERNAL=True
@@ -725,8 +773,12 @@ Fernet-encrypted at rest. See
 credentials, PSKs and keys, CSR and ACME keys - see
 [The secret store](../monitoring/certificates.md#the-secret-store-for-issuance-keys).
 Blank disables every feature that needs one. The Key Vault URL and sign-in
-endpoint must be `https://`; a Vault address may be `http://` (with a
-warning). Switching stores moves nothing: each secret is read from the store
+endpoint must be `https://`. A Vault address must be `https://` too, unless
+**Allow plain HTTP** is on: then `http://` is accepted, and the token and
+every secret cross the network unencrypted. An install that already used an
+`http://` address has it switched on by the upgrade, so it keeps working.
+The store also refuses to connect when the saved address no longer passes
+this check. Switching stores moves nothing: each secret is read from the store
 it was written to while that stays configured, and the card asks before a
 switch that leaves secrets behind. `manage.py migrate_secret_store --from X
 --to Y [--apply]` moves them ([details](../monitoring/certificates.md#switching-stores));

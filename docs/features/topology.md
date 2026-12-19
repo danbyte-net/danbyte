@@ -250,6 +250,12 @@ than adding to them - the (i) beside the page title sums it up as
 and the card shows just the name, whatever the levels below say. Turning
 it off puts back the list you had.
 
+The picker groups the lines: **Pill**, **Addresses**, **Hardware** (with
+**Software version** and **Warranty**), **Placement** (role, region, site,
+location, room, rack, cabinet), **Membership** (virtual chassis, cluster),
+**Other** (description, tags) and **Custom fields**. A device has no label
+field of its own; a device custom field gives one, as a line like any other.
+
 A list holds up to 8 entries. **Monitoring** and **Status** are the card's
 pill rather than lines (at most one shows, monitoring first), so a card has
 at most six lines, and a line with no value for a device is skipped. Device
@@ -424,6 +430,34 @@ link's chip sits over its raised line. Which labels exist:
   of its line, clear of the cards, the other labels and the other lines, is
   left off (the nub's tooltip and the panel still name the port). With
   Ports off the cables carry no names.
+
+### Port names {#port-names}
+
+**Port names** in the Display popover picks what a port is printed by on
+the Diagram and the Hierarchy: its **Name** (the default), its **Label** or
+its **Description**. It changes the Hierarchy's port chips, the Diagram's
+port names on the cables (Detailed nubs and photo ports), and the same text
+in every export (SVG, PDF, PNG, draw.io) and the topology report. A port
+whose chosen field is empty prints its name, so a patch panel whose front
+ports carry a description ("Desk 12", "Uplink to core") reads by what is
+plugged in, and the ports without one keep their names.
+
+- **Per device.** A device can choose for itself: **Port names** on the
+  device's edit form (Topology card) or in the map's right-click **Card
+  lines…** dialog - **Inherit** (the default) follows the map, **Name**,
+  **Label** or **Description** wins over it on every map. The order is
+  *device, then the map's choice*; there is no tenant-wide default, so a
+  map with no choice prints names. Through the API it is the device's
+  `topology_port_name` (`name`, `label`, `description`, or blank to
+  inherit); a clone carries it.
+- **Long text** is cut with … - at the chip's width on the Hierarchy, and
+  at the same width on the Diagram's cables. Hover a port (a chip, a nub or
+  a photo port) for its name and the whole text, `Gi1/0/1 · Uplink to
+  core`.
+- The name stays what the map goes by: cables keep their ports, a hidden
+  line stays hidden, and a cable's hover and panel still name both ports.
+- The choice is part of the view (`filters.portName`), remembered by this
+  browser on *No view*, and part of the link (`portname=`).
 
 ### Photo nodes
 
@@ -1073,8 +1107,16 @@ panels as nodes - the truth on the wall vs the truth in the racks.
 
 A circuit that runs from one of your sites to a
 [provider network](circuits.md#provider-networks) - an MPLS cloud, a
-carrier's fabric - is drawn to a card of its own for that network: a neutral
-card with a cloud, its name, how many circuits meet there and its provider.
+carrier's fabric - is drawn to a card of its own for that network: a card
+with a cloud, its name, how many circuits meet there and its provider.
+
+- **Its color** is the network's own, else its provider's (see
+  [Provider colors](circuits.md#provider-colors)): the card is filled with
+  it, the text black or white to read on it, like a role-colored device
+  card. With no color on either it is the neutral card. The legend keys each
+  color - by the provider's name, or the network's when it has its own - and
+  the SVG, PDF, PNG and draw.io exports, the topology report and the Routing
+  tab's Circuits layer draw the same fill.
 Every circuit to the same network meets at the one card, so several sites on
 one MPLS service read as hub and spoke, the network in the middle.
 
@@ -1770,8 +1812,8 @@ the name and the people. Tick views for the bulk bar:
 
 Drag cards where you want them, then **Save as…** - a saved view stores,
 per tenant, the **filter set** (or a hand-picked map's device set), the **display
-settings** (Color by, layout direction, Levels, grouping, LAG
-bundling, and the Diagram's Simple/Detailed mode, line type and its own
+settings** (Color by, [port names](#port-names), layout direction, Levels,
+grouping, LAG bundling, and the Diagram's Simple/Detailed mode, line type and its own
 [card lines](#card-lines)),
 **every node position** per view style, the **zones**
 and the **hidden objects**. Load it from the **Views** select (*No view* is
@@ -1944,6 +1986,7 @@ back button and a reload all keep it.
 | `dir` | `lr` (default; `tb` on a Diagram showing photos), `tb` |
 | `color` | `cable` (default), `type`, `status`, `speed`, `none` |
 | `lag` | `on` (default) bundles aggregate members, `off` |
+| `portname` | Diagram and Hierarchy: what a port prints by - `name` (default), `label`, `description`; see [Port names](#port-names) |
 | `deps` | `on` draws the [dependencies](#dependencies), `off` (default) |
 | `clusters` | Diagram: `on` draws each cluster's hosts as one card - see [Grouped clusters](#grouped-clusters) - `off` (default) |
 | `levels` | the level order - see below |
@@ -2195,7 +2238,13 @@ of queries whatever the tenant's size, and the same counts the device graph
 gives.
 Nodes carry the cabled ports, role and IP the cards are drawn from; edges
 carry the cable id/type/label/length, every port pair, and the `via` panel
-list when collapsed.
+list when collapsed. Each port is `{name, kind, pair?, label?,
+description?, pair_label?, pair_description?}`: `label` and `description`
+only when set, `pair` the rear port sharing a pass-through row with its own
+`pair_label`/`pair_description` - read off the ports the graph already
+loads, no extra query. A device with its own [port names](#port-names)
+choice carries `port_name` (`name`, `label` or `description`); without one
+the key is absent.
 
 `POST /api/topology/` takes the same query as a JSON body and returns the same
 graph: `devices` (a list), `chassis` (a list), `device`, `depth`, `site`,
@@ -2273,7 +2322,8 @@ graph, the grouped graph and a hand-picked map alike:
 ```json
 {"id": "pn:<uuid>", "type": "provider_network", "data": {
   "kind": "provider_network", "provider_network_id": "<uuid>",
-  "name": "MPLS", "service_id": "", "provider": {"id": "…", "name": "Telco"},
+  "name": "MPLS", "service_id": "", "color": "#ff8800",
+  "provider": {"id": "…", "name": "Telco", "color": "#112233"},
   "circuit_count": 2,
   "circuits": [{"id": "…", "cid": "C-1", "provider": {…}, "type": {…},
                 "status": {…}, "commit_rate_kbps": 100000,
@@ -2282,7 +2332,7 @@ graph, the grouped graph and a hand-picked map alike:
 {"id": "ce:<circuit uuid>", "source": "dev:<uuid>", "target": "pn:<uuid>",
  "type": "circuit", "data": {
   "circuit": {"id", "cid", "provider", "type", "status", "commit_rate_kbps"},
-  "provider_network": {"id", "name", "service_id", "provider"},
+  "provider_network": {"id", "name", "service_id", "color", "provider"},
   "termination": {"id", "side", "port_speed_kbps", "upstream_speed_kbps"},
   "site": {"id", "name"}, "device": {"id", "name"},
   "port": {"id", "name", "kind"}, "via": ["pp-1"],
@@ -2292,8 +2342,10 @@ graph, the grouped graph and a hand-picked map alike:
              "b_kind": "circuit_termination", …}]}}
 ```
 
-`circuit.type` and `status` are `null` when unset; `color` is the circuit
-type's colour, else its status's. On the grouped graph the `source` is the
+`circuit.type` and `status` are `null` when unset; a circuit edge's `color`
+is the circuit type's colour, else its status's. A network's `color` is its
+own, else its provider's, else blank (#540); `provider.color` is the
+provider's own. On the grouped graph the `source` is the
 group (`grp:<id>`), and an edge drawn from an uncabled end's site has no
 `device`, `port` or `pairs`. One node per network, listing only the circuits
 that drew; a network none of whose circuits drew is left out. The node and
@@ -2388,14 +2440,24 @@ apply as on the map, and without `include` their payload is unchanged.
 - `serial` and `asset_tag` are strings; `platform` (the device's own, else
   its type's) and `manufacturer` are `{id, name}` or `null`; `rack` is
   `{id, name, position}` or `null`; `tags` is `[{name, slug, color}]`.
+- `description` and `software_version` are strings; `room`, `region` (the
+  site's) and `cluster` are `{id, name}` or `null`; `cabinet` is
+  `{id, name, rail}` (`rail` the DIN rail's label, or `null`);
+  `virtual_chassis` is `{id, name, position}`; `warranty_end` is
+  `{date, text}` - the ISO date and the same day in the caller's date
+  format - or `null`. Like the rack they are device attributes, shown to
+  anyone who can see the device. `cluster` is `null` while the cluster
+  device field is hidden.
 - `cf_<key>` is the custom field's raw value. A key for a hidden custom field,
   or one that isn't a device custom field, is dropped from `fields`.
+  A card that lists one also carries `labels`, `{cf_<key>: label}`: the
+  field's label, which the line prints (`Owner: netops`).
 - `meta.card` is `{fields, source, uses_monitor}`: the effective global list
   (before role, view and device lists) and whether any node shows the
   monitoring pill, which is when the page fetches check states.
 
-The cost doesn't grow with the map: at most ten queries, each run only when
-some card shows a line that needs it.
+The cost doesn't grow with the map: a fixed number of queries, one per
+setting or relation some card's lines need, each run only then.
 
 **`include=link_ips`** adds each cable pair's addresses and the subnets its
 two ends share, and `subnets` to every cable edge:
@@ -2743,6 +2805,7 @@ earlier versions load and save unchanged.
 |---|---|
 | `positions_by_style.diagram` | the Diagram tab's arrangement, like the other styles'; a stacked virtual chassis is kept as `vc:<id>`, the centre of its frame, and a grouped cluster as `cl:<id>`, the centre of its card or frame |
 | `zones_by_style.diagram[i]` | a zone, plus optional `kind` (`zone` or `band`), `orient` (`h` for a row, `v` for a side band), `rule` `{by: role\|device_type, ids}` (the band's layers: at most 100 ids, each kept once, in the order its sub-rows stack) and `layout` (`stack` or `row`: set once a band's layers were chosen by hand; absent on a band Arrange made), and on a row `exits` (`v`: its cables to other bands leave its cards' top or bottom, `h`: their left or right; absent is Auto), `per_row` (its [cards per row](#cards-per-row): a whole number from 1 to 200, 200 being *All on one line*; absent is Auto - anything else is a 400) and `align` (`left`, `center` or `right`: where its cards line up across its width; absent is Auto, centred - anything else is a 400) and `line` (`straight`, `elbow`, `bendy` or `cyclical`: the [line](#line-types) its cards' cables take; absent is Default - anything else is a 400). `color` is a `#rrggbb` color (the six swatches and Danbyte's presets are what the map offers), or `null` or `""` for a neutral band; any other color string saves as `null`. |
+| `filters.portName` | `name`, `label` or `description`: what the Diagram and the Hierarchy print a port by ([Port names](#port-names)); absent is `name`, anything else is a 400 |
 | `filters.diagram` | `{mode: simple\|detailed, face: card\|photo, photo_anchor: ports\|edge, line: straight\|elbow\|bendy\|cyclical, labels: [subnet, ip, port], fields, chassis: off\|v\|h}`, each optional. `fields` is the view's own card lines: absent or `null` inherits, `[]` is name only, keys as in [Card lines API](#card-lines-api). `chassis` is how virtual chassis are drawn: apart (`off`), or stacked top to bottom (`v`) or left to right (`h`). |
 | `positions_by_style.routing` | the [Routing tab](#routing-view)'s arrangement: each card's centre by node id (`dev:<id>`, `vm:<id>`, `pn:<id>`) |
 | `zones_by_style.routing[i]` | an AS box or zone of the Routing tab: `{id, label, x, y, w, h, color, asn}`. `kind` is absent or `zone` (no bands here); `x`, `y`, `w`, `h` are numbers (`w`, `h` not negative); `label` at most 200 characters; `asn` (an AS box) a number from 1 to 4294967295; `color` as on the Diagram. |
@@ -2780,8 +2843,9 @@ The global and per-role lists are edited in
 
 Keys come from `status`, `monitor`, `primary_ip`, `secondary_ip`, `oob_ip`,
 `loopback`, `serial`, `asset_tag`, `device_type`, `manufacturer`, `platform`,
-`role`, `site`, `location`, `rack`, `tags` and `cf_<key>`, at most 8 per
-list; an unknown key is a 400. See
+`software_version`, `warranty_end`, `role`, `description`, `cluster`,
+`virtual_chassis`, `region`, `site`, `location`, `room`, `rack`, `cabinet`,
+`tags` and `cf_<key>`, at most 8 per list; an unknown key is a 400. See
 [Tenant settings](../architecture/tenant-settings.md) for the resolution
 rules.
 
@@ -2797,11 +2861,19 @@ value could be taken for another line:
 | `serial` | `SN FDO2231X0AB` |
 | `asset_tag` | `Asset A-00123` |
 | `rack` | `Rack R12 · U20` |
-| `device_type`, `manufacturer`, `platform`, `role`, `site`, `location` | the name |
+| `cabinet` | the DIN cabinet and its rail: `Cabinet C1 · A` |
+| `virtual_chassis` | the stack and the member's position: `Stack core-1 · 2` |
+| `cluster` | `Cluster prod-esx` |
+| `warranty_end` | the last covered day, in your date format: `Warranty to 2027-03-01` |
+| `description` | the description on one line: `Core switch, hall B` |
+| `software_version` | the version as stored: `IOS-XE 17.9.4` |
+| `device_type`, `manufacturer`, `platform`, `role`, `region`, `site`, `location`, `room` | the name; `region` is the site's |
 | `tags` | the tag names, comma separated |
 | `cf_<key>` | `Label: value` |
 
-Lines without a value are skipped, and at most six show. `status` and
+Lines without a value are skipped, and at most six show. `cluster` has no
+value while the device's cluster field is hidden (Settings → Device fields),
+and the picker does not offer it then. `status` and
 `monitor` are pills, not lines, and at most one shows, inside the card's
 top-left corner: `monitor` shows the monitoring pill while the device is
 down or degraded and wins over `status`, which shows the lifecycle status
@@ -2809,7 +2881,8 @@ pill whenever it is listed. A card keeps room for the pill whenever its
 list can show one, so a device going down never resizes it.
 
 A photo's caption shows the same values on one line after the name,
-joined by ` · ` (a rack line reads `Rack R12 U20` there), with the pill
+joined by ` · ` (a rack line reads `Rack R12 U20` there, a stack
+`Stack core-1 2`), with the pill
 after them - see [Photo nodes](#photo-nodes).
 
 ### PDF export API

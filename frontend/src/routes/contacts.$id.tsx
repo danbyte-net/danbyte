@@ -24,6 +24,7 @@ import { QueryError } from "@/components/query-error"
 import { ContactDeleteDialog } from "@/components/contact-delete-dialog"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/contacts/$id")({
@@ -50,7 +51,7 @@ function ContactDetail() {
 
 function Body({ contact: c }: { contact: Contact }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "assignments" | "journal" | "history"
+    "overview" | "assignments" | "documents" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo, humanIds } = useMe()
@@ -162,6 +163,7 @@ function Body({ contact: c }: { contact: Contact }) {
           label: "Attached to",
           count: c.assignment_count,
         },
+        { value: "documents", label: "Documents", count: c.document_count },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -180,6 +182,9 @@ function Body({ contact: c }: { contact: Contact }) {
       </DetailTab>
       <DetailTab value="assignments">
         <ContactAssignmentsTable contactId={c.id} />
+      </DetailTab>
+      <DetailTab value="documents">
+        <ObjectDocuments objectType="api.contact" objectId={c.id} />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.contact" objectId={c.id} />

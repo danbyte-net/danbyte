@@ -87,6 +87,9 @@ Two systems, on purpose - **Danbyte does not run Ansible**:
 The **"via ansible"** on a drift result is just the `source` label the runner
 stamped on its report - it tells you *who reported*, not that Danbyte ran
 anything. Ansible talks to Danbyte over the API like any other client.
+**"via manual"** means someone stored the device's config on its Config tab:
+the newest [stored config](stored-configs.md#drift) stands in as the actual
+config until the next report.
 
 !!! tip "Changing a value is a one-place edit"
     To change a device's NTP server (or DNS, domain, an IP …) you edit the

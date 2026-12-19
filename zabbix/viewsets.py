@@ -7,7 +7,7 @@ merely inert.
 from __future__ import annotations
 
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -105,13 +105,29 @@ class ZabbixConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="sync-maintenance")
     def sync_maintenance(self, request, pk=None):
         """Reconcile Danbyte's windows into Zabbix now. The same function the
-        timer and the workflow hooks run, so the button cannot drift."""
-        from .maintenance import reconcile
+        timer and the workflow hooks run, so the button cannot drift - and it
+        heals: a window whose period lost its id is adopted by name.
+
+        Never a second pass beside one already queued or running: that is
+        how a period gets created twice. 202 with ``busy`` says which.
+        """
+        from .maintenance import is_queued, reconcile_locked
 
         conn = self.get_object()
         if not conn.sync_maintenance:
             return Response({"detail": "Maintenance sync is off."}, status=400)
-        return Response(reconcile(conn))
+        if is_queued(conn.pk):
+            return Response(
+                {"busy": "queued", "detail": "A maintenance sync is already queued."},
+                status=202,
+            )
+        counts = reconcile_locked(conn)
+        if counts is None:
+            return Response(
+                {"busy": "running", "detail": "A maintenance sync is already running."},
+                status=202,
+            )
+        return Response(counts)
 
 
 class ZabbixMaintenanceViewSet(IntegrationToggleMixin, TenantScopedViewSet):
@@ -198,9 +214,42 @@ class ZabbixProvisionRuleViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     serializer_class = ZabbixProvisionRuleSerializer
 
     def get_queryset(self):
+        from audit.api import scope_generic_links
+
         qs = super().get_queryset()
         conn = self.request.query_params.get("connection") if self.request else None
-        return qs.filter(connection_id=conn) if conn else qs
+        qs = qs.filter(connection_id=conn) if conn else qs
+        # A rule about a site, role, type, … is in reach only when that
+        # object is; the tenant-wide rule names none.
+        return scope_generic_links(
+            self.request, qs, type_field="scope", resolve=_rule_target_model,
+            keep_unlinked=True,
+        )
+
+    def _check_target(self, serializer):
+        from audit.api import _can_view_object
+
+        scope = serializer.validated_data.get(
+            "scope", getattr(serializer.instance, "scope", None)
+        )
+        oid = serializer.validated_data.get(
+            "object_id", getattr(serializer.instance, "object_id", None)
+        )
+        if oid is None:
+            return
+        model = _rule_target_model(scope)
+        if model is None or not _can_view_object(
+            self.request, model._meta.label_lower, str(oid)
+        ):
+            raise ValidationError({"object_id": "Not found in this tenant."})
+
+    def perform_create(self, serializer):
+        self._check_target(serializer)
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        self._check_target(serializer)
+        super().perform_update(serializer)
 
     @action(detail=False, methods=["get"])
     def scopes(self, request):
@@ -241,6 +290,22 @@ _SCOPE_ENDPOINT = {
     ZabbixProvisionRule.SCOPE_TYPE: "/api/device-types/",
     ZabbixProvisionRule.SCOPE_MANUFACTURER: "/api/manufacturers/",
 }
+
+#: The model a provision rule's ``scope`` names (``object_id`` is its row).
+_SCOPE_MODEL = {
+    ZabbixProvisionRule.SCOPE_SITE: "Site",
+    ZabbixProvisionRule.SCOPE_ROLE: "DeviceRole",
+    ZabbixProvisionRule.SCOPE_PLATFORM: "Platform",
+    ZabbixProvisionRule.SCOPE_TYPE: "DeviceType",
+    ZabbixProvisionRule.SCOPE_MANUFACTURER: "Manufacturer",
+}
+
+
+def _rule_target_model(scope):
+    from django.apps import apps
+
+    name = _SCOPE_MODEL.get(scope)
+    return apps.get_model("api", name) if name else None
 
 
 class ZabbixHostStatusView(APIView):

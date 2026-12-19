@@ -11,6 +11,7 @@ import { useMe } from "@/lib/use-me"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { Button } from "@/components/ui/button"
 import { QueryError } from "@/components/query-error"
+import { ChecklistCard } from "@/components/setup/checklist"
 import type { WidgetId } from "@/components/dashboard/catalog"
 import {
   AddWidgetMenu,
@@ -281,6 +282,8 @@ function OwnDashboard() {
         </header>
 
         {q.isError && <QueryError error={q.error} />}
+
+        <ChecklistCard />
 
         {d && <StatBand d={d} />}
 

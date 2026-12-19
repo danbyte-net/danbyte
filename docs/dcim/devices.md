@@ -128,7 +128,11 @@ picker**.
 
 - **Type to search.** The picker is a searchable box; start typing a name and
   it narrows as you go. This is all you need when you know roughly what the
-  device is called.
+  device is called. The list loads when you open it and shows the first 50
+  matches; what you type is searched on the server (name, serial, asset tag,
+  description), so every device of the tenant can be found, however many
+  there are. The VLAN, prefix, IP address, IP range, rack and virtual-machine
+  pickers work the same way.
 - **Advanced search.** When a name isn't enough - you're staring at hundreds of
   devices and want "the access switches in Amsterdam that are active" - click
   the **sliders** button beside the box. A dialog opens where you can filter by
@@ -287,13 +291,21 @@ The estate-wide view lives at **DCIM → Connections → Port utilization**:
 every device with counted ports, fullest first, with the same
 connected/reserved/free split, its site and rack, site/rack/role/type
 facets, search and export - so the patch panel about to run out is the
-first row you see (`GET /api/devices/port-utilization/`). It lists only the
-devices you can view. `?site=<id>` or `?rack=<id>` opens it with that facet
+first row you see. It pages, sorts, filters and counts on the server
+(`GET /api/port-utilization/`, #535) from each device's stored port counts
+(see [Stored list summaries](../architecture/data-model.md#stored-list-summaries)),
+so it opens as fast at 50,000 devices as at 50: every column sorts, the
+facets count every matching device, Download and *Select all* take every
+match, saved views and the URL keep the page, sort and filters. The counts
+follow every port, cable, reservation and status write; after the upgrade
+that adds them they are built in the background, and the page says
+**Building** until that finishes. It lists only the devices you can view. `?site=<id>` or `?rack=<id>` opens it with that facet
 ticked. A device with nothing counted - a router with only loopbacks - has
 no fill level, so it is not listed. The **Devices list** carries the same
 number as a **Ports** bar column (like the prefix utilization bar), read for
 the rows on screen only (`?ids=<id>,<id>,…`, up to 100 per request; a longer
-page reads the whole roll-up), and
+page reads the whole roll-up - `GET /api/devices/port-utilization/`, still
+answered live and unpaged for scripts), and
 **port utilization rules** on the Alerts → Rules tab can notify when a
 device's fill crosses a threshold - see
 [Monitoring](../features/monitoring.md#alert-rules).
@@ -315,8 +327,10 @@ highlighted the same way. It's hidden for a device in neither. If the device's
 
 ### Images
 
-Uploaded photos and diagrams live on their own **Images** tab (rack shots,
-labels, cabling pictures, faceplate close-ups). Click **Add image** to upload;
+Uploaded photos and diagrams (rack shots, labels, cabling pictures, faceplate
+close-ups) sit at the top of the **Documents** tab, above the device's
+[documents](../features/documents.md); the tab's count covers both. An old
+`?tab=images` link opens the Documents tab. Click **Add image** to upload;
 hover an image and click the trash icon to remove it - a confirmation asks
 first - or click an image to open the full-size original in a new tab.
 
@@ -342,15 +356,98 @@ Rendered / Bare, and the card shows for a model alone too. Its header says
 whose model it is: **From type** or **Own model**. With no rack-face photo
 the model leads; with a photo the photo leads, and once you pick **3D** it
 leads for you on every device until you pick a photo view again (kept in
-this browser).
+this browser). A device whose type has no model draws the one Danbyte
+[generates](model-packs.md#generated-models), headed **Generated**; it is
+offered as **3D** but never leads.
 
-The viewer turns with the mouse (drag to orbit, scroll to zoom). Its
-toolbar has **Front**, **Rear** and **Top** views, **Fit** (back to the
-three-quarter view), **Ports** to show or hide the
-[mapped ports](device-catalog.md#model-ports) and **Fullscreen**. The
-ports are coloured by state as in the 3D room - live SNMP where the device
-was polled, else cabled by speed, free and disabled grey; hovering one names
-it, its far end and VLAN, and clicking an interface opens it.
+The viewer moves like every [3D view](../features/floor-plans.md#navigate-3d):
+click a point to pivot on it, drag to orbit, right-drag to pan, scroll to
+zoom toward the pointer; **Orbit** / **Pan** sets what a drag does. Its
+toolbar has **Front**, **Rear** and **Top** - each looks
+straight at that face with no perspective, fitted to it like a photo or a
+rack elevation, so every port of a row looks the same - and **3D**, the
+perspective three-quarter view. It opens on **Front**. Orbiting away from
+a face keeps the flat projection (it reads as a drawing; switching to
+perspective mid-drag would jump); pick **3D** for depth. **Fit** re-frames
+the current view, **Ports** outlines every
+[mapped port](device-catalog.md#model-ports) - for mapping and checking -
+and **Fullscreen** fills the screen. The viewer is lit as the 3D room is.
+On a [stack member](virtual-chassis.md#on-the-device-page), **Stack**
+draws every member you may view with the stack cables between them, and
+**Stacks** shows, ghosts or hides those cables; both are kept in this
+browser.
+
+The ports are quiet by default: the model's own cages and jacks and its
+port LEDs show them, so a free port draws nothing until you point at it.
+A port that carries a cable (or is marked connected) gets a faint wash of
+its state colour, as on the 2D faceplate - live SNMP where the device was
+polled, else cabled by speed - and a held port a thin amber rim. **Ports**
+adds a thin rim round every port in its state colour (free and disabled
+grey). Each marker is the port's own opening: a rounded rectangle of
+exactly the size the model names
+([port sizes](model-packs.md#port-sizes)), turned with the port and
+standing just in front of it, else the standard size for the port's type
+(an SFP or QSFP cage, an RJ45 jack). Hovering rims and washes the port and
+names it, its far end and VLAN. A click
+selects it (in the selection colour) and shows it in a panel with
+**Open interface**. A right-click opens its menu: **Open**, **Connect
+cable…**, **Trace cable**, **Disconnect…**, **Reserve…** / **Reservation…**,
+**Mark connected** / **Clear mark** and **Edit**, each the same dialog or
+write the port tables use, and only what you may do (cable add / delete,
+port reservation add, the port's change permission).
+
+A [modular model](../dcim/model-packs.md) draws with the device's installed
+modules in their bays and covers on the empty ones, so a swapped PSU shows
+at once; its ports are the ones the models name. Its
+[status LEDs](model-packs.md#status-leds) glow with the device's state,
+its modules' and its ports', polled every 30 seconds. Its
+[port covers](model-packs.md#port-covers) - stack blanks, SFP dust plugs -
+show on free ports and drop away once a port is cabled or marked
+connected. A cabled port shows what is plugged into it - an RJ45 plug, an
+SFP transceiver with its LC duplex cord, a DAC head, a power cord - in the
+cable's colours, once a pack brings those [accessory types](model-packs.md#accessory-types);
+hovering or right-clicking the plug is the port's.
+An installed module has a **Status** of its own (the status catalog's
+*Modules* vocabulary: active, planned, staged, offline, failed,
+decommissioning), shown and set in the **Modules** table under Components →
+Hardware and picked when installing. It drives the module's lights; a module
+with none reads as its device's.
+
+Each installed module (a PSU, fan tray, network module) and each empty
+bay's cover is pickable: a click outlines it and shows the bay, the module
+type, its status, serial and position; a right-click offers, on a module, **Open
+module type**, **Edit…** (status and serial), **Replace…** (another module
+type - the device's interfaces, power, rear and front ports are re-stamped, and dropping
+any asks again)
+and **Remove from bay…**, and on an empty bay **Install module…**. Its
+picker lists the bay's [suggested modules](device-catalog.md#suggested-modules)
+first, under **Suggested**, then **All module types**; a bay without
+suggestions lists the chassis maker's module types first. Every surface
+that installs a module (the Hardware tab, a photo face, the 3D viewer and
+the 3D room) uses the same picker. These are the Hardware tab's
+[module](device-catalog.md#module-types) dialogs, gated by module add /
+change / delete, and the model re-assembles as soon as the change saves.
+
+### Locate {#locate}
+
+**Locate** in the page header lights the device's blue beacon: its model's
+`BEACON` light blinks in the 3D room, the device's 3D viewer, and on rack-face
+images that show its LEDs, so whoever stands in the hall can find it. The
+button shows on devices that draw a model.
+
+- The beacon stays on for **30 minutes**. While it is on the button reads
+  **Locating**; its menu says until when and who lit it, and offers **Renew
+  30 min** and **Locate off**.
+- Lighting, renewing and switching it off need **change** on the device.
+  Each one is a change-log entry on the device (`locate_until`, `locate_at`,
+  `locate_by`). The device's own `updated_at` doesn't move.
+- Once it runs out the beacon is off. Nothing is written when it expires.
+- The beacon is Danbyte's only. It does not light the real switch's LED.
+
+`GET /api/devices/{id}/locate/` answers `{locate}`: `{until, at, by}` while
+it is on, else null; the device's read carries the same as `locate`. `POST
+{"on": true}` lights it (`"minutes"`, 1-480, sets another length; on again
+renews it) and `{"on": false}` puts it out.
 
 The **3D model** card manages the model; it says whether the device draws
 its own or its type's (*From device type*). **Upload** gives the device its
@@ -491,14 +588,14 @@ the fields and their values are unchanged.
 | Tab            | What's there                                                                                    |
 | -------------- | ----------------------------------------------------------------------------------------------- |
 | **IPs**        | Every address the device uses: assigned to it, to one of its interfaces, or set as its primary, OOB or secondary address while assigned elsewhere. **Designation** shows the slot; **Assigned to** shows *This device*, the interface (a link to Components) or the other object, with a hover note on an address that is here only through a slot. The tab count and the Overview's **IP addresses** count the same set (`?device=` on [the IP list](../models/ip-address.md#addresses-a-device-or-vm-uses)). |
-| **Components** | Seven sub-tabs, each with its count: **Interfaces** (add, edit, and nest ports and attach IPs - see [Interfaces](interfaces.md)), **Console**, **Power**, **Cooling** (intakes and outflows - see [Cooling](../features/cooling.md#cooling-intakes-and-outflows)), **Front ports** and **Rear ports** (a patch panel's jacks and its back), and **Hardware** (device bays for child devices, module bays for line cards, antennas and serial-tracked inventory items). See [Component tables](#component-tables). |
+| **Components** | Seven sub-tabs, each with its count: **Interfaces** (add, edit, and nest ports and attach IPs - see [Interfaces](interfaces.md)), **Console**, **Power**, **Cooling** (intakes and outflows - see [Cooling](../features/cooling.md#cooling-intakes-and-outflows)), **Front ports** and **Rear ports** (a patch panel's jacks and its back), and **Hardware** (device bays for child devices, module bays for line cards, antennas and serial-tracked inventory items - see [Inventory & transceivers](inventory.md)). See [Component tables](#component-tables). |
 | **Services**   | Application services running on the device.                                                     |
 | **Dependencies** | What the device depends on and what depends on it, as trees, its peer links, and **What if this fails?** - see [Device dependencies](dependencies.md#the-dependencies-tab). Shown with view on device dependencies. |
 | **Software**   | Applications installed on the device, each at a version - add, edit and remove them here, or assign an [application group](../features/applications.md#application-groups). The tab shows the count (`install_count` on the device, list and detail). See [Applications & installed software](../features/applications.md). |
 | **Flows**      | [Application flows](../features/application-flows.md) with an end at one of the device's addresses, or at a prefix or range that holds one. |
 | **Sensors**    | Only when [PRTG monitoring](../features/prtg.md#sensors) is on, with the sensor count: a status strip, a card per PRTG sensor, and a panel with each sensor's channels as gauges and state bars. Before PRTG has sensors for the device it shows where it stands - excluded, not in PRTG, planned (with **Add to PRTG now**), needs attention, being added, or in PRTG without sensors - see [Registering devices and VMs](../features/prtg.md#registering-devices-and-vms). The **Monitoring** tab gets one **PRTG** row linking here; its chevron opens whether the device is in PRTG, whether Danbyte made it, what registers it and what is planned, with **Register in PRTG** and **Add to PRTG now** - see [Planned changes](../features/prtg.md#planned-changes). |
 | **Contacts**   | People responsible for the device.                                                              |
-| **Config**     | Configuration context and rendered config, and the [Oxidized backup](../features/oxidized.md) when that is on. The config context lists its sources in merge order, the device's [local context data](#local-context-data) last. |
+| **Config**     | Configuration context and rendered config, the [stored config](../features/stored-configs.md) versions you paste or upload, and the [Oxidized backup](../features/oxidized.md) when that is on. The config context lists its sources in merge order, the device's [local context data](#local-context-data) last. |
 | **Journal**    | Free-form notes and a running log you write.                                                    |
 | **Change log** | An automatic record of changes - who changed what, when. Also lists the changes to the device's [dependencies](dependencies.md), with an **Object** column. |
 
@@ -569,14 +666,34 @@ On a **photo faceplate** (a type with
 [photo ports](device-catalog.md#photo-ports)), the markers are work surfaces
 too, permissions allowing. An **empty module bay** takes a click to seat a
 module - the same install dialog as Components → Hardware, stamping the module
-type's interfaces onto the device - and the bay marker flips to occupied on
-save. The same works in the
+type's interfaces, power, rear and front ports onto the device (with **Adopt existing
+components** when they clash with ports it already has - see
+[Adopting existing components](device-catalog.md#adopting-existing-components)),
+and the bay marker flips to occupied on save. The same works in the
 [3D room](../features/floor-plans.md#the-3d-room-view): the port card offers
 **Install module** on an empty bay and **Edit part** on a hardware marker (the
 same part editor the 2D faceplate opens for disk bays and PSUs). A **free**
 power / console / aux / front / rear marker connects a cable in place - see
-[Cabling](cabling.md#connecting-from-a-port). Removing a module stays on the
-Hardware tab.
+[Cabling](cabling.md#connecting-from-a-port).
+
+**Right-click menus.** A right-click on a port marker - on the photo panel
+or a drawn (**Rendered**) interface cage - opens the same port menu as the
+[3D model](#3d-model): **Open**, **Connect cable…**, **Trace cable**,
+**Disconnect…**, **Reserve…** / **Reservation…**, **Mark connected** /
+**Clear mark** and **Edit**. A right-click on a photo's module-bay marker
+opens the module menu: **Install module…** on an empty bay; **Open module
+type**, **Edit…**, **Replace…** and **Remove from bay…** on a full one. Each
+item is the dialog the port tables and the Hardware tab use and shows only
+when you may do it (cable add / delete, port reservation add, the port's
+change permission, module add / change / delete). A left-click keeps what
+it does - the interface link, the trace, connect or install - and a hardware
+marker's right-click stays its [part status](#part-status) menu. The same
+menus open on photo ports wherever they show: a
+[rack's elevation](racks.md#live-ports-on-the-elevation), a
+[cabinet's plate](cabinets.md), a stack's members, and the
+[3D room](../features/floor-plans.md#the-3d-room-view). The cable picker's
+port view and the floor plan's hover card have none.
+{ #right-click-menus }
 
 **Part status.** A hardware marker - a disk, a PSU, a fan - wears its part's
 status, and the status can be changed wherever the marker shows: on the
@@ -604,6 +721,10 @@ observed facts are drawn *over* your intent, never written into it, so the
 source of truth stays yours.
 
 ### The panel's key
+
+The key sits under the Photo and Rendered panels and under the **3D** view,
+where the port markers use the same colours. The 3D key leaves out the trunk
+mark, which only the 2D faceplate draws.
 
 The **speed ramp is always the full scale**, <100M → 400G+, at a fixed width. It's a
 scale, and a scale only means something if it reads identically on every page -

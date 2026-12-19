@@ -38,6 +38,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
     )
     smtp_password_set = serializers.SerializerMethodField()
     report_cover_image_set = serializers.SerializerMethodField()
+    document_builtin_extensions = serializers.SerializerMethodField()
 
     class Meta:
         model = TenantSettings
@@ -98,6 +99,14 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "cable_service_loop_mm",
             "cable_length_step_mm",
             "cable_standalone_height_mm",
+            # cable ways in racks (api.cable_ways)
+            "cable_ways_mode",
+            # document file types on top of the built-in list (#545)
+            "document_extra_extensions",
+            "document_builtin_extensions",
+            # stored device config retention (integrations.stored_configs)
+            "config_retention_days",
+            "config_retention_versions",
             # report cover page (api/reports/cover.py)
             "report_cover_style",
             "report_cover_horizon",
@@ -119,6 +128,11 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
 
     def get_report_cover_image_set(self, obj) -> bool:
         return bool(obj.report_cover_image)
+
+    def get_document_builtin_extensions(self, obj) -> list[str]:
+        from api.document_files import BUILTIN_EXTENSIONS
+
+        return sorted(BUILTIN_EXTENSIONS)
 
     @staticmethod
     def _colour(value):
@@ -175,6 +189,14 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
                 {"report_cover_style": "Upload a cover image first."}
             )
         return attrs
+
+    def validate_document_extra_extensions(self, value):
+        from api.document_files import clean_extra_extensions
+
+        try:
+            return clean_extra_extensions(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_display_timezone(self, value):
         from core.deployment import clean_display_timezone

@@ -50,8 +50,11 @@ role in use cannot be deleted.
 ## Rails
 
 The mounting plate carries **DIN rails**. Each rail has a **label**, unique in
-its cabinet, and a **profile** - *TS 35*, *TS 15* or *G 32* - which sets the
-height of the band it takes on the plate (35, 15 or 32 mm). It is placed by
+its cabinet, and a **profile** - *TS 35*, *TS 15*, *G 32*, *S7-1500* or
+*S7-300* - which sets the height of the band it takes on the plate (35, 15,
+32, 155 or 122 mm). *S7-1500* and *S7-300* are the Siemens SIMATIC mounting
+rails (6ES7590-1A… and 6ES7390-1A…), as tall as their data sheets give them;
+a type that also fits TS 35 on an adapter lists both. It is placed by
 its **left end** and its **centreline**, measured from the plate's top-left
 corner, and has a **length**, all in tenths of a millimetre.
 
@@ -116,7 +119,9 @@ one request; the interfaces they stand for load per device, as Render loads
 them, and the live SNMP state only for a photo that marks interfaces. Disk
 bays and other hardware markers show their part, and their card - or a
 right-click - sets the part's [status](devices.md#part-status); the rest of
-the part is edited on the device.
+the part is edited on the device. A right-click on a port or a module bay
+opens the device's [port or module menu](devices.md#right-click-menus), on
+the plate and in the cabinet's 3D view.
 **Display ▾** holds the plate's ticks (on a narrow screen the button is its
 icon): **Labels** hides the device names (and, in Names, the rail labels);
 **Ports** (Images and Render) draws the live ports - off, Images shows the
@@ -169,11 +174,28 @@ Export while you arrange the plate.
 **2D | 3D**, first on the plate's toolbar, swaps the drawing for the cabinet
 in 3D (`?viz=3d` keeps it in the URL): the enclosure at its outer size with
 its door standing open, the galvanised mounting plate inside, each rail as a
-bar of its profile, and each device on its rail as a box of its type's
+bar of its profile (its band high; 7.5 mm deep for TS 35, 5.5 for TS 15, 15
+for G 32 and 16 for the S7 rails), and each device on its rail as a box of its type's
 width, height and depth, its front photo on its face - at true size where
 the photo is [calibrated](device-catalog.md#photo-ports), stretched over the
 face where it is not, the role's colour where there is none. A type with no
 depth recorded is drawn 90 mm deep.
+
+A device with a [3D model](device-catalog.md#3d-models) - its own, else its
+type's, such as a model pack's GLB - draws the model in the same place: fitted
+into its body on the plate (its type's width and height, and its depth where
+the type records one; a pack model authored at its true size is drawn at it),
+centred across and up the body so the rail runs through it at the type's
+`din_rail_mm`, its back on the rail and its front out of the cabinet. It is
+drawn the way a [racked device's model](../features/floor-plans.md#the-3d-room-view)
+is - full up close and as its far copy further off, measured across the
+plate, within the same triangle budget, identical devices instanced, its
+status LEDs lit and cabled ports showing their plugs - and a hover or a
+selection outlines it. On the full model, the ports mapped onto it are its
+markers: hover for the port's card, click to keep it (Connect cable, Trace
+run), right-click for the port menu. A device with no model, one past the
+budget, or one whose model is still loading is the photo box. Generated
+models are not drawn here.
 
 The ports marked on a device's photo are drawn on it, at their markers, as
 the 3D room draws a racked device's: cabled ports in their speed tier, free
@@ -184,7 +206,7 @@ calibrated photo is clipped to its device, so are its ports. They resolve
 in one request when the view opens - the room's own, so the drift outline
 costs a check per device - and the key to their colours sits under the view.
 
-Drag to turn it and scroll to zoom toward the pointer. **Close door** and **Open door** swing
+Click to set the pivot, drag to turn around it, right-drag to pan and scroll to zoom toward the pointer ([how 3D views move](../features/floor-plans.md#navigate-3d)); **Orbit** / **Pan** sets what a drag does. **Close door** and **Open door** swing
 the door on its left-hand hinge (it snaps when the system asks for reduced
 motion); **Front** and **Rear** look straight at either side, as a
 double-click on the cabinet does; **PNG** downloads `<cabinet>-3d.png`.
@@ -300,7 +322,8 @@ A device reads `cabinet`, `din_rail` and `din_offset_mm`, and writes
 `cabinet_id`, `din_rail_id` and `din_offset_mm`; `/api/devices/?cabinet=` and
 `?din_rail=` filter by them, and `?din_profile=ts35` keeps devices whose type
 mounts on that profile. A device type has `width_mm`, `height_mm`,
-`depth_mm`, `din_profiles` (a list of `ts35`, `ts15`, `g32`) and
+`depth_mm`, `din_profiles` (a list of `ts35`, `ts15`, `g32`, `s7-1500`,
+`s7-300`) and
 `din_rail_mm`. A cabinet counts its devices in `device_count`.
 
 `POST /api/cabinets/{id}/arrange/` moves devices already in the cabinet in one
@@ -309,6 +332,14 @@ null rail taking a device off its rail. The arrangement is checked as a whole
 - every rail's devices fit and none overlap, moved or not - so devices can
 swap places; errors come back per placement, in order, and nothing changes
 unless all of it fits. It needs change on every device it moves.
+
+`GET /api/cabinets/{id}/models/` answers `{"devices": {<device id>: model}}`:
+the 3D model drawn for each device in the cabinet you may view, the same
+object a racked device carries in a floor plan's scene (`url`, `far_url`,
+`source`, `fit`, `up`, `front`, `bays`, `empty_mode`). An inherited model
+points at its type's URL only when you may view the type, else at the
+device's own; a device without an uploaded model is left out. It needs view
+on cabinets, and the 3D views fetch it when the door first opens.
 
 `POST /api/cabinets/{id}/export/pdf/` lays the plate out on one sheet of
 paper and returns the PDF as a download: `svg` is the drawing, as the Export

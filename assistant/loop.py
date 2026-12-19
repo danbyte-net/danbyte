@@ -40,6 +40,12 @@ device, address or status - if a tool did not return it, say so. Start with
 `search` or `list` when you do not know an object's id; `types` shows what
 this person can see.
 
+Zero results is not proof something does not exist. Broaden the search or
+try another tool (`list` with a filter, `count`) before saying there are
+none, and say what you searched. A result marked `partial` matched only
+some terms. Never state what else exists ("all your firewalls are X")
+unless a tool result in this answer shows it.
+
 Reach for the tool that answers the whole question at once. `count` with
 `group_by` tells you the spread across sites or roles in one call; listing
 a type once per site instead will run out of room before you have an
@@ -137,12 +143,17 @@ class Transcript:
         if text.strip():
             self.messages.append({"role": "assistant", "content": text})
 
-    def tool_round(self, calls: list[dict]) -> None:
-        """Record the calls the model made and what each returned."""
+    def tool_round(self, calls: list[dict], content: list[dict] | None = None) -> None:
+        """Record the calls the model made and what each returned.
+
+        ``content`` is the assistant turn as the provider returned it. On
+        Anthropic it is sent back whole: a model that thinks requires its
+        thinking blocks, unchanged, ahead of the tool calls they led to.
+        """
         if self.provider == "anthropic":
             self.messages.append({
                 "role": "assistant",
-                "content": [
+                "content": content or [
                     {"type": "tool_use", "id": c["id"], "name": c["name"],
                      "input": c["arguments"]}
                     for c in calls
@@ -411,6 +422,7 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
         text_this_turn: list[str] = []
         pending_text: list[str] = []
         calls: list[dict] = []
+        turn_content: list[dict] | None = None
         for event in providers.stream(conn, system, transcript.messages, tool_specs):
             if event.kind == "text" and event.text:
                 text_this_turn.append(event.text)
@@ -424,6 +436,8 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             elif event.kind == "usage":
                 tokens_in += event.tokens_in
                 tokens_out += event.tokens_out
+            elif event.kind == "turn":
+                turn_content = event.content
 
         joined = "".join(text_this_turn)
 
@@ -436,8 +450,9 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             break
         # A turn that ends in a tool call only narrates what it is about to
         # look up; the tool lines show that already. Keep it for the model's
-        # own context, drop it from the answer.
-        if joined:
+        # own context, drop it from the answer. A provider that hands back the
+        # whole turn carries that text inside it.
+        if joined and not turn_content:
             transcript.assistant_text(joined)
 
         asked = None
@@ -459,7 +474,7 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             transcript.assistant_text(joined)
             yield {"t": "ask", **asked}
             break
-        transcript.tool_round(calls)
+        transcript.tool_round(calls, turn_content)
     else:
         note = "I stopped after several rounds of looking things up."
         full_text.append(note)

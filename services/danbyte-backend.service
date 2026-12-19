@@ -12,6 +12,9 @@ WorkingDirectory=%h/danbyte
 Environment=PYTHONUNBUFFERED=1
 # Hosts, CSRF origins and database settings come from %h/danbyte/.env
 # (see .env.example); nothing host-specific belongs in this file.
+# After a reboot Postgres may still be starting; runserver would fail its
+# startup check once and then wait for a file change, so wait for it first.
+ExecStartPre=%h/danbyte/.venv/bin/python manage.py wait_for_db --timeout 120
 ExecStart=%h/danbyte/.venv/bin/python manage.py runserver 127.0.0.1:8000
 Restart=always
 RestartSec=2

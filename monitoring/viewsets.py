@@ -16,7 +16,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
@@ -984,6 +984,19 @@ class CertificateBindingViewSet(TenantScopedReadViewSet):
         return qs
 
 
+def _assignment_model(object_type):
+    """The model a certificate assignment's ``object_type`` names: an
+    ``app.model`` label, or a bare model name for an ``api`` model."""
+    from django.apps import apps
+
+    parts = str(object_type or "").strip().lower().split(".")
+    app_label, model_name = ("api", parts[0]) if len(parts) == 1 else parts[:2]
+    try:
+        return apps.get_model(app_label, model_name)
+    except (LookupError, ValueError):
+        return None
+
+
 class CertificateAssignmentViewSet(TenantScopedViewSet):
     """Declare which object should present a certificate - the intent a drift
     check compares against. Writable, tenant-scoped, default-closed.
@@ -1015,7 +1028,20 @@ class CertificateAssignmentViewSet(TenantScopedViewSet):
         oid = params.get("object_id")
         if oid:
             qs = qs.filter(object_id=str(oid))
-        return qs
+        # Only assignments on objects the caller may view, row- and
+        # site-scoped whatever the separation setting.
+        from audit.api import scope_generic_links
+
+        return scope_generic_links(self.request, qs, resolve=_assignment_model)
+
+    def _check_current_target(self, instance):
+        from audit.api import _can_view_object
+
+        model = _assignment_model(instance.object_type)
+        if model is None or not _can_view_object(
+            self.request, model._meta.label_lower, str(instance.object_id)
+        ):
+            raise NotFound("Not found.")
 
     def _check_certificate_tenant(self, serializer):
         """The referenced certificate must belong to the active tenant."""
@@ -1053,6 +1079,12 @@ class CertificateAssignmentViewSet(TenantScopedViewSet):
             raise ValidationError({"object_type": "Unknown object type."}) from None
         if not model.objects.filter(pk=oid, tenant=tenant).exists():
             raise ValidationError({"object_id": "Not found in this tenant."})
+        from audit.api import _can_view_object
+
+        if not _can_view_object(self.request, model._meta.label_lower, str(oid)):
+            raise PermissionDenied(
+                "You can't declare a certificate on an object you can't view."
+            )
 
     def perform_create(self, serializer):
         self._check_certificate_tenant(serializer)
@@ -1061,12 +1093,14 @@ class CertificateAssignmentViewSet(TenantScopedViewSet):
         self._reevaluate_sot_expiry()
 
     def perform_update(self, serializer):
+        self._check_current_target(serializer.instance)
         self._check_certificate_tenant(serializer)
         self._check_target(serializer)
         super().perform_update(serializer)
         self._reevaluate_sot_expiry()
 
     def perform_destroy(self, instance):
+        self._check_current_target(instance)
         super().perform_destroy(instance)
         self._reevaluate_sot_expiry()
 

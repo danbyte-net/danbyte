@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import type { ImagePortMarker, ImagePorts } from "@/lib/api"
 
-import { cabinetPosition, parsePortHoverKey, portHoverKey } from "./cabinet-hud"
+import {
+  cabinetPortSelection,
+  cabinetPosition,
+  parsePortHoverKey,
+  portHoverKey,
+} from "./cabinet-hud"
 import { frontMarkers, markersOnBody } from "./cabinet-interior"
 import { rackPortPosition } from "./hud-cards"
 import type { SceneDevice, SceneTile } from "./world"
@@ -100,5 +105,37 @@ describe("where a port's card says it is", () => {
     expect(rackPortPosition(tile, { position: null } as SceneDevice)).toBe(
       "DCT-B03"
     )
+  })
+})
+
+describe("a port picked in a cabinet", () => {
+  const port = {
+    tileId: "t1",
+    deviceId: "d1",
+    marker: "X1 P1",
+    kind: "interface",
+  }
+
+  it("is on the front photo unless it says otherwise", () => {
+    expect(cabinetPortSelection(port)).toEqual({
+      kind: "port",
+      tileId: "t1",
+      deviceId: "d1",
+      portName: "X1 P1",
+      portKind: "interface",
+      portSide: "front",
+    })
+  })
+
+  it("on a device drawn as its 3D model, reads from the model's ports", () => {
+    // The card looks the port up in FacePorts.model, as a racked or floor
+    // device's mapped port does.
+    expect(cabinetPortSelection({ ...port, side: "model" }).portSide).toBe(
+      "model"
+    )
+  })
+
+  it("keys its hover the same either way", () => {
+    expect(portHoverKey({ ...port, side: "model" })).toBe(portHoverKey(port))
   })
 })

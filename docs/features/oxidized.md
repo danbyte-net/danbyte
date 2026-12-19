@@ -145,13 +145,14 @@ is active and that the integration is on, before it reads anything.
 
 ## On the device or VM
 
-**Config → Config backup**, first on the Config tab of a device or a virtual
+**Config → Config backup**, on the Config tab of a device (after any
+[stored config](stored-configs.md)) or a virtual
 machine. Hidden while the integration is off or when you lack *view config* on
 that kind of object.
 
 | View | What it shows |
 |---|---|
-| **Current** | The configuration Oxidized holds now, in monospace. **Find in config** narrows it to matching lines with their line numbers. **Copy**, **Download**, **Reload** (skips the cache) and **Fetch now**. |
+| **Current** | The configuration Oxidized holds now, in monospace and [coloured by language](stored-configs.md#syntax-highlighting) (the language menu overrides the guess). **Find in config** narrows it to matching lines with their line numbers. **Copy**, **Download**, **Reload** (skips the cache) and **Fetch now**. |
 | **History** | Every version Oxidized's git output kept: date, author, commit message and commit. **View** opens one; **Diff to current** compares it with the current config. |
 | **Diff** | A unified diff between any two versions, or a version and *Current*. |
 

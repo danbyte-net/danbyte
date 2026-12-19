@@ -224,6 +224,23 @@ _GEO_BLANK = {
     "serial_number": "", "front_image": None, "rear_image": None,
     "has_faceplate": False, "image_ports": None, "power_ports": [],
     "power_outlets": [], "power_legs": {}, "power_feed_type": "",
+    # The device's 3D model (api.model_3d.effective), added with racks
+    # drawing models; none of the fixture's types has one.
+    "model": None,
+    # Ears and the faceplate's offset (api.rack_mount): none recorded.
+    "rack_mount": {"ears": True, "position": "front", "offset_mm": 0, "shift_mm": 0,
+                   "rails": "none", "reversed": False, "ear_mm": 2},
+    # Its measured size, else its type's (earless gear is drawn at it),
+    # added since; none of the fixture's types records one.
+    "width_mm": None, "height_mm": None, "depth_mm": None,
+}
+
+#: A rack with no type and no Look of its own (api.rack_look.DEFAULTS).
+_LOOK_DEFAULT = {
+    "frame": "cabinet", "rail_depth_mm": None, "front_door": "perforated",
+    "rear_door": "split-perforated", "hinge": "left", "side_panels": True,
+    "top": "vented", "base": "plinth", "colour": "#1b1c1e", "kit": None,
+    "blanking_fill": False, "blanks": [],
 }
 
 
@@ -242,6 +259,8 @@ class _PinnedScene(_SceneFixture):
             "id": str(self.rack.id), "name": "R01", "u_height": 42,
             "starting_unit": 1, "desc_units": False, "width": 19,
             "outer_width_mm": 800, "outer_depth_mm": 1200,
+            # What it is built as in 3D (api.rack_look), added since.
+            "look": _LOOK_DEFAULT,
             # Name order; the loose device has no place in the rack.
             "devices": [
                 _geo(self.half_l, face="front", rack_side="left", rack_width="half",
@@ -270,6 +289,26 @@ class _PinnedScene(_SceneFixture):
         }
 
 
+def _without_ways(test, rack: dict) -> dict:
+    """``rack`` less the pathways and cable ways the 3D view draws (added
+    since the pin), after checking them: a rack without a kit carries its
+    frame's default pathways, each with its place, and no stored ways."""
+    rack = dict(rack)
+    pathways, ways = rack.pop("pathways"), rack.pop("ways")
+    test.assertEqual(ways, [])
+    test.assertEqual(
+        sorted(p["key"] for p in pathways if p["kind"] == "vertical"),
+        ["path:vertical:left:front", "path:vertical:left:rear",
+         "path:vertical:right:front", "path:vertical:right:rear"])
+    for p in pathways:
+        test.assertEqual(p["source"], "default")
+        test.assertTrue(p["geo"], p["key"])
+        if p["kind"] == "vertical":
+            test.assertLess(p["geo"]["x0"], p["geo"]["x1"])
+            test.assertLess(p["geo"]["z0"], p["geo"]["z1"])
+    return rack
+
+
 class FloorPlanSceneParityTests(_PinnedScene):
     """The floor-plan scene, pinned key for key as it was before its rack,
     device, feed and cabinet geometry moved to api.scene_geo (#248)."""
@@ -284,6 +323,7 @@ class FloorPlanSceneParityTests(_PinnedScene):
         }
         body = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertTrue(body.pop("as_of"))
+        body["tiles"][0]["rack"] = _without_ways(self, body["tiles"][0]["rack"])
         self.assertEqual(body, {
             "plan": {
                 "id": str(self.plan.id), "name": "Hall A", "grid_width": 24,
@@ -345,7 +385,7 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
         self.assertEqual(resp.status_code, 200, resp.content)
         plan = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertEqual(resp.json(), plan["tiles"][0]["rack"])
-        self.assertEqual(resp.json(), self.expected_rack())
+        self.assertEqual(_without_ways(self, resp.json()), self.expected_rack())
 
     def test_only_the_devices_the_caller_may_view(self):
         self._viewer((["rack"], None), (["device"], {"name__startswith": "pdu-"}))
@@ -364,6 +404,21 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
         for path in ("scene", "port-state"):
             resp = self.client.get(f"/api/racks/{theirs.id}/{path}/")
             self.assertEqual(resp.status_code, 404, path)
+
+    def test_device_photos_keep_a_non_443_port(self):
+        # Opened on :8443 (Docker's default), the photos are same-origin
+        # paths, not https://host/... without the port (#557).
+        self.dt_switch.front_image.name = "device-type-images/front-sw.webp"
+        self.dt_switch.rear_image.name = "device-type-images/rear-sw.webp"
+        self.dt_switch.save()
+        with self.settings(ALLOWED_HOSTS=["danbyte.test"]):
+            resp = self.client.get(
+                f"/api/racks/{self.rack.id}/scene/", HTTP_HOST="danbyte.test:8443"
+            )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        sw = next(d for d in resp.json()["devices"] if d["name"] == "sw-front")
+        self.assertEqual(sw["front_image"], "/media/device-type-images/front-sw.webp")
+        self.assertEqual(sw["rear_image"], "/media/device-type-images/rear-sw.webp")
 
 
 def _set_count_virtual(on: bool) -> None:
@@ -580,7 +635,7 @@ class RackPortStateTests(_PortFixture):
         self.assertEqual(sw1["modules"], [{k: m[k] for k in keys} for m in listed])
         self.assertEqual(
             sw1["modules"][0]["module_interfaces"],
-            [{"name": "Te1/2/1", "type": "10gbase-x-sfpp"}],
+            [{"name": "Te1/2/1", "type": "10gbase-x-sfpp", "template": "Te1/{module}/1"}],
         )
         for kind, path in (("console-port", "console-ports"), ("aux-port", "aux-ports")):
             rows = self.client.get(f"/api/{path}/?device={self.sw1.id}").json()["results"]

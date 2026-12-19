@@ -75,6 +75,12 @@ The change log covers the things people edit:
   alert rules, notification channels, silences, deployment settings.
 - **Organization** - tenants and tags.
 
+!!! note "Changed in 0.21"
+    Status edits were not recorded after the IP status model became the
+    shared Status catalog; they are again, under the type `api.status`
+    (the Audit log's *Status* filter). Entries from before that change keep
+    the type `api.ipstatus` and still link to the status.
+
 Bulk edits (changing many rows at once) are recorded too - one entry per affected
 object, each with its own diff. A relation changed in bulk (a status, a VRF, a
 peer group) shows by name, as a single edit does.

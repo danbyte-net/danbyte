@@ -74,10 +74,7 @@ def _search(ctx, q: str = "", type: str = "", limit: int = 20, **_kw) -> dict:
     a `type:` token, the index query is narrowed to the allowed types, any
     hit of another type is dropped, and `total` counts allowed types only.
     """
-    from rest_framework.test import APIRequestFactory, force_authenticate
-
     from api.search_views import _resolve_type, parse_query
-    from api.search_views import search as search_view
 
     if not q.strip():
         raise ToolError("Pass something to search for.")
@@ -97,7 +94,83 @@ def _search(ctx, q: str = "", type: str = "", limit: int = 20, **_kw) -> dict:
                     "Agent access here is limited to: "
                     f"{', '.join(sorted(_allowed_labels(ctx.settings)))}."
                 )
-    params = {"q": q, "limit": min(int(limit or 20), ctx.max_rows)}
+    cap = min(int(limit or 20), ctx.max_rows)
+    hits, total = _run_search(ctx, q, type, cap, allowed, asked)
+    if hits:
+        return {"query": q, "total": total, "hits": hits}
+    terms, tokens = _split_terms(q)
+    if len(terms) < 2:
+        return {"query": q, "total": total, "hits": hits}
+    return _relaxed(ctx, q, terms, tokens, type, cap, allowed, asked)
+
+
+# A relaxed retry reads at most this many terms of a query that found nothing.
+_RELAX_TERMS = 6
+
+
+def _split_terms(q: str) -> tuple[list[str], list[str]]:
+    """The free words of a query and its ``key:value`` tokens, as written."""
+    import shlex
+
+    from api.search_views import _TOKEN_KEYS
+
+    try:
+        parts = shlex.split(q)
+    except ValueError:
+        parts = q.split()
+    terms, tokens = [], []
+    for part in parts:
+        key, sep, value = part.partition(":")
+        if sep and key.lower() in _TOKEN_KEYS and value:
+            tokens.append(part)
+        elif part.strip() and part.lower() not in (t.lower() for t in terms):
+            terms.append(part)
+    return terms, tokens
+
+
+def _relaxed(ctx, q: str, terms: list[str], tokens: list[str], type: str, cap: int,
+             allowed: set, asked: list) -> dict:
+    """Nothing matched the whole query: search each term on its own (with
+    the same tokens) and return the rows that matched any, those matching
+    most terms first, each with the terms it matched. Deterministic: the
+    order is matched-term count, then the rank each row first came in."""
+    import shlex
+
+    found: dict = {}
+    order: list = []
+    for term in terms[:_RELAX_TERMS]:
+        one, _total = _run_search(ctx, shlex.join([term, *tokens]), type, cap, allowed, asked)
+        for h in one:
+            key = (h.get("type"), h.get("id"))
+            if key not in found:
+                found[key] = {**h, "matched_terms": []}
+                order.append(key)
+            found[key]["matched_terms"].append(term)
+    rows = sorted(found.values(),
+                  key=lambda h: (-len(h["matched_terms"]), order.index((h["type"], h["id"]))))
+    every = [h for h in rows if len(h["matched_terms"]) == len(terms)]
+    if not rows:
+        note = (f"No object matched {q!r}, nor any of its terms alone "
+                f"({', '.join(terms)}). That is not proof none exists: try other words, "
+                "`list` with a filter, or `count`.")
+    elif every:
+        note = ("No object matched the query as one phrase. These are partial matches: "
+                "`matched_terms` lists the terms each row matched, separately.")
+    else:
+        note = ("No object matched all terms. These are partial matches: "
+                "`matched_terms` lists which terms each row matched.")
+    for h in rows:
+        h["partial"] = True
+    return {"query": q, "total": 0, "hits": rows[:cap], "partial_matches": len(rows),
+            "note": note}
+
+
+def _run_search(ctx, q: str, type: str, cap: int, allowed: set, asked: list):
+    from rest_framework.test import APIRequestFactory, force_authenticate
+
+    from api.search_views import search as search_view
+
+    params = {"q": q, "limit": cap}
     if type:
         params["type"] = dispatch._normalise(type)
     elif allowed and not asked:
@@ -124,7 +197,7 @@ def _search(ctx, q: str = "", type: str = "", limit: int = 20, **_kw) -> dict:
             for f in (data.get("facets") or {}).get("types", [])
             if f.get("type") in allowed
         )
-    return {"query": q, "total": total, "hits": hits}
+    return hits, total
 
 
 def _allowed_labels(settings_row) -> list[str]:
@@ -192,8 +265,9 @@ def _count(ctx, type: str = "", group_by: str = "", filters=None, **_kw) -> dict
         settings_row=ctx.settings,
     )
     rows = result["rows"]
+    note = {"note": result["note"]} if result.get("note") else {}
     if not group_by:
-        return {"type": result["type"], "count": result["total"]}
+        return {"type": result["type"], "count": result["total"], **note}
 
     buckets: dict[str, int] = {}
     for row in rows:
@@ -211,6 +285,7 @@ def _count(ctx, type: str = "", group_by: str = "", filters=None, **_kw) -> dict
         "count": len(rows),
         "group_by": group_by,
         "groups": [{"value": k, "count": v} for k, v in ordered[:60]],
+        **note,
     }
 
 

@@ -252,3 +252,131 @@ class PinningHelperTests(SimpleTestCase):
         ctx = pinned_ssl_context("vc.example", verify=False)
         self.assertFalse(ctx.check_hostname)
         self.assertEqual(ctx.verify_mode, ssl.CERT_NONE)
+
+
+class SpecialPurposeRangeTests(TestCase):
+    """Every IANA special-purpose range and every IPv6 form that carries an
+    internal IPv4 address is refused; public unicast is not."""
+
+    BLOCKED = {
+        "this network": "0.1.2.3",
+        "rfc1918 10/8": "10.1.2.3",
+        "shared address space (cgnat)": "100.64.0.1",
+        "shared address space (tailscale dns)": "100.100.100.100",
+        "shared address space (top)": "100.127.255.254",
+        "loopback": "127.0.0.1",
+        "link-local / metadata": "169.254.169.254",
+        "rfc1918 172.16/12": "172.16.0.1",
+        "ietf protocol assignments": "192.0.0.8",
+        "pcp anycast": "192.0.0.9",
+        "turn anycast": "192.0.0.10",
+        "test-net-1": "192.0.2.1",
+        "6to4 relay anycast": "192.88.99.1",
+        "rfc1918 192.168/16": "192.168.1.1",
+        "benchmarking": "198.18.0.1",
+        "benchmarking top": "198.19.255.254",
+        "test-net-2": "198.51.100.1",
+        "test-net-3": "203.0.113.1",
+        "multicast": "224.0.0.1",
+        "reserved 240/4": "240.0.0.1",
+        "broadcast": "255.255.255.255",
+        "v6 unspecified": "::",
+        "v6 loopback": "::1",
+        "v4-compatible": "::100.64.0.1",
+        "v4-mapped loopback": "::ffff:127.0.0.1",
+        "v4-mapped cgnat": "::ffff:100.64.0.1",
+        "v4-mapped rfc1918": "::ffff:10.0.0.1",
+        "v4-translated cgnat": "::ffff:0:100.64.0.1",
+        "nat64 cgnat": "64:ff9b::100.64.0.1",
+        "nat64 loopback": "64:ff9b::7f00:1",
+        "nat64 local-use": "64:ff9b:1::1",
+        "discard-only": "100::1",
+        "dummy prefix": "100:0:0:1::1",
+        "teredo": "2001::1",
+        "teredo client cgnat": "2001:0:4136:e378:8000:63bf:9bbf:fffe",
+        "benchmarking v6": "2001:2::1",
+        "documentation v6": "2001:db8::1",
+        "6to4 loopback": "2002:7f00:1::1",
+        "6to4 cgnat": "2002:6440:1::1",
+        "documentation 3fff": "3fff::1",
+        "srv6 sids": "5f00::1",
+        "ula": "fd00::1",
+        "tailscale ula": "fd7a:115c:a1e0::1",
+        "link-local v6": "fe80::1",
+        "site-local v6": "fec0::1",
+        "multicast v6": "ff02::1",
+    }
+    PUBLIC = ("1.1.1.1", "8.8.8.8", "93.184.216.34", "::ffff:8.8.8.8", "2606:4700::1111")
+
+    def test_special_purpose_ranges_are_refused(self):
+        from core.ssrf import _blocked
+
+        for label, ip in self.BLOCKED.items():
+            with self.subTest(label, ip=ip):
+                self.assertTrue(_blocked(ip))
+
+    def test_public_unicast_is_allowed(self):
+        from core.ssrf import _blocked
+
+        for ip in self.PUBLIC:
+            with self.subTest(ip=ip):
+                self.assertFalse(_blocked(ip))
+
+    def test_shared_address_space_is_refused_through_the_guard(self):
+        with _resolves_to("100.64.0.10"), self.assertRaises(SSRFError):
+            assert_public_url("http://vpn-peer.example:9009/hook")
+
+    def test_deployment_allowlist_opts_shared_space_back_in(self):
+        from core.models import DeploymentSettings
+        from core.ssrf import _blocked
+
+        dep = DeploymentSettings.load()
+        dep.ssrf_allowlist = ["100.64.0.0/10"]
+        dep.save()
+        self.assertFalse(_blocked("100.64.0.10"))
+        self.assertFalse(_blocked("::ffff:100.64.0.10"))
+        self.assertFalse(_blocked("64:ff9b::100.64.0.10"))
+        self.assertTrue(_blocked("10.0.0.1"))
+
+    def test_allowlisting_a_translation_prefix_keeps_internal_hosts_refused(self):
+        from core.models import DeploymentSettings
+        from core.ssrf import _blocked
+
+        dep = DeploymentSettings.load()
+        dep.ssrf_allowlist = ["64:ff9b::/96"]
+        dep.save()
+        self.assertFalse(_blocked("64:ff9b::8.8.8.8"))
+        self.assertTrue(_blocked("64:ff9b::7f00:1"))
+        self.assertTrue(_blocked("64:ff9b::100.64.0.1"))
+
+
+class CheckTargetPolicyTests(SimpleTestCase):
+    """The central check runner's strict posture uses the same classifier."""
+
+    def tearDown(self):
+        from danbyte_checks import netguard
+
+        netguard.configure(block_internal=False)
+
+    def test_strict_posture_refuses_shared_space_and_translated_forms(self):
+        from danbyte_checks import netguard
+
+        netguard.configure(block_internal=True)
+        for ip in ("100.64.0.1", "192.0.0.9", "::ffff:100.64.0.1", "64:ff9b::a00:1"):
+            with self.subTest(ip=ip):
+                self.assertTrue(netguard.target_blocked(ip))
+        self.assertFalse(netguard.target_blocked("8.8.8.8"))
+
+    def test_permissive_posture_still_refuses_mapped_metadata(self):
+        from danbyte_checks import netguard
+
+        netguard.configure(block_internal=False)
+        self.assertFalse(netguard.target_blocked("100.64.0.1"))
+        self.assertTrue(netguard.target_blocked("::ffff:169.254.169.254"))
+
+    def test_allowlisted_v4_reachable_in_mapped_form(self):
+        from danbyte_checks import netguard
+
+        netguard.configure(block_internal=True, allowlist=["100.64.0.0/10"])
+        self.assertFalse(netguard.target_blocked("100.64.0.1"))
+        self.assertFalse(netguard.target_blocked("::ffff:100.64.0.1"))

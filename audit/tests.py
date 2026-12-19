@@ -47,6 +47,24 @@ class ChangeLogTests(TestCase):
         after = ChangeLogEntry.objects.filter(object_id=str(p.id)).count()
         self.assertEqual(before, after)
 
+    def test_every_audited_label_resolves(self):
+        """A stale label (api.IPStatus after the rename to api.Status) was
+        skipped quietly, so statuses had no change log (#553)."""
+        from django.apps import apps
+
+        from .apps import AUDITED_MODELS
+
+        for label in AUDITED_MODELS:
+            with self.subTest(label=label):
+                apps.get_model(label)
+
+    def test_status_edits_logged(self):
+        from api.models import Status
+
+        s = Status.objects.create(tenant=self.tenant, name="Burn-in", slug="burn-in")
+        e = ChangeLogEntry.objects.get(object_id=str(s.id))
+        self.assertEqual(e.object_type, "api.status")
+
     def test_delete_logged(self):
         p = Prefix.objects.create(
             tenant=self.tenant, cidr="10.4.0.0/24", status=status_for(self.tenant)

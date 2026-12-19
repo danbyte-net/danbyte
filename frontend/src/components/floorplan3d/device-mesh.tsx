@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useThree } from "@react-three/fiber"
+import type { ThreeEvent } from "@react-three/fiber"
 import { useQuery } from "@tanstack/react-query"
 import * as THREE from "three"
 
@@ -19,12 +20,32 @@ import {
 } from "@/components/device-faceplate"
 import type { ObservedPort } from "@/components/device-faceplate"
 import type { PointerMenuAt } from "@/components/pointer-menu"
+import type {
+  DeviceMenuTarget,
+  MenuDevice,
+  OnDeviceMenu,
+} from "@/components/model-viewer-menus"
 import { useReportLegend, type LegendReporter } from "@/components/speed-scale"
 import { effectivePortLabelSource, portLabelText } from "@/lib/port-label"
+import type { DeviceLeds } from "@/lib/led-state"
+import { pluggedNames, portTransceivers } from "@/lib/port-plugs"
+import { usePluggablesMode } from "@/lib/pluggables-pref"
 import type { PortLabelSource } from "@/lib/api"
 import { fetchFacePortsBatched } from "@/lib/face-ports-batch"
 import { facePortsOnSide } from "@/lib/faceplate-layout"
 
+import { PlugOverlayScope } from "./plug-overlay"
+import {
+  StackCard,
+  useStackLook,
+  useStackScene,
+  useStackSelect,
+} from "./stack-scene"
+import { ModelPortMarkers } from "./device-model-port-markers"
+import { BayHits } from "./bay-hits"
+import type { MappedPortPick } from "./device-model-port-markers"
+import { InstancedModelOverlays } from "./rack-model-draw"
+import type { RackModelDraw } from "./rack-model-draw"
 import { FaceLabel } from "./text-sprite"
 import { useMaxAnisotropy } from "./texture-quality"
 import {
@@ -40,6 +61,15 @@ export const DEVICE_SELECTED = "#0ea5e9"
 /** Standing edge line - the box's silhouette, dark enough to read against
  * both a pale faceplate photo and a dark role colour. */
 export const DEVICE_EDGE = "#18181b"
+
+/** A device's edge line: the selection's colour when it, or a member of
+ * its stack, is selected; else the plain edge. */
+export function edgeColor(
+  selected: boolean,
+  stackLook: "hover" | "select" | null
+): string {
+  return selected || stackLook === "select" ? DEVICE_SELECTED : DEVICE_EDGE
+}
 
 // Photo-port quad tint: the SAME status colours the 2D faceplate uses (speed
 // tint via portState / PORT_STATE_HEX, live SNMP via liveHex), so a port lights
@@ -301,6 +331,7 @@ export function PortQuads({
   onSelect,
   onHover,
   onMenu,
+  onObjectMenu,
 }: {
   markers: ImagePortMarker[]
   resolved: Map<string, FacePort>
@@ -320,6 +351,9 @@ export function PortQuads({
   /** A hardware marker right-clicked - pressed and let go where it was
    * pressed, so a right-drag still pans the camera - at the pointer. */
   onMenu?: (marker: ImagePortMarker, at: PointerMenuAt) => void
+  /** A resolved port or module bay right-clicked, the same way: the device
+   * menus (`model-viewer-menus`) for it, at the pointer. */
+  onObjectMenu?: (target: DeviceMenuTarget, at: PointerMenuAt) => void
 }) {
   const [hoveredPort, setHoveredPort] = useState<number | null>(null)
   // Where the right button went down, to tell a click from a pan.
@@ -392,6 +426,14 @@ export function PortQuads({
         // Undefined markers sit dim in the back; idle ports and empty bays
         // faint (the photo stays the star - mirrors the 2D ~35% outline);
         // lit ports, hardware and filled bays solid.
+        // What a right-click here opens: a part's statuses, else the port's
+        // or the bay's menu.
+        const menu: ((at: PointerMenuAt) => void) | null =
+          hardware && onMenu
+            ? (at) => onMenu(m, at)
+            : defined && !hardware && onObjectMenu
+              ? (at) => onObjectMenu(bay ? { bay: fp.name } : { port: fp }, at)
+              : null
         const opacity =
           isSel || isHot
             ? 0.9
@@ -435,7 +477,7 @@ export function PortQuads({
                 onSelect(m)
               }}
               onPointerDown={
-                hardware && onMenu
+                menu
                   ? (e) => {
                       if (e.nativeEvent.button === 2)
                         rightDown.current = {
@@ -446,7 +488,7 @@ export function PortQuads({
                   : undefined
               }
               onPointerUp={
-                hardware && onMenu
+                menu
                   ? (e) => {
                       const from = rightDown.current
                       rightDown.current = null
@@ -454,7 +496,7 @@ export function PortQuads({
                       const { clientX: x, clientY: y } = e.nativeEvent
                       if (Math.hypot(x - from.x, y - from.y) > 4) return
                       e.stopPropagation()
-                      onMenu(m, { x, y })
+                      menu({ x, y })
                     }
                   : undefined
               }
@@ -542,6 +584,11 @@ export function DeviceMesh({
   portLabelSource = "",
   portLabelColor = "#ffffff",
   markReserved = false,
+  model = null,
+  leds,
+  showModelPorts = false,
+  onSelectModelPort,
+  onDeviceMenu,
 }: {
   rack: SceneRack
   dev: SceneDevice
@@ -590,9 +637,23 @@ export function DeviceMesh({
   portLabelColor?: string
   /** Draw ports held for a cable amber (`PORT_RESERVED`). */
   markReserved?: boolean
+  /** Its 3D model in the slot (rack-model-draw), granted by the room's
+   * budget: "full" draws it here, "far" is drawn instanced by the rack and
+   * this keeps only the pointer's box. Null: the photo box. */
+  model?: RackModelDraw | null
+  /** Its status LEDs (null: none lit), on the full model. */
+  leds?: DeviceLeds | null
+  /** Draw the ports mapped onto the full model (near, engaged rack). */
+  showModelPorts?: boolean
+  /** A port on the model was clicked. */
+  onSelectModelPort?: (deviceId: string, pick: MappedPortPick) => void
+  /** A port or module bay right-clicked - on the photo face or the model -
+   * at the pointer: the device menus for it. */
+  onDeviceMenu?: OnDeviceMenu
 }) {
   const [hovered, setHovered] = useState(false)
   const labelSource = effectivePortLabelSource(portLabelSource, dev.port_labels)
+  const menuDev: MenuDevice = { deviceId: dev.id, deviceName: dev.name }
   // Shared geometry - the cables layer anchors runs to these same numbers.
   const { y, h, dx, dz, dw, dd, boxH, mountedRear } = deviceBoxM(
     rack,
@@ -645,9 +706,17 @@ export function DeviceMesh({
     onLegend,
   })
 
+  // A stack member lights with its stack (stack-scene): hovering or
+  // selecting any member highlights every one.
+  const stack = leds?.stack ?? null
+  const stackScene = useStackScene()
+  const stackLook = useStackLook(stack?.id)
+  useStackSelect(stack?.id, selected)
+  const lit = hovered || stackLook !== null
+
   const bodyColor = selected
     ? DEVICE_SELECTED
-    : hovered && !ghosted
+    : lit && !ghosted
       ? "#71717a"
       : dev.role_color || DEVICE_FALLBACK
 
@@ -659,31 +728,108 @@ export function DeviceMesh({
   const box = sharedBox(dw, boxH, dd)
   const edges = ghosted ? null : sharedEdges(dw, boxH, dd)
 
+  // The parts in the ports, as this viewer chose (View menu).
+  const pluggables = usePluggablesMode()
+
+  const handlers = {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation()
+      onSelect(dev.id)
+    },
+    onDoubleClick: onZoomTo
+      ? (e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation()
+          onZoomTo(dev)
+        }
+      : undefined,
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation()
+      setHovered(true)
+      if (stack) stackScene?.highlight.hover(stack.id)
+      document.body.style.cursor = "pointer"
+    },
+    onPointerOut: () => {
+      setHovered(false)
+      if (stack) stackScene?.highlight.hover(null, stack.id)
+      document.body.style.cursor = ""
+    },
+  }
+
+  if (model && !ghosted) {
+    // The model in its slot, drawn by the rack's instanced groups (rack-
+    // model-draw); here only what is this device's own - the plugs and
+    // stack heads on a full model, its bay boxes and port markers, hover
+    // and selection. The pointer's target is one invisible box the model's
+    // size, not its triangles.
+    const [mw, mh, md] = model.fit.size
+    return (
+      <group
+        position={model.pose.position}
+        rotation={[0, model.pose.rotY, 0]}
+        {...handlers}
+      >
+        <PlugOverlayScope>
+          {model.level === "full" && (
+            <InstancedModelOverlays
+              draw={model}
+              leds={leds ?? null}
+              pluggables={pluggables}
+              deviceId={dev.id}
+              overlay={
+                onDeviceMenu && model.bays?.length
+                  ? (root, drawn) => (
+                      <BayHits
+                        root={root}
+                        drawn={drawn}
+                        selected={null}
+                        onMenu={(bay, at) => onDeviceMenu(menuDev, { bay }, at)}
+                      />
+                    )
+                  : undefined
+              }
+            />
+          )}
+          <mesh position={[0, mh / 2, 0]} geometry={sharedBox(mw, mh, md)}>
+            <meshBasicMaterial colorWrite={false} depthWrite={false} />
+          </mesh>
+          {(selected || lit) && (
+            <lineSegments
+              position={[0, mh / 2, 0]}
+              geometry={sharedEdges(mw, mh, md)}
+              raycast={() => null}
+            >
+              <lineBasicMaterial
+                color={edgeColor(selected, stackLook)}
+                transparent={!selected}
+                opacity={selected ? 1 : 0.5}
+              />
+            </lineSegments>
+          )}
+          {hovered && stack && (
+            <StackCard stack={stack} at={[-mw / 2, mh, -md / 2]} />
+          )}
+          {model.level === "full" && showModelPorts && onSelectModelPort && (
+            <ModelPortMarkers
+              deviceId={dev.id}
+              size={model.fit.size}
+              plugged={pluggables === "hide" ? undefined : pluggedNames(leds)}
+              transceivers={portTransceivers(leds)}
+              selectedPort={selectedPort ?? null}
+              onSelect={(pk) => onSelectModelPort(dev.id, pk)}
+              onMenu={
+                onDeviceMenu
+                  ? (pk, at) => onDeviceMenu(menuDev, { port: pk.port }, at)
+                  : undefined
+              }
+            />
+          )}
+        </PlugOverlayScope>
+      </group>
+    )
+  }
+
   return (
-    <group
-      position={[dx, y + h / 2, dz]}
-      onClick={(e) => {
-        e.stopPropagation()
-        onSelect(dev.id)
-      }}
-      onDoubleClick={
-        onZoomTo
-          ? (e) => {
-              e.stopPropagation()
-              onZoomTo(dev)
-            }
-          : undefined
-      }
-      onPointerOver={(e) => {
-        e.stopPropagation()
-        setHovered(true)
-        document.body.style.cursor = "pointer"
-      }}
-      onPointerOut={() => {
-        setHovered(false)
-        document.body.style.cursor = ""
-      }}
-    >
+    <group position={[dx, y + h / 2, dz]} {...handlers}>
       {/* receiveShadow as well as cast: without it a device took no shadow
           from the gear above it and the rack interior rendered flat.
           Ghosts take a fixed transparent order so they can't reshuffle
@@ -745,6 +891,11 @@ export function DeviceMesh({
             // the mount face made every rear-panel port unresolvable from the
             // HUD.
             onSelect={(m) => onSelectPort(dev.id, m, side)}
+            onObjectMenu={
+              onDeviceMenu
+                ? (target, at) => onDeviceMenu(menuDev, target, at)
+                : undefined
+            }
             onMenu={
               onPortMenu
                 ? (m, at) => onPortMenu(dev.id, m, side, at)
@@ -753,10 +904,13 @@ export function DeviceMesh({
           />
         </group>
       )}
+      {hovered && stack && (
+        <StackCard stack={stack} at={[-dw / 2, boxH / 2, -dd / 2]} />
+      )}
       {edges && (
         <lineSegments geometry={edges} raycast={() => null}>
           <lineBasicMaterial
-            color={selected ? DEVICE_SELECTED : DEVICE_EDGE}
+            color={edgeColor(selected, stackLook)}
             transparent={!selected}
             opacity={selected ? 1 : 0.5}
           />

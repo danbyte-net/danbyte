@@ -112,6 +112,26 @@ class ObjectTaskListTests(ObjectTasksBase):
             r = self.client.get(f"/api/planning/tasks/?{q}")
             self.assertEqual(r.status_code, 200, q)
             self.assertEqual(r.json()["results"], [], q)
+            # The other filters still count as understood: the strict check
+            # used to refuse them on an empty target (#553).
+            r = self.client.get(f"/api/planning/tasks/?{q}&open=1&strict=1")
+            self.assertEqual(r.status_code, 200, (q, r.content))
+            self.assertEqual(r.json()["results"], [], q)
+
+    def test_status_tasks_by_their_label(self):
+        """The status page asks for api.status (the model's label since the
+        IPStatus rename), with open=1 (#553)."""
+        from api.models import Status
+
+        status = Status.objects.create(tenant=self.tenant, name="Burn-in", slug="burn-in")
+        task = self._task("Review", link=False)
+        TaskLink.objects.create(tenant=self.tenant, task=task, object_type="api.status",
+                                object_id=status.pk)
+        r = self.client.get(
+            f"/api/planning/tasks/?object_type=api.status&object_id={status.pk}"
+            "&open=1&page_size=1000&strict=1")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([t["id"] for t in r.json()["results"]], [str(task.pk)])
 
     def test_without_task_view_denied(self):
         from auth_api.models import ObjectPermission, UserProfile

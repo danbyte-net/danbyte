@@ -306,8 +306,9 @@ def site_map(request):
                 for t in tags_of(d)
             ],
             "custom_fields": d.custom_fields or {},
+            # A same-origin path keeps a non-443 port (#557).
             "front_image": (
-                request.build_absolute_uri(d.device_type.front_image.url)
+                d.device_type.front_image.url
                 if d.device_type_id and d.device_type.front_image
                 else None
             ),
