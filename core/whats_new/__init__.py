@@ -54,7 +54,6 @@ class Item:
     title: str
     body: str
     to: str = ""
-    docs: str = ""
     audience: str = "all"
 
 
@@ -76,7 +75,6 @@ class Release:
                     "title": i.title,
                     "body": i.body,
                     "to": i.to or None,
-                    "docs": i.docs or None,
                     "audience": i.audience,
                 }
                 for i in self.items
@@ -124,22 +122,19 @@ def parse_release(raw, name: str = "") -> Release:
         at = f"{where} item {n}"
         if not isinstance(it, dict):
             raise WhatsNewError(f"{at}: expected an object")
-        unknown = set(it) - {"title", "body", "to", "docs", "audience"}
+        unknown = set(it) - {"title", "body", "to", "audience"}
         if unknown:
             raise WhatsNewError(f"{at}: unknown keys {sorted(unknown)}")
         to = _text(it, "to", at)
         if to and (not to.startswith("/") or to.startswith("//")):
             raise WhatsNewError(f"{at}: to must be an app path starting with /")
-        docs = _text(it, "docs", at)
-        if docs and (docs.startswith("/") or "://" in docs or ".." in docs):
-            raise WhatsNewError(f"{at}: docs must be a docs path like features/whats-new/")
         audience = _text(it, "audience", at) or "all"
         if audience not in AUDIENCES:
             raise WhatsNewError(f"{at}: audience must be all or admin")
         items.append(Item(
             title=_text(it, "title", at, required=True),
             body=_text(it, "body", at, required=True),
-            to=to, docs=docs, audience=audience,
+            to=to, audience=audience,
         ))
     return Release(version=version, date=day, title=title, items=tuple(items))
 

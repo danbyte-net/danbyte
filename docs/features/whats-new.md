@@ -19,7 +19,7 @@ first-time setup is open or due. It shows:
 
 - the version and the release date at the top,
 - one line per change: its name (a link that goes to the page and closes
-  the dialog), a sentence about it and **Docs**,
+  the dialog) and a short sentence about it,
 - several missed releases one under the other, each under its version, the
   newest first,
 - for deployment admins with [post-upgrade steps](../getting-started/upgrading.md#after-an-upgrade)
@@ -80,9 +80,8 @@ One file per release in `core/whats_new/`, named after the release:
   "items": [
     {
       "title": "3D device models",
-      "body": "Devices in racks and DIN cabinets are drawn from real 3D models, with working ports and LEDs.",
+      "body": "Racks and floor plans show devices in 3D, with clickable ports and LEDs.",
       "to": "/floorplans",
-      "docs": "features/floor-plans/#the-3d-room-view",
       "audience": "all"
     }
   ]
@@ -98,11 +97,10 @@ One file per release in `core/whats_new/`, named after the release:
 | `items[].title` | required | A few words. |
 | `items[].body` | required | One sentence. |
 | `items[].to` | | An app path the name links to (`/floorplans`). |
-| `items[].docs` | | A docs path for **Docs** (`dcim/model-packs/#browse-the-library`). |
 | `items[].audience` | | `all` (default) or `admin`. |
 
 `core/tests_whats_new.py` checks every shipped file: it parses, the version
-is unique, every `to` is a route of the app and every `docs` page exists.
+is unique and every `to` is a route of the app.
 
 ## API
 
@@ -111,7 +109,7 @@ items, and none of it is tenant data.
 
 | Endpoint | |
 |---|---|
-| `GET /api/whats-new/` | `{current, seen, pending, history, muted, enabled}`, plus `pending_upgrade_notes` (a count) for deployment admins. `pending` and `history` are releases, newest first: `{version, date, title, release_url, items: [{title, body, to, docs, audience}]}`. `release_url` is null while airgapped. |
+| `GET /api/whats-new/` | `{current, seen, pending, history, muted, enabled}`, plus `pending_upgrade_notes` (a count) for deployment admins. `pending` and `history` are releases, newest first: `{version, date, title, release_url, items: [{title, body, to, audience}]}`. `release_url` is null while airgapped. |
 | `POST /api/whats-new/seen/` | Marks the running release seen; `seen` only moves forward and a repeat changes nothing. `{"muted": true}` also stores the per-user switch, `"advance": false` stores the switch alone. Answers the same payload. |
 
 The frontend opens the dialog from anywhere with `openWhatsNew()`

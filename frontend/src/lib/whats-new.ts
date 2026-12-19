@@ -9,8 +9,6 @@ export interface WhatsNewItem {
   body: string
   /** An app path for "Show me". */
   to: string | null
-  /** A docs path, e.g. `features/whats-new/`. */
-  docs: string | null
   /** A served path under /whats-new/<version>/. */
   audience: "all" | "admin"
 }

@@ -7,7 +7,6 @@ import { api } from "@/lib/api"
 import type { Me } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
-import { docsUrl } from "@/lib/docs"
 import {
   WHATS_NEW_KEY,
   anotherModalOpen,
@@ -293,8 +292,8 @@ function ReleaseSection({
   )
 }
 
-/** One change: its name (a link to the page when it has one), a line about
- * it, and its docs page. */
+/** One change: its name (a link to the page when it has one) and a line
+ * about it. */
 function ChangeLine({
   item,
   onNavigate,
@@ -316,19 +315,6 @@ function ChangeLine({
         <span className="font-medium">{item.title}</span>
       )}
       <span className="text-muted-foreground">: {item.body}</span>
-      {item.docs && (
-        <>
-          {" "}
-          <a
-            href={docsUrl(item.docs)}
-            target="_blank"
-            rel="noreferrer"
-            className="link text-xs whitespace-nowrap text-muted-foreground"
-          >
-            Docs
-          </a>
-        </>
-      )}
     </li>
   )
 }

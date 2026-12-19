@@ -983,6 +983,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
     from .devicetype_import import (
         import_devicetype_yaml,
         import_moduletype_yaml,
+        with_member_tokens,
         with_port_mappings,
     )
     from .model_pack_update import update_rack_type, update_type
@@ -1066,6 +1067,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                 tr.action, tr.notes = "error", ["Needs manufacturer and model."]
                 continue
             tr.name = str(data.get("model"))
+            data = with_member_tokens(data)
             if kind == "device-type":
                 # The library's newer port-mappings form, read once here.
                 data, tr.notes = with_port_mappings(data)

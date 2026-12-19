@@ -70,7 +70,6 @@ const rel = (
       title: `Maps ${version}`,
       body: "Drawn from real models.",
       to: "/floorplans",
-      docs: null,
       audience: "all",
     },
   ],

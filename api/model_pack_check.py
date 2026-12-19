@@ -926,6 +926,7 @@ class _Checker:
     # run --------------------------------------------------------------
 
     def run(self) -> CheckReport:
+        from .devicetype_import import with_member_tokens
         from .port_plugs import ACCESSORY_DIR
         from .rack_kits import RACK_TYPE_DIR, is_kit_yaml
 
@@ -965,7 +966,7 @@ class _Checker:
             if not isinstance(doc, dict) or not doc.get("manufacturer") or not doc.get("model"):
                 self.add("error", p, "Needs manufacturer and model.")
                 continue
-            yamls[p] = doc
+            yamls[p] = with_member_tokens(doc)
         self.accessory_parts()
         self.port_parts()
         for p in sorted(self.kits):

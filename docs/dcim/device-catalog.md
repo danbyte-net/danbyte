@@ -294,6 +294,10 @@ to the [`{position}` token](virtual-chassis.md#position-aware-interface-names)
 (`1/…` → `{position}/…`, Juniper-style `0/…` → `{position:0}/…`) so one
 imported type serves every member of a stack.
 
+Library files that already write the stack member as NetBox's
+`{vc_position:1}` need no option: it is always read as `{position}`
+(`{vc_position:N}` as `{position:N}`).
+
 **Server without internet access?** Tick **Fetch with my browser**. The links
 you pasted - single files or a whole `/tree/` folder - are downloaded by your
 browser (GitHub allows that cross-origin) and the YAML text is sent to Danbyte,

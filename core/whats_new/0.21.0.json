@@ -1,55 +1,47 @@
 {
   "version": "0.21.0",
-  "date": "2026-12-18",
+  "date": "2026-12-19",
   "title": "3D models, cable ways and the device library",
   "items": [
     {
       "title": "3D device models",
-      "body": "Racks and rooms draw devices from real 3D models, with clickable ports, lit LEDs and the parts seated in them.",
-      "to": "/floorplans",
-      "docs": "features/floor-plans/#the-3d-room-view"
+      "body": "Racks and floor plans show devices in 3D, with clickable ports and LEDs.",
+      "to": "/floorplans"
     },
     {
       "title": "Device library",
-      "body": "Browse the public library in Settings and install model packs for your hardware.",
-      "to": "/settings/device-library/browse",
-      "docs": "dcim/model-packs/#browse-the-library"
+      "body": "Install model packs for your hardware from Settings.",
+      "to": "/settings/device-library/browse"
     },
     {
       "title": "Cable ways",
-      "body": "Cables run through a rack's managers and pathways in 3D. Danbyte proposes the way and shows how full each manager is.",
-      "to": "/racks",
-      "docs": "dcim/racks/#pathways"
+      "body": "Cables follow a rack's cable managers and pathways in 3D.",
+      "to": "/racks"
     },
     {
       "title": "Switch stacks in 3D",
-      "body": "A stack draws as one unit with its stacking and StackPower cables, on the virtual chassis page and in the rack.",
-      "to": "/virtual-chassis",
-      "docs": "dcim/virtual-chassis/"
+      "body": "A stack shows as one unit with its stack cables.",
+      "to": "/virtual-chassis"
     },
     {
       "title": "DIN cabinets and Siemens industrial",
-      "body": "Cabinets draw their devices as 3D models. A new pack brings S7-1500, ET 200 and SCALANCE on S7 and TS 35 rails.",
-      "to": "/cabinets",
-      "docs": "dcim/cabinets/"
+      "body": "Cabinets show their devices in 3D, with a new Siemens pack.",
+      "to": "/cabinets"
     },
     {
       "title": "Pluggables and inventory",
-      "body": "Transceivers and cords have their own pages, and Inventory lists every item and installed module in one place.",
-      "to": "/inventory",
-      "docs": "dcim/pluggables/"
+      "body": "Transceivers, cords, modules and inventory items in one place.",
+      "to": "/inventory"
     },
     {
       "title": "Floor plan view defaults",
-      "body": "Save how a plan opens, per plan, without reloading it.",
-      "to": "/floorplans",
-      "docs": "features/floor-plans/#view-defaults"
+      "body": "Save how each floor plan opens.",
+      "to": "/floorplans"
     },
     {
       "title": "Setup and getting started",
-      "body": "A new first-time setup, a list of recommended next steps, and this list after every update.",
-      "to": "/settings/preferences",
-      "docs": "features/onboarding/"
+      "body": "A first-time setup and a list of next steps.",
+      "to": "/settings/preferences"
     }
   ]
 }

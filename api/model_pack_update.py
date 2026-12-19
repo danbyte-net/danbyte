@@ -371,6 +371,7 @@ def sync_templates(owner, data: dict, state, *, module: bool, overwrite: bool,
     ``port-mappings`` changes nothing."""
     from .anchor_names import NameMatcher
     from .devicetype_import import no_mapping_note, positionize, with_port_mappings
+    from .models import render_component_name
 
     m = _models()
     kinds = MODULE_KINDS if module else DEVICE_KINDS
@@ -404,8 +405,13 @@ def sync_templates(owner, data: dict, state, *, module: bool, overwrite: bool,
         short or long - api.anchor_names), else the name as a new template
         takes it: an interface or power port ``{position}``-named like the
         type's interfaces (api.stack_members - bays keep the models' names)."""
-        raw = raw[:64]
         have = have_of(key)
+        if "{position" in raw and raw[:64] not in have:
+            # Written for a stack member over a type with plain names.
+            plain = render_component_name(raw, None)
+            if plain in have or (have and not any("{position" in n for n in have)):
+                raw = plain
+        raw = raw[:64]
         if raw in have:
             return raw
         if key not in matchers:

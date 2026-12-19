@@ -28,9 +28,10 @@ no device type has, and import as :class:`RackType`. Everything Danbyte
 doesn't model (device-bays, inventory-items) is *skipped and reported*, never
 silently dropped.
 
-The library's names are concrete (``GigabitEthernet1/0/1``) because NetBox has
-no stack-position token. The optional ``stack_positions`` flag rewrites the
-leading slot digit to Danbyte's ``{position}`` token (``1/…`` → ``{position}/…``,
+Newer library files write the stack member as NetBox's ``{vc_position:1}``,
+read as Danbyte's ``{position}`` (:func:`with_member_tokens`). Other names are
+concrete (``GigabitEthernet1/0/1``): the optional ``stack_positions`` flag
+rewrites their leading slot digit to Danbyte's ``{position}`` token (``1/…`` → ``{position}/…``,
 Juniper-style ``0/…`` → ``{position:0}/…``) so one imported type serves every
 member of a virtual chassis.
 """
@@ -249,6 +250,29 @@ def positionize(name: str) -> str:
     return _SLOT_RE.sub(_sub, name, count=1)
 
 
+_VC_POSITION_RE = re.compile(r"\{vc_position(?::(\d+))?\}")
+
+
+def with_member_tokens(data):
+    """``data`` (a parsed library file) with NetBox's stack-member token
+    spelled as Danbyte's, in every string: ``{vc_position:1}`` is
+    ``{position}``, ``{vc_position:N}`` is ``{position:N}``, and the bare
+    ``{vc_position}`` is ``{position:0}`` - NetBox gives a device outside a
+    virtual chassis 0 there, Danbyte's bare token gives 1."""
+
+    def _sub(m: re.Match) -> str:
+        n = int(m.group(1) or 0)
+        return "{position}" if n == 1 else f"{{position:{n}}}"
+
+    if isinstance(data, str):
+        return _VC_POSITION_RE.sub(_sub, data) if "{vc_position" in data else data
+    if isinstance(data, list):
+        return [with_member_tokens(v) for v in data]
+    if isinstance(data, dict):
+        return {k: with_member_tokens(v) for k, v in data.items()}
+    return data
+
+
 def bay_modules(row: dict, notes: list[str] | None = None) -> list[str]:
     """A ``module-bays`` entry's ``modules`` - Danbyte's extension: the part
     numbers of the module types that fit the bay (api.module_suggestions).
@@ -391,7 +415,7 @@ def import_devicetype_yaml(
             return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
         return _err("Expected a YAML mapping (one devicetype-library file).")
-    data, mapping_notes = with_port_mappings(data)
+    data, mapping_notes = with_port_mappings(with_member_tokens(data))
 
     manufacturer_name = str(data.get("manufacturer") or "").strip()
     model = str(data.get("model") or "").strip()
@@ -904,6 +928,7 @@ def import_moduletype_yaml(tenant, text: str, *, owning_site=None, files=None,
         return _err(f"Not valid YAML: {exc}")
     if not isinstance(data, dict):
         return _err("Expected a YAML mapping (one module-types file).")
+    data = with_member_tokens(data)
 
     manufacturer_name = str(data.get("manufacturer") or "").strip()
     model = str(data.get("model") or "").strip()

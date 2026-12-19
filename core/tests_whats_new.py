@@ -59,15 +59,6 @@ class ShippedContentTests(SimpleTestCase):
                     self.assertTrue(_route_exists(item.to, routes),
                                     f"{rel.version}: {item.title} → {item.to}")
 
-    def test_every_docs_link_has_a_page(self):
-        for rel in wn.load_strict():
-            for item in rel.items:
-                if item.docs:
-                    page = item.docs.split("#", 1)[0].rstrip("/")
-                    self.assertTrue((ROOT / "docs" / f"{page}.md").is_file()
-                                    or (ROOT / "docs" / page / "index.md").is_file(),
-                                    f"{rel.version}: {item.docs}")
-
     def test_newest_first(self):
         versions = [r.version for r in wn.load_strict()]
         self.assertEqual(versions, sorted(

@@ -136,6 +136,45 @@ class _Base(TestCase):
 
 
 class TemplateUpdateTests(_Base):
+    def test_netbox_member_tokens_over_a_plain_type_that_does_not_stack(self):
+        doc = old_c9300()
+        doc["interfaces"] = [{"name": "Ethernet1/1", "type": "1000base-t"}]
+        self.run_pack({"C9300-48P": doc})
+        dt = self.dt("C9300-48P")
+        dt.interface_templates.all().delete()
+        dt.interface_templates.create(name="Ethernet1/1", type="1000base-t")
+        doc["interfaces"] = [{"name": "Ethernet{vc_position:1}/1", "type": "1000base-t"},
+                             {"name": "Ethernet{vc_position:1}/2", "type": "1000base-t"}]
+        self.run_pack({"C9300-48P": doc}, version="2.0.0")
+        self.assertEqual(set(self.ifaces(dt)), {"Ethernet1/1", "Ethernet1/2"})
+
+    def test_netbox_member_tokens_match_an_imported_types_names(self):
+        """A pack written with {vc_position:1} adds no second set of ports,
+        whether the type was imported with {position} or plain names."""
+        def tokens(doc):
+            return yaml.safe_load(yaml.safe_dump(doc).replace(
+                "Ethernet{position}/", "Ethernet{vc_position:1}/").replace(
+                "Ethernet1/", "Ethernet{vc_position:1}/"))
+
+        for member in ("1", "{position}"):
+            with self.subTest(member=member):
+                doc = old_c9300()
+                for r in doc["interfaces"]:
+                    r["name"] = r["name"].replace("{position}", "1")
+                self.run_pack({"C9300-48P": doc})
+                dt = self.dt("C9300-48P")
+                for t in dt.interface_templates.all():
+                    t.name = t.name.replace("{position}", "1").replace(
+                        "Ethernet1/", f"Ethernet{member}/")
+                    t.save()
+                count = dt.interface_templates.count()
+                self.run_pack({"C9300-48P": tokens(doc)}, version="2.0.0")
+                self.assertEqual(dt.interface_templates.count(), count)
+                # A stackable type's plain names follow it (api.stack_members).
+                self.assertIn("GigabitEthernet{position}/0/1", self.ifaces(dt))
+                self.assertNotIn("GigabitEthernet1/0/1", self.ifaces(dt))
+                dt.delete()
+
     def test_a_re_import_brings_the_templates_in_line(self):
         self.run_pack({"C9300-48P": old_c9300(), "C9200-24T": old_c9200()})
         c9300, c9200 = self.dt("C9300-48P"), self.dt("C9200-24T")
