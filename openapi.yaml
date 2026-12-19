@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Danbyte API
-  version: 0.21.0-dev1
+  version: 0.21.0
   description: 'REST API for Danbyte - IPAM / DCIM and network operations. Authenticate
     with a scoped **API token** (`Authorization: Token <key>`) or, from a browser
     session, the logged-in session cookie. Every request is scoped to your active
@@ -6351,6 +6351,40 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/cabinets/{id}/models/:
+    get:
+      operationId: cabinets_models_retrieve
+      description: |-
+        The models an opened cabinet draws on its rails (#277), fetched with
+        its insides: only the devices the caller may view, an inherited model
+        at its type's URL only when the caller may view the type (the scene's
+        rule, api.scene_geo). Never a generated model: a DIN device with no
+        upload keeps its photo box.
+      summary: The 3D models of a cabinet's devices, as the 3D room draws them
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cabinet.
+        required: true
+      tags:
+      - cabinets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`devices`: the 3D model drawn for each device in the cabinet
+            the caller may view, by device id - the same object a racked device carries
+            in a floor-plan scene (`model`). A device without an uploaded model is
+            left out.'
   /api/cabinets/{id}/sync-from-type/:
     post:
       operationId: cabinets_sync_from_type_create
@@ -7883,8 +7917,9 @@ paths:
     get:
       operationId: circuits_list
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - name: page
         required: false
@@ -7919,8 +7954,9 @@ paths:
     post:
       operationId: circuits_create
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - circuits
       requestBody:
@@ -7949,8 +7985,9 @@ paths:
     get:
       operationId: circuits_retrieve
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -7974,8 +8011,9 @@ paths:
     put:
       operationId: circuits_update
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -8011,8 +8049,9 @@ paths:
     patch:
       operationId: circuits_partial_update
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -8047,8 +8086,9 @@ paths:
     delete:
       operationId: circuits_destroy
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -8069,8 +8109,9 @@ paths:
     post:
       operationId: circuits_bulk_delete_create
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - circuits
       requestBody:
@@ -8094,6 +8135,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Circuit'
+          description: ''
+  /api/circuits/facets/:
+    get:
+      operationId: circuits_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - circuits
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/circuits/table-ids/:
+    get:
+      operationId: circuits_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - circuits
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/cluster-groups/:
     get:
@@ -13959,7 +14038,9 @@ paths:
   /api/custom-field-groups/{id}/assign-site/:
     post:
       operationId: custom_field_groups_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -14205,7 +14286,9 @@ paths:
   /api/custom-fields/{id}/assign-site/:
     post:
       operationId: custom_fields_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -14911,7 +14994,9 @@ paths:
   /api/dependency-media/{id}/assign-site/:
     post:
       operationId: dependency_media_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -18762,7 +18847,9 @@ paths:
   /api/device-types/{id}/assign-site/:
     post:
       operationId: device_types_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -19088,6 +19175,34 @@ paths:
               schema:
                 type: string
                 format: binary
+          description: ''
+  /api/device-types/{id}/model-generated/:
+    get:
+      operationId: device_types_model_generated_retrieve
+      description: |-
+        The 3D model Danbyte generates for a type without one (#544,
+        api.model_generated): its layout, which the browser builds the model
+        from. 404 when the type has a model, or a face photo of its own.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device type.
+        required: true
+      tags:
+      - device-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/device-types/{id}/model-ports/:
     get:
@@ -19648,6 +19763,130 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
+          description: ''
+  /api/devices/{device_id}/stored-configs/:
+    get:
+      operationId: device_stored_configs_list
+      description: |-
+        ``GET`` a device's stored config versions, newest first (no text).
+        ``POST`` a new version: a multipart ``file``, or ``config`` as text;
+        ``note`` optional.
+      parameters:
+      - in: path
+        name: device_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceConfigVersionList'
+          description: ''
+    post:
+      operationId: device_stored_configs_create
+      description: |-
+        ``GET`` a device's stored config versions, newest first (no text).
+        ``POST`` a new version: a multipart ``file``, or ``config`` as text;
+        ``note`` optional.
+      parameters:
+      - in: path
+        name: device_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - devices
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceConfigVersionTextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DeviceConfigVersionUploadRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceConfigVersionDetail'
+          description: ''
+  /api/devices/{device_id}/stored-configs/{version_id}/:
+    get:
+      operationId: device_stored_configs_retrieve
+      description: One stored version, with its text.
+      parameters:
+      - in: path
+        name: device_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: version_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceConfigVersionDetail'
+          description: ''
+  /api/devices/{device_id}/stored-configs/diff/:
+    get:
+      operationId: device_stored_configs_diff
+      description: 'A unified diff between two stored versions: ``?from=<id>&to=<id>``.'
+      parameters:
+      - in: path
+        name: device_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceConfigVersionDiff'
           description: ''
   /api/devices/{id}/:
     get:
@@ -20685,6 +20924,35 @@ paths:
                 type: string
                 format: binary
           description: ''
+  /api/devices/{id}/model-generated/:
+    get:
+      operationId: devices_model_generated_retrieve
+      description: |-
+        The generated 3D model the device draws (#544,
+        api.model_generated), for a reader who may view the device but not
+        its type; ``module=<id>`` with ``slot=w,h,d`` an installed module's,
+        generated for its bay. 404 when it draws a model of its own.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/devices/{id}/model-ports/:
     get:
       operationId: devices_model_ports_retrieve
@@ -20871,6 +21139,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
+          description: ''
+  /api/devices/{id}/port-part/{part_id}/:
+    get:
+      operationId: devices_port_part_retrieve
+      description: |-
+        A port part's 3D model (api.port_parts) for a reader who may view
+        the device but not device types: its generated model places it. The
+        part must be the device's tenant's.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this device.
+        required: true
+      - in: path
+        name: part_id
+        schema:
+          type: string
+          pattern: ^[0-9a-fA-F-]{36}$
+        required: true
+      tags:
+      - devices
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
           description: ''
   /api/devices/{id}/port-utilization/:
     get:
@@ -23864,10 +24166,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       parameters:
       - name: page
         required: false
@@ -23906,10 +24209,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       tags:
       - documents
       requestBody:
@@ -23942,10 +24246,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       parameters:
       - in: path
         name: id
@@ -23973,10 +24278,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       parameters:
       - in: path
         name: id
@@ -24016,10 +24322,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       parameters:
       - in: path
         name: id
@@ -24058,10 +24365,11 @@ paths:
 
         List is scoped to one object via ``?object_type=&object_id=`` (the detail-
         page Documents tab) - and only when the caller can *view* that exact target,
-        so a foreign object UUID can't enumerate its documents (IDOR). The tenant-
-        wide list is row/site-scoped through the stored ``object_site_id`` (Document
-        has no ``site`` field). Files are served privately by ``download``; a raw
-        ``/media`` URL is never exposed.
+        so a foreign object UUID can't enumerate its documents (IDOR). Every
+        action holds only documents whose object the caller may view, row- and
+        site-scoped with separation on or off (``audit.api.scope_generic_links``);
+        update and delete re-check the object. Files are served privately by
+        ``download``; a raw ``/media`` URL is never exposed.
       parameters:
       - in: path
         name: id
@@ -29217,6 +29525,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/FloorPlan'
           description: ''
+  /api/floor-plans/{id}/view-defaults/:
+    patch:
+      operationId: floor_plans_view_defaults_partial_update
+      description: |-
+        Change some of the plan's view defaults (``state``) and keep the
+        rest: ``{"show_3d_ceiling": true, "shell_3d": "xray"}``; ``null``
+        removes a key. Merged into the stored object in one statement, so
+        editors changing different keys never undo each other. Needs change
+        on the plan. Answers ``{"state": {...}}``, the whole merged object.
+        One change-log entry with the changed keys only.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this floor plan.
+        required: true
+      tags:
+      - floor-plans
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFloorPlanRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFloorPlanRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFloorPlanRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FloorPlan'
+          description: ''
   /api/floor-plans/drawing-support/:
     get:
       operationId: floor_plans_drawing_support_retrieve
@@ -33052,7 +33401,9 @@ paths:
   /api/ip-roles/{id}/assign-site/:
     post:
       operationId: ip_roles_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -33322,7 +33673,9 @@ paths:
   /api/ip-statuses/{id}/assign-site/:
     post:
       operationId: ip_statuses_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -34477,6 +34830,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this journal entry.
         required: true
       tags:
       - journal
@@ -34501,6 +34856,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this journal entry.
         required: true
       tags:
       - journal
@@ -34537,6 +34894,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this journal entry.
         required: true
       tags:
       - journal
@@ -34572,6 +34931,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this journal entry.
         required: true
       tags:
       - journal
@@ -37254,7 +37615,9 @@ paths:
   /api/manufacturers/{id}/assign-site/:
     post:
       operationId: manufacturers_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -37468,6 +37831,50 @@ paths:
           format: uuid
         description: A UUID string identifying this model pack.
         required: true
+      tags:
+      - model-packs
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPack'
+          description: ''
+  /api/model-packs/library/:
+    get:
+      operationId: model_packs_library_retrieve
+      description: |-
+        The public device library (api.model_pack_library): its packs and
+        bundles with this tenant's installed version and ``status``
+        (not_installed, installed, update_available), and its types. Cached
+        for an hour; ``?refresh=1`` (installers only) reads it again.
+        Airgapped or with no catalog URL: ``{"offline": true, "detail"}``,
+        without a network call.
+      tags:
+      - model-packs
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPack'
+          description: ''
+  /api/model-packs/library/install/:
+    post:
+      operationId: model_packs_library_install_create
+      description: |-
+        Fetch and check a library pack or bundle by ``{"id": "…"}``: its
+        zip URL and SHA-256 come from the library, never the request. The
+        row then goes on like any pack URL (check, then ``install``). With
+        ``"auto": true`` it installs by itself once the check finds nothing
+        to review (api.model_pack_install.auto_review); otherwise it waits
+        on Settings → Device library like any other.
       tags:
       - model-packs
       security:
@@ -38122,6 +38529,198 @@ paths:
               schema:
                 $ref: '#/components/schemas/ModuleBay'
           description: ''
+  /api/module-front-port-templates/:
+    get:
+      operationId: module_front_port_templates_list
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - module-front-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedModuleFrontPortTemplateList'
+          description: ''
+    post:
+      operationId: module_front_port_templates_create
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      tags:
+      - module-front-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleFrontPortTemplate'
+          description: ''
+  /api/module-front-port-templates/{id}/:
+    get:
+      operationId: module_front_port_templates_retrieve
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module front port template.
+        required: true
+      tags:
+      - module-front-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleFrontPortTemplate'
+          description: ''
+    put:
+      operationId: module_front_port_templates_update
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module front port template.
+        required: true
+      tags:
+      - module-front-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleFrontPortTemplateRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleFrontPortTemplate'
+          description: ''
+    patch:
+      operationId: module_front_port_templates_partial_update
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module front port template.
+        required: true
+      tags:
+      - module-front-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleFrontPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleFrontPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleFrontPortTemplateRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleFrontPortTemplate'
+          description: ''
+    delete:
+      operationId: module_front_port_templates_destroy
+      description: |-
+        Front port templates on a MODULE type, each on one of the type's own
+        rear port templates (#544); ?module_type=. A ranged name fans out over
+        consecutive rear positions, as device-type front port templates do.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module front port template.
+        required: true
+      tags:
+      - module-front-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/module-interface-templates/:
     get:
       operationId: module_interface_templates_list
@@ -38500,20 +39099,204 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/module-rear-port-templates/:
+    get:
+      operationId: module_rear_port_templates_list
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - module-rear-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedModuleRearPortTemplateList'
+          description: ''
+    post:
+      operationId: module_rear_port_templates_create
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      tags:
+      - module-rear-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleRearPortTemplate'
+          description: ''
+  /api/module-rear-port-templates/{id}/:
+    get:
+      operationId: module_rear_port_templates_retrieve
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module rear port template.
+        required: true
+      tags:
+      - module-rear-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleRearPortTemplate'
+          description: ''
+    put:
+      operationId: module_rear_port_templates_update
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module rear port template.
+        required: true
+      tags:
+      - module-rear-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleRearPortTemplateRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleRearPortTemplate'
+          description: ''
+    patch:
+      operationId: module_rear_port_templates_partial_update
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module rear port template.
+        required: true
+      tags:
+      - module-rear-port-templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleRearPortTemplateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleRearPortTemplateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedModuleRearPortTemplateRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleRearPortTemplate'
+          description: ''
+    delete:
+      operationId: module_rear_port_templates_destroy
+      description: |-
+        Rear port templates on a MODULE type (a patch-panel insert's trunk
+        side, #544) - scoped and range-expanded as its interface templates;
+        ?module_type=.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module rear port template.
+        required: true
+      tags:
+      - module-rear-port-templates
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/module-types/:
     get:
       operationId: module_types_list
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       parameters:
       - name: page
         required: false
@@ -38548,16 +39331,8 @@ paths:
     post:
       operationId: module_types_create
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       tags:
       - module-types
       requestBody:
@@ -38586,16 +39361,8 @@ paths:
     get:
       operationId: module_types_retrieve
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       parameters:
       - in: path
         name: id
@@ -38619,16 +39386,8 @@ paths:
     put:
       operationId: module_types_update
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       parameters:
       - in: path
         name: id
@@ -38664,16 +39423,8 @@ paths:
     patch:
       operationId: module_types_partial_update
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       parameters:
       - in: path
         name: id
@@ -38708,16 +39459,8 @@ paths:
     delete:
       operationId: module_types_destroy
       description: |-
-        Read+write base.
-
-        Same tenant filter on the queryset as the read-only base, plus a
-        ``perform_create`` that stamps the active tenant onto the new row.
-        Write endpoints reject anonymous calls and refuse to touch rows from
-        a different tenant (defence-in-depth - the queryset filter already
-        hides them, but a hand-crafted PATCH could try).
-
-        RBAC: action grants are checked by ``RBACObjectPermission`` (via the
-        mixin) and row constraints applied in ``get_queryset`` below.
+        Module types - local or global under enhanced site separation, as
+        device types are (#559, CatalogLocalityMixin).
       parameters:
       - in: path
         name: id
@@ -38734,6 +39477,44 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/module-types/{id}/assign-site/:
+    post:
+      operationId: module_types_assign_site_create
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module type.
+        required: true
+      tags:
+      - module-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleType'
+          description: ''
   /api/module-types/{id}/model/:
     get:
       operationId: module_types_model_retrieve
@@ -38918,6 +39699,71 @@ paths:
               schema:
                 type: string
                 format: binary
+          description: ''
+  /api/module-types/{id}/model-generated/:
+    get:
+      operationId: module_types_model_generated_retrieve
+      description: |-
+        The 3D model Danbyte generates for a module type without one
+        (#544, api.model_generated); ``slot=w,h,d`` (mm, from the host's
+        layout) sizes it to fill a generated chassis' bay. 404 when the
+        module type has a model.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module type.
+        required: true
+      tags:
+      - module-types
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/module-types/{id}/promote/:
+    post:
+      operationId: module_types_promote_create
+      description: Make a site-local catalog entry global (owning_site → NULL).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this module type.
+        required: true
+      tags:
+      - module-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModuleTypeRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleType'
           description: ''
   /api/modules/:
     get:
@@ -39553,7 +40399,7 @@ paths:
           description: ''
   /api/monitoring/assignments/:
     get:
-      operationId: monitoring_assignments_retrieve
+      operationId: monitoring_assignments_list
       description: |-
         Scope polymorphic monitoring configuration through its inventory target.
 
@@ -39561,6 +40407,25 @@ paths:
         scope cannot be expressed in ``SITE_PATHS``. Compose each granting
         permission's constraints with a model-specific target-site predicate here,
         then intersect it with the target rows the caller may view.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
       tags:
       - monitoring
       security:
@@ -39568,7 +40433,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCheckAssignmentList'
+          description: ''
     post:
       operationId: monitoring_assignments_create
       description: |-
@@ -39580,15 +40449,31 @@ paths:
         then intersect it with the target rows the caller may view.
       tags:
       - monitoring
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckAssignment'
+          description: ''
   /api/monitoring/assignments/{id}/:
     get:
-      operationId: monitoring_assignments_retrieve_2
+      operationId: monitoring_assignments_retrieve
       description: |-
         Scope polymorphic monitoring configuration through its inventory target.
 
@@ -39611,7 +40496,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckAssignment'
+          description: ''
     put:
       operationId: monitoring_assignments_update
       description: |-
@@ -39631,12 +40520,28 @@ paths:
         required: true
       tags:
       - monitoring
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CheckAssignmentRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckAssignment'
+          description: ''
     patch:
       operationId: monitoring_assignments_partial_update
       description: |-
@@ -39656,12 +40561,27 @@ paths:
         required: true
       tags:
       - monitoring
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCheckAssignmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCheckAssignmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCheckAssignmentRequest'
       security:
       - apiToken: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckAssignment'
+          description: ''
     delete:
       operationId: monitoring_assignments_destroy
       description: |-
@@ -43054,6 +43974,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -43077,6 +43999,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -43112,6 +44036,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -43146,6 +44072,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -43166,6 +44094,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -43201,6 +44131,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this monitoring engine.
         required: true
       tags:
       - monitoring
@@ -51942,6 +52874,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this oui prefix.
         required: true
       tags:
       - oui-ranges
@@ -51965,6 +52899,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this oui prefix.
         required: true
       tags:
       - oui-ranges
@@ -51999,6 +52935,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this oui prefix.
         required: true
       tags:
       - oui-ranges
@@ -52020,6 +52958,8 @@ paths:
         name: id
         schema:
           type: string
+          format: uuid
+        description: A UUID string identifying this oui prefix.
         required: true
       tags:
       - oui-ranges
@@ -56367,6 +57307,93 @@ paths:
                 type: object
                 additionalProperties: {}
           description: The installed plugin name and an apply-to-activate message.
+  /api/port-parts/:
+    get:
+      operationId: port_parts_list
+      description: |-
+        The tenant's port parts by name. Filters: ``port_type`` (a type
+        slug the part stands for), ``search`` (its name).
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - port-parts
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPortPartList'
+          description: ''
+  /api/port-parts/{id}/:
+    get:
+      operationId: port_parts_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this port part.
+        required: true
+      tags:
+      - port-parts
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortPart'
+          description: ''
+  /api/port-parts/{id}/model/:
+    get:
+      operationId: port_parts_model_retrieve
+      description: |-
+        The part's ``.glb`` (api.model_3d.serve), for a reader who may
+        view device types or module types.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this port part.
+        required: true
+      tags:
+      - port-parts
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/port-reservations/:
     get:
       operationId: port_reservations_list
@@ -58396,7 +59423,10 @@ paths:
   /api/prefixes/:
     get:
       operationId: prefixes_list
-      description: Free space on PrefixViewSet. See the module docstring.
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - name: page
         required: false
@@ -58461,7 +59491,10 @@ paths:
   /api/prefixes/{id}/:
     get:
       operationId: prefixes_retrieve
-      description: Free space on PrefixViewSet. See the module docstring.
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -58522,7 +59555,10 @@ paths:
           description: ''
     patch:
       operationId: prefixes_partial_update
-      description: Free space on PrefixViewSet. See the module docstring.
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -58556,7 +59592,10 @@ paths:
           description: ''
     delete:
       operationId: prefixes_destroy
-      description: Free space on PrefixViewSet. See the module docstring.
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -58615,7 +59654,10 @@ paths:
   /api/prefixes/{id}/clone/:
     get:
       operationId: prefixes_clone_retrieve
-      description: Free space on PrefixViewSet. See the module docstring.
+      description: |-
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -58934,6 +59976,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/Prefix'
           description: ''
+  /api/prefixes/facets/:
+    get:
+      operationId: prefixes_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - prefixes
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/prefixes/report/:
     get:
       operationId: prefixes_report_retrieve
@@ -59115,6 +60175,26 @@ paths:
           description: ''
         '404':
           description: No such report, or not done.
+  /api/prefixes/table-ids/:
+    get:
+      operationId: prefixes_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - prefixes
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/prefixes/tree/:
     get:
       operationId: prefixes_tree_retrieve
@@ -61961,13 +63041,32 @@ paths:
           description: No response body
   /api/prtg/sensor-pins/:
     get:
-      operationId: prtg_sensor_pins_retrieve
+      operationId: prtg_sensor_pins_list
       description: |-
         404 the whole viewset while the integration is off for the active tenant.
 
         ``integration_keys`` holds one or more toggle keys; any enabled key opens
         the viewset (a Windows connection can serve DHCP and DNS, so its endpoint
         stays reachable while either toggle is on).
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
       tags:
       - prtg
       security:
@@ -61975,7 +63074,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPrtgSensorPinList'
+          description: ''
     post:
       operationId: prtg_sensor_pins_create
       description: |-
@@ -61986,15 +63089,31 @@ paths:
         stays reachable while either toggle is on).
       tags:
       - prtg
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrtgSensorPin'
+          description: ''
   /api/prtg/sensor-pins/{id}/:
     get:
-      operationId: prtg_sensor_pins_retrieve_2
+      operationId: prtg_sensor_pins_retrieve
       description: |-
         404 the whole viewset while the integration is off for the active tenant.
 
@@ -62016,7 +63135,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrtgSensorPin'
+          description: ''
     delete:
       operationId: prtg_sensor_pins_destroy
       description: |-
@@ -62051,12 +63174,28 @@ paths:
         of the object's pins.
       tags:
       - prtg
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PrtgSensorPinRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrtgSensorPin'
+          description: ''
   /api/prtg/sensors/:
     get:
       operationId: prtg_sensors_list
@@ -63258,8 +64397,9 @@ paths:
     get:
       operationId: racks_list
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: query
         name: cooling_capability
@@ -63319,8 +64459,9 @@ paths:
     post:
       operationId: racks_create
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - racks
       requestBody:
@@ -63349,8 +64490,9 @@ paths:
     get:
       operationId: racks_retrieve
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63380,8 +64522,9 @@ paths:
     put:
       operationId: racks_update
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63417,8 +64560,9 @@ paths:
     patch:
       operationId: racks_partial_update
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63453,8 +64597,9 @@ paths:
     delete:
       operationId: racks_destroy
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63585,8 +64730,9 @@ paths:
     get:
       operationId: racks_images_retrieve
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63610,8 +64756,9 @@ paths:
     post:
       operationId: racks_images_create
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63645,8 +64792,9 @@ paths:
     patch:
       operationId: racks_images_partial_update
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63686,8 +64834,9 @@ paths:
     delete:
       operationId: racks_images_destroy
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -63921,8 +65070,9 @@ paths:
     post:
       operationId: racks_bulk_delete_create
       description: |-
-        Adds ``bulk-delete``; see the module docstring. Declare
-        ``rbac_action_map = {"bulk_delete": "delete"}`` on the viewset.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - racks
       requestBody:
@@ -63946,6 +65096,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Rack'
+          description: ''
+  /api/racks/facets/:
+    get:
+      operationId: racks_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - racks
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/racks/table-ids/:
+    get:
+      operationId: racks_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - racks
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/rbac/object-types/:
     get:
@@ -65887,7 +67075,9 @@ paths:
   /api/route-targets/{id}/assign-site/:
     post:
       operationId: route_targets_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -76277,6 +77467,128 @@ paths:
               schema:
                 $ref: '#/components/schemas/Service'
           description: ''
+  /api/setup/:
+    get:
+      operationId: setup_retrieve
+      summary: 'First-time setup: the steps this user may edit and their values'
+      tags:
+      - setup
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`{auto_open, steps, deployment, tenant, interest_choices}`;
+            `deployment` and `tenant` are null for a user who may not edit them.'
+    post:
+      operationId: setup_create
+      summary: 'First-time setup: save one step''s choices'
+      tags:
+      - setup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: The GET payload after the save. 400 with field errors; 403
+            for a scope the user may not edit.
+  /api/setup/checklist/:
+    get:
+      operationId: setup_checklist_retrieve
+      summary: 'Getting started: the recommended next steps for this user'
+      tags:
+      - setup
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`{items: [{id, title, detail, to, docs, done}], done, total,
+            dismissed}` - only items the user may act on.'
+  /api/setup/checklist/dismiss/:
+    post:
+      operationId: setup_checklist_dismiss_create
+      description: |-
+        ``{"dismissed": true}`` (the default) hides the list for this user in
+        the active tenant; ``false`` shows it again.
+      summary: 'Getting started: hide the list, or show it again'
+      tags:
+      - setup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: The GET /api/setup/checklist/ payload.
+  /api/setup/complete/:
+    post:
+      operationId: setup_complete_create
+      description: |-
+        Close the wizard for good: the deployment's setup is complete (for a
+        deployment admin) and this tenant's wizard is dismissed (for any member,
+        as ``/api/onboarding/`` does). Idempotent.
+      summary: 'First-time setup: finish or skip the wizard'
+      tags:
+      - setup
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: The GET /api/setup/ payload.
   /api/site-map/:
     get:
       operationId: site_map_retrieve
@@ -77828,7 +79140,9 @@ paths:
   /api/statuses/{id}/assign-site/:
     post:
       operationId: statuses_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -79061,7 +80375,9 @@ paths:
   /api/tags/{id}/assign-site/:
     post:
       operationId: tags_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -84691,26 +86007,9 @@ paths:
     get:
       operationId: vlans_list
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - name: page
         required: false
@@ -84745,26 +86044,9 @@ paths:
     post:
       operationId: vlans_create
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - vlans
       requestBody:
@@ -84793,26 +86075,9 @@ paths:
     get:
       operationId: vlans_retrieve
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -84836,26 +86101,9 @@ paths:
     put:
       operationId: vlans_update
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -84891,26 +86139,9 @@ paths:
     patch:
       operationId: vlans_partial_update
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -84945,26 +86176,9 @@ paths:
     delete:
       operationId: vlans_destroy
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -84985,26 +86199,9 @@ paths:
     get:
       operationId: vlans_clone_retrieve
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       parameters:
       - in: path
         name: id
@@ -85029,26 +86226,9 @@ paths:
     post:
       operationId: vlans_bulk_delete_create
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - vlans
       requestBody:
@@ -85077,26 +86257,9 @@ paths:
     post:
       operationId: vlans_bulk_update_create
       description: |-
-        Which model fields a *field-level* write path may set on this model.
-
-        Two consumers read this declaration:
-
-        * :meth:`ComponentBulkMixin.bulk_update`, which **enforces** it, and
-        * :mod:`api.editable_fields`, which turns it into editor metadata for bulk
-          edit and for planning's planned changes.
-
-        Declaring it in one place rather than inside either consumer is what stops
-        the metadata endpoint becoming a third list that can silently disagree with
-        the two that already exist.
-
-        A viewset built on :class:`api.bulk_edit.BulkEditMixin` is the exception:
-        its ``bulk-update`` takes its ``BulkEditSpec`` instead, so the fields a
-        plan may change and the fields a bulk edit offers can differ.
-
-        ``editable_*`` is the current spelling. The ``bulk_*`` names predate it and
-        stay authoritative, so the existing component viewsets need no edit. Note
-        the consequence: adding ``editable_*`` to a viewset that *does* have a
-        ``bulk-update`` endpoint also makes those fields bulk-editable.
+        Server paging, sorting and facets for a list (see the module doc).
+        The viewset sets ``table_spec`` and, for the slim row, a
+        ``table_queryset(qs, include)`` hook that trims its base.
       tags:
       - vlans
       requestBody:
@@ -85120,6 +86283,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VLAN'
+          description: ''
+  /api/vlans/facets/:
+    get:
+      operationId: vlans_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - vlans
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/vlans/table-ids/:
+    get:
+      operationId: vlans_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - vlans
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/vm-groups/:
     get:
@@ -85898,7 +87099,9 @@ paths:
   /api/vrfs/{id}/assign-site/:
     post:
       operationId: vrfs_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -87447,6 +88650,58 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Webhook'
+          description: ''
+  /api/whats-new/:
+    get:
+      operationId: whats_new_retrieve
+      summary: Highlights of the releases the signed-in user has not seen
+      tags:
+      - deployment
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/whats-new/seen/:
+    post:
+      operationId: whats_new_seen_create
+      description: |-
+        ``{}`` marks the running release seen (never moves back);
+        ``{"muted": bool}`` also stores the per-user switch; ``"advance": false``
+        stores the switch alone.
+      summary: Mark the running release's highlights seen
+      tags:
+      - deployment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/windows-connections/:
     get:
@@ -89646,7 +90901,9 @@ paths:
   /api/zones/{id}/assign-site/:
     post:
       operationId: zones_assign_site_create
-      description: Re-home a catalog entry to a site (global → local, or move).
+      description: |-
+        Re-home a catalog entry to a site (global → local, or move). The
+        site must be one of the entry's own tenant.
       parameters:
       - in: path
         name: id
@@ -90306,12 +91563,13 @@ components:
     Aggregate:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -90358,8 +91616,12 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
+      - document_count
       - family
       - id
       - numid
@@ -90371,12 +91633,13 @@ components:
     AggregateRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         prefix:
           type: string
@@ -96152,6 +97415,101 @@ components:
       - object_type
       - related_labels
       - timestamp
+    CheckAssignment:
+      type: object
+      description: |-
+        A ``ModelSerializer`` whose generated relation fields are
+        :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
+        ``Meta.fields`` resolves only inside the active tenant (and, under site
+        separation, the caller's sites). A foreign or unknown id is a 400 on that
+        field. Explicitly declared relation fields still pick their own class.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        template:
+          type: string
+          format: uuid
+        template_detail:
+          allOf:
+          - $ref: '#/components/schemas/TemplateMini'
+          readOnly: true
+        ip_address:
+          type: string
+          format: uuid
+          nullable: true
+        prefix:
+          type: string
+          format: uuid
+          nullable: true
+        target_kind:
+          type: string
+          readOnly: true
+        schedule_mode:
+          $ref: '#/components/schemas/ScheduleModeEnum'
+        overrides:
+          description: 'Per-assignment overrides of the template - recognised keys:
+            interval_seconds, timeout_ms, rise, fall, params (shallow-merged).'
+        enabled:
+          type: boolean
+        apply_to_children:
+          type: boolean
+          description: 'Prefix assignments only: also apply to child IPs in the prefix''s
+            containment tree.'
+        exclusions:
+          type: array
+          items:
+            type: string
+            format: uuid
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - target_kind
+      - template
+      - template_detail
+    CheckAssignmentRequest:
+      type: object
+      description: |-
+        A ``ModelSerializer`` whose generated relation fields are
+        :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
+        ``Meta.fields`` resolves only inside the active tenant (and, under site
+        separation, the caller's sites). A foreign or unknown id is a 400 on that
+        field. Explicitly declared relation fields still pick their own class.
+      properties:
+        template:
+          type: string
+          format: uuid
+        ip_address:
+          type: string
+          format: uuid
+          nullable: true
+        prefix:
+          type: string
+          format: uuid
+          nullable: true
+        schedule_mode:
+          $ref: '#/components/schemas/ScheduleModeEnum'
+        overrides:
+          description: 'Per-assignment overrides of the template - recognised keys:
+            interval_seconds, timeout_ms, rise, fall, params (shallow-merged).'
+        enabled:
+          type: boolean
+        apply_to_children:
+          type: boolean
+          description: 'Prefix assignments only: also apply to child IPs in the prefix''s
+            containment tree.'
+        exclusions:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - template
     CheckStatusEnum:
       enum:
       - up
@@ -96365,10 +97723,13 @@ components:
     Circuit:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -96434,9 +97795,13 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - cid
       - created_at
+      - document_count
       - id
       - numid
       - provider
@@ -96496,10 +97861,13 @@ components:
     CircuitRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         cid:
           type: string
@@ -96830,10 +98198,13 @@ components:
     Cluster:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -96886,8 +98257,12 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
+      - document_count
       - group
       - id
       - name
@@ -97085,10 +98460,13 @@ components:
     ClusterRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -98538,12 +99916,13 @@ components:
     Contact:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -98616,10 +99995,14 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - assignment_count
       - business_hours_display
       - created_at
+      - document_count
       - group
       - id
       - name
@@ -98956,12 +100339,13 @@ components:
     ContactRequest:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -101275,6 +102659,9 @@ components:
           maxLength: 64
         vault_verify_tls:
           type: boolean
+        vault_allow_http:
+          type: boolean
+          description: Allow a plain http:// Vault address.
         vault_token_set:
           type: boolean
           readOnly: true
@@ -101494,6 +102881,8 @@ components:
           maxLength: 5
         upgrade_notes_done:
           readOnly: true
+        whats_new_enabled:
+          type: boolean
         updated_at:
           type: string
           format: date-time
@@ -101591,6 +102980,9 @@ components:
           maxLength: 64
         vault_verify_tls:
           type: boolean
+        vault_allow_http:
+          type: boolean
+          description: Allow a plain http:// Vault address.
         vault_token:
           type: string
           writeOnly: true
@@ -101802,6 +103194,8 @@ components:
         update_window_end:
           type: string
           maxLength: 5
+        whats_new_enabled:
+          type: boolean
     DeploymentTestEmailRequestRequest:
       type: object
       properties:
@@ -102541,6 +103935,11 @@ components:
       - name
     DeviceConfigSnapshot:
       type: object
+      description: |-
+        A drift transition. Its diff is config text: shown only to a reader
+        with view_config on the device, as the device's drift state. Declared
+        through ``hidden_fields`` so the export hides it the same way. Asked
+        once for a whole export file (no device), only a superuser sees it.
       properties:
         id:
           type: string
@@ -102623,6 +104022,170 @@ components:
         * `drift` - Drift
         * `unknown` - Unknown
         * `error` - Error
+    DeviceConfigVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        device:
+          type: string
+          format: uuid
+          readOnly: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceBcbEnum'
+          readOnly: true
+        file_name:
+          type: string
+          readOnly: true
+        note:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        created_by:
+          type: integer
+          readOnly: true
+          nullable: true
+        created_by_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - created_by
+      - created_by_name
+      - device
+      - file_name
+      - id
+      - note
+      - sha256
+      - size
+      - source
+    DeviceConfigVersionDetail:
+      type: object
+      description: One version with its text.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        device:
+          type: string
+          format: uuid
+          readOnly: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceBcbEnum'
+          readOnly: true
+        file_name:
+          type: string
+          readOnly: true
+        note:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        created_by:
+          type: integer
+          readOnly: true
+          nullable: true
+        created_by_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        config:
+          type: string
+          readOnly: true
+      required:
+      - config
+      - created_at
+      - created_by
+      - created_by_name
+      - device
+      - file_name
+      - id
+      - note
+      - sha256
+      - size
+      - source
+    DeviceConfigVersionDiff:
+      type: object
+      properties:
+        from:
+          type: string
+          format: uuid
+        to:
+          type: string
+          format: uuid
+        diff:
+          type: string
+        too_large:
+          type: boolean
+        added:
+          type: integer
+        removed:
+          type: integer
+      required:
+      - added
+      - diff
+      - from
+      - removed
+      - to
+      - too_large
+    DeviceConfigVersionList:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceConfigVersion'
+        count:
+          type: integer
+      required:
+      - count
+      - results
+    DeviceConfigVersionTextRequest:
+      type: object
+      properties:
+        config:
+          type: string
+          minLength: 1
+        note:
+          type: string
+          minLength: 1
+        file_name:
+          type: string
+          minLength: 1
+      required:
+      - config
+    DeviceConfigVersionUploadRequest:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+        note:
+          type: string
+          minLength: 1
+      required:
+      - file
     DeviceCoverage:
       type: object
       properties:
@@ -104325,6 +105888,18 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        model_3d_generated:
+          type: object
+          additionalProperties: {}
+          description: |-
+            The model Danbyte generates while the type has none (#544):
+            ``{url, bays, model_ports}``, or null.
+          readOnly: true
+        model_3d_generate:
+          type: boolean
+          title: Generate 3D model
+          description: Draw a 3D model built from the type's ports and bays while
+            it has none.
         custom_fields:
           description: User-defined custom fields
         release_date:
@@ -104406,6 +105981,7 @@ components:
       - manufacturer
       - model_3d
       - model_3d_far
+      - model_3d_generated
       - model_3d_scan
       - name
       - numid
@@ -104493,8 +106069,8 @@ components:
           title: Depth (mm)
         din_profiles:
           title: DIN rail profiles
-          description: The rail profiles the type mounts on (ts35, ts15, g32); empty
-            = not DIN-rail mounted.
+          description: The rail profiles the type mounts on (ts35, ts15, g32, s7-1500,
+            s7-300); empty = not DIN-rail mounted.
         din_rail_mm:
           type: number
           format: double
@@ -104612,8 +106188,8 @@ components:
           title: Depth (mm)
         din_profiles:
           title: DIN rail profiles
-          description: The rail profiles the type mounts on (ts35, ts15, g32); empty
-            = not DIN-rail mounted.
+          description: The rail profiles the type mounts on (ts35, ts15, g32, s7-1500,
+            s7-300); empty = not DIN-rail mounted.
         din_rail_mm:
           type: number
           format: double
@@ -104836,6 +106412,11 @@ components:
           nullable: true
           description: Port positions on the 3D model, normalised to its upright bounding
             box. Null = none mapped (a device inherits its type's).
+        model_3d_generate:
+          type: boolean
+          title: Generate 3D model
+          description: Draw a 3D model built from the type's ports and bays while
+            it has none.
         custom_fields:
           description: User-defined custom fields
         release_date:
@@ -105305,11 +106886,15 @@ components:
       - ts35
       - ts15
       - g32
+      - s7-1500
+      - s7-300
       type: string
       description: |-
         * `ts35` - TS 35
         * `ts15` - TS 15
         * `g32` - G 32
+        * `s7-1500` - S7-1500
+        * `s7-300` - S7-300
     DinRail:
       type: object
       description: |-
@@ -105456,14 +107041,6 @@ components:
       description: |-
         * `one-way` - One way
         * `both` - Both ways
-    DisplayEnum:
-      enum:
-      - icon
-      - photo
-      type: string
-      description: |-
-        * `icon` - Icon
-        * `photo` - Photo
     DnsDrift:
       type: object
       properties:
@@ -108563,7 +110140,7 @@ components:
           description: 'Pan-tilt-zoom: coverage renders as a full 360° ring (radius
             = reach) instead of a fixed cone.'
         display:
-          $ref: '#/components/schemas/DisplayEnum'
+          $ref: '#/components/schemas/FloorPlanTileDisplayEnum'
         z:
           type: integer
           maximum: 32767
@@ -108610,6 +110187,14 @@ components:
       - updated_at
       - x
       - y
+    FloorPlanTileDisplayEnum:
+      enum:
+      - icon
+      - photo
+      type: string
+      description: |-
+        * `icon` - Icon
+        * `photo` - Photo
     FloorPlanTileRequest:
       type: object
       description: |-
@@ -108705,7 +110290,7 @@ components:
           description: 'Pan-tilt-zoom: coverage renders as a full 360° ring (radius
             = reach) instead of a fixed cone.'
         display:
-          $ref: '#/components/schemas/DisplayEnum'
+          $ref: '#/components/schemas/FloorPlanTileDisplayEnum'
         z:
           type: integer
           maximum: 32767
@@ -109359,6 +110944,13 @@ components:
           allOf:
           - $ref: '#/components/schemas/DeviceMini'
           readOnly: true
+        module_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+          description: Installed module that created this front port; null for the
+            device's own front ports.
         name:
           type: string
           maxLength: 64
@@ -109419,6 +111011,7 @@ components:
       - created_at
       - device
       - id
+      - module_id
       - name
       - rear_port
       - reservation
@@ -109784,16 +111377,13 @@ components:
     IPAddress:
       type: object
       description: |-
-        A row that names related rows the caller may not view shows those
-        fields as ``null`` - in the API and in the spreadsheet export (#413).
-        Set ``Meta.list_serializer_class = _HiddenRelatedListSerializer`` so a
-        list answers its page in one query per related type.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``hidden_related`` lists ``(field, object-type slug, fk attname)``. The
-        check is the related type's own view scope (``rbac.ViewableRows``), so a
-        site viewer never learns the device, interface or prefix of another site
-        through an address that is itself visible (a shared one, or one placed at
-        their site inside another site's prefix).
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         id:
           type: string
@@ -109968,6 +111558,9 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - assigned_device
       - assigned_interface
@@ -109979,6 +111572,7 @@ components:
       - created_at
       - dhcp
       - discovered
+      - document_count
       - id
       - ip_address
       - is_oob_for_device
@@ -110003,16 +111597,13 @@ components:
     IPAddressRequest:
       type: object
       description: |-
-        A row that names related rows the caller may not view shows those
-        fields as ``null`` - in the API and in the spreadsheet export (#413).
-        Set ``Meta.list_serializer_class = _HiddenRelatedListSerializer`` so a
-        list answers its page in one query per related type.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``hidden_related`` lists ``(field, object-type slug, fk attname)``. The
-        check is the related type's own view scope (``rbac.ViewableRows``), so a
-        site viewer never learns the device, interface or prefix of another site
-        through an address that is itself visible (a shared one, or one placed at
-        their site inside another site's prefix).
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         ip_address:
           type: string
@@ -115606,6 +117197,9 @@ components:
         overwrite:
           type: boolean
           readOnly: true
+        auto_install:
+          type: boolean
+          readOnly: true
         requires:
           readOnly: true
         bundle:
@@ -115640,6 +117234,7 @@ components:
           readOnly: true
       required:
       - author
+      - auto_install
       - bundle
       - check_errors
       - check_warnings
@@ -115792,6 +117387,10 @@ components:
         name:
           type: string
           maxLength: 64
+        label:
+          type: string
+          description: What the hardware prints on the bay (a drive slot's number).
+          maxLength: 64
         position:
           type: string
           description: Value {module} resolves to in installed port names.
@@ -115855,6 +117454,10 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        label:
+          type: string
+          description: What the hardware prints on the bay (a drive slot's number).
+          maxLength: 64
         position:
           type: string
           description: Value {module} resolves to in installed port names.
@@ -115894,6 +117497,9 @@ components:
           type: string
           format: date-time
           readOnly: true
+        label:
+          type: string
+          maxLength: 64
         position:
           type: string
         default_module_type:
@@ -115921,6 +117527,9 @@ components:
         description:
           type: string
           maxLength: 255
+        label:
+          type: string
+          maxLength: 64
         position:
           type: string
         default_module_type_id:
@@ -115932,6 +117541,87 @@ components:
       required:
       - device_type_id
       - name
+    ModuleFrontPortTemplate:
+      type: object
+      description: |-
+        A module type's front port, mapped onto one of the same module
+        type's rear port templates (#544).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+        rear_port_template:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        rear_port_position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Fibre strands the connector carries.
+        description:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - rear_port_template
+      - updated_at
+    ModuleFrontPortTemplateRequest:
+      type: object
+      description: |-
+        A module type's front port, mapped onto one of the same module
+        type's rear port templates (#544).
+      properties:
+        module_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        type:
+          type: string
+        rear_port_template_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        rear_port_position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Fibre strands the connector carries.
+        description:
+          type: string
+          maxLength: 255
+      required:
+      - module_type_id
+      - name
+      - rear_port_template_id
     ModuleInterfaceTemplate:
       type: object
       properties:
@@ -116110,6 +117800,77 @@ components:
         * `cisco-stackpower` - Cisco StackPower
         * `hardwired` - Hardwired
         * `other` - Other
+    ModuleRearPortTemplate:
+      type: object
+      description: |-
+        A module type's rear port - a patch-panel insert's trunk side
+        (#544). ``{module}`` / ``{position}`` in the name resolve at install.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Number of strands / front-port positions.
+        is_splitter:
+          type: boolean
+          description: 'Optical splitter: every front port fans out from position
+            1 and carries the same signal (PON). Requires positions=1.'
+        description:
+          type: string
+          maxLength: 255
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - updated_at
+    ModuleRearPortTemplateRequest:
+      type: object
+      description: |-
+        A module type's rear port - a patch-panel insert's trunk side
+        (#544). ``{module}`` / ``{position}`` in the name resolve at install.
+      properties:
+        module_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        type:
+          type: string
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Number of strands / front-port positions.
+        is_splitter:
+          type: boolean
+          description: 'Optical splitter: every front port fans out from position
+            1 and carries the same signal (PON). Requires positions=1.'
+        description:
+          type: string
+          maxLength: 255
+      required:
+      - module_type_id
+      - name
     ModuleRequest:
       type: object
       description: |-
@@ -116159,12 +117920,12 @@ components:
     ModuleType:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        Local/global catalog fields (enhanced site separation).
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
       properties:
         numid:
           type: integer
@@ -116241,6 +118002,13 @@ components:
           type: object
           additionalProperties: {}
           readOnly: true
+        model_3d_generated:
+          type: object
+          additionalProperties: {}
+          description: |-
+            The model Danbyte generates while the module type has none
+            (#544): ``{url}`` at its own size, or null.
+          readOnly: true
         custom_fields:
           description: User-defined custom fields
         tags:
@@ -116256,6 +118024,16 @@ components:
           readOnly: true
         document_count:
           type: integer
+          readOnly: true
+        owning_site:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        permissions:
+          type: object
+          additionalProperties:
+            type: boolean
           readOnly: true
         created_at:
           type: string
@@ -116273,10 +118051,13 @@ components:
       - manufacturer
       - model_3d
       - model_3d_far
+      - model_3d_generated
       - model_3d_scan
       - module_count
       - name
       - numid
+      - owning_site
+      - permissions
       - tags
       - updated_at
     ModuleTypeMini:
@@ -116334,12 +118115,12 @@ components:
     ModuleTypeRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        Local/global catalog fields (enhanced site separation).
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
       properties:
         name:
           type: string
@@ -116405,6 +118186,11 @@ components:
             type: integer
             writeOnly: true
           writeOnly: true
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
       required:
       - name
     MonitoringDenySubnet:
@@ -120381,6 +122167,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ChangeLog'
+    PaginatedCheckAssignmentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckAssignment'
     PaginatedCheckTemplateList:
       type: object
       required:
@@ -122819,6 +124628,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ModuleBayTemplate'
+    PaginatedModuleFrontPortTemplateList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModuleFrontPortTemplate'
     PaginatedModuleInterfaceTemplateList:
       type: object
       required:
@@ -122888,6 +124720,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ModulePowerPortTemplate'
+    PaginatedModuleRearPortTemplateList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModuleRearPortTemplate'
     PaginatedModuleTypeList:
       type: object
       required:
@@ -123417,6 +125272,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PolicyRule'
+    PaginatedPortPartList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortPart'
     PaginatedPortReservationList:
       type: object
       required:
@@ -123900,6 +125778,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PrtgSensor'
+    PaginatedPrtgSensorPinList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrtgSensorPin'
     PaginatedPrtgSensorProfileList:
       type: object
       required:
@@ -126027,12 +127928,13 @@ components:
     PatchedAggregateRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         prefix:
           type: string
@@ -127603,6 +129505,42 @@ components:
       properties:
         notes:
           type: string
+    PatchedCheckAssignmentRequest:
+      type: object
+      description: |-
+        A ``ModelSerializer`` whose generated relation fields are
+        :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
+        ``Meta.fields`` resolves only inside the active tenant (and, under site
+        separation, the caller's sites). A foreign or unknown id is a 400 on that
+        field. Explicitly declared relation fields still pick their own class.
+      properties:
+        template:
+          type: string
+          format: uuid
+        ip_address:
+          type: string
+          format: uuid
+          nullable: true
+        prefix:
+          type: string
+          format: uuid
+          nullable: true
+        schedule_mode:
+          $ref: '#/components/schemas/ScheduleModeEnum'
+        overrides:
+          description: 'Per-assignment overrides of the template - recognised keys:
+            interval_seconds, timeout_ms, rise, fall, params (shallow-merged).'
+        enabled:
+          type: boolean
+        apply_to_children:
+          type: boolean
+          description: 'Prefix assignments only: also apply to child IPs in the prefix''s
+            containment tree.'
+        exclusions:
+          type: array
+          items:
+            type: string
+            format: uuid
     PatchedCheckTemplateRequest:
       type: object
       description: |-
@@ -127679,10 +129617,13 @@ components:
     PatchedCircuitRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         cid:
           type: string
@@ -127832,10 +129773,13 @@ components:
     PatchedClusterRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -128343,12 +130287,13 @@ components:
     PatchedContactRequest:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -129775,6 +131720,11 @@ components:
           nullable: true
           description: Port positions on the 3D model, normalised to its upright bounding
             box. Null = none mapped (a device inherits its type's).
+        model_3d_generate:
+          type: boolean
+          title: Generate 3D model
+          description: Draw a 3D model built from the type's ports and bays while
+            it has none.
         custom_fields:
           description: User-defined custom fields
         release_date:
@@ -130758,7 +132708,7 @@ components:
           description: 'Pan-tilt-zoom: coverage renders as a full 360° ring (radius
             = reach) instead of a fixed cone.'
         display:
-          $ref: '#/components/schemas/DisplayEnum'
+          $ref: '#/components/schemas/FloorPlanTileDisplayEnum'
         z:
           type: integer
           maximum: 32767
@@ -131025,16 +132975,13 @@ components:
     PatchedIPAddressRequest:
       type: object
       description: |-
-        A row that names related rows the caller may not view shows those
-        fields as ``null`` - in the API and in the spreadsheet export (#413).
-        Set ``Meta.list_serializer_class = _HiddenRelatedListSerializer`` so a
-        list answers its page in one query per related type.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``hidden_related`` lists ``(field, object-type slug, fk attname)``. The
-        check is the related type's own view scope (``rbac.ViewableRows``), so a
-        site viewer never learns the device, interface or prefix of another site
-        through an address that is itself visible (a shared one, or one placed at
-        their site inside another site's prefix).
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         ip_address:
           type: string
@@ -132664,6 +134611,10 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        label:
+          type: string
+          description: What the hardware prints on the bay (a drive slot's number).
+          maxLength: 64
         position:
           type: string
           description: Value {module} resolves to in installed port names.
@@ -132693,6 +134644,9 @@ components:
         description:
           type: string
           maxLength: 255
+        label:
+          type: string
+          maxLength: 64
         position:
           type: string
         default_module_type_id:
@@ -132701,6 +134655,38 @@ components:
           writeOnly: true
           nullable: true
         suggested_modules: {}
+    PatchedModuleFrontPortTemplateRequest:
+      type: object
+      description: |-
+        A module type's front port, mapped onto one of the same module
+        type's rear port templates (#544).
+      properties:
+        module_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        type:
+          type: string
+        rear_port_template_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        rear_port_position:
+          type: integer
+          maximum: 32767
+          minimum: 0
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Fibre strands the connector carries.
+        description:
+          type: string
+          maxLength: 255
     PatchedModuleInterfaceTemplateRequest:
       type: object
       properties:
@@ -132754,6 +134740,34 @@ components:
         description:
           type: string
           maxLength: 255
+    PatchedModuleRearPortTemplateRequest:
+      type: object
+      description: |-
+        A module type's rear port - a patch-panel insert's trunk side
+        (#544). ``{module}`` / ``{position}`` in the name resolve at install.
+      properties:
+        module_type_id:
+          type: string
+          format: uuid
+          writeOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        type:
+          type: string
+        positions:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          description: Number of strands / front-port positions.
+        is_splitter:
+          type: boolean
+          description: 'Optical splitter: every front port fans out from position
+            1 and carries the same signal (PON). Requires positions=1.'
+        description:
+          type: string
+          maxLength: 255
     PatchedModuleRequest:
       type: object
       description: |-
@@ -132799,12 +134813,12 @@ components:
     PatchedModuleTypeRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        Local/global catalog fields (enhanced site separation).
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Read: ``owning_site`` = ``{id, name} | null`` - null renders as "Global".
+        Write: ``owning_site_id`` - tenant-scoped, and under separation a
+        site-scoped user may only pick their own sites (the shared field fence).
+        Include both names in ``Meta.fields``.
       properties:
         name:
           type: string
@@ -132870,6 +134884,11 @@ components:
             type: integer
             writeOnly: true
           writeOnly: true
+        owning_site_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
     PatchedMonitoringDenySubnetRequest:
       type: object
       description: |-
@@ -134036,10 +136055,13 @@ components:
     PatchedPowerFeedRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -134169,12 +136191,13 @@ components:
     PatchedPowerPanelRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -134401,12 +136424,13 @@ components:
     PatchedProviderNetworkRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -134439,12 +136463,13 @@ components:
     PatchedProviderRequest:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -137822,12 +139847,13 @@ components:
     PatchedVirtualMachineRequest:
       type: object
       description: |-
-        Serializer side of ``view=table``: when the context names the fields
-        (``table_fields``), the top-level row keeps only those. Nested
-        serializers never receive the key, so they stay whole - except those a
-        serializer names in ``table_nested`` (field → factory of a leaner one),
-        which the slim row carries in their lean shape unless ``include`` asks
-        for the whole field.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -139409,6 +141435,80 @@ components:
         * `` - Inherit
         * `on` - Shown
         * `off` - Hidden
+    PortPart:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        opening_mm:
+          readOnly: true
+        depth_mm:
+          type: number
+          format: double
+          readOnly: true
+        pitch_mm:
+          readOnly: true
+        seat_mm:
+          type: array
+          items:
+            type: number
+            format: double
+          description: |-
+            Where a plug seats: the index's ``seat_mm``, else the default
+            for the part's name.
+          readOnly: true
+        port_types:
+          readOnly: true
+        leds:
+          readOnly: true
+        covers:
+          readOnly: true
+        comments:
+          type: string
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        triangles:
+          type: integer
+          readOnly: true
+        model_url:
+          type: string
+          nullable: true
+          readOnly: true
+        pack_import:
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - comments
+      - covers
+      - created_at
+      - depth_mm
+      - id
+      - leds
+      - model_url
+      - name
+      - opening_mm
+      - pack_import
+      - pitch_mm
+      - port_types
+      - seat_mm
+      - sha256
+      - triangles
+      - updated_at
     PortReservation:
       type: object
       description: |-
@@ -139575,10 +141675,13 @@ components:
     PowerFeed:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -139656,9 +141759,13 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - cable_count
       - created_at
+      - document_count
       - id
       - name
       - numid
@@ -139673,10 +141780,13 @@ components:
     PowerFeedRequest:
       type: object
       description: |-
-        Shared status fields for any model with a ``Status`` FK: a nested
-        read-only ``status`` ({id,name,color,text_color}) + a write-only
-        ``status_id``. Mix in before ``ModelSerializer``; add ``status_id`` to
-        ``Meta.fields`` (``status`` is already there).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -139932,12 +142042,13 @@ components:
     PowerPanel:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -139979,8 +142090,12 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
+      - document_count
       - feed_count
       - id
       - location
@@ -140038,12 +142153,13 @@ components:
     PowerPanelRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -140448,6 +142564,9 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - allocation
       - child_count
@@ -140455,6 +142574,7 @@ components:
       - created_at
       - dhcp
       - dns_record_count
+      - document_count
       - family
       - has_descendants
       - id
@@ -140873,11 +142993,15 @@ components:
       - ts35
       - ts15
       - g32
+      - s7-1500
+      - s7-300
       type: string
       description: |-
         * `ts35` - TS 35
         * `ts15` - TS 15
         * `g32` - G 32
+        * `s7-1500` - S7-1500
+        * `s7-300` - S7-300
     Protocol1fdEnum:
       enum:
       - tcp
@@ -140915,12 +143039,13 @@ components:
     Provider:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -141015,11 +143140,15 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - account_manager
       - business_hours_display
       - circuit_count
       - created_at
+      - document_count
       - id
       - name
       - network_count
@@ -141093,12 +143222,13 @@ components:
     ProviderNetwork:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -141149,9 +143279,13 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - circuit_count
       - created_at
+      - document_count
       - effective_color
       - id
       - name
@@ -141208,12 +143342,13 @@ components:
     ProviderNetworkRequest:
       type: object
       description: |-
-        Field-level validation of ``custom_fields`` against the active tenant's
-        custom-field definitions. Subclasses set ``cf_model`` to the model slug
-        (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        The validator only runs when ``custom_fields`` is in the payload, so a
-        PATCH that doesn't touch it leaves stored values alone.
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -141249,12 +143384,13 @@ components:
     ProviderRequest:
       type: object
       description: |-
-        Weekly opening hours on a record, plus the two derived reads that make
-        the field useful in the moment: a one-line summary and whether they are
-        open right now (#66, #67).
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
 
-        ``open_now`` is deliberately nullable - null means "no hours recorded", and
-        during an incident that is a different answer from "closed".
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
@@ -142702,6 +144838,113 @@ components:
         tags: {}
       required:
       - kind
+    PrtgSensorPin:
+      type: object
+      description: |-
+        A ``ModelSerializer`` whose generated relation fields are
+        :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
+        ``Meta.fields`` resolves only inside the active tenant (and, under site
+        separation, the caller's sites). A foreign or unknown id is a 400 on that
+        field. Explicitly declared relation fields still pick their own class.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        sensor:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          default: ''
+          maxLength: 16
+        display:
+          $ref: '#/components/schemas/PrtgSensorPinDisplayEnum'
+        position:
+          type: integer
+          readOnly: true
+        device:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        virtual_machine:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        ip_address:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        interface:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        vm_interface:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        service:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          readOnly: true
+        sensor_info:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - device
+      - id
+      - interface
+      - ip_address
+      - position
+      - sensor
+      - sensor_info
+      - service
+      - virtual_machine
+      - vm_interface
+    PrtgSensorPinDisplayEnum:
+      enum:
+      - auto
+      - gauge
+      - lookup
+      - value
+      type: string
+      description: |-
+        * `auto` - As the channel is drawn
+        * `gauge` - Gauge
+        * `lookup` - Lookup bar
+        * `value` - Value
+    PrtgSensorPinRequest:
+      type: object
+      description: |-
+        A ``ModelSerializer`` whose generated relation fields are
+        :class:`TenantScopedPrimaryKeyRelatedField`, so every FK/M2M taken from
+        ``Meta.fields`` resolves only inside the active tenant (and, under site
+        separation, the caller's sites). A foreign or unknown id is a 400 on that
+        field. Explicitly declared relation fields still pick their own class.
+      properties:
+        sensor:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          default: ''
+          maxLength: 16
+        display:
+          $ref: '#/components/schemas/PrtgSensorPinDisplayEnum'
+      required:
+      - sensor
     PrtgSensorProfile:
       type: object
       description: |-
@@ -145009,6 +147252,11 @@ components:
           allOf:
           - $ref: '#/components/schemas/DeviceMini'
           readOnly: true
+        module_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         name:
           type: string
           maxLength: 64
@@ -145067,6 +147315,7 @@ components:
       - device
       - front_port_count
       - id
+      - module_id
       - name
       - reservation
       - tags
@@ -146799,6 +149048,16 @@ components:
       description: |-
         * `builtin` - Built-in
         * `nmap` - nmap
+    ScheduleModeEnum:
+      enum:
+      - follow_global
+      - custom_on
+      - custom_off
+      type: string
+      description: |-
+        * `follow_global` - Follow global schedule
+        * `custom_on` - Custom - always on
+        * `custom_off` - Custom - off
     Scope3b4Enum:
       enum:
       - view
@@ -149879,6 +152138,14 @@ components:
         * `service` - Service address
         * `role` - Addresses with a role
         * `all` - Every address
+    SourceBcbEnum:
+      enum:
+      - upload
+      - manual
+      type: string
+      description: |-
+        * `upload` - Upload
+        * `manual` - Manual
     SourceKindEnum:
       enum:
       - self
@@ -151664,8 +153931,12 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
+      - document_count
       - group
       - id
       - ip_count
@@ -152050,6 +154321,20 @@ components:
 
             * `propose` - Propose
             * `record` - Record automatically
+        document_extra_extensions:
+          description: File extensions documents may have besides the built-in ones.
+        config_retention_days:
+          type: integer
+          maximum: 36500
+          minimum: 1
+          nullable: true
+          description: Delete stored config versions older than this many days.
+        config_retention_versions:
+          type: integer
+          maximum: 10000
+          minimum: 1
+          nullable: true
+          description: Keep at most this many stored config versions per device.
         report_cover_style:
           allOf:
           - $ref: '#/components/schemas/ReportCoverStyleEnum'
@@ -153135,8 +155420,12 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - created_at
+      - document_count
       - group
       - id
       - l2vpn_count
@@ -153813,9 +156102,13 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - bgp_session_count
       - created_at
+      - document_count
       - export_targets
       - id
       - import_targets
@@ -154650,12 +156943,13 @@ components:
     VirtualMachine:
       type: object
       description: |-
-        Serializer side of ``view=table``: when the context names the fields
-        (``table_fields``), the top-level row keeps only those. Nested
-        serializers never receive the key, so they stay whole - except those a
-        serializer names in ``table_nested`` (field → factory of a leaner one),
-        which the slim row carries in their lean shape unless ``include`` asks
-        for the whole field.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         numid:
           type: integer
@@ -154863,6 +157157,9 @@ components:
           type: string
           format: date-time
           readOnly: true
+        document_count:
+          type: integer
+          readOnly: true
       required:
       - certificate_count
       - cluster
@@ -154871,6 +157168,7 @@ components:
       - device_profiles
       - disk_count
       - disks
+      - document_count
       - drift_count
       - group
       - id
@@ -155092,12 +157390,13 @@ components:
     VirtualMachineRequest:
       type: object
       description: |-
-        Serializer side of ``view=table``: when the context names the fields
-        (``table_fields``), the top-level row keeps only those. Nested
-        serializers never receive the key, so they stay whole - except those a
-        serializer names in ``table_nested`` (field → factory of a leaner one),
-        which the slim row carries in their lean shape unless ``include`` asks
-        for the whole field.
+        A detail-only ``document_count``: the documents attached to the object
+        (#545), superseded versions included, as the Documents tab lists them.
+
+        Counted only on a single-object read or write - these serializers also
+        render many rows from nested actions (a device's IPs, a cluster's VMs),
+        where a query per row would cost more than the tab count is worth. Any
+        other read uses a ``document_count_annotated`` value or reads 0.
       properties:
         name:
           type: string
