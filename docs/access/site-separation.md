@@ -150,7 +150,8 @@ and cables follow their ends.
 A site limit never writes the tenant itself or its tenant-wide
 configuration, even on a grant for every type (`*`): the tenant row (deleting
 it would take every other site with it), export templates, webhooks, model
-packs, and the PRTG, Zabbix, virtualization and Windows Server connections.
+packs, and the PRTG, Zabbix, virtualization, Windows Server and ServiceNow
+connections.
 The grant still reads them. Give those rights with a second grant that has no
 site limit.
 
