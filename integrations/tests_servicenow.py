@@ -690,5 +690,5 @@ class ApiTests(APITestCase):
     def test_setup_script_differs_only_in_the_name(self):
         one, two = (self.script(user=u).json() for u in ("one.user", "two.user"))
         self.assertEqual(one["setup"].replace("one.user", "two.user"), two["setup"])
-        self.assertEqual(one["undo"], two["undo"])
+        self.assertEqual(one["undo"].replace("one.user", "two.user"), two["undo"])
         self.assertNotIn(servicenow_setup.PLACEHOLDER, one["setup"] + one["undo"])

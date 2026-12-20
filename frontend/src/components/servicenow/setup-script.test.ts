@@ -166,13 +166,15 @@ describe("setup script", () => {
     expect(sim.run(SETUP)).toContain("DONE")
   })
 
-  it("goes on after a first run that made only the role", () => {
-    // As an earlier script left it: no list of rules in the record.
+  it.each([
+    "",
+    ' {"users":[],"grants":[],"property":""}',
+    ' {"users":[],"grants":[],"rules":["0000',
+  ])("goes on from an earlier run, whatever it recorded: %s", (rest) => {
     const sim = instance()
     sim.add("sys_user_role", {
       name: "danbyte_read",
-      description:
-        'Made by the Danbyte setup script. Do not edit. {"users":[],"grants":[],"property":""}',
+      description: `Made by the Danbyte setup script. Do not edit.${rest}`,
     })
     const out = sim.run(SETUP)
     expect(out).toContain("Role danbyte_read: already there")
@@ -180,6 +182,34 @@ describe("setup script", () => {
     expect(out).toContain("DONE")
     expect(sim.run(UNDO)).toContain("DONE")
     expect(sim.db.sys_security_acl).toHaveLength(6)
+  })
+
+  it("points out an inactive rule without a role and leaves it alone", () => {
+    const sim = instance()
+    const id = sim.rule("core_company", [], { active: "0" })
+    const out = sim.run(SETUP)
+    expect(out).toContain("Read rule core_company: NOTE")
+    expect(out).toContain("DONE")
+    expect(sim.db.sys_security_acl.find((a) => a.sys_id === id)?.active).toBe(
+      "0"
+    )
+  })
+
+  it("leaves somebody's rule that also names its role alone", () => {
+    const sim = instance()
+    sim.run(SETUP)
+    sim.run(UNDO)
+    sim.add("sys_user_role", {
+      name: "danbyte_read",
+      description: "Made by the Danbyte setup script. Do not edit.",
+    })
+    sim.db.sys_security_acl = sim.db.sys_security_acl.filter(
+      (a) => a.name !== "core_company"
+    )
+    sim.rule("core_company", ["itil", "danbyte_read"])
+    expect(sim.run(SETUP)).toContain("on a rule shared with other roles")
+    expect(sim.run(UNDO)).toContain("another access rule uses it")
+    expect(sim.canRead("itil", ["core_company"], true)).toBe(true)
   })
 
   it("makes a rule again that somebody deleted", () => {
@@ -262,41 +292,24 @@ describe("access of others", () => {
 })
 
 describe("undo script", () => {
-  it("puts a fresh instance back as it was", () => {
+  it("removes the rules and the role, and keeps the user", () => {
     const sim = instance()
-    const before = snapshot(sim)
-    sim.run(SETUP)
-    expect(sim.run(UNDO).trim().endsWith("DONE")).toBe(true)
-    expect(snapshot(sim)).toBe(before)
-    expect(sim.run(UNDO)).toContain("Nothing to undo")
-  })
-
-  it("keeps a user, role grant and property from before", () => {
-    const sim = instance()
-    const id = sim.add("sys_user", {
-      user_name: "danbyte.sync",
-      first_name: "Ann",
-      last_name: "Other",
-      identity_type: "machine",
-      active: "1",
-    })
-    sim.add("sys_user_has_role", { user: id, role: sim.roleId("cmdb_read") })
-    sim.add("sys_properties", { name: PROPERTY, value: "true" })
-    const before = snapshot(sim)
-    sim.run(SETUP)
+    const rules = JSON.stringify(sim.db.sys_security_acl)
+    const links = JSON.stringify(sim.db.sys_security_acl_role)
     sim.run(SETUP)
     const out = sim.run(UNDO)
-    expect(out).toContain("User: kept")
-    expect(snapshot(sim)).toBe(before)
-  })
-
-  it("turns a property that was false back off", () => {
-    const sim = instance()
-    sim.add("sys_properties", { name: PROPERTY, value: "false" })
-    sim.run(SETUP)
-    expect(sim.db.sys_properties[0].value).toBe("true")
-    sim.run(UNDO)
-    expect(sim.db.sys_properties).toMatchObject([{ value: "false" }])
+    expect(out.match(/Read rule .*: removed/g)).toHaveLength(6)
+    expect(out).toContain("User danbyte.sync: kept")
+    expect(out.trim().endsWith("DONE")).toBe(true)
+    expect(JSON.stringify(sim.db.sys_security_acl)).toBe(rules)
+    expect(JSON.stringify(sim.db.sys_security_acl_role)).toBe(links)
+    expect(sim.db.sys_user_role.some((x) => x.name === "danbyte_read")).toBe(
+      false
+    )
+    expect(rolesOf(sim, user(sim)!.sys_id)).toEqual(["cmdb_read"])
+    expect(sim.db.sys_properties).toMatchObject([{ value: "true" }])
+    expect(sim.run(UNDO)).toContain("Nothing to undo")
+    expect(sim.run(SETUP)).toContain("DONE")
   })
 
   it("keeps the role while somebody else's rule uses it", () => {
@@ -307,7 +320,7 @@ describe("undo script", () => {
     expect(sim.roleId("danbyte_read")).toBeTruthy()
   })
 
-  it("does nothing when not elevated, or when the record was edited", () => {
+  it("does nothing when not elevated, or with somebody else's role", () => {
     const sim = instance()
     sim.run(SETUP)
     sim.elevated = false
@@ -315,7 +328,7 @@ describe("undo script", () => {
     expect(sim.run(UNDO)).toContain("Elevate to security_admin")
     expect(snapshot(sim)).toBe(before)
     sim.elevated = true
-    sim.db.sys_user_role.find((r) => r.name === "danbyte_read")!.description =
+    sim.db.sys_user_role.find((x) => x.name === "danbyte_read")!.description =
       "edited"
     before = snapshot(sim)
     expect(sim.run(UNDO)).toContain("STOPPED")

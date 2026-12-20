@@ -5,7 +5,6 @@
   var CONFIG = __DANBYTE_CONFIG__;
   var out = [];
   var role = null;
-  var state = null;
 
   function stop(message) {
     throw new Error(message);
@@ -14,6 +13,10 @@
   function isOn(value) {
     value = String(value);
     return value === '1' || value === 'true';
+  }
+
+  function same(a, b) {
+    return String(a) === String(b);
   }
 
   function find(table, field, value) {
@@ -33,55 +36,46 @@
     return !decision || decision === 'allow';
   }
 
-  // By record id: ServiceNow rewrites a rule's description by itself.
-  function isOurs(acl) {
-    return state.rules.indexOf(String(acl.getUniqueValue())) !== -1;
+  // The roles a rule asks for: 'ours' when it is Danbyte's role alone,
+  // 'shared' when Danbyte's is one of several, 'none', or 'others'.
+  function rolesOf(aclId) {
+    var mine = false;
+    var others = false;
+    var link = new GlideRecord('sys_security_acl_role');
+    link.addQuery('sys_security_acl', aclId);
+    link.query();
+    while (link.next()) {
+      if (!same(link.getValue('sys_security_acl'), aclId)) continue;
+      if (role && same(link.getValue('sys_user_role'), role.getUniqueValue())) mine = true;
+      else others = true;
+    }
+    return mine ? (others ? 'shared' : 'ours') : (others ? 'others' : 'none');
   }
 
-  // Read rules with exactly this name: Danbyte's, and one that was there.
+  // Read rules with exactly this name. A rule that asks for Danbyte's role
+  // alone is Danbyte's; no description or other record is needed to know it.
   function readRules(name) {
-    var found = { ours: null, other: null };
+    var found = { ours: null, shared: false, unfinished: false, other: null };
     var gr = new GlideRecord('sys_security_acl');
     gr.addQuery('name', name);
     gr.query();
     while (gr.next()) {
-      if (gr.getValue('name') !== name || !isReadRule(gr)) continue;
-      if (isOurs(gr)) {
+      if (!same(gr.getValue('name'), name) || !isReadRule(gr)) continue;
+      var roles = rolesOf(gr.getUniqueValue());
+      if (roles === 'ours') {
         found.ours = gr.getUniqueValue();
       } else if (allows(gr)) {
+        if (roles === 'shared') found.shared = true;
         found.other = {
           operation: gr.getValue('operation'),
           type: gr.getValue('type'),
           decision: gr.isValidField('decision_type') && gr.getValue('decision_type')
         };
+      } else if (roles === 'none' && !isOn(gr.getValue('active'))) {
+        found.unfinished = true;
       }
     }
     return found;
-  }
-
-  function readState(text) {
-    try {
-      var value = JSON.parse(text.substring(CONFIG.mark.length));
-      if (value && value.users && value.grants) {
-        value.rules = value.rules || [];
-        return value;
-      }
-    } catch (e) {
-      // Reported below.
-    }
-    return stop('The description of role ' + CONFIG.role + ' was changed. ' +
-      'It records what this script made. Nothing was changed.');
-  }
-
-  // The role's description records what was made, for the undo script.
-  function saveState() {
-    var text = CONFIG.mark + ' ' + JSON.stringify(state);
-    role.setValue('description', text);
-    role.update();
-    role = find('sys_user_role', 'name', CONFIG.role);
-    if (!role || role.getValue('description') !== text) {
-      stop('Could not record what was made on role ' + CONFIG.role + '.');
-    }
   }
 
   // Leaves the rule with Danbyte's role and no other. Returns whether it
@@ -94,8 +88,8 @@
     link.addQuery('sys_security_acl', aclId);
     link.query();
     while (link.next()) {
-      if (link.getValue('sys_security_acl') !== aclId) continue;
-      if (link.getValue('sys_user_role') === role.getUniqueValue()) found = true;
+      if (!same(link.getValue('sys_security_acl'), aclId)) continue;
+      if (same(link.getValue('sys_user_role'), role.getUniqueValue())) found = true;
       else extra.push(link.getUniqueValue());
     }
     if (!found) {
@@ -117,10 +111,7 @@
   function removeRule(aclId) {
     var gr = find('sys_security_acl', 'sys_id', aclId);
     if (gr) gr.deleteRecord();
-    if (find('sys_security_acl', 'sys_id', aclId)) return false;
-    state.rules.splice(state.rules.indexOf(aclId), 1);
-    saveState();
-    return true;
+    return !find('sys_security_acl', 'sys_id', aclId);
   }
 
   function failRule(name, aclId, reason) {
@@ -132,7 +123,7 @@
   // What is wrong with Danbyte's rule, or nothing.
   function wrongWith(acl, name) {
     if (!acl) return 'it is gone after saving';
-    if (acl.getValue('name') !== name) {
+    if (!same(acl.getValue('name'), name)) {
       return 'it was saved with the name ' + acl.getValue('name');
     }
     if (!isReadRule(acl)) return 'it was not saved as a read rule';
@@ -154,6 +145,14 @@
       }
       return;
     }
+    if (rules.shared && !rules.ours) {
+      out.push(label + 'already there, on a rule shared with other roles');
+      return;
+    }
+    if (rules.unfinished) {
+      out.push(label + 'NOTE, there is also an inactive rule without a role; ' +
+        'delete it if an earlier run of this script left it');
+    }
     var id = rules.ours;
     var acl;
     if (!id) {
@@ -171,8 +170,6 @@
           'elevated to security_admin');
       }
       id = String(id);
-      state.rules.push(id);
-      saveState();
     }
     var changed = limitToRole(id);
     if (changed === null) failRule(name, id, 'its role could not be set');
@@ -211,8 +208,6 @@
       if (!user.insert()) stop(label + 'could not be created');
       user = find('sys_user', 'user_name', CONFIG.user);
       if (!user) stop(label + 'could not be created');
-      state.users.push(user.getUniqueValue());
-      saveState();
       out.push(label + 'created');
       return user;
     }
@@ -253,10 +248,7 @@
     link.initialize();
     link.setValue('user', user.getUniqueValue());
     link.setValue('role', wanted.getUniqueValue());
-    var id = link.insert();
-    if (!id) stop('Role ' + name + ' could not be given to the user');
-    state.grants.push(String(id));
-    saveState();
+    if (!link.insert()) stop('Role ' + name + ' could not be given to the user');
     out.push('Role ' + name + ' on the user: created');
   }
 
@@ -278,10 +270,6 @@
       prop.setValue('type', 'boolean');
       prop.setValue('value', 'true');
       if (!prop.insert()) stop(label + 'could not be created');
-    }
-    if (!state.property) {
-      state.property = before === null ? 'created' : 'changed';
-      saveState();
     }
     out.push(label + (before === null ? 'created' : 'updated'));
   }
@@ -313,11 +301,6 @@
         stop('Role ' + CONFIG.role + ' exists and was not made by this script. ' +
           'Nothing was changed.');
       }
-      state = readState(text);
-      // A rule somebody deleted by hand is made again.
-      state.rules = state.rules.filter(function (id) {
-        return find('sys_security_acl', 'sys_id', id);
-      });
     }
     var user = find('sys_user', 'user_name', CONFIG.user);
     if (!user) return;
@@ -337,13 +320,13 @@
     if (role) {
       out.push('Role ' + CONFIG.role + ': already there');
     } else {
-      state = { users: [], grants: [], rules: [], property: '' };
       role = new GlideRecord('sys_user_role');
       role.initialize();
       role.setValue('name', CONFIG.role);
-      role.setValue('description', CONFIG.mark + ' ' + JSON.stringify(state));
+      role.setValue('description', CONFIG.mark);
       if (!role.insert()) stop('Role ' + CONFIG.role + ' could not be created');
-      saveState();
+      role = find('sys_user_role', 'name', CONFIG.role);
+      if (!role) stop('Role ' + CONFIG.role + ' is gone after saving');
       out.push('Role ' + CONFIG.role + ': created');
     }
     for (var t = 0; t < CONFIG.tables.length; t++) {

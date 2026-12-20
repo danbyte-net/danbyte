@@ -39,11 +39,8 @@ def build_scripts(user: str) -> dict[str, str]:
     """``setup`` and ``undo`` for one integration user name."""
     if not valid_user_name(user):
         raise ValueError("Use up to 40 letters, digits, dots, dashes or underscores.")
-    shared = {"role": ROLE, "mark": MARK, "property": PROPERTY}
-    return {
-        "setup": _render("setup", {
-            "user": user, "roles": GRANT_ROLES, "tables": READ_TABLES, **shared,
-        }),
-        # Works from what the setup script recorded, so it needs no name.
-        "undo": _render("undo", shared),
+    config = {
+        "user": user, "roles": GRANT_ROLES, "tables": READ_TABLES,
+        "role": ROLE, "mark": MARK, "property": PROPERTY,
     }
+    return {name: _render(name, config) for name in ("setup", "undo")}

@@ -1,10 +1,15 @@
 // Undoes the Danbyte setup for ServiceNow. Safe to run more than once.
 // Run in System Definition > Scripts - Background, scope global, as an admin
-// elevated to security_admin. Removes only what the setup script made.
+// elevated to security_admin. Removes Danbyte's role and the read rules that
+// ask for that role alone. The user and the sign-in setting are kept.
 (function () {
   var CONFIG = __DANBYTE_CONFIG__;
   var out = [];
   var left = false;
+
+  function same(a, b) {
+    return String(a) === String(b);
+  }
 
   function find(table, field, value) {
     var gr = new GlideRecord(table);
@@ -26,43 +31,48 @@
     }
   }
 
-  function readState(role) {
-    var text = String(role.getValue('description') || '');
-    if (text.indexOf(CONFIG.mark) !== 0) return null;
-    try {
-      var value = JSON.parse(text.substring(CONFIG.mark.length));
-      if (value && value.users && value.grants) return value;
-    } catch (e) {
-      // Reported by the caller.
-    }
-    return null;
-  }
-
-  function removeRules(ids) {
-    for (var i = 0; i < ids.length; i++) {
-      var rule = find('sys_security_acl', 'sys_id', ids[i]);
-      remove('sys_security_acl', ids[i],
-        'Read rule' + (rule ? ' ' + rule.getValue('name') : ''));
-    }
-  }
-
-  function undoProperty(made) {
-    var label = 'Client credentials sign-in';
-    var prop = find('sys_properties', 'name', CONFIG.property);
-    if (!made) {
-      out.push(label + ': kept, it was on before');
-    } else if (!prop || prop.getValue('value') !== 'true') {
-      out.push(label + ': already off');
-    } else if (made === 'created') {
-      remove('sys_properties', prop.getUniqueValue(), label);
-    } else {
-      prop.setValue('value', 'false');
-      if (prop.update()) {
-        out.push(label + ': turned off');
-      } else {
-        left = true;
-        out.push(label + ': COULD NOT BE TURNED OFF');
+  // Danbyte's rules: a read rule on one of its tables, for its role alone.
+  function ourRules(name, roleId) {
+    var ids = [];
+    var gr = new GlideRecord('sys_security_acl');
+    gr.addQuery('name', name);
+    gr.query();
+    while (gr.next()) {
+      if (!same(gr.getValue('name'), name) ||
+          gr.getDisplayValue('operation') !== 'read' ||
+          gr.getDisplayValue('type') !== 'record') continue;
+      var mine = false;
+      var others = false;
+      var link = new GlideRecord('sys_security_acl_role');
+      link.addQuery('sys_security_acl', gr.getUniqueValue());
+      link.query();
+      while (link.next()) {
+        if (!same(link.getValue('sys_security_acl'), gr.getUniqueValue())) continue;
+        if (same(link.getValue('sys_user_role'), roleId)) mine = true;
+        else others = true;
       }
+      if (mine && !others) ids.push(gr.getUniqueValue());
+    }
+    return ids;
+  }
+
+  function removeRules(name, roleId) {
+    var ids = ourRules(name, roleId);
+    for (var i = 0; i < ids.length; i++) {
+      remove('sys_security_acl', ids[i], 'Read rule ' + name);
+    }
+  }
+
+  function removeGrants(roleId) {
+    var ids = [];
+    var link = new GlideRecord('sys_user_has_role');
+    link.addQuery('role', roleId);
+    link.query();
+    while (link.next()) {
+      if (same(link.getValue('role'), roleId)) ids.push(link.getUniqueValue());
+    }
+    for (var i = 0; i < ids.length; i++) {
+      remove('sys_user_has_role', ids[i], 'Role ' + CONFIG.role + ' on a user');
     }
   }
 
@@ -73,7 +83,7 @@
     link.addQuery('sys_user_role', roleId);
     link.query();
     while (link.next()) {
-      if (link.getValue('sys_user_role') === roleId &&
+      if (same(link.getValue('sys_user_role'), roleId) &&
           find('sys_security_acl', 'sys_id', link.getValue('sys_security_acl'))) {
         return true;
       }
@@ -89,37 +99,31 @@
       return;
     }
     var role = find('sys_user_role', 'name', CONFIG.role);
-    var state = role && readState(role);
-    if (role && !state) {
-      out.push('STOPPED: Role ' + CONFIG.role + ' does not say what the setup ' +
-        'script made. Nothing was changed.');
-      return;
-    }
     if (!role) {
       out.push('Nothing to undo');
       return;
     }
-    removeRules(state.rules || []);
-    var i;
-    for (i = 0; i < state.grants.length; i++) {
-      remove('sys_user_has_role', state.grants[i], 'Role on the user');
+    if (String(role.getValue('description') || '').indexOf(CONFIG.mark) !== 0) {
+      out.push('STOPPED: Role ' + CONFIG.role + ' was not made by the setup ' +
+        'script. Nothing was changed.');
+      return;
     }
-    for (i = 0; i < state.users.length; i++) {
-      var user = find('sys_user', 'sys_id', state.users[i]);
-      remove('sys_user', state.users[i],
-        'User' + (user ? ' ' + user.getValue('user_name') : ''));
+    var roleId = role.getUniqueValue();
+    for (var i = 0; i < CONFIG.tables.length; i++) {
+      removeRules(CONFIG.tables[i], roleId);
+      removeRules(CONFIG.tables[i] + '.*', roleId);
     }
-    if (!state.users.length) out.push('User: kept, it was there before');
-    undoProperty(state.property);
-    // The role records what was made, so it goes last.
     if (left) {
       out.push('Role ' + CONFIG.role + ': kept, run this again');
-    } else if (usedElsewhere(role.getUniqueValue())) {
+    } else if (usedElsewhere(roleId)) {
       left = true;
       out.push('Role ' + CONFIG.role + ': KEPT, another access rule uses it');
     } else {
-      remove('sys_user_role', role.getUniqueValue(), 'Role ' + CONFIG.role);
+      removeGrants(roleId);
+      remove('sys_user_role', roleId, 'Role ' + CONFIG.role);
     }
+    out.push('User ' + CONFIG.user + ': kept, delete it if nothing else uses it');
+    out.push('Client credentials sign-in: kept, other integrations may use it');
     out.push(left ? 'NOT FINISHED' : 'DONE');
   }
 

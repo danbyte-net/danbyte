@@ -60,14 +60,11 @@ of every record. Without the other two, columns have no types.
 
 ### Undoing it
 
-The **Undo** tab has a script that removes what the setup script made, also
-elevated to `security_admin`. The setup script keeps that record in the
-description of the role `danbyte_read`, so don't edit it.
+The **Undo** tab has a script that removes the role `danbyte_read` and the read
+rules that ask for that role alone, also elevated to `security_admin`.
 
-- A user, role or property from before stays. A property that was `false` is
-  set back. A name or identity type filled in on an existing user stays.
-- Turning the property off also stops other integrations that came to rely on
-  client credentials.
+- The user stays, with `cmdb_read`. Delete it if nothing else uses it.
+- The sign-in setting stays on: other integrations may rely on it.
 - The role stays while another access rule uses it.
 - The OAuth application is yours to delete.
 
