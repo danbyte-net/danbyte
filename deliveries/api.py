@@ -365,9 +365,12 @@ class DeliveryViewSet(TenantScopedViewSet):
                 if services._is_uuid(raw) else None)
         if site is None:
             raise ValidationError({"site": "Not a site in this tenant."})
+        from auth_api.avatars import avatar_for
+
         people, groups = notify.candidates(tenant, site)
         return Response({
-            "people": [{"id": u.pk, "name": u.get_full_name() or u.get_username()}
+            "people": [{"id": u.pk, "name": u.get_full_name() or u.get_username(),
+                        "avatar": avatar_for(u)}
                        for u in people],
             "groups": [{"id": g.pk, "name": g.name} for g in groups],
         })

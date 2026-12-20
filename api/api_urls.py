@@ -18,6 +18,7 @@ from agents.views import mcp as agent_mcp
 from audit.api import ChangeLogViewSet, JournalEntryViewSet
 from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs
 from auth_api import views as auth_views
+from auth_api.avatar_api import MyAvatar
 from auth_api import working_site_api
 from auth_api.api import (
     GroupViewSet,
@@ -872,6 +873,7 @@ urlpatterns = [
          name="working-site-object"),
     path("timezones/", auth_views.timezones_json, name="timezones"),
     path("me/prefs/", auth_views.me_prefs, name="me-prefs"),
+    path("me/avatar/", MyAvatar.as_view(), name="me-avatar"),
     path("notifications/", core_notifications.notifications, name="notifications"),
     path("notifications/read/", core_notifications.notifications_read,
          name="notifications-read"),

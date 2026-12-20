@@ -13,12 +13,8 @@ import {
 
 import { type PlanningPriority, type PlanningTask } from "@/lib/api"
 import { daysBetween, useDateFormat } from "@/lib/datetime"
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarGroup,
-  AvatarGroupCount,
-} from "@/components/ui/avatar"
+import { AvatarGroup, AvatarGroupCount } from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/user-avatar"
 import { ObjectChip, slugFromObjectType } from "./object-chip"
 
 // Priority reads as a labelled badge, never a colored dot: the icon carries the
@@ -62,13 +58,6 @@ export function PriorityBadge({ priority }: { priority: PlanningPriority }) {
       <Icon className="h-3 w-3" /> {p.label}
     </span>
   )
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/)
-  return parts.length > 1
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : name.slice(0, 2).toUpperCase()
 }
 
 /** Schedule wording that answers "when?" without opening the card: how far off
@@ -184,14 +173,15 @@ export function TaskCard({
             >
               <AvatarGroup className="shrink-0">
                 {task.assignee_detail.slice(0, 3).map((a) => (
-                  <Avatar key={a.id} size="sm">
-                    <AvatarFallback className="text-[9px]">
-                      {initials(a.username)}
-                    </AvatarFallback>
-                  </Avatar>
+                  <UserAvatar
+                    key={a.id}
+                    name={a.display_name || a.username}
+                    avatar={a.avatar}
+                    id={a.id}
+                  />
                 ))}
                 {task.assignee_detail.length > 3 && (
-                  <AvatarGroupCount>
+                  <AvatarGroupCount className="size-6 text-[9px]">
                     +{task.assignee_detail.length - 3}
                   </AvatarGroupCount>
                 )}

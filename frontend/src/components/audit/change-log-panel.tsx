@@ -13,6 +13,7 @@ import { DataTable, SortHeader } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
+import { UserName } from "@/components/user-avatar"
 
 const ACTION_VARIANT: Record<
   ChangeAction,
@@ -39,7 +40,12 @@ const COLUMNS: ColumnDef<ChangeLogEntry>[] = [
     id: "user",
     accessorFn: (e) => e.user_name || "system",
     header: ({ column }) => <SortHeader column={column} label="User" />,
-    cell: ({ row }) => row.original.user_name || "system",
+    cell: ({ row }) => (
+      <UserName
+        name={row.original.user_name || "system"}
+        avatar={row.original.user_avatar}
+      />
+    ),
   },
   {
     id: "action",

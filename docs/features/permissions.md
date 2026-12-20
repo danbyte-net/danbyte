@@ -473,6 +473,36 @@ relay. If the deployment has no mail server of its own, they use the
 tenant's instead so they still arrive - set up deployment email to keep
 them out of tenant relays.
 
+## Avatars
+
+Everyone shows as a round avatar wherever Danbyte names them: the sidebar,
+who else is on a page, task cards and the board's assignee strip, the **Also
+tell** picker, people pickers, the users list, and the change log and journal.
+
+- **Colour.** Each person has one of twelve colours. Until they pick one it
+  follows from their account id, so it is the same on every page and every
+  browser. Pick your own under **Preferences → Picture**.
+- **Picture.** Upload a PNG, JPEG, GIF or WebP of up to 5 MB under
+  **Preferences → Picture**. Danbyte crops it to the middle square, scales it
+  to 256 pixels and saves a new WebP file, so the original's metadata (camera,
+  GPS position) is not kept. Pictures with more than 40 million pixels are
+  refused. **Remove** goes back to initials on the colour.
+- **Who sees it.** Pictures are served only to signed-in users, under a random
+  file name. A person's avatar appears only where that person is already
+  shown to you.
+- **Removing someone else's.** Anyone who may change users removes a picture
+  on the user's edit page (**Remove picture**). Nobody can set a picture for
+  someone else.
+
+The API: `GET /api/me/` carries `id`, `display_name` and `avatar`
+(`{color, url}`, `url` null without a picture). `POST /api/me/avatar/` with a
+multipart `file` sets your picture, `DELETE` removes it, and `PATCH
+{"color": "teal"}` picks your colour (`""` goes back to the derived one).
+`DELETE /api/users/<id>/avatar/` removes another person's picture. People
+lists (`/api/people/`, `/api/users/`, task assignees, delivery recipients,
+presence) carry `avatar`; change log entries carry `user_avatar` and journal
+notes `author_avatar`.
+
 ## Passwords
 
 ### Changing your own password

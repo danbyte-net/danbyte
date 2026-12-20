@@ -530,15 +530,21 @@ class ChangeLogSerializer(serializers.ModelSerializer):
     change_count = serializers.SerializerMethodField()
     changes = serializers.SerializerMethodField()
     object_exists = serializers.SerializerMethodField()
+    user_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = ChangeLogEntry
         fields = [
-            "id", "timestamp", "user_name", "action", "action_display",
+            "id", "timestamp", "user_name", "user_avatar", "action", "action_display",
             "object_type", "object_label", "object_id", "object_repr",
             "object_exists", "changes", "change_count", "request_id", "via",
             "cause",
         ]
+
+    def get_user_avatar(self, obj) -> dict | None:
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj.user) if obj.user_id else None
 
     def get_change_count(self, obj) -> int:
         return len(obj.changes or {})
@@ -758,7 +764,7 @@ class ChangeLogDetailSerializer(ChangeLogSerializer):
 
 
 class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = ChangeLogEntry.objects.select_related("user").all()
+    queryset = ChangeLogEntry.objects.select_related("user__profile").all()
     serializer_class = ChangeLogSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
@@ -859,14 +865,20 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
 class JournalEntrySerializer(serializers.ModelSerializer):
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
     can_edit = serializers.SerializerMethodField()
+    author_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
         fields = [
             "id", "object_type", "object_id", "kind", "kind_display",
-            "comments", "author_name", "created_at", "updated_at", "can_edit",
+            "comments", "author_name", "author_avatar", "created_at", "updated_at", "can_edit",
         ]
         read_only_fields = ["id", "author_name", "created_at", "updated_at"]
+
+    def get_author_avatar(self, obj) -> dict | None:
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj.created_by) if obj.created_by_id else None
 
     def get_can_edit(self, obj) -> bool:
         user = getattr(self.context.get("request"), "user", None)
@@ -902,7 +914,7 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_queryset(self):
-        qs = JournalEntry.objects.select_related("created_by")
+        qs = JournalEntry.objects.select_related("created_by__profile")
         p = self.request.query_params
         otype, oid = p.get("object_type"), p.get("object_id")
         tenant = _get_active_tenant(self.request)

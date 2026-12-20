@@ -4,10 +4,10 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
-import type { DeliverySendResult } from "@/lib/api"
+import type { DeliverySendResult, UserAvatarInfo } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { useEquipmentChanged, useStatusOptions } from "@/lib/site-equipment"
-import { X } from "lucide-react"
+import { Users, X } from "lucide-react"
 import {
   Field,
   FormDate,
@@ -30,6 +30,7 @@ import {
 import { SimpleTable } from "@/components/ui/simple-table"
 import { Badge } from "@/components/ui/badge"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
+import { UserAvatar } from "@/components/user-avatar"
 import { useOnTheWayMap } from "@/components/delivery-bits"
 
 /** A device or stock part to send. */
@@ -397,11 +398,28 @@ interface TellPick {
   id: number
   value: string
   label: string
+  avatar?: UserAvatarInfo
 }
 
 interface Recipients {
-  people: { id: number; name: string }[]
+  people: { id: number; name: string; avatar?: UserAvatarInfo }[]
   groups: { id: number; name: string }[]
+}
+
+const TELL_TABS = [
+  { value: "u", label: "People" },
+  { value: "g", label: "Groups" },
+]
+
+/** The person's avatar or a group's icon, in the same slot so rows line up. */
+function TellIcon({ pick }: { pick: TellPick }) {
+  return pick.kind === "u" ? (
+    <UserAvatar name={pick.label} avatar={pick.avatar} id={pick.id} size="sm" />
+  ) : (
+    <span className="flex size-5 items-center justify-center text-muted-foreground">
+      <Users className="size-3.5" />
+    </span>
+  )
 }
 
 /** People and groups at the destination to tell besides its local IT. */
@@ -425,17 +443,18 @@ function TellField({
     retry: false,
   })
   const picks: TellPick[] = [
-    ...(q.data?.groups ?? []).map((g) => ({
-      kind: "g" as const,
-      id: g.id,
-      value: `g:${g.id}`,
-      label: `${g.name} · group`,
-    })),
     ...(q.data?.people ?? []).map((p) => ({
       kind: "u" as const,
       id: p.id,
       value: `u:${p.id}`,
       label: p.name,
+      avatar: p.avatar,
+    })),
+    ...(q.data?.groups ?? []).map((g) => ({
+      kind: "g" as const,
+      id: g.id,
+      value: `g:${g.id}`,
+      label: g.name,
     })),
   ]
   const taken = new Set(value.map((v) => v.value))
@@ -445,7 +464,13 @@ function TellField({
         <MultiCombobox
           options={picks
             .filter((p) => !taken.has(p.value))
-            .map((p) => ({ value: p.value, label: p.label }))}
+            .map((p) => ({
+              value: p.value,
+              label: p.label,
+              tab: p.kind,
+              icon: <TellIcon pick={p} />,
+            }))}
+          tabs={TELL_TABS}
           onAdd={(picked) => {
             const byValue = new Map(picks.map((p) => [p.value, p]))
             onChange([
@@ -461,7 +486,17 @@ function TellField({
         {value.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {value.map((v) => (
-              <Badge key={v.value} variant="secondary" className="gap-1">
+              <Badge key={v.value} variant="secondary" className="gap-1 pl-1">
+                {v.kind === "u" ? (
+                  <UserAvatar
+                    name={v.label}
+                    avatar={v.avatar}
+                    id={v.id}
+                    size="xs"
+                  />
+                ) : (
+                  <Users className="size-3 text-muted-foreground" />
+                )}
                 {v.label}
                 <button
                   type="button"

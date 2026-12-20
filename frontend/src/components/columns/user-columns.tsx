@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 
 import type { RBACUser } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import { UserAvatar } from "@/components/user-avatar"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -49,6 +50,15 @@ export function buildUserColumns(
           params={{ id: String(row.original.id) }}
           className="link flex items-center gap-2 font-mono text-xs font-medium"
         >
+          <UserAvatar
+            name={
+              `${row.original.first_name} ${row.original.last_name}`.trim() ||
+              row.original.username
+            }
+            avatar={row.original.avatar}
+            id={row.original.id}
+            size="sm"
+          />
           {row.original.username}
           {row.original.is_superuser && (
             <Badge variant="warning" className="text-[10px]">

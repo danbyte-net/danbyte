@@ -131,7 +131,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -2430,7 +2430,6 @@ function UserMenu() {
   const navigate = useNavigate()
   const name = me.username || "Account"
   const email = me.email || ""
-  const initials = name.slice(0, 2).toUpperCase()
 
   // Running Danbyte version - a neat footer in the menu. system/info is
   // users.manage-gated, so only show it to those who can see it.
@@ -2461,9 +2460,12 @@ function UserMenu() {
           size="lg"
           className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
         >
-          <Avatar className="h-8 w-8 rounded-lg">
-            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-          </Avatar>
+          <UserAvatar
+            name={me.display_name || name}
+            avatar={me.avatar}
+            id={me.id}
+            size="lg"
+          />
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">{name}</span>
             {email && <span className="truncate text-xs">{email}</span>}

@@ -200,6 +200,7 @@ def me_json(request):
         effective_ui,
     )
     from core.models import DeploymentSettings, TenantSettings
+    from .avatars import avatar_for
     from .permissions import can_manage_deployment
     from .rbac import editable_sites, effective_actions
     from .user_prefs import datetime_prefs
@@ -235,7 +236,10 @@ def me_json(request):
 
     return JsonResponse({
         "is_authenticated": True,
+        "id": user.pk,
         "username": user.get_username(),
+        "display_name": user.get_full_name() or user.get_username(),
+        "avatar": avatar_for(user),
         "email": user.email,
         "is_staff": user.is_staff,
         "is_superuser": user.is_superuser,

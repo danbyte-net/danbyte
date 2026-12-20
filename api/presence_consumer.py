@@ -14,6 +14,7 @@ from urllib.parse import parse_qs
 from asgiref.sync import async_to_sync
 from channels.generic.websocket import JsonWebsocketConsumer
 
+from auth_api.avatars import avatar_for
 from core import presence
 
 VALID_MODES = {"viewing", "editing"}
@@ -95,6 +96,7 @@ class PresenceConsumer(JsonWebsocketConsumer):
         presence.heartbeat(
             self.tenant_id, self.object_type, self.object_id,
             user_id=self.user.id, name=_display_name(self.user), mode=self.mode,
+            avatar=avatar_for(self.user),
         )
 
     def _broadcast(self):

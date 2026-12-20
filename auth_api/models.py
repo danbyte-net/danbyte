@@ -23,6 +23,12 @@ from core.models import TimestampedModel
 from monitoring.secrets import EncryptedJSONField
 
 
+def avatar_upload_to(instance, filename) -> str:
+    """A random name: the file is reachable only by its path, so the path
+    must not be guessable from the user."""
+    return f"avatars/{uuid.uuid4().hex}.webp"
+
+
 class UserProfile(TimestampedModel):
     ROLE_CHOICES = [
         ("reader", "Reader - view only"),
@@ -114,6 +120,19 @@ class UserProfile(TimestampedModel):
     # once: anything at or before this step is refused, so a code seen over a
     # shoulder or in a log can't be replayed inside its window.
     totp_last_used_step = models.BigIntegerField(null=True, blank=True, editable=False)
+
+    # ─── Avatar ─────────────────────────────────────────────────────────
+    # A 256px square WebP re-encoded on upload (auth_api.avatars), under a
+    # random name in media/avatars/, served only to signed-in users. Blank =
+    # initials on the colour below.
+    avatar = models.FileField(
+        upload_to=avatar_upload_to, max_length=255, blank=True,
+        default="", db_default="",
+    )
+    # A key of auth_api.avatars.PALETTE; blank = derived from the user id.
+    avatar_color = models.CharField(
+        max_length=16, blank=True, default="", db_default="",
+    )
 
     class Meta:
         ordering = ["user__username"]

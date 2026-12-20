@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { apiAll } from "@/lib/api-all"
+import type { UserAvatarInfo } from "@/lib/api"
 
 /** Tenant members, for pickers outside user administration (notification
  *  subscriptions, script sharing, a site editor's viewer invite).
@@ -13,6 +14,7 @@ export interface Person {
   display_name: string
   email: string | null
   has_email: boolean
+  avatar?: UserAvatarInfo
 }
 
 /** A group with members in the active tenant. */

@@ -76,6 +76,16 @@ class TaskAssigneeSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     username = serializers.CharField()
     email = serializers.EmailField(allow_blank=True)
+    display_name = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+
+    def get_display_name(self, obj) -> str:
+        return obj.get_full_name() or obj.get_username()
+
+    def get_avatar(self, obj) -> dict | None:
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj)
 
 
 class TaskLinkSerializer(TenantScopedModelSerializer):

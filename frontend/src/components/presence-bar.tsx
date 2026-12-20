@@ -1,17 +1,11 @@
 import { type PresentUser } from "@/lib/api"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/user-avatar"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/)
-  const chars = parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)
-  return chars.toUpperCase()
-}
 
 // A discreet "who else is here" row for the global top bar. Overlapping
 // initial-pucks; an editing user gets a brand-colored ring and the label turns
@@ -38,23 +32,17 @@ export function PresenceBar({
         {present.slice(0, 5).map((p) => (
           <Tooltip key={p.user_id}>
             <TooltipTrigger asChild>
-              <Avatar
-                className={cn(
-                  "h-6 w-6 ring-2 ring-background",
-                  p.mode === "editing" && "ring-primary"
-                )}
-              >
-                <AvatarFallback
+              <span className="inline-flex">
+                <UserAvatar
+                  name={p.name}
+                  avatar={p.avatar}
+                  id={p.user_id}
                   className={cn(
-                    "text-[9px] font-medium",
-                    p.mode === "editing"
-                      ? "bg-primary/15 text-primary"
-                      : "bg-muted text-muted-foreground"
+                    "ring-2 ring-background",
+                    p.mode === "editing" && "ring-primary"
                   )}
-                >
-                  {initials(p.name)}
-                </AvatarFallback>
-              </Avatar>
+                />
+              </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" variant="panel">
               <span className="font-medium">{p.name}</span>

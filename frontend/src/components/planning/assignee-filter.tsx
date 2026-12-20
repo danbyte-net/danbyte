@@ -1,8 +1,8 @@
 import { CircleDashed } from "lucide-react"
 
-import { type PlanningTask } from "@/lib/api"
+import type { PlanningTask, UserAvatarInfo } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/user-avatar"
 import {
   Tooltip,
   TooltipContent,
@@ -21,15 +21,6 @@ function shortName(username: string): string {
   return at > 0 ? username.slice(0, at) : username
 }
 
-function initials(name: string): string {
-  const parts = shortName(name)
-    .trim()
-    .split(/[\s._-]+/)
-  return parts.length > 1
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : name.slice(0, 2).toUpperCase()
-}
-
 /** Who is working on this board, as faces in the header. Clicking one filters
  * the board to their tasks - the board-level answer to "who has what", which
  * per-card avatars alone can't give you. Derived from the tasks already loaded,
@@ -44,14 +35,17 @@ export function AssigneeFilterStrip({
   onChange: (v: AssigneeFilter) => void
 }) {
   const { me } = useMe()
-  const byId = new Map<number, { username: string; count: number }>()
+  const byId = new Map<
+    number,
+    { username: string; avatar?: UserAvatarInfo; count: number }
+  >()
   let unassigned = 0
   for (const t of tasks) {
     if (t.assignee_detail.length === 0) unassigned++
     for (const a of t.assignee_detail) {
       const hit = byId.get(a.id)
       if (hit) hit.count++
-      else byId.set(a.id, { username: a.username, count: 1 })
+      else byId.set(a.id, { username: a.username, avatar: a.avatar, count: 1 })
     }
   }
   if (byId.size === 0 && unassigned === 0) return null
@@ -90,11 +84,11 @@ export function AssigneeFilterStrip({
                 aria-label={`${p.username}, ${p.count} task${p.count === 1 ? "" : "s"}`}
                 onClick={() => onChange(active ? null : id)}
               >
-                <Avatar size="sm">
-                  <AvatarFallback className="text-[9px]">
-                    {initials(p.username)}
-                  </AvatarFallback>
-                </Avatar>
+                <UserAvatar
+                  name={shortName(p.username)}
+                  avatar={p.avatar}
+                  id={id}
+                />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom">

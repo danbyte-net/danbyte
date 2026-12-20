@@ -153,6 +153,12 @@ class PersonSerializer(serializers.Serializer):
     display_name = serializers.SerializerMethodField()
     email = serializers.SerializerMethodField()
     has_email = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+
+    def get_avatar(self, obj) -> dict | None:
+        from .avatars import avatar_for
+
+        return avatar_for(obj)
 
     def get_display_name(self, obj) -> str:
         return f"{obj.first_name} {obj.last_name}".strip() or obj.username
@@ -210,7 +216,7 @@ class _PersonBase(_PeopleBase):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return get_user_model().objects.none()
-        qs = tenant_members(self.tenant, self.request.user)
+        qs = tenant_members(self.tenant, self.request.user).select_related("profile")
         s = self._search()
         if s:
             q = (

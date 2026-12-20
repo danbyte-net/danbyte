@@ -456,9 +456,19 @@ export interface DateTimeSettings {
 
 // ─── Identity + permissions (GET /auth/me/) ─────────────────────────────
 // Anonymous callers get { is_authenticated: false, perms: [] }.
+/** A person's avatar: a palette key and their picture, if they set one.
+ * Rides on every read shape that names a person (`lib/avatar.ts`). */
+export interface UserAvatarInfo {
+  color: string
+  url: string | null
+}
+
 export interface Me {
   is_authenticated: boolean
+  id?: number
   username?: string
+  display_name?: string
+  avatar?: UserAvatarInfo
   email?: string
   is_staff?: boolean
   is_superuser?: boolean
@@ -634,6 +644,7 @@ export interface RBACUser {
   auth_source: "local" | "ldap" | "sso"
   require_mfa: boolean
   mfa_active: boolean
+  avatar?: UserAvatarInfo
 }
 
 export interface RBACUserWritePayload {
@@ -11294,6 +11305,7 @@ export interface JournalEntry {
   kind_display: string
   comments: string
   author_name: string
+  author_avatar?: UserAvatarInfo | null
   created_at: string
   updated_at: string
   can_edit: boolean
@@ -11316,6 +11328,7 @@ export interface ChangeLogEntry {
   id: string
   timestamp: string
   user_name: string
+  user_avatar?: UserAvatarInfo | null
   action: ChangeAction
   action_display: string
   object_type: string
@@ -12268,6 +12281,8 @@ export interface PlanningAssignee {
   id: number
   username: string
   email: string
+  display_name?: string
+  avatar?: UserAvatarInfo
 }
 
 // ─── Maintenance & outage events (issue #20) ─────────────────────────────
@@ -14224,6 +14239,7 @@ export interface PresentUser {
   name: string
   mode: PresenceMode
   since: number | null
+  avatar?: UserAvatarInfo | null
 }
 
 // ---- Background jobs (RQ queue admin) -------------------------------------

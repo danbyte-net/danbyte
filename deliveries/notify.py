@@ -85,6 +85,7 @@ def candidates(tenant, site) -> tuple[list, list]:
             group_ids |= {g.pk for g in p.groups.all()}
     # People through a grant of their own or through one of those groups.
     people = list(get_user_model().objects.filter(is_active=True)
+                  .select_related("profile")
                   .filter(Q(pk__in=user_ids) | Q(groups__in=group_ids))
                   .filter(Q(is_superuser=True) | member_q(tenant))
                   .distinct().order_by("first_name", "last_name", "username"))

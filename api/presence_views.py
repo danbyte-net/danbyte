@@ -26,6 +26,12 @@ from .views import _get_active_tenant
 VALID_MODES = {"viewing", "editing"}
 
 
+def avatar_for(user):
+    from auth_api.avatars import avatar_for as _avatar_for
+
+    return _avatar_for(user)
+
+
 def _display_name(user) -> str:
     full = (user.get_full_name() or "").strip()
     return full or user.get_username()
@@ -142,6 +148,7 @@ def presence_heartbeat(request):
     presence.heartbeat(
         tenant.id, ot, oid,
         user_id=request.user.id, name=_display_name(request.user), mode=mode,
+        avatar=avatar_for(request.user),
     )
     return Response(
         {"present": presence.present(tenant.id, ot, oid,

@@ -191,7 +191,7 @@ def _overdue_q() -> Q:
 class TaskViewSet(TenantScopedViewSet):
     queryset = (
         Task.objects.select_related("board", "status", "milestone", "assigned_group")
-        .prefetch_related("assignees", "labels")
+        .prefetch_related("assignees__profile", "labels")
         .order_by("weight", "created_at")
     )
     serializer_class = TaskSerializer

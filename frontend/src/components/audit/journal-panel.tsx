@@ -23,6 +23,7 @@ import {
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
 import { apiErrorToast } from "@/lib/api-toast"
+import { UserName } from "@/components/user-avatar"
 
 const KIND_VARIANT: Record<
   JournalKind,
@@ -181,7 +182,11 @@ function JournalRow({
         <Badge variant={KIND_VARIANT[e.kind]} className="capitalize">
           {e.kind_display}
         </Badge>
-        <span className="font-medium">{e.author_name || "system"}</span>
+        <UserName
+          name={e.author_name || "system"}
+          avatar={e.author_avatar}
+          className="font-medium"
+        />
         <TimeCell iso={e.created_at} />
         {e.can_edit && !editing && (
           <div className="ml-auto flex items-center gap-0.5">

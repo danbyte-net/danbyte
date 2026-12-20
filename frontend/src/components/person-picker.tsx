@@ -5,6 +5,7 @@ import type {
 } from "@/components/object-picker"
 import { PEOPLE_ENDPOINT } from "@/lib/people"
 import type { Person } from "@/lib/people"
+import { UserName } from "@/components/user-avatar"
 
 // A member of the active tenant, for pickers outside user administration
 // (a vulnerability exception's owner). Reads /api/people/, which lists the
@@ -31,7 +32,16 @@ export const PERSON_PICKER_SPEC: ObjectPickerSpec<Row, Row> = {
   searchHint: "Search people…",
   filters: [],
   columns: [
-    { header: "Name", cell: (p) => p.display_name || p.username },
+    {
+      header: "Name",
+      cell: (p) => (
+        <UserName
+          name={p.display_name || p.username}
+          avatar={p.avatar}
+          id={p.id}
+        />
+      ),
+    },
     {
       header: "Username",
       cell: (p) => <span className="font-mono text-xs">{p.username}</span>,

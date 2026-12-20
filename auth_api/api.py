@@ -104,6 +104,7 @@ class UserSerializer(serializers.ModelSerializer):
     auth_source = serializers.SerializerMethodField()
     require_mfa = serializers.SerializerMethodField()
     mfa_active = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
 
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     # When True (and no password is given), email the user a link to set their
@@ -134,6 +135,11 @@ class UserSerializer(serializers.ModelSerializer):
 
     def _profile(self, obj):
         return getattr(obj, "profile", None)
+
+    def get_avatar(self, obj) -> dict | None:
+        from .avatars import avatar_for
+
+        return avatar_for(obj)
 
     def get_tenants(self, obj):
         p = self._profile(obj)
@@ -278,7 +284,7 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "username", "email", "first_name", "last_name",
             "is_active", "is_superuser", "is_staff", "last_login", "date_joined",
             "groups", "tenants", "auth_source", "require_mfa", "mfa_active",
-            "password", "send_invite", "group_ids", "tenant_ids",
+            "avatar", "password", "send_invite", "group_ids", "tenant_ids",
             "set_auth_source", "set_require_mfa", "site_role",
         ]
         read_only_fields = ["id", "last_login", "date_joined"]
@@ -426,6 +432,21 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
         if why is not None:
             return Response({"detail": why}, status=status.HTTP_409_CONFLICT)
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["delete"], url_path="avatar")
+    def remove_avatar(self, request, pk=None):
+        """Remove this person's picture; they fall back to initials. Setting
+        someone else's picture is not offered: only the person uploads."""
+        from .avatars import avatar_for, clear_picture
+        from .models import UserProfile
+
+        user = self.get_object()
+        self._forbid_superuser_target(user)
+        profile = UserProfile.objects.filter(user=user).first()
+        if profile is not None:
+            clear_picture(profile)
+            user.profile = profile
+        return Response(avatar_for(user))
 
     @action(detail=True, methods=["post"], url_path="send-reset")
     def send_reset(self, request, pk=None):

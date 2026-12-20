@@ -28,7 +28,8 @@ def _key(tenant_id, object_type: str, object_id: str) -> str:
     return f"danbyte:presence:{tenant_id}:{object_type}:{object_id}"
 
 
-def heartbeat(tenant_id, object_type, object_id, *, user_id, name, mode) -> None:
+def heartbeat(tenant_id, object_type, object_id, *, user_id, name, mode,
+              avatar=None) -> None:
     """Record/refresh this user's presence on an object. Best-effort."""
     try:
         conn = _conn()
@@ -36,7 +37,8 @@ def heartbeat(tenant_id, object_type, object_id, *, user_id, name, mode) -> None
         conn.hset(
             key,
             str(user_id),
-            json.dumps({"name": name, "mode": mode, "ts": time.time()}),
+            json.dumps({"name": name, "mode": mode, "avatar": avatar,
+                        "ts": time.time()}),
         )
         conn.expire(key, HARD_TTL)
     except Exception:  # noqa: BLE001 - never break the request path
@@ -82,6 +84,7 @@ def present(tenant_id, object_type, object_id, *, exclude_user_id=None) -> list[
                 "user_id": uid,
                 "name": data.get("name") or "Someone",
                 "mode": data.get("mode") or "viewing",
+                "avatar": data.get("avatar"),
                 "since": data.get("ts"),
             }
         )

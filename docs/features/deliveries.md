@@ -128,7 +128,8 @@ site.
 
 **Also tell**, in the Send to site dialog, adds people and groups for this
 delivery, say *Network admins*: their mail reads "Anna Berg sent 3 devices
-your way". It offers whoever may see deliveries at the destination, so nobody
+your way". The list has a **People** and a **Groups** tab; ticks on both are
+added together, and people show with their [avatar](permissions.md#avatars). It offers whoever may see deliveries at the destination, so nobody
 gets a link they can't open; give someone access to the site and they are
 offered. The API lists them at `GET /api/deliveries/recipients/?site=` and
 takes `tell_user_ids` and `tell_group_ids` on send.

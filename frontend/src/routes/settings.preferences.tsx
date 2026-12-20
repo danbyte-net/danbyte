@@ -21,6 +21,7 @@ import { TwoFactorSection } from "@/components/two-factor-section"
 import { PasswordSection } from "@/components/password-section"
 import { ApiTokensSection } from "@/components/api-tokens-section"
 import { SidebarCard } from "@/components/settings/sidebar-card"
+import { PictureCard } from "@/components/settings/picture-card"
 import { WhatsNewPrefCard } from "@/components/settings/whats-new-cards"
 import { GuidesCard } from "@/components/setup/guides-card"
 import {
@@ -47,6 +48,7 @@ function PreferencesPage() {
         These apply to you only, not the whole tenant.
       </SettingsHeader>
       <SettingsGrid>
+        <PictureCard />
         <AppearanceCard />
         <TablesCard />
         <DatesCard />

@@ -30,6 +30,7 @@ import {
   useUrlPatch,
   useUrlText,
 } from "@/lib/use-url-state"
+import { UserName } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/audit-log")({
   // Declared so the filters survive navigation: params a route doesn't
@@ -310,7 +311,15 @@ function buildColumns(href: string): ColumnDef<ChangeLogEntry>[] {
       id: "user",
       accessorFn: (r) => r.user_name || "",
       header: ({ column }) => <SortHeader column={column} label="User" />,
-      cell: ({ row }) => row.original.user_name || "-",
+      cell: ({ row }) =>
+        row.original.user_name ? (
+          <UserName
+            name={row.original.user_name}
+            avatar={row.original.user_avatar}
+          />
+        ) : (
+          "-"
+        ),
     },
     {
       id: "via",

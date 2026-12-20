@@ -1,10 +1,16 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { api, type RBACUser, type UserAccessSummary } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
 import { UserForm } from "@/components/user-form"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Loading } from "@/components/loading"
+import { UserAvatar } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/users/$id_/edit")({
   component: EditUserPage,
@@ -50,6 +56,43 @@ function AccessSummary({ id }: { id: string }) {
   )
 }
 
+// A user administrator may take down someone's picture; only the person
+// uploads one.
+function PictureRow({ user }: { user: RBACUser }) {
+  const qc = useQueryClient()
+  const { canDo } = useMe()
+  const remove = useMutation({
+    mutationFn: () =>
+      api(`/api/users/${user.id}/avatar/`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success("Picture removed")
+      qc.invalidateQueries({ queryKey: ["user", user.id] })
+      qc.invalidateQueries({ queryKey: ["users"] })
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  if (!user.avatar?.url || !canDo("user", "change")) return null
+  return (
+    <div className="mb-4 flex items-center gap-3">
+      <UserAvatar
+        name={user.username}
+        avatar={user.avatar}
+        id={user.id}
+        size="lg"
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={remove.isPending}
+        onClick={() => remove.mutate()}
+      >
+        {remove.isPending ? "Removing…" : "Remove picture"}
+      </Button>
+    </div>
+  )
+}
+
 function EditUserPage() {
   const { id } = Route.useParams()
   const nav = useNavigate()
@@ -67,11 +110,12 @@ function EditUserPage() {
       ]}
       title="Edit user"
     >
-      {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {q.isLoading && <Loading />}
       {q.isError && <QueryError error={q.error} />}
       {q.data && (
         <>
           <AccessSummary id={id} />
+          <PictureRow user={q.data} />
           <UserForm
             user={q.data}
             onSaved={() => nav({ to: "/users" })}
