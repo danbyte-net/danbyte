@@ -70,6 +70,9 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
   )
   const [isClosed, setIsClosed] = useState(status?.is_closed ?? false)
   const [isPlanned, setIsPlanned] = useState(status?.is_planned ?? false)
+  const [pausesChecks, setPausesChecks] = useState(
+    status?.pauses_checks ?? false
+  )
   const [monitoringState, setMonitoringState] = useState(
     status?.monitoring_state ?? ""
   )
@@ -87,6 +90,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
     setSuppressesAlerts(status.suppresses_alerts)
     setIsClosed(status.is_closed)
     setIsPlanned(status.is_planned ?? false)
+    setPausesChecks(status.pauses_checks ?? false)
     setMonitoringState(status.monitoring_state)
     reset()
   }, [status, reset])
@@ -120,6 +124,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
         suppresses_alerts: suppressesAlerts,
         is_closed: isClosed,
         is_planned: isPlanned,
+        pauses_checks: isPlanned && pausesChecks,
         monitoring_state: monitoringState,
       }
       return saveObject<Status>({
@@ -279,6 +284,14 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
           checked={isPlanned}
           onChange={setIsPlanned}
         />
+        {isPlanned && (
+          <FormCheckbox
+            label="Pauses checks"
+            hint="no checks or alerts while it is on its way"
+            checked={pausesChecks}
+            onChange={setPausesChecks}
+          />
+        )}
       </FormSection>
       <FormFooter
         onCancel={onCancel}

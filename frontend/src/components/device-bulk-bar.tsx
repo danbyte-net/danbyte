@@ -1,7 +1,7 @@
 import { BulkExport } from "@/components/bulk-export"
 import { AddToSlaButton } from "@/components/monitoring/sla-add"
 import { useState } from "react"
-import { Rocket, Trash2, X } from "lucide-react"
+import { Rocket, Trash2, Truck, X } from "lucide-react"
 
 import { api } from "@/lib/api"
 import { DeployDialog as SharedDeployDialog } from "@/components/deploy-dialog"
@@ -12,6 +12,7 @@ import { PrintLabelButton } from "@/components/print-label-button"
 import { SafeBulkDeleteDialog } from "@/components/safe-bulk-delete-bar"
 import { ApplyProfileBulkButton } from "@/components/device-profile-bulk"
 import { reportExport, useObjectReport } from "@/components/object-report"
+import { SendToSiteDialog } from "@/components/send-to-site-dialog"
 
 // Floating action bar for /devices - appears when rows are selected: deploy
 // the selection to an automation target (Danbyte hands off to the runner; it
@@ -26,6 +27,8 @@ export interface DeviceBulkBarProps {
   canDelete?: boolean
   /** Offer Apply profile. */
   profiles?: boolean
+  /** Offer Send to site. */
+  canSend?: boolean
 }
 
 export function DeviceBulkBar({
@@ -34,8 +37,10 @@ export function DeviceBulkBar({
   canDeploy = true,
   canDelete = false,
   profiles = false,
+  canSend = false,
 }: DeviceBulkBarProps) {
   const [open, setOpen] = useState(false)
+  const [sending, setSending] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const report = useObjectReport("device")
   if (selected.length === 0) return null
@@ -56,6 +61,16 @@ export function DeviceBulkBar({
               onClick={() => setOpen(true)}
             >
               <Rocket className="mr-1 h-3 w-3" /> Deploy
+            </Button>
+          )}
+          {canSend && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              onClick={() => setSending(true)}
+            >
+              <Truck className="mr-1 h-3 w-3" /> Send to site
             </Button>
           )}
           {profiles && (
@@ -107,6 +122,22 @@ export function DeviceBulkBar({
         </div>
       </div>
       {report.dialog}
+      {sending && (
+        <SendToSiteDialog
+          rows={selected.map((d) => ({
+            id: d.id,
+            kind: "device" as const,
+            name: d.name,
+          }))}
+          fromSiteId={
+            new Set(selected.map((d) => d.site?.id)).size === 1
+              ? selected[0].site?.id
+              : null
+          }
+          onClose={() => setSending(false)}
+          onDone={onCleared}
+        />
+      )}
       {deleting && (
         <SafeBulkDeleteDialog
           ids={selected.map((d) => d.id)}

@@ -7,6 +7,7 @@ import { dash } from "@/components/cells/dash"
 import { expectedOnColumn } from "@/components/cells/expected-on"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { StatusBadge } from "@/components/status-badge"
+import { OnTheWay } from "@/components/delivery-bits"
 
 /** The Equipment tab of a site: devices and parts in one table, grouped by
  * where they stand (docs/models/site.md). */
@@ -106,6 +107,24 @@ export function buildSiteEquipmentColumns({
       const c = expectedOnColumn<Row>()
       return { ...c, meta: { ...c.meta, defaultHidden: false } }
     })(),
+    {
+      id: "delivery",
+      accessorFn: (r) => r.delivery?.from ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Delivery" />,
+      cell: ({ row }) =>
+        row.original.delivery ? (
+          <OnTheWay badge={row.original.delivery} compact />
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Delivery",
+        export: {
+          value: (r: Row) =>
+            r.delivery ? `#${r.delivery.numid ?? ""} ${r.delivery.from}` : "",
+        },
+      },
+    },
     text("order_ref", "Order", (r) => r.order_ref, "font-mono text-xs"),
     text(
       "serial_number",

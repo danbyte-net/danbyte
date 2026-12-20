@@ -199,6 +199,26 @@ function TenantSeparation() {
           hint="A local site editor may grant read-only access to the site(s) they edit - never editors, never other sites."
         />
       </SettingsCard>
+
+      <SettingsCard
+        title="Deliveries"
+        description="Sending equipment between sites."
+        onSave={() =>
+          save.mutate({ sites_may_send: form.sites_may_send ?? true })
+        }
+        dirty={
+          (form.sites_may_send ?? true) !== (server.sites_may_send ?? true)
+        }
+        saving={save.isPending}
+        saveLabel="Save deliveries"
+      >
+        <FormCheckbox
+          label="Sites may send to any site"
+          checked={form.sites_may_send ?? true}
+          onChange={(v) => set("sites_may_send", v)}
+          info="Off: sending also needs the right to change devices at the destination."
+        />
+      </SettingsCard>
     </SettingsGrid>
   )
 }

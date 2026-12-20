@@ -16,7 +16,15 @@ import { SpecSheetMenuItems } from "@/components/spec-sheet-button"
 import { useObjectReportItem } from "@/components/object-report"
 import { ShowOnSiteMap } from "@/components/show-on-site-map"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, Plus, RefreshCw, Cable as CableIcon } from "lucide-react"
+import {
+  ChevronDown,
+  Plus,
+  RefreshCw,
+  Truck,
+  Cable as CableIcon,
+} from "lucide-react"
+import { DeviceOnTheWay } from "@/components/delivery-bits"
+import { SendToSiteDialog } from "@/components/send-to-site-dialog"
 import { useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import type { ColumnDef } from "@tanstack/react-table"
@@ -294,6 +302,7 @@ export const Route = createFileRoute("/devices/$id")({
     cabled?: CableState
     sensor?: string
     state?: string
+    send?: boolean
   } & ReturnType<typeof vulnTabSearch> => ({
     // The Vulnerabilities tab's filters.
     ...vulnTabSearch(s),
@@ -316,6 +325,8 @@ export const Route = createFileRoute("/devices/$id")({
     // The monitoring bar's filter: `problem` or one state, on the
     // Monitoring tab's addresses and the Sensors tab's cards.
     ...(typeof s.state === "string" && s.state ? { state: s.state } : {}),
+    // Add device's "Send to another site": the dialog opens on arrival.
+    ...(s.send === true || s.send === "true" ? { send: true } : {}),
   }),
   component: DeviceDetail,
 })
@@ -353,6 +364,20 @@ function Body({ device: d }: { device: Device }) {
   const canDelete = objCan(d, "delete", canDo("device", "delete"))
   const [deleting, setDeleting] = useState<Device | null>(null)
   const [syncingType, setSyncingType] = useState(false)
+  const canSend = canDo("delivery", "add") && !!d.site
+  const search = Route.useSearch()
+  const sendParam = search.send
+  const [sending, setSendingState] = useState(!!sendParam && canSend)
+  const setSending = (open: boolean) => {
+    setSendingState(open)
+    if (!open && sendParam)
+      nav({
+        to: "/devices/$id",
+        params: { id: d.id },
+        search: { ...search, send: undefined },
+        replace: true,
+      })
+  }
   const report = useObjectReportItem("device", d.id, d.name)
   // The hook reads `?tab=` itself; seeding the *default* from the URL made
   // re-clicking the active tab clear the param and bounce you to Overview.
@@ -383,7 +408,6 @@ function Body({ device: d }: { device: Device }) {
   // excluded, or what is missing.
   const prtgOn = usePrtgEnabled()
   const hasPrtg = (prtgLinks.data ?? []).length > 0 || prtgOn
-  const search = Route.useSearch()
   const openSensor = search.sensor
   const selectSensor = useCallback(
     (sensor: string | null) =>
@@ -451,8 +475,13 @@ function Body({ device: d }: { device: Device }) {
         </>
       }
       more={
-        (canDo("device", "add") || (canEdit && d.device_type)) && (
+        (canDo("device", "add") || (canEdit && d.device_type) || canSend) && (
           <>
+            {canSend && (
+              <DropdownMenuItem onSelect={() => setSending(true)}>
+                <Truck className="h-3.5 w-3.5" /> Send to site
+              </DropdownMenuItem>
+            )}
             {canDo("device", "add") && (
               <CloneMenuItem to="/devices/new" search={{ clone: d.id }} />
             )}
@@ -483,6 +512,7 @@ function Body({ device: d }: { device: Device }) {
             <>
               <StatusBadge status={d.status} />
               <MonitoringHeaderBadge target={{ device: d.id }} />
+              <DeviceOnTheWay deviceId={d.id} />
               <HostVulnBadge
                 summary={d.vulnerability_summary}
                 kind="device"
@@ -798,6 +828,13 @@ function Body({ device: d }: { device: Device }) {
         />
       )}
       {report.dialog}
+      {sending && (
+        <SendToSiteDialog
+          rows={[{ id: d.id, kind: "device", name: d.name }]}
+          fromSiteId={d.site?.id}
+          onClose={() => setSending(false)}
+        />
+      )}
     </DetailShell>
   )
 }

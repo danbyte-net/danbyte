@@ -117,7 +117,16 @@ function NewDevicePage() {
                 })
               : nav({ to: "/devices" })
           }
-          onSaved={(d) => {
+          onSaved={(d, opts) => {
+            if (opts?.send) {
+              // Straight on to Send to site.
+              nav({
+                to: "/devices/$id",
+                params: { id: d.id },
+                search: { send: true },
+              })
+              return
+            }
             nav({ to: "/devices/$id", params: { id: d.id } })
             // The moment ports are wanted is right after creating the box.
             toast("Give it ports?", {

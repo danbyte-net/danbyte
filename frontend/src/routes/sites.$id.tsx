@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
 import { SiteDeleteDialog } from "@/components/site-delete-dialog"
+import { DeliveryContactsCard } from "@/components/delivery-contacts-card"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
 import { MiniMap } from "@/components/site-map/mini-map"
 import { ObjectImages } from "@/components/object-images"
@@ -817,6 +818,7 @@ function SiteOverview({
           </div>
         </section>
         <KvCard title="Scope" rows={scope} />
+        <DeliveryContactsCard siteId={s.id} siteName={s.name} />
         <CustomFieldValues
           model="site"
           values={s.custom_fields}
