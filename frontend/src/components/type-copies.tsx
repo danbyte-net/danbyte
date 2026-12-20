@@ -15,6 +15,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import {
   FormCheckbox,
+  FormCombobox,
   FormFooter,
   FormSelect,
   FormText,
@@ -185,7 +186,7 @@ export function CopyToSiteDialog({
               copy.mutate()
             }}
           >
-            <FormSelect
+            <FormCombobox
               label="Site"
               value={siteId}
               onChange={(v) => {
@@ -668,7 +669,7 @@ export function MoveMembersDialog({
             move.mutate()
           }}
         >
-          <FormSelect
+          <FormCombobox
             label="To"
             value={to}
             onChange={(v) => {
