@@ -5,7 +5,7 @@ import type {
 } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Field, FormCheckbox, FormSelect } from "@/components/forms"
+import { Field, FormCheckbox, FormCombobox } from "@/components/forms"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -70,7 +70,7 @@ export function DirectorySourceSelect({
 }) {
   if (!sources.length) return null
   return (
-    <FormSelect
+    <FormCombobox
       label="Directory groups from"
       info="At each sign-in, members of the group typed per row get its rights."
       value={value}

@@ -20,7 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { FormSelect, FormText } from "@/components/forms"
+import { FormCombobox, FormText } from "@/components/forms"
 import { QueryError } from "@/components/query-error"
 
 import {
@@ -176,13 +176,13 @@ function AddMappingDialog({
             m.mutate()
           }}
         >
-          <FormSelect
+          <FormCombobox
             label="Source"
             value={source}
             onChange={setSource}
             options={data.sources.map((s) => ({ value: s.id, label: s.name }))}
           />
-          <FormSelect
+          <FormCombobox
             label="Group"
             value={group}
             onChange={setGroup}
