@@ -194,7 +194,7 @@ export function buildConnectionsLayer(
     hit.bindTooltip(
       lineUtil
         ? `${escapeTip(tip)}<br>${escapeTip(utilTip(e.site_a.name, e.site_z.name, lineUtil))}`
-        : tip,
+        : escapeTip(tip),
       { sticky: true, direction: "top" }
     )
     hit.on("mouseover", () => visible.emphasis(true))

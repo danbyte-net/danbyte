@@ -195,10 +195,13 @@ export function buildDrawnCablesLayer(
     const tip = lineTip(c.label || "cable", "", c.capacity?.label)
     const [aName, zName] = c.ends ?? ["A", "Z"]
     const utilText = util ? escapeTip(utilTip(aName, zName, util)) : ""
-    hit.bindTooltip(util ? `${escapeTip(tip)}<br>${utilText}` : tip, {
-      sticky: true,
-      direction: "top",
-    })
+    hit.bindTooltip(
+      util ? `${escapeTip(tip)}<br>${utilText}` : escapeTip(tip),
+      {
+        sticky: true,
+        direction: "top",
+      }
+    )
     hit.on("click", (e: L.LeafletMouseEvent) => {
       L.DomEvent.stopPropagation(e)
       opts.onSelect?.(c.id)
