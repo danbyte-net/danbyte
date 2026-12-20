@@ -33,8 +33,9 @@
     return !decision || decision === 'allow';
   }
 
+  // By record id: ServiceNow rewrites a rule's description by itself.
   function isOurs(acl) {
-    return acl.getValue('description') === CONFIG.mark;
+    return state.rules.indexOf(String(acl.getUniqueValue())) !== -1;
   }
 
   // Read rules with exactly this name: Danbyte's, and one that was there.
@@ -50,7 +51,8 @@
       } else if (allows(gr)) {
         found.other = {
           operation: gr.getValue('operation'),
-          type: gr.getValue('type')
+          type: gr.getValue('type'),
+          decision: gr.isValidField('decision_type') && gr.getValue('decision_type')
         };
       }
     }
@@ -60,7 +62,10 @@
   function readState(text) {
     try {
       var value = JSON.parse(text.substring(CONFIG.mark.length));
-      if (value && value.users && value.grants) return value;
+      if (value && value.users && value.grants) {
+        value.rules = value.rules || [];
+        return value;
+      }
     } catch (e) {
       // Reported below.
     }
@@ -111,14 +116,27 @@
 
   function removeRule(aclId) {
     var gr = find('sys_security_acl', 'sys_id', aclId);
-    return !gr || gr.deleteRecord();
+    if (gr) gr.deleteRecord();
+    if (find('sys_security_acl', 'sys_id', aclId)) return false;
+    state.rules.splice(state.rules.indexOf(aclId), 1);
+    saveState();
+    return true;
   }
 
-  function failRule(name, aclId) {
+  function failRule(name, aclId, reason) {
     var gone = !aclId || removeRule(aclId);
-    stop('Could not create the read rule ' + name + '. ' +
-      (gone ? '' : 'Delete the unfinished rule by hand. ') +
-      'Elevate to security_admin and run this again.');
+    stop('Read rule ' + name + ': ' + reason + '. ' +
+      (gone ? 'The rule was not kept.' : 'Delete the unfinished rule by hand.'));
+  }
+
+  // What is wrong with Danbyte's rule, or nothing.
+  function wrongWith(acl, name) {
+    if (!acl) return 'it is gone after saving';
+    if (acl.getValue('name') !== name) {
+      return 'it was saved with the name ' + acl.getValue('name');
+    }
+    if (!isReadRule(acl)) return 'it was not saved as a read rule';
+    return '';
   }
 
   function setUpRule(name) {
@@ -144,26 +162,33 @@
       acl.setValue('name', name);
       acl.setValue('operation', rules.other.operation);
       acl.setValue('type', rules.other.type);
-      acl.setValue('description', CONFIG.mark);
-      if (acl.isValidField('decision_type')) acl.setValue('decision_type', 'allow');
+      if (rules.other.decision) acl.setValue('decision_type', rules.other.decision);
       // Off until it has its role: a rule without one could let anyone in.
       acl.setValue('active', false);
       id = acl.insert();
-      if (!id) failRule(name, null);
+      if (!id) {
+        failRule(name, null, 'ServiceNow refused it; check that you are still ' +
+          'elevated to security_admin');
+      }
+      id = String(id);
+      state.rules.push(id);
+      saveState();
     }
     var changed = limitToRole(id);
-    if (changed === null) failRule(name, id);
+    if (changed === null) failRule(name, id, 'its role could not be set');
     acl = find('sys_security_acl', 'sys_id', id);
-    if (!acl || acl.getValue('name') !== name || !isReadRule(acl) || !isOurs(acl)) {
-      failRule(name, id);
-    }
+    var wrong = wrongWith(acl, name);
+    if (wrong) failRule(name, id, wrong);
     if (!isOn(acl.getValue('active'))) {
       acl.setValue('active', true);
       acl.update();
       changed = true;
     }
     acl = find('sys_security_acl', 'sys_id', id);
-    if (!acl || !allows(acl) || limitToRole(id) !== false) failRule(name, id);
+    wrong = wrongWith(acl, name) ||
+      (allows(acl) ? '' : 'it could not be turned on') ||
+      (limitToRole(id) === false ? '' : 'it did not keep only its own role');
+    if (wrong) failRule(name, id, wrong);
     out.push(label + (!rules.ours ? 'created' : changed ? 'updated' : 'already there'));
   }
 
@@ -289,6 +314,10 @@
           'Nothing was changed.');
       }
       state = readState(text);
+      // A rule somebody deleted by hand is made again.
+      state.rules = state.rules.filter(function (id) {
+        return find('sys_security_acl', 'sys_id', id);
+      });
     }
     var user = find('sys_user', 'user_name', CONFIG.user);
     if (!user) return;
@@ -308,7 +337,7 @@
     if (role) {
       out.push('Role ' + CONFIG.role + ': already there');
     } else {
-      state = { users: [], grants: [], property: '' };
+      state = { users: [], grants: [], rules: [], property: '' };
       role = new GlideRecord('sys_user_role');
       role.initialize();
       role.setValue('name', CONFIG.role);

@@ -158,10 +158,42 @@ describe("setup script", () => {
     const sim = instance()
     sim.refuse.add("sys_security_acl_role")
     const out = sim.run(SETUP)
-    expect(out).toContain("STOPPED: Could not create the read rule")
+    expect(out).toContain(
+      "STOPPED: Read rule core_company: its role could not be set"
+    )
     expect(sim.db.sys_security_acl).toHaveLength(6)
     sim.refuse.clear()
     expect(sim.run(SETUP)).toContain("DONE")
+  })
+
+  it("goes on after a first run that made only the role", () => {
+    // As an earlier script left it: no list of rules in the record.
+    const sim = instance()
+    sim.add("sys_user_role", {
+      name: "danbyte_read",
+      description:
+        'Made by the Danbyte setup script. Do not edit. {"users":[],"grants":[],"property":""}',
+    })
+    const out = sim.run(SETUP)
+    expect(out).toContain("Role danbyte_read: already there")
+    expect(out.match(/Read rule .*: created/g)).toHaveLength(6)
+    expect(out).toContain("DONE")
+    expect(sim.run(UNDO)).toContain("DONE")
+    expect(sim.db.sys_security_acl).toHaveLength(6)
+  })
+
+  it("makes a rule again that somebody deleted", () => {
+    const sim = instance()
+    sim.run(SETUP)
+    const gone = sim.db.sys_security_acl.filter(
+      (a) => a.name === "core_company"
+    )
+    sim.db.sys_security_acl = sim.db.sys_security_acl.filter(
+      (a) => a !== gone[1]
+    )
+    expect(sim.run(SETUP)).toContain("Read rule core_company: created")
+    sim.run(UNDO)
+    expect(sim.db.sys_security_acl).toHaveLength(6)
   })
 
   it("strips a role the instance adds to new rules by itself", () => {

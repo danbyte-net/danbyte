@@ -38,18 +38,11 @@
     return null;
   }
 
-  function removeRules() {
-    var rules = [];
-    var gr = new GlideRecord('sys_security_acl');
-    gr.addQuery('description', CONFIG.mark);
-    gr.query();
-    while (gr.next()) {
-      if (gr.getValue('description') === CONFIG.mark) {
-        rules.push({ id: gr.getUniqueValue(), name: gr.getValue('name') });
-      }
-    }
-    for (var i = 0; i < rules.length; i++) {
-      remove('sys_security_acl', rules[i].id, 'Read rule ' + rules[i].name);
+  function removeRules(ids) {
+    for (var i = 0; i < ids.length; i++) {
+      var rule = find('sys_security_acl', 'sys_id', ids[i]);
+      remove('sys_security_acl', ids[i],
+        'Read rule' + (rule ? ' ' + rule.getValue('name') : ''));
     }
   }
 
@@ -102,11 +95,11 @@
         'script made. Nothing was changed.');
       return;
     }
-    removeRules();
     if (!role) {
-      out.push(out.length ? 'DONE' : 'Nothing to undo');
+      out.push('Nothing to undo');
       return;
     }
+    removeRules(state.rules || []);
     var i;
     for (i = 0; i < state.grants.length; i++) {
       remove('sys_user_has_role', state.grants[i], 'Role on the user');

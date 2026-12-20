@@ -23,6 +23,8 @@ export class ServiceNowSim {
   refuse = new Set<string>()
   /** Roles the instance adds to every new access rule by itself. */
   autoRole = ""
+  /** ServiceNow rewrites a rule's description whenever its roles change. */
+  describesRules = true
   private n = 0
 
   constructor() {
@@ -34,6 +36,12 @@ export class ServiceNowSim {
     const sys_id = String(++this.n).padStart(32, "0")
     this.db[table].push({ sys_id, ...row })
     return sys_id
+  }
+
+  private describe(acl: string | undefined) {
+    const rule = this.db.sys_security_acl.find((a) => a.sys_id === acl)
+    if (rule && this.describesRules)
+      rule.description = `Allow read for records in ${rule.name}`
   }
 
   roleId(name: string) {
@@ -159,6 +167,8 @@ export class ServiceNowSim {
         if (sim.refuse.has(this.table)) return null
         const id = sim.add(this.table, this.row!)
         this.row!.sys_id = id
+        if (this.table === "sys_security_acl_role")
+          sim.describe(this.row!.sys_security_acl)
         if (this.table === "sys_security_acl" && sim.autoRole)
           sim.add("sys_security_acl_role", {
             sys_security_acl: id,
@@ -177,6 +187,8 @@ export class ServiceNowSim {
       deleteRecord() {
         const id = this.row!.sys_id
         sim.db[this.table] = sim.db[this.table].filter((r) => r.sys_id !== id)
+        if (this.table === "sys_security_acl_role")
+          sim.describe(this.row!.sys_security_acl)
         // Rows that only link to it go with it.
         for (const t of ["sys_user_has_role", "sys_security_acl_role"])
           sim.db[t] = sim.db[t].filter(
