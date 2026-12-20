@@ -1,4 +1,4 @@
-"""Enqueue due external syncs (Windows DHCP/DNS connections).
+"""Enqueue due external syncs (Windows DHCP/DNS, hypervisors, ServiceNow).
 
 Run on a timer by danbyte-external-sync.timer.
 
@@ -13,7 +13,7 @@ from integrations.sync_tasks import enqueue_due_syncs
 
 
 class Command(BaseCommand):
-    help = "Enqueue due Windows DHCP/DNS and virtualization sync jobs."
+    help = "Enqueue due Windows DHCP/DNS, virtualization and ServiceNow sync jobs."
     # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
     requires_system_checks: list = []
 
@@ -22,8 +22,9 @@ class Command(BaseCommand):
             r = enqueue_due_syncs()
             self.stdout.write(
                 self.style.SUCCESS(f"external sync: {r['windows_queued']} windows, "
-                f"{r['virt_queued']} virt queued")
+                f"{r['virt_queued']} virt, {r['servicenow_queued']} servicenow queued")
             )
             run.note(
-                f"{r['windows_queued']} windows, {r['virt_queued']} virt", **r
+                f"{r['windows_queued']} windows, {r['virt_queued']} virt, "
+                f"{r['servicenow_queued']} servicenow", **r
             )

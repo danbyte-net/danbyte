@@ -1,0 +1,445 @@
+"""Accepting a ServiceNow proposal: the only code that changes the inventory.
+
+A person's accept re-checks their rights and scope on the objects as they are
+now; Automatic runs the same code without a person. Either way the proposal's
+row is locked first, so accepting it twice changes things once, and nothing is
+written over a value that moved since it was shown.
+"""
+from __future__ import annotations
+
+from django.db import IntegrityError, transaction
+from rest_framework import serializers
+
+from api.models import Device, DeviceRole, DeviceType, IPAddress, Site
+from api.vrf_placement import Placement, existing_row, place
+from audit.context import cause
+from auth_api import rbac
+
+from .models import ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
+from .servicenow_fields import (
+    DEVICE_COLUMNS,
+    compare,
+    device_sides,
+    digest,
+    needs_choice,
+    version,
+    without_kept,
+)
+
+C = ServiceNowChange
+CAUSE = "ServiceNow sync"
+DANBYTE, SERVICENOW = "danbyte", "servicenow"
+
+
+class Refused(ValueError):
+    """The proposal can't be applied as it stands; the text says why."""
+
+
+class Gone(Refused):
+    """Handled already, or no longer true."""
+
+
+class NeedsChoice(Refused):
+    """A person has to open it and choose first."""
+
+
+class Moved(Refused):
+    """A value changed since the proposal was shown."""
+
+
+def _allowed(user, tenant, slug, action, obj) -> bool:
+    return user is None or rbac.can_act_on(user, tenant, slug, action, obj)
+
+
+def _require(user, tenant, slug, action, obj, text) -> None:
+    if not _allowed(user, tenant, slug, action, obj):
+        raise Refused(text)
+
+
+# ─── Both sides, now ─────────────────────────────────────────────────────────
+
+
+def live_entries(change, rules: dict) -> list[dict]:
+    """The proposal's differences against the device as it is now."""
+    row = Device.objects.filter(pk=change.device_id, tenant_id=change.tenant_id).values(
+        *DEVICE_COLUMNS).first()
+    if row is None:
+        return []
+    linking = change.kind == C.LINK
+    entries = compare((change.detail or {}).get("values") or {}, device_sides(row),
+                      rules, linking=linking)
+    if linking:
+        return entries
+    link = ServiceNowLink.objects.filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).only("kept").first()
+    return without_kept(entries, (link.kept if link else None) or {})
+
+
+def shown_version(change, entries=None) -> str:
+    """What an accept must name: it differs once anything shown has changed."""
+    if change.kind in (C.LINK, C.UPDATE):
+        shown = version((change.detail or {}).get("entries") or []
+                        if entries is None else entries)
+        return digest([change.kind, str(change.device_id), shown])
+    return digest([change.kind, change.fingerprint, str(change.site_id or "")])
+
+
+def rules_of(conn) -> dict:
+    return dict(conn.field_maps.values_list("field", "rule"))
+
+
+def refresh(change, rules: dict) -> None:
+    """Store the differences as they are now on a ``link`` or ``update`` row."""
+    if change.kind not in (C.LINK, C.UPDATE):
+        return
+    entries = live_entries(change, rules)
+    if entries != (change.detail or {}).get("entries"):
+        change.detail = {**change.detail, "entries": entries}
+        change.needs_choice = needs_choice(entries)
+        C.objects.filter(pk=change.pk).update(
+            detail=change.detail, needs_choice=change.needs_choice)
+
+
+# ─── Accept ──────────────────────────────────────────────────────────────────
+
+
+def accept(change_id, *, tenant, user=None, request=None, shown=None, choices=None,
+           picks=None) -> str:
+    """Apply one proposal; a sentence for the operator.
+
+    ``shown`` is the :func:`shown_version` the person looked at. Without it
+    (bulk, Automatic) the proposal must still be as the last run stored it and
+    must need no choice. ``choices`` maps a field to ``danbyte`` or
+    ``servicenow``; ``picks`` may name ``site``, ``role`` and ``device_type``
+    for a new device."""
+    try:
+        with cause(CAUSE), transaction.atomic():
+            rows = C.objects.select_for_update(of=("self",)).filter(
+                pk=change_id, tenant=tenant)
+            if user is not None:
+                rows = rbac.restrict_queryset(
+                    rows, user, tenant, "servicenowchange", "change")
+            change = rows.select_related("connection__tenant", "connection__vrf").first()
+            if change is None:
+                raise Gone("This change was already handled.")
+            if change.ignored:
+                raise Refused("This change is ignored. Restore it first.")
+            return _HANDLERS[change.kind](
+                change, _Accept(tenant, user, request, shown, choices or {}, picks))
+    except Moved:
+        _refresh_row(change_id)
+        raise
+    except serializers.ValidationError as exc:
+        raise Refused(_first_error(exc.detail)) from None
+    except IntegrityError:
+        raise Refused("Another object took this name or link meanwhile.") from None
+
+
+def _refresh_row(change_id) -> None:
+    with transaction.atomic():
+        change = C.objects.select_for_update(of=("self",)).filter(pk=change_id).select_related(
+            "connection").first()
+        if change is not None:
+            refresh(change, rules_of(change.connection))
+
+
+def _first_error(detail) -> str:
+    while isinstance(detail, (dict, list)) and detail:
+        detail = next(iter(detail.values())) if isinstance(detail, dict) else detail[0]
+    return str(detail or "Danbyte refused these values.")
+
+
+class _Accept:
+    def __init__(self, tenant, user, request, shown, choices, picks):
+        self.tenant, self.user, self.request = tenant, user, request
+        self.shown, self.choices, self.picks = shown, choices, picks
+
+    def check_version(self, change, entries=None) -> None:
+        expected = self.shown or shown_version(change)
+        if shown_version(change, entries) != expected:
+            raise Moved("The values changed meanwhile. Check them again.")
+
+    @property
+    def context(self) -> dict:
+        return {"request": self.request}
+
+
+def _site(change, how: _Accept) -> str:
+    how.check_version(change)
+    spot = ServiceNowLocationMap.objects.select_for_update().filter(
+        connection=change.connection, sys_id=change.sys_id, create=True).first()
+    if spot is None:
+        raise Gone("This location is no longer set to become a site.")
+    site = spot.site
+    if site is None:
+        # By name first: somebody may have made the site since.
+        site = Site.objects.filter(tenant=how.tenant, name__iexact=change.name).first()
+        if site is not None:
+            _require(how.user, how.tenant, "site", "view", site,
+                     "A site with this name exists, but you may not see it.")
+            done = f"{site.name} linked."
+        else:
+            if how.user is not None and not rbac.has_action(
+                how.user, how.tenant, "site", "add"
+            ):
+                raise Refused("You may not add sites.")
+            site = Site.objects.create(
+                tenant=how.tenant, name=change.name,
+                location=(change.detail.get("address") or "")[:255],
+            )
+            _require(how.user, how.tenant, "site", "add", site,
+                     "The site would be outside your permission scope.")
+            done = f"{site.name} added."
+        spot.site = site
+        spot.save()
+    else:
+        done = f"{site.name} is there already."
+    C.objects.filter(
+        connection=change.connection, kind=C.NEW, site=None, detail__waits_for=change.sys_id,
+    ).update(site=site)
+    change.delete()
+    return done
+
+
+def _new(change, how: _Accept) -> str:
+    from api.models import materialize_device_components
+    from api.serializers import DeviceSerializer
+    from api.status_registry import resolve_status
+
+    how.check_version(change)
+    detail, tenant = change.detail, how.tenant
+    values = detail.get("values") or {}
+    picks = how.picks
+    if picks is None and change.site_id is None and not detail.get("waits_for"):
+        raise NeedsChoice("No site is known for this record. Open it and choose one.")
+    picks = picks or {}
+    site_id = picks["site"] if "site" in picks else change.site_id
+    if site_id is None and detail.get("waits_for") and "site" not in picks:
+        raise Refused(f"Accept the site {detail.get('waits_for_name') or ''} first.")
+    if how.user is not None and not rbac.has_action(how.user, tenant, "device", "add"):
+        raise Refused("You may not add devices.")
+    _free_name(tenant, values["name"]["value"])
+    status = resolve_status(tenant, "active", "device")
+    data = {
+        "name": values["name"]["value"],
+        "site_id": site_id,
+        "device_type_id": (
+            picks["device_type"] if "device_type" in picks
+            else _still(DeviceType, tenant, (values.get("device_type") or {}).get("value"))),
+        "role_id": (
+            picks["role"] if "role" in picks
+            else _still(DeviceRole, tenant, (detail.get("role") or {}).get("id"))),
+        "status_id": status.pk if status else None,
+        **{f: values[f]["value"] for f in ("serial_number", "asset_tag", "description")
+           if f in values},
+    }
+    ser = DeviceSerializer(data=data, context=how.context)
+    ser.is_valid(raise_exception=True)
+    address = None
+    if "primary_ip" in values:
+        address = _address_row(change.connection, values["primary_ip"]["value"], None, how)
+    # With its address in one save, so the change log has one entry for it.
+    device = ser.save(tenant=tenant, **({"primary_ip": address} if address else {}))
+    materialize_device_components(device)
+    if address is not None:
+        address.assigned_device = device
+        address.save()
+        _require(how.user, tenant, "ipaddress", "change", address,
+                 "The address is outside your permission scope.")
+    _require(how.user, tenant, "device", "add", device,
+             "The device would be outside your permission scope.")
+    _store_link(change, device, "created", {})
+    change.delete()
+    return f"{device.name} added."
+
+
+def _still(model, tenant, pk):
+    """A type or role that was deleted since is left empty."""
+    return pk if pk and model.objects.filter(tenant=tenant, pk=pk).exists() else None
+
+
+def _free_name(tenant, name, but=None) -> None:
+    clash = Device.objects.filter(tenant=tenant, name=name)
+    if clash.exclude(pk=but).exists():
+        raise Refused("A device with this name already exists.")
+
+
+def _device(change, how: _Accept) -> str:
+    from api.serializers import DeviceSerializer
+
+    tenant = how.tenant
+    device = Device.objects.select_for_update(of=("self",)).filter(
+        pk=change.device_id, tenant=tenant).first()
+    if device is None:
+        raise Gone("The device no longer exists.")
+    _require(how.user, tenant, "device", "change", device, "You may not change this device.")
+    entries = live_entries(change, rules_of(change.connection))
+    how.check_version(change, entries)
+    by_field = {e["field"]: e for e in entries}
+    for name, value in how.choices.items():
+        if name not in by_field or by_field[name]["mode"] != "choose":
+            raise Refused(f"There is nothing to choose for {name}.")
+        if value not in (DANBYTE, SERVICENOW):
+            raise Refused("Choose danbyte or servicenow.")
+    open_choice = [e["label"] for e in entries
+                   if e.get("required") and e["field"] not in how.choices]
+    if open_choice:
+        raise NeedsChoice(f"Choose a value first: {', '.join(open_choice)}.")
+
+    take, kept = {}, {}
+    for e in entries:
+        if e["mode"] != "choose" or how.choices.get(e["field"]) == SERVICENOW:
+            take[e["field"]] = e["servicenow"]["value"]
+        elif e["field"] in how.choices or e.get("required"):
+            kept[e["field"]] = e["servicenow"].get("raw", "")
+    if take:
+        if "name" in take:
+            _free_name(tenant, take["name"], device.pk)
+        data = {
+            f"{f}_id" if f in ("site", "device_type", "primary_ip") else f: v
+            for f, v in take.items()
+        }
+        if "primary_ip" in take:
+            address = _address_row(change.connection, take["primary_ip"], device, how)
+            if address.assigned_device_id != device.pk:
+                address.assigned_device = device
+                address.save()
+            data["primary_ip_id"] = address.pk
+        ser = DeviceSerializer(device, data=data, partial=True, context=how.context)
+        ser.is_valid(raise_exception=True)
+        device = ser.save()
+        _require(how.user, tenant, "device", "change", device,
+                 "The device would move outside your permission scope.")
+    _store_link(change, device, change.detail.get("matched_by") or "", kept)
+    change.delete()
+    if not take:
+        return f"{device.name} linked." if change.kind == C.LINK else f"{device.name} kept."
+    return f"{device.name} updated."
+
+
+def _store_link(change, device, matched_by: str, kept: dict) -> None:
+    link = ServiceNowLink.objects.select_for_update().filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).first()
+    if link is not None and link.device_id == device.pk:
+        if kept:  # not an edit of the link: what was chosen, kept quiet
+            ServiceNowLink.objects.filter(pk=link.pk).update(kept={**link.kept, **kept})
+        return
+    if ServiceNowLink.objects.filter(
+        connection_id=change.connection_id, device=device
+    ).exclude(sys_id=change.sys_id).exists():
+        raise Refused("The device is linked to another ServiceNow record.")
+    if link is None:
+        link = ServiceNowLink(connection_id=change.connection_id, sys_id=change.sys_id,
+                              tenant_id=change.tenant_id)
+    link.device, link.matched_by, link.kept = device, matched_by, kept
+    link.table, link.name, link.last_seen_at = change.table, change.name, change.last_seen_at
+    link.missing_since = None
+    link.save()
+
+
+def _address_row(conn, ip: str, device, how: _Accept) -> IPAddress:
+    """The address's row under the connection's VRF choice, made when a
+    prefix contains it. Never another object's address."""
+    placement = Placement.from_policy(conn)
+    row, note = existing_row(how.tenant, ip, placement)
+    if row is not None:
+        owner = row.assigned_device_id
+        if row.assigned_vm_id or (owner and (device is None or owner != device.pk)):
+            raise Refused(f"{ip} belongs to another object.")
+        _require(how.user, how.tenant, "ipaddress", "change", row,
+                 f"You may not change the address {ip}.")
+        return row
+    placed = place(how.tenant, ip, placement)
+    if note or not placed.ok:
+        raise Refused(note or placed.detail)
+    if how.user is not None and not rbac.has_action(
+        how.user, how.tenant, "ipaddress", "add"
+    ):
+        raise Refused(f"You may not add the address {ip}.")
+    row = IPAddress.objects.create(tenant=how.tenant, ip_address=ip, prefix=placed.prefix)
+    _require(how.user, how.tenant, "ipaddress", "add", row,
+             f"The address {ip} would be outside your permission scope.")
+    return row
+
+
+def _ambiguous(change, how: _Accept) -> str:
+    raise NeedsChoice("Choose the device this record is.")
+
+
+def _missing(change, how: _Accept) -> str:
+    """The record is gone: the device stays, the link goes."""
+    how.check_version(change)
+    link = ServiceNowLink.objects.select_for_update(of=("self",)).filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).select_related("device").first()
+    if link is not None:
+        if link.device is not None:
+            _require(how.user, how.tenant, "device", "change", link.device,
+                     "You may not change this device.")
+        link.delete()
+    change.delete()
+    return f"{change.name} unlinked."
+
+
+_HANDLERS = {
+    C.SITE: _site, C.NEW: _new, C.LINK: _device, C.UPDATE: _device,
+    C.AMBIGUOUS: _ambiguous, C.MISSING: _missing,
+}
+
+
+# ─── Ignore, restore, pick ───────────────────────────────────────────────────
+
+
+def ignore(change) -> None:
+    """Quiet until ServiceNow says something else. For a change to a device
+    that is the same as choosing Danbyte's value for every field in it."""
+    with transaction.atomic():
+        change = C.objects.select_for_update(of=("self",)).filter(pk=change.pk).first()
+        if change is None or change.ignored:
+            return
+        if change.kind == C.UPDATE:
+            _keep(change, {e["field"]: e["servicenow"].get("raw", "")
+                           for e in change.detail.get("entries") or []}, ())
+        C.objects.filter(pk=change.pk).update(ignored=True, error="")
+
+
+def restore(change) -> None:
+    with transaction.atomic():
+        change = C.objects.select_for_update(of=("self",)).filter(pk=change.pk).first()
+        if change is None or not change.ignored:
+            return
+        if change.kind == C.UPDATE:
+            _keep(change, {}, {e["field"] for e in change.detail.get("entries") or []})
+        C.objects.filter(pk=change.pk).update(ignored=False)
+
+
+def _keep(change, add: dict, drop) -> None:
+    link = ServiceNowLink.objects.select_for_update().filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).first()
+    if link is not None:
+        kept = {k: v for k, v in {**link.kept, **add}.items() if k not in drop}
+        ServiceNowLink.objects.filter(pk=link.pk).update(kept=kept)
+
+
+def pick(change_id, device, *, tenant, user):
+    """The operator says which device a record is: the row becomes a match,
+    to be compared and accepted like any other."""
+    with transaction.atomic():
+        change = rbac.restrict_queryset(
+            C.objects.select_for_update(of=("self",)).filter(pk=change_id, tenant=tenant),
+            user, tenant, "servicenowchange", "change",
+        ).select_related("connection").first()
+        if change is None or change.ignored or change.kind not in (C.AMBIGUOUS, C.NEW):
+            raise Gone("This change was already handled.")
+        _require(user, tenant, "device", "change", device, "You may not change this device.")
+        if ServiceNowLink.objects.filter(
+            connection_id=change.connection_id, device=device
+        ).exclude(sys_id=change.sys_id).exists():
+            raise Refused("The device is linked to another ServiceNow record.")
+        keep = {k: change.detail[k] for k in ("values", "info", "notes") if k in change.detail}
+        change.kind, change.device, change.site = C.LINK, device, None
+        change.detail = {**keep, "matched_by": "manual"}
+        entries = live_entries(change, rules_of(change.connection))
+        change.detail["entries"] = entries
+        change.needs_choice, change.error = needs_choice(entries), ""
+        change.save()
+        return change

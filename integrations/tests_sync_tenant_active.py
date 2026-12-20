@@ -41,13 +41,13 @@ class SyncTenantActiveTests(TestCase):
 
     def test_the_beat_queues_an_active_tenant(self):
         out, enqueue = self._beat()
-        self.assertEqual(out, {"windows_queued": 1, "virt_queued": 1})
+        self.assertEqual(out, {"windows_queued": 1, "virt_queued": 1, "servicenow_queued": 0})
         self.assertEqual(enqueue.call_count, 2)
 
     def test_the_beat_skips_a_deactivated_tenant(self):
         self._deactivate()
         out, enqueue = self._beat()
-        self.assertEqual(out, {"windows_queued": 0, "virt_queued": 0})
+        self.assertEqual(out, {"windows_queued": 0, "virt_queued": 0, "servicenow_queued": 0})
         enqueue.assert_not_called()
 
     def test_the_windows_job_skips_a_deactivated_tenant(self):
