@@ -561,6 +561,22 @@ class OwningSiteSerializerMixin(serializers.Serializer):
         return {"id": str(s.id), "name": s.name} if s else None
 
 
+class CopyOriginSerializerMixin(serializers.Serializer):
+    """A local copy's origin (api.type_copies): ``copied_from`` =
+    ``{id, name} | null``, ``copied_at``. Read only."""
+
+    copied_from = serializers.SerializerMethodField()
+    copied_at = serializers.DateTimeField(read_only=True)
+
+    def get_copied_from(self, obj) -> dict | None:
+        if getattr(obj, "copied_from_id", None) is None:
+            return None
+        name = getattr(obj, "copied_from_name", None)
+        if name is None:
+            name = obj.copied_from.name
+        return {"id": str(obj.copied_from_id), "name": name}
+
+
 class ObjectPermsSerializerMixin(serializers.Serializer):
     """Adds a read-only ``permissions`` field - ``{"change": bool, "delete":
     bool}`` for the *current user on this specific object*, in the active tenant.
@@ -3006,7 +3022,7 @@ class DeviceTypeTableSerializer(NumIdModelSerializer):
         fields = ["id", "name", "manufacturer", "manufacturer_id", "icon", "lifecycle_state"]
 
 
-class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "devicetype"
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
@@ -3399,7 +3415,8 @@ class DeviceTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
     class Meta:
         model = DeviceType
         fields = [
-            "owning_site", "owning_site_id", "permissions", "id", "name", "manufacturer", "manufacturer_id", "model",
+            "owning_site", "owning_site_id", "copied_from", "copied_at",
+            "permissions", "id", "name", "manufacturer", "manufacturer_id", "model",
                   "part_number", "platform", "platform_id",
                   "u_height", "rack_width", "description",
                   "front_image", "rear_image", "faceplate", "image_ports",
@@ -6143,7 +6160,8 @@ class TopologyDefaultViewSerializer(serializers.Serializer):
     id = serializers.UUIDField(allow_null=True)
 
 
-class ModuleTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+class ModuleTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
+                           ObjectPermsSerializerMixin,
                            CustomFieldsSerializerMixin, TaggableSerializerMixin,
                            NumIdModelSerializer):
     cf_model = "moduletype"
@@ -6228,6 +6246,7 @@ class ModuleTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin
                   "custom_fields",
                   "tags", "tag_ids", "interface_template_count",
                   "module_count", "document_count", "owning_site", "owning_site_id",
+                  "copied_from", "copied_at",
                   "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "model_3d", "model_3d_far", "model_3d_scan",
                             "model_3d_generated", "document_count", "created_at",

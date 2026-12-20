@@ -69,6 +69,13 @@ import {
   LocalityBadge,
   PromoteToGlobalButton,
 } from "@/components/locality-badge"
+import {
+  CopyChangesCard,
+  CopyOfBadge,
+  CopyToSiteButton,
+  LocalCopiesSection,
+  MoveMembersButton,
+} from "@/components/type-copies"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useSaveObject } from "@/lib/save-object"
 
@@ -142,12 +149,29 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
         )
       }
       remove={canRemove && <DeleteButton onClick={() => setDeleting(m)} />}
+      actions={
+        <>
+          {!m.owning_site && !m.copied_from && canDo("moduletype", "add") && (
+            <CopyToSiteButton kind="module-types" type={m} />
+          )}
+          {canDo("module", "change") && (
+            <MoveMembersButton
+              kind="module-types"
+              type={m}
+              origin={m.copied_from ?? null}
+            />
+          )}
+        </>
+      }
       hero={
         <DetailHero
           title={m.name}
           badges={
             <>
               <LocalityBadge owningSite={m.owning_site} />
+              {m.copied_from && (
+                <CopyOfBadge kind="module-types" origin={m.copied_from} />
+              )}
               {canPromote && (
                 <PromoteToGlobalButton
                   url={`/api/module-types/${m.id}/promote/`}
@@ -175,8 +199,20 @@ function Body({ moduleType: m }: { moduleType: ModuleType }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
+        {m.copied_from && (
+          <div className="mb-6">
+            <CopyChangesCard
+              kind="module-types"
+              type={{ ...m, copied_from: m.copied_from }}
+              memberCount={m.module_count}
+            />
+          </div>
+        )}
         <div className="grid gap-6 lg:grid-cols-2">
           <KvCard title="Module type" rows={rows} />
+          {!m.copied_from && !m.owning_site && (
+            <LocalCopiesSection kind="module-types" type={m} />
+          )}
           <CustomFieldValues
             model="moduletype"
             values={m.custom_fields}

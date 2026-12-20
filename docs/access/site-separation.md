@@ -223,6 +223,10 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
   detail page. The entry must belong to the active tenant and the site to
   the entry's tenant. A legacy tag with no tenant (shared by every tenant)
   is a superuser's to promote, and is never tied to one tenant's site.
+- **Local copies**: to change a global device or module type, a site copies
+  it to the site and changes the copy. Head office sees what the copy
+  changed and can promote it or merge it back
+  ([local copies](../dcim/device-catalog.md#local-copies)).
 - VLANs use their existing *site* field as locality: HQ pushes site-less
   (shared) VLANs everyone can read; sites create their own.
 

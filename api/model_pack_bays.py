@@ -67,7 +67,9 @@ def _plans(dt, removed: dict) -> list[_Bay]:
     parts = {str(p).strip().lower() for b in bays for p in b.suggested_modules}
     by_part: dict = {}
     if parts:
-        for mt in ModuleType.objects.filter(tenant_id=dt.tenant_id).prefetch_related(
+        # A site's local copy follows its origin and is never the pick.
+        for mt in ModuleType.objects.filter(
+                tenant_id=dt.tenant_id, copied_from__isnull=True).prefetch_related(
                 "interface_templates", "power_port_templates"):
             pn = (mt.part_number or "").strip().lower()
             if pn in parts:

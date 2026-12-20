@@ -762,6 +762,19 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Set = local to that site (enhanced site separation); "
         "empty = global to the tenant.",
     )
+    # A site's local copy of a global type (api.type_copies): the type it was
+    # copied from, and that type as it was then (fields and templates), so
+    # the copy's page can tell what it changed from what its origin changed.
+    copied_from = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="local_copies", editable=False,
+        help_text="The global type this local copy was made from.",
+    )
+    copy_base = models.JSONField(
+        null=True, blank=True, default=None, editable=False,
+        help_text="The origin's fields and templates when the copy was made.",
+    )
+    copied_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         unique_together = ("tenant", "name")
@@ -1229,6 +1242,19 @@ class ModuleType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Set = local to that site (enhanced site separation); "
         "empty = global to the tenant.",
     )
+    # A site's local copy of a global type (api.type_copies): the type it was
+    # copied from, and that type as it was then (fields and templates), so
+    # the copy's page can tell what it changed from what its origin changed.
+    copied_from = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="local_copies", editable=False,
+        help_text="The global type this local copy was made from.",
+    )
+    copy_base = models.JSONField(
+        null=True, blank=True, default=None, editable=False,
+        help_text="The origin's fields and templates when the copy was made.",
+    )
+    copied_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         unique_together = ("tenant", "name")

@@ -692,11 +692,11 @@ def handle(request, obj, filename_stem: str, *, far: bool = False):
     if request.method == "DELETE":
         names = [field_name] if far else ["model_3d", "model_3d_far"]
         changed = False
+        from .type_copies import drop_file
+
         for name in names:
-            f = getattr(obj, name)
-            if f:
-                f.delete(save=False)
-                setattr(obj, name, None)
+            # A type and its local copies share their model files.
+            if drop_file(obj, name):
                 changed = True
         if changed:
             if not far:
@@ -751,7 +751,10 @@ def store(obj, data: bytes, *, far: bool = False) -> None:
     field.save("model.glb", ContentFile(data), save=False)
     obj.save()
     if old and old != field.name:
-        field.storage.delete(old)
+        from .type_copies import release_file
+
+        # A type and its local copies share their model files.
+        release_file(field.storage, old, owner=obj)
 
 
 def respond(out, data):

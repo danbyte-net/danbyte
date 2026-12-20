@@ -258,7 +258,9 @@ class TypeIndex:
         self.labels: dict[str, str] = {}
         self._parts: dict[tuple, set] = {}
         self._models: dict[tuple, set] = {}
-        qs = DeviceType.objects.filter(tenant=tenant)
+        # A site's local copy shares its origin's part number: the origin is
+        # the match, or every copy would make the part number ambiguous.
+        qs = DeviceType.objects.filter(tenant=tenant, copied_from__isnull=True)
         if separation_enabled(tenant):
             qs = qs.filter(owning_site=None)  # another site's type is not offered
         for pk, name, model, part, maker in qs.values_list(
