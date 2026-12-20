@@ -79,7 +79,8 @@ def _raw(request, name: str) -> list[str]:
 
 
 def _params(request):
-    return getattr(request, "_request", request).GET
+    # A stand-in built in code, not an HTTP request, has no query to read.
+    return getattr(getattr(request, "_request", request), "GET", {})
 
 
 def _is_token(request) -> bool:
