@@ -26,7 +26,7 @@ import {
 // (docs/features/site-overview.md). "-" is a number the reader may not view;
 // a 0 is a real one, muted so the others stand out.
 
-const RISK_VARIANT = {
+export const RISK_VARIANT = {
   high: "destructive",
   medium: "warning",
   low: "success",
@@ -35,7 +35,7 @@ const RISK_VARIANT = {
 
 type Context = Pick<SiteOverview, "installed_rack_statuses">
 
-function OverviewAnchor({
+export function OverviewAnchor({
   to,
   className = "link",
   children,
@@ -107,7 +107,7 @@ const zero = <span className="num text-muted-foreground">0</span>
 const cvesUnknown = (r: SiteOverviewRow) =>
   r.cves === 0 && !!r.coverage?.total && !r.coverage.known
 
-function ArrivingCell({ row }: { row: SiteOverviewRow }) {
+export function ArrivingCell({ row }: { row: SiteOverviewRow }) {
   const { devices, parts, late_devices, late_parts } = row.arriving
   if (devices == null && parts == null) return dash
   if (!devices && !parts) return zero
@@ -193,7 +193,17 @@ export function buildSiteOverviewColumns(
           {row.original.name}
         </Link>
       ),
-      meta: { label: "Site" },
+      meta: {
+        label: "Site",
+        facet: {
+          kind: "enum",
+          label: "Site",
+          get: (r: SiteOverviewRow) => r.id,
+          formatValue: (_v, r) => ({ label: r.name }),
+          onlyWhenActive: true,
+        },
+        facetClickable: false,
+      },
     },
     {
       id: "region",

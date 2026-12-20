@@ -79,6 +79,9 @@ interface EnumFacet<TRow> {
    * option would select every row. Off by default: a facet over real catalog
    * objects still reads as a list of what exists. */
   hideWhenSingle?: boolean
+  /** Show the group only while it filters: a link sets it, and the rail is
+   * where it is undone. Offered otherwise it would list every row. */
+  onlyWhenActive?: boolean
 }
 
 interface TagsFacet<TRow> {
@@ -669,13 +672,16 @@ function renderFacetRail<TRow>({
         // rail row on it. (FacetGroup already hides an empty one.)
         if (def.kind === "enum" && def.hideWhenSingle && opts.length < 2)
           return null
+        const selected = selectedValues(id)
+        if (def.kind === "enum" && def.onlyWhenActive && !selected.size)
+          return null
         return (
           <FacetGroup
             key={id}
             facetId={id}
             label={label}
             options={opts}
-            selected={selectedValues(id)}
+            selected={selected}
             onToggle={(v) => toggleValue(id, v)}
           />
         )

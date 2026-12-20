@@ -24,7 +24,13 @@ function row(patch: Partial<SiteOverviewRow> = {}): SiteOverviewRow {
     racks: 2,
     racks_planned: 0,
     capacity: { used: 10, total: 84, pct: 11.9 },
-    arriving: { devices: 0, parts: 0, late_devices: 0, late_parts: 0 },
+    arriving: {
+      devices: 0,
+      parts: 0,
+      late_devices: 0,
+      late_parts: 0,
+      first_expected_on: null,
+    },
     stock: 1,
     stock_planned: 0,
     alerts: 0,
@@ -154,7 +160,13 @@ describe("overview columns", () => {
   it("sort a number the reader may not view last, never as 0", () => {
     const hidden = row({
       devices: null,
-      arriving: { devices: null, parts: null, late_devices: 0, late_parts: 0 },
+      arriving: {
+        devices: null,
+        parts: null,
+        late_devices: 0,
+        late_parts: 0,
+        first_expected_on: null,
+      },
     })
     expect(value("devices", hidden)).toBeUndefined()
     expect(value("arriving", hidden)).toBeUndefined()
