@@ -30,6 +30,7 @@ import {
   type Status,
   type TagOption,
 } from "@/lib/api"
+import { allSites, useDefaultSite } from "@/lib/use-working-site"
 import type { ResolvedPathways } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { channelKeyOf, channelOptions } from "@/lib/cable-ways"
@@ -330,9 +331,7 @@ export function DeviceForm({
   const [photoSize, setPhotoSize] = useState(
     photoSizeOf(seed?.topology_photo_size)
   )
-  const [portName, setPortName] = useState(
-    portNameOf(seed?.topology_port_name)
-  )
+  const [portName, setPortName] = useState(portNameOf(seed?.topology_port_name))
   const [icon, setIcon] = useState(seed?.icon ?? "")
 
   useEffect(() => {
@@ -405,6 +404,12 @@ export function DeviceForm({
     staleTime: 5 * 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(
+    siteId,
+    setSiteId,
+    sites.options,
+    isEdit || !!seed || !!initial?.rackId || !!initial?.cabinetId
+  )
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId
@@ -474,7 +479,8 @@ export function DeviceForm({
   })
   const virtualChassis = useQuery({
     queryKey: ["virtual-chassis-picker"],
-    queryFn: () => apiAll<VirtualChassisOption>("/api/virtual-chassis/"),
+    queryFn: () =>
+      apiAll<VirtualChassisOption>(allSites("/api/virtual-chassis/")),
     staleTime: 10 * 60_000,
   })
   // Admin-controlled field visibility. Falls back to the documented defaults

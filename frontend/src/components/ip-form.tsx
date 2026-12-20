@@ -19,6 +19,7 @@ import {
   type TagOption,
   type VRFOption,
 } from "@/lib/api"
+import { allSites, useDefaultSite } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { addressInRange, ipToBigInt } from "@/lib/prefix-tree"
 import { Button } from "@/components/ui/button"
@@ -242,6 +243,13 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
     enabled: !isEdit,
     staleTime: 5 * 60_000,
   })
+  // The subnet list opens at the working site; the filter can be cleared.
+  useDefaultSite(
+    siteFilter,
+    setSiteFilter,
+    sites.data?.results ?? [],
+    isEdit || !!prefixId
+  )
   const vrfs = useQuery({
     queryKey: ["vrfs-picker"],
     queryFn: () => apiAll<VRFOption>("/api/vrfs/?picker=1"),
@@ -259,7 +267,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
         p.set("include_shared", "1")
       }
       if (vrfFilter) p.set("vrf", vrfFilter)
-      return api<Paginated<Prefix>>(`/api/prefixes/?${p}`)
+      return api<Paginated<Prefix>>(allSites(`/api/prefixes/?${p}`))
     },
     enabled: !isEdit,
     staleTime: 60_000,
@@ -343,7 +351,8 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
   // 404 harmlessly when the DHCP integration is off - the section just hides.
   const dhcpScopes = useQuery({
     queryKey: ["dhcp-scopes", "ip-form"],
-    queryFn: () => api<Paginated<DhcpScope>>("/api/dhcp-scopes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<DhcpScope>>(allSites("/api/dhcp-scopes/?page_size=500")),
     staleTime: 60_000,
     retry: false,
   })
@@ -358,7 +367,9 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
     queryKey: ["dhcp-reservation", "for-ip", address.trim()],
     queryFn: () =>
       apiAll<DhcpReservation>(
-        `/api/dhcp-reservations/?${new URLSearchParams({ search: address.trim() })}`
+        allSites(
+          `/api/dhcp-reservations/?${new URLSearchParams({ search: address.trim() })}`
+        )
       ),
     enabled: !!address.trim() && !!dhcpScopes.data,
     staleTime: 30_000,

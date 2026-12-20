@@ -10,6 +10,7 @@ import {
   type VRFOption,
   type WindowsConnection,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   Dialog,
@@ -58,7 +59,9 @@ export function DhcpScopeDialog({
   const conns = useQuery({
     queryKey: ["windows-connections", "dhcp-picker"],
     queryFn: () =>
-      api<Paginated<WindowsConnection>>("/api/windows-connections/?page_size=200"),
+      api<Paginated<WindowsConnection>>(
+        "/api/windows-connections/?page_size=200"
+      ),
     staleTime: 5 * 60_000,
   })
   const servers = useMemo(
@@ -67,7 +70,8 @@ export function DhcpScopeDialog({
   )
   const prefixes = useQuery({
     queryKey: ["prefixes-pick", "dhcp-scope"],
-    queryFn: () => api<Paginated<Prefix>>("/api/prefixes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<Prefix>>(allSites("/api/prefixes/?page_size=500")),
     staleTime: 60_000,
   })
   const vrfs = useQuery({

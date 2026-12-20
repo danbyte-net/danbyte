@@ -7,6 +7,7 @@ import type { LocationOption, Room, RoomWritePayload, Status } from "@/lib/api"
 import { invalidateRoomViews } from "@/lib/rooms"
 import { useSaveObject } from "@/lib/save-object"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import {
   FormColor,
   FormColumn,
@@ -79,6 +80,12 @@ export function RoomForm({
   }, [room, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(
+    siteId,
+    setSiteId,
+    sites.options,
+    isEdit || !!initialLocationId
+  )
   const siteLocked = !!sites.lockedId
   useEffect(() => {
     if (!isEdit && sites.lockedId && !siteId) setSiteId(sites.lockedId)

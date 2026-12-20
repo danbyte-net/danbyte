@@ -241,6 +241,7 @@ export function TunnelTerminationDialog({
           {kind === "device" ? (
             <div className="grid grid-cols-2 gap-3">
               <DevicePicker
+                allSites
                 value={deviceId}
                 onChange={(v) => {
                   setDeviceId(v)
@@ -293,6 +294,7 @@ export function TunnelTerminationDialog({
           )}
 
           <IpPicker
+            allSites
             label="Outside IP"
             hint="optional - the address this end terminates on"
             value={outsideIpId}

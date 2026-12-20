@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import { atWorkingSite } from "@/lib/use-working-site"
 import type { SoftwareVersionFacet, SoftwareVersionSummary } from "@/lib/api"
 import { encodeList, useUrlSearch, useUrlSet } from "@/lib/url-filters"
 import { DataTable } from "@/components/data-table"
@@ -54,7 +55,9 @@ export function LifecycleVersions({ viewSwitch }: { viewSwitch: ReactNode }) {
     queryKey: ["lifecycle-versions", qs],
     queryFn: () =>
       api<SoftwareVersionSummary>(
-        qs ? `/api/lifecycle/versions/?${qs}` : "/api/lifecycle/versions/"
+        qs
+          ? atWorkingSite(`/api/lifecycle/versions/?${qs}`)
+          : "/api/lifecycle/versions/"
       ),
     staleTime: 60_000,
     placeholderData: (prev) => prev,

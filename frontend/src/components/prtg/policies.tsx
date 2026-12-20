@@ -6,6 +6,7 @@ import { Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import type {
   Paginated,
@@ -70,7 +71,7 @@ const TARGETS: Record<
 > = {
   region: { field: "region", api: "/api/regions/" },
   site: { field: "target_site", api: "/api/sites/" },
-  location: { field: "location", api: "/api/locations/" },
+  location: { field: "location", api: allSites("/api/locations/") },
   platform: { field: "platform", api: "/api/platforms/" },
   device_type: { field: "device_type", api: "/api/device-types/" },
   device_role: { field: "device_role", api: "/api/device-roles/" },

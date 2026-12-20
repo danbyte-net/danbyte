@@ -12,6 +12,7 @@ import {
   type WirelessLANWritePayload,
   type WirelessPmf,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   CIPHER_LABEL,
@@ -113,7 +114,7 @@ export function WirelessLANForm({
   })
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const statuses = useQuery({

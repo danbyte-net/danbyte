@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import {
@@ -191,6 +192,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     staleTime: 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   const roles = useQuery({
     queryKey: ["device-roles-picker"],
     queryFn: () => apiAll<DeviceRoleOption>("/api/device-roles/?picker=1"),

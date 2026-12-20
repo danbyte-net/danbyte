@@ -4,6 +4,11 @@ import { SlidersHorizontal } from "lucide-react"
 
 import { api, type Paginated } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import {
+  allSites as allSitesUrl,
+  atWorkingSite,
+  useWorkingSite,
+} from "@/lib/use-working-site"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -135,6 +140,27 @@ export interface ObjectPickerProps {
   /** Bulk mode: the most that can be ticked at once (a widget's remaining
    *  room, say); select-all and further ticks stop there. */
   pickLimit?: number
+  /** Offer every site's objects whatever the working site is - for a far end
+   * (the other side of a cable) or a relation that crosses sites. */
+  allSites?: boolean
+}
+
+/** The working site on a picker's requests: the chosen site's options, every
+ * site's (`allSites`), or - with nothing chosen, or a URL that already names
+ * a site - the URL as it is. */
+function useSiteScope(all: boolean | undefined) {
+  const { filtering } = useWorkingSite()
+  const mode = !filtering ? "" : all ? "all" : "current"
+  return {
+    /** Query-key parts; none while nothing is chosen. */
+    key: mode ? [`working-site:${mode}`] : [],
+    url: (u: string) =>
+      !mode || /[?&]site=/.test(u)
+        ? u
+        : mode === "all"
+          ? allSitesUrl(u)
+          : atWorkingSite(u),
+  }
 }
 
 /**
@@ -170,11 +196,13 @@ export function ObjectPicker<
   onPickLabel,
   onPickMany,
   pickLimit,
+  allSites,
 }: ObjectPickerProps & { spec: ObjectPickerSpec<T, O> }) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   // Only a list that applies a custom field's scope is sent the field.
   const scopeField = spec.customFieldScope ? customFieldId : undefined
   const server = !!spec.serverSearch
+  const scope = useSiteScope(allSites)
   // A server-searched list loads when its combobox opens, for what is typed.
   const [comboOpen, setComboOpen] = useState(false)
   const [typed, setTyped] = useState("")
@@ -192,12 +220,20 @@ export function ObjectPicker<
 
   const compact = useQuery({
     queryKey: server
-      ? [...spec.pickerQueryKey, scopeField ?? "", "search", search]
-      : [...spec.pickerQueryKey, scopeField ?? ""],
+      ? [
+          ...spec.pickerQueryKey,
+          scopeField ?? "",
+          "search",
+          search,
+          ...scope.key,
+        ]
+      : [...spec.pickerQueryKey, scopeField ?? "", ...scope.key],
     queryFn: () =>
       server
-        ? api<Paginated<O>>(searched("page=1"))
-        : apiAll<O>(withCustomField(spec.pickerEndpoint, scopeField)),
+        ? api<Paginated<O>>(scope.url(searched("page=1")))
+        : apiAll<O>(
+            scope.url(withCustomField(spec.pickerEndpoint, scopeField))
+          ),
     enabled: !server || comboOpen,
     placeholderData: server ? keepPreviousData : undefined,
     staleTime: 10 * 60_000,
@@ -210,11 +246,14 @@ export function ObjectPicker<
       "prefer",
       preferQuery ?? "",
       ...(server ? [search] : []),
+      ...scope.key,
     ],
     queryFn: () =>
       server
-        ? api<Paginated<{ id: string }>>(searched(preferQuery ?? ""))
-        : apiAll<{ id: string }>(`${spec.pickerEndpoint}${sep}${preferQuery}`),
+        ? api<Paginated<{ id: string }>>(scope.url(searched(preferQuery ?? "")))
+        : apiAll<{ id: string }>(
+            scope.url(`${spec.pickerEndpoint}${sep}${preferQuery}`)
+          ),
     enabled: !!preferQuery && (!server || comboOpen),
     staleTime: 10 * 60_000,
   })
@@ -336,6 +375,7 @@ export function ObjectPicker<
         onOpenChange={setAdvancedOpen}
         exclude={exclude}
         customFieldId={scopeField}
+        allSites={allSites}
         initialFilters={initialFilters}
         onSelect={(id, row) => {
           onChange(id)
@@ -435,6 +475,7 @@ function ObjectSearchDialog<T extends { id: string }>({
   exclude,
   customFieldId,
   initialFilters,
+  allSites,
 }: {
   spec: ObjectPickerSpec<T>
   open: boolean
@@ -447,7 +488,9 @@ function ObjectSearchDialog<T extends { id: string }>({
   exclude: Set<string>
   customFieldId?: string
   initialFilters?: Record<string, string>
+  allSites?: boolean
 }) {
+  const scope = useSiteScope(allSites)
   const [search, setSearch] = useState("")
   const [debounced, setDebounced] = useState("")
   const [filters, setFilters] = useState<Record<string, string | null>>(
@@ -504,10 +547,12 @@ function ObjectSearchDialog<T extends { id: string }>({
   // The richer result columns need the standard list serializer, so this
   // deliberately does NOT pass ?picker=1 (that shape is only {id, name}).
   const results = useQuery({
-    queryKey: [`${spec.noun}-picker-advanced`, query],
+    queryKey: [`${spec.noun}-picker-advanced`, query, ...scope.key],
     queryFn: () =>
       api<Paginated<T>>(
-        `${spec.listEndpoint}${spec.listEndpoint.includes("?") ? "&" : "?"}${query}`
+        scope.url(
+          `${spec.listEndpoint}${spec.listEndpoint.includes("?") ? "&" : "?"}${query}`
+        )
       ),
     enabled: open,
     placeholderData: keepPreviousData,

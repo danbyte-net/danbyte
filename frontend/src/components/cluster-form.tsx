@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { type Cluster, type ClusterWritePayload, type Status } from "@/lib/api"
@@ -89,6 +90,7 @@ export function ClusterForm({ cluster, onSaved, onCancel }: ClusterFormProps) {
     staleTime: 10 * 60_000,
   })
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   const statuses = useQuery({
     queryKey: ["statuses", "cluster"],
     queryFn: () =>

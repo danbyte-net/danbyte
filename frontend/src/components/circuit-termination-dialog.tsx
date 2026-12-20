@@ -311,6 +311,7 @@ export function CircuitTerminationDialog({
           {onVm && (
             <div className="grid grid-cols-2 gap-3">
               <VMPicker
+                allSites
                 value={vmId}
                 onChange={(v) => {
                   setVmId(v)

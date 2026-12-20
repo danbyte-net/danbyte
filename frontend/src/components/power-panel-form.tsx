@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { apiAll } from "@/lib/api-all"
@@ -62,6 +63,7 @@ export function PowerPanelForm({
   }, [panel, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   // Locations are per-site - the list follows the chosen site.
   const locations = useQuery({
     queryKey: ["locations-picker", siteId],

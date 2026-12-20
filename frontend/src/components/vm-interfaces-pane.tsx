@@ -17,6 +17,7 @@ import {
   type VMInterfaceModel,
   type VMInterfaceWritePayload,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -630,7 +631,7 @@ function VMInterfaceForm({
   })
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const vrfs = useQuery({

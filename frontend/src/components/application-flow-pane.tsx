@@ -244,6 +244,7 @@ function FlowEndField({
         </div>
       ) : end.kind === "ip" ? (
         <IpPicker
+          allSites
           label="Address"
           value={end.id}
           onChange={pick}
@@ -258,6 +259,7 @@ function FlowEndField({
         />
       ) : end.kind === "prefix" ? (
         <PrefixPicker
+          allSites
           label="Prefix"
           value={end.id}
           onChange={pick}
