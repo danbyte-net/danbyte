@@ -36,6 +36,26 @@ export function expandNameRange(name: string): string[] {
   return out
 }
 
+/**
+ * The name with its range covering `count` names from the same start:
+ * "sw-[01-03]" for 12 is "sw-[01-12]". A name without a range gets one at its
+ * end ("sw-" → "sw-[1-12]"), except for a single device.
+ */
+export function withNameCount(name: string, count: number): string {
+  const n = Math.max(1, Math.trunc(count) || 1)
+  const m = name.match(NAME_RANGE_RE)
+  if (!m || m.index === undefined) return n === 1 ? name : `${name}[1-${n}]`
+  const last = String(Number(m[1]) + n - 1).padStart(
+    m[1].startsWith("0") ? m[1].length : 0,
+    "0"
+  )
+  return (
+    name.slice(0, m.index) +
+    `[${m[1]}-${last}]` +
+    name.slice(m.index + m[0].length)
+  )
+}
+
 /** True when the name carries a range that {@link expandNameRange} will act
  * on - for showing a "creates N" hint before the user submits. */
 export function hasNameRange(name: string): boolean {

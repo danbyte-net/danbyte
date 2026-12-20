@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { expandNameRange, hasNameRange } from "./name-range"
+import { expandNameRange, hasNameRange, withNameCount } from "./name-range"
 
 describe("expandNameRange", () => {
   it("expands a plain range", () => {
@@ -36,5 +36,23 @@ describe("expandNameRange", () => {
       "Te1/{module}/1",
       "Te1/{module}/2",
     ])
+  })
+})
+
+describe("withNameCount", () => {
+  it("moves the range's end, keeping its start and padding", () => {
+    expect(withNameCount("sw-[01-03]-a", 12)).toBe("sw-[01-12]-a")
+    expect(withNameCount("sw-[5-5]", 3)).toBe("sw-[5-7]")
+    expect(expandNameRange(withNameCount("sw-[08-08]", 3))).toEqual([
+      "sw-08",
+      "sw-09",
+      "sw-10",
+    ])
+  })
+
+  it("gives a plain name a range only for more than one", () => {
+    expect(withNameCount("sw-", 1)).toBe("sw-")
+    expect(withNameCount("sw-", 4)).toBe("sw-[1-4]")
+    expect(withNameCount("sw-[1-4]", NaN)).toBe("sw-[1-1]")
   })
 })

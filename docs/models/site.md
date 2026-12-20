@@ -53,6 +53,81 @@ devices. The Circuits tab shows each circuit's SLA and availability too.
 CVEs, equipment, capacity and alerts in one table: see
 [Sites overview](../features/site-overview.md).
 
+## The Equipment tab
+
+What is on its way to the site, what stands ready, and how much is installed.
+The tab shows to anyone who may view devices or inventory items.
+
+| Group | What is in it |
+|---|---|
+| **Arriving** | Devices and parts whose status is marked [Planned](../features/catalogs-and-settings.md#statuses), soonest expected first. Those past their **Expected on** day carry the **Late** badge. |
+| **Ready** | Devices in one of the **Ready** statuses, and the parts in stock at the site. |
+| **Installed** | Every other device, as a number: **Open in Devices** opens the Devices list filtered to them, which pages and filters however many there are. |
+
+**Ready** above the table picks which device statuses mean ready. It starts as
+the built-in *Staged* and *Inventory*, where the tenant has them, and the
+choice stays in the URL (`?ready=`). The table holds the first 500 of each
+group; the group's number counts all of them.
+
+### Add planned equipment
+
+**Add planned** makes the devices of an order at once: device type, **Name**
+and **How many**, role, a planned status, **Expected on**, **Order reference**,
+rack and first position. Name and number follow each other: `sw-[01-10]` is ten
+devices, as in
+[the device form](../dcim/devices.md#adding-many-devices-at-once), at most 128.
+With a position, the first device goes there and the others above it;
+half-width devices go two to a unit.
+
+**Preview** lists every name with what stands in its way: a name in use, or a
+unit that is taken or outside the rack. Nothing is written until all are free,
+and then all are added or none.
+
+### Received
+
+Tick the arriving rows and choose **Received**. One grid takes each row's
+serial number and asset tag - Enter goes to the next box, so a barcode scanner
+can fill it - and then the status:
+
+- **Devices** take any status that is not planned. It is filled in when there
+  is one ready status, and yours to pick when there are several.
+- **Parts** take a status for inventory items; a part in stock is suggested
+  *In stock*.
+
+A device does not become a [stock item](../dcim/stock.md): a stock item has no
+interfaces, cabling or addresses, so those would be lost. A spare device stays
+a device, in a ready status.
+
+A serial number or asset tag entered twice, or already on something else, is
+named on its row and nothing is saved until it is changed. Serial numbers are
+compared among devices and among parts, asset tags across both and installed
+modules; capitals make no difference.
+
+### Installed
+
+Tick devices and choose **Installed**. The status is filled in with the
+default status for devices and can be changed. A device without a rack position
+gets a rack and a position to pick; leave them empty to install it without.
+Parts are installed from [the Inventory page](../dcim/stock.md#installing-from-stock)
+or on their device.
+
+### Permissions and API
+
+Adding needs **add** on devices, at this site. Receiving and installing need
+**change** on every ticked row's type, at this site. Each is checked when it is
+saved, and all rows are saved or none. Every device and part gets its own entry
+in the [change log](../features/change-log.md).
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/sites/{id}/equipment/` | `arriving` and `ready` (`count`, `late`, `rows`), `installed` (`count`, `statuses`; null without view on devices), `ready_statuses`, `planned_devices_marked`, `can_add`, `add_max`. `?ready=<status ids>` names the ready statuses. |
+| `POST /api/sites/{id}/equipment/add/` | `name`, `device_type_id`, `status_id`, and optionally `role_id`, `expected_on`, `order_ref`, `rack_id`, `position`, `rack_side`, `face`. `dry_run: true` answers the preview only. |
+| `POST /api/sites/{id}/equipment/receive/` | `rows` (`id`, `kind`: `device` or `part`, `serial_number`, `asset_tag`), `status_id` for devices, `part_status_id` for parts. |
+| `POST /api/sites/{id}/equipment/install/` | `status_id` and `rows` (`id`, and optionally `rack_id`, `position`, `face`, `rack_side`). |
+
+Receiving and installing take up to 500 rows. A refused save answers 400 with
+`rows`: the errors by row id.
+
 ## Racks and cabinets
 
 A site's **Racks** tab lists its racks - name, role, status, width and units
