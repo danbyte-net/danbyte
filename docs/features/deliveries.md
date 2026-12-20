@@ -110,6 +110,7 @@ A declined delivery shows as *Declined*, with who declined it and why.
 |---|---|
 | The destination's local IT | Sent, new date, cancelled, late. |
 | The site's own list | The same. |
+| Whom the sender picks under **Also tell** | The same. |
 | The sender | Declined, the result of confirming, late. |
 
 **Local IT** is everybody who may change devices at the site through a grant
@@ -118,6 +119,13 @@ A grant for the whole tenant does not count. The site's own list is set on the
 site's Overview, in the **Deliveries** card: people, groups and a shared
 mailbox. The card also says how many are told. Editing it needs change on the
 site.
+
+**Also tell**, in the Send to site dialog, adds people and groups for this
+delivery, say *Network admins*: their mail reads "Anna Berg sent 3 devices
+your way". It offers whoever may see deliveries at the destination, so nobody
+gets a link they can't open; give someone access to the site and they are
+offered. The API lists them at `GET /api/deliveries/recipients/?site=` and
+takes `tell_user_ids` and `tell_group_ids` on send.
 
 When nobody would be told, the Send dialog says so.
 

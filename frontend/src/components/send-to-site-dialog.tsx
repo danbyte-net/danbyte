@@ -7,7 +7,9 @@ import { api, ApiError } from "@/lib/api"
 import type { DeliverySendResult } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { useEquipmentChanged, useStatusOptions } from "@/lib/site-equipment"
+import { X } from "lucide-react"
 import {
+  Field,
   FormDate,
   FormFooter,
   FormSelect,
@@ -26,6 +28,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { SimpleTable } from "@/components/ui/simple-table"
+import { Badge } from "@/components/ui/badge"
+import { MultiCombobox } from "@/components/ui/multi-combobox"
 
 /** A device or stock part to send. */
 export interface SendRow {
@@ -101,6 +105,9 @@ export function SendToSiteDialog({
         ? statuses[0].id
         : onlyPausing(statuses)
 
+  // Whom else to tell: people and groups who see deliveries at the site.
+  const [tell, setTell] = useState<TellPick[]>([])
+
   const body = (extra: Record<string, unknown>) => ({
     destination_id: to,
     devices: devices.map((r) => r.id),
@@ -111,12 +118,20 @@ export function SendToSiteDialog({
     carrier,
     tracking,
     note,
+    tell_user_ids: tell.filter((t) => t.kind === "u").map((t) => t.id),
+    tell_group_ids: tell.filter((t) => t.kind === "g").map((t) => t.id),
     ...extra,
   })
 
   // What would happen: asked again whenever the site or status changes.
   const preview = useQuery({
-    queryKey: ["delivery-preview", to, status, rows.map((r) => r.id)],
+    queryKey: [
+      "delivery-preview",
+      to,
+      status,
+      tell.map((t) => t.value),
+      rows.map((r) => r.id),
+    ],
     queryFn: () =>
       api<DeliverySendResult>("/api/deliveries/send/", {
         method: "POST",
@@ -185,7 +200,10 @@ export function SendToSiteDialog({
             <FormSelect
               label="To"
               value={to}
-              onChange={setTo}
+              onChange={(v) => {
+                setTo(v)
+                setTell([])
+              }}
               options={siteOptions}
               placeholder="Pick a site"
               error={fieldErrors.destination_id}
@@ -206,6 +224,14 @@ export function SendToSiteDialog({
               options={statuses}
               noneLabel="Keep its status"
               error={fieldErrors.status_id}
+            />
+          )}
+          {to && (
+            <TellField
+              siteId={to}
+              value={tell}
+              onChange={setTell}
+              error={fieldErrors.tell_user_ids ?? fieldErrors.tell_group_ids}
             />
           )}
           {more ? (
@@ -341,4 +367,93 @@ function fieldMessage(err: ApiError): string {
 function onlyPausing(statuses: { id: string; pauses_checks?: boolean }[]) {
   const pausing = statuses.filter((s) => s.pauses_checks)
   return pausing.length === 1 ? pausing[0].id : null
+}
+
+interface TellPick {
+  kind: "u" | "g"
+  id: number
+  value: string
+  label: string
+}
+
+interface Recipients {
+  people: { id: number; name: string }[]
+  groups: { id: number; name: string }[]
+}
+
+/** People and groups at the destination to tell besides its local IT. */
+function TellField({
+  siteId,
+  value,
+  onChange,
+  error,
+}: {
+  siteId: string
+  value: TellPick[]
+  onChange: (v: TellPick[]) => void
+  error?: string
+}) {
+  const q = useQuery({
+    queryKey: ["delivery-recipients", siteId],
+    queryFn: () =>
+      api<Recipients>(
+        `/api/deliveries/recipients/?site=${encodeURIComponent(siteId)}`
+      ),
+    retry: false,
+  })
+  const picks: TellPick[] = [
+    ...(q.data?.groups ?? []).map((g) => ({
+      kind: "g" as const,
+      id: g.id,
+      value: `g:${g.id}`,
+      label: g.name,
+    })),
+    ...(q.data?.people ?? []).map((p) => ({
+      kind: "u" as const,
+      id: p.id,
+      value: `u:${p.id}`,
+      label: p.name,
+    })),
+  ]
+  const taken = new Set(value.map((v) => v.value))
+  return (
+    <Field label="Also tell" error={error}>
+      <div className="grid gap-2">
+        <MultiCombobox
+          options={picks
+            .filter((p) => !taken.has(p.value))
+            .map((p) => ({ value: p.value, label: p.label }))}
+          onAdd={(picked) => {
+            const byValue = new Map(picks.map((p) => [p.value, p]))
+            onChange([
+              ...value,
+              ...picked.flatMap((p) => byValue.get(p.value) ?? []),
+            ])
+          }}
+          placeholder="People or groups"
+          searchPlaceholder="Search…"
+          emptyText="Nobody else sees deliveries there."
+          loading={q.isLoading}
+        />
+        {value.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {value.map((v) => (
+              <Badge key={v.value} variant="secondary" className="gap-1">
+                {v.label}
+                <button
+                  type="button"
+                  aria-label={`Don't tell ${v.label}`}
+                  onClick={() =>
+                    onChange(value.filter((x) => x.value !== v.value))
+                  }
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+    </Field>
+  )
 }

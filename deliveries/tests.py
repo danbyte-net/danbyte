@@ -663,6 +663,51 @@ class TellTests(_Base):
         super().setUp()
         mail.outbox = []
 
+    def test_the_sender_picks_more_people_and_groups(self):
+        boss = User.objects.create_user("boss", email="boss@x.test", first_name="Bo",
+                                        last_name="Ss")
+        UserProfile.objects.create(user=boss).tenants.add(self.tenant)
+        admins = Group.objects.create(name="Network admins")
+        netadmin = User.objects.create_user("na", email="na@x.test")
+        UserProfile.objects.create(user=netadmin).tenants.add(self.tenant)
+        netadmin.groups.add(admins)
+        ro = ObjectPermission.objects.create(name="ro", object_types=["delivery"],
+                                             actions=["view"])
+        ro.users.add(boss)
+        ro.groups.add(admins)
+        ro.tenants.add(self.tenant)
+        body = {"tell_user_ids": [boss.pk], "tell_group_ids": [admins.pk]}
+        preview = self.send([self.device("sw")], dry_run=True, **body).json()["told"]
+        self.assertEqual(preview["people"], 2)
+        with self.captureOnCommitCallbacks(execute=True):
+            d = self.sent([self.device("sw2")], **body)
+        self.assertEqual(set(d.tell_users.all()), {boss})
+        belled = set(Notification.objects.filter(kind="delivery_sent")
+                     .values_list("user__username", flat=True))
+        self.assertEqual(belled, {"boss", "na"})
+        sent_to = {m.to[0] for m in mail.outbox}
+        self.assertEqual(sent_to, {"boss@x.test", "na@x.test"})
+        self.assertIn("root sent 1 device your way", mail.outbox[0].body)
+
+    def test_only_people_who_see_deliveries_there_can_be_picked(self):
+        stranger = User.objects.create_user("stranger")
+        UserProfile.objects.create(user=stranger).tenants.add(self.other)
+        south_it = self.local_it("south-it", self.south, silo=True)
+        north_it = self.local_it("north-it", self.north, silo=True)
+        r = self.client.get(URL + "recipients/", {"site": str(self.north.pk)})
+        names = {p["name"] for p in r.json()["people"]}
+        self.assertIn("north-it", names)
+        self.assertNotIn("south-it", names)
+        for who in (stranger, south_it):
+            r = self.send([self.device(f"sw-{who.pk}")], tell_user_ids=[who.pk])
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("tell_user_ids", r.json())
+        self.assertEqual(
+            self.send([self.device("ok")], tell_user_ids=[north_it.pk]).status_code, 200)
+        r = self.client.get(URL + "recipients/", {"site": str(self.far.pk)})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.client.get(URL + "recipients/", {"site": "x"}).status_code, 400)
+
     def test_who_is_told(self):
         north_it = self.local_it("north-it", self.north)
         quiet = self.local_it("quiet", self.north)

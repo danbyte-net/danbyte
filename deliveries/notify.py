@@ -64,6 +64,52 @@ def site_people(tenant, site) -> list:
         Q(is_superuser=True) | member_q(tenant)).distinct().order_by("pk"))
 
 
+def candidates(tenant, site) -> tuple[list, list]:
+    """``(people, groups)`` that may view deliveries at ``site`` through a
+    grant of this tenant: who the sender may pick to tell. Active members
+    of the tenant only; superusers through no grant are left out."""
+    from django.contrib.auth.models import Group
+
+    from auth_api.models import ObjectPermission
+    from auth_api.object_types import grant_covers
+    from auth_api.people_api import member_q
+
+    user_ids, group_ids = set(), set()
+    perms = (ObjectPermission.objects.filter(enabled=True)
+             .filter(Q(tenants=None) | Q(tenants=tenant))
+             .filter(Q(sites=None) | Q(sites=site))
+             .prefetch_related("users", "groups").distinct())
+    for p in perms:
+        if "view" in (p.actions or []) and grant_covers(p.object_types, "delivery"):
+            user_ids |= {u.pk for u in p.users.all()}
+            group_ids |= {g.pk for g in p.groups.all()}
+    people = list(get_user_model().objects.filter(pk__in=user_ids, is_active=True)
+                  .filter(Q(is_superuser=True) | member_q(tenant)).order_by("username"))
+    groups = list(Group.objects.filter(pk__in=group_ids).order_by("name"))
+    return people, groups
+
+
+def told_people(d: Delivery) -> list:
+    """The destination's people and those the sender picked (each group's
+    active members of the tenant)."""
+    from auth_api.people_api import member_q
+
+    picked_groups = list(d.tell_groups.values_list("pk", flat=True))
+    picked = set(d.tell_users.values_list("pk", flat=True))
+    out = {u.pk: u for u in site_people(d.tenant, d.destination)}
+    if picked or picked_groups:
+        User = get_user_model()
+        for u in User.objects.filter(is_active=True).filter(
+                Q(pk__in=picked) | Q(groups__in=picked_groups)).filter(
+                Q(is_superuser=True) | member_q(d.tenant)).distinct():
+            out.setdefault(u.pk, u)
+    return [out[k] for k in sorted(out)]
+
+
+def _name(user) -> str:
+    return (user.get_full_name() or user.get_username()) if user else ""
+
+
 def site_mailbox(site) -> str:
     from core.models import SiteSettings
 
@@ -223,9 +269,11 @@ def sent(delivery_id, actor_id) -> None:
     actor = _actor(actor_id)
     due = f", due {_due(d)}" if d.expected_on else ""
     title = f"{_what(d)} on the way to {d.to_name}"
-    told = _tell(d, site_people(d.tenant, d.destination), kind="delivery_sent", title=title,
+    who = f"{_name(actor)} sent" if actor else "On the way:"
+    told = _tell(d, told_people(d), kind="delivery_sent", title=title,
                  body=f"From {d.from_name}{due}", actor=actor,
-                 lead=f"{_what(d)} on the way from {d.from_name} to {d.to_name}{due}.")
+                 lead=f"{who} {_what(d).lower() if actor else _what(d)} your way, "
+                      f"from {d.from_name} to {d.to_name}{due}.")
     DeliveryNotice.objects.bulk_create(
         [DeliveryNotice(delivery=d, user=u) for u in told], ignore_conflicts=True)
     _mailbox(d, title, f"{_what(d)} on the way from {d.from_name} to {d.to_name}{due}.")
@@ -238,7 +286,7 @@ def changed(delivery_id, actor_id) -> None:
         return
     due = _due(d) or "no date"
     title = f"Delivery {d.numid} to {d.to_name}: now due {due}"
-    _tell(d, site_people(d.tenant, d.destination), kind="delivery_changed", title=title,
+    _tell(d, told_people(d), kind="delivery_changed", title=title,
           body=f"From {d.from_name}", actor=_actor(actor_id))
     _mailbox(d, title, f"The delivery from {d.from_name} is now due {due}.")
 
@@ -248,7 +296,7 @@ def cancelled(delivery_id, actor_id) -> None:
     if d is None:
         return
     title = f"Delivery {d.numid} to {d.to_name} cancelled"
-    _tell(d, site_people(d.tenant, d.destination), kind="delivery_cancelled", title=title,
+    _tell(d, told_people(d), kind="delivery_cancelled", title=title,
           body=d.reason or f"From {d.from_name}", actor=_actor(actor_id))
     _mailbox(d, title, f"The delivery from {d.from_name} is cancelled.")
 
@@ -300,7 +348,7 @@ def tell_late(today=None) -> int:
               .select_related("tenant", "origin", "destination")):
         title = f"Delivery {d.numid} to {d.to_name} is late"
         body = f"From {d.from_name}, due {_due(d)}"
-        people = {u.pk: u for u in [*site_people(d.tenant, d.destination), *sender_people(d)]}
+        people = {u.pk: u for u in [*told_people(d), *sender_people(d)]}
         _tell(d, list(people.values()), kind="delivery_late", title=title, body=body)
         Delivery.objects.filter(pk=d.pk).update(late_told_on=today)
         told += 1
@@ -317,7 +365,7 @@ def late_by_user(today=None) -> dict[int, list[Delivery]]:
     for d in (Delivery.objects.filter(state__in=Delivery.UNDER_WAY, expected_on__lt=today,
                                       late_told_on__isnull=False)
               .select_related("tenant", "origin", "destination").order_by("expected_on")[:200]):
-        people = {u.pk: u for u in [*site_people(d.tenant, d.destination), *sender_people(d)]}
+        people = {u.pk: u for u in [*told_people(d), *sender_people(d)]}
         for u in _may_view(list(people.values()), d):
             out.setdefault(u.pk, []).append(d)
     return out

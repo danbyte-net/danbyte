@@ -81,6 +81,10 @@ class Delivery(NumIdMixin, TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
     )
+    # Picked by the sender: told with the destination's own people.
+    tell_users = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="+")
+    tell_groups = models.ManyToManyField("auth.Group", blank=True, related_name="+")
     carrier = models.CharField(max_length=100, blank=True, default="")
     tracking = models.CharField(
         max_length=500, blank=True, default="",

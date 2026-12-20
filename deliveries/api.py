@@ -204,7 +204,7 @@ class DeliveryViewSet(TenantScopedViewSet):
     rbac_action_map = {
         "send_new": "add", "send_one": "view", "cancel": "view", "decline": "view",
         "confirm": "view", "destinations": "view", "card": "view", "card_close": "view",
-        "on_the_way": "view",
+        "on_the_way": "view", "recipients": "add",
         # Checked against the sender side in the service.
         "partial_update": "view", "destroy": "view",
     }
@@ -350,6 +350,27 @@ class DeliveryViewSet(TenantScopedViewSet):
         seen = access.visible_ids(user, tenant, Device, "device", [i.device_id for i in rows])
         return Response({str(i.device_id): services.badge(i.delivery, i)
                          for i in rows if i.device_id in seen})
+
+    @extend_schema(summary="Who may be told about a delivery to a site",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["get"])
+    def recipients(self, request):
+        """``{people: [{id, name}], groups: [{id, name}]}`` that may view
+        deliveries at ``?site=``: the sender's choice of whom to tell."""
+        from . import notify
+
+        tenant = self._tenant_or_403()
+        raw = request.query_params.get("site") or ""
+        site = (Site.objects.filter(tenant=tenant, pk=raw).first()
+                if services._is_uuid(raw) else None)
+        if site is None:
+            raise ValidationError({"site": "Not a site in this tenant."})
+        people, groups = notify.candidates(tenant, site)
+        return Response({
+            "people": [{"id": u.pk, "name": u.get_full_name() or u.get_username()}
+                       for u in people],
+            "groups": [{"id": g.pk, "name": g.name} for g in groups],
+        })
 
     @extend_schema(summary="Sites one may send to", responses={200: OpenApiTypes.OBJECT})
     @action(detail=False, methods=["get"])

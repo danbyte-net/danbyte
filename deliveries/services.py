@@ -507,6 +507,7 @@ def send(request, tenant, body, delivery_id=None) -> dict:
             else (existing.note if existing else ""),
         }
         responsible = _responsible(tenant, body, existing, user)
+        tell = _tell_picked(tenant, body, dest)
 
         # Per row: what happens, and what is in the way.
         busy = _busy(device_ids, part_ids, existing)
@@ -545,7 +546,7 @@ def send(request, tenant, body, delivery_id=None) -> dict:
                 rows.append({"id": str(pk), "kind": kind, "name": o.name,
                              "blocked": stops, "notes": notes})
 
-        told = _told_preview(tenant, dest, user)
+        told = _told_preview(tenant, dest, user, tell)
         result = {
             "rows": rows,
             "blocked": blocked,
@@ -577,6 +578,9 @@ def send(request, tenant, body, delivery_id=None) -> dict:
             delivery.sent_by = _user(user)
             delivery.sent_at = timezone.now()
         delivery.save()
+        if tell is not None:
+            delivery.tell_users.set(tell[0])
+            delivery.tell_groups.set(tell[1])
         if existing is None:
             DeliveryItem.objects.bulk_create(
                 [DeliveryItem(delivery=delivery, kind="device", device_id=pk,
@@ -628,10 +632,43 @@ def _busy(device_ids, part_ids, existing) -> set:
     return {d or p for d, p in qs.values_list("device_id", "part_id")}
 
 
-def _told_preview(tenant, dest, user) -> dict:
+def _tell_picked(tenant, body, dest):
+    """``(users, groups)`` the sender picked, among those who may view
+    deliveries at the destination (``notify.candidates``); None when the
+    body names neither (an existing delivery keeps its own)."""
     from . import notify
 
-    people = notify.site_people(tenant, dest)
+    if "tell_user_ids" not in body and "tell_group_ids" not in body:
+        return None
+    if dest is None:
+        raise ValidationError({"destination_id": "Pick the site it goes to."})
+    people, groups = notify.candidates(tenant, dest)
+    out = []
+    for key, rows in (("tell_user_ids", people), ("tell_group_ids", groups)):
+        by_id = {r.pk: r for r in rows}
+        raw = body.get(key) or []
+        if not isinstance(raw, list) or len(raw) > 200:
+            raise ValidationError({key: "A list of ids."})
+        try:
+            ids = {int(v) for v in raw}
+        except (TypeError, ValueError):
+            raise ValidationError({key: "A list of ids."}) from None
+        if not ids <= set(by_id):
+            raise ValidationError({key: "Can't see deliveries to this site."})
+        out.append([by_id[i] for i in ids])
+    return out[0], out[1]
+
+
+def _told_preview(tenant, dest, user, tell=None) -> dict:
+    from django.contrib.auth.models import User
+
+    from . import notify
+
+    people = {u.pk for u in notify.site_people(tenant, dest)}
+    if tell:
+        people |= {u.pk for u in tell[0]}
+        people |= set(User.objects.filter(is_active=True, groups__in=tell[1])
+                      .values_list("pk", flat=True))
     mailbox = notify.site_mailbox(dest)
     return {"people": len(people), "mailbox": bool(mailbox)}
 
