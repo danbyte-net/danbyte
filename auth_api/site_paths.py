@@ -161,6 +161,9 @@ SITE_PATHS: dict[str, str] = {
     "dnsrecord": "ip_address__site|ip_address__prefix__site",
     "dnsdrift": "ip_address__site|ip_address__prefix__site",
     "virtchange": "vm__site",
+    "servicenowlink": "device__site",
+    # A change to a device follows it; a new device, the site it would get.
+    "servicenowchange": "device__site|site",
     "certificatebinding": "target_ip__site|target_ip__prefix__site",
     # A covered device's row follows the device (#421); the contract itself
     # is tenant-wide.
@@ -214,6 +217,8 @@ SITE_ROLE_EXCLUDED: frozenset[str] = frozenset({
     "dnsrecord",
     "dnsdrift",
     "virtchange",
+    "servicenowlink",
+    "servicenowchange",
     "certificatebinding",
 })
 

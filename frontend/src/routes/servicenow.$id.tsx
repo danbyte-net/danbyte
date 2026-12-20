@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
-import { FileCode, Plug } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { FileCode, ListChecks, Plug, RefreshCw } from "lucide-react"
+import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { ServiceNowConnection } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { Badge } from "@/components/ui/badge"
@@ -28,12 +30,38 @@ import { ServiceNowColumnsPanel } from "@/components/servicenow/columns-panel"
 import { ServiceNowConnectionDialog } from "@/components/servicenow/connection-dialog"
 import { ServiceNowSetupScriptDialog } from "@/components/servicenow/setup-script-dialog"
 import { ServiceNowDeleteDialog } from "@/components/servicenow/delete-dialog"
+import { ServiceNowImportSetupDialog } from "@/components/servicenow/import-setup-dialog"
+import {
+  ServiceNowLinksPanel,
+  ServiceNowModelsPanel,
+} from "@/components/servicenow/import-panels"
+import {
+  ServiceNowReview,
+  useServiceNowChangeCounts,
+} from "@/components/servicenow/review"
+import { refreshServiceNow } from "@/components/servicenow/change-dialog"
+import { SyncStatusBadge } from "@/components/integrations/sync-status-badge"
 import { useServiceNowTest } from "@/components/servicenow/use-connection-test"
 
 const OBJECT_TYPE = "integrations.servicenowconnection"
 
-type Tab = "overview" | "columns" | "journal" | "history"
-const TABS: readonly Tab[] = ["overview", "columns", "journal", "history"]
+type Tab =
+  | "overview"
+  | "review"
+  | "linked"
+  | "models"
+  | "columns"
+  | "journal"
+  | "history"
+const TABS: readonly Tab[] = [
+  "overview",
+  "review",
+  "linked",
+  "models",
+  "columns",
+  "journal",
+  "history",
+]
 
 export const Route = createFileRoute("/servicenow/$id")({
   component: ServiceNowConnectionPage,
@@ -45,6 +73,8 @@ function ServiceNowConnectionPage() {
     queryKey: ["servicenow-connection", id],
     queryFn: () =>
       api<ServiceNowConnection>(`/api/servicenow-connections/${id}/`),
+    // While a run is queued or going, its result is worth waiting for.
+    refetchInterval: (query) => (query.state.data?.queued_at ? 5000 : false),
   })
   if (q.isPending) return <Loading />
   if (q.isError)
@@ -68,7 +98,39 @@ export function ServiceNowConnectionDetail({
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [scripting, setScripting] = useState(false)
+  const [importing, setImporting] = useState(false)
   const test = useServiceNowTest()
+  const qc = useQueryClient()
+  const canReview = canDo("servicenowchange", "view")
+  const canLinks = canDo("servicenowlink", "view")
+  const counts = useServiceNowChangeCounts(conn.id, canReview)
+  const sync = useMutation({
+    mutationFn: () =>
+      api<{ queued: boolean }>(`/api/servicenow-connections/${conn.id}/sync/`, {
+        method: "POST",
+        body: "{}",
+      }),
+    onSuccess: (r) => {
+      if (r.queued) toast.success("Sync started")
+      else toast.info("A sync is already running.")
+      refreshServiceNow(qc)
+    },
+    onError: (e) => apiErrorToast(e),
+  })
+  const syncing = sync.isPending || !!conn.queued_at
+  // A run that just ended has changed what the other tabs show.
+  const lastSync = conn.last_sync_at
+  const seenSync = useRef(lastSync)
+  useEffect(() => {
+    if (seenSync.current === lastSync) return
+    seenSync.current = lastSync
+    for (const key of [
+      "servicenow-changes",
+      "servicenow-links",
+      "servicenow-models",
+    ])
+      void qc.invalidateQueries({ queryKey: [key] })
+  }, [lastSync, qc])
 
   return (
     <DetailShell
@@ -79,6 +141,23 @@ export function ServiceNowConnectionDetail({
       actions={
         canChange && (
           <>
+            {conn.setup_at && (
+              <Button
+                size="sm"
+                disabled={syncing || !conn.enabled}
+                onClick={() => sync.mutate()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {syncing ? "Syncing…" : "Sync now"}
+              </Button>
+            )}
+            <Button
+              variant={conn.setup_at ? "outline" : "default"}
+              size="sm"
+              onClick={() => setImporting(true)}
+            >
+              <ListChecks className="h-3.5 w-3.5" /> Import setup
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -123,6 +202,17 @@ export function ServiceNowConnectionDetail({
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        ...(canReview
+          ? [
+              {
+                value: "review",
+                label: "Review",
+                count: counts.data?.open || undefined,
+              },
+            ]
+          : []),
+        ...(canLinks ? [{ value: "linked", label: "Linked" }] : []),
+        { value: "models", label: "Unmatched models" },
         // Reading columns uses the stored login, so it takes change.
         ...(canChange ? [{ value: "columns", label: "Columns" }] : []),
         { value: "journal", label: "Journal" },
@@ -133,6 +223,22 @@ export function ServiceNowConnectionDetail({
     >
       <DetailTab value="overview">
         <Overview conn={conn} />
+      </DetailTab>
+      {canReview && (
+        <DetailTab value="review">
+          <ServiceNowReview
+            id={conn.id}
+            canChange={canDo("servicenowchange", "change")}
+          />
+        </DetailTab>
+      )}
+      {canLinks && (
+        <DetailTab value="linked">
+          <ServiceNowLinksPanel id={conn.id} />
+        </DetailTab>
+      )}
+      <DetailTab value="models">
+        <ServiceNowModelsPanel id={conn.id} />
       </DetailTab>
       {canChange && (
         <DetailTab value="columns">
@@ -149,6 +255,12 @@ export function ServiceNowConnectionDetail({
         <ServiceNowConnectionDialog
           connection={conn}
           onOpenChange={setEditing}
+        />
+      )}
+      {importing && (
+        <ServiceNowImportSetupDialog
+          id={conn.id}
+          onClose={() => setImporting(false)}
         />
       )}
       {scripting && <ServiceNowSetupScriptDialog onOpenChange={setScripting} />}
@@ -186,6 +298,7 @@ function Overview({ conn }: { conn: ServiceNowConnection }) {
     <div className="space-y-6">
       <div className="grid gap-4 lg:grid-cols-2">
         <KvCard title="Connection" rows={rows} />
+        <KvCard title="Import" rows={importRows(conn)} />
       </div>
       <section>
         <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
@@ -206,4 +319,47 @@ function Overview({ conn }: { conn: ServiceNowConnection }) {
       </section>
     </div>
   )
+}
+
+const MODE = { review: "Review", auto: "Automatic", manual: "Manual" } as const
+
+function importRows(conn: ServiceNowConnection): KvRow[] {
+  const c = conn.last_sync_counts
+  const rows: KvRow[] = [
+    { label: "Mode", value: MODE[conn.sync_mode] },
+    {
+      label: "Records",
+      value: conn.setup_at
+        ? conn.import_tables.map((t) => t.label).join(", ")
+        : "Not set up",
+    },
+    {
+      label: "Last sync",
+      value: (
+        <span className="inline-flex items-center gap-2">
+          <SyncStatusBadge
+            status={conn.last_sync_status}
+            error={conn.last_sync_error}
+            skipped={conn.last_sync_skipped}
+          />
+          {conn.last_sync_at && <TimeCell iso={conn.last_sync_at} />}
+        </span>
+      ),
+    },
+    {
+      label: "Last full sync",
+      value: conn.last_full_at ? <TimeCell iso={conn.last_full_at} /> : dash,
+    },
+  ]
+  if (c.hidden)
+    rows.push({
+      label: "Hidden by ServiceNow",
+      value: <span className="num">{c.hidden}</span>,
+    })
+  if (c.missing)
+    rows.push({
+      label: "Missing",
+      value: <span className="num">{c.missing}</span>,
+    })
+  return rows
 }

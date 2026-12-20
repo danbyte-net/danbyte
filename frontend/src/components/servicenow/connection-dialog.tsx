@@ -14,11 +14,13 @@ import {
 } from "@/components/ui/dialog"
 import {
   FormCheckbox,
+  FormCombobox,
   FormFooter,
   FormSelect,
   FormText,
   useFieldErrors,
 } from "@/components/forms"
+import { usePickerOptions } from "./use-picker-options"
 import { ServiceNowSetupScriptDialog } from "./setup-script-dialog"
 
 const AUTH = {
@@ -58,6 +60,14 @@ export function ServiceNowConnectionDialog({
   const [secret, setSecret] = useState("")
   const [verifySsl, setVerifySsl] = useState(connection?.verify_ssl ?? true)
   const [enabled, setEnabled] = useState(connection?.enabled ?? true)
+  const [mode, setMode] = useState(connection?.sync_mode ?? "review")
+  const [interval, setInterval] = useState(
+    String(connection?.poll_interval_minutes ?? 60)
+  )
+  const [grace, setGrace] = useState(String(connection?.grace_days ?? 7))
+  const [vrf, setVrf] = useState(connection?.vrf_id ?? null)
+  const [vrfMode, setVrfMode] = useState(connection?.vrf_mode ?? "pinned")
+  const vrfs = usePickerOptions("vrfs-picker", "/api/vrfs/?picker=1")
   const [scripting, setScripting] = useState(false)
   const auth = AUTH[kind]
 
@@ -73,6 +83,11 @@ export function ServiceNowConnectionDialog({
         auth_kind: kind,
         verify_ssl: verifySsl,
         enabled,
+        sync_mode: mode,
+        poll_interval_minutes: Number(interval) || 60,
+        grace_days: Number(grace) || 0,
+        vrf_id: vrf,
+        vrf_mode: vrfMode,
       }
       if (identity.trim()) body[auth.idField] = identity.trim()
       if (secret) body[auth.secretField] = secret
@@ -184,6 +199,53 @@ export function ServiceNowConnectionDialog({
                 onChange={setEnabled}
               />
             )}
+          </div>
+          <div className="mt-1 grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
+            <FormSelect
+              label="Mode"
+              value={mode}
+              onChange={(v) =>
+                setMode(v === "auto" || v === "manual" ? v : "review")
+              }
+              options={[
+                { value: "review", label: "Review" },
+                { value: "auto", label: "Automatic" },
+                { value: "manual", label: "Manual" },
+              ]}
+              error={fieldErrors.sync_mode}
+            />
+            <FormText
+              label="Interval in minutes"
+              type="number"
+              value={interval}
+              onChange={setInterval}
+              disabled={mode === "manual"}
+              error={fieldErrors.poll_interval_minutes}
+            />
+            <FormText
+              label="Missing after days"
+              type="number"
+              value={grace}
+              onChange={setGrace}
+              error={fieldErrors.grace_days}
+            />
+            <FormCombobox
+              label="Address VRF"
+              value={vrf}
+              onChange={setVrf}
+              noneLabel="Global"
+              placeholder="Global"
+              options={vrfs}
+            />
+            <FormSelect
+              label="Address outside it"
+              value={vrfMode}
+              onChange={(v) => setVrfMode(v === "search" ? "search" : "pinned")}
+              options={[
+                { value: "pinned", label: "Skip" },
+                { value: "search", label: "Look in other VRFs" },
+              ]}
+            />
           </div>
           <FormFooter
             onCancel={() => onOpenChange(false)}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import socket
 from types import SimpleNamespace
 from unittest import mock
@@ -77,9 +78,12 @@ class FakeInstance:
     @staticmethod
     def _match(rows, query):
         for term in query.split("^"):
-            if term.startswith("nameIN"):
-                names = term[6:].split(",")
-                rows = [r for r in rows if r["name"]["value"] in names]
+            if re.match(r"[a-z_]+IN", term):
+                key, names = term.split("IN", 1)
+                rows = [r for r in rows if r[key]["value"] in names.split(",")]
+            elif ">=" in term:
+                key, want = term.split(">=", 1)
+                rows = [r for r in rows if r[key]["value"] >= want]
             elif "=" in term:
                 key, want = term.split("=", 1)
                 rows = [r for r in rows if key not in r or r[key]["value"] == want]

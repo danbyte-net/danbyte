@@ -1,4 +1,5 @@
-"""Scheduling glue for the external syncs (Windows DHCP/DNS, virtualization).
+"""Scheduling glue for the external syncs (Windows DHCP/DNS, virtualization,
+ServiceNow).
 
 The beat (``manage.py external_sync``, driven by ``danbyte-external-sync.timer``)
 selects due, enabled connections whose tenant is active and has the matching
@@ -67,7 +68,13 @@ def enqueue_due_syncs() -> dict:
         if wants and _due(conn, now):
             q.enqueue(run_windows_sync, str(conn.id), job_timeout=600)
             queued += 1
-    return {"windows_queued": queued, "virt_queued": enqueue_due_virt_syncs()}
+    from .servicenow_sync import enqueue_due
+
+    return {
+        "windows_queued": queued,
+        "virt_queued": enqueue_due_virt_syncs(),
+        "servicenow_queued": enqueue_due(now, q),
+    }
 
 
 def run_virt_sync(source_id: str) -> dict:

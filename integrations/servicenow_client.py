@@ -29,6 +29,8 @@ from core.ssrf import SafeSession, SSRFError
 #: Rows per page. ServiceNow discourages large limits.
 PAGE_SIZE = 500
 MAX_PAGE_SIZE = 1000
+#: No table is read past this.
+MAX_SCAN_ROWS = 500_000
 MAX_BYTES = 10 * 1024 * 1024
 #: Seconds for one request, and for everything one client does.
 REQUEST_TIMEOUT = 20
@@ -124,6 +126,21 @@ class TableRead:
     #: Every row ServiceNow counted was returned. False means nothing may be
     #: concluded from a row that is not here.
     complete: bool = False
+
+
+@dataclass
+class TableScan:
+    """What a paged read of one table amounted to."""
+
+    total: int | None = None
+    read: int = 0
+    #: The read reached the end, the count never moved and every counted row
+    #: came back. False means nothing may be concluded from a missing row.
+    complete: bool = False
+
+    @property
+    def hidden(self) -> int:
+        return max((self.total or 0) - self.read, 0)
 
 
 @dataclass
@@ -392,6 +409,38 @@ class ServiceNowClient:
                 break
         out.complete = out.total is not None and len(out.rows) == out.total
         return out
+
+    def scan(self, table: str, scan: TableScan, *, fields=(), query: str = ""):
+        """Every row of ``table``, a page at a time: nothing is kept, so a
+        large table costs no more memory than a page. ``scan`` is filled in on
+        the way and says at the end whether the read was complete."""
+        offset, steady = 0, True
+        while offset < MAX_SCAN_ROWS:
+            got = self.page(table, fields=fields, query=query, offset=offset)
+            steady = steady and (offset == 0 or got.total == scan.total)
+            scan.total = got.total
+            scan.read += len(got.rows)
+            yield got.rows
+            offset += PAGE_SIZE
+            if (offset >= got.total) if got.total is not None else not got.rows:
+                break
+        else:
+            steady = False
+        # A table that counts zero rows may as well be closed to the account.
+        scan.complete = steady and bool(scan.total) and scan.read == scan.total
+
+
+def record_url(host: str, table: str, sys_id: str) -> str:
+    """Link to a record on the connection's own host; "" for anything that is
+    not a plain host, table and id."""
+    if not (_HOST.fullmatch(host or "") and valid_table(table)
+            and _SYS_ID.fullmatch(sys_id or "")):
+        return ""
+    return f"https://{host}/nav_to.do?uri={table}.do%3Fsys_id%3D{sys_id}"
+
+
+def valid_sys_id(value: str) -> bool:
+    return bool(_SYS_ID.fullmatch(value or ""))
 
 
 # ─── Connection test ─────────────────────────────────────────────────────────

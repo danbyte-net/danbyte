@@ -169,6 +169,7 @@ import {
   nestInterfaces,
   type NestedInterface,
 } from "@/components/columns/interface-columns"
+import { useServiceNowDeviceRows } from "@/components/servicenow/device-row"
 import { Loading } from "@/components/loading"
 import { apiErrorToast } from "@/lib/api-toast"
 import { listRowFromCache } from "@/lib/list-row-cache"
@@ -1330,7 +1331,9 @@ function DeviceOverview({
         ]
       : []),
   ]
+  const serviceNowRows = useServiceNowDeviceRows(d.id)
   const managementRows: KvRow[] = [
+    ...serviceNowRows,
     // The visibility flag declutters tenants that don't use clusters - but a
     // SET cluster is real information and always shows (#54): standing on an
     // ESXi host's page you must be able to see and reach its cluster.

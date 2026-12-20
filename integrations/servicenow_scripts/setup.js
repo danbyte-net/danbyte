@@ -222,9 +222,16 @@
       changed.push('last name');
     }
     if (user.isValidField('identity_type')) {
-      var before = user.getValue('identity_type');
-      user.setDisplayValue('identity_type', 'Machine');
-      if (user.getValue('identity_type') !== before) changed.push('identity type');
+      // Compared before setting: after it, getValue may hold the label.
+      var kinds = [user.getValue('identity_type'), user.getDisplayValue('identity_type')];
+      var machine = false;
+      for (var k = 0; k < kinds.length; k++) {
+        if (String(kinds[k] || '').toLowerCase() === 'machine') machine = true;
+      }
+      if (!machine) {
+        user.setDisplayValue('identity_type', 'Machine');
+        changed.push('identity type');
+      }
     }
     if (changed.length && !user.update()) stop(label + 'could not be updated');
     out.push(label + (changed.length ? 'updated ' + changed.join(', ') : 'already there'));

@@ -17626,6 +17626,22 @@ export interface ServiceNowConnection {
   verify_ssl: boolean
   sync_mode: "review" | "auto" | "manual"
   enabled: boolean
+  vrf_mode: "pinned" | "search"
+  vrf_id?: string | null
+  vrf_name: string
+  poll_interval_minutes: number
+  grace_days: number
+  /** When the import setup was finished; null before that. */
+  setup_at: string | null
+  import_tables: ServiceNowImportTable[]
+  last_sync_at: string | null
+  last_sync_status: "" | "ok" | "failed"
+  last_sync_error: string
+  last_sync_skipped: string[]
+  last_sync_counts: ServiceNowSyncCounts
+  last_full_at: string | null
+  /** Set while a run is queued or under way. */
+  queued_at: string | null
   last_test_at: string | null
   last_test_status: "" | "ok" | "partial" | "failed"
   last_test_error: string
@@ -17661,6 +17677,161 @@ export interface ServiceNowColumns {
   parents: string[]
   definitions_read: boolean
   columns: ServiceNowColumn[]
+}
+
+export interface ServiceNowImportTable {
+  table: string
+  label: string
+  /** Role id new devices of this table get. */
+  role: string | null
+}
+
+export interface ServiceNowSyncCounts {
+  full?: boolean
+  complete?: boolean
+  read?: number
+  hidden?: number
+  skipped?: number
+  missing?: number
+  applied?: number
+  skipped_by?: Record<string, number>
+}
+
+export type ServiceNowRule = "danbyte" | "servicenow" | "merge"
+
+/** GET and PUT /api/servicenow-connections/<id>/setup/ */
+export interface ServiceNowImportSetup {
+  setup_at: string | null
+  offered_tables: { table: string; label: string }[]
+  tables: ServiceNowImportTable[]
+  locations: {
+    sys_id: string
+    name: string
+    create: boolean
+    site: { id: string; name: string } | null
+  }[]
+  fields: {
+    field: string
+    label: string
+    column: string
+    rule: ServiceNowRule
+  }[]
+}
+
+export interface ServiceNowLocation {
+  sys_id: string
+  name: string
+  path: string
+  parent: string
+  depth: number
+  /** The site with the same name. */
+  match: { id: string; name: string } | null
+}
+
+export type ServiceNowChangeKind =
+  "site" | "new" | "link" | "update" | "ambiguous" | "missing"
+
+export interface ServiceNowPreviewRow {
+  sys_id: string
+  name: string
+  kind: ServiceNowChangeKind | "skipped"
+  table: string
+  reason: string
+  notes: string[]
+  device: { id: string; name: string } | null
+  site: string
+  device_type: string
+  model: string
+  fields: string[]
+}
+
+export interface ServiceNowUnmatchedModel {
+  manufacturer: string
+  model: string
+  count: number
+}
+
+/** POST /api/servicenow-connections/<id>/preview/ */
+export interface ServiceNowPreview {
+  counts: Record<
+    "read" | "new" | "link" | "update" | "ambiguous" | "same" | "skipped",
+    number
+  >
+  sites: number
+  total: number
+  hidden: number
+  /** Time ran out: only `counts.read` of `total` records were looked at. */
+  stopped: boolean
+  truncated: boolean
+  unmatched_models: ServiceNowUnmatchedModel[]
+  rows: ServiceNowPreviewRow[]
+}
+
+export interface ServiceNowEntry {
+  field: string
+  label: string
+  /** `fill` a blank, `set` ServiceNow's value, or `choose`. */
+  mode: "fill" | "set" | "choose"
+  required?: boolean
+  danbyte: { value: string; label: string }
+  servicenow: { value: string; label: string }
+}
+
+export interface ServiceNowChange {
+  id: string
+  connection: string
+  kind: ServiceNowChangeKind
+  kind_display: string
+  name: string
+  table: string
+  sys_id: string
+  url: string
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  info: Partial<
+    Record<"class" | "manufacturer" | "model" | "location" | "status", string>
+  >
+  notes: string[]
+  reason: string
+  role: { id: string; name: string } | null
+  matched_by: string
+  /** The site that has to be accepted before this device. */
+  waits_for: string
+  missing_since: string | null
+  values: Record<string, { value: string; label: string } | undefined>
+  entries: ServiceNowEntry[]
+  candidates: { id: string; name: string }[]
+  /** Names what was shown; an accept sends it back. */
+  version: string
+  needs_choice: boolean
+  ignored: boolean
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/servicenow-changes/accept-selected/ */
+export interface ServiceNowBulkResult {
+  accepted: number
+  needs_choice: number
+  failed: { id: string; name: string; detail: string }[]
+}
+
+export interface ServiceNowLink {
+  id: string
+  connection: string
+  connection_name: string
+  sys_id: string
+  table: string
+  name: string
+  url: string
+  device: { id: string; name: string } | null
+  matched_by: string
+  matched_by_display: string
+  last_seen_at: string | null
+  missing_since: string | null
+  last_sync_at: string | null
+  created_at: string
 }
 
 /** GET /api/servicenow-connections/setup-script/?user= */

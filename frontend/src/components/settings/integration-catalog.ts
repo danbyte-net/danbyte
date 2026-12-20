@@ -147,7 +147,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     names: ["servicenow"],
     info: "Reads over the ServiceNow Table API with an OAuth client or a read-only account. Danbyte never writes to ServiceNow.",
     description:
-      "Connect a ServiceNow instance, test which tables Danbyte can read and list their columns.",
+      "Import devices and sites from a ServiceNow CMDB and review what changed.",
     configure: { to: "/servicenow", label: "Connections" },
   },
   {

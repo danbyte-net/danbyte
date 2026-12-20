@@ -4,13 +4,9 @@ icon: lucide/building-2
 
 # ServiceNow
 
-Danbyte connects to a ServiceNow instance, tests what it may read and lists
-the columns of the inventory tables.
-
-!!! note "What works today"
-    In 0.22 phase 1 Danbyte **only connects and lists**. Nothing is imported:
-    no device, site, custom field or other object is created or changed, and
-    nothing runs on a schedule.
+Danbyte imports devices and sites from a ServiceNow CMDB and keeps them in
+step. What it finds waits in a review list: nothing enters the inventory until
+someone accepts it, unless you choose the automatic mode.
 
 Danbyte only reads. The client has no call that writes to ServiceNow; its one
 `POST` asks for an access token.
@@ -119,6 +115,10 @@ reclaimed after a period without activity. Sign in to it now and then.
 | **Sign-in** | *OAuth client credentials*, or *Username and password* for an instance without that grant. |
 | **Client ID / Client secret** | From step 4. Encrypted at rest and never shown again. |
 | **Verify TLS certificate** | On by default. |
+| **Mode** | *Review* (default), *Automatic* or *Manual*. See [Modes](#modes). |
+| **Interval in minutes** | Time between runs, 60 by default. |
+| **Missing after days** | Days a record may be gone before it is reported, 7 by default. |
+| **Address VRF** | Where primary addresses are looked up, and whether other VRFs are tried for an address that fits nowhere in it. |
 
 Leave the login blank on an edit to keep the stored one. Changing the instance
 address or the sign-in asks for the secret again, so a stored secret is never
@@ -170,6 +170,127 @@ and up to three sample values.
   sampled records and marked **Type unknown**.
 - Password fields never show samples.
 
+## Importing devices and sites
+
+**Import setup** on the connection's page has four steps. Nothing is saved
+before the last one.
+
+1. **What to import**: network gear, servers, and any other CI table by name
+   (`cmdb_ci_…`, `u_…`, `x_…`). Each can have a role for its new devices.
+2. **Sites**: ServiceNow's locations as paths. Pick the site a location is, or
+   tick **Create site**. Locations with the name of an existing site are filled
+   in. A device gets the site of its own location, or else of the nearest
+   location above it. Other locations are left alone.
+3. **Fields**: what happens when both sides have a different value.
+4. **Preview**: a dry run that changes nothing. It shows each record as new,
+   matched, changed, unclear or skipped, with the reason.
+
+**Save and import** stores the setup and starts a first run. Changing the setup
+later starts over the same way: open proposals are made again, ignored ones and
+links stay.
+
+### Who is right
+
+| Rule | When both sides have a different value |
+| --- | --- |
+| **Keep Danbyte** (default) | Danbyte's value stays. Nothing is proposed. |
+| **Use ServiceNow** | ServiceNow's value is proposed. |
+| **Merge** | You choose in the review, in every mode. |
+
+A field that is blank in Danbyte is filled under all three rules. A field that
+is blank in ServiceNow never clears one in Danbyte. The fields are name, serial
+number, asset tag, device type, site, primary IP and description. Text longer
+than a field allows is left out, and markup is removed.
+
+A primary IP is only recorded inside a prefix Danbyte has, and never taken from
+another device.
+
+### How a record finds its device
+
+In this order: the stored link, serial number, asset tag, then the exact name at
+the same site. Blank and placeholder values (`N/A`, `To be filled by O.E.M.`,
+`0000`) match nothing.
+
+Anything else is an **Unclear match**: several devices fit, two records fit one
+device, the name is at another site or differs in case, or the serial number
+contradicts the match. Danbyte does not guess; pick the device in the review.
+
+### Types, roles and sites
+
+| ServiceNow has no | The new device |
+| --- | --- |
+| Type Danbyte knows | Has no type. The model is listed under **Unmatched models**. |
+| Role | Gets the role chosen for its table in the setup, or none. |
+| Site | Waits in the review until someone accepts it with a site, or without one. |
+
+A type is found by manufacturer and part number, then by model name. Danbyte
+never creates a type: import it from the
+[device library](../dcim/device-catalog.md#importing-from-the-netbox-devicetype-library), and the next full run proposes it for the
+devices that have none.
+
+Skipped: records without a name, virtual servers, and new records that are
+*Retired* or *Absent* in ServiceNow.
+
+## Review
+
+The **Review** tab lists what the last runs proposed.
+
+| Change | Accepting it |
+| --- | --- |
+| **New site** | Creates the site. |
+| **New device** | Creates the device with status *Active* and links it. |
+| **Matched** | Links the record to the device and applies what you chose. |
+| **Changed** | Applies the new values. |
+| **Unclear match** | Pick the device first. |
+| **Missing** | Removes the link. The device stays. |
+
+Open a row to see it side by side: one line per field that differs, with
+Danbyte's value selected. Choose per field, or use **All from Danbyte** and
+**All from ServiceNow**. **Accept** applies everything together, as one
+change-log entry.
+
+- Keeping Danbyte's value is remembered. The field comes back only when
+  ServiceNow's value changes. **Ignore** works the same way.
+- If the device or the record changed while the row was open, nothing is
+  applied and the new values are shown.
+- To use a third value, edit the device.
+
+Tick rows to accept or ignore many at once. Rows that still need a choice, and
+new devices without a site, are skipped and counted.
+
+## Modes
+
+| Mode | What happens |
+| --- | --- |
+| **Review** | Runs on the interval. Everything waits in the review. |
+| **Automatic** | As above, but new sites and new, matched and changed records are accepted by themselves. |
+| **Manual** | Runs only with **Sync now**. Everything waits in the review. |
+
+Automatic never applies a first run, a Merge choice, an unclear match, a missing
+record or a new device without a site.
+
+A normal run reads only records that changed. Once a night, after 02:00 server
+time, and with **Sync now**, everything is read. The runs use the existing
+[external sync](external-sync.md) timer, and one connection never has two runs
+at a time.
+
+### Records that disappear
+
+Danbyte never deletes a device. A linked record is reported as **Missing** when
+full runs have not met it for the number of days in **Missing after days**. Only a
+complete full run counts. One where ServiceNow hid rows, failed, ran out of time
+or returned an empty table reports nothing. Such a connection shows the number
+under **Hidden by ServiceNow**.
+
+## On the device
+
+A linked device has a **ServiceNow** line with a link to the record and the time
+of the last sync. The connection's **Linked** tab lists them all; **Unlink**
+removes the link and leaves both sides alone.
+
+Changes from a run or an accept carry the cause *ServiceNow sync* in the change
+log.
+
 ## Permissions
 
 The object type is **ServiceNow connections** (`servicenowconnection`). `view`
@@ -177,6 +298,16 @@ shows the connection and the last test result. **Test connection** and
 **Columns** use the stored login and need `change`. **Setup script** needs `add`
 or `change`. A grant limited to some sites reads connections but never changes
 or uses them, and gets no script.
+
+| Object type | `view` | `change` | `delete` |
+| --- | --- | --- | --- |
+| **ServiceNow connections** | The connection and its unmatched models | Setup, preview, **Sync now** | Remove it |
+| **ServiceNow changes** | The review list | Accept, ignore, pick a device | |
+| **ServiceNow links** | The links and the device page's line | | Unlink |
+
+Accepting also needs the right to add or change what it writes, such as the
+device, site or IP address, checked at that moment. Someone limited to some
+sites sees and accepts only what belongs to those sites.
 
 ## Errors
 
@@ -206,8 +337,24 @@ entry.
 - `GET /api/servicenow-connections/setup-script/?user=danbyte.sync` returns
   `user`, `setup` and `undo`. The name takes up to 40 letters, digits, dots,
   dashes and underscores.
-- `sync_mode` (`review`, `auto`, `manual`; default `review`) is stored for the
-  later sync and has no effect yet.
+- `sync_mode` is `review`, `auto` or `manual`. `poll_interval_minutes`,
+  `grace_days`, `vrf_id` and `vrf_mode` are the other sync settings.
+- `GET` and `PUT /api/servicenow-connections/<id>/setup/`: `tables`,
+  `locations` and `rules` (`danbyte`, `servicenow` or `merge` per field). `PUT`
+  replaces all of it and starts a run.
+- `GET …/<id>/locations/`, `POST …/<id>/preview/` (same body as `setup`),
+  `POST …/<id>/sync/` and `GET …/<id>/models/`.
+- `GET /api/servicenow-changes/`, with the filters `connection`, `device`,
+  `kind`, `search` and `ignored`.
+- `POST /api/servicenow-changes/<id>/accept/` takes the `version` that was shown
+  and `choices` (`danbyte` or `servicenow` per field). For a new device it also
+  takes `site_id`, `role_id` and `device_type_id`. It answers 409 with the
+  current `change` when a side moved.
+- `POST /api/servicenow-changes/<id>/pick/` takes a `device_id`.
+- `POST /api/servicenow-changes/accept-selected/`, `ignore-selected/` and
+  `restore-selected/` take up to 100 `ids`.
+- `/api/servicenow-links/`: list, read and delete, with the filters
+  `connection`, `device` and `search`.
 
 ServiceNow is a trademark of ServiceNow, Inc. Danbyte is not affiliated with or
 endorsed by ServiceNow, Inc.

@@ -1,6 +1,7 @@
-"""ServiceNow connections: CRUD, connection test and column listing.
+"""ServiceNow connections: CRUD, connection test and column listing. The
+import around them is in :mod:`integrations.servicenow_import_api`.
 
-Nothing here reads into the inventory or writes to ServiceNow.
+Nothing here writes to ServiceNow.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from rest_framework.response import Response
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 
+from .connections_api import AddressPlacementSerializerMixin
 from .models import ServiceNowConnection
 from .servicenow_client import (
     COLUMN_TABLE_PREFIXES,
@@ -23,6 +25,7 @@ from .servicenow_client import (
     test_connection,
     valid_table,
 )
+from .servicenow_import_api import ServiceNowImportActions
 from .servicenow_setup import DEFAULT_USER, build_scripts
 from .toggles import IntegrationToggleMixin
 
@@ -39,7 +42,9 @@ def _secret_field():
     )
 
 
-class ServiceNowConnectionSerializer(serializers.ModelSerializer):
+class ServiceNowConnectionSerializer(
+    AddressPlacementSerializerMixin, serializers.ModelSerializer
+):
     client_id = serializers.CharField(write_only=True, required=False, allow_blank=True)
     client_secret = _secret_field()
     username = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -48,6 +53,10 @@ class ServiceNowConnectionSerializer(serializers.ModelSerializer):
     auth_kind_display = serializers.CharField(source="get_auth_kind_display", read_only=True)
     # Longer than the column: a pasted URL is cut down to its host.
     instance = serializers.CharField(max_length=2000)
+
+    poll_interval_minutes = serializers.IntegerField(
+        min_value=5, max_value=10_080, required=False)
+    grace_days = serializers.IntegerField(min_value=0, max_value=365, required=False)
 
     def get_credentials_set(self, obj) -> bool:
         secret = CREDENTIAL_FIELDS[obj.auth_kind][1]
@@ -94,6 +103,9 @@ class ServiceNowConnectionSerializer(serializers.ModelSerializer):
             # The last result describes a connection that no longer exists.
             attrs.update(last_test_at=None, last_test_status="", last_test_error="",
                          last_test_tables=[])
+        if moved:
+            # Another instance: the next run is a first one again.
+            attrs.update(last_full_at=None, synced_through=None, unmatched_models=[])
         return attrs
 
     class Meta:
@@ -101,10 +113,18 @@ class ServiceNowConnectionSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "instance", "auth_kind", "auth_kind_display",
                   "client_id", "client_secret", "username", "password",
                   "credentials_set", "verify_ssl", "sync_mode", "enabled",
+                  *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
+                  "poll_interval_minutes", "grace_days", "setup_at", "import_tables",
+                  "last_sync_at", "last_sync_status", "last_sync_error",
+                  "last_sync_counts", "last_full_at", "queued_at",
                   "last_test_at", "last_test_status", "last_test_error",
                   "last_test_tables", "created_at", "updated_at"]
         read_only_fields = ["id", "last_test_at", "last_test_status", "last_test_error",
-                            "last_test_tables", "created_at", "updated_at"]
+                            "last_test_tables", "setup_at", "import_tables",
+                            "last_sync_at", "last_sync_status", "last_sync_error",
+                            "last_sync_counts", "last_full_at", "queued_at",
+                            *AddressPlacementSerializerMixin.PLACEMENT_READ_ONLY,
+                            "created_at", "updated_at"]
 
 
 class AddOrChangeConnection(BasePermission):
@@ -120,13 +140,15 @@ class AddOrChangeConnection(BasePermission):
         )
 
 
-class ServiceNowConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
+class ServiceNowConnectionViewSet(
+    ServiceNowImportActions, IntegrationToggleMixin, TenantScopedViewSet
+):
     integration_keys = ("servicenow",)
-    queryset = ServiceNowConnection.objects.all().order_by("name")
+    queryset = ServiceNowConnection.objects.select_related("tenant", "vrf").order_by("name")
     serializer_class = ServiceNowConnectionSerializer
     # Columns carry live values out of ServiceNow, read with the stored login:
     # more than seeing that a connection exists.
-    rbac_action_map = {"columns": "change"}
+    rbac_action_map = {"columns": "change", "setup": "change", "locations": "change"}
 
     def get_permissions(self):
         if self.action == "setup_script":
