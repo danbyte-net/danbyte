@@ -35,7 +35,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 from auth_api.object_types import is_registered, model_for
 from core.errors import public_error
 
@@ -327,6 +327,9 @@ def io_export_view(request, slug):
     qs = _scoped_qs(request, tenant, handler, model, "view")
     if ids is not None:
         qs = qs.filter(pk__in=ids)
+    else:
+        # "Export all" is the list the caller is looking at.
+        qs = working_site.narrow(qs, request, slug)
     # Optional field filters (e.g. ipaddress export scoped to ?prefix=<id>).
     # Only narrows the already RBAC-scoped queryset - a concrete model field →
     # exact match; unknown params ignored. Can't widen access, only restrict.

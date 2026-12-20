@@ -2355,6 +2355,7 @@ function MarkerLinkDialog({
             />
           </Field>
           <DevicePicker
+            allSites
             label="Linked device (optional)"
             value={deviceId}
             onChange={setDeviceId}
@@ -2919,7 +2920,11 @@ function MarkerDeviceLink({
           </button>
         </div>
       ) : (
-        <DevicePicker value={null} onChange={(id) => id && onLink(id)} />
+        <DevicePicker
+          allSites
+          value={null}
+          onChange={(id) => id && onLink(id)}
+        />
       )}
     </div>
   )

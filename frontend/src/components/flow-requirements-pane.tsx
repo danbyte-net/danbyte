@@ -267,6 +267,7 @@ function RequirementEndField({
         <ApplicationPicker value={end.id} onChange={pick} error={error} />
       ) : end.kind === "ip" ? (
         <IpPicker
+          allSites
           label="Address"
           value={end.id}
           onChange={pick}
@@ -281,6 +282,7 @@ function RequirementEndField({
         />
       ) : end.kind === "prefix" ? (
         <PrefixPicker
+          allSites
           label="Prefix"
           value={end.id}
           onChange={pick}

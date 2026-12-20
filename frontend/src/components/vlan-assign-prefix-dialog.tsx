@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { Search } from "lucide-react"
 
 import { api, type Paginated, type Prefix } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import {
   Dialog,
   DialogContent,
@@ -38,7 +39,8 @@ export function VlanAssignPrefixDialog({
 
   const prefixesQuery = useQuery({
     queryKey: ["prefixes", "assignable"],
-    queryFn: () => api<Paginated<Prefix>>("/api/prefixes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<Prefix>>(allSites("/api/prefixes/?page_size=500")),
     enabled: open,
   })
 

@@ -168,6 +168,7 @@ import { usePluginUi } from "@/lib/plugins"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { LazyDynamicIcon } from "@/components/dynamic-icon-lazy"
 import { apiErrorToast } from "@/lib/api-toast"
+import { SiteSwitcher } from "@/components/site-switcher"
 import { naturalCompare } from "@/lib/natural-sort"
 import {
   parseLayout,
@@ -1793,6 +1794,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           /api/tenants/, swap the body of TenantSwitcher to fetch + map. */}
       <SidebarHeader>
         <TenantSwitcher />
+        <SiteSwitcher />
       </SidebarHeader>
 
       <SidebarContent className="gap-1">

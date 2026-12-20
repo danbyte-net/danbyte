@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
+import { ObjectSiteNote } from "@/components/object-site-note"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
 import {
   ObjectOverdueWarning,
@@ -235,6 +236,7 @@ export function DetailShell({
           <span className="min-w-0 shrink! truncate font-semibold tracking-tight text-foreground">
             {title}
           </span>
+          <ObjectSiteNote />
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
           <PlannedForRoute />

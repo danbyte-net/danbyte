@@ -98,6 +98,7 @@ function BulkSide({
     <FormSection title={title} card>
       <div className="grid gap-2">
         <DevicePicker
+          allSites
           label="Device"
           value={state.deviceId}
           onChange={(v) => {

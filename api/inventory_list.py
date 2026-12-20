@@ -26,7 +26,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 
 from .list_table import TableListMixin, TableSpec, by, fk, nat, value
 from .models import INVENTORY_ITEM_KINDS, InventoryEntry, InventoryItem, Module
@@ -52,6 +52,7 @@ def scoped(request, tenant):
             continue
         rows = rbac.restrict_queryset(model.objects.filter(tenant_q), user, tenant, slug,
                                       "view")
+        rows = working_site.narrow(rows, request, slug)
         allowed |= Q(source=source, pk__in=rows.values("pk"))
     return InventoryEntry.objects.filter(tenant=tenant).filter(allowed)
 

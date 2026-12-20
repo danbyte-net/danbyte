@@ -10,6 +10,7 @@ import {
   type DhcpScope,
   type Paginated,
 } from "@/lib/api"
+import { allSites, atWorkingSite } from "@/lib/use-working-site"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
@@ -51,7 +52,8 @@ function DhcpReservationsPage() {
 
   const scopesQ = useQuery({
     queryKey: ["dhcp-scopes", "picker"],
-    queryFn: () => api<Paginated<DhcpScope>>("/api/dhcp-scopes/?page_size=500"),
+    queryFn: () =>
+      api<Paginated<DhcpScope>>(allSites("/api/dhcp-scopes/?page_size=500")),
     enabled: canAdd || canChange,
   })
   const del = useMutation({
@@ -70,7 +72,7 @@ function DhcpReservationsPage() {
       const p = new URLSearchParams({ search: q })
       if (scope) p.set("scope", scope)
       return api<Paginated<DhcpReservation>>(
-        `/api/dhcp-reservations/?${p}&page_size=500`
+        atWorkingSite(`/api/dhcp-reservations/?${p}&page_size=500`)
       )
     },
   })

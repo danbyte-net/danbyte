@@ -11,6 +11,7 @@ import {
   type VLANOption,
   type VMInterface,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   Dialog,
@@ -70,7 +71,7 @@ export function L2vpnTerminationDialog({
 
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     enabled: open && kind === "vlan",
     staleTime: 10 * 60_000,
   })
@@ -207,6 +208,7 @@ export function L2vpnTerminationDialog({
           {kind === "device" && (
             <div className="grid grid-cols-2 gap-3">
               <DevicePicker
+                allSites
                 value={deviceId}
                 onChange={(v) => {
                   setDeviceId(v)

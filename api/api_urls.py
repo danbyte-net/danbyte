@@ -18,6 +18,7 @@ from agents.views import mcp as agent_mcp
 from audit.api import ChangeLogViewSet, JournalEntryViewSet
 from auth_api import column_prefs, dashboard_prefs, layout_presets, sidebar_prefs
 from auth_api import views as auth_views
+from auth_api import working_site_api
 from auth_api.api import (
     GroupViewSet,
     ObjectPermissionViewSet,
@@ -851,6 +852,10 @@ urlpatterns = [
     # auth_api HTML urlconf isn't mounted (archived), so these JSON views are
     # surfaced here under /api/ where the SPA can reach them.
     path("me/", auth_views.me_json, name="me"),
+    # The site the lists are narrowed to (a filter, never a permission).
+    path("working-site/", working_site_api.working_site_view, name="working-site"),
+    path("working-site/object/", working_site_api.object_site_view,
+         name="working-site-object"),
     path("timezones/", auth_views.timezones_json, name="timezones"),
     path("me/prefs/", auth_views.me_prefs, name="me-prefs"),
     path("notifications/", core_notifications.notifications, name="notifications"),

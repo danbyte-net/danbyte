@@ -277,8 +277,8 @@ request holds: each name is cut at 64 bytes, ending in an encoded `…`
 names, and the rest are counted as `+N more`. Strict mode's `400` lists every
 name in full. A list knows the
 parameters its filters, sorting, facets, search and paging read on that
-request, plus `page`, `page_size`, `format`, `strict` and the `_`
-cache-buster on every list. A parameter that only counts with another one
+request, plus `page`, `page_size`, `format`, `strict`,
+[`working_site`](../access/working-site.md#api) and the `_` cache-buster on every list. A parameter that only counts with another one
 (`with_vc` without `picker=1`, `include` without `view=table`) is unknown
 when it was ignored. Details, writes and actions (`facets/`, `table-ids/`,
 `report/`) are not checked, and neither is an error response.

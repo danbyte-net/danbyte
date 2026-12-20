@@ -264,6 +264,7 @@ export function DeviceDependencyDialog({
           ) : anchor ? (
             <div className="grid gap-2">
               <DevicePicker
+                allSites
                 label={otherLabel}
                 required
                 value={null}
@@ -311,6 +312,7 @@ export function DeviceDependencyDialog({
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               <DevicePicker
+                allSites
                 label="Downstream"
                 required
                 value={downstreamId}
@@ -318,6 +320,7 @@ export function DeviceDependencyDialog({
                 error={fieldErrors.downstream_id}
               />
               <DevicePicker
+                allSites
                 label="Upstream"
                 required
                 value={upstreamId}

@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { apiAll } from "@/lib/api-all"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import type {
   Location,
   LocationTypeRef,
@@ -94,6 +95,7 @@ export function LocationForm({
   }, [location, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   // The type picker shows each type as its colour badge.
   const types = useQuery({
     queryKey: ["location-types-picker"],

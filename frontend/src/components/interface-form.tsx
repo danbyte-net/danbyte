@@ -12,6 +12,7 @@ import {
   type TagOption,
   type VLANOption,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { FormColor } from "@/components/forms/color"
 import {
@@ -279,7 +280,7 @@ export function InterfaceForm({
     }))
   const vlans = useQuery({
     queryKey: ["vlans-picker"],
-    queryFn: () => apiAll<VLANOption>("/api/vlans/"),
+    queryFn: () => apiAll<VLANOption>(allSites("/api/vlans/")),
     staleTime: 10 * 60_000,
   })
   const taggedRows = useMemo(() => {

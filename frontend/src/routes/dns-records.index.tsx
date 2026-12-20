@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
 
 import { api, type DnsRecord, type Paginated } from "@/lib/api"
+import { atWorkingSite } from "@/lib/use-working-site"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,7 +39,9 @@ function DnsRecordsPage() {
     queryFn: () => {
       const p = new URLSearchParams({ search: q })
       if (zone) p.set("zone", zone)
-      return api<Paginated<DnsRecord>>(`/api/dns-records/?${p}&page_size=500`)
+      return api<Paginated<DnsRecord>>(
+        atWorkingSite(`/api/dns-records/?${p}&page_size=500`)
+      )
     },
   })
   const rows = useMemo(() => query.data?.results ?? [], [query.data])

@@ -15,6 +15,7 @@ import { cabinetTypeLabel, invalidateCabinetViews } from "@/lib/cabinets"
 import { useSaveObject } from "@/lib/save-object"
 import { invalidateSiteViews } from "@/lib/site-cache"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import {
   FormColumn,
   FormColumns,
@@ -101,6 +102,7 @@ export function CabinetForm({
   }, [cabinet, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
   const siteLocked = !!sites.lockedId

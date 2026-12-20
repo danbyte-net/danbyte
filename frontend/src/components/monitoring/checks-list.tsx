@@ -109,6 +109,8 @@ export function ChecksList({
     return () => clearTimeout(t)
   }, [draft])
 
+  // Asked about one object, the list answers for it wherever it sits.
+  const names = !!(rail.device || rail.prefix)
   const params = useMemo(() => {
     const p = new URLSearchParams()
     for (const k of RAIL_KEYS) {
@@ -117,6 +119,7 @@ export function ChecksList({
     }
     if (status !== "all") p.set("status", status)
     if (q) p.set("search", q)
+    if (!names) p.set("working_site", "current")
     p.set("ordering", ordering)
     p.set("page", String(page))
     p.set("page_size", String(PAGE))

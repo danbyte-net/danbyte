@@ -60,7 +60,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 from compliance.eol import config_for
 from core.models import Tag, TaggedItem
 
@@ -395,8 +395,9 @@ def scoped(request, tenant):
     def visible(model, slug):
         if not rbac.has_action(user, tenant, slug, "view"):
             return None
-        return rbac.restrict_queryset(model.objects.filter(tenant=tenant), user, tenant, slug,
-                                      "view").values("pk")
+        rows = rbac.restrict_queryset(model.objects.filter(tenant=tenant), user, tenant, slug,
+                                      "view")
+        return working_site.narrow(rows, request, slug).values("pk")
 
     devices = visible(Device, "device")
     vms = visible(VirtualMachine, "virtualmachine")

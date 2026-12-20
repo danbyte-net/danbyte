@@ -13,6 +13,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { ChevronRight, ListFilter, ListTree, Search, X } from "lucide-react"
 
 import { api } from "@/lib/api"
+import { atWorkingSite } from "@/lib/use-working-site"
 import type { VRFOption } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useListSearch, useSearchWriter } from "@/lib/url-filters"
@@ -110,8 +111,16 @@ export function useRailMode(
   return { mode, setMode }
 }
 
-function revealUrl(id: string) {
-  return `/api/prefixes/tree/?${new URLSearchParams({ reveal: id })}`
+// On a list page the tree holds the working site's prefixes, like the table
+// beside it; on a prefix's or a VRF's page (not `listed`) it is whole.
+const treeUrl = (p: URLSearchParams, listed: boolean) => {
+  const url = `/api/prefixes/tree/?${p}`
+  return listed ? atWorkingSite(url) : url
+}
+const listKey = (listed: boolean) => (listed ? ["list"] : [])
+
+function revealUrl(id: string, listed: boolean) {
+  return treeUrl(new URLSearchParams({ reveal: id }), listed)
 }
 
 /** Everything a list page needs from the rail: the mode, the selection and
@@ -140,10 +149,11 @@ export function usePrefixTreeRail(
   // A prefix page's tree navigates: a `within` in its URL is ignored.
   const within = focus ? null : params.within
 
+  const listed = !focus && !fixedVrf
   const revealId = focus ?? within
   const reveal = useQuery({
-    queryKey: ["prefix-tree-reveal", revealId],
-    queryFn: () => api<TreeReveal>(revealUrl(revealId!)),
+    queryKey: ["prefix-tree-reveal", revealId, ...listKey(listed)],
+    queryFn: () => api<TreeReveal>(revealUrl(revealId!, listed)),
     enabled: !!revealId,
     retry: false,
     staleTime: 60_000,
@@ -200,7 +210,7 @@ export function usePrefixTreeRail(
     return mode === "tree" && !focus && !pinned ? { vrf } : {}
   }, [within, outside, mode, vrf, focus, pinned])
 
-  const view = useTreeView(vrf, focus, revealId, reveal.data)
+  const view = useTreeView(vrf, focus, revealId, reveal.data, listed)
 
   return {
     mode,
@@ -232,7 +242,8 @@ function useTreeView(
   vrf: string,
   focus: string | null,
   revealId: string | null,
-  reveal: TreeReveal | null | undefined
+  reveal: TreeReveal | null | undefined,
+  listed: boolean
 ) {
   const [expanded, setExpanded] = useState<string[]>([])
   const [starts, setStarts] = useState<Record<string, number>>({})
@@ -302,6 +313,7 @@ function useTreeView(
   return {
     vrf,
     focus,
+    listed,
     /** A prefix page's branch: the top prefix above it (or itself). */
     branch: focus ? (reveal?.path[0] ?? null) : null,
     expanded,
@@ -319,31 +331,36 @@ function useTreeView(
 
 type TreeView = ReturnType<typeof useTreeView>
 
-function pageUrl(vrf: string, parent: string, offset: number) {
+function pageUrl(vrf: string, parent: string, offset: number, listed: boolean) {
   const p = new URLSearchParams({
     offset: String(offset),
     limit: String(TREE_PAGE),
   })
   if (parent !== ROOT) p.set("parent", parent)
   else p.set("vrf", vrf)
-  return `/api/prefixes/tree/?${p}`
+  return treeUrl(p, listed)
 }
 
-function searchUrl(vrf: string, branch: string | null, q: string) {
+function searchUrl(
+  vrf: string,
+  branch: string | null,
+  q: string,
+  listed: boolean
+) {
   const p = new URLSearchParams(branch ? { parent: branch, q } : { vrf, q })
-  return `/api/prefixes/tree/?${p}`
+  return treeUrl(p, listed)
 }
 
 /** The tree's rows: the levels loaded for the open nodes, or, while the
  * filter box holds text, the search's paths with lazily opened matches. A
  * prefix page's tree has one top node, its branch's, and searches below it. */
 export function usePrefixTreeRows(view: TreeView) {
-  const { vrf, q, focus, branch } = view
+  const { vrf, q, focus, branch, listed } = view
   const branchId = branch?.id ?? null
   const searching = q !== ""
   const searchQ = useQuery({
-    queryKey: ["prefix-tree-search", branchId ?? vrf, q],
-    queryFn: () => api<TreeSearch>(searchUrl(vrf, branchId, q)),
+    queryKey: ["prefix-tree-search", branchId ?? vrf, q, ...listKey(listed)],
+    queryFn: () => api<TreeSearch>(searchUrl(vrf, branchId, q, listed)),
     enabled: searching && (!focus || !!branchId),
     staleTime: 30_000,
   })
@@ -395,8 +412,8 @@ export function usePrefixTreeRows(view: TreeView) {
   const results = useQueries({
     queries: plan.map(({ parent, offset }) => ({
       // A node's children are the same whichever tree shows them.
-      queryKey: ["prefix-tree", vrf, parent, offset],
-      queryFn: () => api<TreePage>(pageUrl(vrf, parent, offset)),
+      queryKey: ["prefix-tree", vrf, parent, offset, ...listKey(listed)],
+      queryFn: () => api<TreePage>(pageUrl(vrf, parent, offset, listed)),
       staleTime: 30_000,
     })),
   })

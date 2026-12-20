@@ -56,7 +56,11 @@ def root_causes_view(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"counts": {}, "results": []})
-    base = _incidents(request, tenant)
+    from api.models import Device
+    from auth_api import working_site
+
+    base = working_site.narrow_linked(
+        _incidents(request, tenant), request, "device", Device, "device")
     counts = {
         "open": base.filter(status__in=_LIVE).count(),
         "resolved": base.filter(status=RootCauseIncident.RESOLVED).count(),

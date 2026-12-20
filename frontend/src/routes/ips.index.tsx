@@ -4,6 +4,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { useMemo, useState } from "react"
 
 import { api } from "@/lib/api"
+import { atWorkingSite } from "@/lib/use-working-site"
 import { useMe } from "@/lib/use-me"
 import { decodeList, useListSearch, useUrlSearch } from "@/lib/url-filters"
 import type { IPAddress, Paginated } from "@/lib/api"
@@ -84,7 +85,9 @@ function IpsPage() {
       if (role) p.set("role", role)
       if (scope) p.set("scope", scope)
       for (const [k, v] of Object.entries(scopeParams)) p.set(k, v)
-      return api<Paginated<IPAddress>>(`/api/ips/?${p.toString()}`)
+      return api<Paginated<IPAddress>>(
+        atWorkingSite(`/api/ips/?${p.toString()}`)
+      )
     },
   })
   const allRows = useMemo(() => query.data?.results ?? [], [query.data])

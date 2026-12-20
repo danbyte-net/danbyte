@@ -1465,6 +1465,7 @@ export function BGPSessionForm({
             />
           )}
           <DevicePicker
+            allSites
             label="Peer device"
             hint="optional - filled in when the far address is in IPAM"
             value={peerDeviceId}

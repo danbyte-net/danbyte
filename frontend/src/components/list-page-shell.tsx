@@ -1,7 +1,7 @@
 import { usePageTitle } from "@/lib/page-title"
 import { useCallback, useId, useMemo, useState } from "react"
 import type { ReactNode } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useRouterState } from "@tanstack/react-router"
 import type { LinkProps } from "@tanstack/react-router"
 import { AlertTriangle, ChevronLeft, ChevronRight, Search } from "lucide-react"
 
@@ -12,10 +12,13 @@ import {
 } from "@/components/narrow-rail-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SavedViews, type SavedViewsProps } from "@/components/saved-views"
 import { FacetVisibilityProvider } from "@/components/filter-rail"
+import { AllSitesButton } from "@/components/site-switcher"
+import { useListSite } from "@/lib/use-working-site"
 import { useListFacetPrefs } from "@/lib/use-facet-prefs"
 import { ListToolbarContext } from "@/lib/list-toolbar"
 import type { ListToolbar } from "@/lib/list-toolbar"
@@ -123,6 +126,10 @@ export function ListPageShell({
   // Facets the user hid on this list (#285), for the rail to honour.
   const facetPrefs = useListFacetPrefs()
   const cap = listCap(page)
+  // Set when the working site narrows this page's rows.
+  const emptySite = useListSite(
+    useRouterState({ select: (s) => s.location.pathname })
+  )
   // The toolbar row the page's table moves its controls into.
   const bodyId = useId()
   const [slot, setSlot] = useState<HTMLElement | null>(null)
@@ -231,6 +238,12 @@ export function ListPageShell({
               <Loading />
             ) : query?.isError ? (
               <QueryError error={query.error} />
+            ) : emptySite && count === 0 ? (
+              <EmptyState title={`Nothing at ${emptySite.name}`}>
+                <div className="mt-3">
+                  <AllSitesButton />
+                </div>
+              </EmptyState>
             ) : (
               <>
                 {cap && (

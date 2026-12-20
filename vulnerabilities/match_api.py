@@ -41,7 +41,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 from auth_api.permissions import can_manage_admin
 
 from . import list_api, versions
@@ -139,6 +139,22 @@ def visible_matches(request, tenant):
     if not rbac.has_action(request.user, tenant, "installedsoftware", "view"):
         qs = qs.filter(host_package__isnull=True).exclude(via="os_build")
     return qs
+
+
+def at_working_site(request, qs):
+    """The match lists, their rails and the summary at the working site (a
+    display filter on rows :func:`visible_matches` already cut). A host's,
+    a record's and a product's own matches stay whole."""
+    from api.models import Device, VirtualMachine
+
+    site = working_site.active_site(request)
+    if site is None:
+        return qs
+    devices = working_site.narrow_to(
+        Device.objects.filter(tenant=site.tenant), site, "device")
+    vms = working_site.narrow_to(
+        VirtualMachine.objects.filter(tenant=site.tenant), site, "virtualmachine")
+    return qs.filter(Q(device__in=devices) | Q(virtual_machine__in=vms))
 
 
 def visible_mappings(request, tenant, action: str = "view"):
@@ -746,7 +762,7 @@ class VulnerabilityMatchViewSet(viewsets.ViewSet):
         (or, with ``every``, the caller) decides on excepted matches; an
         explicit ``excepted`` parameter still works as on every list."""
         explicit = "excepted" in request.query_params
-        qs = _filter_matches(request, visible_matches(request, tenant),
+        qs = _filter_matches(request, at_working_site(request, visible_matches(request, tenant)),
                              excepted=explicit and not every)
         return list_api.search(request, qs)
 
@@ -866,7 +882,7 @@ class VulnerabilityViewSet(viewsets.ViewSet):
         (or, with ``every``, the caller) decides on excepted matches; an
         explicit ``excepted`` parameter still works as on every list."""
         explicit = "excepted" in request.query_params
-        qs = _filter_matches(request, visible_matches(request, tenant),
+        qs = _filter_matches(request, at_working_site(request, visible_matches(request, tenant)),
                              excepted=explicit and not every)
         return list_api.search(request, qs)
 
@@ -1080,10 +1096,11 @@ def vulnerability_summary(request):
     from . import stat_lists
 
     tenant = _tenant(request)
-    if sees_all(request, tenant):
+    if sees_all(request, tenant) and working_site.active_site(request) is None:
         # The per-record counts (#520).
         return Response(stat_lists.summary(tenant))
-    every = visible_matches(request, tenant).filter(resolved_at__isnull=True)
+    every = at_working_site(
+        request, visible_matches(request, tenant)).filter(resolved_at__isnull=True)
     qs = every.filter(excepted__isnull=True)
     by_priority = dict(qs.values_list("priority").annotate(n=Count("cve_id", distinct=True)))
     week = list_api.first_seen_q("7d")

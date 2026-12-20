@@ -29,6 +29,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { api, fetchRoutingTopology, fetchTopology } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import type {
   BulkStatusResponse,
@@ -893,7 +894,8 @@ function TopologyPage() {
   const autoGroupable = bareVisit && viewId === "none"
   const deviceCount = useQuery({
     queryKey: ["topology-device-count"],
-    queryFn: () => api<Paginated<{ id: string }>>("/api/devices/?page_size=1"),
+    queryFn: () =>
+      api<Paginated<{ id: string }>>(allSites("/api/devices/?page_size=1")),
     enabled: autoGroupable && !resolving,
     staleTime: Infinity,
   })

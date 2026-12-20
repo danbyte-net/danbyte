@@ -4,6 +4,7 @@ import { Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Button } from "@/components/ui/button"
@@ -33,7 +34,7 @@ const TYPES: { value: AssignType; label: string; endpoint: string }[] = [
   {
     value: "api.ipaddress",
     label: "IP address",
-    endpoint: "/api/ips/?page_size=500",
+    endpoint: allSites("/api/ips/?page_size=500"),
   },
 ]
 

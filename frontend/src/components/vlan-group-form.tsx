@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
 import { type VLANGroup, type VLANGroupWritePayload } from "@/lib/api"
@@ -58,6 +59,7 @@ export function VlanGroupForm({
   }, [group, reset])
 
   const sites = useSiteOptions()
+  useDefaultSite(siteId, setSiteId, sites.options, isEdit)
   const clusters = useQuery({
     queryKey: ["clusters-picker"],
     queryFn: () => apiAll<ClusterPick>("/api/clusters/?picker=1"),

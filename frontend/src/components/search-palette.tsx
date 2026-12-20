@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, ScanSearch, Search } from "lucide-react"
+import { ArrowRight, MapPin, ScanSearch, Search } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { api } from "@/lib/api"
+import { allSites, useWorkingSite } from "@/lib/use-working-site"
 import { macQuery } from "@/lib/mac-tracking"
 import type { SearchHit, SearchResponse } from "@/lib/api"
 import {
@@ -94,11 +95,19 @@ export function SearchPalette() {
     return () => window.clearTimeout(t)
   }, [raw])
 
+  // The working site's objects first; "All sites" widens this search only.
+  const { filtering } = useWorkingSite()
+  const [everywhere, setEverywhere] = useState(false)
+  const scoped = (url: string) =>
+    filtering && everywhere ? allSites(url) : url
+
   const q = useQuery({
-    queryKey: ["search-suggest", debounced],
+    queryKey: ["search-suggest", debounced, ...(filtering ? [everywhere] : [])],
     queryFn: () =>
       api<SearchResponse>(
-        `/api/search/?q=${encodeURIComponent(debounced)}&limit=${SUGGEST_LIMIT}`
+        scoped(
+          `/api/search/?q=${encodeURIComponent(debounced)}&limit=${SUGGEST_LIMIT}`
+        )
       ),
     enabled: open && debounced.length >= 1,
     staleTime: 5_000,
@@ -108,6 +117,7 @@ export function SearchPalette() {
   const close = () => {
     setOpen(false)
     setRaw("")
+    setEverywhere(false)
   }
 
   const openHit = (
@@ -133,7 +143,10 @@ export function SearchPalette() {
     if (!term) return
     rememberQuery(term)
     close()
-    nav({ to: "/search", search: { q: term } })
+    nav({
+      to: "/search",
+      search: { q: term, ...(filtering && everywhere ? { all: 1 } : {}) },
+    })
   }
 
   const hits = q.data?.hits ?? []
@@ -299,6 +312,18 @@ export function SearchPalette() {
             )}
             {debounced.length > 0 && (
               <CommandGroup>
+                {filtering && !everywhere && (
+                  <CommandItem
+                    value="all-sites"
+                    onSelect={() => setEverywhere(true)}
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="text-xs">Search all sites</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">
+                      {filtering.name}
+                    </span>
+                  </CommandItem>
+                )}
                 <CommandItem value="see-all" onSelect={seeAll}>
                   <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="text-xs">

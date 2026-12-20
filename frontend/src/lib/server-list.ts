@@ -124,6 +124,8 @@ export function useServerList<T extends { id: string }>(
     const out: Record<string, string> = {}
     for (const [k, v] of Object.entries(opts.params ?? {}))
       if (v !== undefined && v !== "") out[k] = v
+    // Still the list, whatever its page adds: keep the working site's rows.
+    if (Object.keys(out).length) out.working_site = "current"
     return out
   }, [JSON.stringify(opts.params ?? {})])
 

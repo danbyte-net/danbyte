@@ -10,6 +10,9 @@ It's **off by default**. Turn it on under **Settings → Separation → Site sep
 opens on the install-wide default, and its **This tenant** scope carries the
 override.
 
+To show one site's objects in the app without changing what anyone may see,
+use the [working site](working-site.md) instead.
+
 ## Who counts as "site-scoped"
 
 A user whose write permissions all carry a **sites** limit - the shape the

@@ -156,6 +156,7 @@ export function SuggestDependenciesDialog({
           }}
         >
           <DevicePicker
+            allSites
             label="Core device"
             required
             value={core}

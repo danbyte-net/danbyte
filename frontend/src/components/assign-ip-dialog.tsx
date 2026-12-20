@@ -15,6 +15,7 @@ import {
   type SiteOption,
   type VRFOption,
 } from "@/lib/api"
+import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
   Dialog,
@@ -143,7 +144,7 @@ export function AssignIpDialog({
         p.set("site", site)
         p.set("include_shared", "1")
       }
-      return api<Paginated<Prefix>>(`/api/prefixes/?${p}`)
+      return api<Paginated<Prefix>>(allSites(`/api/prefixes/?${p}`))
     },
     enabled: open,
     staleTime: 60_000,
@@ -161,7 +162,7 @@ export function AssignIpDialog({
       if (vrf) p.set("vrf", vrf)
       if (prefix) p.set("prefix", prefix)
       if (debounced) p.set("search", debounced)
-      return api<Paginated<IPAddress>>(`/api/ips/?${p}`)
+      return api<Paginated<IPAddress>>(allSites(`/api/ips/?${p}`))
     },
     enabled: open,
     placeholderData: keepPreviousData,
