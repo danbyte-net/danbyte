@@ -18,6 +18,8 @@ from monitoring import rollups
 
 class Command(BaseCommand):
     help = "Roll check history into hourly and daily rollups."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument(

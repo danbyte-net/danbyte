@@ -16,6 +16,8 @@ from monitoring.external.beat import run_beat
 
 class Command(BaseCommand):
     help = "Enqueue due external-monitoring passes (status, sync, maintenance)."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument(

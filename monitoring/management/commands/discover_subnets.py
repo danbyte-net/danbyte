@@ -15,6 +15,8 @@ from monitoring.discovery import run_discovery
 
 class Command(BaseCommand):
     help = "Discover responders in auto_discover prefixes and create IPs."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("discover", "Subnet discovery") as run:

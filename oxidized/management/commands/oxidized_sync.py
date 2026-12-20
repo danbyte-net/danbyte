@@ -16,6 +16,8 @@ from oxidized.schedule import dispatch
 
 class Command(BaseCommand):
     help = "Enqueue automatic Oxidized node syncs that are due."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("oxidized-sync", "Oxidized node sync") as run:

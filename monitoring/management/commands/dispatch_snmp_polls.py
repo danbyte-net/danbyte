@@ -16,6 +16,8 @@ from monitoring.snmp_schedule import dispatch
 
 class Command(BaseCommand):
     help = "Enqueue scheduled SNMP polls for devices that are due."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("snmp-poll", "Scheduled SNMP polls") as run:

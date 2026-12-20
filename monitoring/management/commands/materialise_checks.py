@@ -17,6 +17,8 @@ from monitoring.scheduler import materialise_states
 
 class Command(BaseCommand):
     help = "Materialise CheckState rows for all (or one tenant's) assignments."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument("--tenant", help="Limit to a single tenant id.")
