@@ -35,7 +35,7 @@ refresh their data and keep their forms.
 |---|---|
 | Lists, their counts and facets, "Select all", downloads | The site's rows and the shared rows |
 | Cables | Cables with an end at the site, and cables with no end at any site |
-| Dashboard | The site, unless the dashboard has its own site or region scope |
+| Dashboard | The site, unless the dashboard has its own site or region scope. The [site widgets](../features/dashboard.md#site-widgets) and the built-in Sites dashboard show every site |
 | Search | The site's objects first; **Search all sites** widens one search. A `site:` token wins |
 | Object pickers | The site's objects. Pickers for a far end (a cable's other side, tunnel and circuit ends, NAT, dependencies, stack members) offer every site |
 | Change log and journal lists | Entries about the site's objects and shared ones |

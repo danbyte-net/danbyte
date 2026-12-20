@@ -24,7 +24,8 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 | **Version coverage** | Installed devices with a known software version. |
 
 Columns sort, hide and download as on other lists; **Region** and **Risk**
-filter. Sites come sorted by risk, then by how many Fix first CVEs they have.
+filter. A link from a dashboard limited to some sites also filters on
+**Site**; untick it there to see the rest. Sites come sorted by risk, then by how many Fix first CVEs they have.
 
 A number is a link when the list it opens shows the same number. Where the
 list would show another, the number is plain text.
@@ -81,18 +82,25 @@ and installs it.
 - The [working site](../access/working-site.md) does not narrow the page: it
   is there to compare sites.
 
+## On a dashboard
+
+The same figures come as [dashboard widgets](dashboard.md#site-widgets), and
+the built-in [Sites dashboard](dashboard.md#the-built-in-sites-dashboard)
+puts them on one page.
+
 ## API
 
 `GET /api/sites/overview/` answers every site at once, sorted as the page
 shows them. It needs **view** on sites; an API token gets what its user may
-view.
+view. `?site=` and `?region=` narrow it to those sites, ids separated by
+commas; a region includes its sub-regions.
 
 | Field | Holds |
 |---|---|
 | `results[].risk` | `level` (`high`, `medium`, `low`, `no_data`) and `reasons`: `code`, `level`, `count` (a percentage for `capacity`), `linked` |
 | `results[].cves`, `fix_first`, `devices`, `racks`, `stock`, `alerts`, `ending`, `tasks` | A number, or null when you may not view what it counts |
 | `results[].capacity` | `used` and `total` units, `pct` |
-| `results[].arriving` | `devices`, `parts`, `late_devices`, `late_parts`. `devices` is null while no device status is marked planned |
+| `results[].arriving` | `devices`, `parts`, `late_devices`, `late_parts`, and `first_expected_on`, the earliest expected date among them or null. `devices` is null while no device status is marked planned |
 | `results[].coverage` | `known` of `total` installed devices |
 | `results[].linked` | The numbers whose list shows the same |
 | `vulnerabilities_enabled` | Vulnerability checking is on for the tenant |
