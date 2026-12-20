@@ -244,6 +244,9 @@ class ListTests(_Base):
         self.assertEqual(
             self.names("/api/devices/", role=str(self.role.pk), working_site="current"),
             {"sw-a"})
+        # Another site asked for by name wins, as it does without it.
+        self.assertEqual(
+            self.names("/api/devices/", site=str(self.b.pk), working_site="current"), {"sw-b"})
         self.assertEqual(self.names("/api/devices/", working_site="all"), {"sw-a", "sw-b"})
 
     def test_the_rail_filter_keeps_the_site(self):
@@ -530,6 +533,13 @@ class NothingChosenTests(_Base):
                     self.assertEqual(after[0], before[0])
                     self.assertEqual(CLOCK.sub(b"", after[1]), CLOCK.sub(b"", before[1]))
                     self.assertEqual(after[2], before[2], "queries")
+
+    def test_current_is_the_plain_list(self):
+        for url in ("/api/devices/", "/api/ips/", "/api/prefixes/"):
+            with self.subTest(url=url):
+                self.assertEqual(
+                    self.client.get(url, {"working_site": "current"}).json()["results"],
+                    self.client.get(url).json()["results"])
 
     def test_unknown_parameter_answer_does_not_name_it(self):
         res = self.client.get("/api/devices/", {"nope": "1"})
