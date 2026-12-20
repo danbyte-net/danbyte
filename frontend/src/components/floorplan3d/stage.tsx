@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useState } from "react"
 import type { ComponentProps, MutableRefObject, ReactNode } from "react"
 import { Canvas, useThree } from "@react-three/fiber"
 import { EffectComposer, N8AO } from "@react-three/postprocessing"
@@ -79,6 +79,37 @@ export function storedRenderQuality(): RenderQuality {
   return setting === "auto" ? detectRenderQuality() : setting
 }
 
+/** How bright the stage's lights are at a quality tier, and the tone mapping
+ * that keeps light gray metal from going white. High draws through an effect
+ * composer, which turns the renderer's tone mapping off: nothing compresses
+ * its highlights, so its lights are lower instead (a tone mapping effect
+ * would also dull the photo faceplates, which opt out per material). */
+export function stageLight(quality: RenderQuality): {
+  ambient: number
+  key: number
+  fill: number
+  environment: number
+  toneMapping: THREE.ToneMapping | null
+} {
+  if (quality === "flat")
+    return { ambient: 1.15, key: 0, fill: 0, environment: 0, toneMapping: null }
+  if (quality === "high")
+    return {
+      ambient: 0.3,
+      key: 0.75,
+      fill: 0.25,
+      environment: 0.28,
+      toneMapping: null,
+    }
+  return {
+    ambient: 0.4,
+    key: 0.95,
+    fill: 0.25,
+    environment: 0.35,
+    toneMapping: THREE.AgXToneMapping,
+  }
+}
+
 /**
  * The canvas's config, fixed. fiber re-runs `configure` on every render of
  * the <Canvas> and re-applies these: a bare `shadows` means
@@ -144,6 +175,7 @@ export function Stage({
     [px, py, pz, fov, near, far]
   )
   const [statsOn] = useState(renderStatsOn)
+  const light = stageLight(quality)
   return (
     <Canvas
       frameloop="demand"
@@ -165,24 +197,25 @@ export function Stage({
       {/* Light rig: soft ambient + one shadow-casting key light + a dim
           fill, over a procedural studio environment (PMREM'd
           RoomEnvironment - zero assets, so airgap/CSP-safe). Intensities
-          re-balanced for the environment's contribution; tone mapping is
-          r3f's default ACESFilmic (that's why photo faceplates opt out
-          with toneMapped={false}). */}
+          and tone mapping per tier: `stageLight`. Photo faceplates and
+          labels opt out with toneMapped={false}. */}
+      {light.toneMapping !== null && <ToneMapping value={light.toneMapping} />}
       {/* Flat: ONE full-strength ambient and nothing else - no key light,
           no shadow pass, no environment probe. Standard materials still
           shade, they just have a single uniform light to answer to, which
           is the cheapest honest way to take the light rig out of the
           picture. */}
-      <ambientLight intensity={quality === "flat" ? 1.15 : 0.4} />
+      <ambientLight intensity={light.ambient} />
       {quality !== "flat" && (
         <>
           <KeyLight
             rig={lights}
+            intensity={light.key}
             castShadow={quality !== "low"}
             shadowRes={quality === "high" ? 2048 : 1024}
           />
-          <directionalLight position={lights.fill} intensity={0.25} />
-          <StudioEnvironment />
+          <directionalLight position={lights.fill} intensity={light.fill} />
+          <StudioEnvironment intensity={light.environment} />
         </>
       )}
       {/* Ambient occlusion (High only): the interior depth that makes an
@@ -218,10 +251,12 @@ export function Stage({
  */
 function KeyLight({
   rig,
+  intensity,
   castShadow,
   shadowRes,
 }: {
   rig: LightRig
+  intensity: number
   castShadow: boolean
   shadowRes: number
 }) {
@@ -233,7 +268,7 @@ function KeyLight({
       <directionalLight
         key={`${castShadow}-${shadowRes}`}
         position={rig.key}
-        intensity={0.95}
+        intensity={intensity}
         target={target}
         castShadow={castShadow}
         shadow-mapSize-width={shadowRes}
@@ -259,7 +294,7 @@ function KeyLight({
  * is what gives painted steel and rails something to reflect; without an
  * environment, metalness only darkens.
  */
-function StudioEnvironment() {
+function StudioEnvironment({ intensity }: { intensity: number }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const invalidate = useThree((s) => s.invalidate)
@@ -268,13 +303,28 @@ function StudioEnvironment() {
     const rt = pmrem.fromScene(new RoomEnvironment(), 0.04)
     pmrem.dispose()
     scene.environment = rt.texture
-    scene.environmentIntensity = 0.35
+    scene.environmentIntensity = intensity
     invalidate()
     return () => {
       scene.environment = null
       rt.dispose()
     }
-  }, [gl, scene, invalidate])
+  }, [gl, scene, invalidate, intensity])
+  return null
+}
+
+/** The renderer's tone mapping while mounted. */
+function ToneMapping({ value }: { value: THREE.ToneMapping }) {
+  const gl = useThree((s) => s.gl)
+  const invalidate = useThree((s) => s.invalidate)
+  useLayoutEffect(() => {
+    const before = gl.toneMapping
+    gl.toneMapping = value
+    invalidate()
+    return () => {
+      gl.toneMapping = before
+    }
+  }, [gl, invalidate, value])
   return null
 }
 

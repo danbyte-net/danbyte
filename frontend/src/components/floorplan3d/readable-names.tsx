@@ -504,6 +504,7 @@ function make(
   }
   const material = new THREE.SpriteMaterial({
     map: texture,
+    toneMapped: false,
     sizeAttenuation: false,
     depthTest: false,
     depthWrite: false,

@@ -134,7 +134,12 @@ export function FaceLabel({
   return (
     <mesh position={pos} rotation={rotation} raycast={() => null}>
       <planeGeometry args={[w, h]} />
-      <meshBasicMaterial map={texture} transparent depthWrite={false} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        depthWrite={false}
+        toneMapped={false}
+      />
     </mesh>
   )
 }
@@ -185,7 +190,7 @@ export function TextSprite({
       scale={[heightM * aspect, heightM, 1]}
       raycast={() => null}
     >
-      <spriteMaterial map={texture} transparent />
+      <spriteMaterial map={texture} transparent toneMapped={false} />
     </sprite>
   )
 }
