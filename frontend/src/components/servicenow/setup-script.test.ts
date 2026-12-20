@@ -119,6 +119,19 @@ describe("setup script", () => {
     })
   })
 
+  it.each(["machine", "Machine"])(
+    "leaves a user that is already %s alone",
+    (kind) => {
+      const sim = instance()
+      sim.run(SETUP)
+      user(sim)!.identity_type = kind
+      const out = sim.run(SETUP)
+      expect(out).toContain("User danbyte.sync: already there")
+      expect(out).not.toContain("identity type")
+      expect(user(sim)!.identity_type).toBe(kind)
+    }
+  )
+
   it("works where the newer fields don't exist", () => {
     const sim = instance()
     sim.fields = []

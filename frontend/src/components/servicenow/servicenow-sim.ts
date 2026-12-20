@@ -149,8 +149,13 @@ export class ServiceNowSim {
       setValue(f: string, v: unknown) {
         this.row![f] = typeof v === "boolean" ? (v ? "1" : "0") : String(v)
       }
+      /** Holds the label as given; only a save turns it into the stored value. */
       setDisplayValue(f: string, v: string) {
-        this.row![f] = v.toLowerCase()
+        this.row![f] = v
+      }
+      private store() {
+        const kind = this.row!.identity_type
+        if (kind) this.row!.identity_type = kind.toLowerCase()
       }
       getValue(f: string) {
         return this.row?.[f] || null
@@ -166,6 +171,7 @@ export class ServiceNowSim {
       }
       insert() {
         if (sim.refuse.has(this.table)) return null
+        this.store()
         const id = sim.add(this.table, this.row!)
         this.row!.sys_id = id
         if (this.table === "sys_security_acl_role")
@@ -182,6 +188,7 @@ export class ServiceNowSim {
           (r) => r.sys_id === this.row!.sys_id
         )
         if (at < 0) return null
+        this.store()
         sim.db[this.table][at] = { ...this.row! }
         return this.row!.sys_id
       }
