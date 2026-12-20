@@ -239,7 +239,7 @@ export function ListPageShell({
             ) : query?.isError ? (
               <QueryError error={query.error} />
             ) : emptySite && count === 0 ? (
-              <EmptyState title={`Nothing at ${emptySite.name}`}>
+              <EmptyState title={`No results at ${emptySite.name}`}>
                 <div className="mt-3">
                   <AllSitesButton />
                 </div>
