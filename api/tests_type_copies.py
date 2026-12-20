@@ -519,3 +519,31 @@ class MoveTests(_Base):
         iface.refresh_from_db()
         self.assertEqual(module.module_type_id, mc.pk)
         self.assertEqual(iface.module_template.module_type_id, mc.pk)
+
+
+class MembersAndSeparationOffTests(_Base):
+    def test_members_lists_what_the_reader_sees_and_may_change(self):
+        Device.objects.create(tenant=self.tenant, name="sw1", site=self.s1, device_type=self.dt)
+        Device.objects.create(tenant=self.tenant, name="sw2", site=self.s2, device_type=self.dt)
+        viewer2 = self._user("v2", sites=[self.s1, self.s2], actions=["view"])
+        grant = ObjectPermission.objects.create(name="c1", object_types=["*"],
+                                                actions=["change"])
+        grant.users.add(viewer2)
+        grant.sites.set([self.s1])
+        self.login(viewer2)
+        rows = self.client.get(f"/api/device-types/{self.dt.id}/members/").json()["results"]
+        self.assertEqual({(r["name"], r["can_change"]) for r in rows},
+                         {("sw1", True), ("sw2", False)})
+        self.login(self.s1only)
+        rows = self.client.get(f"/api/device-types/{self.dt.id}/members/").json()["results"]
+        self.assertEqual([r["name"] for r in rows], ["sw1"])
+
+    def test_with_separation_off_a_site_limit_still_picks_the_site(self):
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = False
+        dep.save()
+        self.login(self.s1only)
+        self.assertEqual(self.copy(site=self.s2).status_code, 403)
+        res = self.copy(site=self.s1)
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.json()["owning_site"]["id"], str(self.s1.id))
