@@ -116,8 +116,8 @@ reclaimed after a period without activity. Sign in to it now and then.
 | **Client ID / Client secret** | From step 4. Encrypted at rest and never shown again. |
 | **Verify TLS certificate** | On by default. |
 | **Mode** | *Review* (default), *Automatic* or *Manual*. See [Modes](#modes). |
-| **Interval** | Minutes between runs, 60 by default. |
-| **Missing after** | Days a record may be gone before it is reported, 7 by default. |
+| **Interval in minutes** | Time between runs, 60 by default. |
+| **Missing after days** | Days a record may be gone before it is reported, 7 by default. |
 | **Address VRF** | Where primary addresses are looked up, and whether other VRFs are tried for an address that fits nowhere in it. |
 
 Leave the login blank on an edit to keep the stored one. Changing the instance
@@ -277,7 +277,7 @@ at a time.
 ### Records that disappear
 
 Danbyte never deletes a device. A linked record is reported as **Missing** when
-full runs have not met it for the number of days in **Missing after**. Only a
+full runs have not met it for the number of days in **Missing after days**. Only a
 complete full run counts. One where ServiceNow hid rows, failed, ran out of time
 or returned an empty table reports nothing. Such a connection shows the number
 under **Hidden by ServiceNow**.

@@ -348,6 +348,7 @@ function TablesStep({
                 disabled={!on}
                 options={roles}
                 noneLabel="No role"
+                placeholder="No role"
                 onChange={(role) =>
                   onChange(
                     tables.map((x) =>
@@ -463,6 +464,7 @@ function siteColumns(
             }
             options={sites}
             noneLabel="Not a site"
+            placeholder="Not a site"
           />
         </div>
       ),

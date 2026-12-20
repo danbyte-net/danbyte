@@ -215,7 +215,7 @@ export function ServiceNowConnectionDialog({
               error={fieldErrors.sync_mode}
             />
             <FormText
-              label="Interval (min)"
+              label="Interval in minutes"
               type="number"
               value={interval}
               onChange={setInterval}
@@ -223,7 +223,7 @@ export function ServiceNowConnectionDialog({
               error={fieldErrors.poll_interval_minutes}
             />
             <FormText
-              label="Missing after (days)"
+              label="Missing after days"
               type="number"
               value={grace}
               onChange={setGrace}
@@ -234,6 +234,7 @@ export function ServiceNowConnectionDialog({
               value={vrf}
               onChange={setVrf}
               noneLabel="Global"
+              placeholder="Global"
               options={vrfs}
             />
             <FormSelect

@@ -421,6 +421,7 @@ function NewDevicePicks({
         onChange={onSite}
         options={sites}
         noneLabel={waitsFor ? `New: ${waitsFor}` : "No site"}
+        placeholder={waitsFor ? `New: ${waitsFor}` : "No site"}
       />
       <FormCombobox
         label="Role"
@@ -428,8 +429,14 @@ function NewDevicePicks({
         onChange={onRole}
         options={roles}
         noneLabel="No role"
+        placeholder="No role"
       />
-      <DeviceTypePicker value={type} onChange={onType} noneLabel="No type" />
+      <DeviceTypePicker
+        value={type}
+        onChange={onType}
+        noneLabel="No type"
+        placeholder="No type"
+      />
     </div>
   )
 }
