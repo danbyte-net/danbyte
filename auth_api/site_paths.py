@@ -195,6 +195,10 @@ SITE_PATHS: dict[str, str] = {
     # A device dependency belongs to its downstream's site - the device that
     # is affected - else its upstream's (#450).
     "devicedependency": "downstream__site|upstream__site",
+    # A delivery is both its sites' (docs/features/deliveries.md): "+" joins
+    # paths of which ANY may match, where "|" takes the first that is set.
+    # Which side may do what is the delivery's own rule (deliveries.access).
+    "delivery": "destination+origin",
 }
 
 # Site-bound types the one-click site roles do NOT grant (auth_api.api.
@@ -442,14 +446,31 @@ def site_role_catalog_types() -> list[str]:
 # ``f"{path}__in"`` yourself, or an alternative is lost.
 
 
+#
+# "+" joins paths of which any may match: a delivery is its destination's and
+# its origin's. ``alternatives`` lists the paths either way; a stored site
+# (audit.site_capture) is the first that is set.
+
+
 def alternatives(path: str) -> list[str]:
-    return path.split("|")
+    return path.replace("+", "|").split("|")
+
+
+def any_of(path: str) -> bool:
+    """Whether ``path`` joins its paths with "+" (any may match)."""
+    return "+" in path
 
 
 def _first_set(path: str, lookup: str, value):
-    """Rows whose first set alternative matches ``<alt>__<lookup>=value``."""
+    """Rows whose first set alternative matches ``<alt>__<lookup>=value``;
+    for a "+" path, rows any of whose paths matches."""
     from django.db.models import Q
 
+    if any_of(path):
+        q = Q()
+        for p in alternatives(path):
+            q |= Q(**{f"{p}__{lookup}": value})
+        return q
     q = Q()
     earlier_null = Q()
     for p in alternatives(path):
