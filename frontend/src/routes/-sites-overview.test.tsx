@@ -273,7 +273,8 @@ describe("the Sites page", () => {
   it("says when no device status is marked planned", async () => {
     body = { ...BODY, planned_devices_marked: false }
     renderAt("/sites?view=overview")
-    await screen.findByText(/Planned devices count as installed/)
-    expect(href(screen.getByText("Open statuses"))).toBe("/statuses")
+    await screen.findByText(/No device status is marked planned/)
+    fireEvent.click(screen.getByRole("button", { name: "Mark a status…" }))
+    await screen.findByRole("dialog", { name: "Mark a status planned" })
   })
 })

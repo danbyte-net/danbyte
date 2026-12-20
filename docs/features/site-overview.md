@@ -59,13 +59,17 @@ part whose status is marked **Planned** counts under **Arriving** only: not as
 a device, rack, stock, capacity, alert, CVE, violation or ending date.
 
 Only the status's **Planned** tick decides it, never its name. No status has
-the tick until you set it, the built-in *Planned* included: open
-[Statuses](catalogs-and-settings.md#statuses), edit the one your incoming
-equipment uses and tick **Planned**. Until a status for devices has it, the
-page says so and counts every device as installed.
+the tick until you set it, the built-in *Planned* included. Until a status for
+devices has it, the page says so and counts every device as installed. With
+**change** on statuses, **Mark a status…** beside that notice - and on a site's
+[Equipment tab](../models/site.md#the-equipment-tab) - picks the status, lists
+what the tick changes and sets it. You can also edit the status under
+[Statuses](catalogs-and-settings.md#statuses) and tick **Planned**.
 
 Give incoming equipment an **Expected on** date. It is **late** from the day
-after, while its status is still planned.
+after, while its status is still planned. The site's
+[Equipment tab](../models/site.md#the-equipment-tab) lists it, and receives
+and installs it.
 
 ## What you see
 
