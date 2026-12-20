@@ -682,6 +682,19 @@ def _reindex(slug: str, spec: IndexSpec, model, **filters) -> int:
     return total
 
 
+def reindex_rows(model, pks) -> None:
+    """Rewrite the entries of rows a bulk write changed without a save. Call
+    it after the write's transaction; never raises, like ``index_object``."""
+    pks = list(pks)
+    slug = model._meta.model_name
+    if not pks or slug not in SPECS:
+        return
+    try:
+        _reindex(slug, SPECS[slug], model, pk__in=pks)
+    except Exception:  # noqa: BLE001 - the index must not break a save
+        logger.exception("search index: failed to rewrite %s rows", slug)
+
+
 def rebuild(slugs=None, *, log=None) -> dict[str, int]:
     """Rebuild the index for every spec (or the given slugs).
 
