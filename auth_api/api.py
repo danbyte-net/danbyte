@@ -11,6 +11,7 @@ from django.contrib.auth.models import Group, User
 from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
+    OpenApiParameter,
     OpenApiResponse,
     extend_schema,
     inline_serializer,
@@ -24,7 +25,7 @@ from api.bulk_delete import MAX_IDS, SafeBulkDeleteMixin, int_bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
-from .models import GroupProfile, ObjectPermission, UserProfile
+from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
 from .object_types import ACCESS_TYPES, ACTIONS, registry_payload
 
@@ -461,6 +462,33 @@ class GroupSerializer(serializers.ModelSerializer):
     # Same one-click site scoping as the user serializer - scopes the whole
     # group to a site (everyone in it becomes site editors/viewers).
     site_role = serializers.JSONField(write_only=True, required=False)
+    # Where members start in the active tenant: a dashboard id, "sites" for the
+    # built-in one, null for none. Read it at ``start-dashboards``.
+    start_dashboard = serializers.CharField(write_only=True, required=False, allow_null=True)
+
+    def validate_start_dashboard(self, value):
+        from api.views import _get_active_tenant
+        from core.dashboards import resolve_group_start
+
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request else None
+        if tenant is None:
+            raise serializers.ValidationError("No active tenant.")
+        if value is None:
+            return {"tenant": tenant, "to": None}
+        to = resolve_group_start(tenant, self.instance, value)
+        if to is None:
+            raise serializers.ValidationError("Not a dashboard this group can see.")
+        return {"tenant": tenant, "to": to}
+
+    def _set_start(self, group, start):
+        if start is None:  # not sent
+            return
+        if start["to"] is None:
+            GroupStartDashboard.objects.filter(group=group, tenant=start["tenant"]).delete()
+            return
+        GroupStartDashboard.objects.update_or_create(
+            group=group, tenant=start["tenant"], defaults=start["to"])
 
     def get_description(self, obj):
         p = getattr(obj, "profile", None)
@@ -483,13 +511,17 @@ class GroupSerializer(serializers.ModelSerializer):
     def create(self, validated):
         desc = validated.pop("set_description", "")
         site_role = validated.pop("site_role", None)
+        start = validated.pop("start_dashboard", None)
         group = Group.objects.create(**validated)
         GroupProfile.objects.create(group=group, description=desc or "")
+        self._set_start(group, start)
         _apply_site_role(self.context.get("request"), site_role, group_ids=[group.id])
         return group
 
+    @transaction.atomic
     def update(self, group, validated):
         desc = validated.pop("set_description", None)
+        start = validated.pop("start_dashboard", None)
         for k, v in validated.items():
             setattr(group, k, v)
         group.save()
@@ -497,12 +529,13 @@ class GroupSerializer(serializers.ModelSerializer):
             GroupProfile.objects.update_or_create(
                 group=group, defaults={"description": desc}
             )
+        self._set_start(group, start)
         return group
 
     class Meta:
         model = Group
         fields = ["id", "name", "description", "built_in", "user_count",
-                  "permission_count", "set_description", "site_role"]
+                  "permission_count", "set_description", "site_role", "start_dashboard"]
         read_only_fields = ["id"]
 
 
@@ -536,6 +569,43 @@ class GroupViewSet(_AccessBulkMixin, viewsets.ModelViewSet):
             user_n=Count("user", distinct=True),
             permission_n=Count("object_permissions", distinct=True),
         )
+
+    @extend_schema(
+        summary="The dashboards a group's members can start on",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`options` (`id`, `name`): the built-in dashboards and the active "
+                "tenant's that the group can see. `value`: the group's choice there, "
+                "or null. Without `?group=<id>`: for a group not made yet. "
+                "Deployment administrators only."
+            ),
+        ),
+        parameters=[OpenApiParameter("group", OpenApiTypes.INT, OpenApiParameter.QUERY)],
+    )
+    @action(detail=False, methods=["get"], url_path="start-dashboards")
+    def start_dashboards(self, request):
+        from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+
+        from api.views import _get_active_tenant
+        from core.dashboards import group_start_options, group_start_value
+
+        # Names dashboards the caller may not see on their own list.
+        if not can_manage_deployment(request.user):
+            raise PermissionDenied(DeploymentAdminForWrites.message)
+        tenant = _get_active_tenant(request)
+        if tenant is None:
+            raise ValidationError({"detail": "No active tenant."})
+        raw, group = request.query_params.get("group"), None
+        if raw:
+            group = self.get_queryset().filter(pk=raw).first() if raw.isdecimal() else None
+            if group is None:
+                raise NotFound()
+        return Response({
+            "value": group_start_value(tenant, group) if group else None,
+            "options": group_start_options(tenant, group),
+        })
 
     def destroy(self, request, *args, **kwargs):
         group = self.get_object()

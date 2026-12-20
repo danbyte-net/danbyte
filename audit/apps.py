@@ -262,6 +262,7 @@ AUDITED_MODELS = [
     "core.SiteSettings",
     "core.Dashboard",
     "auth_api.LayoutPreset",
+    "auth_api.GroupStartDashboard",
     "integrations.NetBoxImportRun",
     "integrations.WindowsServerConnection",
     "integrations.VirtualizationSource",

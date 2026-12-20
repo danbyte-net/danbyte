@@ -148,6 +148,49 @@ class GroupProfile(TimestampedModel):
         return self.group.name
 
 
+class GroupStartDashboard(TimestampedModel):
+    """The dashboard a group's members start on, in one tenant.
+
+    A sidecar like :class:`GroupProfile`, but one per tenant: groups are
+    deployment-wide and dashboards belong to a tenant. Either a built-in
+    dashboard by its name in ``core.builtin_dashboards`` or a named one. It
+    only says where ``/`` starts and gives nobody access: it is followed while
+    the dashboard is shared with the group (``core.dashboards``).
+    """
+
+    group = models.ForeignKey(
+        "auth.Group", on_delete=models.CASCADE, related_name="start_dashboards"
+    )
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="group_start_dashboards"
+    )
+    built_in = models.CharField(max_length=32, blank=True, default="")
+    dashboard = models.ForeignKey(
+        "core.Dashboard", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="+",
+    )
+
+    class Meta:
+        verbose_name = "group starting dashboard"
+        verbose_name_plural = "group starting dashboards"
+        ordering = ["group__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["group", "tenant"], name="uniq_group_start_dashboard"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(dashboard__isnull=True) & ~models.Q(built_in=""))
+                    | models.Q(dashboard__isnull=False, built_in="")
+                ),
+                name="group_start_dashboard_one_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.group.name
+
+
 class ObjectPermission(TimestampedModel):
     """A grant: a set of *actions* over a set of *object types*,
     optionally narrowed by *constraints* (a queryset filter) and scoped to
