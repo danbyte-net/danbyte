@@ -345,7 +345,7 @@ class PlannedChange(TimestampedModel):
         Task, on_delete=models.CASCADE, related_name="planned_changes",
         null=True, blank=True,
     )
-    title = models.CharField(max_length=120, blank=True, default="")
+    title = models.CharField(max_length=120, blank=True, default="", db_default="")
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
         blank=True, related_name="planned_changes",
