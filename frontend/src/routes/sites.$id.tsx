@@ -50,6 +50,7 @@ import { ContactsPanel } from "@/components/contacts-panel"
 import { SiteRoleDialog } from "@/components/site-role-dialog"
 import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
 import { SiteCapacityTab, showCapacityTab } from "@/components/site-capacity"
+import { SiteEquipmentTab } from "@/components/site-equipment"
 import { SiteFloorPlans } from "@/components/site-floor-plans"
 import { Badge } from "@/components/ui/badge"
 import { useMe } from "@/lib/use-me"
@@ -84,6 +85,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
     | "overview"
     | "locations"
     | "devices"
+    | "equipment"
     | "racks"
     | "cabinets"
     | "capacity"
@@ -107,6 +109,8 @@ function SiteDetailBody({ site: s }: { site: Site }) {
   // How full the site's racks are (#247): only where there are racks to
   // read, for those who may see them.
   const showCapacity = showCapacityTab(s, canDo("rack", "view"))
+  const showEquipment =
+    canDo("device", "view") || canDo("inventoryitem", "view")
   const showFloorPlans = canDo("floorplan", "view")
   const [deleting, setDeleting] = useState<Site | null>(null)
   const openDelete = useCallback(() => setDeleting(s), [s])
@@ -174,6 +178,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
         { value: "overview", label: "Overview" },
         { value: "locations", label: "Locations", count: s.location_count },
         { value: "devices", label: "Devices", count: s.device_count },
+        ...(showEquipment ? [{ value: "equipment", label: "Equipment" }] : []),
         { value: "racks", label: "Racks", count: s.rack_count },
         { value: "cabinets", label: "Cabinets", count: s.cabinet_count },
         ...(showCapacity ? [{ value: "capacity", label: "Capacity" }] : []),
@@ -216,6 +221,11 @@ function SiteDetailBody({ site: s }: { site: Site }) {
           />
         </div>
       </DetailTab>
+      {showEquipment && (
+        <DetailTab value="equipment">
+          <SiteEquipmentTab siteId={s.id} siteName={s.name} />
+        </DetailTab>
+      )}
       <DetailTab value="racks">
         <EmbeddedRackTable
           filter={{ site: s.id }}

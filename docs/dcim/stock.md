@@ -68,6 +68,11 @@ hidden until ticked. While its status is marked
 the page by it. An installed module has neither field; taking a part into a bay
 drops them.
 
+A site's [Equipment tab](../models/site.md#the-equipment-tab) lists the parts
+on their way to it. **Received** there takes their serial numbers and asset
+tags in one grid and puts them in stock at the site. Devices received there
+stay devices: they never become stock items.
+
 ## Removing a part
 
 **Remove** on a transceiver (the interface's Overview) or a module (the

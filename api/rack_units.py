@@ -158,6 +158,21 @@ def _clash(a, b) -> bool:
     return True
 
 
+def spot_error(rack, others, device_type, position: int, face: str, side: str) -> str | None:
+    """Why a new device of ``device_type`` can't take ``position`` in ``rack``,
+    or None. ``others`` are the devices there that have a position, read once
+    for a whole batch of new ones."""
+    dims = _type_dims(device_type)
+    top = rack.starting_unit + rack.u_height - 1
+    if position < rack.starting_unit or position + dims[0] - 1 > top:
+        return f"Doesn't fit at U{position} in a {rack.u_height}U rack."
+    mine = (position, dims[0], face, dims[1], dims[2], side if dims[2] == "half" else "")
+    for d in others:
+        if _clash(mine, _footprint(d, _type_dims(d.device_type))):
+            return f"Overlaps {d.name} at U{d.position}."
+    return None
+
+
 def check_type_change(device_type, u_height, is_full_depth, rack_width) -> None:
     """Refuse a new height, depth or width for ``device_type`` that would put
     one of its racked devices past the top of its rack or over another

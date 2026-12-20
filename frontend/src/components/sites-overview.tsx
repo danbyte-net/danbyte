@@ -1,7 +1,6 @@
 import { useMemo } from "react"
 import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
 import type { SiteOverview, SiteOverviewRow } from "@/lib/api"
@@ -9,6 +8,7 @@ import { useUrlSearch } from "@/lib/url-filters"
 import { buildSiteOverviewColumns } from "@/components/columns/site-overview-columns"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
+import { PlannedStatusNotice } from "@/components/planned-status-notice"
 import { useUrlTableFilters } from "@/components/table-filters"
 
 const NO_ROWS: SiteOverviewRow[] = []
@@ -57,13 +57,7 @@ export function SitesOverview({ viewSwitch }: { viewSwitch: ReactNode }) {
       query={query}
     >
       {query.data && !query.data.planned_devices_marked && (
-        <p className="mb-2 text-xs text-muted-foreground">
-          Planned devices count as installed until their status is marked
-          planned.{" "}
-          <Link to="/statuses" className="text-foreground underline">
-            Open statuses
-          </Link>
-        </p>
+        <PlannedStatusNotice className="mb-2" />
       )}
       <DataTable
         data={filteredRows}

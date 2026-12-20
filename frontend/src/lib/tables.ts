@@ -128,9 +128,11 @@ const ROWS: Row[] = [
     "sites-overview",
     "Sites overview",
     "Organization",
-    "/api/sites/overview/",
+    null,
     sub,
   ],
+  // Devices and parts in one table: no one list's rows.
+  ["site-equipment", "Site · Equipment", "Organization", null, sub],
   ["regions", "Regions", "Organization", "/api/regions/"],
   ["locations", "Locations", "Organization", "/api/locations/"],
   ["location-types", "Location types", "Organization", "/api/location-types/", { ioType: "locationtype" }],

@@ -20443,6 +20443,64 @@ export interface Checklist {
 
 // ─── Sites overview (docs/features/site-overview.md) ─────────────────────
 
+/** A row of a site's Equipment tab (`/api/sites/<id>/equipment/`): a device,
+ * a part, or an installed module (read only here). */
+export interface SiteEquipmentRow {
+  id: string
+  kind: "device" | "part" | "module"
+  group: "arriving" | "ready"
+  name: string
+  type: { id: string; name: string } | null
+  part_id: string
+  role: { id: string; name: string; color: string } | null
+  status: StatusMini | null
+  expected_on: string | null
+  arrival: Arrival | null
+  order_ref: string
+  serial_number: string
+  asset_tag: string
+  rack: { id: string; name: string } | null
+  position: number | null
+  face: string
+  location: { id: string; name: string } | null
+  /** The device a part is on; null in stock. */
+  device: { id: string; name: string } | null
+  home: "port" | "bay" | "device" | "stock" | null
+  /** No place in a rack yet, and of a type that takes one. */
+  needs_position: boolean
+  u_height: number
+  half_width: boolean
+  full_depth: boolean
+  can_change: boolean
+}
+
+export interface SiteEquipmentGroup {
+  /** All of them; `rows` holds the first 500. */
+  count: number
+  late: number
+  rows: SiteEquipmentRow[]
+}
+
+export interface SiteEquipment {
+  arriving: SiteEquipmentGroup
+  ready: SiteEquipmentGroup
+  /** Counted, not listed. Null when the reader may not view devices. */
+  installed: { count: number; statuses: string[] } | null
+  /** The device statuses that mean ready in this answer. */
+  ready_statuses: string[]
+  planned_devices_marked: boolean
+  can_add: boolean
+  add_max: number
+}
+
+/** A name of the Add planned preview, with what stands in its way. */
+export interface SiteEquipmentName {
+  name: string
+  position: number | null
+  rack_side: "" | "left" | "right"
+  error: string | null
+}
+
 export type RiskLevel = "high" | "medium" | "low" | "no_data"
 
 export type RiskCode =

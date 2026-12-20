@@ -52,6 +52,7 @@ from .bulk_update import (  # noqa: F401
 from .bulk_validation import clean_bulk_updates
 from . import listed
 from .list_table import TableListMixin
+from .site_equipment import SiteEquipmentMixin
 from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
 from .filters import apply_tag_filter
 from .floor_plan_from_map import FromMapRequestSerializer
@@ -2357,11 +2358,11 @@ class RouteTargetViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
 
-class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
+class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet):
     queryset = Site.objects.prefetch_related(TAGS, "vrfs").all().order_by(NATURAL_NAME)
     serializer_class = SiteSerializer
     pagination_class = StandardPagination
-    rbac_action_map = {"bulk_delete": "delete"}
+    rbac_action_map = {"bulk_delete": "delete", **SiteEquipmentMixin.equipment_rbac}
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and self.request.query_params.get("picker") == "1":

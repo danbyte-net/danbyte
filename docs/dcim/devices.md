@@ -46,7 +46,9 @@ the Devices list, hidden until ticked. While the device's status is marked
 **Arrival** filter reads **Due**, or **Late** once the day has passed; the
 column marks the late ones. `?f_expected_on=due,late` is the same filter in the
 API, and `arrival` on a device its read-only answer. The
-[Sites overview](../features/site-overview.md) counts them per site.
+[Sites overview](../features/site-overview.md) counts them per site, and a
+site's [Equipment tab](../models/site.md#the-equipment-tab) adds, receives and
+installs them.
 
 ### Adding many devices at once
 

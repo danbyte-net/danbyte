@@ -74,7 +74,7 @@ import { DeviceTypePicker } from "@/components/device-type-picker"
 import { DeviceCabinetFields } from "@/components/device-cabinet-fields"
 import { RackPicker } from "@/components/rack-picker"
 import { RackPlacement } from "@/components/rack-placement"
-import { fmtUnits, unitBlocker } from "@/lib/rack-placement"
+import { unitOptions as unitOptionsOf } from "@/lib/rack-placement"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import {
@@ -612,38 +612,12 @@ export function DeviceForm({
   // elevation under the fields draws by too (lib/rack-placement).
   const unitOptions = useMemo(() => {
     if (!selectedRack) return []
-    const first = selectedRack.starting_unit
-    const last = selectedRack.starting_unit + selectedRack.u_height - 1
-    const occupants = rackDevices.data?.results ?? []
-    const mounted = { face, width: rackWidth, side, fullDepth }
-    const blockerAt = (p: number) => {
-      for (let u = p; u < p + deviceHeight; u++) {
-        const b = unitBlocker(occupants, mounted, u, device?.id)
-        if (b) return b
-      }
-      return undefined
-    }
-    const opts: {
-      value: string
-      label: string
-      disabled?: boolean
-      hint?: string
-    }[] = []
-    const push = (p: number) => {
-      if (p + deviceHeight - 1 > last) return // doesn't fit this high
-      const blocker = blockerAt(p)
-      opts.push({
-        value: String(p),
-        label: fmtUnits(p, deviceHeight),
-        disabled: !!blocker,
-        hint: blocker ? blocker.name : undefined,
-      })
-    }
-    if (selectedRack.desc_units) {
-      for (let p = first; p <= last; p++) push(p)
-    } else {
-      for (let p = last; p >= first; p--) push(p)
-    }
+    const opts = unitOptionsOf(
+      selectedRack,
+      rackDevices.data?.results ?? [],
+      { face, width: rackWidth, side, fullDepth, height: deviceHeight },
+      device?.id
+    )
     // Keep a stale/legacy value selectable when editing.
     if (position !== "" && !opts.some((o) => o.value === position)) {
       opts.unshift({ value: position, label: `U${position}` })
