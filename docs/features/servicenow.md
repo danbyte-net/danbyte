@@ -84,6 +84,9 @@ Menu names differ a little between releases.
    service access only*. Then add the role `cmdb_read`, not `admin`, on the
    user's **Roles** tab. Assets, locations, models and column definitions may
    need a further read right; the connection test shows which.
+
+    ![The integration user in ServiceNow, with a first and last name and the identity type Machine](../assets/servicenow/integration-user.webp){ width="420" }
+
 3. **System Properties → All Properties**: set
    `glide.oauth.inbound.client.credential.grant_type.enabled` to `true`. Create
    it as a true/false property if it is not there. Creating it clears
@@ -95,6 +98,9 @@ Menu names differ a little between releases.
    Danbyte what that user may read. If
    that field is missing, add it with **Configure → Form Builder**. Copy the
    client ID and client secret into a password manager.
+
+    ![ServiceNow's Client credentials grant form: name, provider name, application user and auth scope](../assets/servicenow/oauth-application.webp)
+
 5. Only if the test says the sign-in worked but the Table API answered 401:
    check **System Web Services → API Access Policies** and the user's roles.
 
@@ -106,6 +112,8 @@ reclaimed after a period without activity. Sign in to it now and then.
 1. Turn on **ServiceNow** under **Settings → Integrations**. It is off by
    default, per tenant. While it is off, its page and API answer 404.
 2. Open **Integrations → ServiceNow → Add connection**.
+
+![The Add ServiceNow connection dialog, with the Setup script button](../assets/servicenow/add-connection.webp){ width="560" }
 
 | Field | Meaning |
 | --- | --- |
