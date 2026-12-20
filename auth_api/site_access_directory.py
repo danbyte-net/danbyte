@@ -311,8 +311,9 @@ def site_access_directory(request):
     source = source_for(request.user, tenant, data.get("source"))
     if source is None:
         errors["source"] = ["Not a directory or SSO provider you may manage."]
-    row = site_groups(request.user, tenant).filter(group_id=data.get("group_id")).first() \
-        if isinstance(data.get("group_id"), int) else None
+    gid = data.get("group_id")
+    row = site_groups(request.user, tenant).filter(group_id=gid).first() \
+        if isinstance(gid, int) and not isinstance(gid, bool) else None
     if row is None:
         errors["group_id"] = ["Not a site group of this tenant."]
     value, err = source.clean(data.get("value")) if source else ("", None)

@@ -374,6 +374,7 @@ class EndpointTests(_Endpoint):
             ({"source": "ldap", "group_id": plain.pk, "value": _dn("X")}, "group_id"),
             ({"source": "ldap", "group_id": theirs.pk, "value": _dn("X")}, "group_id"),
             ({"source": "ldap", "group_id": str(north), "value": _dn("X")}, "group_id"),
+            ({"source": "ldap", "group_id": True, "value": _dn("X")}, "group_id"),
             ({"source": "ldap", "group_id": north, "value": "  "}, "value"),
             ({"source": "ldap", "group_id": north, "value": "North-IT"}, "value"),
             ({"source": "ldap", "group_id": north, "value": _dn("X"),
