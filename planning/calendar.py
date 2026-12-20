@@ -12,6 +12,8 @@ boards by default and returns the three dated things planning knows about:
   outages. These are *not* board-scoped: a carrier's window matters to whoever
   is scheduling work no matter which board they look at, so the board filter
   deliberately leaves them in place.
+- **deliveries** on their way or being prepared, on their expected day -
+  read through the reader's delivery grants, and left out by a board filter.
 
 Everything is read through the same querysets the list endpoints use, so tenant
 scoping and RBAC row constraints apply unchanged: the calendar can only ever
@@ -117,6 +119,7 @@ def calendar_payload(request, start: date, end: date, board=None) -> dict:
         "milestones": [_milestone_entry(m) for m in milestones],
         "changes": _change_entries(changes, start, end),
         "events": _event_entries(request, start, end),
+        "deliveries": [] if board else _delivery_entries(request, start, end),
     }
 
 
@@ -157,7 +160,8 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
     a deliberately narrow pre-filter."""
     horizon = (start - timedelta(days=1), end + timedelta(days=1))
     candidates = queryset.filter(
-        Q(planned_for__range=horizon) | Q(task__due_date__range=horizon)
+        Q(planned_for__range=horizon)
+        | Q(planned_for__isnull=True, task__due_date__range=horizon)
     )
     out = []
     for change in candidates:
@@ -167,9 +171,10 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
         out.append(
             {
                 "id": str(change.id),
-                "task": str(change.task_id),
-                "task_title": change.task.title,
-                "board": str(change.task.board_id),
+                "task": str(change.task_id) if change.task_id else None,
+                "task_title": change.task.title if change.task_id else "",
+                "board": str(change.task.board_id) if change.task_id else None,
+                "title": change.label,
                 "kind": change.kind,
                 "object_type": change.object_type,
                 "object_id": str(change.object_id) if change.object_id else None,
@@ -178,6 +183,35 @@ def _change_entries(queryset, start: date, end: date) -> list[dict]:
             }
         )
     return out
+
+
+def _delivery_entries(request, start: date, end: date) -> list[dict]:
+    """Open deliveries expected inside the window, by the reader's grants."""
+    from deliveries.access import visible_deliveries
+    from deliveries.models import Delivery
+
+    tenant = _get_active_tenant(request)
+    if tenant is None or not rbac.has_action(request.user, tenant, "delivery", "view"):
+        return []
+    rows = (
+        visible_deliveries(request.user, tenant)
+        .filter(state__in=Delivery.OPEN_STATES, expected_on__range=(start, end))
+        .select_related("origin", "destination")
+        .order_by("expected_on", "numid")
+    )
+    return [
+        {
+            "id": str(d.id),
+            "numid": d.numid,
+            "title": str(d),
+            "state": d.state,
+            "state_label": d.get_state_display(),
+            "from_name": d.from_name,
+            "to_name": d.to_name,
+            "expected_on": d.expected_on.isoformat(),
+        }
+        for d in rows
+    ]
 
 
 def _event_entries(request, start: date, end: date) -> list[dict]:

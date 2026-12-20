@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 
 from .calendar import calendar
 from .ical import calendar_ics
+from .planned import planned
 from .viewsets import (
     BoardViewSet,
     MilestoneViewSet,
@@ -32,6 +33,7 @@ router.register(
 urlpatterns = [
     path("calendar/", calendar, name="planning-calendar"),
     path("calendar.ics", calendar_ics, name="planning-calendar-ics"),
+    path("planned/", planned, name="planning-planned"),
     path("assignable-users/", assignable_users, name="planning-assignable-users"),
     path("assignable-groups/", assignable_groups, name="planning-assignable-groups"),
     *router.urls,
