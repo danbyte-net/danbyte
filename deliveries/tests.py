@@ -187,6 +187,14 @@ class SendTests(_Base):
         self.assertEqual(r.status_code, 400)
         self.assertIn("planned", str(r.json()["status_id"]))
 
+    def test_a_planned_cable_status_does_not_count_for_devices(self):
+        Status.objects.filter(tenant=self.tenant).update(is_planned=False)
+        Status.objects.create(tenant=self.tenant, name="Planned run", slug="planned-run",
+                              is_planned=True, available_to=["cable"])
+        r = self.send([self.device("sw")], status_id=None)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(str(r.json()["status_id"]), "No device status is marked planned.")
+
     def test_default_status_when_only_one_is_planned(self):
         r = self.send([self.device("sw")], status_id=None)
         self.assertEqual(r.status_code, 200, r.content)

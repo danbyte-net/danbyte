@@ -179,8 +179,12 @@ def _on_the_way_status(tenant, raw, kinds, dest, separation):
     else:
         st = default_status(tenant, kinds, dest if separation else None)
         if st is None:
-            if not Status.objects.filter(tenant=tenant, is_planned=True).exists():
-                raise ValidationError({"status_id": "No device status is marked planned."})
+            planned = Status.objects.filter(tenant=tenant, is_planned=True)
+            for k in kinds:
+                if not planned.filter(available_to__contains=[k]).exists():
+                    what = "device" if k == "device" else "part"
+                    raise ValidationError(
+                        {"status_id": f"No {what} status is marked planned."})
             raise ValidationError({"status_id": "Pick the status it has on the way."})
     if not st.is_planned:
         raise ValidationError({"status_id": "Pick a planned status."})

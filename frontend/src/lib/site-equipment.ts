@@ -14,13 +14,18 @@ export const GROUP_LABELS: Record<SiteEquipmentRow["group"], string> = {
 
 /** The statuses offered to devices or to inventory items. */
 export function useStatusOptions(kind: "device" | "inventoryitem") {
+  return useStatusOptionsState(kind).options
+}
+
+/** The options and whether they have loaded, so "none" is not shown early. */
+export function useStatusOptionsState(kind: "device" | "inventoryitem") {
   const q = useQuery({
     queryKey: ["statuses", kind],
     queryFn: () =>
       apiAll<Status>(`/api/statuses/?available_to=${kind}&picker=1`),
     staleTime: 5 * 60_000,
   })
-  return q.data?.results ?? []
+  return { options: q.data?.results ?? [], loaded: q.isSuccess }
 }
 
 export function useSiteRacks(siteId: string) {

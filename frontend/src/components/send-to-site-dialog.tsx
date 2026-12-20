@@ -6,7 +6,11 @@ import { toast } from "sonner"
 import { api, ApiError } from "@/lib/api"
 import type { DeliverySendResult } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
-import { useEquipmentChanged, useStatusOptions } from "@/lib/site-equipment"
+import {
+  useEquipmentChanged,
+  useStatusOptionsState,
+} from "@/lib/site-equipment"
+import { PlannedStatusNotice } from "@/components/planned-status-notice"
 import {
   FormDate,
   FormFooter,
@@ -83,10 +87,13 @@ export function SendToSiteDialog({
     .map((s) => ({ value: s.id, label: s.name }))
   // Planned statuses offered to every kind sent; a pick only when there is
   // more than one.
-  const deviceStatuses = useStatusOptions("device").filter((s) => s.is_planned)
-  const partStatuses = useStatusOptions("inventoryitem").filter(
-    (s) => s.is_planned
-  )
+  const deviceState = useStatusOptionsState("device")
+  const partState = useStatusOptionsState("inventoryitem")
+  const deviceStatuses = deviceState.options.filter((s) => s.is_planned)
+  const partStatuses = partState.options.filter((s) => s.is_planned)
+  // Nothing marked planned for devices: offer to mark one right here.
+  const noDeviceStatus =
+    devices.length > 0 && deviceState.loaded && deviceStatuses.length === 0
   const statuses = (devices.length ? deviceStatuses : partStatuses).filter(
     (s) => !parts.length || partStatuses.some((p) => p.id === s.id)
   )
@@ -187,6 +194,9 @@ export function SendToSiteDialog({
               error={fieldErrors.expected_on}
             />
           </div>
+          {noDeviceStatus && (
+            <PlannedStatusNotice text="No device status is marked planned." />
+          )}
           {statuses.length > 1 && (
             <FormStatusSelect
               label="Status on the way"
@@ -234,7 +244,7 @@ export function SendToSiteDialog({
           )}
 
           {to && preview.isLoading && <Loading />}
-          {previewError && (
+          {previewError && !noDeviceStatus && (
             <p className="text-xs text-destructive">
               {fieldMessage(previewError)}
             </p>
