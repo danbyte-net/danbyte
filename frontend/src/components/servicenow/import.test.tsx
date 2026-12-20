@@ -1,0 +1,518 @@
+// @vitest-environment jsdom
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { ApiError } from "@/lib/api"
+import type {
+  ServiceNowChange,
+  ServiceNowImportSetup,
+  ServiceNowLink,
+  ServiceNowPreview,
+} from "@/lib/api"
+import { KvCard } from "@/components/kv-card"
+import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
+import { ServiceNowRecordLink } from "@/components/columns/servicenow-import-columns"
+import { ServiceNowChangeDialog } from "./change-dialog"
+import { useServiceNowDeviceRows } from "./device-row"
+import { ServiceNowLinksPanel } from "./import-panels"
+import { ServiceNowImportSetupDialog } from "./import-setup-dialog"
+import { ServiceNowReview } from "./review"
+
+const { apiMock, toastMock, rights } = vi.hoisted(() => ({
+  apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
+  toastMock: {
+    success: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+  },
+  rights: { all: true },
+}))
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<object>()),
+  api: apiMock,
+}))
+vi.mock("sonner", () => ({ toast: toastMock }))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({ me: {}, canDo: () => rights.all, humanIds: false }),
+}))
+Element.prototype.scrollIntoView = () => {}
+Element.prototype.hasPointerCapture = () => false
+
+const change = (over: Partial<ServiceNowChange>): ServiceNowChange => ({
+  id: "c1",
+  connection: "k1",
+  kind: "update",
+  kind_display: "Changed",
+  name: "sw-01",
+  table: "cmdb_ci_netgear",
+  sys_id: "a".repeat(32),
+  url: "https://example.service-now.com/nav_to.do?uri=x",
+  device: { id: "d1", name: "sw-01" },
+  site: { id: "s1", name: "North" },
+  info: {},
+  notes: [],
+  reason: "",
+  role: null,
+  matched_by: "",
+  waits_for: "",
+  missing_since: null,
+  values: {},
+  entries: [],
+  candidates: [],
+  version: "v1",
+  needs_choice: false,
+  ignored: false,
+  error: "",
+  created_at: "",
+  updated_at: "",
+  ...over,
+})
+const differs = (field: string, label: string, d: string, s: string) => ({
+  field,
+  label,
+  mode: "choose" as const,
+  required: true,
+  danbyte: { value: d, label: d },
+  servicenow: { value: s, label: s },
+})
+const MERGE = change({
+  needs_choice: true,
+  entries: [
+    differs("serial_number", "Serial number", "DB-1", "SN-1"),
+    differs("asset_tag", "Asset tag", "DB-2", "SN-2"),
+  ],
+})
+
+const routes: Partial<Record<string, (init?: RequestInit) => unknown>> = {}
+beforeEach(() => {
+  rights.all = true
+  for (const k of Object.keys(routes)) delete routes[k]
+  for (const f of Object.values(toastMock)) f.mockClear()
+  apiMock.mockReset()
+  apiMock.mockImplementation(async (path, init) => {
+    const hit = Object.keys(routes)
+      .filter((k) => path.startsWith(k))
+      .sort((a, b) => b.length - a.length)
+      .at(0)
+    return hit ? routes[hit]?.(init) : { count: 0, results: [] }
+  })
+})
+afterEach(cleanup)
+
+const sent = (path: string) =>
+  apiMock.mock.calls
+    .filter(([p, i]) => p.startsWith(path) && i?.body)
+    .map(([, i]) => JSON.parse(String(i?.body)))
+const button = (name: string | RegExp) => screen.getByRole("button", { name })
+const radio = (field: string, name: string) =>
+  within(screen.getByRole("radiogroup", { name: field })).getByRole("radio", {
+    name,
+  })
+const open = (row: ServiceNowChange, canChange = true) => {
+  routes[`/api/servicenow-changes/${row.id}/`] = () => row
+  const onClose = vi.fn()
+  mountWithRouter(() => (
+    <ServiceNowChangeDialog
+      id={row.id}
+      canChange={canChange}
+      onClose={onClose}
+    />
+  ))
+  return onClose
+}
+
+describe("the side-by-side view", () => {
+  const ACCEPT = "/api/servicenow-changes/c1/accept/"
+
+  it("starts at Danbyte's values and accepts the chosen ones together", async () => {
+    routes[ACCEPT] = () => ({ detail: "Updated sw-01." })
+    const onClose = open(MERGE)
+    await screen.findByRole("radiogroup", { name: "Serial number" })
+    for (const [f, v] of [
+      ["Serial number", "DB-1"],
+      ["Asset tag", "DB-2"],
+    ])
+      expect(radio(f, v).getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(radio("Asset tag", "SN-2"))
+    fireEvent.click(button("Accept"))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent(ACCEPT)).toEqual([
+      {
+        version: "v1",
+        choices: { serial_number: "danbyte", asset_tag: "servicenow" },
+      },
+    ])
+  })
+
+  it("chooses one side for every field", async () => {
+    routes[ACCEPT] = () => ({ detail: "ok" })
+    open(MERGE)
+    await screen.findByRole("radiogroup", { name: "Serial number" })
+    fireEvent.click(button("All from ServiceNow"))
+    expect(radio("Serial number", "SN-1").getAttribute("aria-checked")).toBe(
+      "true"
+    )
+    fireEvent.click(button("All from Danbyte"))
+    expect(radio("Asset tag", "DB-2").getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(button("All from ServiceNow"))
+    fireEvent.click(button("Accept"))
+    await waitFor(() => expect(sent(ACCEPT)).toHaveLength(1))
+    expect(sent(ACCEPT)[0].choices).toEqual({
+      serial_number: "servicenow",
+      asset_tag: "servicenow",
+    })
+  })
+
+  it("shows the new value when Danbyte changed meanwhile, choosing nothing", async () => {
+    const now = change({
+      ...MERGE,
+      version: "v2",
+      entries: [differs("serial_number", "Serial number", "DB-9", "SN-1")],
+    })
+    routes[ACCEPT] = () => {
+      throw new ApiError(
+        409,
+        { code: "changed", detail: "Changed", change: now },
+        "Changed"
+      )
+    }
+    const onClose = open(MERGE)
+    await screen.findByRole("radiogroup", { name: "Serial number" })
+    fireEvent.click(button("All from ServiceNow"))
+    fireEvent.click(button("Accept"))
+    expect(await screen.findByRole("radio", { name: "DB-9" })).toBeTruthy()
+    expect(radio("Serial number", "DB-9").getAttribute("aria-checked")).toBe(
+      "true"
+    )
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("is read-only without the right to change", async () => {
+    open(MERGE, false)
+    await screen.findByRole("radiogroup", { name: "Serial number" })
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^All from/ })).toBeNull()
+    expect(
+      screen.getByRole<HTMLButtonElement>("radio", { name: "SN-1" }).disabled
+    ).toBe(true)
+  })
+
+  it("lists what is set without a choice apart", async () => {
+    open(
+      change({
+        entries: [
+          {
+            field: "asset_tag",
+            label: "Asset tag",
+            mode: "fill",
+            danbyte: { value: "", label: "" },
+            servicenow: { value: "A-1", label: "A-1" },
+          },
+        ],
+      })
+    )
+    expect(await screen.findByText("Set from ServiceNow")).toBeTruthy()
+    expect(screen.getByText("A-1")).toBeTruthy()
+    expect(screen.queryByRole("radiogroup")).toBeNull()
+  })
+})
+
+describe("other changes", () => {
+  it("sends the site, role and type of a new device", async () => {
+    routes["/api/servicenow-changes/c1/accept/"] = () => ({ detail: "ok" })
+    open(
+      change({
+        kind: "new",
+        device: null,
+        role: { id: "r1", name: "Switch" },
+        values: { device_type: { value: "t1", label: "Model 9" } },
+      })
+    )
+    await waitFor(() => button("Accept"))
+    fireEvent.click(button("Accept"))
+    await waitFor(() =>
+      expect(sent("/api/servicenow-changes/c1/accept/")).toEqual([
+        { version: "v1", site_id: "s1", role_id: "r1", device_type_id: "t1" },
+      ])
+    )
+  })
+
+  it("leaves a site still to be created to the server", async () => {
+    routes["/api/servicenow-changes/c1/accept/"] = () => ({ detail: "ok" })
+    open(
+      change({ kind: "new", device: null, site: null, waits_for: "South hall" })
+    )
+    await waitFor(() => button("Accept"))
+    fireEvent.click(button("Accept"))
+    await waitFor(() =>
+      expect(sent("/api/servicenow-changes/c1/accept/")).toHaveLength(1)
+    )
+    expect(sent("/api/servicenow-changes/c1/accept/")[0]).not.toHaveProperty(
+      "site_id"
+    )
+  })
+
+  it("links an unclear match only to a picked device", async () => {
+    routes["/api/servicenow-changes/c1/pick/"] = () => MERGE
+    open(
+      change({
+        kind: "ambiguous",
+        device: null,
+        reason: "Two devices have this name.",
+        candidates: [
+          { id: "d1", name: "sw-01" },
+          { id: "d2", name: "SW-01" },
+        ],
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Link to SW-01" })
+    )
+    expect(
+      await screen.findByRole("radiogroup", { name: "Serial number" })
+    ).toBeTruthy()
+    expect(sent("/api/servicenow-changes/c1/pick/")).toEqual([
+      { device_id: "d2" },
+    ])
+  })
+})
+
+describe("the review list", () => {
+  const list = (rows: ServiceNowChange[]) => {
+    routes["/api/servicenow-changes/?"] = () => ({
+      count: rows.length,
+      results: rows,
+      next: null,
+    })
+    routes["/api/servicenow-changes/counts/"] = () => ({
+      open: rows.length,
+      ignored: 0,
+    })
+  }
+
+  it("accepts the selection, sites first, and counts what needs a choice", async () => {
+    list([
+      change({ id: "n1", kind: "new", device: null, name: "fw-01" }),
+      change({ ...MERGE, id: "m1" }),
+      change({ id: "s1", kind: "site", device: null, name: "North" }),
+    ])
+    routes["/api/servicenow-changes/accept-selected/"] = () => ({
+      accepted: 2,
+      needs_choice: 1,
+      failed: [],
+    })
+    mountWithRouter(() => <ServiceNowReview id="k1" canChange />)
+    await screen.findByText("fw-01")
+    expect(screen.getByText("Choose").dataset.variant).toBe("warning")
+    fireEvent.click(screen.getAllByRole("checkbox")[0])
+    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    await waitFor(() =>
+      expect(sent("/api/servicenow-changes/accept-selected/")).toEqual([
+        { ids: ["s1", "n1", "m1"] },
+      ])
+    )
+    await waitFor(() =>
+      expect(toastMock.warning).toHaveBeenCalledWith("1 record needs a choice.")
+    )
+    expect(toastMock.success).toHaveBeenCalledWith("Accepted 2.")
+  })
+
+  it("offers no selection without the right to change", async () => {
+    list([change({})])
+    mountWithRouter(() => <ServiceNowReview id="k1" canChange={false} />)
+    await screen.findAllByText("sw-01")
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  })
+})
+
+describe("the import setup", () => {
+  const SETUP: ServiceNowImportSetup = {
+    setup_at: null,
+    offered_tables: [
+      { table: "cmdb_ci_netgear", label: "Network gear" },
+      { table: "cmdb_ci_server", label: "Servers" },
+    ],
+    tables: [],
+    locations: [],
+    fields: [
+      {
+        field: "serial_number",
+        label: "Serial number",
+        column: "serial_number",
+        rule: "danbyte",
+      },
+    ],
+  }
+  const PREVIEW: ServiceNowPreview = {
+    counts: {
+      read: 2,
+      new: 1,
+      link: 0,
+      update: 0,
+      ambiguous: 0,
+      same: 0,
+      skipped: 1,
+    },
+    sites: 1,
+    total: 2,
+    hidden: 3,
+    stopped: false,
+    truncated: false,
+    unmatched_models: [{ manufacturer: "Acme", model: "X9", count: 1 }],
+    rows: [
+      {
+        sys_id: "1",
+        name: "fw-01",
+        kind: "new",
+        table: "cmdb_ci_netgear",
+        reason: "",
+        notes: [],
+        device: null,
+        site: "North",
+        device_type: "",
+        model: "Acme X9",
+        fields: [],
+      },
+      {
+        sys_id: "2",
+        name: "old",
+        kind: "skipped",
+        table: "cmdb_ci_netgear",
+        reason: "Retired in ServiceNow",
+        notes: [],
+        device: null,
+        site: "",
+        device_type: "",
+        model: "",
+        fields: [],
+      },
+    ],
+  }
+
+  it("walks to a preview that saves nothing, then saves", async () => {
+    const base = "/api/servicenow-connections/k1/"
+    routes[`${base}setup/`] = (init) => (init ? { queued: true } : SETUP)
+    routes[`${base}preview/`] = () => PREVIEW
+    routes[`${base}locations/`] = () => ({
+      truncated: false,
+      locations: [
+        {
+          sys_id: "l1",
+          name: "North",
+          path: "Country / North",
+          parent: "",
+          depth: 1,
+          match: { id: "s1", name: "North" },
+        },
+        {
+          sys_id: "l2",
+          name: "South",
+          path: "Country / South",
+          parent: "",
+          depth: 1,
+          match: null,
+        },
+      ],
+    })
+    const onClose = vi.fn()
+    mountWithRouter(() => (
+      <ServiceNowImportSetupDialog id="k1" onClose={onClose} />
+    ))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Servers" }))
+    fireEvent.click(button(/Next/))
+    // A location of the same name is its site; another only when ticked.
+    expect(await screen.findByText("1 of 2 are sites")).toBeTruthy()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Create site South" }))
+    expect(screen.getByText("2 of 2 are sites")).toBeTruthy()
+    fireEvent.click(button(/Next/))
+    expect(screen.getByText("Keep Danbyte")).toBeTruthy()
+    fireEvent.click(button(/Next/))
+    expect(await screen.findByText("Retired in ServiceNow")).toBeTruthy()
+    expect(screen.getByText("3 hidden by ServiceNow")).toBeTruthy()
+    expect(
+      screen.getByRole("link", { name: "Device library" }).getAttribute("href")
+    ).toBe("/settings/device-library/browse")
+    const body = {
+      tables: [{ table: "cmdb_ci_netgear", label: "Network gear", role: null }],
+      locations: [
+        { sys_id: "l1", name: "North", site: "s1", create: false },
+        { sys_id: "l2", name: "South", site: null, create: true },
+      ],
+      rules: { serial_number: "danbyte" },
+    }
+    expect(sent(`${base}preview/`)).toEqual([body])
+    expect(sent(`${base}setup/`)).toEqual([])
+    fireEvent.click(button("Save and import"))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent(`${base}setup/`)).toEqual([body])
+  })
+})
+
+describe("linked records", () => {
+  const LINK: ServiceNowLink = {
+    id: "l1",
+    connection: "k1",
+    connection_name: "CMDB",
+    sys_id: "1",
+    table: "cmdb_ci_netgear",
+    name: "sw-01-record",
+    url: "https://example.service-now.com/nav_to.do?uri=x",
+    device: { id: "d1", name: "sw-01" },
+    matched_by: "serial",
+    matched_by_display: "Serial number",
+    last_seen_at: "2026-01-01T00:00:00Z",
+    missing_since: null,
+    last_sync_at: "2026-01-01T00:00:00Z",
+    created_at: "",
+  }
+  const Card = () => (
+    <KvCard title="Management" rows={useServiceNowDeviceRows("d1")} />
+  )
+
+  it("lists each with its device", async () => {
+    routes["/api/servicenow-links/?"] = () => ({
+      count: 1,
+      results: [LINK],
+      next: null,
+    })
+    mountWithRouter(() => <ServiceNowLinksPanel id="k1" />)
+    expect(await screen.findByText("sw-01")).toBeTruthy()
+    expect(screen.getByText("Serial number")).toBeTruthy()
+  })
+
+  it("puts one line on the device page while the integration is on", async () => {
+    routes["/api/integrations/enabled/"] = () => ({ servicenow: true })
+    routes["/api/servicenow-links/?device=d1"] = () => ({
+      count: 1,
+      results: [LINK],
+    })
+    mountWithRouter(() => <Card />)
+    const a = await screen.findByRole("link", { name: "sw-01-record" })
+    expect(a.getAttribute("href")).toBe(LINK.url)
+    expect(a.getAttribute("rel")).toContain("noopener")
+  })
+
+  it("asks nothing while the integration is off", async () => {
+    routes["/api/integrations/enabled/"] = () => ({ servicenow: false })
+    mountWithRouter(() => <Card />)
+    await waitFor(() => expect(apiMock).toHaveBeenCalled())
+    expect(
+      apiMock.mock.calls.some(([p]) => p.includes("servicenow-links"))
+    ).toBe(false)
+  })
+
+  it("follows only https addresses", async () => {
+    mountWithRouter(() => (
+      <ServiceNowRecordLink url="javascript:alert(1)">rec</ServiceNowRecordLink>
+    ))
+    await screen.findByText("rec")
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+})

@@ -382,6 +382,11 @@ const ROWS: Row[] = [
   ["servicenow-connections", "ServiceNow connections", "Integrations", "/api/servicenow-connections/"],
   ["servicenow-tables", "ServiceNow · Table access", "Integrations", null, sub],
   ["servicenow-columns", "ServiceNow · Columns", "Integrations", null, sub],
+  ["servicenow-changes", "ServiceNow · Review", "Integrations", null, sub],
+  ["servicenow-links", "ServiceNow · Linked records", "Integrations", null, sub],
+  ["servicenow-models", "ServiceNow · Unmatched models", "Integrations", null, sub],
+  ["servicenow-locations", "ServiceNow setup · Sites", "Integrations", null, sub],
+  ["servicenow-preview", "ServiceNow setup · Preview", "Integrations", null, sub],
   ["oxidized-unmatched", "Oxidized · Unmatched nodes", "Integrations", null],
   // Discovery (#451 B2): nested refs and counts, not flat list fields.
   ["inventory-profiles", "Discovery · Inventory profiles", "Integrations", null],

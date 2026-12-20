@@ -48,6 +48,19 @@ const CONN: ServiceNowConnection = {
   verify_ssl: true,
   sync_mode: "review",
   enabled: true,
+  vrf_mode: "pinned",
+  vrf_name: "Global",
+  poll_interval_minutes: 60,
+  grace_days: 7,
+  setup_at: null,
+  import_tables: [],
+  last_sync_at: null,
+  last_sync_status: "",
+  last_sync_error: "",
+  last_sync_skipped: [],
+  last_sync_counts: {},
+  last_full_at: null,
+  queued_at: null,
   last_test_at: null,
   last_test_status: "",
   last_test_error: "",
@@ -121,6 +134,11 @@ describe("ServiceNowConnectionDialog", () => {
       auth_kind: "oauth",
       verify_ssl: true,
       enabled: true,
+      sync_mode: "review",
+      poll_interval_minutes: 60,
+      grace_days: 7,
+      vrf_id: null,
+      vrf_mode: "pinned",
       client_id: "cid",
       client_secret: "shh",
     })
@@ -169,7 +187,7 @@ describe("setup script", () => {
       "setup for danbyte.sync",
       "Script copied"
     )
-    expect(asked()).toEqual([
+    expect(asked().filter((p) => p.includes("script"))).toEqual([
       "/api/servicenow-connections/setup-script/?user=danbyte.sync",
     ])
     fireEvent.keyDown(screen.getByText("setup for danbyte.sync"), {
