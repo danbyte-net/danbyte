@@ -14,6 +14,7 @@ import {
   packsToStart,
   progressOf,
   setupPatch,
+  siteAccessRequest,
   stepState,
 } from "./steps"
 
@@ -37,6 +38,7 @@ const STATE: SetupState = {
     has_sites: false,
     interests: ["ipam"],
     netbox_import: false,
+    site_access: null,
   },
   interest_choices: [],
 }
@@ -106,6 +108,33 @@ describe("setupPatch", () => {
     expect(setupPatch("use", d, STATE)).toEqual({ interests: ["racks"] })
     expect(setupPatch("integrations", d, STATE)).toEqual({
       netbox_import: true,
+    })
+  })
+})
+
+describe("siteAccessRequest", () => {
+  it("one IT team is the default and asks for nothing", () => {
+    const d = initialDraft(STATE)
+    expect(d.siteAccess).toBe("one")
+    expect(siteAccessRequest(d, STATE)).toBeNull()
+  })
+  it("local IT covers every site", () => {
+    const d = { ...initialDraft(STATE), siteAccess: "local" as const }
+    expect(siteAccessRequest(d, STATE)).toEqual({
+      sites: "all",
+      see: "all",
+      head_office: false,
+    })
+  })
+  it("starts from the tenant's choice and can forget it", () => {
+    const chosen: SetupState = {
+      ...STATE,
+      tenant: { ...STATE.tenant!, site_access: "own" },
+    }
+    const d = initialDraft(chosen)
+    expect([d.siteAccess, d.see]).toEqual(["local", "own"])
+    expect(siteAccessRequest({ ...d, siteAccess: "one" }, chosen)).toEqual({
+      mode: "one",
     })
   })
 })

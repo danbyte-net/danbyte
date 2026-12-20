@@ -679,6 +679,46 @@ export interface RBACGroup {
   permission_count: number
 }
 
+/** Local IT per site (/api/rbac/site-access/, auth_api/site_access.py). */
+export type SiteAccessSee = "all" | "own"
+
+export interface SiteAccessState {
+  /** The tenant's choice for new sites; null when it did not choose local IT. */
+  see: SiteAccessSee | null
+  head_office: { id: number; name: string } | null
+  sites: {
+    id: string
+    name: string
+    group: { id: number; name: string } | null
+  }[]
+}
+
+export interface SiteAccessRequest {
+  mode?: "one" | "local"
+  sites?: string[] | "all"
+  see?: SiteAccessSee
+  head_office?: boolean
+  /** Keep the choice for sites added later. */
+  remember?: boolean
+  /** Preview only: a site that isn't made yet. */
+  new_site?: string
+}
+
+export interface SiteAccessResult {
+  preview: boolean
+  groups: {
+    action: "create" | "reuse"
+    kind: "site" | "head_office"
+    site: { id: string; name: string } | null
+    group_id: number | null
+    name: string
+    sees: SiteAccessSee
+    edits: boolean
+    notes: string[]
+  }[]
+  changes: string[]
+}
+
 export interface RBACGroupWritePayload {
   name: string
   set_description?: string
@@ -20597,6 +20637,7 @@ export type SetupStep =
   | "connectivity"
   | "use"
   | "site"
+  | "access"
   | "library"
   | "integrations"
   | "done"
@@ -20616,6 +20657,8 @@ export interface SetupState {
     has_sites: boolean
     interests: string[]
     netbox_import: boolean
+    /** What local IT may see in a tenant that chose local IT, else null. */
+    site_access: SiteAccessSee | null
   } | null
   interest_choices: { id: string; label: string }[]
 }
