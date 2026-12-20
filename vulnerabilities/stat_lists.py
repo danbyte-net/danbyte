@@ -15,6 +15,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, Sum
 from django.db.models.functions import Coalesce
 
 from api.list_table import decode_list
+from auth_api import working_site
 
 from . import list_api
 from . import priority as prio
@@ -43,7 +44,8 @@ def usable(request, tenant, *, rail: bool = False) -> bool:
         for fid in MATCH_FACET_IDS:
             if decode_list(params.get(f"f_{fid}")):
                 return False
-    return sees_all(request, tenant)
+    # They are the whole tenant's: a working site counts its own rows.
+    return sees_all(request, tenant) and working_site.active_site(request) is None
 
 
 def _filtered(request, model, tenant):

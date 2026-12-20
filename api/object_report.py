@@ -66,6 +66,8 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from auth_api import working_site
+
 from .drawing_pdf import (
     BASE_URL,
     BUSY_KEY,
@@ -575,6 +577,10 @@ def sub_request(request, params: dict) -> Request:
             q.setlist(k, [str(x) for x in v])
         elif v is not None:
             q[k] = str(v)
+    # A report's own lists are about the objects in it, wherever they are;
+    # only its main list carries the working site (_pin_working_site).
+    if working_site.PARAM not in q:
+        q[working_site.PARAM] = working_site.ALL
     http.GET = q
     sub = Request(
         http,
@@ -1982,6 +1988,20 @@ def _validated(rt: ReportType, raw) -> dict:
     return data
 
 
+def _pin_working_site(request, data: dict) -> dict:
+    """A report of a whole list holds what the list showed: the working site
+    the reader had is written into its filters, so a background render -
+    which has no session - builds the same rows. Chosen rows need no filter."""
+    if data.get("ids") is not None:
+        return data
+    filters = {k: v for k, v in (data.get("filters") or {}).items()}
+    filters.setdefault(working_site.PARAM, "")
+    site = working_site.active_site(sub_request(request, filters))
+    if site is not None:
+        data["filters"] = {**filters, working_site.PARAM: str(site.pk)}
+    return data
+
+
 def _page_html(
     rt: ReportType,
     data: dict,
@@ -2079,7 +2099,7 @@ def export(request, rt: ReportType):
     if body_too_large(request, MAX_BODY_BYTES):
         return detail("The request is over 10 MB.", 413)
     tenant = _tenant(request)
-    data = _validated(rt, request.data)
+    data = _pin_working_site(request, _validated(rt, request.data))
     if flag(request, "estimate"):
         return estimate_answer(request, rt, data, tenant)
     built = build_report(request, rt, data, tenant)

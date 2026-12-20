@@ -210,6 +210,18 @@ def _tenant_gate(tenant):
     )
 
 
+def _at_working_site(request, qs):
+    """The tenant-wide change log and journal at the working site, by the
+    stored ``object_site_id``. A display filter: :func:`_visibility_q` is
+    what decides who may read a row."""
+    from auth_api import working_site
+
+    site = working_site.active_site(request)
+    if site is None:
+        return qs
+    return qs.filter(Q(object_site_id=site.pk) | Q(object_site_id__isnull=True))
+
+
 def _visibility_q(request):
     """A ``Q`` selecting only the audit rows the caller may view - row/site
     aware via the stored ``object_site_id`` (so it still works after the object
@@ -796,6 +808,7 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
 
         # Global list: tenant-scoped.
         qs = self.queryset.filter(tenant=tenant) if tenant else self.queryset.none()
+        qs = _at_working_site(self.request, qs)
         for key in ("action", "object_type", "via"):
             v = p.get(key)
             if v:
@@ -902,6 +915,8 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
             )
             return out.filter(vis) if vis is not None else out
         out = qs.filter(tenant=tenant) if tenant else qs.none()
+        if self.action == "list":
+            out = _at_working_site(self.request, out)
         return out.filter(vis) if vis is not None else out
 
     def perform_create(self, serializer):

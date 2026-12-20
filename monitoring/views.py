@@ -34,7 +34,7 @@ from api.models import (
     VirtualMachine,
 )
 from api.views import _get_active_tenant
-from auth_api import rbac
+from auth_api import rbac, working_site
 
 from django.db.models import BooleanField, Count, F, Func, Q
 from django.db.models.functions import Coalesce
@@ -293,6 +293,13 @@ def _scope_device_keyed(request, tenant, qs, field="device"):
     return qs.filter(
         **{f"{field}__in": Device.objects.filter(tenant=tenant).filter(q)}
     )
+
+
+def _at_working_site(request, qs, field="target_ip"):
+    """``qs`` cut to the addresses at the working site (a display filter on
+    top of ``_scope_ip_keyed``). For the lists and figures only - never the
+    views about one object or one page's ids."""
+    return working_site.narrow_linked(qs, request, field, IPAddress, "ipaddress")
 
 
 def _alert_base(request, tenant):
@@ -1351,9 +1358,8 @@ def stats_view(request):
     # Excluded addresses are not monitored, so they are not counted.
     from .exclusion import monitored
 
-    states = monitored(
-        _scope_ip_keyed(request, tenant, CheckState.objects.filter(tenant=tenant)), tenant.id
-    )
+    states = monitored(_at_working_site(request, _scope_ip_keyed(
+        request, tenant, CheckState.objects.filter(tenant=tenant))), tenant.id)
     by_status = {
         row["status"]: row["n"]
         for row in states.values("status").annotate(n=Count("id"))
@@ -1366,7 +1372,8 @@ def stats_view(request):
     monitored_ips = states.values("target_ip_id").distinct().count()
 
     recent = (
-        _scope_ip_keyed(request, tenant, StateTransition.objects.filter(tenant=tenant))
+        _at_working_site(request, _scope_ip_keyed(
+            request, tenant, StateTransition.objects.filter(tenant=tenant)))
         .select_related("template", "target_ip", "engine")
         .order_by("-at")[:20]
     )
@@ -1395,14 +1402,19 @@ def stats_view(request):
     since = timezone.now() - timedelta(hours=hours)
     from .counting import trim_results
 
-    scoped_results = trim_results(_scope_ip_keyed(
+    scoped_results = trim_results(_at_working_site(request, _scope_ip_keyed(
         request, tenant, CheckResult.objects.filter(tenant=tenant)
-    ), since=since, tenant_id=tenant.id)
+    )), since=since, tenant_id=tenant.id)
     tz = viewer_tz(request, tenant)
     q = rbac.row_filter(request.user, tenant, "ipaddress", "view")
     ip_filter = None if q is True else (
         IPAddress.objects.filter(tenant=tenant).filter(q) if q else IPAddress.objects.none()
     )
+    site = working_site.active_site(request)
+    if site is not None:
+        ip_filter = working_site.narrow_to(
+            IPAddress.objects.filter(tenant=tenant) if ip_filter is None else ip_filter,
+            site, "ipaddress")
 
     return Response(
         {
@@ -1466,10 +1478,10 @@ def _result_series(request, tenant, hours: int = 24) -> tuple[list[dict], str]:
     since = timezone.now() - timedelta(hours=hours)
     hourly = hours <= 72
     rows = (
-        trim_results(_scope_ip_keyed(
+        trim_results(_at_working_site(request, _scope_ip_keyed(
             request, tenant,
             CheckResult.objects.filter(tenant=tenant, timestamp__gte=since),
-        ), since=since, tenant_id=tenant.id)
+        )), since=since, tenant_id=tenant.id)
         .annotate(h=TruncHour("timestamp") if hourly else TruncDay("timestamp"))
         .values("h", "status")
         .annotate(n=Count("id"))
@@ -1741,7 +1753,7 @@ def alerts_view(request):
     if tenant is None:
         return Response({"counts": {}, "results": []})
 
-    base = _alert_base(request, tenant)
+    base = _at_working_site(request, _alert_base(request, tenant))
     counts = {
         "firing": base.filter(status="firing").count(),
         "resolved": base.filter(status="resolved").count(),
@@ -1870,6 +1882,11 @@ def flapping_view(request):
     if q is None:
         return Response({"results": []})
     viewable = None if q is True else IPAddress.objects.filter(q)
+    site = working_site.active_site(request)
+    if site is not None:
+        viewable = working_site.narrow_to(
+            IPAddress.objects.filter(tenant=tenant) if viewable is None else viewable,
+            site, "ipaddress")
     return Response({"results": flapping_ips(tenant, viewable_ips=viewable)})
 
 
@@ -2203,7 +2220,8 @@ def checks_list_view(request):
 
     params = request.query_params
     base = (
-        _scope_ip_keyed(request, tenant, CheckState.objects.filter(tenant=tenant))
+        _at_working_site(request, _scope_ip_keyed(
+            request, tenant, CheckState.objects.filter(tenant=tenant)))
         .annotate(source=SOURCE_EXPR)
     )
 
@@ -3117,10 +3135,10 @@ def snmp_drift_list_view(request):
 
     # Site-aware: only devices the caller may view appear in the fleet drift list.
     states = list(
-        _scope_device_keyed(
+        working_site.narrow_linked(_scope_device_keyed(
             request, tenant,
             DeviceSnmp.objects.filter(tenant=tenant, polled_at__isnull=False),
-        )
+        ), request, "device", Device, "device")
         .select_related("device", "profile")
         .order_by("-polled_at")
     )

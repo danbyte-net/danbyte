@@ -23,7 +23,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from auth_api import rbac
+from auth_api import rbac, working_site
 
 from .models import Device, DeviceRole, Platform, Site, VirtualMachine
 from .software_versions import version_sort_key
@@ -64,7 +64,7 @@ def _visible(request, tenant):
             qs = rbac.restrict_queryset(
                 model.objects.filter(tenant=tenant), request.user, tenant, slug, "view"
             )
-            out.append((key, qs))
+            out.append((key, working_site.narrow(qs, request, slug)))
     return out
 
 
