@@ -231,6 +231,36 @@ class TypeCopyMixin:
             return tc.move_modules(rows, target, reason=reason)
         return tc.move_devices(rows, target, reason=reason)
 
+    @action(detail=True, methods=["get"], url_path="members")
+    def members(self, request, pk=None):
+        """The devices (or modules) of this type the caller can see, for the
+        move dialog: ``{id, name, site}``, the ones they may change marked."""
+        from auth_api import rbac
+
+        obj = self.get_object()
+        user, tenant = self._user_tenant()
+        slug = self.copy_member_slug
+        module = slug == "module"
+        rows = self._members(obj).filter(
+            **({"device__tenant": tenant} if module else {"tenant": tenant}))
+        rows = rbac.restrict_queryset(rows, user, tenant, slug, "view")
+        changeable = set(rbac.restrict_queryset(rows, user, tenant, slug, "change")
+                         .values_list("pk", flat=True)[:MAX_MOVE])
+        if module:
+            rows = rows.select_related("device", "device__site", "module_bay").order_by(
+                "device__name", "module_bay__name")
+        else:
+            rows = rows.select_related("site").order_by("name")
+        out = []
+        for r in rows[:MAX_MOVE]:
+            device = r.device if module else r
+            name = f"{device.name} · {r.module_bay.name}" if module else (r.name or "")
+            out.append({"id": str(r.pk), "name": name,
+                        "site": ({"id": str(device.site_id), "name": device.site.name}
+                                 if device.site_id else None),
+                        "can_change": r.pk in changeable})
+        return Response({"results": out})
+
     def _move_action(self, request):
         source = self.get_object()
         user, tenant = self._user_tenant()
@@ -269,6 +299,7 @@ class TypeCopyMixin:
 #: type is enough to reach them, each checks what it does itself.
 COPY_RBAC_ACTIONS = {
     "copy_sites": "view", "copy": "view", "copies": "view", "copy_diff": "view",
+    "members": "view",
     "merge": "change", "move_devices": "view", "move_modules": "view",
 }
 

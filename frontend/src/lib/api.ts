@@ -1854,9 +1854,57 @@ export interface DeviceType extends LifecycleInfo {
   /** Documents attached to the type - detail responses only (0 on list). */
   document_count: number
   owning_site?: { id: string; name: string } | null
+  /** A site's local copy: the global type it was copied from. */
+  copied_from?: { id: string; name: string } | null
+  copied_at?: string | null
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
+}
+
+/** One difference between a local copy and its origin
+ * (`GET /api/{device,module}-types/<id>/copy-diff/`). */
+export interface TypeCopyChange {
+  key: string
+  kind: "field" | "template"
+  label: string
+  /** Fields: the field name. */
+  field?: string
+  /** Templates: the template list (`interface_templates`, …) and name. */
+  section?: string
+  name?: string
+  change: "added" | "removed" | "changed"
+  before?: unknown
+  after?: unknown
+  /** A changed template's changed values. */
+  attrs?: { field: string; before: unknown; after: unknown }[]
+}
+
+export interface TypeCopyConflict {
+  key: string
+  label: string
+  name: string | null
+  local: unknown
+  origin: unknown
+}
+
+export interface TypeCopyDiff {
+  origin: { id: string; name: string } | null
+  copied_at: string | null
+  origin_updated: boolean
+  /** What the copy changed since it was made. */
+  local: TypeCopyChange[]
+  /** What the origin changed since. */
+  origin_changes: TypeCopyChange[]
+  conflicts: TypeCopyConflict[]
+  same_shape: boolean
+}
+
+export interface TypeCopyMember {
+  id: string
+  name: string
+  site: { id: string; name: string } | null
+  can_change: boolean
 }
 
 export interface DeviceTypeWritePayload {
@@ -4669,6 +4717,8 @@ export interface ModuleType {
   /** Local to this site under enhanced site separation; null = global
    * (#559). */
   owning_site?: { id: string; name: string } | null
+  copied_from?: { id: string; name: string } | null
+  copied_at?: string | null
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
