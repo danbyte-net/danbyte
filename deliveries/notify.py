@@ -83,8 +83,11 @@ def candidates(tenant, site) -> tuple[list, list]:
         if "view" in (p.actions or []) and grant_covers(p.object_types, "delivery"):
             user_ids |= {u.pk for u in p.users.all()}
             group_ids |= {g.pk for g in p.groups.all()}
-    people = list(get_user_model().objects.filter(pk__in=user_ids, is_active=True)
-                  .filter(Q(is_superuser=True) | member_q(tenant)).order_by("username"))
+    # People through a grant of their own or through one of those groups.
+    people = list(get_user_model().objects.filter(is_active=True)
+                  .filter(Q(pk__in=user_ids) | Q(groups__in=group_ids))
+                  .filter(Q(is_superuser=True) | member_q(tenant))
+                  .distinct().order_by("first_name", "last_name", "username"))
     groups = list(Group.objects.filter(pk__in=group_ids).order_by("name"))
     return people, groups
 

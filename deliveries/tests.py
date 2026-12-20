@@ -698,6 +698,16 @@ class TellTests(_Base):
         names = {p["name"] for p in r.json()["people"]}
         self.assertIn("north-it", names)
         self.assertNotIn("south-it", names)
+        # People who see deliveries there through a group are offered too.
+        member = User.objects.create_user("member", email="m@x.test")
+        UserProfile.objects.create(user=member).tenants.add(self.tenant)
+        north_group = Group.objects.create(name="North admins")
+        member.groups.add(north_group)
+        assemble_site_role(self.tenant, "viewer", [self.north], group_ids=[north_group.pk],
+                           name="North admins")
+        r = self.client.get(URL + "recipients/", {"site": str(self.north.pk)}).json()
+        self.assertIn("member", {p["name"] for p in r["people"]})
+        self.assertIn("North admins", {g["name"] for g in r["groups"]})
         for who in (stranger, south_it):
             r = self.send([self.device(f"sw-{who.pk}")], tell_user_ids=[who.pk])
             self.assertEqual(r.status_code, 400)

@@ -312,29 +312,31 @@ export function SendToSiteDialog({
               />
             </div>
           )}
-          {result && (
-            <div className="grid gap-1 text-xs">
-              {nobody && (
-                <span className="text-destructive">
-                  Nobody at {result.to} is told.
-                </span>
-              )}
-              {!nobody && (
-                <span className="text-muted-foreground">
-                  Tells {result.told.people}{" "}
-                  {result.told.people === 1 ? "person" : "people"}
-                  {result.told.mailbox && " and the site's mailbox"}
-                </span>
-              )}
-              {result.checks_keep_running && (
-                <span className="text-muted-foreground">
-                  Checks keep running on the way
-                </span>
-              )}
-            </div>
-          )}
           <FormFooter
             onCancel={onClose}
+            secondary={
+              result && (
+                <div className="grid gap-1 text-xs">
+                  {nobody && (
+                    <span className="text-destructive">
+                      Nobody at {result.to} is told.
+                    </span>
+                  )}
+                  {!nobody && (
+                    <span className="text-muted-foreground">
+                      Tells {result.told.people}{" "}
+                      {result.told.people === 1 ? "person" : "people"}
+                      {result.told.mailbox && " and the site's mailbox"}
+                    </span>
+                  )}
+                  {result.checks_keep_running && (
+                    <span className="text-muted-foreground">
+                      Checks keep running on the way
+                    </span>
+                  )}
+                </div>
+              )
+            }
             submitting={send.isPending}
             submitLabel={
               blocked
@@ -406,7 +408,7 @@ function TellField({
       kind: "g" as const,
       id: g.id,
       value: `g:${g.id}`,
-      label: g.name,
+      label: `${g.name} · group`,
     })),
     ...(q.data?.people ?? []).map((p) => ({
       kind: "u" as const,
