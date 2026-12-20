@@ -17,6 +17,62 @@ Danbyte only reads. The client has no call that writes to ServiceNow; its one
 
 ## Setting up ServiceNow
 
+Press **Setup script** in the *Add connection* dialog, or on a connection's
+page, and paste the script into ServiceNow. It does steps 2 and 3 below, and
+opens three tables that `cmdb_read` leaves closed. Step 4 stays manual.
+
+### The setup script
+
+1. In ServiceNow, elevate your role to `security_admin` (user menu → **Elevate
+   role**). Creating access rules needs it.
+2. **System Definition → Scripts - Background**: paste the script, keep the
+   scope *global* and run it. Do this outside working hours: the sign-in
+   property clears the instance's caches, which took 17 seconds on a small one.
+3. Read the result. Every step says *created*, *updated* or *already there*.
+   `DONE` is the last line; `STOPPED` gives the reason.
+4. Do step 4 below.
+
+| It makes | Details |
+| --- | --- |
+| The user | `danbyte.sync`, or the name you type. An existing user gets an empty first or last name filled in and the identity type *Machine*. An admin account is refused. |
+| Role `cmdb_read` on the user | ServiceNow's own role. |
+| Role `danbyte_read` on the user | New. It opens only the read rules below. |
+| Read rules | `core_company`, `sys_dictionary` and `sys_db_object`, each also with `.*` for the fields. |
+| The sign-in property | See step 3 below. |
+
+It is safe to run again. It holds no password or secret and sets none. Danbyte
+only generates the text; it does not contact ServiceNow for it.
+
+!!! note "LEFT OUT"
+    In ServiceNow the rule with the most specific name can decide alone. The
+    first rule on a table or its fields could then take over from a broader one
+    and lock other users out. The script therefore adds a read rule only beside
+    an active one with the same name, where passing either is enough. Otherwise
+    it says `LEFT OUT` and changes nothing there. Run **Test connection** to see
+    whether the table is readable anyway. If it is not, a ServiceNow
+    administrator has to decide how to open it.
+
+    For the same reason, a later run removes Danbyte's rule (`REMOVED`) when
+    the rule beside it is gone or switched off.
+
+Without `core_company`, ServiceNow leaves manufacturer, vendor and company out
+of every record. Without the other two, columns have no types.
+
+### Undoing it
+
+The **Undo** tab has a script that removes what the setup script made, also
+elevated to `security_admin`. The setup script keeps that record in the
+description of the role `danbyte_read`, so don't edit it.
+
+- A user, role or property from before stays. A property that was `false` is
+  set back. A name or identity type filled in on an existing user stays.
+- Turning the property off also stops other integrations that came to rely on
+  client credentials.
+- The role stays while another access rule uses it.
+- The OAuth application is yours to delete.
+
+### By hand
+
 Menu names differ a little between releases.
 
 1. **Plugins**: none. The Table API and the CMDB tables are part of the base
@@ -112,8 +168,9 @@ and up to three sample values.
 
 The object type is **ServiceNow connections** (`servicenowconnection`). `view`
 shows the connection and the last test result. **Test connection** and
-**Columns** use the stored login and need `change`. A grant limited to some
-sites reads connections but never changes or uses them.
+**Columns** use the stored login and need `change`. **Setup script** needs `add`
+or `change`. A grant limited to some sites reads connections but never changes
+or uses them, and gets no script.
 
 ## Errors
 
@@ -140,6 +197,9 @@ entry.
 - `GET /api/servicenow-connections/<id>/columns/?table=cmdb_ci_netgear` takes
   any table starting with `cmdb_`, `alm_`, `cmn_`, `core_`, `u_` or `x_`. When
   ServiceNow fails it answers 502 with `detail`, `code` and `retry_after`.
+- `GET /api/servicenow-connections/setup-script/?user=danbyte.sync` returns
+  `user`, `setup` and `undo`. The name takes up to 40 letters, digits, dots,
+  dashes and underscores.
 - `sync_mode` (`review`, `auto`, `manual`; default `review`) is stored for the
   later sync and has no effect yet.
 
