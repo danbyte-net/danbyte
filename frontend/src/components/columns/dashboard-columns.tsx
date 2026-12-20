@@ -13,13 +13,27 @@ const VISIBILITY: Record<NamedDashboard["visibility"], string> = {
   groups: "Groups",
 }
 
+/** The checkbox column; a built-in dashboard has none, as it can't be
+ * deleted. */
+function bulkColumn(): ColumnDef<NamedDashboard> {
+  const base = selectionColumn<NamedDashboard>()
+  const cell = base.cell
+  return {
+    ...base,
+    cell: (ctx) =>
+      ctx.row.original.built_in || typeof cell !== "function"
+        ? null
+        : cell(ctx),
+  }
+}
+
 /** A named dashboard, as a row of the dashboards list. `selection` adds
  * the leading checkbox column for bulk selection. */
 export function dashboardColumns(
   opts: { selection?: boolean } = {}
 ): ColumnDef<NamedDashboard>[] {
   return [
-    ...(opts.selection ? [selectionColumn<NamedDashboard>()] : []),
+    ...(opts.selection ? [bulkColumn()] : []),
     {
       id: "name",
       accessorFn: (r) => r.name,
@@ -44,12 +58,17 @@ export function dashboardColumns(
       id: "owner",
       accessorFn: (r) => r.owner_name,
       header: ({ column }) => <SortHeader column={column} label="Owner" />,
-      cell: ({ row }) => row.original.owner_name,
+      cell: ({ row }) =>
+        row.original.built_in ? (
+          <Badge variant="outline">Built-in</Badge>
+        ) : (
+          row.original.owner_name
+        ),
       meta: {
         facet: {
           kind: "enum" as const,
           label: "Owner",
-          get: (r: NamedDashboard) => r.owner_name,
+          get: (r: NamedDashboard) => (r.built_in ? "Built-in" : r.owner_name),
         },
       },
     },
@@ -57,14 +76,19 @@ export function dashboardColumns(
       id: "visibility",
       accessorFn: (r) => r.visibility,
       header: "Shared with",
-      cell: ({ row }) => (
-        <Badge variant="secondary">{VISIBILITY[row.original.visibility]}</Badge>
-      ),
+      cell: ({ row }) =>
+        row.original.built_in ? (
+          dash
+        ) : (
+          <Badge variant="secondary">
+            {VISIBILITY[row.original.visibility]}
+          </Badge>
+        ),
       meta: {
         facet: {
           kind: "enum" as const,
           label: "Shared with",
-          get: (r: NamedDashboard) => r.visibility,
+          get: (r: NamedDashboard) => (r.built_in ? null : r.visibility),
           formatValue: (v: string) => ({
             label: VISIBILITY[v as NamedDashboard["visibility"]],
           }),
@@ -87,7 +111,12 @@ export function dashboardColumns(
       id: "updated",
       accessorFn: (r) => r.updated_at,
       header: ({ column }) => <SortHeader column={column} label="Updated" />,
-      cell: ({ row }) => <TimeCell iso={row.original.updated_at} />,
+      cell: ({ row }) =>
+        row.original.updated_at ? (
+          <TimeCell iso={row.original.updated_at} />
+        ) : (
+          dash
+        ),
     },
   ]
 }

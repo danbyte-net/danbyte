@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Check, LayoutGrid, Pencil, RotateCcw } from "lucide-react"
 
 import { api } from "@/lib/api"
+import type { HomeDashboard } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDashboardData } from "@/lib/use-dashboard-data"
 import { useMe } from "@/lib/use-me"
@@ -56,14 +57,35 @@ function loadLocalLayout(): DashItem[] | null {
   }
 }
 
-/** "/" - the dashboard a user picked as theirs, else their own layout. */
+/** The user's landing-page preference, honoured once per browser session: the
+ * first time "/" loads, bounce to their chosen page. Subsequent visits (e.g.
+ * clicking the Dashboard nav) stay here so the dashboard is reachable. */
+function useLandingPage(enabled: boolean) {
+  const nav = useNavigate()
+  const { values: prefs } = useUserPrefs()
+  useEffect(() => {
+    if (!enabled) return
+    const dest = prefs.landing_page
+    if (typeof dest !== "string" || dest === "/" || dest === "") return
+    if (sessionStorage.getItem("danbyte-landed")) return
+    sessionStorage.setItem("danbyte-landed", "1")
+    nav({ to: dest as never })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, prefs.landing_page])
+}
+
+/** "/" - the dashboard a user picked as theirs, else their own layout, else
+ * the one their group starts on, else the default layout. The server decides
+ * (`home`); only a dashboard they picked comes before their landing page. */
 function Dashboard() {
   const home = useQuery({
     queryKey: ["dashboard-home"],
-    queryFn: () => api<{ id: string | null }>("/api/dashboards/home/"),
+    queryFn: () => api<HomeDashboard>("/api/dashboards/home/"),
     staleTime: 60_000,
   })
   const { own } = Route.useSearch()
+  const picked = !own && !!home.data?.id && home.data.source !== "group"
+  useLandingPage(!home.isLoading && !picked)
   if (home.isLoading) return null
   if (home.data?.id && !own)
     return <NamedBoard key={home.data.id} id={home.data.id} />
@@ -73,20 +95,7 @@ function Dashboard() {
 function OwnDashboard() {
   usePageTitle("Dashboard")
 
-  // Honour the user's landing-page preference once per browser session: the
-  // first time "/" loads, bounce to their chosen page. Subsequent visits
-  // (e.g. clicking the Dashboard nav) stay here so the dashboard is reachable.
-  const nav = useNavigate()
-  const { values: prefs } = useUserPrefs()
-  useEffect(() => {
-    const dest = prefs.landing_page
-    if (typeof dest !== "string" || dest === "/" || dest === "") return
-    if (sessionStorage.getItem("danbyte-landed")) return
-    sessionStorage.setItem("danbyte-landed", "1")
-    nav({ to: dest as never })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs.landing_page])
-
+  const qc = useQueryClient()
   const { canManage } = useMe()
   const [items, setItems] = useState<DashItem[]>([])
   const [hydrated, setHydrated] = useState(false)
@@ -104,9 +113,17 @@ function OwnDashboard() {
     api("/api/prefs/dashboard/", {
       method: "PUT",
       body: JSON.stringify({ v: 2, items: layout }),
-    }).catch(() => {
-      /* offline / no tenant - localStorage still has it */
     })
+      .then(() => {
+        // A layout of their own comes before the group's dashboard.
+        if (
+          qc.getQueryData<HomeDashboard>(["dashboard-home"])?.source === "group"
+        )
+          void qc.invalidateQueries({ queryKey: ["dashboard-home"] })
+      })
+      .catch(() => {
+        /* offline / no tenant - localStorage still has it */
+      })
 
   // Resolve the initial layout. Precedence: server pref → localStorage
   // (adopted upward with one PUT) → tenant default → built-in. The first two
@@ -190,6 +207,8 @@ function OwnDashboard() {
       builtinLayout()
     )
     setItems(tenantDefault ?? builtinLayout())
+    // With no layout of their own, the group's dashboard may be next.
+    void qc.invalidateQueries({ queryKey: ["dashboard-home"] })
   }
 
   // Re-pack the current widgets, keeping their sizes and settings: dragging
