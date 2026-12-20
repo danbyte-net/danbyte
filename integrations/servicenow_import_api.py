@@ -398,6 +398,7 @@ class ServiceNowChangeSerializer(serializers.ModelSerializer):
                   "device", "site", "info", "notes", "reason", "role", "matched_by", "waits_for",
                   "missing_since", "values", "entries", "candidates", "version", "needs_choice",
                   "ignored", "error", "created_at", "updated_at"]
+        read_only_fields = fields
 
 
 class _AcceptSerializer(serializers.Serializer):
@@ -629,6 +630,7 @@ class ServiceNowLinkSerializer(serializers.ModelSerializer):
         fields = ["id", "connection", "connection_name", "sys_id", "table", "name", "url",
                   "device", "matched_by", "matched_by_display", "last_seen_at",
                   "missing_since", "last_sync_at", "created_at"]
+        read_only_fields = fields
 
 
 class ServiceNowLinkViewSet(IntegrationToggleMixin, TenantScopedViewSet):

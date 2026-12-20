@@ -720,6 +720,25 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(errors)
         return attrs
 
+    def validate_tenant_ids(self, value):
+        from core.models import Tenant
+
+        return self._known(Tenant, value, "tenants")
+
+    def validate_site_ids(self, value):
+        from api.models import Site
+
+        return self._known(Site, value, "sites")
+
+    @staticmethod
+    def _known(model, ids, noun):
+        # Dropping the unknown ones could leave an empty limit, which means all.
+        if model.objects.filter(id__in=ids).count() != len(set(ids)):
+            raise serializers.ValidationError(
+                f"Some of these {noun} no longer exist. Reload the page and save again."
+            )
+        return ids
+
     def _tenants(self, instance, tenant_ids):
         from core.models import Tenant
 

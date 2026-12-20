@@ -344,6 +344,9 @@ tenant. So a permission limited to a site (or tenant) that is deleted loses
 only that one, and a permission limited to nothing else is deleted with it. It
 never becomes wider.
 
+Saving a permission that names a site or tenant that no longer exists is refused:
+reload the page and save again.
+
 ### Set it up when you create the user
 
 You don't have to make the user first and wire permissions second. The
