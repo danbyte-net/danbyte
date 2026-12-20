@@ -36,7 +36,7 @@ export function SiteAccessOptions({
       </Field>
       <FormCheckbox
         label="Head office group"
-        info="Views everything, changes nothing, and starts on the Sites dashboard."
+        info="Edits every site, and starts on the Sites dashboard."
         checked={headOffice}
         onChange={onHeadOffice}
       />

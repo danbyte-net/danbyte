@@ -27,7 +27,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import GroupProfile, GroupStartDashboard, ObjectPermission, SiteAccessGroup
+from .models import GroupProfile, GroupStartDashboard, SiteAccessGroup
 
 HEAD_OFFICE = "Head office"
 SEE = ("all", "own")
@@ -170,11 +170,9 @@ def _choice_change(old: str | None, new: str | None) -> list[str]:
 
 def _create(tenant, row: _Row) -> None:
     from .api import assemble_site_role
-    from .builtin_groups import grant_names, view_everything
-
     row.group = Group.objects.create(name=row.name)
     if row.site is None:
-        description = "Views everything, changes nothing."
+        description = "Head office: edits every site."
     elif row.sees == "all":
         description = "Local IT: edits its own site, views all sites."
     else:
@@ -185,10 +183,10 @@ def _create(tenant, row: _Row) -> None:
         assemble_site_role(tenant, "editor", [row.site], group_ids=[row.group.pk],
                            silo=row.sees == "own", name=row.name)
         return
-    grant = ObjectPermission.objects.create(
-        name=grant_names(row.name)[0][:128], **view_everything())
-    grant.tenants.set([tenant])
-    grant.groups.set([row.group])
+    # The site editor role without a site limit: every site, also the ones
+    # added later. Users, groups, permissions and the sites themselves stay
+    # with administrators.
+    assemble_site_role(tenant, "editor", [], group_ids=[row.group.pk], name=row.name)
     GroupStartDashboard.objects.create(group=row.group, tenant=tenant, built_in="sites")
 
 

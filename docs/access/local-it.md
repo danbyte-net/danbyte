@@ -26,7 +26,7 @@ does not get the step, the button or the tick box.
 | Group | Gets |
 |---|---|
 | `<Site> IT`, one per site | The [site editor role](../features/permissions.md#site-roles-local-it-in-one-click) for that site. **Local IT can see: All sites** reads the whole tenant; **Only their own** is the strict variant of the role, which also sees objects that belong to no site. |
-| `Head office`, optional | Views everything in this tenant and changes nothing: the built-in Read-only group's grant, limited to this tenant. Its members start on the [Sites dashboard](../features/dashboard.md). |
+| `Head office`, optional | The site editor role at every site of this tenant, also sites added later: it sends and receives [deliveries](../features/deliveries.md) anywhere. Users, groups, permissions and the site records stay with administrators. Its members start on the [Sites dashboard](../features/dashboard.md). |
 
 They are ordinary groups: rename them, change their permissions or delete them
 under **Groups** and **Permissions**. Nobody is added to a group. Add people on

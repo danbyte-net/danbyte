@@ -168,17 +168,22 @@ class SetUpTests(_Base):
                  list(p.tenants.values_list("pk", flat=True))) for p in ps)
             self.assertEqual(shape(made.all()), shape(byhand))
 
-    def test_head_office_has_the_read_only_grant_in_this_tenant(self):
+    def test_head_office_edits_every_site_in_this_tenant(self):
         self.send(sites=[], head_office=True)
         group = SiteAccessGroup.objects.get(site=None).group
-        grant = group.object_permissions.get()
-        read_only = Group.objects.get(name="Read-only").object_permissions.get()
-        self.assertEqual((grant.object_types, grant.actions, grant.constraints),
-                         (read_only.object_types, read_only.actions, read_only.constraints))
-        self.assertEqual(list(grant.tenants.all()), [self.tenant])
+        grants = list(group.object_permissions.all())
+        self.assertTrue(grants)
+        for g in grants:
+            self.assertEqual(list(g.tenants.all()), [self.tenant])
+            self.assertEqual(list(g.sites.all()), [])
         u = self.person("boss", group)
         self.assertEqual(set(user_tenants(u)), {self.tenant})
-        self.assertFalse(rbac.has_action(u, self.tenant, "site", "change"))
+        # Every site, also one added later; never access or the site record.
+        self.assertTrue(rbac.has_action(u, self.tenant, "device", "change"))
+        self.assertIsNone(rbac.site_scope(u, self.tenant, "device", "change"))
+        self.assertTrue(rbac.has_action(u, self.tenant, "delivery", "add"))
+        for slug in ("site", "user", "group", "objectpermission"):
+            self.assertFalse(rbac.has_action(u, self.tenant, slug, "change"), slug)
         self.login(u)
         self.assertEqual(self.client.get("/api/dashboards/home/").json(),
                          {"id": "sites", "source": "group"})

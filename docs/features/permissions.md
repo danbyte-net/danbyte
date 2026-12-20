@@ -340,7 +340,7 @@ reading them only until it is made again.
 ### A group for every site
 
 **Sites → Set up local IT** makes one group per site with the site editor role,
-and optionally a *Head office* group that views everything:
+and optionally a *Head office* group that edits every site:
 [Local IT per site](../access/local-it.md).
 
 ### When a site or tenant is deleted
