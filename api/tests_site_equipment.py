@@ -242,6 +242,11 @@ class AddTests(_Base):
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(list(Device.objects.order_by("name").values_list(
             "position", "rack_side")), [(1, "left"), (1, "right"), (2, "left")])
+        r = self.post("add/", self.body(
+            name="N-[1-2]", device_type_id=str(half.pk), rack_id=str(self.rack.pk), position=2,
+            rack_side="right", dry_run=True))
+        self.assertEqual([(n["position"], n["rack_side"], n["error"])
+                          for n in r.json()["names"]], [(2, "right", None), (3, "left", None)])
 
     def test_refuses_bad_input(self):
         for field, body in (

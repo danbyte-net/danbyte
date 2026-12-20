@@ -455,12 +455,14 @@ def _write(objs: list, status, per_row: dict) -> None:
 
 # ─── Add planned equipment ───────────────────────────────────────────────────
 
-def _spots(rack, device_type, first: int, count: int) -> list[tuple[int, str]]:
+def _spots(device_type, first: int, side: str, count: int) -> list[tuple[int, str]]:
     """``count`` places from unit ``first`` up, one device above the other;
-    half-width ones two to a place, left then right."""
+    half-width ones two to a place, left then right, from ``side`` on."""
     h = rack_units.height(device_type)
     if device_type is not None and device_type.rack_width == "half":
-        return [(first + (i // 2) * h, "right" if i % 2 else "left") for i in range(count)]
+        skip = 1 if side == "right" else 0
+        return [(first + (i // 2) * h, "right" if i % 2 else "left")
+                for i in range(skip, count + skip)]
     return [(first + i * h, "") for i in range(count)]
 
 
@@ -528,7 +530,7 @@ def add(request, tenant, site) -> Response:
                 errors[n] = "Already exists."
             spots = [(None, "")] * len(names)
             if position is not None:
-                spots = _spots(rack, dt, position, len(names))
+                spots = _spots(dt, position, body.get("rack_side"), len(names))
                 others = list(rack.devices.filter(position__isnull=False)
                               .select_related("device_type"))
                 for n, (at, side) in zip(names, spots, strict=True):
@@ -684,8 +686,9 @@ class SiteEquipmentMixin:
     @action(detail=True, methods=["post"], url_path="equipment/add")
     def equipment_add(self, request, pk=None):
         """``{name, device_type_id, status_id, role_id?, expected_on?, order_ref?,
-        rack_id?, position?, face?, dry_run?}``: one device per name of the
-        ``[a-b]`` range, all or nothing; ``position`` is the first one's unit."""
+        rack_id?, position?, rack_side?, face?, dry_run?}``: one device per
+        name of the ``[a-b]`` range, all or nothing; ``position`` (and for a
+        half-width type ``rack_side``) is the first one's place."""
         return add(request, self._tenant_or_403(), self.get_object())
 
     @extend_schema(summary="Receive equipment at a site", request=OpenApiTypes.OBJECT,
