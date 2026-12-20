@@ -18,58 +18,20 @@ import {
 } from "@/components/ui/dialog"
 import { FormCombobox, FormDate, FormText } from "@/components/forms"
 
-/**
- * What a planned change is stored with, asked when the form in plan mode is
- * saved: a title, a date and a responsible person, all optional, and a task
- * to add it to - also optional.
- *
- * `askPlanDetails` is called from `useSaveObject`, which is a plain async
- * function, so the dialog lives in one host mounted at the root and the two
- * meet through this small store.
- */
+import {
+  subscribePlanDetails,
+  pendingPlanDetails,
+  settlePlanDetails,
+  type PendingPlanDetails as Pending,
+  type PlanDetails,
+} from "./plan-details-store"
 
-export interface PlanDetails {
-  title: string
-  plannedFor: string
-  responsible: number | null
-  taskId: string | null
-  boardId: string | null
-}
-
-interface Pending {
-  defaults: Partial<PlanDetails>
-  count: number
-  resolve: (d: PlanDetails | null) => void
-}
-
-let pending: Pending | null = null
-const listeners = new Set<() => void>()
-
-function set(next: Pending | null) {
-  pending = next
-  listeners.forEach((l) => l())
-}
-
-/** Ask for the details; null when the dialog is closed without saving. */
-export function askPlanDetails(
-  defaults: Partial<PlanDetails>,
-  count = 1
-): Promise<PlanDetails | null> {
-  pending?.resolve(null)
-  return new Promise((resolve) => set({ defaults, count, resolve }))
-}
-
-function subscribe(l: () => void) {
-  listeners.add(l)
-  return () => {
-    listeners.delete(l)
-  }
-}
+export { askPlanDetails, type PlanDetails } from "./plan-details-store"
 
 export function PlanDetailsHost() {
   const current = useSyncExternalStore(
-    subscribe,
-    () => pending,
+    subscribePlanDetails,
+    pendingPlanDetails,
     () => null
   )
   if (!current) return null
@@ -115,8 +77,7 @@ function PlanDetailsDialog({ pending: p }: { pending: Pending }) {
         null)
 
   const finish = (d: PlanDetails | null) => {
-    p.resolve(d)
-    set(null)
+    if (pendingPlanDetails() === p) settlePlanDetails(d)
   }
   const save = () => {
     const task = taskRows.find((t) => t.id === taskId)

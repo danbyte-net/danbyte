@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
-import { askPlanDetails } from "@/components/planning/plan-details"
+import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 /**
  * The one sanctioned object write.
