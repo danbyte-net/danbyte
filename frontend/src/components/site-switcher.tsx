@@ -89,7 +89,7 @@ export function SiteSwitcherChip() {
   if (!visible || !site || (state === "expanded" && !isMobile)) return null
   const body = (
     <>
-      {locked ? <Lock /> : <MapPin />}
+      {locked ? <Lock /> : <MapPin className="max-md:hidden" />}
       <span className="truncate">{site.name}</span>
     </>
   )

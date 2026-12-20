@@ -43,7 +43,10 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
         <SidebarTrigger className="-ml-1" />
         <Separator
           orientation="vertical"
-          className="mx-2 shrink-0 data-[orientation=vertical]:h-4"
+          className={cn(
+            "mx-2 shrink-0 data-[orientation=vertical]:h-4",
+            site && "max-md:hidden"
+          )}
         />
         <div className="mr-auto flex min-w-0 items-center gap-1 overflow-clip lg:gap-2">
           {crumbs && crumbs.length > 0 ? (
@@ -87,7 +90,12 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
           {/* A badge that doesn't fit wraps onto a second line, which this
               one-line box clips: it shows whole or not at all, never cut off
               mid-word. The empty first item lets even the first badge wrap. */}
-          <div className="flex h-6 min-w-0 flex-wrap items-center gap-x-1 overflow-clip lg:gap-x-2">
+          <div
+            className={cn(
+              "flex h-6 min-w-0 flex-wrap items-center gap-x-1 overflow-clip lg:gap-x-2",
+              site && "max-md:hidden"
+            )}
+          >
             <span aria-hidden className="-mr-1 h-6 lg:-mr-2" />
             <UpdateBadge />
             <UpgradeNotesBadge />

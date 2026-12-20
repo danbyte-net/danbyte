@@ -178,7 +178,9 @@ export function SearchPalette() {
       >
         <Search className="h-3.5 w-3.5" />
         <span className="min-w-0 flex-1 truncate text-left">Search…</span>
-        <CommandShortcut className="font-mono text-[10px]">⌘K</CommandShortcut>
+        <CommandShortcut className="font-mono text-[10px] max-md:hidden">
+          ⌘K
+        </CommandShortcut>
       </Button>
       <CommandDialog
         open={open}
