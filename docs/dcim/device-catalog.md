@@ -708,6 +708,69 @@ API: `GET /api/device-types/{id}/library-export/?include_photos=1` and
 photos out unless asked, so existing scripts get the same file. The import
 report lists the photos a bundle carries in `images`.
 
+### Local copies of global types {#local-copies}
+
+With [site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+a site's people can't change a global device or module type. They copy it to
+their site and change the copy.
+
+**Copy to site** on a global type makes a local copy at one site: its fields,
+component templates, tags and documents. Pick the site when you may add
+types at several. The copy is named *<type> (<site>)* unless you name it;
+a name exists once in the tenant, so the copy and its origin never share
+one. Anyone who may add device (or module) types at that site may copy;
+reading the global type is enough. A local type, or a copy, is not copied.
+
+- **Files are shared, not duplicated.** The copy names the same 3D model,
+  photos and document files as its origin. A file stays on disk while any
+  type or document still names it: removing the origin's model, replacing
+  it, deleting a document or the origin itself leaves the copy's file in
+  place.
+- **Copy of.** The copy's page shows *Copy of <origin>*, and its Overview
+  lists what it changed from its origin (fields and templates). *Origin
+  updated* and the second list show what the origin changed since the copy
+  was made. Nothing syncs by itself: a copy follows its origin only when
+  someone merges.
+- **Pack imports leave copies alone.** A model pack or library import updates
+  the global type and lists its copies as *local copies not updated*. See
+  [model packs](model-packs.md#importing-a-pack).
+- **Local copies** on the origin's Overview lists the copies you can see.
+
+Head office (a change grant without a site limit):
+
+- **Promote to global** makes a copy global. It keeps its link to the
+  origin, so imports still update the origin only.
+- **Merge back** applies the copy's changes to its origin after a preview. A
+  field or template both sides changed differently is a conflict: pick the
+  copy's or the origin's value for each. It can then move the copy's
+  devices (or modules) to the origin and delete the copy. Merges are in
+  the origin's change log as *Merge of <copy>*.
+
+**Moving devices.** *Move to…* on a type's Devices tab (a module type's
+header for modules) moves devices or modules between a global type and its
+copy, one or many. Components, cables and addresses stay as they are, since
+both types have the same templates. The move is refused, with the reasons,
+once the two no longer match: a template one has and the other hasn't, or a
+different height, width, depth or parent/child role. A copy takes only
+devices at its own site. A site editor moves only devices they may change,
+and only to types they can see. Moves are in each device's change log as
+*Moved from <type> to <type>*.
+
+API, on `/api/device-types/{id}/` and `/api/module-types/{id}/`:
+
+| Call | Does |
+|---|---|
+| `GET copy-sites/` | The sites you may copy to, with a suggested name. |
+| `POST copy/ {site_id, name}` | Makes the copy (201). |
+| `GET copies/` | The type's copies you can see. |
+| `GET copy-diff/` | `local`, `origin_changes`, `conflicts`, `origin_updated`, `same_shape`. |
+| `POST merge/ {choices, dry_run, move, delete_copy}` | Merge back; `choices` maps a conflict key to `local` or `origin`. |
+| `GET members/` | The type's devices or modules you can see, with `can_change`. |
+| `POST move-devices/`, `POST move-modules/ {to, ids}` | Move; `ids` is a list or `"all"`. |
+
+Device and module types carry `copied_from` (`{id, name}` or null) and
+`copied_at`.
+
 ## Component templates
 
 A device type owns **component templates** - the ports the hardware ships

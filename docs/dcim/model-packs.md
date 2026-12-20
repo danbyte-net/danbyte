@@ -1572,7 +1572,12 @@ A pack can also be imported with a management command, from a folder or a
 ```
 
 - Each YAML is matched to an existing type by **manufacturer and part
-  number** (by name when it has no part number). A type that isn't there is
+  number** (by name when it has no part number). A global type wins over a
+  site's own type with the same part number, and a
+  [local copy](device-catalog.md#local-copies) is never the match: the import
+  updates its origin, lists the copies as *local copies not updated* and
+  leaves them as they are. Two global types with one part number are still
+  skipped. A type that isn't there is
   created from the YAML, with its templates. A matched device or module
   type's templates, bay module lists, lifecycle dates (device types) and
   links follow the YAML, keeping what was changed in Danbyte: see

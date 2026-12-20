@@ -223,7 +223,9 @@ contradicts the match. Danbyte does not guess; pick the device in the review.
 | Role | Gets the role chosen for its table in the setup, or none. |
 | Site | Waits in the review until someone accepts it with a site, or without one. |
 
-A type is found by manufacturer and part number, then by model name. Danbyte
+A type is found by manufacturer and part number, then by model name. A
+[local copy](../dcim/device-catalog.md#local-copies) of a type is never the
+match: its origin is. Danbyte
 never creates a type: import it from the
 [device library](../dcim/device-catalog.md#importing-from-the-netbox-devicetype-library), and the next full run proposes it for the
 devices that have none.
