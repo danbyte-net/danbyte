@@ -384,8 +384,9 @@ def _parse_site(raw: str | None):
         raise ValidationError({"site": "A valid UUID."}) from None
 
 
-def scoped(request, tenant):
-    """The tenant's rows the caller may see, by the source's own grants."""
+def scoped(request, tenant, *, at_working_site: bool = True):
+    """The tenant's rows the caller may see, by the source's own grants -
+    cut to the working site, unless the caller compares sites."""
     user = request.user
     qs = LifecycleEntry.objects.filter(tenant=tenant)
     params = request.query_params
@@ -397,7 +398,9 @@ def scoped(request, tenant):
             return None
         rows = rbac.restrict_queryset(model.objects.filter(tenant=tenant), user, tenant, slug,
                                       "view")
-        return working_site.narrow(rows, request, slug).values("pk")
+        if at_working_site:
+            rows = working_site.narrow(rows, request, slug)
+        return rows.values("pk")
 
     devices = visible(Device, "device")
     vms = visible(VirtualMachine, "virtualmachine")

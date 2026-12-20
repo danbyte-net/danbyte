@@ -891,6 +891,82 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
     }
 
 
+def open_by_site(tenant, rules, scope, planned) -> tuple[dict, int]:
+    """``({site id: [open failures, the same with planned objects]}, all
+    failures)`` of ``rules`` over the rows ``scope`` lets the caller view -
+    the Sites overview's count (``api.site_overview``). Nothing is written,
+    acknowledgements included.
+
+    Condition rules are counted in SQL, one grouped query per (rule, type),
+    so :data:`LIST_CAP` cuts no site short. The other checks run through
+    :func:`evaluate`, over the rows its ``cap`` lets it judge. ``planned``
+    maps an object type to the ``Q`` of its planned rows."""
+    from django.db import DatabaseError
+    from django.db.models import Count, Q
+
+    triage = triage_index(tenant)
+    models = _models()
+    out: dict[str, list[int]] = {}
+    total = 0
+
+    def add(site_id, installed, whole):
+        got = out.setdefault(str(site_id), [0, 0])
+        got[0] += installed
+        got[1] += whole
+
+    plan = Plan(tenant, rules)
+    for rule in rules:
+        if rule.check_type != "expression" or plan.error(rule):
+            continue
+        handled = [oid for (rid, oid), t in triage.items()
+                   if rid == str(rule.id) and t["state"] != OPEN]
+        got = []
+        try:
+            for object_type in rule.types:
+                model = models.get(object_type)
+                if model is None:
+                    continue
+                failing = _failing_qs(
+                    model.objects.filter(tenant=tenant), plan.scope_q(rule, object_type),
+                    plan.condition_q(rule, object_type))
+                viewable = scope(object_type, failing)
+                failing = failing if viewable is None else viewable
+                if object_type == "site":
+                    path = "pk"
+                elif any(f.name == "site" for f in model._meta.get_fields()):
+                    path = "site_id"
+                else:
+                    continue
+                open_q = ~Q(pk__in=handled) if handled else Q(pk__isnull=False)
+                kept = open_q & ~planned[object_type] if object_type in planned else open_q
+                with statement_timeout():
+                    got += failing.order_by().values(path).annotate(
+                        installed_=Count("pk", filter=kept),
+                        open_=Count("pk", filter=open_q), all_=Count("pk"),
+                    ).values_list(path, "installed_", "open_", "all_")
+        except DatabaseError:
+            continue  # the Compliance page shows the rule's error
+        for site_id, installed, whole, every in got:
+            total += every
+            if site_id is not None:
+                add(site_id, installed, whole)
+
+    checked = [r for r in rules if r.check_type != "expression"]
+    if checked:
+        listed = evaluate(tenant, rules=checked, scope=scope, triage=triage,
+                          list_cap=LIST_CAP * len(checked) * len(models))["violations"]
+        total += len(listed)
+        held = {
+            (t, str(pk)) for t, q in planned.items() if any(v["object_type"] == t for v in listed)
+            for pk in models[t].objects.filter(tenant=tenant).filter(q).values_list(
+                "pk", flat=True)
+        }
+        for v in listed:
+            if v["state"] == OPEN and v["site_id"]:
+                add(v["site_id"], int((v["object_type"], v["object_id"]) not in held), 1)
+    return out, total
+
+
 def preview_rule(tenant, rule, universe, sample: int = 25) -> dict:
     """An unsaved rule's counts per type: how many objects are in scope and
     how many fail, with up to ``sample`` failing objects each. Only the rows

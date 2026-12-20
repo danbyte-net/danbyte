@@ -2432,6 +2432,26 @@ class SiteViewSet(ImageAttachmentMixin, TenantScopedViewSet):
 
         return Response(site_capacity(request, self.get_object()))
 
+    @extend_schema(
+        summary="Every site with its risk and what it holds",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "One row per site the caller may view, worst `risk` first. A number "
+                "is null where the caller may not view what it counts. `linked` "
+                "names the numbers the matching filtered list shows too."
+            ),
+        ),
+    )
+    @action(detail=False, methods=["get"], url_path="overview")
+    def overview(self, request):
+        """The Sites page's Overview (docs/features/site-overview.md), in a
+        fixed number of queries (api.site_overview)."""
+        from .site_overview import site_overview
+
+        return Response(site_overview(request, self._tenant_or_403()))
+
     @action(detail=False, methods=["get"], url_path="geocode")
     def geocode(self, request):
         """Address → coordinates via OpenStreetMap (Nominatim), so the site
