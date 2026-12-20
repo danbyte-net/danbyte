@@ -1,6 +1,7 @@
 import { useDerivedStackLinks } from "@/components/stack-link-row"
 import { UpcomingMaintenancePanel } from "@/components/monitoring/upcoming-maintenance"
 import { EAR_POSITION_LABELS } from "@/lib/rack-mount"
+import { ExpectedOn } from "@/components/cells/expected-on"
 import { PlatformCell } from "@/components/cells/platform-cell"
 import {
   SoftwareVersionSourceText,
@@ -1189,6 +1190,24 @@ function DeviceOverview({
         dash
       ),
     },
+    // What is on its way; blank on most devices, so shown only when set.
+    ...(d.expected_on || d.arrival
+      ? [
+          {
+            label: "Expected on",
+            value: <ExpectedOn date={d.expected_on} arrival={d.arrival} />,
+          } satisfies KvRow,
+        ]
+      : []),
+    ...(d.order_ref
+      ? [
+          {
+            label: "Order reference",
+            value: mono(d.order_ref),
+            copy: d.order_ref,
+          } satisfies KvRow,
+        ]
+      : []),
     { label: "Height", value: <span className="num">{d.u_height} U</span> },
     // The body size, W × H × D: its own, else its type's - what floor
     // plans and the 3D room size it by.

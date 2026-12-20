@@ -39,6 +39,7 @@ nav = [
   { "Organization" = [
     "organization/index.md",
     { "Regions & locations" = "features/regions-locations.md" },
+    { "Sites overview"    = "features/site-overview.md" },
     { "Contacts"          = "features/contacts.md" },
     { "Planning boards & calendar" = "features/planning.md" },
     { "Maintenance & outages" = "features/maintenance.md" },

@@ -58,6 +58,16 @@ status with the same slug is left as it is.
 
 A module in a bay carries the module statuses (Active, Failed…) as before.
 
+## Parts on order
+
+A part has an **Order reference** (any text) and an **Expected on** date. Both
+are on its form and in bulk edit, and are columns of the Inventory page,
+hidden until ticked. While its status is marked
+[Planned](../features/catalogs-and-settings.md#statuses) the part is arriving:
+**Due**, or **Late** once its day has passed. The **Arrival** filter splits
+the page by it. An installed module has neither field; taking a part into a bay
+drops them.
+
 ## Removing a part
 
 **Remove** on a transceiver (the interface's Overview) or a module (the
@@ -106,9 +116,9 @@ asset tag, description and when it last changed.
   Counts groups the parts by part number (else name), kind, manufacturer,
   site and location, with how many there are - "how many SFP-10G-SR are in
   the AMS spares box".
-- **Filters:** status, kind, where, site, location and manufacturer in the
-  rail, and the search box (name, part ID, serial, asset tag, device,
-  description). Every column sorts. **Download** exports the filtered list
+- **Filters:** status, kind, where, site, location, manufacturer and arrival in
+  the rail, and the search box (name, part ID, serial, asset tag, order
+  reference, device, description). Every column sorts. **Download** exports the filtered list
   as CSV or Excel.
 - **PDF report…** makes the [inventory report](#inventory-report) of what
   the filters show.
@@ -157,7 +167,7 @@ items.
 | `POST /api/inventory-items/{id}/move/` | `{site_id, location_id?, status_id?}` to stock, or `{device_id}` / `{interface_id}` onto a device or into a port. |
 | `POST /api/inventory-items/{id}/install-module/` | `{module_bay_id, status_id?, adopt_components?}`: the module kept in stock into a bay; answers the module, as an install does. |
 | `POST /api/modules/{id}/remove/` | `{site_id, location_id?, status_id?}` or `{device_id}`: the module out of its bay as an inventory item. |
-| `GET /api/inventory/` | The Inventory page's rows (items and installed modules): `view=table`, `f_<facet>`, `ordering`, `search`, `page`, `page_size`. Facets: `home`, `kind`, `status`, `site`, `location`, `manufacturer`, `device`, `module_type`. |
+| `GET /api/inventory/` | The Inventory page's rows (items and installed modules): `view=table`, `f_<facet>`, `ordering`, `search`, `page`, `page_size`. Facets: `home`, `kind`, `status`, `site`, `location`, `manufacturer`, `device`, `module_type`, `expected_on` (`due`, `late`, `__none__`). |
 | `GET /api/inventory/facets/`, `/api/inventory/table-ids/` | The rail's counts, every matching id. |
 | `GET /api/inventory/counts/` | The Counts view: `{part, kind, manufacturer, site, location, count}` rows, same filters; `ordering` by `part`, `kind`, `manufacturer`, `site`, `location` or `count`. |
 | `GET|POST /api/inventory/report/` | Describes, or makes, the inventory report: `{title, filters: {f_…, search}, sections: [totals, counts, items], options: {paper, orientation, cover, cover_title, cover_subtitle, cover_project, cover_background, sensitivity_label}}`; `?estimate=1`, `?print=1`. |
@@ -165,7 +175,8 @@ items.
 An inventory item's read carries `home` (`port`, `device` or `stock`),
 `site` (its device's, else its stock site), `location` and `module_type`.
 Writing `site_id` moves an item off its device; writing `device_id` moves it
-out of stock.
+out of stock. `expected_on` and `order_ref` are written; `arrival` (`due`,
+`late` or null) is read-only.
 
 The Inventory page reads a database view (`api_inventory_entry`) over the
 items and modules; a migration that alters a column it reads drops and

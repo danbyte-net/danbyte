@@ -31,7 +31,7 @@ from django.db.models.functions import Coalesce, Least, NullIf
 
 from core.models import TaggedItem
 
-from . import ip_usage, listed, software_target, support_coverage
+from . import arrival, ip_usage, listed, software_target, support_coverage
 from .list_table import TAGS_FACET, Facet, Sort, TableSpec, by, fk, nat, value
 from .natural import natural
 
@@ -328,6 +328,7 @@ DEVICE_TABLE = TableSpec(
         "software_version": value("software_version"),
         "software_target": Facet(kind="buckets", prepare=_software_target_prepare,
                                  buckets=_software_target_buckets),
+        "expected_on": Facet(kind="buckets", buckets=arrival.buckets, labels=arrival.LABELS),
         "ips": Facet(kind="range", between=_address_range("device")),
         **_vuln_facets("device"),
         "tags": TAGS_FACET,
@@ -351,6 +352,7 @@ DEVICE_TABLE = TableSpec(
         "device_profiles": _profiles_sort("device"),
         "vulnerabilities": _vuln_sort("device"),
         "vuln_score": _vuln_score_sort("device"),
+        "expected_on": by("expected_on"),
         "tags": _tags_sort(),
         "updated": by("updated_at"),
     },
@@ -361,12 +363,12 @@ DEVICE_TABLE = TableSpec(
         "serial_number", "software_version", "ip_count", "primary_ip",
         "secondary_ip", "oob_ip", "description", "device_profiles", "tags",
         "custom_fields", "created_at", "updated_at", "vulnerabilities",
-        "vulnerability_summary",
+        "vulnerability_summary", "expected_on", "arrival",
     ),
     cheap={
         # On the slim base already, or a join of it.
         "asset_tag": None, "comments": None, "airflow": None, "effective_airflow": None,
-        "warranty_end": None, "software_version_seen_at": None,
+        "warranty_end": None, "order_ref": None, "software_version_seen_at": None,
         "software_version_source": None, "position": None, "face": None,
         "rack_side": None, "u_height": None, "rack_width": None, "latitude": None,
         "longitude": None, "icon": None, "vc_position": None, "vc_priority": None,

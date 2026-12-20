@@ -36,7 +36,7 @@ from core.models import Organization, Tenant
 
 VALID_KINDS = {
     "text", "int", "bool", "choice", "options", "status", "bytes",
-    "vlan", "vrf", "object",
+    "vlan", "vrf", "object", "date",
 }
 
 
@@ -48,7 +48,8 @@ class RegistryDerivationTests(APITestCase):
         for model, spec in covered_models():
             # FK keys carry the "_id" payload suffix; plain fields do not (and
             # InventoryItem.part_id is a real CharField that ends in _id).
-            names = [(k, False) for k in (*spec["str"], *spec["bool"], *spec["int"])]
+            names = [(k, False) for k in (*spec["str"], *spec["bool"], *spec["int"],
+                                        *spec["date"])]
             names += [(k, True) for k in spec["fk"]]
             for key, is_fk in names:
                 name = key[:-3] if (is_fk and key.endswith("_id")) else key
@@ -64,7 +65,8 @@ class RegistryDerivationTests(APITestCase):
         dropped = []
         for model, spec in covered_models():
             declared = {
-                *spec["str"], *spec["bool"], *spec["int"], *spec["fk"].keys()
+                *spec["str"], *spec["bool"], *spec["int"], *spec["date"],
+                *spec["fk"].keys()
             }
             described = {d.key for d in fields_for(model)}
             dropped += [

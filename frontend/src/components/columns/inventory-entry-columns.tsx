@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { siteColumn } from "@/components/cells/site-cell"
 import { locationColumn } from "@/components/cells/location-cell"
 import { manufacturerColumn } from "@/components/cells/manufacturer-cell"
+import { expectedOnColumn } from "@/components/cells/expected-on"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { KIND_LABEL } from "@/components/columns/inventory-item-columns"
 
@@ -191,6 +192,18 @@ export function buildInventoryColumns(): ColumnDef<
           {row.original.description || "-"}
         </span>
       ),
+    },
+    expectedOnColumn<InventoryEntryRow>(),
+    {
+      id: "order_ref",
+      accessorKey: "order_ref",
+      header: ({ column }) => (
+        <SortHeader column={column} label="Order reference" />
+      ),
+      cell: ({ row }) => (
+        <span className={mono}>{row.original.order_ref || "-"}</span>
+      ),
+      meta: { label: "Order reference", defaultHidden: true },
     },
     timeAgoColumn<InventoryEntryRow>({
       id: "updated",

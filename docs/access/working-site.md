@@ -51,7 +51,8 @@ Which site a row belongs to is the same as for permissions:
   to its name.
 - Saving, deleting and bulk actions on rows you picked.
 - Lists of types that belong to no site: device types, roles, tenants, and the
-  Sites list itself. With site separation's local catalogs on, a catalog
+  Sites list itself with its [Overview](../features/site-overview.md), which is
+  there to compare sites. With site separation's local catalogs on, a catalog
   entry that belongs to a site follows it.
 - Circuits, tunnels, L2VPNs, the topology, the site map and cable traces. They
   connect sites, and hiding one end would be misleading.

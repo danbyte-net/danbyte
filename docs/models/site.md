@@ -49,6 +49,10 @@ agreements [provided for it](../features/sla.md#the-parts-of-an-agreement),
 with each agreement's whole figure; its availability is over the site's
 devices. The Circuits tab shows each circuit's SLA and availability too.
 
+**Overview**, beside **List** on the Sites page, shows every site's risk,
+CVEs, equipment, capacity and alerts in one table: see
+[Sites overview](../features/site-overview.md).
+
 ## Racks and cabinets
 
 A site's **Racks** tab lists its racks - name, role, status, width and units

@@ -44,6 +44,7 @@ import {
   softwareVersionColumn,
 } from "@/components/cells/software-version-cell"
 import { eolColumn } from "@/components/cells/eol-cell"
+import { expectedOnColumn } from "@/components/cells/expected-on"
 import {
   vulnHostColumn,
   vulnKevColumn,
@@ -89,6 +90,7 @@ export type DeviceColumnId =
   | "serial"
   | "software_version"
   | "software_target"
+  | "expected_on"
   | "vulnerabilities"
   | "vuln_kev"
   | "vuln_score"
@@ -124,6 +126,7 @@ const CANONICAL_ORDER: DeviceColumnId[] = [
   "serial",
   "software_version",
   "software_target",
+  "expected_on",
   "vulnerabilities",
   "vuln_kev",
   "vuln_score",
@@ -464,6 +467,7 @@ export function buildDeviceColumns<T extends Device = Device>(
         target: (r) => (r.platform ?? r.effective_platform)?.target_version,
         version: (r) => r.software_version,
       }),
+    expected_on: () => expectedOnColumn<T>(),
     ports: () => ({
       id: "ports",
       accessorFn: (d) => opts.portUtil?.get(d.id) ?? -1,

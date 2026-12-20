@@ -43,6 +43,7 @@ import {
   FormCombobox,
   FormFooter,
   FormSelect,
+  FormDate,
   FormText,
   useFieldErrors,
 } from "@/components/forms"
@@ -359,6 +360,8 @@ export function DeviceInventoryPane({ deviceId }: { deviceId: string }) {
             },
             { key: "slot", label: "Slot", kind: "text" },
             { key: "part_id", label: "Part ID", kind: "text" },
+            { key: "order_ref", label: "Order reference", kind: "text" },
+            { key: "expected_on", label: "Expected on", kind: "date" },
             { key: "description", label: "Description", kind: "text" },
           ]}
           tags
@@ -409,6 +412,8 @@ export function InventoryItemDialog({
   const [partId, setPartId] = useState("")
   const [serial, setSerial] = useState("")
   const [assetTag, setAssetTag] = useState("")
+  const [orderRef, setOrderRef] = useState("")
+  const [expectedOn, setExpectedOn] = useState("")
   const [kind, setKind] = useState<InventoryItemKind>("other")
   const [media, setMedia] = useState<InventoryMedia>("")
   const [capacity, setCapacity] = useState("")
@@ -433,6 +438,8 @@ export function InventoryItemDialog({
     setPartId(item?.part_id ?? "")
     setSerial(item?.serial_number ?? "")
     setAssetTag(item?.asset_tag ?? "")
+    setOrderRef(item?.order_ref ?? "")
+    setExpectedOn(item?.expected_on ?? "")
     setKind(item?.kind ?? "other")
     setMedia(item?.media ?? "")
     const cap = bytesToUnit(item?.capacity_bytes ?? null)
@@ -492,6 +499,8 @@ export function InventoryItemDialog({
         part_id: partId.trim(),
         serial_number: serial.trim(),
         asset_tag: assetTag.trim(),
+        order_ref: orderRef.trim(),
+        expected_on: expectedOn || null,
         kind,
         // Only fields the kind carries are sent from the form; a hidden
         // field keeps the row's stored value so an edit of a Redfish-synced
@@ -717,6 +726,21 @@ export function InventoryItemDialog({
               onChange={setAssetTag}
               mono
               error={fieldErrors.asset_tag}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <FormText
+              label="Order reference"
+              value={orderRef}
+              onChange={setOrderRef}
+              mono
+              error={fieldErrors.order_ref}
+            />
+            <FormDate
+              label="Expected on"
+              value={expectedOn}
+              onChange={setExpectedOn}
+              error={fieldErrors.expected_on}
             />
           </div>
           <FormFooter

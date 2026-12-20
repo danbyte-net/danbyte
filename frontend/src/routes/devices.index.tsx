@@ -53,6 +53,7 @@ export const Route = createFileRoute("/devices/")({
     platform?: string
     role?: string
     software_version?: string
+    expected_on?: string
   } => {
     const out: {
       type?: string
@@ -63,6 +64,7 @@ export const Route = createFileRoute("/devices/")({
       platform?: string
       role?: string
       software_version?: string
+      expected_on?: string
     } = {}
     if (typeof search.type === "string") out.type = search.type
     if (typeof search.status === "string") out.status = search.status
@@ -76,6 +78,9 @@ export const Route = createFileRoute("/devices/")({
     if (typeof search.role === "string") out.role = search.role
     if (typeof search.software_version === "string")
       out.software_version = search.software_version
+    // Sites → Overview: what is on its way, late, or installed.
+    if (typeof search.expected_on === "string")
+      out.expected_on = search.expected_on
     return out
   },
   component: DevicesPage,
@@ -103,6 +108,7 @@ const DEVICE_FACETS = [
   "site",
   "software_version",
   "software_target",
+  "expected_on",
   "vulnerabilities",
   "vuln_kev",
   "ips",

@@ -123,7 +123,7 @@ class BulkEditMixin(SafeBulkDeleteMixin, BulkUpdateMixin):
 
     def bulk_update_allow_list(self) -> dict:
         model = self.queryset.model
-        out = {"str": [], "bool": [], "int": [], "fk": {}}
+        out = {"str": [], "bool": [], "int": [], "date": [], "fk": {}}
         for key in self.bulk_edit.fields:
             f = _model_field(model, key)
             if f.is_relation:
@@ -132,6 +132,8 @@ class BulkEditMixin(SafeBulkDeleteMixin, BulkUpdateMixin):
                 out["bool"].append(key)
             elif isinstance(f, models.IntegerField):
                 out["int"].append(key)
+            elif isinstance(f, models.DateField) and not isinstance(f, models.DateTimeField):
+                out["date"].append(key)
             else:
                 out["str"].append(key)
         return {k: (tuple(v) if isinstance(v, list) else v) for k, v in out.items()}

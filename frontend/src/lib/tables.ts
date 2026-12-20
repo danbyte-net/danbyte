@@ -124,6 +124,13 @@ const ROWS: Row[] = [
 
   // ─── Organization ──────────────────────────────────────────────────────
   ["sites", "Sites", "Organization", "/api/sites/", { ioType: "site" }],
+  [
+    "sites-overview",
+    "Sites overview",
+    "Organization",
+    "/api/sites/overview/",
+    sub,
+  ],
   ["regions", "Regions", "Organization", "/api/regions/"],
   ["locations", "Locations", "Organization", "/api/locations/"],
   ["location-types", "Location types", "Organization", "/api/location-types/", { ioType: "locationtype" }],

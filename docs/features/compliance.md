@@ -71,7 +71,7 @@ The fields depend on the chosen types. A device or VM offers name,
 description, software version, status, device role, platform, site, region,
 cluster, primary IP, tags, **device profile**, **profile state** and its custom
 fields; a device adds device type, manufacturer, location, rack, serial
-number, asset tag and warranty end; a VM adds vCPUs, memory, disk, VM group
+number, asset tag, warranty end, order reference and expected date; a VM adds vCPUs, memory, disk, VM group
 and host device. Prefixes, IP addresses, VLANs, VRFs and sites have their own
 lists (an IP address's role is **IP role**, a different catalog from a
 device's role). Layout data and other internal fields are never offered.

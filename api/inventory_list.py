@@ -28,7 +28,8 @@ from rest_framework.permissions import IsAuthenticated
 
 from auth_api import rbac, working_site
 
-from .list_table import TableListMixin, TableSpec, by, fk, nat, value
+from . import arrival
+from .list_table import Facet, TableListMixin, TableSpec, by, fk, nat, value
 from .models import INVENTORY_ITEM_KINDS, InventoryEntry, InventoryItem, Module
 from .natural import natural
 from .pagination import StandardResultsSetPagination
@@ -39,8 +40,9 @@ HOME_LABELS = {"port": "In a port", "bay": "In a bay", "device": "On a device",
 KIND_LABELS = dict(INVENTORY_ITEM_KINDS)
 
 
-def scoped(request, tenant):
-    """The tenant's rows the reader may see, by each source's own grant."""
+def scoped(request, tenant, *, at_working_site: bool = True):
+    """The tenant's rows the reader may see, by each source's own grant -
+    cut to the working site, unless the caller compares sites."""
     user = request.user
     allowed = Q(pk__in=[])
     for source, model, slug, tenant_q in (
@@ -52,7 +54,8 @@ def scoped(request, tenant):
             continue
         rows = rbac.restrict_queryset(model.objects.filter(tenant_q), user, tenant, slug,
                                       "view")
-        rows = working_site.narrow(rows, request, slug)
+        if at_working_site:
+            rows = working_site.narrow(rows, request, slug)
         allowed |= Q(source=source, pk__in=rows.values("pk"))
     return InventoryEntry.objects.filter(tenant=tenant).filter(allowed)
 
@@ -72,6 +75,7 @@ SPEC = TableSpec(
         "manufacturer": fk("manufacturer", none_label="No manufacturer"),
         "device": fk("device", none_label="In stock"),
         "module_type": fk("module_type", none_label="No module type"),
+        "expected_on": Facet(kind="buckets", buckets=arrival.buckets, labels=arrival.LABELS),
     },
     sorts={
         "name": nat("name"),
@@ -88,6 +92,8 @@ SPEC = TableSpec(
         "manufacturer": nat("manufacturer__name"),
         "module_type": nat("module_type__name"),
         "description": nat("description"),
+        "expected_on": by("expected_on"),
+        "order_ref": nat("order_ref"),
         "updated": by("updated_at"),
         "created": by("created_at"),
     },
@@ -99,6 +105,8 @@ SPEC = TableSpec(
         "kind": ("text", "kind"),
         "home": ("text", "home"),
         "description": ("text", "description"),
+        "expected_on": ("date", "expected_on"),
+        "order_ref": ("text", "order_ref"),
         "status.name": ("text", "status__name"),
         "site.name": ("text", "site__name"),
         "location.name": ("text", "location__name"),
@@ -130,6 +138,9 @@ def row(e) -> dict:
         "serial_number": e.serial_number,
         "asset_tag": e.asset_tag,
         "description": e.description,
+        "expected_on": e.expected_on.isoformat() if e.expected_on else None,
+        "arrival": arrival.arrival(e),
+        "order_ref": e.order_ref,
         "status": ({"id": str(st.pk), "name": st.name, "slug": st.slug, "color": st.color,
                     "text_color": st.text_color} if st else None),
         "manufacturer": _ref(e.manufacturer if e.manufacturer_id else None),
@@ -152,6 +163,7 @@ def search(qs, needle: str):
     needle = needle[:200]
     return qs.filter(Q(name__icontains=needle) | Q(part_id__icontains=needle)
                      | Q(serial_number__icontains=needle) | Q(asset_tag__icontains=needle)
+                     | Q(order_ref__icontains=needle)
                      | Q(device__name__icontains=needle) | Q(description__icontains=needle))
 
 

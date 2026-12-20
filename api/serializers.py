@@ -1035,6 +1035,18 @@ class StatusMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "text_color"]
 
 
+class ArrivalSerializerMixin(serializers.Serializer):
+    """``arrival``: ``due`` or ``late`` while the status is a planned one,
+    else null (api.arrival)."""
+
+    arrival = serializers.SerializerMethodField()
+
+    def get_arrival(self, obj) -> str | None:
+        from .arrival import arrival
+
+        return arrival(obj)
+
+
 def offered_status(value, model, instance):
     """``value`` when the catalog offers it to ``model`` - the pickers show
     only those, and the API holds to it too. An object already wearing
@@ -3614,12 +3626,12 @@ def _local_context_data(value):
     return value or None
 
 
-class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "device"
     # Render settings and write-back plumbing: real fields, but not columns
     # anyone reads a device list for (see api.list_fields).
     list_columns_exclude = (
-        "vc_renamed_interfaces", "image_ports", "port_labels", "topology_card",
+        "arrival", "vc_renamed_interfaces", "image_ports", "port_labels", "topology_card",
         "topology_photo_size", "topology_port_name",
         "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front", "model_3d_effective",
         "model_ports", "model_3d_far", "model_3d_scan", "local_context_data",
@@ -4553,7 +4565,8 @@ class DeviceSerializer(TableSerializerMixin, StatusSerializerMixin, ObjectPermsS
                   "status", "status_id",  "serial_number", "asset_tag",
                   "software_version", "software_version_seen_at",
                   "software_version_source",
-                  "warranty_end", "coverage", "lifecycle_next", "vulnerabilities",
+                  "warranty_end", "expected_on", "arrival", "order_ref",
+                  "coverage", "lifecycle_next", "vulnerabilities",
                   "vulnerability_summary", "locate",
                   "description", "comments", "airflow", "effective_airflow",
                   "cooling_method", "effective_cooling_method",
@@ -6333,8 +6346,10 @@ class ModuleFrontPortTemplateSerializer(ModulePowerPortTemplateSerializer):
 
 
 class InventoryItemSerializer(
-    CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
+    ArrivalSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin,
+    TaggableSerializerMixin, NumIdModelSerializer,
 ):
+    list_columns_exclude = ("arrival",)
     device = DeviceMiniSerializer(read_only=True)
     # One home (docs/dcim/stock.md): a device, or a stock site and location.
     # Giving one clears the other.
@@ -6522,6 +6537,7 @@ class InventoryItemSerializer(
                   "parent", "parent_id", "name",
                   "manufacturer", "manufacturer_id", "part_id",
                   "serial_number", "asset_tag", "description",
+                  "expected_on", "arrival", "order_ref",
                   "kind", "media", "capacity_bytes", "speed", "slot", "cores",
                   "status", "status_id",
                   "interface", "interface_id", "standard", "wavelength_nm",

@@ -220,6 +220,8 @@ export function DeviceForm({
     device?.software_version ?? ""
   )
   const [warrantyEnd, setWarrantyEnd] = useState(device?.warranty_end ?? "")
+  const [expectedOn, setExpectedOn] = useState(device?.expected_on ?? "")
+  const [orderRef, setOrderRef] = useState(device?.order_ref ?? "")
   const [description, setDescription] = useState(seed?.description ?? "")
   const [rackId, setRackId] = useState<string | null>(
     device?.rack?.id ?? initial?.rackId ?? null
@@ -349,6 +351,8 @@ export function DeviceForm({
     setAssetTag(device.asset_tag)
     setSoftwareVersion(device.software_version ?? "")
     setWarrantyEnd(device.warranty_end ?? "")
+    setExpectedOn(device.expected_on ?? "")
+    setOrderRef(device.order_ref ?? "")
     setDescription(device.description)
     setRackId(device.rack?.id ?? null)
     setPosition(device.position != null ? String(device.position) : "")
@@ -681,6 +685,8 @@ export function DeviceForm({
         asset_tag: assetTag.trim(),
         software_version: softwareVersion.trim(),
         warranty_end: warrantyEnd || null,
+        expected_on: expectedOn || null,
+        order_ref: orderRef.trim(),
         description: description.trim(),
         tag_ids: tagIds,
         custom_fields: customFields,
@@ -1048,6 +1054,19 @@ export function DeviceForm({
                 value={warrantyEnd}
                 onChange={setWarrantyEnd}
                 error={fieldErrors.warranty_end}
+              />
+              <FormText
+                label="Order reference"
+                value={orderRef}
+                onChange={setOrderRef}
+                mono
+                error={fieldErrors.order_ref}
+              />
+              <FormDate
+                label="Expected on"
+                value={expectedOn}
+                onChange={setExpectedOn}
+                error={fieldErrors.expected_on}
               />
             </div>
             {(visibility.airflow || visibility.cooling_method) && (

@@ -268,7 +268,7 @@ _TITLE_CANDIDATES = ("name", "ssid", "cid", "cidr", "prefix", "ip_address", "mac
                      "asn", "common_name", "label")
 # Generic body contributors.
 _BODY_CANDIDATES = ("description", "comments", "slug", "model", "part_number", "serial_number",
-                    "asset_tag", "dns_name", "rd", "domain", "host", "reservation_note", "email",
+                    "asset_tag", "order_ref", "dns_name", "rd", "domain", "host", "reservation_note", "email",
                     "phone", "title")
 # Generic facet relations (key = attribute name; device_type is exposed as "type").
 _FACET_RELATIONS = ("site", "role", "status", "platform", "device_type", "vrf", "cluster",

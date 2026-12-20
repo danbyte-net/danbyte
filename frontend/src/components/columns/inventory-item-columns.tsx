@@ -8,6 +8,7 @@ import {
 } from "@/lib/api"
 import type { InventoryItemRow, SnmpDriftItem } from "@/lib/api"
 import { actionsColumn } from "@/components/columns/actions-column"
+import { ExpectedOn } from "@/components/cells/expected-on"
 import { StatusBadge } from "@/components/status-badge"
 import { DriftBadge } from "@/components/drift-detail"
 import { formatMemory } from "@/lib/memory-size"
@@ -61,6 +62,8 @@ export type InventoryItemColumnId =
   | "serial_number"
   | "description"
   | "asset_tag"
+  | "expected_on"
+  | "order_ref"
   // The Transceivers list (docs/dcim/inventory.md → Transceivers list).
   | "device"
   | "site"
@@ -79,6 +82,8 @@ export const INVENTORY_ITEM_COLUMNS: InventoryItemColumnId[] = [
   "serial_number",
   "description",
   "asset_tag",
+  "expected_on",
+  "order_ref",
 ]
 
 /** The Transceivers list's columns: every transceiver in the tenant. */
@@ -363,6 +368,22 @@ export function buildInventoryItemColumns({
       ),
     }),
     asset_tag: () => muted("asset_tag", "Asset tag", true),
+    expected_on: () => ({
+      id: "expected_on",
+      header: "Expected on",
+      accessorFn: (r) => r.expected_on ?? "",
+      cell: ({ row }) => (
+        <ExpectedOn
+          date={row.original.expected_on}
+          arrival={row.original.arrival}
+        />
+      ),
+      meta: { label: "Expected on", defaultHidden: true },
+    }),
+    order_ref: () => ({
+      ...muted("order_ref", "Order reference", true),
+      meta: { label: "Order reference", defaultHidden: true },
+    }),
   }
   return [
     ...include.map((id) => byId[id]()),
