@@ -118,6 +118,9 @@ On a saved provider, add mappings: the **group value the IdP asserts** → a
 Keycloak/Okta it's usually the group name. Members of a mapped group receive that
 Danbyte group's permissions on their next login.
 
+To fill a site's local IT group or Head office, map from the site's **Access**
+tab: see [From AD or SSO](../access/local-it.md#from-ad-or-sso).
+
 A mapping can also **grant superuser**: members of that IdP group become
 Danbyte superusers when they log in. This is deliberately **grant-only** - an
 IdP that momentarily omits the groups claim must never silently de-admin

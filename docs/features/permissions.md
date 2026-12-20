@@ -568,6 +568,10 @@ mapped directory groups, and then:
   permission, it is not offered on a tenant directory, and a login never
   clears it: revocation stays a manual act on the user.
 
+- **Site groups.** Map a directory group to a site's local IT group or Head
+  office from the site's **Access** tab: see
+  [From AD or SSO](../access/local-it.md#from-ad-or-sso).
+
 A permission whose actions include `grant_superuser` does **not** make its
 holders superusers - it lets them promote others. Use the mapping switch
 for the accounts that should be superusers themselves.
