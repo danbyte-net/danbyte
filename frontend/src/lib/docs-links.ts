@@ -32,6 +32,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/contact-roles": "features/contacts/",
   "/planning": "features/planning/",
   "/maintenance": "features/maintenance/",
+  "/deliveries": "features/deliveries/",
   "/prefixes": "features/prefix-crud/",
   "/ips": "ipam/",
   "/ip-ranges": "ipam/",

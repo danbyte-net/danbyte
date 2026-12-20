@@ -1265,6 +1265,8 @@ export interface Status {
   /** Planned work, not yet built: a cable in it draws as a planned run on
    * floor plans. */
   is_planned: boolean
+  /** A planned status whose devices are not monitored (deliveries). */
+  pauses_checks?: boolean
   /** The check state this status speaks for, "" when it is not a monitoring
    * status. See MONITORING_STATES. */
   monitoring_state: string
@@ -1289,6 +1291,7 @@ export interface StatusWritePayload {
   suppresses_alerts?: boolean
   is_closed?: boolean
   is_planned?: boolean
+  pauses_checks?: boolean
   monitoring_state?: string
 }
 
@@ -11894,6 +11897,8 @@ export interface TenantSettings {
   device_field_visibility: Record<string, boolean>
   human_ids_enabled: boolean
   allow_site_editor_delegation: boolean
+  /** Local IT may send to any site of the tenant (deliveries). */
+  sites_may_send?: boolean
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -20711,6 +20716,8 @@ export interface SiteEquipmentRow {
   half_width: boolean
   full_depth: boolean
   can_change: boolean
+  /** On its way in a delivery the reader may view (arriving rows). */
+  delivery?: DeliveryBadge | null
 }
 
 export interface SiteEquipmentGroup {
@@ -20805,4 +20812,142 @@ export interface SiteOverview {
   planned_devices_marked: boolean
   installed_rack_statuses: string[]
   min_version_coverage_pct: number
+}
+
+// ─── Deliveries (docs/features/deliveries.md) ────────────────────────────
+
+export type DeliveryState =
+  "preparing" | "sent" | "partly_delivered" | "delivered" | "cancelled"
+
+export type DeliveryItemState =
+  "pending" | "missing" | "damaged" | "delivered" | "returned" | "removed"
+
+export interface DeliveryPerson {
+  id: number
+  username: string
+  display_name: string
+}
+
+/** A delivery's site; ``id`` is null once the site is deleted. */
+export interface DeliverySite {
+  id: string | null
+  name: string
+}
+
+export interface Delivery {
+  id: string
+  numid: number | null
+  display: string
+  state: DeliveryState
+  state_label: string
+  destination: DeliverySite | null
+  origin: DeliverySite | null
+  supplier: string
+  from_name: string
+  to_name: string
+  responsible: DeliveryPerson | null
+  carrier: string
+  tracking: string
+  expected_on: string | null
+  note: string
+  sent_by: DeliveryPerson | null
+  sent_at: string | null
+  closed_by: DeliveryPerson | null
+  closed_at: string | null
+  declined: boolean
+  reason: string
+  arrival: "due" | "late" | null
+  counts: {
+    devices: number
+    parts: number
+    open: number
+    delivered: number
+    missing: number
+    damaged: number
+  }
+  can: {
+    edit: boolean
+    send: boolean
+    cancel: boolean
+    confirm: boolean
+    decline: boolean
+    delete: boolean
+  }
+  created_at: string
+  updated_at: string
+}
+
+export interface DeliveryItemRow {
+  id: string
+  kind: "device" | "part"
+  state: DeliveryItemState
+  state_label: string
+  note: string
+  /** The device or part, when the reader may view it. */
+  object_id: string | null
+  name: string
+  type: string
+  serial_number: string
+  asset_tag: string
+  status: StatusMini | null
+  can_change: boolean
+  confirmed_by: DeliveryPerson | null
+  confirmed_at: string | null
+}
+
+export interface DeliveryDetail extends Delivery {
+  items: DeliveryItemRow[]
+  /** Rows the reader may not view: counted, not named. */
+  hidden: number
+}
+
+/** "On the way from X, due 3 Jan" on a device or an Equipment row. */
+export interface DeliveryBadge {
+  id: string
+  numid: number | null
+  from: string
+  to: string
+  due: string | null
+  late: boolean
+  state: DeliveryItemState | null
+}
+
+/** A row of a send preview: what happens, and what is in the way. */
+export interface DeliverySendRow {
+  id: string
+  kind: "device" | "part"
+  name: string | null
+  blocked: string[]
+  notes: string[]
+}
+
+export interface DeliverySendResult {
+  rows: DeliverySendRow[]
+  blocked: number
+  from: string
+  to: string
+  status: { id: string; name: string } | null
+  /** Who would be told at the destination. */
+  told: { people: number; mailbox: boolean }
+  checks_keep_running: boolean
+  detail?: string
+  delivery?: { id: string; numid: number | null; state: DeliveryState }
+}
+
+export interface DeliveryCard {
+  deliveries: number
+  devices?: number
+  parts?: number
+  to?: string[]
+  /** The one delivery, when there is only one. */
+  first?: string | null
+}
+
+export interface DeliveryContacts {
+  users: DeliveryPerson[]
+  groups: { id: number; name: string }[]
+  mailbox: string
+  /** Everybody told about deliveries to the site, local IT included. */
+  told: number
+  can_change: boolean
 }

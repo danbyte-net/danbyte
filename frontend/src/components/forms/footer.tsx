@@ -19,6 +19,8 @@ export interface FormFooterProps {
    * sticky bar with its own background, which would otherwise cover a sibling
    * button sitting next to it. */
   secondary?: ReactNode
+  /** The submit button can't be pressed yet (a preview still loading). */
+  disabled?: boolean
   className?: string
 }
 
@@ -44,6 +46,7 @@ export function FormFooter({
   submittingLabel,
   cancelLabel = "Cancel",
   secondary,
+  disabled,
   className,
 }: FormFooterProps) {
   // In plan mode this button does not write, so it must not say "Save". Done
@@ -94,7 +97,7 @@ export function FormFooter({
       >
         {cancelLabel}
       </Button>
-      <Button type="submit" disabled={submitting}>
+      <Button type="submit" disabled={submitting || disabled}>
         {submitting
           ? (submittingLabel ?? pendingLabel(submitLabel))
           : submitLabel}
