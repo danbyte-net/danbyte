@@ -19,7 +19,7 @@ Danbyte only reads. The client has no call that writes to ServiceNow; its one
 
 Press **Setup script** in the *Add connection* dialog, or on a connection's
 page, and paste the script into ServiceNow. It does steps 2 and 3 below, and
-opens three tables that `cmdb_read` leaves closed. Step 4 stays manual.
+opens four tables that `cmdb_read` leaves closed. Step 4 stays manual.
 
 ### The setup script
 
@@ -37,7 +37,7 @@ opens three tables that `cmdb_read` leaves closed. Step 4 stays manual.
 | The user | `danbyte.sync`, or the name you type. An existing user gets an empty first or last name filled in and the identity type *Machine*. An admin account is refused. |
 | Role `cmdb_read` on the user | ServiceNow's own role. |
 | Role `danbyte_read` on the user | New. It opens only the read rules below. |
-| Read rules | `core_company`, `sys_dictionary` and `sys_db_object`, each also with `.*` for the fields. |
+| Read rules | `core_company`, `sys_dictionary`, `sys_db_object` and `sys_glide_object`, each also with `.*` for the fields. |
 | The sign-in property | See step 3 below. |
 
 It is safe to run again. It holds no password or secret and sets none. Danbyte
@@ -56,7 +56,7 @@ only generates the text; it does not contact ServiceNow for it.
     the rule beside it is gone or switched off.
 
 Without `core_company`, ServiceNow leaves manufacturer, vendor and company out
-of every record. Without the other two, columns have no types.
+of every record. Without the other three, columns have no types.
 
 ### Undoing it
 
@@ -139,6 +139,7 @@ connection's Overview:
 | Hardware assets | `alm_hardware` |
 | Column definitions | `sys_dictionary` |
 | Table definitions | `sys_db_object` |
+| Column types | `sys_glide_object` |
 | Choice lists | `sys_choice` |
 
 | Access | Meaning |

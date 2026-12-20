@@ -16,6 +16,7 @@ export class ServiceNowSim {
     core_company: [],
     sys_dictionary: [],
     sys_db_object: [],
+    sys_glide_object: [],
   }
   fields = ["identity_type", "web_service_access_only", "decision_type"]
   elevated = true

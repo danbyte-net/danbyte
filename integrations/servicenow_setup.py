@@ -19,7 +19,9 @@ MARK = "Made by the Danbyte setup script. Do not edit."
 #: Existing roles to grant. Never one that can write.
 GRANT_ROLES = ("cmdb_read",)
 #: Tables ``cmdb_read`` does not open; ``ROLE`` gets read rules on them.
-READ_TABLES = ("core_company", "sys_dictionary", "sys_db_object")
+#: ServiceNow drops a reference field whose target table is closed, so column
+#: types need ``sys_glide_object``.
+READ_TABLES = ("core_company", "sys_dictionary", "sys_db_object", "sys_glide_object")
 PROPERTY = "glide.oauth.inbound.client.credential.grant_type.enabled"
 
 TEMPLATES = Path(__file__).resolve().parent / "servicenow_scripts"

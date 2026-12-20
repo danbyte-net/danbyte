@@ -551,7 +551,7 @@ class ApiTests(APITestCase):
             "cmn_location": ("readable", 3), "cmdb_model": ("not_found", None),
             "core_company": ("readable", 3), "alm_hardware": ("not_allowed", 0),
             "sys_dictionary": ("not_allowed", None), "sys_db_object": ("readable", 3),
-            "sys_choice": ("not_allowed", None)})
+            "sys_glide_object": ("readable", 3), "sys_choice": ("not_allowed", None)})
         c.refresh_from_db()
         self.assertEqual(c.last_test_status, "partial")
         self.assertEqual(c.last_test_tables, data["tables"])
@@ -663,7 +663,8 @@ class ApiTests(APITestCase):
         config = self.config(self.script().json()["setup"])
         self.assertEqual(config["roles"], ["cmdb_read"])
         self.assertEqual(config["role"], "danbyte_read")
-        self.assertEqual(config["tables"], ["core_company", "sys_dictionary", "sys_db_object"])
+        self.assertEqual(config["tables"], [
+            "core_company", "sys_dictionary", "sys_db_object", "sys_glide_object"])
 
     @staticmethod
     def config(script):

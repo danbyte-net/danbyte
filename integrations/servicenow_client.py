@@ -54,6 +54,7 @@ INVENTORY_TABLES = (
 DEFINITION_TABLES = (
     ("sys_dictionary", "Column definitions"),
     ("sys_db_object", "Table definitions"),
+    ("sys_glide_object", "Column types"),
     ("sys_choice", "Choice lists"),
 )
 

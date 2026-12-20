@@ -10,7 +10,12 @@ const PROPERTY = "glide.oauth.inbound.client.credential.grant_type.enabled"
 const CONFIG = JSON.stringify({
   user: "danbyte.sync",
   roles: ["cmdb_read"],
-  tables: ["core_company", "sys_dictionary", "sys_db_object"],
+  tables: [
+    "core_company",
+    "sys_dictionary",
+    "sys_db_object",
+    "sys_glide_object",
+  ],
   role: "danbyte_read",
   mark: "Made by the Danbyte setup script. Do not edit.",
   property: PROPERTY,
@@ -26,7 +31,12 @@ const load = (name: string) =>
 const SETUP = load("setup.js")
 const UNDO = load("undo.js")
 
-const TABLES = ["core_company", "sys_dictionary", "sys_db_object"]
+const TABLES = [
+  "core_company",
+  "sys_dictionary",
+  "sys_db_object",
+  "sys_glide_object",
+]
 
 /** An instance with a read rule on each name the script wants to add to. */
 function instance() {
@@ -54,7 +64,7 @@ describe("setup script", () => {
     const sim = instance()
     const out = sim.run(SETUP)
     expect(out).toContain("User danbyte.sync: created")
-    expect(out.match(/Read rule .*: created/g)).toHaveLength(6)
+    expect(out.match(/Read rule .*: created/g)).toHaveLength(8)
     expect(out.trim().endsWith("DONE")).toBe(true)
     expect(user(sim)).toMatchObject({
       first_name: "Danbyte",
@@ -70,7 +80,7 @@ describe("setup script", () => {
     expect(sim.db.sys_properties).toMatchObject([
       { name: PROPERTY, value: "true" },
     ])
-    const ours = sim.db.sys_security_acl.slice(6)
+    const ours = sim.db.sys_security_acl.slice(8)
     expect(ours.map((a) => a.name)).toEqual(
       TABLES.flatMap((t) => [t, `${t}.*`])
     )
@@ -88,7 +98,7 @@ describe("setup script", () => {
     const out = sim.run(SETUP)
     expect(snapshot(sim)).toBe(before)
     expect(out).not.toMatch(/created|updated/)
-    expect(out.match(/already there/g)).toHaveLength(11)
+    expect(out.match(/already there/g)).toHaveLength(13)
   })
 
   it("fills in a nameless user and keeps a name that is there", () => {
@@ -161,7 +171,7 @@ describe("setup script", () => {
     expect(out).toContain(
       "STOPPED: Read rule core_company: its role could not be set"
     )
-    expect(sim.db.sys_security_acl).toHaveLength(6)
+    expect(sim.db.sys_security_acl).toHaveLength(8)
     sim.refuse.clear()
     expect(sim.run(SETUP)).toContain("DONE")
   })
@@ -178,10 +188,10 @@ describe("setup script", () => {
     })
     const out = sim.run(SETUP)
     expect(out).toContain("Role danbyte_read: already there")
-    expect(out.match(/Read rule .*: created/g)).toHaveLength(6)
+    expect(out.match(/Read rule .*: created/g)).toHaveLength(8)
     expect(out).toContain("DONE")
     expect(sim.run(UNDO)).toContain("DONE")
-    expect(sim.db.sys_security_acl).toHaveLength(6)
+    expect(sim.db.sys_security_acl).toHaveLength(8)
   })
 
   it("points out an inactive rule without a role and leaves it alone", () => {
@@ -223,7 +233,7 @@ describe("setup script", () => {
     )
     expect(sim.run(SETUP)).toContain("Read rule core_company: created")
     sim.run(UNDO)
-    expect(sim.db.sys_security_acl).toHaveLength(6)
+    expect(sim.db.sys_security_acl).toHaveLength(8)
   })
 
   it("strips a role the instance adds to new rules by itself", () => {
@@ -278,7 +288,7 @@ describe("access of others", () => {
     const sim = new ServiceNowSim()
     sim.rule("*", ["itil"])
     const out = sim.run(SETUP)
-    expect(out.match(/LEFT OUT/g)).toHaveLength(6)
+    expect(out.match(/LEFT OUT/g)).toHaveLength(8)
     expect(sim.db.sys_security_acl).toHaveLength(1)
   })
 
@@ -298,7 +308,7 @@ describe("undo script", () => {
     const links = JSON.stringify(sim.db.sys_security_acl_role)
     sim.run(SETUP)
     const out = sim.run(UNDO)
-    expect(out.match(/Read rule .*: removed/g)).toHaveLength(6)
+    expect(out.match(/Read rule .*: removed/g)).toHaveLength(8)
     expect(out).toContain("User danbyte.sync: kept")
     expect(out.trim().endsWith("DONE")).toBe(true)
     expect(JSON.stringify(sim.db.sys_security_acl)).toBe(rules)
