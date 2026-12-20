@@ -22,16 +22,21 @@ Menu names differ a little between releases.
 1. **Plugins**: none. The Table API and the CMDB tables are part of the base
    system. Discovery, Event Management and Software Asset Management are not
    needed.
-2. **User Administration → Users → New**: a user such as `danbyte.sync`. Tick
-   *Web service access only* and give it the role `cmdb_read`, not `admin`.
-   Assets, locations, models and column definitions may need a further read
-   right; the connection test shows which.
+2. **User Administration → Users → New**: a user such as `danbyte.sync`. Give it
+   a first and last name: the form in step 4 finds users by name. Set
+   **Identity type** to *Machine* or, where the form has it instead, tick *Web
+   service access only*. Then add the role `cmdb_read`, not `admin`, on the
+   user's **Roles** tab. Assets, locations, models and column definitions may
+   need a further read right; the connection test shows which.
 3. **System Properties → All Properties**: set
    `glide.oauth.inbound.client.credential.grant_type.enabled` to `true`. Create
-   it as a true/false property if it is not there.
+   it as a true/false property if it is not there. Creating it clears
+   the instance's caches, so do this outside working hours on a busy one.
 4. **System OAuth → Application Registry → New → New Inbound Integration
    Experience → New integration → Client credentials grant**. Name it
-   `Danbyte` and choose the user from step 2 as the OAuth application user. If
+   `Danbyte`, type the same as the provider name, and choose the user from
+   step 2 as the OAuth application user. The auth scope `useraccount` gives
+   Danbyte what that user may read. If
    that field is missing, add it with **Configure → Form Builder**. Copy the
    client ID and client secret into a password manager.
 5. Only if the test says the sign-in worked but the Table API answered 401:
