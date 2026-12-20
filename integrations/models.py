@@ -1568,7 +1568,7 @@ class DnsRecord(TimestampedModel):
         return f"{self.name} {self.record_type} {self.data}"
 
 
-class ServiceNowConnection(TimestampedModel):
+class ServiceNowConnection(AddressPlacementMixin, TimestampedModel):
     """A ServiceNow instance Danbyte reads from. Never written to.
 
     ``instance`` is the bare host name (``dev12345.service-now.com``); the
@@ -1614,6 +1614,43 @@ class ServiceNowConnection(TimestampedModel):
     #: One entry per table the last test tried (``servicenow_client.TableCheck``).
     last_test_tables = models.JSONField(default=list, blank=True)
 
+    # ── import (integrations.servicenow_sync) ────────────────────────
+    vrf_mode = models.CharField(
+        max_length=8, choices=VRF_MODE_CHOICES, default=PINNED, db_default=PINNED,
+        help_text="Whether to look outside the chosen VRF for a record's address.",
+    )
+    last_sync_skipped = models.JSONField(default=list, blank=True, db_default=[])
+    #: When the guided setup was finished; nothing is imported before that.
+    setup_at = models.DateTimeField(null=True, blank=True)
+    #: The CI tables to read: ``[{"table", "label", "role"}]``; ``role`` is the
+    #: id of the role new devices of that table get, or None.
+    import_tables = models.JSONField(default=list, blank=True, db_default=[])
+    poll_interval_minutes = models.PositiveIntegerField(default=60, db_default=60)
+    #: Days a record may be missing before that is raised for review.
+    grace_days = models.PositiveSmallIntegerField(default=7, db_default=7)
+
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_sync_status = models.CharField(
+        max_length=8, choices=[("ok", "OK"), ("failed", "Failed")],
+        blank=True, default="", db_default="",
+    )
+    last_sync_error = models.TextField(blank=True, default="", db_default="")
+    #: ``{"full", "complete", "read", "hidden", "new", "link", ...}`` of the
+    #: last run that ended without an error.
+    last_sync_counts = models.JSONField(default=dict, blank=True, db_default={})
+    #: Models no device type matches: ``[{"manufacturer", "model", "count"}]``,
+    #: from the last full pass.
+    unmatched_models = models.JSONField(default=list, blank=True, db_default=[])
+    #: Start of the last full pass that ended without an error. Null: the next
+    #: run is a first one - it reads everything and only proposes.
+    last_full_at = models.DateTimeField(null=True, blank=True)
+    #: Start of the last pass of either kind that ended without an error.
+    synced_through = models.DateTimeField(null=True, blank=True)
+    #: Set while a run is queued or going, cleared when it ends.
+    queued_at = models.DateTimeField(null=True, blank=True)
+    #: Not before this: ServiceNow's request limit was reached.
+    retry_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["name"]
         constraints = [
@@ -1624,3 +1661,195 @@ class ServiceNowConnection(TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class ServiceNowLocationMap(TimestampedModel):
+    """A ServiceNow location that is a site. Records in it, or in a location
+    below it, are at that site.
+
+    ``create`` without a ``site``: the operator asked for a site to be made
+    from it, and that is waiting in the review list.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_locations"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="location_maps"
+    )
+    sys_id = models.CharField(max_length=32)
+    name = models.CharField(max_length=255)
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True, related_name="+"
+    )
+    create = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_location"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class ServiceNowFieldMap(TimestampedModel):
+    """Who is right about one device field when both sides have a value.
+    A field without a row keeps Danbyte's value."""
+
+    KEEP = "danbyte"
+    TAKE = "servicenow"
+    MERGE = "merge"
+    RULE_CHOICES = [
+        (KEEP, "Keep Danbyte"),
+        (TAKE, "Use ServiceNow"),
+        (MERGE, "Merge"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_fields"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="field_maps"
+    )
+    #: A key of ``servicenow_fields.FIELDS``.
+    field = models.CharField(max_length=64)
+    rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=KEEP)
+
+    class Meta:
+        ordering = ["field"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "field"], name="uniq_servicenow_field"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.field}: {self.get_rule_display()}"
+
+
+class ServiceNowLink(TimestampedModel):
+    """Which device a ServiceNow record is.
+
+    ``device`` is null once the device was deleted in Danbyte: the record is
+    then proposed as new, but never added again by itself.
+    """
+
+    MATCH_CHOICES = [
+        ("serial", "Serial number"),
+        ("asset_tag", "Asset tag"),
+        ("name", "Name and site"),
+        ("manual", "Chosen"),
+        ("created", "Created"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_links"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="links"
+    )
+    sys_id = models.CharField(max_length=32)
+    #: The chosen table the record was read through.
+    table = models.CharField(max_length=80)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_links",
+    )
+    matched_by = models.CharField(
+        max_length=10, choices=MATCH_CHOICES, blank=True, default=""
+    )
+    #: ``{field: ServiceNow's value}`` where Danbyte's value was chosen. The
+    #: difference stays quiet until ServiceNow's value is another one.
+    kept = models.JSONField(default=dict, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_link_record"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_servicenow_link_device",
+                condition=models.Q(device__isnull=False),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name or self.sys_id
+
+
+class ServiceNowChange(TimestampedModel):
+    """One proposal for one ServiceNow record, waiting for a person. Accepting
+    it deletes it; a pass drops it when it no longer holds."""
+
+    SITE = "site"
+    NEW = "new"
+    LINK = "link"
+    UPDATE = "update"
+    AMBIGUOUS = "ambiguous"
+    MISSING = "missing"
+    KIND_CHOICES = [
+        (SITE, "New site"),
+        (NEW, "New device"),
+        (LINK, "Matched"),
+        (UPDATE, "Changed"),
+        (AMBIGUOUS, "Unclear match"),
+        (MISSING, "Missing"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_changes"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="changes"
+    )
+    sys_id = models.CharField(max_length=32)
+    table = models.CharField(max_length=80)
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="servicenow_changes",
+    )
+    #: Where a new device would go. Also what scopes the row by site.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: See ``servicenow_plan`` for what each kind holds.
+    detail = models.JSONField(default=dict, blank=True)
+    #: Digest of the ServiceNow values the proposal rests on.
+    fingerprint = models.CharField(max_length=64, blank=True, default="")
+    #: A person has to choose something first; bulk accept skips it.
+    needs_choice = models.BooleanField(default=False)
+    #: Raised by a first run: Automatic leaves it for a person.
+    held = models.BooleanField(default=False)
+    ignored = models.BooleanField(default=False)
+    #: Why the last attempt to accept it failed.
+    error = models.TextField(blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_change_record"
+            )
+        ]
+        indexes = [
+            models.Index(fields=["connection", "ignored", "kind", "name"],
+                         name="servicenow_change_queue"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()}: {self.name}"
