@@ -7,9 +7,11 @@ from __future__ import annotations
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
 from api.viewsets import TenantScopedViewSet
+from auth_api import rbac
 
 from .models import ServiceNowConnection
 from .servicenow_client import (
@@ -21,6 +23,7 @@ from .servicenow_client import (
     test_connection,
     valid_table,
 )
+from .servicenow_setup import DEFAULT_USER, build_scripts
 from .toggles import IntegrationToggleMixin
 
 #: auth kind → (identity field, secret field); also the stored keys.
@@ -104,6 +107,19 @@ class ServiceNowConnectionSerializer(serializers.ModelSerializer):
                             "last_test_tables", "created_at", "updated_at"]
 
 
+class AddOrChangeConnection(BasePermission):
+    """May add or change connections. A grant limited to some sites may not."""
+
+    def has_permission(self, request, view):
+        from api.views import _get_active_tenant
+
+        tenant = _get_active_tenant(request)
+        return any(
+            rbac.has_unscoped_action(request.user, tenant, "servicenowconnection", action)
+            for action in ("add", "change")
+        )
+
+
 class ServiceNowConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     integration_keys = ("servicenow",)
     queryset = ServiceNowConnection.objects.all().order_by("name")
@@ -111,6 +127,22 @@ class ServiceNowConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     # Columns carry live values out of ServiceNow, read with the stored login:
     # more than seeing that a connection exists.
     rbac_action_map = {"columns": "change"}
+
+    def get_permissions(self):
+        if self.action == "setup_script":
+            return [IsAuthenticated(), AddOrChangeConnection()]
+        return super().get_permissions()
+
+    @action(detail=False, methods=["get"], url_path="setup-script")
+    def setup_script(self, request):
+        """The scripts that set up, and undo, ``?user=`` in ServiceNow.
+
+        Only text: nothing is stored and ServiceNow is not contacted."""
+        user = request.query_params.get("user", DEFAULT_USER)
+        try:
+            return Response({"user": user, **build_scripts(user)})
+        except ValueError as exc:
+            raise serializers.ValidationError({"user": str(exc)}) from None
 
     def get_queryset(self):
         qs = super().get_queryset()

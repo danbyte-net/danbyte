@@ -17622,6 +17622,13 @@ export interface ServiceNowColumns {
   columns: ServiceNowColumn[]
 }
 
+/** GET /api/servicenow-connections/setup-script/?user= */
+export interface ServiceNowSetupScripts {
+  user: string
+  setup: string
+  undo: string
+}
+
 // ─── Oxidized config backups (#35) ──────────────────────────────────────────
 
 export interface OxidizedConnection {

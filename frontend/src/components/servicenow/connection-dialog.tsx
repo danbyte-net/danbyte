@@ -1,9 +1,11 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { FileCode } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { ServiceNowConnection } from "@/lib/api"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -17,6 +19,7 @@ import {
   FormText,
   useFieldErrors,
 } from "@/components/forms"
+import { ServiceNowSetupScriptDialog } from "./setup-script-dialog"
 
 const AUTH = {
   oauth: {
@@ -55,6 +58,7 @@ export function ServiceNowConnectionDialog({
   const [secret, setSecret] = useState("")
   const [verifySsl, setVerifySsl] = useState(connection?.verify_ssl ?? true)
   const [enabled, setEnabled] = useState(connection?.enabled ?? true)
+  const [scripting, setScripting] = useState(false)
   const auth = AUTH[kind]
 
   const newLogin = !isEdit || kind !== connection.auth_kind
@@ -185,8 +189,22 @@ export function ServiceNowConnectionDialog({
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Add connection"}
+            secondary={
+              !isEdit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setScripting(true)}
+                >
+                  <FileCode className="h-3.5 w-3.5" /> Setup script
+                </Button>
+              )
+            }
           />
         </form>
+        {scripting && (
+          <ServiceNowSetupScriptDialog onOpenChange={setScripting} />
+        )}
       </DialogContent>
     </Dialog>
   )

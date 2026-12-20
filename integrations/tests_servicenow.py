@@ -20,6 +20,7 @@ from core.models import Organization, Tenant
 from core.ssrf import _PinnedSNIAdapter
 
 from . import servicenow_client as sn
+from . import servicenow_setup
 from .models import IntegrationSettings, ServiceNowConnection
 
 PUBLIC_IP = "93.184.216.34"
@@ -487,7 +488,7 @@ class ApiTests(APITestCase):
         self.switch(False)
         for method, url in (("get", URL), ("post", URL), ("get", f"{URL}{c.id}/"),
                             ("patch", f"{URL}{c.id}/"), ("delete", f"{URL}{c.id}/"),
-                            ("post", f"{URL}{c.id}/test/"),
+                            ("post", f"{URL}{c.id}/test/"), ("get", f"{URL}setup-script/"),
                             ("get", f"{URL}{c.id}/columns/?table={NET}")):
             with self.subTest(method=method, url=url):
                 self.assertEqual(getattr(self.client, method)(url).status_code, 404)
@@ -508,7 +509,8 @@ class ApiTests(APITestCase):
         self.login("reader")
         self.assertEqual(self.client.get(f"{URL}{c.id}/").status_code, 200)
         calls = (("post", URL), ("patch", f"{URL}{c.id}/"), ("delete", f"{URL}{c.id}/"),
-                 ("post", f"{URL}{c.id}/test/"), ("get", f"{URL}{c.id}/columns/?table={NET}"))
+                 ("post", f"{URL}{c.id}/test/"), ("get", f"{URL}{c.id}/columns/?table={NET}"),
+                 ("get", f"{URL}setup-script/"))
         for method, url in calls:
             self.assertEqual(self.on_wire(fake, method, url).status_code, 403, url)
         self.login("nobody")
@@ -528,6 +530,7 @@ class ApiTests(APITestCase):
         self.assertEqual(self.client.get(f"{URL}{c.id}/").status_code, 200)
         fake = FakeInstance()
         self.assertIn(self.on_wire(fake, "post", f"{URL}{c.id}/test/").status_code, (403, 404))
+        self.assertEqual(self.client.get(f"{URL}setup-script/").status_code, 403)
         self.assertEqual(fake.sent, [])
 
     def test_connection_test_reports_each_table(self):
@@ -617,3 +620,75 @@ class ApiTests(APITestCase):
                              format="json")
         content = b"".join(r.streaming_content) if r.streaming else r.content
         self.assertNotIn(SECRET.encode(), content)
+
+    def script(self, **params):
+        return self.client.get(f"{URL}setup-script/", params)
+
+    def test_setup_script_needs_add_or_change(self):
+        from auth_api.models import ObjectPermission
+
+        perm = ObjectPermission.objects.get(name="admin")
+        for actions, status in ((["add"], 200), (["change"], 200),
+                                (["view", "delete"], 403)):
+            perm.actions = actions
+            perm.save()
+            with self.subTest(actions=actions):
+                self.assertEqual(self.script().status_code, status)
+        self.client.logout()
+        self.assertIn(self.script().status_code, (401, 403))
+
+    def test_setup_script_before_a_connection_exists(self):
+        fake = FakeInstance()
+        entries = ChangeLogEntry.objects.count()
+        r = self.on_wire(fake, "get", f"{URL}setup-script/")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(set(body), {"user", "setup", "undo"})
+        self.assertEqual(body["user"], "danbyte.sync")
+        self.assertIn('"user": "danbyte.sync"', body["setup"])
+        self.assertEqual(fake.sent, [])
+        self.assertEqual(ServiceNowConnection.objects.count(), 0)
+        self.assertEqual(ChangeLogEntry.objects.count(), entries)
+        self.assertEqual(self.client.post(f"{URL}setup-script/").status_code, 405)
+
+    def test_setup_script_carries_no_login(self):
+        c = self.make()
+        body = self.script().json()
+        for text in (body["setup"], body["undo"]):
+            for secret in (SECRET, "cid", c.instance, "user_password", "client_secret"):
+                self.assertNotIn(secret, text)
+
+    def test_setup_script_grants_read_only(self):
+        self.assertEqual(servicenow_setup.GRANT_ROLES, ("cmdb_read",))
+        config = self.config(self.script().json()["setup"])
+        self.assertEqual(config["roles"], ["cmdb_read"])
+        self.assertEqual(config["role"], "danbyte_read")
+        self.assertEqual(config["tables"], ["core_company", "sys_dictionary", "sys_db_object"])
+
+    @staticmethod
+    def config(script):
+        line = next(x for x in script.splitlines() if x.strip().startswith("var CONFIG = "))
+        return json.loads(line.strip().removeprefix("var CONFIG = ").removesuffix(";"))
+
+    def test_setup_script_takes_only_a_plain_user_name(self):
+        for name in ("danbyte", "a", "svc-danbyte_01.sync", "x" * 40):
+            with self.subTest(name=name):
+                r = self.script(user=name)
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(self.config(r.json()["setup"])["user"], name)
+        for name in ("", " ", "x" * 41, "a b", "a\n", "a\nb", "a\u2028b", "a\x00", "\u00e5se",
+                     'a"', "a'", "a\\", "a`", "${a}", 'a"};gs.print(1);//', "*/", "</script>",
+                     "a;b", "a^ORuser_name=admin", ".a", "-a", "\uff41", "__DANBYTE_CONFIG__"):
+            with self.subTest(name=name):
+                r = self.script(user=name)
+                self.assertEqual(r.status_code, 400)
+                # A NUL is refused before it gets to the endpoint.
+                self.assertEqual(list(r.json()), ["detail" if "\x00" in name else "user"])
+                with self.assertRaises(ValueError):
+                    servicenow_setup.build_scripts(name)
+
+    def test_setup_script_differs_only_in_the_name(self):
+        one, two = (self.script(user=u).json() for u in ("one.user", "two.user"))
+        self.assertEqual(one["setup"].replace("one.user", "two.user"), two["setup"])
+        self.assertEqual(one["undo"], two["undo"])
+        self.assertNotIn(servicenow_setup.PLACEHOLDER, one["setup"] + one["undo"])
