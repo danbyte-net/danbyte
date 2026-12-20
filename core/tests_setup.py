@@ -387,7 +387,11 @@ class ChecklistTests(_Base):
         self.assertIn("site", ids)  # not tied to an interest
 
     def test_integration_items_follow_the_switches(self):
-        from integrations.models import VirtualizationSource, WindowsServerConnection
+        from integrations.models import (
+            ServiceNowConnection,
+            VirtualizationSource,
+            WindowsServerConnection,
+        )
         from oxidized.models import OxidizedConnection
         from prtg.models import PrtgConnection
         from zabbix.models import ZabbixConnection
@@ -397,10 +401,11 @@ class ChecklistTests(_Base):
                           virt_vcloud_enabled=True, dhcp_sync_enabled=True,
                           dns_sync_enabled=True, zabbix_enabled=True, prtg_enabled=True,
                           oxidized_enabled=True, ai_access_enabled=True,
-                          ai_chat_enabled=True)
+                          ai_chat_enabled=True, servicenow_enabled=True)
         body = self.items()
         for k in ("int-proxmox", "int-vcenter", "int-vcloud", "int-dhcp", "int-dns",
-                  "int-zabbix", "int-prtg", "int-oxidized", "int-agents", "int-chat"):
+                  "int-zabbix", "int-prtg", "int-oxidized", "int-servicenow",
+                  "int-agents", "int-chat"):
             self.assertIn(k, body)
             self.assertFalse(body[k]["done"], k)
         VirtualizationSource.objects.create(tenant=self.tenant, name="pve", host="pve",
@@ -413,6 +418,8 @@ class ChecklistTests(_Base):
                                       url="https://p.example.com")
         OxidizedConnection.objects.create(tenant=self.tenant, name="o",
                                           url="https://o.example.com")
+        ServiceNowConnection.objects.create(tenant=self.tenant, name="s",
+                                            instance="s.service-now.com")
         from auth_api.models import ApiToken
 
         ApiToken.objects.create(user=self.root, tenant=self.tenant, name="t",
@@ -422,7 +429,7 @@ class ChecklistTests(_Base):
         ds.save()
         body = self.items()
         for k in ("int-proxmox", "int-dhcp", "int-zabbix", "int-prtg", "int-oxidized",
-                  "int-agents", "int-chat"):
+                  "int-servicenow", "int-agents", "int-chat"):
             self.assertTrue(body[k]["done"], k)
         for k in ("int-vcenter", "int-vcloud", "int-dns"):
             self.assertFalse(body[k]["done"], k)

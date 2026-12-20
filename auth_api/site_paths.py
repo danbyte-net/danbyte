@@ -258,6 +258,7 @@ SITE_LIMIT_READ_ONLY: dict[str, str] = {
     "prtgconnection": "integration configuration; holds the API key",
     "zabbixconnection": "integration configuration; holds the API token",
     "virtualizationsource": "integration configuration; holds credentials",
+    "servicenowconnection": "integration configuration; holds credentials",
     "windowsserverconnection": "integration configuration; holds credentials",
     "webhook": "sends the tenant's changes to an outside URL",
     "modelpack": "installs device types for the whole tenant",

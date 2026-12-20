@@ -641,6 +641,9 @@ class IntegrationSettings(TimestampedModel):
     #: admin turns it on, and only effective while the deployment switch
     #: ``DANBYTE_DISCOVERY_ENABLED`` is on too (``discovery.gate``).
     discovery_enabled = models.BooleanField(default=False, db_default=False)
+    #: Read inventory from a ServiceNow instance. Off until an admin turns it
+    #: on; Danbyte never writes to ServiceNow.
+    servicenow_enabled = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         verbose_name_plural = "integration settings"
@@ -1563,3 +1566,61 @@ class DnsRecord(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.name} {self.record_type} {self.data}"
+
+
+class ServiceNowConnection(TimestampedModel):
+    """A ServiceNow instance Danbyte reads from. Never written to.
+
+    ``instance`` is the bare host name (``dev12345.service-now.com``); the
+    scheme is always https. Credentials depend on ``auth_kind`` - OAuth:
+    ``{"client_id": ..., "client_secret": ...}``, basic: ``{"username": ...,
+    "password": ...}`` - and are write-only through the API.
+    """
+
+    AUTH_CHOICES = [
+        ("oauth", "OAuth client credentials"),
+        ("basic", "Username and password"),
+    ]
+    #: The same three modes as :class:`VirtualizationSource`.
+    MODE_CHOICES = [
+        ("review", "Review"),
+        ("auto", "Automatic"),
+        ("manual", "Manual"),
+    ]
+    #: ``partial``: signed in, but some tables could not be read.
+    TEST_CHOICES = [
+        ("ok", "OK"),
+        ("partial", "Partial"),
+        ("failed", "Failed"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_connections"
+    )
+    name = models.CharField(max_length=200)
+    instance = models.CharField(max_length=253)
+    auth_kind = models.CharField(max_length=8, choices=AUTH_CHOICES, default="oauth")
+    credentials = EncryptedJSONField(default=dict, blank=True)
+    verify_ssl = models.BooleanField(default=True)
+    sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
+    enabled = models.BooleanField(default=True)
+
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    last_test_status = models.CharField(
+        max_length=8, choices=TEST_CHOICES, blank=True, default=""
+    )
+    last_test_error = models.TextField(blank=True, default="")
+    #: One entry per table the last test tried (``servicenow_client.TableCheck``).
+    last_test_tables = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"], name="uniq_servicenow_tenant_name"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name

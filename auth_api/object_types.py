@@ -400,6 +400,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("integrations.DeviceConfigState", "Device config state", "Integrations"),
     ("integrations.WindowsServerConnection", "Windows server connections", "Integrations"),
     ("integrations.VirtualizationSource", "Virtualization sources", "Integrations"),
+    ("integrations.ServiceNowConnection", "ServiceNow connections", "Integrations"),
     ("integrations.DhcpScope", "DHCP scopes", "Integrations"),
     ("integrations.DhcpReservation", "DHCP reservations", "Integrations"),
     ("integrations.DhcpLease", "DHCP leases", "Integrations"),

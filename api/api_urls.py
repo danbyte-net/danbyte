@@ -142,6 +142,7 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
+from integrations.servicenow_api import ServiceNowConnectionViewSet
 from integrations.stored_configs import (
     DeviceConfigVersionDiffView,
     DeviceConfigVersionsView,
@@ -605,6 +606,8 @@ router.register(r"webhooks",      WebhookViewSet,     basename="webhook")
 router.register(r"automation-targets", AutomationTargetViewSet, basename="automation-target")
 router.register(r"windows-connections", WindowsServerConnectionViewSet,
                 basename="windows-connection")
+router.register(r"servicenow-connections", ServiceNowConnectionViewSet,
+                basename="servicenow-connection")
 router.register(r"virtualization-sources", VirtualizationSourceViewSet,
                 basename="virtualization-source")
 router.register(r"dhcp-scopes", DhcpScopeViewSet, basename="dhcp-scope")

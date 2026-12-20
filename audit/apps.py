@@ -265,6 +265,7 @@ AUDITED_MODELS = [
     "integrations.NetBoxImportRun",
     "integrations.WindowsServerConnection",
     "integrations.VirtualizationSource",
+    "integrations.ServiceNowConnection",
     "integrations.IntegrationSettings",
     "integrations.DhcpScope",
     "integrations.DhcpReservation",
