@@ -43,6 +43,9 @@ else the only one that also pauses checks (the built-in **On the way**), else
 
 Device tables show a truck beside the name of a device on its way; hover it
 for where it goes, press it for the delivery.
+A device on its way can't be sent again: its menu offers **Open delivery**
+instead, where the date, carrier and tracking can be changed, and the Send
+dialog names any device already on its way and keeps Send off.
 
 | On the row | What happens |
 |---|---|

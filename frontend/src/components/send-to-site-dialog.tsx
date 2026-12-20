@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
@@ -30,6 +30,7 @@ import {
 import { SimpleTable } from "@/components/ui/simple-table"
 import { Badge } from "@/components/ui/badge"
 import { MultiCombobox } from "@/components/ui/multi-combobox"
+import { useOnTheWayMap } from "@/components/delivery-bits"
 
 /** A device or stock part to send. */
 export interface SendRow {
@@ -104,6 +105,10 @@ export function SendToSiteDialog({
       : statuses.length === 1
         ? statuses[0].id
         : onlyPausing(statuses)
+
+  // Devices already on their way: said at once, before a site is picked.
+  const onTheWay = useOnTheWayMap()
+  const busy = devices.filter((r) => r.id in onTheWay)
 
   // Whom else to tell: people and groups who see deliveries at the site.
   const [tell, setTell] = useState<TellPick[]>([])
@@ -188,6 +193,22 @@ export function SendToSiteDialog({
             {rows.length === 1 ? rows[0].name : what}
           </DialogDescription>
         </DialogHeader>
+        {busy.length > 0 && (
+          <div className="grid gap-1 rounded-md border border-destructive/50 px-3 py-2 text-xs">
+            {busy.map((r) => (
+              <span key={r.id}>
+                {r.name} is on its way already:{" "}
+                <Link
+                  to="/deliveries/$id"
+                  params={{ id: onTheWay[r.id].id }}
+                  className="link"
+                >
+                  delivery {onTheWay[r.id].numid}
+                </Link>
+              </span>
+            ))}
+          </div>
+        )}
         <form
           className="grid gap-4"
           onSubmit={(e) => {
@@ -231,7 +252,7 @@ export function SendToSiteDialog({
               siteId={to}
               value={tell}
               onChange={setTell}
-              error={fieldErrors.tell_user_ids ?? fieldErrors.tell_group_ids}
+              error={fieldErrors.tell_user_ids || fieldErrors.tell_group_ids}
             />
           )}
           {more ? (
@@ -344,7 +365,7 @@ export function SendToSiteDialog({
                 : `Send ${rows.length === 1 ? "" : rows.length}`.trim()
             }
             submittingLabel="Sending…"
-            disabled={!to || !result || blocked > 0}
+            disabled={!to || !result || blocked > 0 || busy.length > 0}
           />
         </form>
       </DialogContent>

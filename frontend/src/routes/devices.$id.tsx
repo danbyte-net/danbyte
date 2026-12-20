@@ -23,7 +23,7 @@ import {
   Truck,
   Cable as CableIcon,
 } from "lucide-react"
-import { DeviceOnTheWay } from "@/components/delivery-bits"
+import { DeviceOnTheWay, useOnTheWay } from "@/components/delivery-bits"
 import { SendToSiteDialog } from "@/components/send-to-site-dialog"
 import { useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
@@ -365,6 +365,8 @@ function Body({ device: d }: { device: Device }) {
   const [deleting, setDeleting] = useState<Device | null>(null)
   const [syncingType, setSyncingType] = useState(false)
   const canSend = canDo("delivery", "add") && !!d.site
+  // On its way already: the menu opens that delivery instead.
+  const onTheWay = useOnTheWay("device", d.id, canSend)
   const search = Route.useSearch()
   const sendParam = search.send
   const [sending, setSendingState] = useState(!!sendParam && canSend)
@@ -477,11 +479,23 @@ function Body({ device: d }: { device: Device }) {
       more={
         (canDo("device", "add") || (canEdit && d.device_type) || canSend) && (
           <>
-            {canSend && (
-              <DropdownMenuItem onSelect={() => setSending(true)}>
-                <Truck className="h-3.5 w-3.5" /> Send to site
-              </DropdownMenuItem>
-            )}
+            {canSend &&
+              (onTheWay ? (
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void nav({
+                      to: "/deliveries/$id",
+                      params: { id: onTheWay.id },
+                    })
+                  }
+                >
+                  <Truck className="h-3.5 w-3.5" /> Open delivery
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onSelect={() => setSending(true)}>
+                  <Truck className="h-3.5 w-3.5" /> Send to site
+                </DropdownMenuItem>
+              ))}
             {canDo("device", "add") && (
               <CloneMenuItem to="/devices/new" search={{ clone: d.id }} />
             )}
