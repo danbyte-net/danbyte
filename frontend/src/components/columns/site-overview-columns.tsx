@@ -318,7 +318,7 @@ export function buildSiteOverviewColumns(
         c ? share(c.known, c.total) : undefined,
       sortUndefined: "last",
       header: ({ column }) => (
-        <SortHeader column={column} label="Version coverage" />
+        <SortHeader column={column} label="Software version known" />
       ),
       cell: ({ row }) => {
         const c = row.original.coverage
@@ -332,7 +332,7 @@ export function buildSiteOverviewColumns(
           </span>
         )
       },
-      meta: { label: "Version coverage" },
+      meta: { label: "Software version known" },
     },
   ]
 }

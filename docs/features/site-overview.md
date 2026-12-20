@@ -21,7 +21,7 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 | **Open alerts** | Firing alerts, less those [explained](monitoring.md) by a device that is down upstream. |
 | **Ending soon** | Support, warranty, hardware and OS dates within 90 days, as the [Lifecycle overview](lifecycle-overview.md) counts them. |
 | **Open tasks** | Unfinished [tasks](planning.md) linked to the site or to something at it. |
-| **Version coverage** | Installed devices with a known software version. |
+| **Software version known** | Installed devices with a known software version. |
 
 Columns sort, hide and download as on other lists; **Region** and **Risk**
 filter. A link from a dashboard limited to some sites also filters on
