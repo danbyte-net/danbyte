@@ -19,9 +19,9 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { PlanningTask } from "@/lib/api"
+import type { PlannedRow, PlanningTask } from "@/lib/api"
 import { DetailShell, DetailTab } from "@/components/detail-shell"
-import { ObjectTasksPanel } from "./object-tasks"
+import { ObjectPlanningPanel } from "./object-planning"
 import { AddTaskButton } from "./add-task"
 
 class ResizeObserverStub {
@@ -99,6 +99,32 @@ const paged = <T,>(rows: T[]) => ({
   results: rows,
 })
 
+/** The planned list's answer: linked tasks as task rows. */
+const planned = (rows: PlanningTask[]) => ({
+  count: rows.length,
+  late: 0,
+  kinds: { change: 0, delivery: 0, maintenance: 0, task: rows.length },
+  page: 1,
+  page_size: 50,
+  results: rows.map((t): PlannedRow => ({
+    kind: "task",
+    id: t.id,
+    date: t.due_date,
+    late: false,
+    title: t.title,
+    state: { name: t.status_name, color: t.status_color },
+    site: null,
+    person: null,
+    task: {
+      board: t.board,
+      board_name: t.board_name,
+      priority: t.priority,
+      due_date: t.due_date,
+      assignees: [],
+    },
+  })),
+})
+
 // Linked tasks the server knows about - a POST to /links/ adds to it, so a
 // refetch after the create sees the new task.
 let linked: PlanningTask[] = []
@@ -128,8 +154,8 @@ beforeEach(() => {
       return Promise.resolve({ source: "none", is_forced: false, data: null })
     if (path.startsWith("/api/planning/tasks/overdue/"))
       return Promise.resolve([])
-    if (path.startsWith("/api/planning/tasks/?object_type="))
-      return Promise.resolve(paged(linked))
+    if (path.startsWith("/api/planning/planned/?"))
+      return Promise.resolve(planned(linked))
     if (path.startsWith("/api/planning/tasks/?"))
       return Promise.resolve(paged([]))
     if (path === "/api/planning/boards/")
@@ -193,24 +219,24 @@ async function addTask(title: string, board = "Ops") {
   fireEvent.click(save)
 }
 
-describe("Add task on an object's Tasks tab", () => {
+describe("Add task on an object's Planning tab", () => {
   it("is hidden without the right to add tasks", async () => {
     denied.add("task.add")
-    mount(<ObjectTasksPanel objectType="api.device" objectId={DEVICE} />)
-    expect(await screen.findByText("No open tasks.")).toBeTruthy()
+    mount(<ObjectPlanningPanel objectType="api.device" objectId={DEVICE} />)
+    expect(await screen.findByText("Nothing planned.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Add task" })).toBeNull()
   })
 
   it("is hidden without the right to link the task", async () => {
     denied.add("tasklink.add")
-    mount(<ObjectTasksPanel objectType="api.device" objectId={DEVICE} />)
-    expect(await screen.findByText("No open tasks.")).toBeTruthy()
+    mount(<ObjectPlanningPanel objectType="api.device" objectId={DEVICE} />)
+    expect(await screen.findByText("Nothing planned.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Add task" })).toBeNull()
   })
 
   it("creates the task, links this object and refreshes the list", async () => {
-    mount(<ObjectTasksPanel objectType="api.device" objectId={DEVICE} />)
-    expect(await screen.findByText("No open tasks.")).toBeTruthy()
+    mount(<ObjectPlanningPanel objectType="api.device" objectId={DEVICE} />)
+    expect(await screen.findByText("Nothing planned.")).toBeTruthy()
     await addTask("Replace fan tray")
 
     await waitFor(() => expect(posts).toHaveLength(2))
@@ -255,12 +281,17 @@ function Page() {
 }
 
 describe("Add task in DetailShell", () => {
-  it("updates the Tasks tab count after adding", async () => {
+  it("updates the Planning tab count after adding", async () => {
+    // The tab's old name still opens it.
     mount(<Page />, `/devices/${DEVICE}?tab=tasks`)
     const strip = (await screen.findByText("Journal")).closest("nav")!
-    await waitFor(() => expect(strip.textContent).toBe("OverviewTasksJournal"))
+    await waitFor(() =>
+      expect(strip.textContent).toBe("OverviewPlanningJournal")
+    )
     await addTask("Replace fan tray")
-    await waitFor(() => expect(strip.textContent).toBe("OverviewTasks1Journal"))
+    await waitFor(() =>
+      expect(strip.textContent).toBe("OverviewPlanning1Journal")
+    )
   })
 })
 
@@ -293,44 +324,21 @@ async function openPlan() {
   )
 }
 
-describe("Plan a change with the shared create", () => {
-  it("creates and links a task, then opens the edit form in plan mode", async () => {
+describe("Plan a change from the object", () => {
+  it("opens the edit form in plan mode without asking for a task", async () => {
     const router = mount(<Page />)
     await openPlan()
-    fireEvent.change(
-      await screen.findByPlaceholderText("Which task is this for?"),
-      { target: { value: "Re-cable uplinks" } }
-    )
-    fireEvent.click(await screen.findByRole("button", { name: /New task/ }))
-    const save = await screen.findByRole("button", { name: "Create & plan" })
-    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false))
-    fireEvent.click(save)
-
-    await waitFor(() => expect(posts).toHaveLength(2))
-    expect(posts[0]).toEqual([
-      "/api/planning/tasks/",
-      { board: "b2", status: "s1", title: "Re-cable uplinks" },
-    ])
-    expect(posts[1][1]).toEqual({
-      task: "t9",
-      object_type: "api.device",
-      object_id: DEVICE,
-    })
-    expect(toastMock.success).toHaveBeenCalledWith("Task created")
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/devices/${DEVICE}/edit`)
     )
-    expect(router.state.location.search).toEqual({
-      plan: "t9",
-      planBoard: "b2",
-    })
+    expect(router.state.location.search).toEqual({ plan: "new" })
+    expect(posts).toHaveLength(0)
   })
 
-  it("offers no New task without the right to add tasks", async () => {
-    denied.add("task.add")
+  it("is not offered without the right to add planned changes", async () => {
+    denied.add("plannedchange.add")
     mount(<Page />)
-    await openPlan()
-    expect(await screen.findByText("No tasks yet.")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /New task/ })).toBeNull()
+    expect(await screen.findByText("overview body")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull()
   })
 })

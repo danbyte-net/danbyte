@@ -19,9 +19,14 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { PlanningOverdueTask, PlanningTask } from "@/lib/api"
-import { DetailShell, DetailTab, withTasksTab } from "@/components/detail-shell"
-import { ObjectOverdueWarning, ObjectTasksPanel } from "./object-tasks"
+import type { PlannedRow, PlanningOverdueTask } from "@/lib/api"
+import {
+  DetailShell,
+  DetailTab,
+  withPlanningTab,
+} from "@/components/detail-shell"
+import { ObjectOverdueWarning } from "./object-tasks"
+import { ObjectPlanningPanel } from "./object-planning"
 
 class ResizeObserverStub {
   observe() {}
@@ -44,7 +49,16 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({
     me: { perms: [], permissions: {}, is_superuser: false, datetime: null },
-    canDo: (type: string) => (type === "task" ? canView.value : true),
+    canDo: (type: string) =>
+      [
+        "task",
+        "plannedchange",
+        "delivery",
+        "maintenanceevent",
+        "tasklink",
+      ].includes(type)
+        ? canView.value
+        : true,
     humanIds: false,
   }),
   objCan: () => true,
@@ -52,24 +66,48 @@ vi.mock("@/lib/use-me", () => ({
 
 const DEVICE = "11111111-2222-3333-4444-555555555555"
 
-const task = (over: Partial<PlanningTask>): PlanningTask =>
-  ({
-    id: "t1",
+const row = (over: Partial<PlannedRow>): PlannedRow => ({
+  kind: "task",
+  id: "t1",
+  date: "2026-01-02",
+  late: false,
+  title: "Swap PSU",
+  state: { name: "In progress", color: "#f59e0b" },
+  site: null,
+  person: null,
+  task: {
     board: "b1",
     board_name: "Ops",
-    status: "s1",
-    status_name: "In progress",
-    status_color: "#f59e0b",
-    status_group: "started",
-    title: "Swap PSU",
     priority: "high",
-    assignee_detail: [{ id: 1, username: "alice", email: "" }],
-    assigned_group_name: null,
     due_date: "2026-01-02",
-    due_time: null,
-    start_date: null,
+    assignees: ["alice"],
+  },
+  ...over,
+})
+
+const change = (over: Partial<PlannedRow> = {}): PlannedRow =>
+  row({
+    kind: "change",
+    id: "c1",
+    title: "Swap PSU",
+    state: { name: "Planned", color: "" },
+    late: true,
+    task: undefined,
+    change: {
+      kind: "update",
+      object_type: "api.device",
+      object_id: DEVICE,
+      object_name: "sw1",
+      display: [
+        { field: "description", label: "Description", from: "a", to: "b" },
+      ],
+      task: null,
+      task_title: "",
+      board: null,
+      note: "",
+    },
     ...over,
-  }) as PlanningTask
+  })
 
 const overdue = (over: Partial<PlanningOverdueTask>): PlanningOverdueTask => ({
   id: "t1",
@@ -127,16 +165,18 @@ function mount(node: ReactNode, at = "/") {
   return router
 }
 
-const paged = (rows: PlanningTask[]) => ({
+const planned = (rows: PlannedRow[]) => ({
   count: rows.length,
-  next: null,
-  previous: null,
+  late: rows.filter((r) => r.late).length,
+  kinds: { change: 0, delivery: 0, maintenance: 0, task: 0 },
+  page: 1,
+  page_size: 50,
   results: rows,
 })
 
-describe("withTasksTab", () => {
+describe("withPlanningTab", () => {
   it("goes before Journal and Change log", () => {
-    const tabs = withTasksTab(
+    const tabs = withPlanningTab(
       [
         { value: "overview", label: "Overview" },
         { value: "journal", label: "Journal" },
@@ -146,7 +186,7 @@ describe("withTasksTab", () => {
     )
     expect(tabs.map((t) => t.value)).toEqual([
       "overview",
-      "tasks",
+      "planning",
       "journal",
       "history",
     ])
@@ -154,39 +194,55 @@ describe("withTasksTab", () => {
   })
 
   it("goes last on a page without Journal, and never twice", () => {
-    const once = withTasksTab([{ value: "overview", label: "Overview" }], 0)
-    expect(once.map((t) => t.value)).toEqual(["overview", "tasks"])
-    expect(withTasksTab(once, 0)).toHaveLength(2)
+    const once = withPlanningTab([{ value: "overview", label: "Overview" }], 0)
+    expect(once.map((t) => t.value)).toEqual(["overview", "planning"])
+    expect(withPlanningTab(once, 0)).toHaveLength(2)
   })
 })
 
-describe("ObjectTasksPanel", () => {
-  it("lists open linked tasks with the status as its pill", async () => {
+describe("ObjectPlanningPanel", () => {
+  it("lists the object's planned things, late first, statuses as pills", async () => {
     answers.push([
-      /^\/api\/planning\/tasks\/\?object_type=api.device&object_id=.*&open=1$/,
-      paged([task({})]),
+      /^\/api\/planning\/planned\/\?object_type=api.device&object_id=/,
+      planned([change(), row({})]),
     ])
-    mount(<ObjectTasksPanel objectType="api.device" objectId={DEVICE} />)
-    const link = await screen.findByRole("link", { name: "Swap PSU" })
-    expect(link.getAttribute("href")).toBe("/planning/b1/tasks/t1")
+    mount(<ObjectPlanningPanel objectType="api.device" objectId={DEVICE} />)
+    const links = await screen.findAllByRole("link", { name: "Swap PSU" })
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      `/devices/${DEVICE}?tab=planning`,
+      "/planning/b1/tasks/t1",
+    ])
     const pill = screen.getByText("In progress")
     expect(pill.closest("[data-slot=badge]")).not.toBeNull()
-    expect(screen.getByText("alice")).toBeTruthy()
-    expect(screen.getByText("High")).toBeTruthy()
+    expect(screen.getByText("Late")).toBeTruthy()
+    expect(screen.getByText(/Description: a → b/)).toBeTruthy()
   })
 
-  it("All includes done tasks; Open shows an empty state when none", async () => {
-    answers.push([/&open=1$/, paged([])])
-    answers.push([
-      /object_id=[^&]*$/,
-      paged([task({ status_name: "Done", status_group: "completed" })]),
-    ])
-    mount(<ObjectTasksPanel objectType="api.device" objectId={DEVICE} />)
-    expect(await screen.findByText("No open tasks.")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "All" }))
-    expect(await screen.findByText("Done")).toBeTruthy()
+  it("applies and cancels a change in place", async () => {
+    answers.push([/^\/api\/planning\/planned\//, planned([change()])])
+    mount(<ObjectPlanningPanel objectType="api.device" objectId={DEVICE} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Apply" }))
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        "/api/planning/planned-changes/c1/apply/",
+        expect.objectContaining({ method: "POST" })
+      )
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        "/api/planning/planned-changes/c1/cancel/",
+        expect.objectContaining({ method: "POST" })
+      )
+    )
+  })
+
+  it("asks a site for everything at the site", async () => {
+    answers.push([/^\/api\/planning\/planned\//, planned([])])
+    mount(<ObjectPlanningPanel objectType="api.site" objectId={DEVICE} />)
+    expect(await screen.findByText("Nothing planned.")).toBeTruthy()
     const paths = apiMock.mock.calls.map(([p]) => p)
-    expect(paths.some((p) => p.endsWith(`object_id=${DEVICE}`))).toBe(true)
+    expect(paths.some((p) => p.includes(`site=${DEVICE}`))).toBe(true)
   })
 })
 
@@ -240,32 +296,32 @@ function Page() {
 }
 
 describe("DetailShell on an object page", () => {
-  it("adds a counted Tasks tab before Journal and opens it", async () => {
-    answers.push([/&open=1$/, paged([task({})])])
+  it("adds a counted Planning tab before Journal and opens it", async () => {
+    answers.push([/^\/api\/planning\/planned\//, planned([row({})])])
     answers.push([/^\/api\/planning\/tasks\/overdue\//, []])
     const router = mount(<Page />, `/devices/${DEVICE}`)
     const strip = (await screen.findByText("Journal")).closest("nav")!
     await waitFor(() =>
-      expect(strip.textContent).toBe("OverviewTasks1JournalChange log")
+      expect(strip.textContent).toBe("OverviewPlanning1JournalChange log")
     )
-    fireEvent.click(screen.getByRole("button", { name: /^Tasks/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Planning/ }))
     expect(await screen.findByRole("link", { name: "Swap PSU" })).toBeTruthy()
     expect((router.state.location.search as Record<string, unknown>).tab).toBe(
-      "tasks"
+      "planning"
     )
   })
 
-  it("has no Tasks tab without task view rights", async () => {
+  it("has no Planning tab without any planning rights", async () => {
     canView.value = false
     mount(<Page />, `/devices/${DEVICE}`)
     const strip = (await screen.findByText("Journal")).closest("nav")!
     expect(strip.textContent).toBe("OverviewJournalChange log")
     expect(
-      apiMock.mock.calls.some(([p]) => p.startsWith("/api/planning/tasks/"))
+      apiMock.mock.calls.some(([p]) => p.startsWith("/api/planning/planned/"))
     ).toBe(false)
   })
 
-  it("has no Tasks tab off an object page", async () => {
+  it("has no Planning tab off an object page", async () => {
     mount(<Page />)
     const strip = (await screen.findByText("Journal")).closest("nav")!
     expect(strip.textContent).toBe("OverviewJournalChange log")

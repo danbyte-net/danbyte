@@ -38,6 +38,7 @@ import { useMe } from "@/lib/use-me"
 import { useLoadStatusLabels } from "@/components/monitoring/status-palette"
 import { pageTitle, setTitleSuffix } from "@/lib/page-title"
 import { setUnauthorizedHandler } from "@/lib/api"
+import { PlanDetailsHost } from "@/components/planning/plan-details"
 
 const queryClient = new QueryClient({
   // Any successful write can produce an audit entry, so invalidate the
@@ -293,6 +294,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               <TooltipProvider delayDuration={200}>
                 {children}
                 <Toaster richColors closeButton />
+                <PlanDetailsHost />
                 <UpdatePrompt />
               </TooltipProvider>
             </QueryClientProvider>

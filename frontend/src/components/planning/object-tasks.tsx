@@ -1,112 +1,24 @@
-import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlarmClock, X } from "lucide-react"
 
 import { api } from "@/lib/api"
-import { apiAll } from "@/lib/api-all"
-import type { PlanningOverdueTask, PlanningTask } from "@/lib/api"
+import type { PlanningOverdueTask } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useMe } from "@/lib/use-me"
-import { DataTable } from "@/components/data-table"
-import { Loading } from "@/components/loading"
-import { QueryError } from "@/components/query-error"
-import { EmptyState } from "@/components/empty-state"
-import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
-import { buildPlanningTaskColumns } from "@/components/columns/planning-task-columns"
-import { AddTaskButton } from "./add-task"
 
-// The object side of planning: which tasks touch this device/prefix/…, and -
-// for the people doing them - which of those are past due. Both are
-// route-derived and mounted once by DetailShell, so no detail page wires them.
+// For the people doing a task on this object: which of them are past due.
+// Route-derived and mounted once by DetailShell, so no detail page wires it.
+// The object's Planning tab is object-planning.tsx.
 
 function targetQuery(objectType: string, objectId: string): string {
   return new URLSearchParams({
     object_type: objectType,
     object_id: objectId,
   }).toString()
-}
-
-/** Tasks linked to one object; `open` drops completed/cancelled ones (the
- * status row's meaning, not its name). Shared by the tab count and the pane,
- * so the two never disagree and only one request goes out. */
-export function useObjectTasks(
-  objectType: string,
-  objectId: string,
-  { open, enabled = true }: { open: boolean; enabled?: boolean }
-) {
-  return useQuery({
-    queryKey: ["planning-tasks", "for-object", objectType, objectId, open],
-    queryFn: () =>
-      apiAll<PlanningTask>(
-        `/api/planning/tasks/?${targetQuery(objectType, objectId)}${open ? "&open=1" : ""}`
-      ),
-    enabled,
-    staleTime: 30_000,
-  })
-}
-
-/** Whether this user may see planning tasks at all - gates the tab. */
-export function useCanViewTasks(): boolean {
-  const { canDo } = useMe()
-  return canDo("task", "view")
-}
-
-type Scope = "open" | "all"
-
-export function ObjectTasksPanel({
-  objectType,
-  objectId,
-}: {
-  objectType: string
-  objectId: string
-}) {
-  const [scope, setScope] = useState<Scope>("open")
-  const { today, formatDate } = useDateFormat()
-  const q = useObjectTasks(objectType, objectId, { open: scope === "open" })
-  const columns = useMemo(
-    () => buildPlanningTaskColumns({ today, formatDate }),
-    [today, formatDate]
-  )
-  const rows = q.data?.results ?? []
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <SegmentedTabs<Scope>
-          value={scope}
-          onValueChange={setScope}
-          items={[
-            { value: "open", label: "Open" },
-            { value: "all", label: "All" },
-          ]}
-        />
-        <div className="ml-auto">
-          <AddTaskButton link={{ objectType, id: objectId }} />
-        </div>
-      </div>
-      {q.isLoading ? (
-        <Loading />
-      ) : q.isError ? (
-        <QueryError error={q.error} />
-      ) : rows.length === 0 ? (
-        <EmptyState title={scope === "open" ? "No open tasks." : "No tasks."} />
-      ) : (
-        <DataTable
-          columns={columns}
-          data={rows}
-          embedded
-          enableExport={false}
-          autoColumns={false}
-          flexColumn="title"
-        />
-      )}
-    </div>
-  )
 }
 
 /**

@@ -22,12 +22,12 @@ import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
 import { ObjectSiteNote } from "@/components/object-site-note"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
+import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
 import {
-  ObjectOverdueWarning,
-  ObjectTasksPanel,
-  useCanViewTasks,
-  useObjectTasks,
-} from "@/components/planning/object-tasks"
+  ObjectPlanningPanel,
+  useCanViewPlanning,
+  useObjectPlannedCount,
+} from "@/components/planning/object-planning"
 import { objectForPath } from "@/lib/object-routes"
 import { useRouterState } from "@tanstack/react-router"
 import { useDefaultTabPref } from "@/lib/use-url-tab"
@@ -92,16 +92,18 @@ function PlannedForRoute() {
 }
 
 /** The tab value DetailShell adds on object pages. */
+export const PLANNING_TAB = "planning"
+/** The tab's earlier name: `?tab=tasks` links keep working. */
 export const TASKS_TAB = "tasks"
 
-/** Insert the Tasks tab before Journal / Change log, which always stay
+/** Insert the Planning tab before Journal / Change log, which always stay
  * last, or at the end on a page that has neither. */
-export function withTasksTab(
+export function withPlanningTab(
   tabs: DetailTabItem[],
   count: number | undefined
 ): DetailTabItem[] {
-  if (tabs.some((t) => t.value === TASKS_TAB)) return tabs
-  const item: DetailTabItem = { value: TASKS_TAB, label: "Tasks", count }
+  if (tabs.some((t) => t.value === PLANNING_TAB)) return tabs
+  const item: DetailTabItem = { value: PLANNING_TAB, label: "Planning", count }
   const at = tabs.findIndex(
     (t) => t.value === "journal" || t.value === "history"
   )
@@ -110,10 +112,11 @@ export function withTasksTab(
     : [...tabs.slice(0, at), item, ...tabs.slice(at)]
 }
 
-/** Route-derived planning for an object page: the Tasks tab (open-task count
- * on the tab) and the assignee-only overdue warning. Owns `?tab=tasks` itself,
- * so a page's own tab allow-list never has to learn about it - any other tab
- * click goes to the page's handler, which rewrites `?tab=` as usual. */
+/** Route-derived planning for an object page: the Planning tab (open count
+ * on the tab) and the assignee-only overdue warning. Owns `?tab=planning`
+ * (and the old `?tab=tasks`) itself, so a page's own tab allow-list never has
+ * to learn about it - any other tab click goes to the page's handler, which
+ * rewrites `?tab=` as usual. */
 function useObjectPlanning(
   tabs: DetailTabItem[],
   tab: string,
@@ -123,26 +126,27 @@ function useObjectPlanning(
   const search = useSearch({ strict: false })
   const navigate = useNavigate()
   const target = objectForPath(pathname)
-  const canView = useCanViewTasks()
-  const open = useObjectTasks(target?.objectType ?? "", target?.id ?? "", {
-    open: true,
-    enabled: canView && !!target,
-  })
+  const canView = useCanViewPlanning()
+  const count = useObjectPlannedCount(
+    target?.objectType ?? "",
+    target?.id ?? "",
+    canView && !!target
+  )
   if (!canView || !target) {
     return { target: null, tabs, tab, onTabChange }
   }
-  const count = open.data?.count
+  const asked = search.tab === PLANNING_TAB || search.tab === TASKS_TAB
   return {
     target,
-    tabs: withTasksTab(tabs, count ? count : undefined),
-    tab: search.tab === TASKS_TAB ? TASKS_TAB : tab,
+    tabs: withPlanningTab(tabs, count ? count : undefined),
+    tab: asked ? PLANNING_TAB : tab,
     onTabChange: (v: string) => {
-      if (v !== TASKS_TAB) return onTabChange(v)
+      if (v !== PLANNING_TAB) return onTabChange(v)
       void navigate({
         to: ".",
         search: (prev: Record<string, unknown>) => ({
           ...prev,
-          tab: TASKS_TAB,
+          tab: PLANNING_TAB,
         }),
       })
     },
@@ -249,22 +253,18 @@ export function DetailShell({
             </ExportMenu>
           )}
           {/* Plan a change is route-derived: it joins the menu on a detail
-              page whose type can be planned, and its picker hangs off the
-              menu's button. */}
-          {(more || plan.available) &&
-            plan.popover(
-              <span className="inline-flex">
-                <MoreMenu>
-                  {more}
-                  {more && plan.available && <DropdownMenuSeparator />}
-                  {plan.available && (
-                    <DropdownMenuItem onSelect={plan.start}>
-                      <CalendarClock className="h-3.5 w-3.5" /> Plan a change
-                    </DropdownMenuItem>
-                  )}
-                </MoreMenu>
-              </span>
-            )}
+              page whose type can be planned. */}
+          {(more || plan.available) && (
+            <MoreMenu>
+              {more}
+              {more && plan.available && <DropdownMenuSeparator />}
+              {plan.available && (
+                <DropdownMenuItem onSelect={plan.start}>
+                  <CalendarClock className="h-3.5 w-3.5" /> Plan a change
+                </DropdownMenuItem>
+              )}
+            </MoreMenu>
+          )}
           {add}
           {edit}
           {remove}
@@ -298,16 +298,16 @@ export function DetailShell({
             items={planning.tabs}
             wrap
           />
-          {/* Tasks is the shell's tab, outside a page's own allow-list, so
-              it can't be a page's pinned default. */}
-          {planning.tab !== TASKS_TAB && (
+          {/* Planning is the shell's tab, outside a page's own allow-list,
+              so it can't be a page's pinned default. */}
+          {planning.tab !== PLANNING_TAB && (
             <DefaultTabPin current={planning.tab} />
           )}
         </div>
         {children}
         {planning.target && (
-          <DetailTab value={TASKS_TAB}>
-            <ObjectTasksPanel
+          <DetailTab value={PLANNING_TAB}>
+            <ObjectPlanningPanel
               objectType={planning.target.objectType}
               objectId={planning.target.id}
             />
