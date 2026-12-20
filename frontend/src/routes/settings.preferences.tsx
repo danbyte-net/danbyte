@@ -339,7 +339,7 @@ function TaskEmailsCard() {
   return (
     <SettingsCard
       title="Task emails"
-      description="Personal mails about planning tasks - each kind can be switched off on its own."
+      description="Personal mails about tasks and deliveries - each kind can be switched off on its own."
       onSave={d.save}
       dirty={d.dirty}
       saving={d.saving}
@@ -373,6 +373,12 @@ function TaskEmailsCard() {
         hint="Each morning: your overdue and upcoming tasks - only sent when you have some"
         checked={on("notify_task_due")}
         onChange={(v) => d.set("notify_task_due", v)}
+      />
+      <FormCheckbox
+        label="Deliveries"
+        hint="Sent to, late at, or answered by a site you look after"
+        checked={on("notify_deliveries")}
+        onChange={(v) => d.set("notify_deliveries", v)}
       />
     </SettingsCard>
   )

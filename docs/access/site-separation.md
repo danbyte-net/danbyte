@@ -117,6 +117,14 @@ ergonomics on top:
     L2VPN's terminations count the same way. The number on a tab matches the table under it, and says
     nothing about other sites.
 
+## Deliveries between sites
+
+A [delivery](../features/deliveries.md) is the one way a device or part leaves
+the sender's own sites: local IT may send to any site of the tenant without
+rights there. **Settings → Separation → Sites may send to any site** turns this
+off, so sending then also needs change on devices at the destination. A
+delivery is a row of both its sites, so people at either side see it.
+
 ## Which rows belong to a site
 
 A row belongs to a site through its own site, or through the object it hangs

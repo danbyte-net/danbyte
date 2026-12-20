@@ -189,7 +189,7 @@ switchable off under **Settings → Preferences → Task emails**:
 | *New in `<team>`* | A task is queued on one of your teams and nobody has claimed it. |
 | *New comment* | A comment lands on a task you created, work on, or commented on. |
 | *`<who>` mentioned you* | You are `@named` in a task comment - type `@` in the comment box for username completion. A mention outranks the plain comment mail, so nobody is told twice. |
-| *Your work* | A daily reminder (06:45) with your overdue / due-today / due-this-week tasks - only sent when you have some. |
+| *Your work* | A daily reminder (06:45) with your overdue / due-today / due-this-week tasks and any late [deliveries](deliveries.md#who-is-told) you are told about - only sent when you have some. |
 
 Recipients are always checked server-side: active users with an email address
 who are members of the task's tenant. The comment/mention hooks live on the

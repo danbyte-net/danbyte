@@ -61,7 +61,7 @@ The tab shows to anyone who may view devices or inventory items.
 
 | Group | What is in it |
 |---|---|
-| **Arriving** | Devices and parts whose status is marked [Planned](../features/catalogs-and-settings.md#statuses), soonest expected first. Those past their **Expected on** day carry the **Late** badge. |
+| **Arriving** | Devices and parts whose status is marked [Planned](../features/catalogs-and-settings.md#statuses), soonest expected first. Those past their **Expected on** day carry the **Late** badge. A row on its way in a [delivery](../features/deliveries.md) shows where from and links to it. |
 | **Not installed** | Devices in one of the **Not installed** statuses, and every part in the stock pool at the site, returned and scrapped ones too. |
 | **Installed** | Every other device, as a number: **Open in Devices** opens the Devices list filtered to them, which pages and filters however many there are. |
 
@@ -103,6 +103,16 @@ A serial number or asset tag entered twice, or already on something else, is
 named on its row and nothing is saved until it is changed. Serial numbers are
 compared among devices and among parts, asset tags across both and installed
 modules; capitals make no difference.
+
+Receiving a row that is on its way in a [delivery](../features/deliveries.md)
+counts as delivered there, so the delivery closes when nothing is left on its
+way.
+
+### Send to site
+
+Tick devices or parts in stock and choose **Send to site** to send them to
+another site of the tenant in a [delivery](../features/deliveries.md#sending).
+Rows already on their way are left out.
 
 ### Installed
 
