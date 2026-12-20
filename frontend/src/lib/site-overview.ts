@@ -21,6 +21,10 @@ export const RISK_LABELS: Record<RiskLevel, string> = {
   no_data: "No data",
 }
 
+/** The level where nothing beside it says "risk": a map marker. */
+export const riskText = (level: RiskLevel) =>
+  level === "no_data" ? RISK_LABELS[level] : `${RISK_LABELS[level]} risk`
+
 /** What a number counts, as the server names it in `linked`. */
 export type OverviewMetric =
   | "devices"
@@ -116,6 +120,27 @@ export function overviewLink(
         },
       }
   }
+}
+
+/** The Sites overview at `levels`, narrowed to the sites in `rows` when a
+ * board's scope narrows them, so the page lists as many as the widget said. */
+export function overviewPageSearch(
+  rows: SiteOverviewRow[],
+  scope: string,
+  levels: RiskLevel[]
+): Record<string, string> {
+  const search: Record<string, string> = { view: "overview" }
+  if (levels.length) search.risk = levels.join(",")
+  if (!scope || !rows.length) return search
+  const named = new URLSearchParams(scope)
+  if (named.get("site")) search.name = rows.map((r) => r.id).join(",")
+  // A region's scope holds every site of it and of those below it, so their
+  // own regions name exactly them - however many sites there are.
+  else
+    search.region = [
+      ...new Set(rows.flatMap((r) => (r.region ? [r.region.id] : []))),
+    ].join(",")
+  return search
 }
 
 /** The planned devices or parts on their way to a site, or the late ones. */

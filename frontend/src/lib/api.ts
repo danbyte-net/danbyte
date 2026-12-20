@@ -683,6 +683,8 @@ export interface RBACGroupWritePayload {
   name: string
   set_description?: string
   site_role?: SiteRolePayload
+  /** A dashboard of the active tenant; null for none. */
+  start_dashboard?: string | null
 }
 
 export interface ObjectPermission {
@@ -17476,6 +17478,9 @@ export interface NamedDashboard {
   owner_name: string
   /** The caller owns it - only then can they change it. */
   mine: boolean
+  /** Shipped with Danbyte: `id` is its name, and it can only be read and
+   * duplicated. */
+  built_in?: boolean
   visibility: "private" | "tenant" | "groups"
   groups: number[]
   layout:
@@ -17484,8 +17489,28 @@ export interface NamedDashboard {
   scope: Partial<Record<DashboardScopeKey, string[]>>
   frame: "24h" | "7d" | "30d" | "90d"
   refresh_seconds: number
-  created_at: string
-  updated_at: string
+  /** Null on a built-in one. */
+  created_at: string | null
+  updated_at: string | null
+}
+
+/** The dashboards list: the named ones, and beside them the built-in ones
+ * the reader is offered. */
+export interface DashboardList extends Paginated<NamedDashboard> {
+  built_in?: NamedDashboard[]
+}
+
+/** The dashboard "/" opens, and who chose it; null is the own layout or the
+ * default. */
+export interface HomeDashboard {
+  id: string | null
+  source?: "own" | "group" | null
+}
+
+/** Where a group's members can start in the active tenant. */
+export interface GroupStartDashboards {
+  value: string | null
+  options: { id: string; name: string; built_in: boolean }[]
 }
 
 /** A slice of an agreement over a window - the analysis view. */
@@ -20545,6 +20570,8 @@ export interface SiteOverviewRow {
     parts: number | null
     late_devices: number
     late_parts: number
+    /** The earliest expected date of what is on its way. */
+    first_expected_on: string | null
   }
   stock: number | null
   stock_planned: number

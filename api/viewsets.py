@@ -2444,6 +2444,13 @@ class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet)
                 "names the numbers the matching filtered list shows too."
             ),
         ),
+        parameters=[
+            OpenApiParameter("site", OpenApiTypes.STR, OpenApiParameter.QUERY,
+                             description="Only these sites: comma-separated ids."),
+            OpenApiParameter("region", OpenApiTypes.STR, OpenApiParameter.QUERY,
+                             description="Only the sites of these regions and their "
+                                         "sub-regions: comma-separated ids."),
+        ],
     )
     @action(detail=False, methods=["get"], url_path="overview")
     def overview(self, request):

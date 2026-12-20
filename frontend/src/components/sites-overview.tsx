@@ -1,10 +1,9 @@
 import { useMemo } from "react"
 import type { ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
-import type { SiteOverview, SiteOverviewRow } from "@/lib/api"
+import type { SiteOverviewRow } from "@/lib/api"
 import { useUrlSearch } from "@/lib/url-filters"
+import { useSitesOverview } from "@/lib/use-sites-overview"
 import { buildSiteOverviewColumns } from "@/components/columns/site-overview-columns"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -18,10 +17,7 @@ const NO_STATUSES: string[] = []
  * server sorts them (docs/features/site-overview.md). */
 export function SitesOverview({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [q, setQ] = useUrlSearch()
-  const query = useQuery({
-    queryKey: ["sites", "overview"],
-    queryFn: () => api<SiteOverview>("/api/sites/overview/"),
-  })
+  const query = useSitesOverview()
   const rackStatuses = query.data?.installed_rack_statuses ?? NO_STATUSES
   const columns = useMemo(
     () => buildSiteOverviewColumns({ installed_rack_statuses: rackStatuses }),

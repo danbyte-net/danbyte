@@ -3,6 +3,8 @@
 // so a "down" is the same red everywhere it appears. Leaflet-free on purpose:
 // the sidebars import this without dragging the map bundle along.
 
+import type { RiskLevel } from "@/lib/api"
+
 /** Status → CSS color, for inline styles inside divIcon HTML. */
 export const CHECK_COLOR: Record<string, string> = {
   up: "var(--color-emerald-500)",
@@ -19,6 +21,15 @@ export const CHECK_TONE: Record<string, string> = {
   down: "bg-red-500",
   stale: "bg-zinc-400",
   unknown: "bg-zinc-400",
+}
+
+/** Site risk (docs/features/site-overview.md) → the marker's fill. Shown with
+ * the level in words: the marker's tooltip, the cluster's, the legend. */
+export const RISK_COLOR: Record<RiskLevel, string> = {
+  high: "var(--color-red-500)",
+  medium: "var(--color-amber-500)",
+  low: "var(--color-emerald-500)",
+  no_data: "var(--color-zinc-400)",
 }
 
 /** Severity order for roll-ups (worst first). */
@@ -60,7 +71,9 @@ export function dominantColor(
 }
 
 /** The worst status in a set, or null when nothing has one. */
-export function worstCheck(checks: (string | null | undefined)[]): string | null {
+export function worstCheck(
+  checks: (string | null | undefined)[]
+): string | null {
   let worst: string | null = null
   let rank: number = SEVERITY.length
   for (const c of checks) {

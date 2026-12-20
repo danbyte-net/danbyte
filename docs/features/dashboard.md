@@ -47,6 +47,9 @@ The page is a mosaic of tiles:
   KEV) and those new this week (a match first seen in the last 7 days).
   Counts follow your scope; each opens the Vulnerabilities page filtered to
   it. Shows *Vulnerability data is off* while the feature is off.
+- **Site widgets** - **Sites by risk**, **Needs attention**, **Arriving
+  equipment** and **Fullest sites**, from the
+  [Sites overview](site-overview.md). See [Site widgets](#site-widgets).
 - **PRTG widgets** - **Sensor** (one channel of one [PRTG sensor](prtg.md#sensors)
   as a gauge, lookup bar, value or sparkline over 1h, 24h or 7d) and
   **Sensor alarms** (the down and degraded sensors). See
@@ -119,6 +122,26 @@ computes only those keys and returns the others empty. Without `include`
 every key is computed. The counts, the check and alert totals and the
 reachable share always come. An unknown key is a 400.
 
+The [site widgets](#site-widgets) and a map colored by risk read the Sites
+overview instead, in one request for all of them. With none of them placed it
+is not asked for.
+
+## What opens first
+
+The Dashboard link opens the first of these that applies:
+
+1. **Your own choice**: a dashboard you picked with **Open as my dashboard**,
+   or else a layout you saved yourself.
+2. **Your group's**: the [starting dashboard](permissions.md#starting-dashboard)
+   set on a group you are in. With several, the first group by name wins.
+3. **The tenant default**, when an admin set one.
+4. **The built-in layout.**
+
+A dashboard you can no longer see, or one that was deleted, is passed over for
+the next in line. A landing page of your own in your preferences comes before
+your group's dashboard, not before one you picked. **Reset** drops your own
+layout, so your group's dashboard applies again.
+
 ## Customizing it
 
 Click **Edit layout** to rearrange; the dashboard stays clean and read-only
@@ -131,7 +154,7 @@ otherwise. In edit mode each tile gets a drag grip and a remove button.
 | **Drag the ⠿ handle** | Move the widget - it snaps to grid cells and the others re-pack live. |
 | **Drag the corner grip** | Resize - also snapping to cells. Each widget has sensible min/max sizes, so the changelog can go full-width (or near full-screen) while a small gauge can't be stretched into empty border. |
 | **× on a widget** | Removes that widget. |
-| **Reset** | Drops *your* layout: you fall back to the tenant's admin-set default when one exists, else the built-in layout. |
+| **Reset** | Drops *your* layout: you fall back to the next in [what opens first](#what-opens-first). |
 | **Set as new-user default** *(admins)* | Saves your current layout as the starting dashboard for new users of the tenant. (Until 0.17 a layout saved this way was ignored and new users got the built-in one.) |
 
 Widgets cope with their given size: lists and tables scroll inside the tile,
@@ -141,8 +164,8 @@ charts sit centred, and the map / floor plan stretch to fill.
     Your layout (positions **and** sizes) is saved **to your account**, so it
     follows you across browsers and devices. A layout saved before this
     existed is picked up from the browser and adopted automatically - nothing
-    resets. New users start from the tenant's admin-set default (if one is
-    set), otherwise the built-in layout.
+    resets. New users start from their group's dashboard, the tenant's
+    admin-set default or the built-in layout, the first of these that exists.
 
 ## Named dashboards
 
@@ -189,6 +212,21 @@ A scope narrows what the widgets count:
 - **Counts of VLANs, VRFs, cables, interfaces, BGP sessions and static
   routes** stay tenant-wide.
 
+- The **site widgets**, and the levels on a map colored by risk, follow the
+  scope's sites and regions (with their sub-regions) only.
+
+### The built-in Sites dashboard
+
+**Sites** comes with Danbyte, for someone who looks after many sites: the risk
+levels, the sites that need attention, a map colored by risk, arriving
+equipment, the fullest sites, firing alerts and your own tasks. It is in the
+switcher and on **All dashboards** for everyone who may view more than one
+site, and it opens for nobody by itself.
+
+It is read-only. **Duplicate** makes an ordinary private copy to edit and
+share, and **Open as my dashboard** works as on any other. It compares sites,
+so the [working site](../access/working-site.md) does not narrow it.
+
 ### TV mode
 
 **TV** shows the dashboard full screen with nothing else on the page, for a
@@ -210,6 +248,24 @@ stays up for `every` seconds, 10 at the least.
 The figure widgets read the [rollups](monitoring.md#rollups), so they cover
 the whole time frame even beyond the raw results' thirty days.
 
+### Site widgets
+
+They show the figures of the [Sites overview](site-overview.md), by its rules:
+only what you may view counts, and a number you may not see is left out, not
+shown as 0. They need view on sites.
+
+| Widget | What it shows |
+|---|---|
+| **Sites by risk** | How many sites are at High, Medium, Low and No data. Each opens the overview on those sites. |
+| **Needs attention** | The sites at High or Medium, worst first, with their main reasons. Press the level for all of them. |
+| **Arriving equipment** | Planned devices and parts per site with the earliest expected date, late ones first. |
+| **Fullest sites** | Rack space used per site, fullest first. Opens the site's Capacity tab. |
+
+The **Map** widget has **Color by risk** while you edit the layout, off until
+you tick it. The site markers then take the color of the risk level in place
+of their own color and monitoring ring. Hover a marker for the level in words,
+or a cluster for how many sites it holds at each level.
+
 ### Sensor widgets
 
 Both need [PRTG monitoring](prtg.md) to be on.
@@ -226,8 +282,19 @@ switched off, reads *No data*; a device or VM the viewer cannot see reads
 not move reads *Steady over the last …*, a lookup channel shows its state
 timeline.
 
+## API
+
+| Endpoint | |
+|---|---|
+| `GET /api/dashboards/` | The named dashboards you can see. `built_in` beside `results` holds the built-in ones offered to you; they are not in `count`. |
+| `GET /api/dashboards/sites/` | The built-in Sites dashboard. 404 for someone who may view fewer than two sites; changing or deleting it is a 403. |
+| `POST /api/dashboards/sites/duplicate/` | A private copy of it. |
+| `GET /api/dashboards/home/` | `id` of the dashboard that opens first, or null, and `source`: `own`, `group` or null. |
+| `PUT /api/dashboards/home/` | `{"id": ...}` picks one for yourself, `sites` included; null goes back to your own layout. |
+
 ## Related
 
+- [Sites overview](site-overview.md) - where the site widgets' figures come from.
 - [Monitoring](monitoring.md) - where reachability and alert data come from.
 - [Tags & custom fields](tags-and-custom-fields.md) - define the statuses and
   roles that colour your charts.

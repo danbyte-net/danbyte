@@ -157,6 +157,22 @@ Administrators and anyone else granted *change* on **Users**.
 
 Built-in groups can be edited but not deleted.
 
+#### Starting dashboard
+
+**Starting dashboard** on a group is the dashboard its members open first: the
+built-in [Sites dashboard](dashboard.md#the-built-in-sites-dashboard), or a
+named one shared with the whole tenant or with that group. **Tenant default**
+leaves it unset.
+
+- It is set per tenant, for the tenant you are working in. Only someone who
+  manages the whole deployment sees the field or can set it.
+- It gives nobody access. A member who cannot see the dashboard, or a
+  dashboard that was deleted or is no longer shared with the group, falls
+  back to the next in [what opens first](dashboard.md#what-opens-first).
+- A member's own choice or saved layout comes first. Between two groups, the
+  first by name wins.
+- Setting, changing and clearing it are in the [change log](change-log.md).
+
 ### Permissions
 
 A permission is where you decide *who* may do *what*, and optionally *to which
@@ -234,6 +250,8 @@ groups have no export.
 | `POST /api/users/bulk-update/` | `{ids, fields: {is_active}}`; ids are whole numbers |
 | `POST /api/users/bulk-delete/` | `{ids, dry_run}` |
 | `POST /api/groups/bulk-delete/` | `{ids, dry_run}` |
+| `GET /api/groups/start-dashboards/?group=<id>` | `value`, the group's starting dashboard in the active tenant, and `options` to choose from |
+| `PATCH /api/groups/<id>/` | `start_dashboard`: `sites`, a dashboard's id, or null for none. Write-only |
 | `POST /api/object-permissions/bulk-update/` | `{ids, fields}` with `enabled`, `description` |
 | `POST /api/object-permissions/bulk-delete/` | `{ids, dry_run}` |
 

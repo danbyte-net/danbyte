@@ -6,13 +6,14 @@ import { TileBadge } from "@/components/floorplan/tile-badge"
 import { DynamicIcon } from "@/components/dynamic-icon"
 import { readableText } from "@/lib/color"
 import type {
+  RiskLevel,
   SiteMapDevice,
   SiteMapMarker,
   SiteMapProviderNetwork,
   SiteMapSite,
 } from "@/lib/api"
 
-import { CHECK_COLOR } from "./status-colors"
+import { CHECK_COLOR, RISK_COLOR } from "./status-colors"
 
 // The divIcon factories for everything the map pins down - shared by the full
 // /site-map route and the MiniMap so a site looks the same at every size.
@@ -24,6 +25,9 @@ export interface IconOpts {
   /** MiniMap variant: the same full-size pin, but no label chip (a tooltip
    * stands in - a mini-map has no zoom-based label declutter). */
   mini?: boolean
+  /** Sites: fill the pin by this risk instead of the site's own colour, and
+   * drop the monitoring ring, whose red would read as risk. */
+  risk?: RiskLevel
 }
 
 export function escapeHtml(s: string): string {
@@ -47,12 +51,14 @@ function healthRingStyle(check: string | null): string {
 const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/
 
 export function siteIcon(s: SiteMapSite, opts: IconOpts = {}): L.DivIcon {
-  const { selected = false, mini = false } = opts
-  const color = s.color && HEX_COLOR.test(s.color) ? s.color : ""
+  const { selected = false, mini = false, risk } = opts
+  const own = s.color && HEX_COLOR.test(s.color) ? s.color : ""
+  const color = risk ? RISK_COLOR[risk] : own
   // A custom pin color gets a white glyph; the default pin keeps the theme's
   // primary-foreground via CSS. Health rides the ring, not a dot.
   const styleBits =
-    (color ? `background:${color};color:#fff;` : "") + healthRingStyle(s.check)
+    (color ? `background:${color};color:#fff;` : "") +
+    (risk ? "" : healthRingStyle(s.check))
   const style = styleBits ? ` style="${styleBits}"` : ""
   // Every site pin carries a glyph - the custom icon, or a standard building
   // so a site reads as "a building" at a glance rather than a bare dot.

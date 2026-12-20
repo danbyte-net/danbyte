@@ -127,7 +127,8 @@ The same live OSM map (real tiles, your sites/devices, cables, and connection
 arcs) is reused as a compact **MiniMap** wherever a map helps:
 
 - an opt-in **Map** dashboard widget (Add widget → *Map*) with an "Open map →"
-  corner link;
+  corner link, and [Color by risk](dashboard.md#site-widgets) for the site
+  markers;
 - a collapsible strip above the **Circuits** table;
 - an **"On the map"** locator on site and location overviews (the site
   highlighted; every arc and cable drawn, framed on the site and its direct
