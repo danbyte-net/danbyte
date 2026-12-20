@@ -210,11 +210,11 @@ def _scope_params(params) -> dict:
     return out
 
 
-def _apply_scope(scope, devices, ips, prefixes, tenant):
-    """Narrow the three base querysets to a dashboard's scope. A device
-    matches by its own site, role, type and tags; an address by its own
-    site, its prefix's or its device's, and its device's role and type; a
-    prefix by its site and tags. An SLA scope is its members' addresses."""
+def scope_site_ids(scope, tenant) -> list | None:
+    """The sites a scope names, its regions' (with their sub-regions')
+    included; None when it names neither a site nor a region."""
+    if not (scope.get("site") or scope.get("region")):
+        return None
     sites = list(scope.get("site", []))
     if scope.get("region"):
         from .viewsets import _region_and_descendant_ids
@@ -224,9 +224,16 @@ def _apply_scope(scope, devices, ips, prefixes, tenant):
             region_ids.extend(_region_and_descendant_ids(r))
         sites += [str(pk) for pk in Site.objects.filter(
             tenant=tenant, region_id__in=region_ids).values_list("pk", flat=True)]
-        if not sites:
-            sites = ["00000000-0000-0000-0000-000000000000"]
-    if sites:
+    return sites
+
+
+def _apply_scope(scope, devices, ips, prefixes, tenant):
+    """Narrow the three base querysets to a dashboard's scope. A device
+    matches by its own site, role, type and tags; an address by its own
+    site, its prefix's or its device's, and its device's role and type; a
+    prefix by its site and tags. An SLA scope is its members' addresses."""
+    sites = scope_site_ids(scope, tenant)
+    if sites is not None:
         devices = devices.filter(site_id__in=sites)
         ips = ips.filter(
             Q(site_id__in=sites) | Q(prefix__site_id__in=sites)

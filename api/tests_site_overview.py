@@ -147,6 +147,60 @@ class _Base(APITestCase):
         return res.json()["count"]
 
 
+class ScopeTests(_Base):
+    """``?site=`` and ``?region=``, as a dashboard's scope names them."""
+
+    def names(self, **params):
+        res = self.client.get(URL, params)
+        self.assertEqual(res.status_code, 200, res.content)
+        return sorted(r["name"] for r in res.json()["results"])
+
+    def test_sites_and_regions_with_their_sub_regions(self):
+        below = Region.objects.create(tenant=self.tenant, name="Vest", slug="vest",
+                                      parent=self.region)
+        Site.objects.create(tenant=self.tenant, name="Esbjerg", region=below)
+        self.assertEqual(self.names(), ["Aarhus", "Billund", "Esbjerg"])
+        self.assertEqual(self.names(site=self.b.pk), ["Billund"])
+        self.assertEqual(self.names(region=self.region.pk), ["Aarhus", "Esbjerg"])
+        self.assertEqual(self.names(region=below.pk, site=self.b.pk), ["Billund", "Esbjerg"])
+
+    def test_the_numbers_are_those_of_the_whole_page(self):
+        # The lists' helpers read ?site= and ?source= as filters of their own.
+        self.device("old", site=self.a, warranty_end=self.today - timedelta(days=1))
+        InventoryItem.objects.create(site=self.b, name="psu")
+        whole = self.client.get(URL).json()["results"]
+        for params in ({"site": f"{self.a.pk},{self.b.pk}"}, {"source": "os"}):
+            got = self.client.get(URL, params)
+            self.assertEqual((got.status_code, got.json()["results"]), (200, whole))
+        one = self.client.get(URL, {"site": self.b.pk}).json()["results"]
+        self.assertEqual(one, [r for r in whole if r["id"] == str(self.b.pk)])
+
+    def test_it_never_adds_a_site(self):
+        abroad = Region.objects.create(tenant=self.other, name="Abroad", slug="abroad")
+        theirs = Site.objects.create(tenant=self.other, name="Theirs", region=abroad)
+        self.assertEqual(self.names(site=theirs.pk), [])
+        self.assertEqual(self.names(region=abroad.pk), [])
+        self.login(self.member("bo", (ALL_TYPES, [self.a])))
+        self.assertEqual(self.names(site=self.b.pk), [])
+
+    def test_a_bad_id_is_a_400(self):
+        self.assertEqual(self.client.get(URL, {"region": "north"}).status_code, 400)
+
+
+class ArrivingDateTests(_Base):
+    def test_the_date_is_only_of_what_the_reader_may_view(self):
+        late, due = self.today - timedelta(days=3), self.today + timedelta(days=5)
+        self.device("p1", status=self.planned, expected_on=late)
+        InventoryItem.objects.create(site=self.a, name="psu", status=self.planned,
+                                     expected_on=due)
+        # A date left on something installed says nothing.
+        self.device("d1", site=self.b, expected_on=late)
+        self.assertEqual(self.rows()["Aarhus"]["arriving"]["first_expected_on"], str(late))
+        self.assertIsNone(self.rows()["Billund"]["arriving"]["first_expected_on"])
+        self.login(self.member("parts", (("site", "inventoryitem"), [])))
+        self.assertEqual(self.rows()["Aarhus"]["arriving"]["first_expected_on"], str(due))
+
+
 class CountTests(_Base):
     def test_counts_and_planned_equipment(self):
         rack = Rack.objects.create(tenant=self.tenant, name="r1", site=self.a, u_height=10,
@@ -179,7 +233,9 @@ class CountTests(_Base):
         self.assertEqual(row["capacity"], {"used": 2, "total": 10, "pct": 20.0})
         self.assertNotIn("capacity", row["linked"])  # its tab counts the planned ones
         self.assertEqual(row["arriving"],
-                         {"devices": 2, "parts": 3, "late_devices": 1, "late_parts": 1})
+                         {"devices": 2, "parts": 3, "late_devices": 1, "late_parts": 1,
+                          # The PSU's: the earliest of both.
+                          "first_expected_on": str(self.today - timedelta(days=9))})
         self.assertEqual((row["stock"], row["stock_planned"]), (2, 1))
         self.assertEqual(row["coverage"], {"known": 2, "total": 3})
         self.assertTrue(data["planned_devices_marked"])
@@ -462,7 +518,7 @@ class AccessTests(_Base):
                     "coverage"):
             self.assertIsNone(row[key], key)
         self.assertEqual(row["arriving"], {"devices": None, "parts": None, "late_devices": 0,
-                                           "late_parts": 0})
+                                           "late_parts": 0, "first_expected_on": None})
         self.assertEqual(row["risk"], {"level": "no_data", "reasons": [
             {"code": "not_visible", "level": "no_data", "count": None, "linked": False}]})
         self.assertNotIn("cve", str(row["linked"]))

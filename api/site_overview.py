@@ -17,16 +17,19 @@ same for three sites and for a thousand.
   metric is also counted as its list does. ``linked`` names the ones where
   both agree; the page leaves the rest unlinked.
 * **The working site** does not narrow it: the page compares sites, as the
-  Sites list does.
+  Sites list does. ``?site=`` and ``?region=`` do (comma-separated ids, as a
+  dashboard's scope): the same rows, only fewer of them.
 """
 from __future__ import annotations
 
+import copy
 from collections import defaultdict
 
 from django.core.exceptions import EmptyResultSet
 from django.db import connections
-from django.db.models import Case, Count, Q, Sum, Value, When
+from django.db.models import Case, Count, Min, Q, Sum, Value, When
 from django.db.models.functions import Coalesce
+from django.http import QueryDict
 
 from auth_api import rbac, working_site
 
@@ -63,6 +66,23 @@ def site_overview(request, tenant) -> dict:
     }
 
 
+def viewable_sites(user, tenant):
+    """The sites the working-site switcher offers: those the reader may view,
+    cut to the ones their grants reach."""
+    from .models import Site
+
+    if working_site.scope(user, tenant) == set():
+        # No grant on anything at a site: just the sites themselves.
+        return rbac.restrict_queryset(
+            Site.objects.filter(tenant=tenant), user, tenant, "site", "view")
+    return working_site.choices(user, tenant)
+
+
+def sees_many_sites(user, tenant) -> bool:
+    """The reader has sites to compare: more than one in their overview."""
+    return len(viewable_sites(user, tenant).order_by().values_list("pk")[:2]) > 1
+
+
 def _pct(part, whole) -> float | None:
     return round(100 * part / whole, 1) if whole else None
 
@@ -85,9 +105,21 @@ def _grouped(rows, keys) -> list[tuple]:
                   params, rows.db)
 
 
+def _without_query(request):
+    """The same request and reader with an empty query string. The lists'
+    own scoping helpers read ``?site=`` and the like as their filter, one id
+    at a time; here the scope only says which rows come back."""
+    inner = copy.copy(request._request)
+    inner.GET = QueryDict()
+    out = copy.copy(request)
+    out._request = inner
+    return out
+
+
 class _Overview:
     def __init__(self, request, tenant):
-        self.request = request
+        self.params = request.query_params
+        self.request = _without_query(request)
         self.tenant = tenant
         self.user = request.user
         self.reach: dict[str, object] = {}
@@ -122,14 +154,12 @@ class _Overview:
         return False
 
     def sites(self):
-        from .models import Site
+        from .dashboard_views import _scope_params, scope_site_ids
 
-        # The sites the working-site switcher offers: those the reader may
-        # view, cut to the ones their grants reach.
-        qs = working_site.choices(self.user, self.tenant)
-        if working_site.scope(self.user, self.tenant) == set():
-            # No grant on anything at a site: just the sites themselves.
-            qs = self.visible(Site.objects.filter(tenant=self.tenant), "site")
+        qs = viewable_sites(self.user, self.tenant)
+        named = scope_site_ids(_scope_params(self.params), self.tenant)
+        if named is not None:
+            qs = qs.filter(pk__in=named)
         return qs.select_related("region")
 
     # ─── One grouped read per subject ────────────────────────────────────
@@ -153,6 +183,7 @@ class _Overview:
             known=Count("pk", filter=installed_q() & ~Q(software_version="")),
             planned=Count("pk", filter=planned_q()),
             late=Count("pk", filter=late_q()),
+            first=Min("expected_on", filter=planned_q()),
         ):
             self.devices[r["site_id"]] = r
 
@@ -214,6 +245,7 @@ class _Overview:
             stock_planned=Count("pk", filter=stock & planned_q()),
             planned=Count("pk", filter=planned_q()),
             late=Count("pk", filter=late_q()),
+            first=Min("expected_on", filter=planned_q()),
         ):
             self.parts[r["site_id"]] = r
 
@@ -362,7 +394,7 @@ class _Overview:
             return n
 
         sees_devices = self.reaches(sid, "device")
-        dev = self.devices.get(sid) or dict.fromkeys(("installed", "known", "planned", "late"), 0)
+        dev = self.devices.get(sid) or dict.fromkeys(("installed", "known", "planned", "late", "first"), 0)
         devices = put("devices", dev["installed"], dev["installed"]) if sees_devices else None
         coverage = ({"known": dev["known"], "total": dev["installed"]} if sees_devices else None)
 
@@ -376,7 +408,7 @@ class _Overview:
                 linked.append("capacity")
 
         part = self.parts.get(sid) or dict.fromkeys(
-            ("stock", "stock_planned", "planned", "late"), 0)
+            ("stock", "stock_planned", "planned", "late", "first"), 0)
         sees_items = self.reaches(sid, "inventoryitem")
         stock = put("stock", part["stock"], part["stock"]) if sees_items else None
         arriving = {
@@ -385,6 +417,9 @@ class _Overview:
             "parts": part["planned"] if sees_items or self.reaches(sid, "module") else None,
             "late_devices": dev["late"] if sees_devices else 0,
             "late_parts": part["late"],
+            "first_expected_on": min(
+                (d for d in (dev["first"] if sees_devices else None, part["first"]) if d),
+                default=None),
         }
 
         sees_hosts = self.reaches(sid, "device", "virtualmachine")
