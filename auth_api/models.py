@@ -191,6 +191,42 @@ class GroupStartDashboard(TimestampedModel):
         return self.group.name
 
 
+class SiteAccessGroup(TimestampedModel):
+    """A group made by the local IT setup (``auth_api.site_access``): the group
+    of one site, or the tenant's Head office when ``site`` is null.
+
+    Groups are deployment-wide and found again by this row, never by name: two
+    tenants may each have a site "North", and a group somebody made by hand may
+    already be called "North IT". It gives nobody access; the grants do.
+    """
+
+    group = models.OneToOneField(
+        "auth.Group", on_delete=models.CASCADE, related_name="site_access"
+    )
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="site_access_groups"
+    )
+    # CASCADE, not SET_NULL: a deleted site's group must not read as Head office.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="access_groups",
+    )
+
+    class Meta:
+        verbose_name = "site access group"
+        verbose_name_plural = "site access groups"
+        ordering = ["group__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "site"], nulls_distinct=False,
+                name="uniq_site_access_group",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.group.name
+
+
 class ObjectPermission(TimestampedModel):
     """A grant: a set of *actions* over a set of *object types*,
     optionally narrowed by *constraints* (a queryset filter) and scoped to

@@ -12,8 +12,8 @@ the right its settings page takes:
   (``can_manage_admin`` in the active tenant), stored in
   ``TenantSettings.onboarding_state``.
 
-Nothing here holds a secret. The wizard's other steps (first site, packs,
-integrations) call the endpoints their own pages use.
+Nothing here holds a secret. The wizard's other steps (first site, who
+manages the sites, packs, integrations) call the endpoints their own pages use.
 
 ``/api/setup/checklist/`` is the getting-started list (core.setup_checklist).
 """
@@ -84,6 +84,11 @@ def setup_payload(request) -> dict:
         steps.append("use")
     if add_site:
         steps.append("site")
+    from auth_api.site_access import choice_of, may_set_up
+
+    access = may_set_up(user, tenant)
+    if access:
+        steps.append("access")
     if tenant is not None:
         from api.model_pack_install import may_install
 
@@ -113,6 +118,7 @@ def setup_payload(request) -> dict:
             "has_sites": has_sites,
             "interests": [i for i in state.get("interests") or [] if i in INTEREST_IDS],
             "netbox_import": bool(state.get("netbox_import")),
+            "site_access": choice_of(state) if access else None,
         }
     return out
 
