@@ -296,6 +296,8 @@ DEVICE = ReportType(
                 "face",
                 "serial_number",
                 "asset_tag",
+                "expected_on",
+                "order_ref",
                 "primary_ip",
                 "oob_ip",
                 "software_version",

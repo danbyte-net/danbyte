@@ -23,7 +23,8 @@ detail page.
 4. Optionally set the **site**, **location**, [**room**](rooms.md), **role**, **platform**,
    **software version** (see
    [Software target](../features/lifecycle.md#software-target)), **cluster**,
-   **status**, **serial number**, **asset tag** and **warranty end**
+   **status**, **serial number**, **asset tag**, **order reference**,
+   **expected on** and **warranty end**
    (see [Support & warranty coverage](../features/support-coverage.md)).
 5. Optionally fill the **built-in extras** - **comments**, **airflow**,
    **cooling method** and **latitude / longitude**. Which optional fields appear is controlled by your
@@ -34,6 +35,18 @@ detail page.
    gets, in order. Both are written with the first save. **Add device** on a
    device profile's page opens this form with that profile already picked.
 7. Save.
+
+### Equipment on order
+
+**Order reference** (any text) and **Expected on** are on the device form, in
+CSV import and export, and can be changed through
+[planned changes](../features/planning.md). **Expected on** is also a column of
+the Devices list, hidden until ticked. While the device's status is marked
+[Planned](../features/catalogs-and-settings.md#statuses) it is arriving: the
+**Arrival** filter reads **Due**, or **Late** once the day has passed; the
+column marks the late ones. `?f_expected_on=due,late` is the same filter in the
+API, and `arrival` on a device its read-only answer. The
+[Sites overview](../features/site-overview.md) counts them per site.
 
 ### Adding many devices at once
 
@@ -180,7 +193,7 @@ The default tab lays the device's facts out in cards:
 | -------------- | ------------------------------------------------------------ |
 | **Device**     | name, status, role, platform (with the software version, [where it came from](../features/lifecycle.md#where-the-running-version-comes-from) and the platform's target) and its **OS support** bar, description, comments |
 | **Cooling path** | shown once the device has a cooling intake or outflow: each intake's path from source through any CDU, each hop a link - see [Cooling](../features/cooling.md#cooling-path) |
-| **Hardware**   | device type and its **Hardware support** bar, **Support coverage**, serial number, asset tag, warranty end, height (U), **Size** (W × H × D, see [Size](#size)), airflow and cooling - each the device's own, else its type's marked *(from type)* - and for a device with antennas one **Antennas** line - count, type, gain, bands, connector - linking to the Hardware pane |
+| **Hardware**   | device type and its **Hardware support** bar, **Support coverage**, serial number, asset tag, warranty end, **Expected on** and **Order reference** when set, height (U), **Size** (W × H × D, see [Size](#size)), airflow and cooling - each the device's own, else its type's marked *(from type)* - and for a device with antennas one **Antennas** line - count, type, gain, bands, connector - linking to the Hardware pane |
 | **Location**   | site, location, [room](rooms.md), rack, position, face - or [cabinet](cabinets.md#mounting-devices), rail and offset - and coordinates |
 | **Management** | cluster, primary IP, its DNS name, and IP / interface counts |
 | **Support contracts** | shown once a contract covers the device: each contract with its manufacturer, service level, end and state |

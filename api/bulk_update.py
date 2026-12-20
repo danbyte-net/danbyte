@@ -47,20 +47,24 @@ class FieldWriteAllowList:
     editable_str_fields: tuple = ()
     editable_bool_fields: tuple = ()
     editable_int_fields: tuple = ()
+    editable_date_fields: tuple = ()
     editable_fk_fields: dict = {}
 
     bulk_str_fields: tuple = ()
     bulk_bool_fields: tuple = ()
     bulk_int_fields: tuple = ()          # nullable ints
+    bulk_date_fields: tuple = ()         # nullable dates, "YYYY-MM-DD"
     bulk_fk_fields: dict = {}            # "vlan_id" → tenant-scoped model
 
     @classmethod
     def field_write_allow_list(cls) -> dict:
-        """``{"str": (...), "bool": (...), "int": (...), "fk": {...}}``."""
+        """``{"str": (...), "bool": (...), "int": (...), "date": (...),
+        "fk": {...}}``."""
         return {
             "str": (*cls.editable_str_fields, *cls.bulk_str_fields),
             "bool": (*cls.editable_bool_fields, *cls.bulk_bool_fields),
             "int": (*cls.editable_int_fields, *cls.bulk_int_fields),
+            "date": (*cls.editable_date_fields, *cls.bulk_date_fields),
             "fk": {**cls.editable_fk_fields, **cls.bulk_fk_fields},
         }
 
@@ -135,7 +139,8 @@ class BulkUpdateMixin(FieldWriteAllowList):
             raise ValidationError({"fields": "Provide at least one field to update."})
 
         spec = self.bulk_update_allow_list()
-        allowed = {*spec["str"], *spec["bool"], *spec["int"], *spec["fk"]}
+        allowed = {*spec["str"], *spec["bool"], *spec["int"], *spec["date"],
+                   *spec["fk"]}
         tag_keys = {"add_tag_ids", "remove_tag_ids"} if self.bulk_tags else set()
         if self.bulk_cf_model:
             tag_keys.add("custom_fields")
@@ -189,7 +194,8 @@ class BulkUpdateMixin(FieldWriteAllowList):
                 if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
                     raise ValidationError({k: "Must be an integer or null."})
                 updates[k] = v
-        for k in spec["fk"]:
+        # The serializer's own date field parses it, below.
+        for k in (*spec["date"], *spec["fk"]):
             if k in fields:
                 updates[k] = fields[k] or None
         # Lengths, ranges, choices and tenant-scoped relations as the edit

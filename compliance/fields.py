@@ -160,6 +160,9 @@ def _static_fields(object_type: str) -> list[FieldDef]:
             _presence("primary_ip", "Primary IP"),
             FieldDef(key="warranty_end", label="Warranty end", kind="date",
                      path="warranty_end", text=False),
+            FieldDef(key="expected_on", label="Expected on", kind="date",
+                     path="expected_on", text=False),
+            _s("order_ref", "Order reference"),
             tags, *_profiles("device"),
         ]
     if object_type == "virtualmachine":

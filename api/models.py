@@ -2983,6 +2983,14 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
         null=True, blank=True,
         help_text="Last day of the hardware warranty.",
     )
+    expected_on = models.DateField(
+        "expected on", null=True, blank=True,
+        help_text="When it should arrive, while its status is a planned one.",
+    )
+    order_ref = models.CharField(
+        "order reference", max_length=128, blank=True, default="", db_default="",
+        help_text="The purchase order or order number it came on.",
+    )
     description = models.TextField(blank=True)
     primary_ip = models.ForeignKey(
         "IPAddress",
@@ -5237,6 +5245,14 @@ class InventoryItem(TimestampedModel, CustomFieldsMixin, TaggableMixin):
     accessory_type = models.ForeignKey(
         "AccessoryType", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="inventory_items",
+    )
+    expected_on = models.DateField(
+        "expected on", null=True, blank=True,
+        help_text="When it should arrive, while its status is a planned one.",
+    )
+    order_ref = models.CharField(
+        "order reference", max_length=128, blank=True, default="", db_default="",
+        help_text="The purchase order or order number it came on.",
     )
 
     class Meta:
@@ -12768,6 +12784,9 @@ class InventoryEntry(models.Model):
     description = models.CharField(max_length=255)
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
+    #: An item's arrival (a module in a bay has none).
+    expected_on = models.DateField(null=True)
+    order_ref = models.CharField(max_length=128, default="", db_default="")
 
     class Meta:
         managed = False

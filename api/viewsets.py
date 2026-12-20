@@ -4332,8 +4332,9 @@ class DeviceViewSet(
     editable_str_fields = (
         "description", "comments", "serial_number", "asset_tag", "airflow",
         "cooling_method",
-        "software_version",
+        "software_version", "order_ref",
     )
+    editable_date_fields = ("expected_on",)
     editable_fk_fields = {
         "status_id": Status, "role_id": DeviceRole, "platform_id": Platform,
         "site_id": Site, "location_id": Location, "room_id": Room, "rack_id": Rack,
@@ -5256,7 +5257,8 @@ class DeviceViewSet(
             s = self.request.query_params.get("search", "").strip()
             if s:
                 qs = (qs.filter(name__icontains=s) | qs.filter(serial_number__icontains=s)
-                      | qs.filter(asset_tag__icontains=s) | qs.filter(description__icontains=s)) | qs.filter(cf_text_q(qs.model, s))
+                      | qs.filter(asset_tag__icontains=s) | qs.filter(order_ref__icontains=s)
+                      | qs.filter(description__icontains=s)) | qs.filter(cf_text_q(qs.model, s))
             # The with_vc picker reads each device's chassis - pull it in one join.
             if self.request.query_params.get("with_vc") == "1":
                 qs = qs.select_related("virtual_chassis")
@@ -7094,14 +7096,15 @@ class InventoryItemViewSet(InventoryMoveMixin, _DevicePortViewSet):
     # one item at a time (it is unique per interface).
     bulk_str_fields = (
         "description", "part_id", "serial_number", "asset_tag",
-        "kind", "media", "speed", "standard", "connector",
+        "kind", "media", "speed", "standard", "connector", "order_ref",
     )
+    bulk_date_fields = ("expected_on",)
     bulk_int_fields = ("capacity_bytes", "wavelength_nm", "reach_m")
     bulk_fk_fields = {"status_id": Status}
 
     # ``picker=1`` from the transceiver picker: the full row is light enough.
     extra_query_params = ("picker",)
-    search_extra = ("serial_number", "part_id", "asset_tag")
+    search_extra = ("serial_number", "part_id", "asset_tag", "order_ref")
 
     def get_queryset(self):
         # ``kind=transceiver`` and ``in_port=false``: the set-transceiver
