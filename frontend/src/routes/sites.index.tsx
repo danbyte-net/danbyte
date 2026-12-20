@@ -3,6 +3,7 @@ import { TableActions } from "@/components/table-actions"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
+import type { ReactNode } from "react"
 
 import { type Site } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -15,14 +16,43 @@ import {
 } from "@/components/monitoring/sla-status"
 import { ListPageShell } from "@/components/list-page-shell"
 import { useUrlTableFilters } from "@/components/table-filters"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { SitesOverview } from "@/components/sites-overview"
 import { SiteDeleteDialog } from "@/components/site-delete-dialog"
 import { SiteBulkBar } from "@/components/site-bulk-bar"
 import { useMe } from "@/lib/use-me"
-import { useUrlSearch } from "@/lib/url-filters"
+import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/sites/")({ component: SitesPage })
 
+type View = "list" | "overview"
+
+const VIEWS = [
+  { value: "list", label: "List" },
+  { value: "overview", label: "Overview" },
+] as const
+
 function SitesPage() {
+  const search = useListSearch()
+  const write = useSearchWriter()
+  const view: View = search.view === "overview" ? "overview" : "list"
+  // A view's filters are its own: switching starts clean.
+  const viewSwitch = (
+    <SegmentedTabs<View>
+      label="Site views"
+      value={view}
+      onValueChange={(v) => write(() => (v === "list" ? {} : { view: v }))}
+      items={VIEWS}
+    />
+  )
+  return view === "overview" ? (
+    <SitesOverview viewSwitch={viewSwitch} />
+  ) : (
+    <SitesList viewSwitch={viewSwitch} />
+  )
+}
+
+function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Site | null>(null)
   const [selectedRows, setSelectedRows] = useState<Site[]>([])
@@ -99,6 +129,7 @@ function SitesPage() {
       }
       actions={
         <>
+          {viewSwitch}
           <AvailabilityFramePicker value={sla.frame} onChange={sla.setFrame} />
           <TableActions ioType="site" />
         </>
