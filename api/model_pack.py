@@ -554,10 +554,14 @@ def _map_modules(dt, modules, notes) -> tuple[dict, dict]:
         if anchored and bay not in anchored:
             notes.append(f"renders.modules.{bay}: the model has no bay:{bay}.")
             continue
-        hits = list(ModuleType.objects.filter(tenant_id=dt.tenant_id, part_number=pn)[:20])
+        # A site's local copy follows its origin: never the one picked.
+        mts = ModuleType.objects.filter(tenant_id=dt.tenant_id, copied_from__isnull=True)
+        hits = list(mts.filter(part_number=pn)[:20])
         if not hits:
             # A module type without a part number is named by its model.
-            hits = list(ModuleType.objects.filter(tenant_id=dt.tenant_id, name=pn)[:20])
+            hits = list(mts.filter(name=pn)[:20])
+        if len(hits) > 1:
+            hits = [m for m in hits if m.owning_site_id is None] or hits
         if len(hits) > 1:
             own = [m for m in hits if m.manufacturer_id == dt.manufacturer_id]
             hits = own or hits
@@ -801,12 +805,18 @@ def _match(model_cls, tenant, data):
     and part number - or, without a part number, the same name; failing
     both, a type with no part number named after the pack's model or part
     number. Returns
-    (type, None) or (None, why-not) when ambiguous."""
+    (type, None) or (None, why-not) when ambiguous.
+
+    A site's local copy of a type (``copied_from`` set) is never the match:
+    it follows its origin and the import leaves it alone (``followers``).
+    Of the rest, a global entry wins over site-local ones, so a site that
+    made its own type with the same part number doesn't stop the update."""
     mfr = str(data.get("manufacturer") or "").strip()
     pn = str(data.get("part_number") or "").strip()
     name = str(data.get("model") or "").strip()
-    qs = model_cls.objects.filter(tenant=tenant, manufacturer__name__iexact=mfr)
-    hits = list(qs.filter(part_number=pn)[:2]) if pn else list(qs.filter(name=name)[:2])
+    qs = model_cls.objects.filter(tenant=tenant, manufacturer__name__iexact=mfr,
+                                  copied_from__isnull=True)
+    hits = _prefer_global(qs.filter(part_number=pn) if pn else qs.filter(name=name))
     if not hits and pn:
         # A type made by hand before packs carried part numbers: no part
         # number of its own, and the pack's model or part number as its name
@@ -817,10 +827,30 @@ def _match(model_cls, tenant, data):
         same = Q(name__iexact=name) | Q(name__iexact=pn)
         if any(f.name == "model" for f in model_cls._meta.fields):
             same |= Q(model__iexact=name) | Q(model__iexact=pn)
-        hits = list(qs.filter(part_number="").filter(same)[:2])
+        hits = _prefer_global(qs.filter(part_number="").filter(same))
     if len(hits) > 1:
         return None, f"more than one {mfr} type has part number {pn or name} - skipped."
     return (hits[0] if hits else None), None
+
+
+def _prefer_global(qs) -> list:
+    """Up to two rows of ``qs``, the global ones (no owning site) when any."""
+    from django.db.models import F
+
+    rows = list(qs.order_by(F("owning_site_id").asc(nulls_first=True), "pk")[:3])
+    glob = [r for r in rows if r.owning_site_id is None]
+    return (glob or rows)[:2]
+
+
+def followers(obj) -> list[str]:
+    """The note naming ``obj``'s local copies, which an import never changes."""
+    copies = list(obj.local_copies.select_related("owning_site").order_by("name")[:6])
+    if not copies:
+        return []
+    names = [f"{c.name} ({c.owning_site.name})" if c.owning_site else c.name
+             for c in copies[:5]]
+    more = ", …" if len(copies) > 5 else ""
+    return [f"local copies not updated: {', '.join(names)}{more}."]
 
 
 def apply_rack_mount(dt, data: dict) -> list[str]:
@@ -1114,6 +1144,7 @@ def import_pack(tenant, files: PackFiles, *, dry_run: bool = True,
                 # YAML; what was changed here stays (api.model_pack_update).
                 upd = update_type(obj, data, kind=kind, pack=pack, overwrite=overwrite)
                 tr.notes += upd.notes
+                tr.notes += followers(obj)
                 tr.changes = upd.changes
                 if not dry_run:
                     tr.id = str(obj.pk)
