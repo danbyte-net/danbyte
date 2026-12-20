@@ -146,11 +146,6 @@ def _plan(tenant, sites, see, head_office) -> list[_Row]:
         if group is not None:
             name = group.name
             sees, edits = _reach(group, tenant, site)
-            if site and not edits:
-                notes.append("Can't edit its site.")
-            if sees != want:
-                notes.append("Sees all sites." if sees == "all" else
-                             "Sees only its own site." if site else "Can't see all sites.")
         else:
             base = f"{site.name} IT" if site else HEAD_OFFICE
             name = _free_name(base, tenant, taken)

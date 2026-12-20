@@ -207,12 +207,12 @@ class SetUpTests(_Base):
         self.send(sites=[str(self.north.id)], see="all")
         before = self.snapshot()["grants"]
         row = self.send(sites=[str(self.north.id)], see="own", preview=True)["groups"][0]
-        self.assertEqual((row["sees"], row["notes"]), ("all", ["Sees all sites."]))
+        self.assertEqual((row["action"], row["sees"], row["edits"]), ("reuse", "all", True))
         self.send(sites=[str(self.north.id)], see="own")
         self.assertEqual(self.snapshot()["grants"], before)
         self.group_of(self.north).object_permissions.all().delete()
         row = self.send(sites=[str(self.north.id)], preview=True)["groups"][0]
-        self.assertEqual(row["notes"], ["Can't edit its site.", "Sees only its own site."])
+        self.assertEqual((row["action"], row["sees"], row["edits"]), ("reuse", "own", False))
 
     def test_same_site_name_in_two_tenants(self):
         self.send(sites=[str(self.north.id)])
