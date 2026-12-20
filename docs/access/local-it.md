@@ -30,7 +30,8 @@ does not get the step, the button or the tick box.
 
 They are ordinary groups: rename them, change their permissions or delete them
 under **Groups** and **Permissions**. Nobody is added to a group. Add people on
-the **Users** page, or map a directory group under LDAP or single sign-on.
+the **Users** page, or let a directory or SSO group fill them ([From AD or
+SSO](#from-ad-or-sso)).
 Until every group made here has somebody in it, **Getting started** lists *Add
 people to your site groups*.
 
@@ -40,6 +41,34 @@ Group names are unique across the deployment. When `North IT` is taken, by
 another tenant's site or by a group somebody made, the new group is called
 `North IT (<tenant>)`, then `North IT (<tenant>) 2`. The group that has the
 name is not touched.
+
+## From AD or SSO {#from-ad-or-sso}
+
+A site group can take its members from a group in your directory (LDAP /
+Active Directory) or a group your SSO provider asserts, for example
+`CN=AD-Site-North-IT,OU=Groups,DC=example,DC=com` → `North IT`.
+
+- **Map it** on the site's **Access** tab under **Directory groups**: **Add
+  mapping**, pick the source, the site's group or Head office, and type the DN
+  or the SSO group value. **Set up local IT** and the setup step also take a
+  directory group per row, made in the same save. Under LDAP and single sign-on
+  settings these are ordinary [group mappings](../features/permissions.md#company-directory-ldap-active-directory).
+- **How it syncs.** At every sign-in the person's Danbyte groups are replaced
+  by the groups their directory or SSO groups map to. In the North and South
+  groups, they edit both sites; in the Head office group, every site. Out of a
+  directory group, they lose the site group at their next sign-in.
+- **Fail closed.** Only mapped groups grant anything. A directory group that
+  is missing, renamed, or not in the sign-in grants nothing, and an SSO sign-in
+  without a groups claim leaves the person in no site group. A tenant's own
+  directory or SSO provider only fills groups whose permissions all stay in
+  that tenant: one given a wider permission later is skipped at sign-in, and
+  another tenant's directory or provider never fills this tenant's groups.
+
+The sources offered are the ones you may manage on their settings page: the
+deployment directory and SSO providers take a deployment administrator, the
+tenant's own directory its administrator. A source that is not set up is not
+shown. A DN or group value maps to one group per source. Mappings that grant
+superuser stay on the settings page.
 
 ## Running it again
 
@@ -81,4 +110,12 @@ groups stay.
 | Request | Body | Answer |
 |---|---|---|
 | `GET` | - | `{see, head_office, sites: [{id, name, group}]}`. `see` is `all` or `own` in a tenant that chose local IT, else null. |
-| `POST` | `sites` (ids, or `"all"`), `see` (`all`, the default, or `own`), `head_office` (bool), `preview` (bool: change nothing), `remember` (bool, default true: new sites get a group by default), `mode` (`local`, the default, or `one`: make nothing and forget the choice), `new_site` (a name, with `preview` only) | `{preview, groups: [{action, kind, site, group_id, name, sees, edits, notes}], changes}`. `action` is `create` or `reuse`; `changes` is what happens to new sites. `400` with a message per field, `403` without the rights, `409` when a group changed at the same moment. Nothing is saved then. |
+| `POST` | `sites` (ids, or `"all"`), `see` (`all`, the default, or `own`), `head_office` (bool), `preview` (bool: change nothing), `remember` (bool, default true: new sites get a group by default), `mode` (`local`, the default, or `one`: make nothing and forget the choice), `new_site` (a name, with `preview` only), `directory` (`{source, groups: {<site id> or head_office: DN or value}}`, optional) | `{preview, groups: [{action, kind, site, group_id, name, sees, edits, notes, directory}], changes}`. `action` is `create` or `reuse`; `directory` is `{value, action, taken_by}` with `create`, `reuse` or `taken` (mapped to another group); `changes` is what happens to new sites. `400` with a message per field, also when a directory group is taken, `403` without the rights, `409` when a group changed at the same moment. Nothing is saved then. |
+
+`/api/rbac/site-access/directory/`, for the sources the caller may manage:
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET` | `?site=<id>` (optional: that site's group and Head office) | `{sources: [{id, kind, name}], groups: [{id, name, kind, site, mappings: [{id, source, source_name, value}]}]}`. A source id is `ldap`, `tenant_ldap` or `sso:<provider id>`. Empty for someone who may manage none. |
+| `POST` | `source`, `group_id` (a site group of this tenant), `value` (a full DN for LDAP) | The mapping, `201`. `400` with a message per field. |
+| `DELETE` | `directory/<mapping id>/` | `204`, or `404` for a mapping that is not here. |

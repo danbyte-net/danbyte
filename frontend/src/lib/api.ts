@@ -702,6 +702,37 @@ export interface SiteAccessRequest {
   remember?: boolean
   /** Preview only: a site that isn't made yet. */
   new_site?: string
+  /** A directory or SSO group to map to each group: keyed by site id or
+   * `head_office`. */
+  directory?: { source: string; groups: Record<string, string> }
+}
+
+/** Where a directory or SSO group comes from (`/api/rbac/site-access/directory/`):
+ * `ldap`, `tenant_ldap` or `sso:<provider id>`. */
+export interface SiteAccessSource {
+  id: string
+  kind: "ldap" | "sso"
+  name: string
+}
+
+export interface SiteAccessMapping {
+  /** `ldap:<pk>` or `sso:<pk>`. */
+  id: string
+  source: string
+  source_name: string
+  value: string
+}
+
+export interface SiteAccessDirectory {
+  /** Configured sources the caller may manage; empty when none. */
+  sources: SiteAccessSource[]
+  groups: {
+    id: number
+    name: string
+    kind: "site" | "head_office"
+    site: { id: string; name: string } | null
+    mappings: SiteAccessMapping[]
+  }[]
 }
 
 export interface SiteAccessResult {
@@ -715,6 +746,12 @@ export interface SiteAccessResult {
     sees: SiteAccessSee
     edits: boolean
     notes: string[]
+    /** With a `directory` request: its group for this row. */
+    directory?: {
+      value: string
+      action: "create" | "reuse" | "taken"
+      taken_by: string | null
+    } | null
   }[]
   changes: string[]
 }

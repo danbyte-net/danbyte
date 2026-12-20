@@ -126,6 +126,19 @@ describe("siteAccessRequest", () => {
       head_office: false,
     })
   })
+  it("sends the typed directory groups with local IT", () => {
+    const d = {
+      ...initialDraft(STATE),
+      siteAccess: "local" as const,
+      directory: { source: "ldap", groups: { n: "CN=N,DC=a", s: "" } },
+    }
+    expect(siteAccessRequest(d, STATE)).toEqual({
+      sites: "all",
+      see: "all",
+      head_office: false,
+      directory: { source: "ldap", groups: { n: "CN=N,DC=a" } },
+    })
+  })
   it("starts from the tenant's choice and can forget it", () => {
     const chosen: SetupState = {
       ...STATE,

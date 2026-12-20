@@ -17,12 +17,23 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 
 import {
+  NO_DIRECTORY,
   afterSiteAccess,
   applySiteAccess,
+  directoryRequest,
+  useSettled,
   useSiteAccess,
+  useSiteAccessDirectory,
   useSiteAccessPreview,
 } from "./site-access"
-import { SiteAccessOptions, SiteAccessPreviewList } from "./site-access-fields"
+import type { DirectoryDraft } from "./site-access"
+import {
+  DirectorySourceSelect,
+  SiteAccessOptions,
+  SiteAccessPreviewList,
+  directoryChanges,
+  directoryTaken,
+} from "./site-access-fields"
 
 /** **Set up local IT** on the Sites page: the setup window's step for the
  * sites picked here - the table's selection, else all. */
@@ -64,6 +75,9 @@ function Body({
   )
   const [seePick, setSee] = useState<SiteAccessSee | null>(null)
   const [headOffice, setHeadOffice] = useState(false)
+  const [directory, setDirectory] = useState<DirectoryDraft>(NO_DIRECTORY)
+  const sources = useSiteAccessDirectory(undefined).data?.sources ?? []
+  const settled = useSettled(directory)
 
   const data = state.data
   const picked = sites ?? data?.sites.map((s) => s.id) ?? []
@@ -72,12 +86,15 @@ function Body({
     sites: [...picked].sort(),
     see,
     head_office: headOffice,
+    directory: directoryRequest(settled),
   }
   const asks = !!data && (picked.length > 0 || headOffice)
   const preview = useSiteAccessPreview(asks ? body : null)
   const made =
     preview.data?.groups.filter((g) => g.action === "create").length ?? 0
-  const changes = made + (preview.data?.changes.length ?? 0)
+  const changes =
+    made + directoryChanges(preview.data) + (preview.data?.changes.length ?? 0)
+  const taken = directoryTaken(preview.data)
 
   const m = useMutation({
     mutationFn: () => applySiteAccess(body),
@@ -118,14 +135,33 @@ function Body({
         headOffice={headOffice}
         onHeadOffice={setHeadOffice}
       />
-      {asks && <SiteAccessPreviewList preview={preview} />}
+      <DirectorySourceSelect
+        sources={sources}
+        value={directory.source}
+        onChange={(source) => setDirectory({ ...directory, source })}
+      />
+      {asks && (
+        <SiteAccessPreviewList
+          preview={preview}
+          directory={directory}
+          sources={sources}
+          onDirectory={setDirectory}
+        />
+      )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
         <Button
           type="submit"
-          disabled={!asks || !preview.ready || !changes || m.isPending}
+          disabled={
+            !asks ||
+            !preview.ready ||
+            settled !== directory ||
+            !changes ||
+            taken ||
+            m.isPending
+          }
         >
           {m.isPending
             ? "Creating…"

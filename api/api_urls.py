@@ -61,6 +61,10 @@ from auth_api.people_api import (
     PersonDetail,
 )
 from auth_api.site_access import site_access
+from auth_api.site_access_directory import (
+    site_access_directory,
+    site_access_directory_mapping,
+)
 from auth_api.sso_admin import IdentityProviderViewSet, SsoGroupMappingViewSet
 from auth_api.sso_api import (
     sso_acs,
@@ -700,6 +704,10 @@ urlpatterns = [
     path("rbac/object-types/", rbac_object_types, name="rbac-object-types"),
     path("rbac/site-role/", create_site_role, name="rbac-site-role"),
     path("rbac/site-access/", site_access, name="rbac-site-access"),
+    path("rbac/site-access/directory/", site_access_directory,
+         name="rbac-site-access-directory"),
+    path("rbac/site-access/directory/<str:ref>/", site_access_directory_mapping,
+         name="rbac-site-access-directory-mapping"),
     path("users/<int:user_id>/access-summary/", user_access_summary,
          name="user-access-summary"),
     # Tenant members for pickers outside user administration. The literal

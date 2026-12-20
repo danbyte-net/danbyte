@@ -19,6 +19,11 @@ import type {
   SiteAccessSee,
 } from "@/lib/api"
 import type { IntegrationSettings } from "@/components/settings/integration-catalog"
+import {
+  NO_DIRECTORY,
+  directoryRequest,
+} from "@/components/site-access/site-access"
+import type { DirectoryDraft } from "@/components/site-access/site-access"
 
 /** The rail label, the pane title and its one line, per step. */
 export const STEP_META: Record<
@@ -95,6 +100,8 @@ export interface SetupDraft {
   siteAccess: "one" | "local"
   see: SiteAccessSee
   headOffice: boolean
+  /** A directory or SSO group per site group, made with it. */
+  directory: DirectoryDraft
   /** The groups this run made, for the summary. */
   madeGroups: string[]
   packs: string[]
@@ -116,6 +123,7 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
     siteAccess: state?.tenant?.site_access ? "local" : "one",
     see: state?.tenant?.site_access ?? "all",
     headOffice: false,
+    directory: NO_DIRECTORY,
     madeGroups: [],
     packs: [],
     startedPacks: {},
@@ -159,8 +167,15 @@ export function siteAccessRequest(
   draft: SetupDraft,
   state: SetupState | undefined
 ): SiteAccessRequest | null {
-  if (draft.siteAccess === "local")
-    return { sites: "all", see: draft.see, head_office: draft.headOffice }
+  if (draft.siteAccess === "local") {
+    const directory = directoryRequest(draft.directory)
+    return {
+      sites: "all",
+      see: draft.see,
+      head_office: draft.headOffice,
+      ...(directory ? { directory } : {}),
+    }
+  }
   return state?.tenant?.site_access ? { mode: "one" } : null
 }
 

@@ -12,7 +12,9 @@ here (docs/access/local-it.md). ``preview`` answers with what would happen.
   name; it is then left exactly as it is.
 * Site separation is not touched: the grants' own site limit is what keeps a
   group to its site.
-* Nobody is added to a group.
+* Nobody is added to a group. A directory or SSO group may be mapped to each
+  group in the same request (``auth_api.site_access_directory``); sign-in then
+  fills it.
 """
 from __future__ import annotations
 
@@ -33,7 +35,8 @@ HEAD_OFFICE = "Head office"
 SEE = ("all", "own")
 #: The key of the tenant's choice in ``TenantSettings.onboarding_state``.
 CHOICE = "site_access"
-FIELDS = ("mode", "sites", "see", "head_office", "remember", "new_site", "preview")
+FIELDS = ("mode", "sites", "see", "head_office", "remember", "new_site", "preview",
+          "directory")
 MAX_NAME = Group._meta.get_field("name").max_length
 
 
@@ -229,11 +232,20 @@ def _clean(data, user, tenant) -> tuple[dict, dict]:
         errors["new_site"] = ["A name, with preview only."]
     elif new_site.strip():
         sites.append(Site(tenant=tenant, name=new_site.strip()[:255]))
-    return {"mode": mode, "see": see, "sites": sites, **flags}, errors
+
+    from .site_access_directory import HEAD_OFFICE, clean_setup
+
+    keys = {str(s.pk) for s in sites} | ({HEAD_OFFICE} if flags["head_office"] else set())
+    directory, problems = clean_setup(data.get("directory"), user, tenant, keys)
+    if problems:
+        errors["directory"] = problems
+    return {"mode": mode, "see": see, "sites": sites, "directory": directory, **flags}, errors
 
 
 def _run(tenant, want: dict) -> dict:
     from core.models import TenantSettings
+
+    from . import site_access_directory as directory
 
     local = want["mode"] == "local"
     new = want["see"] if local else None
@@ -248,11 +260,16 @@ def _run(tenant, want: dict) -> dict:
     changes = _choice_change(choice_of(state), new) if want["remember"] else []
     rows = _plan(tenant, want["sites"], want["see"], want["head_office"]) if local else []
     out = [{"action": "reuse" if r.group else "create", **r.payload()} for r in rows]
+    mapped = directory.plan_setup(want["directory"], rows)
+    if want["directory"]:
+        for shown, d in zip(out, mapped, strict=True):
+            shown["directory"] = d
     if not want["preview"]:
         for row, shown in zip(rows, out, strict=True):
             if row.group is None:
                 _create(tenant, row)
                 shown["group_id"] = row.group.pk
+        directory.apply_setup(want["directory"], rows, mapped)
         if changes:
             state = dict(state) if isinstance(state, dict) else {}
             state[CHOICE] = new
@@ -295,15 +312,18 @@ def _state(user, tenant) -> dict:
     responses=OpenApiResponse(
         response=OpenApiTypes.OBJECT,
         description="`{preview, groups: [{action, kind, site, group_id, name, sees, edits, "
-        "notes}], changes}`. `action`: `create` or `reuse`. 400 with field errors; 409 when "
-        "another group took a name meanwhile - nothing is saved then.",
+        "notes, directory}], changes}`. `action`: `create` or `reuse`. `directory` (when "
+        "the request has one): `{value, action, taken_by}`, action `create`, `reuse` or "
+        "`taken`. 400 with field errors; 409 when another group took a name meanwhile - "
+        "nothing is saved then.",
     ),
 )
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def site_access(request):
     """``{mode: "local", sites: [ids] | "all", see: "all" | "own", head_office,
-    remember, preview}``. ``mode: "one"`` makes nothing and forgets the choice;
+    remember, preview, directory: {source, groups: {site id | "head_office":
+    value}}}``. ``mode: "one"`` makes nothing and forgets the choice;
     ``remember: false`` leaves the choice alone."""
     from api.views import _get_active_tenant
 
@@ -319,8 +339,12 @@ def site_access(request):
     want, errors = _clean(request.data, request.user, tenant)
     if errors:
         return Response(errors, status=400)
+    from .site_access_directory import Refused
+
     try:
         with transaction.atomic():
             return Response(_run(tenant, want))
+    except Refused as e:
+        return Response(e.errors, status=400)
     except IntegrityError:
         return Response({"detail": "The groups changed meanwhile. Try again."}, status=409)
