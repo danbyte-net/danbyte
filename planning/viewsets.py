@@ -835,9 +835,11 @@ def assignable_users(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         raise PermissionDenied("No active tenant selected.")
+    # Planning a change names a responsible person too.
     if not (
         rbac.has_action(request.user, tenant, "task", "change")
         or rbac.has_action(request.user, tenant, "task", "add")
+        or rbac.has_action(request.user, tenant, "plannedchange", "add")
     ):
         raise PermissionDenied("task:change required.")
 

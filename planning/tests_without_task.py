@@ -11,6 +11,7 @@
   tasks, late first, each by the reader's own grants, paged on the server.
 * Apply several: a preview, then each through its own checks.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -33,7 +34,7 @@ from core.models import Notification
 from deliveries.models import Delivery
 from monitoring.models import EventImpact, MaintenanceEvent
 
-from .models import PlannedChange, Task
+from .models import PlannedChange, Task, TaskLink
 from .notifications import send_due_reminders, tell_late_changes
 from .tests_planned_changes import _PlanBase
 
@@ -48,10 +49,16 @@ class _Base(_PlanBase):
         self.today = timezone.localdate()
 
     def stage(self, obj, payload, **extra):
-        return self.client.post(URL, {
-            "object_type": "api.device", "object_id": str(obj.id),
-            "payload": payload, **extra,
-        }, format="json")
+        return self.client.post(
+            URL,
+            {
+                "object_type": "api.device",
+                "object_id": str(obj.id),
+                "payload": payload,
+                **extra,
+            },
+            format="json",
+        )
 
     def person(self, name, *, types=("*",), actions=("view", "add", "change")):
         return self._member(name, types=types, actions=actions)
@@ -59,17 +66,22 @@ class _Base(_PlanBase):
     def site_editor(self, name, site):
         user = User.objects.create_user(name, f"{name}@x.com", "x")
         UserProfile.objects.get_or_create(user=user)[0].tenants.add(self.tenant)
-        assemble_site_role(self.tenant, "editor", [site], user_ids=[user.pk],
-                           group_ids=[], silo=False, name=name)
+        assemble_site_role(
+            self.tenant, "editor", [site], user_ids=[user.pk], group_ids=[], silo=False, name=name
+        )
         return user
 
 
 class WithoutTaskTests(_Base):
     def test_stage_without_task(self):
         dev = self._device()
-        r = self.stage(dev, self._device_payload(dev, description="new"),
-                       title="Swap PSU", planned_for=str(self.today),
-                       responsible=self.admin.pk)
+        r = self.stage(
+            dev,
+            self._device_payload(dev, description="new"),
+            title="Swap PSU",
+            planned_for=str(self.today),
+            responsible=self.admin.pk,
+        )
         self.assertEqual(r.status_code, 201, r.content)
         body = r.json()
         self.assertIsNone(body["task"])
@@ -80,8 +92,9 @@ class WithoutTaskTests(_Base):
 
     def test_apply_without_task_writes_and_journals(self):
         dev = self._device()
-        pid = self.stage(dev, self._device_payload(dev, description="new"),
-                         title="Swap PSU").json()["id"]
+        pid = self.stage(
+            dev, self._device_payload(dev, description="new"), title="Swap PSU"
+        ).json()["id"]
         r = self._apply(pid)
         self.assertEqual(r.status_code, 200, r.content)
         dev.refresh_from_db()
@@ -100,14 +113,14 @@ class WithoutTaskTests(_Base):
     def test_other_tenants_task_and_person_refused(self):
         dev = self._device()
         board = self._board(tenant=self.other, slug="o")
-        theirs = Task.objects.create(tenant=self.other, board=board, title="t",
-                                     status=board.statuses.get(name="To do"))
+        theirs = Task.objects.create(
+            tenant=self.other, board=board, title="t", status=board.statuses.get(name="To do")
+        )
         r = self.stage(dev, self._device_payload(dev, description="n"), task=str(theirs.id))
         self.assertEqual(r.status_code, 400)
         outsider = User.objects.create_user("out", "o@x.com", "x")
         UserProfile.objects.get_or_create(user=outsider)[0].tenants.add(self.other)
-        r = self.stage(dev, self._device_payload(dev, description="n"),
-                       responsible=outsider.pk)
+        r = self.stage(dev, self._device_payload(dev, description="n"), responsible=outsider.pk)
         self.assertEqual(r.status_code, 400)
         self.assertIn("responsible", r.json())
 
@@ -206,8 +219,15 @@ class RightsTests(_Base):
         self.stage(self.dev_b, self._device_payload(self.dev_b, description="b"))
         user = User.objects.create_user("silo", "s@x.com", "x")
         UserProfile.objects.get_or_create(user=user)[0].tenants.add(self.tenant)
-        assemble_site_role(self.tenant, "editor", [self.dev_a.site], user_ids=[user.pk],
-                           group_ids=[], silo=True, name="silo")
+        assemble_site_role(
+            self.tenant,
+            "editor",
+            [self.dev_a.site],
+            user_ids=[user.pk],
+            group_ids=[],
+            silo=True,
+            name="silo",
+        )
         self._as(user)
         ids = {row["id"] for row in self.client.get(URL).json()["results"]}
         self.assertEqual(ids, {a["id"]})
@@ -216,14 +236,17 @@ class RightsTests(_Base):
         ed = self.site_editor("ed", self.dev_a.site)
         self._as(ed)
         body = self._device_payload(self.dev_a, name="new-a")
-        r = self.client.post(URL, {"kind": "create", "object_type": "api.device",
-                                   "payload": body}, format="json")
+        r = self.client.post(
+            URL, {"kind": "create", "object_type": "api.device", "payload": body}, format="json"
+        )
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(PlannedChange.objects.get(pk=r.json()["id"]).object_site_id,
-                         self.dev_a.site_id)
+        self.assertEqual(
+            PlannedChange.objects.get(pk=r.json()["id"]).object_site_id, self.dev_a.site_id
+        )
         body = self._device_payload(self.dev_b, name="new-b")
-        r = self.client.post(URL, {"kind": "create", "object_type": "api.device",
-                                   "payload": body}, format="json")
+        r = self.client.post(
+            URL, {"kind": "create", "object_type": "api.device", "payload": body}, format="json"
+        )
         self.assertIn(r.status_code, (400, 403))
 
     def test_site_viewer_reads_own_site(self):
@@ -231,8 +254,15 @@ class RightsTests(_Base):
         self.stage(self.dev_b, self._device_payload(self.dev_b, description="b"))
         viewer = User.objects.create_user("v", "v@x.com", "x")
         UserProfile.objects.get_or_create(user=viewer)[0].tenants.add(self.tenant)
-        assemble_site_role(self.tenant, "viewer", [self.dev_a.site], user_ids=[viewer.pk],
-                           group_ids=[], silo=False, name="v")
+        assemble_site_role(
+            self.tenant,
+            "viewer",
+            [self.dev_a.site],
+            user_ids=[viewer.pk],
+            group_ids=[],
+            silo=False,
+            name="v",
+        )
         self._as(viewer)
         ids = {row["id"] for row in self.client.get(URL).json()["results"]}
         self.assertEqual(ids, {a["id"]})
@@ -247,8 +277,10 @@ class UpgradeTests(_Base):
 
     def _old(self, name, actions, site):
         perm = ObjectPermission.objects.create(
-            name=name, object_types=["device", "prefix", "ipaddress", "rack", "delivery"],
-            actions=actions)
+            name=name,
+            object_types=["device", "prefix", "ipaddress", "rack", "delivery"],
+            actions=actions,
+        )
         perm.sites.add(site)
         return perm
 
@@ -281,21 +313,31 @@ class NotifyTests(_Base):
         self.ops.save()
 
     def test_responsible_gets_the_bell(self):
-        self.stage(self.dev, self._device_payload(self.dev, description="n"),
-                   title="Swap", responsible=self.ops.pk)
+        self.stage(
+            self.dev,
+            self._device_payload(self.dev, description="n"),
+            title="Swap",
+            responsible=self.ops.pk,
+        )
         bell = Notification.objects.get(user=self.ops)
         self.assertEqual(bell.kind, "change_responsible")
         self.assertIn("Swap", bell.title)
 
     def test_not_when_planning_for_yourself(self):
         self._as(self.ops)
-        self.stage(self.dev, self._device_payload(self.dev, description="n"),
-                   responsible=self.ops.pk)
+        self.stage(
+            self.dev, self._device_payload(self.dev, description="n"), responsible=self.ops.pk
+        )
         self.assertFalse(Notification.objects.filter(user=self.ops).exists())
 
     def test_late_told_once_and_daily_mail(self):
-        self.stage(self.dev, self._device_payload(self.dev, description="n"), title="Late one",
-                   responsible=self.ops.pk, planned_for=str(self.today - timedelta(days=2)))
+        self.stage(
+            self.dev,
+            self._device_payload(self.dev, description="n"),
+            title="Late one",
+            responsible=self.ops.pk,
+            planned_for=str(self.today - timedelta(days=2)),
+        )
         Notification.objects.all().delete()
         mail.outbox.clear()
         self.assertEqual(tell_late_changes(self.today), 1)
@@ -309,18 +351,36 @@ class NotifyTests(_Base):
 
     def test_changes_in_a_task_are_the_tasks(self):
         task = self._task()
-        self._plan(task, "api.device", self.dev.id,
-                   self._device_payload(self.dev, description="n"),
-                   responsible=self.ops.pk, planned_for=str(self.today - timedelta(days=1)))
+        self._plan(
+            task,
+            "api.device",
+            self.dev.id,
+            self._device_payload(self.dev, description="n"),
+            responsible=self.ops.pk,
+            planned_for=str(self.today - timedelta(days=1)),
+        )
         self.assertEqual(tell_late_changes(self.today), 0)
 
     def test_not_told_without_view(self):
-        self.stage(self.dev, self._device_payload(self.dev, description="n"),
-                   responsible=self.ops.pk, planned_for=str(self.today - timedelta(days=1)))
+        self.stage(
+            self.dev,
+            self._device_payload(self.dev, description="n"),
+            responsible=self.ops.pk,
+            planned_for=str(self.today - timedelta(days=1)),
+        )
         Notification.objects.all().delete()
         ObjectPermission.objects.filter(users=self.ops).delete()
         tell_late_changes(self.today)
         self.assertFalse(Notification.objects.filter(user=self.ops).exists())
+
+
+class AssignableTests(_Base):
+    def test_planners_may_pick_a_responsible_person(self):
+        self._as(self.person("planner", types=("plannedchange", "device"), actions=("view", "add")))
+        r = self.client.get("/api/planning/assignable-users/")
+        self.assertEqual(r.status_code, 200, r.content)
+        self._as(self.person("reader", types=("plannedchange",), actions=("view",)))
+        self.assertEqual(self.client.get("/api/planning/assignable-users/").status_code, 403)
 
 
 class PlannedListTests(_Base):
@@ -330,28 +390,46 @@ class PlannedListTests(_Base):
         self.dev_b = self._device(name="b")
         self.site_a, self.site_b = self.dev_a.site, self.dev_b.site
         t = self.today
-        self.ch_a = self.stage(self.dev_a, self._device_payload(self.dev_a, description="a"),
-                               planned_for=str(t + timedelta(days=2)),
-                               responsible=self.admin.pk).json()["id"]
+        self.ch_a = self.stage(
+            self.dev_a,
+            self._device_payload(self.dev_a, description="a"),
+            planned_for=str(t + timedelta(days=2)),
+            responsible=self.admin.pk,
+        ).json()["id"]
         self.ch_b_late = self.stage(
-            self.dev_b, self._device_payload(self.dev_b, description="b"),
-            planned_for=str(t - timedelta(days=1))).json()["id"]
+            self.dev_b,
+            self._device_payload(self.dev_b, description="b"),
+            planned_for=str(t - timedelta(days=1)),
+        ).json()["id"]
         self.task = self._task(due_date=t + timedelta(days=5))
         self.task.assignees.add(self.admin)
-        Task.objects.create(tenant=self.tenant, board=self.task.board, title="Undated",
-                            status=self.task.status)
+        Task.objects.create(
+            tenant=self.tenant, board=self.task.board, title="Undated", status=self.task.status
+        )
         self.deliv = Delivery.objects.create(
-            tenant=self.tenant, state=Delivery.SENT, origin=self.site_b,
-            destination=self.site_a, expected_on=t + timedelta(days=1))
-        Delivery.objects.create(tenant=self.tenant, state=Delivery.DELIVERED,
-                                destination=self.site_a, expected_on=t)
+            tenant=self.tenant,
+            state=Delivery.SENT,
+            origin=self.site_b,
+            destination=self.site_a,
+            expected_on=t + timedelta(days=1),
+        )
+        Delivery.objects.create(
+            tenant=self.tenant, state=Delivery.DELIVERED, destination=self.site_a, expected_on=t
+        )
         self.event = MaintenanceEvent.objects.create(
-            tenant=self.tenant, name="Carrier works",
+            tenant=self.tenant,
+            name="Carrier works",
             status=status_for(self.tenant, "confirmed"),
-            starts_at=timezone.now() + timedelta(days=3))
-        EventImpact.objects.create(tenant=self.tenant, event=self.event,
-                                   object_type="api.device", object_id=self.dev_b.id,
-                                   object_site_id=self.site_b.id, level="outage")
+            starts_at=timezone.now() + timedelta(days=3),
+        )
+        EventImpact.objects.create(
+            tenant=self.tenant,
+            event=self.event,
+            object_type="api.device",
+            object_id=self.dev_b.id,
+            object_site_id=self.site_b.id,
+            level="outage",
+        )
 
     def get(self, **params):
         r = self.client.get(PLANNED, params)
@@ -363,30 +441,50 @@ class PlannedListTests(_Base):
 
     def test_all_kinds_late_first_by_date(self):
         body = self.get()
-        self.assertEqual(self.kinds(body), [
-            ("change", self.ch_b_late),
-            ("delivery", str(self.deliv.id)),
-            ("change", self.ch_a),
-            ("maintenance", str(self.event.id)),
-            ("task", str(self.task.id)),
-        ])
+        self.assertEqual(
+            self.kinds(body),
+            [
+                ("change", self.ch_b_late),
+                ("delivery", str(self.deliv.id)),
+                ("change", self.ch_a),
+                ("maintenance", str(self.event.id)),
+                ("task", str(self.task.id)),
+            ],
+        )
         self.assertEqual(body["late"], 1)
         self.assertTrue(body["results"][0]["late"])
 
     def test_filters(self):
-        self.assertEqual({k for k, _ in self.kinds(self.get(kind="delivery,task"))},
-                         {"delivery", "task"})
+        self.assertEqual(
+            {k for k, _ in self.kinds(self.get(kind="delivery,task"))}, {"delivery", "task"}
+        )
         site = self.kinds(self.get(site=str(self.site_a.id)))
         self.assertEqual(set(site), {("change", self.ch_a), ("delivery", str(self.deliv.id))})
         mine = self.kinds(self.get(person="me"))
         self.assertEqual(set(mine), {("change", self.ch_a), ("task", str(self.task.id))})
         window = self.get(start=str(self.today), end=str(self.today + timedelta(days=2)))
-        self.assertEqual(set(self.kinds(window)),
-                         {("change", self.ch_a), ("delivery", str(self.deliv.id))})
+        self.assertEqual(
+            set(self.kinds(window)), {("change", self.ch_a), ("delivery", str(self.deliv.id))}
+        )
         self.assertEqual(self.kinds(self.get(late="1")), [("change", self.ch_b_late)])
         obj = self.get(object_type="api.device", object_id=str(self.dev_b.id))
-        self.assertEqual(set(self.kinds(obj)),
-                         {("change", self.ch_b_late), ("maintenance", str(self.event.id))})
+        self.assertEqual(
+            set(self.kinds(obj)), {("change", self.ch_b_late), ("maintenance", str(self.event.id))}
+        )
+
+    def test_counts_each_kind(self):
+        body = self.get(kind="change")
+        self.assertEqual(body["kinds"], {"change": 2, "delivery": 1, "maintenance": 1, "task": 1})
+        self.assertEqual(body["count"], 2)
+
+    def test_object_tab_includes_undated_tasks(self):
+        undated = Task.objects.get(title="Undated")
+        TaskLink.objects.create(
+            tenant=self.tenant, task=undated, object_type="api.device", object_id=self.dev_a.pk
+        )
+        obj = self.kinds(self.get(object_type="api.device", object_id=str(self.dev_a.id)))
+        self.assertIn(("task", str(undated.id)), obj)
+        self.assertNotIn(("task", str(undated.id)), self.kinds(self.get()))
 
     def test_paged(self):
         first = self.get(page_size=2)
@@ -397,15 +495,23 @@ class PlannedListTests(_Base):
 
     def test_each_kind_by_its_own_grant(self):
         # Planned changes and tasks only: no deliveries, no maintenance.
-        self._as(self.person("planner", types=("plannedchange", "task", "device"),
-                             actions=("view",)))
+        self._as(
+            self.person("planner", types=("plannedchange", "task", "device"), actions=("view",))
+        )
         self.assertEqual({k for k, _ in self.kinds(self.get())}, {"change", "task"})
 
     def test_site_viewer_sees_own_site_rows(self):
         viewer = User.objects.create_user("v", "v@x.com", "x")
         UserProfile.objects.get_or_create(user=viewer)[0].tenants.add(self.tenant)
-        assemble_site_role(self.tenant, "viewer", [self.site_a], user_ids=[viewer.pk],
-                           group_ids=[], silo=False, name="v")
+        assemble_site_role(
+            self.tenant,
+            "viewer",
+            [self.site_a],
+            user_ids=[viewer.pk],
+            group_ids=[],
+            silo=False,
+            name="v",
+        )
         self._as(viewer)
         got = set(self.kinds(self.get(kind="change,delivery")))
         self.assertEqual(got, {("change", self.ch_a), ("delivery", str(self.deliv.id))})
@@ -422,11 +528,16 @@ class PlannedListTests(_Base):
 
     def test_other_tenant_rows_never_show(self):
         dev = self._device(tenant=self.other, name="o")
-        PlannedChange.objects.create(tenant=self.other, object_type="api.device",
-                                     object_id=dev.id, payload={"description": "x"},
-                                     planned_for=self.today)
-        Delivery.objects.create(tenant=self.other, state=Delivery.SENT,
-                                destination=dev.site, expected_on=self.today)
+        PlannedChange.objects.create(
+            tenant=self.other,
+            object_type="api.device",
+            object_id=dev.id,
+            payload={"description": "x"},
+            planned_for=self.today,
+        )
+        Delivery.objects.create(
+            tenant=self.other, state=Delivery.SENT, destination=dev.site, expected_on=self.today
+        )
         self.assertEqual(self.get()["count"], 5)
 
     def test_bad_params(self):
@@ -441,19 +552,35 @@ class PlannedListTests(_Base):
 
         few = count()
         for i in range(15):
-            self.stage(self.dev_a, self._device_payload(self.dev_a, description=f"d{i}"),
-                       planned_for=str(self.today))
-            t = Task.objects.create(tenant=self.tenant, board=self.task.board, title=f"t{i}",
-                                    status=self.task.status, due_date=self.today)
+            self.stage(
+                self.dev_a,
+                self._device_payload(self.dev_a, description=f"d{i}"),
+                planned_for=str(self.today),
+            )
+            t = Task.objects.create(
+                tenant=self.tenant,
+                board=self.task.board,
+                title=f"t{i}",
+                status=self.task.status,
+                due_date=self.today,
+            )
             t.assignees.add(self.admin)
-            Delivery.objects.create(tenant=self.tenant, state=Delivery.SENT,
-                                    destination=self.site_a, expected_on=self.today)
+            Delivery.objects.create(
+                tenant=self.tenant,
+                state=Delivery.SENT,
+                destination=self.site_a,
+                expected_on=self.today,
+            )
         self.assertEqual(count(), few)
 
     def test_calendar_has_deliveries_and_taskless_changes(self):
-        r = self.client.get("/api/planning/calendar/", {
-            "start": str(self.today - timedelta(days=3)),
-            "end": str(self.today + timedelta(days=7))})
+        r = self.client.get(
+            "/api/planning/calendar/",
+            {
+                "start": str(self.today - timedelta(days=3)),
+                "end": str(self.today + timedelta(days=7)),
+            },
+        )
         self.assertEqual(r.status_code, 200)
         body = r.json()
         self.assertEqual([d["id"] for d in body["deliveries"]], [str(self.deliv.id)])
@@ -473,8 +600,7 @@ class ApplyManyTests(_Base):
 
     def test_preview_then_mixed_results(self):
         ok = self.stage(self.dev_a, self._device_payload(self.dev_a, description="ok")).json()
-        stale = self.stage(self.dev_a, self._device_payload(self.dev_a, serial_number="S1")
-                           ).json()
+        stale = self.stage(self.dev_a, self._device_payload(self.dev_a, serial_number="S1")).json()
         other = self.stage(self.dev_b, self._device_payload(self.dev_b, description="b")).json()
         self.dev_a.serial_number = "MOVED"
         self.dev_a.save()
@@ -495,7 +621,8 @@ class ApplyManyTests(_Base):
         self.assertFalse(done[other["id"]]["ok"])
         self.assertEqual(
             set(PlannedChange.objects.filter(state="applied").values_list("id", flat=True)),
-            {PlannedChange.objects.get(pk=ok["id"]).pk})
+            {PlannedChange.objects.get(pk=ok["id"]).pk},
+        )
         self.dev_a.refresh_from_db()
         self.assertEqual(self.dev_a.description, "ok")
         self.assertEqual(self.dev_a.serial_number, "MOVED")

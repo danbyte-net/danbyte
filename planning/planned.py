@@ -9,7 +9,8 @@ across four kinds, one list by date, late first:
   expected day,
 * **maintenance** - maintenance and outage windows not over yet, on the
   day they start,
-* **task** - open tasks with a date, on their due date (else start date).
+* **task** - open tasks with a date, on their due date (else start date);
+  for one object, its undated open tasks too, last.
 
 Each kind is read through the reader's own grants on it, as its own list
 would, so a row is shown only to who may view it. The list follows the
@@ -24,6 +25,7 @@ Parameters: ``kind`` (comma list), ``site``, ``object_type`` + ``object_id``,
 ``person`` (a user id or ``me``), ``start`` / ``end`` (YYYY-MM-DD),
 ``late=1``, ``page``, ``page_size`` (at most 200).
 """
+
 from __future__ import annotations
 
 import uuid
@@ -128,6 +130,7 @@ class _Ask:
 
 # ─── One queryset per kind, already cut to what the reader may view ─────────
 
+
 def _window(qs, ask, field):
     if ask.start:
         qs = qs.filter(**{f"{field}__gte": ask.start})
@@ -157,17 +160,24 @@ def _changes(request, tenant, ask):
     if ask.object_id is not None:
         qs = qs.filter(object_type=ask.object_type, object_id=ask.object_id)
     if ask.person is not None:
-        qs = qs.filter(Q(responsible_id=ask.person) | Q(
-            responsible__isnull=True,
-            task_id__in=Task.assignees.through.objects.filter(
-                user_id=ask.person).values("task_id")))
-    qs = qs.annotate(
-        p_date=Coalesce("planned_for", "task__due_date", output_field=DateField()))
+        qs = qs.filter(
+            Q(responsible_id=ask.person)
+            | Q(
+                responsible__isnull=True,
+                task_id__in=Task.assignees.through.objects.filter(user_id=ask.person).values(
+                    "task_id"
+                ),
+            )
+        )
+    qs = qs.annotate(p_date=Coalesce("planned_for", "task__due_date", output_field=DateField()))
     qs = _window(qs, ask, "p_date")
     return qs.annotate(
         p_kind=Value("change", output_field=CharField()),
-        p_late=Case(When(p_date__lt=ask.today, then=Value(True)),
-                    default=Value(False), output_field=BooleanField()),
+        p_late=Case(
+            When(p_date__lt=ask.today, then=Value(True)),
+            default=Value(False),
+            output_field=BooleanField(),
+        ),
     )
 
 
@@ -177,28 +187,42 @@ def _tasks(request, tenant, ask):
         return None
     qs = Task.objects.filter(tenant=tenant).exclude(status__semantic_group__in=CLOSED_GROUPS)
     qs = rbac.restrict_queryset(qs, user, tenant, "task", "view")
-    qs = qs.filter(Q(due_date__isnull=False) | Q(start_date__isnull=False))
+    if ask.object_id is None:
+        # Dated tasks only, except on an object's own Planning tab.
+        qs = qs.filter(Q(due_date__isnull=False) | Q(start_date__isnull=False))
     site = ask.site or (ask.working.pk if ask.working else None)
     if site is not None:
         at = Exists(TaskLink.objects.filter(task=OuterRef("pk"), object_site_id=site))
         if ask.working is not None:
-            elsewhere = Exists(TaskLink.objects.filter(
-                task=OuterRef("pk"), object_site_id__isnull=False))
+            elsewhere = Exists(
+                TaskLink.objects.filter(task=OuterRef("pk"), object_site_id__isnull=False)
+            )
             qs = qs.filter(at | ~elsewhere)
         else:
             qs = qs.filter(at)
     if ask.object_id is not None:
-        qs = qs.filter(Exists(TaskLink.objects.filter(
-            task=OuterRef("pk"), object_type=ask.object_type, object_id=ask.object_id)))
+        qs = qs.filter(
+            Exists(
+                TaskLink.objects.filter(
+                    task=OuterRef("pk"), object_type=ask.object_type, object_id=ask.object_id
+                )
+            )
+        )
     if ask.person is not None:
-        qs = qs.filter(Exists(Task.assignees.through.objects.filter(
-            task_id=OuterRef("pk"), user_id=ask.person)))
+        qs = qs.filter(
+            Exists(
+                Task.assignees.through.objects.filter(task_id=OuterRef("pk"), user_id=ask.person)
+            )
+        )
     qs = qs.annotate(p_date=Coalesce("due_date", "start_date", output_field=DateField()))
     qs = _window(qs, ask, "p_date")
     return qs.annotate(
         p_kind=Value("task", output_field=CharField()),
-        p_late=Case(When(due_date__lt=ask.today, then=Value(True)),
-                    default=Value(False), output_field=BooleanField()),
+        p_late=Case(
+            When(due_date__lt=ask.today, then=Value(True)),
+            default=Value(False),
+            output_field=BooleanField(),
+        ),
     )
 
 
@@ -220,9 +244,15 @@ def _deliveries(request, tenant, ask):
         elif field is None:
             return None
         else:
-            qs = qs.filter(Exists(DeliveryItem.objects.filter(
-                delivery=OuterRef("pk"), state__in=DeliveryItem.OPEN_STATES,
-                **{f"{field}_id": ask.object_id})))
+            qs = qs.filter(
+                Exists(
+                    DeliveryItem.objects.filter(
+                        delivery=OuterRef("pk"),
+                        state__in=DeliveryItem.OPEN_STATES,
+                        **{f"{field}_id": ask.object_id},
+                    )
+                )
+            )
     if ask.person is not None:
         qs = qs.filter(responsible_id=ask.person)
     qs = qs.annotate(p_date=F("expected_on"))
@@ -231,7 +261,9 @@ def _deliveries(request, tenant, ask):
         p_kind=Value("delivery", output_field=CharField()),
         p_late=Case(
             When(state__in=Delivery.UNDER_WAY, expected_on__lt=ask.today, then=Value(True)),
-            default=Value(False), output_field=BooleanField()),
+            default=Value(False),
+            output_field=BooleanField(),
+        ),
     )
 
 
@@ -245,20 +277,27 @@ def _maintenance(request, tenant, ask):
         return None
     now = timezone.now()
     qs = MaintenanceEvent.objects.filter(tenant=tenant, status__is_closed=False).filter(
-        Q(ends_at__isnull=True) | Q(ends_at__gte=now))
+        Q(ends_at__isnull=True) | Q(ends_at__gte=now)
+    )
     qs = rbac.restrict_queryset(qs, user, tenant, "maintenanceevent", "view")
     site = ask.site or (ask.working.pk if ask.working else None)
     if site is not None:
         at = Exists(EventImpact.objects.filter(event=OuterRef("pk"), object_site_id=site))
         if ask.working is not None:
-            elsewhere = Exists(EventImpact.objects.filter(
-                event=OuterRef("pk"), object_site_id__isnull=False))
+            elsewhere = Exists(
+                EventImpact.objects.filter(event=OuterRef("pk"), object_site_id__isnull=False)
+            )
             qs = qs.filter(at | ~elsewhere)
         else:
             qs = qs.filter(at)
     if ask.object_id is not None:
-        qs = qs.filter(Exists(EventImpact.objects.filter(
-            event=OuterRef("pk"), object_type=ask.object_type, object_id=ask.object_id)))
+        qs = qs.filter(
+            Exists(
+                EventImpact.objects.filter(
+                    event=OuterRef("pk"), object_type=ask.object_type, object_id=ask.object_id
+                )
+            )
+        )
     qs = qs.annotate(p_date=TruncDate("starts_at"))
     qs = _window(qs, ask, "p_date")
     return qs.annotate(
@@ -290,6 +329,7 @@ def _union(parts):
 
 # ─── Rows ─────────────────────────────────────────────────────────────────────
 
+
 def _person(u) -> dict | None:
     if u is None:
         return None
@@ -303,8 +343,10 @@ def _site_names(ids) -> dict:
     ids = {i for i in ids if i}
     if not ids:
         return {}
-    return {s.pk: {"id": str(s.pk), "name": s.name}
-            for s in Site.objects.filter(pk__in=ids).only("id", "name")}
+    return {
+        s.pk: {"id": str(s.pk), "name": s.name}
+        for s in Site.objects.filter(pk__in=ids).only("id", "name")
+    }
 
 
 def _object_names(changes) -> dict:
@@ -327,8 +369,11 @@ def _object_names(changes) -> dict:
 
 def _change_rows(ids, base):
     rows = {}
-    changes = list(PlannedChange.objects.filter(pk__in=ids).select_related(
-        "task", "task__board", "responsible"))
+    changes = list(
+        PlannedChange.objects.filter(pk__in=ids).select_related(
+            "task", "task__board", "responsible"
+        )
+    )
     names = _object_names(changes)
     sites = _site_names(pc.object_site_id for pc in changes)
     for pc in changes:
@@ -355,8 +400,11 @@ def _change_rows(ids, base):
 
 def _task_rows(ids, base):
     rows = {}
-    tasks = Task.objects.filter(pk__in=ids).select_related(
-        "board", "status").prefetch_related("assignees")
+    tasks = (
+        Task.objects.filter(pk__in=ids)
+        .select_related("board", "status")
+        .prefetch_related("assignees")
+    )
     for t in tasks:
         people = list(t.assignees.all())
         rows[str(t.pk)] = {
@@ -381,7 +429,8 @@ def _delivery_rows(ids, base):
 
     rows = {}
     for d in Delivery.objects.filter(pk__in=ids).select_related(
-            "origin", "destination", "responsible"):
+        "origin", "destination", "responsible"
+    ):
         site = d.destination or d.origin
         rows[str(d.pk)] = {
             **base[str(d.pk)],
@@ -403,8 +452,11 @@ def _maintenance_rows(ids, base):
     from monitoring.models import MaintenanceEvent
 
     rows = {}
-    for e in MaintenanceEvent.objects.filter(pk__in=ids).select_related(
-            "status", "provider").annotate(n_impacts=Count("impacts")):
+    for e in (
+        MaintenanceEvent.objects.filter(pk__in=ids)
+        .select_related("status", "provider")
+        .annotate(n_impacts=Count("impacts"))
+    ):
         rows[str(e.pk)] = {
             **base[str(e.pk)],
             "title": e.name,
@@ -431,26 +483,45 @@ HYDRATE = {
 
 
 def planned_rows(request, tenant, ask) -> dict:
-    parts = [qs for kind in ask.kinds
-             if (qs := READERS[kind](request, tenant, ask)) is not None]
-    if ask.late_only:
-        parts = [qs.filter(p_late=True) for qs in parts]
-    union = _union(parts)
-    if union is None:
-        return {"count": 0, "late": 0, "results": []}
-    count = union.count()
+    """The page, its total, how many are late, and a count per kind (for
+    the kind filter: over every kind, whatever ``kind`` asks for)."""
+    parts = {}
+    for kind in KINDS:
+        qs = READERS[kind](request, tenant, ask)
+        if qs is not None:
+            parts[kind] = qs.filter(p_late=True) if ask.late_only else qs
+    kinds = {kind: 0 for kind in KINDS}
     late = 0
-    if count:
-        late_union = _union([qs.filter(p_late=True) for qs in parts])
-        late = late_union.count() if late_union is not None else 0
+    for kind, qs in parts.items():
+        kinds[kind] = qs.count()
+        if kind in ask.kinds and kinds[kind]:
+            late += qs.filter(p_late=True).count()
+    chosen = [qs for kind, qs in parts.items() if kind in ask.kinds]
+    count = sum(kinds[k] for k in parts if k in ask.kinds)
+    union = _union(chosen) if count else None
+    if union is None:
+        return {
+            "count": 0,
+            "late": 0,
+            "kinds": kinds,
+            "page": ask.page,
+            "page_size": ask.page_size,
+            "results": [],
+        }
     lo = (ask.page - 1) * ask.page_size
-    page = list(union.order_by(
-        F("p_late").desc(), F("p_date").asc(nulls_last=True), "p_kind", "p_id",
-    )[lo:lo + ask.page_size])
+    page = list(
+        union.order_by(
+            F("p_late").desc(),
+            F("p_date").asc(nulls_last=True),
+            "p_kind",
+            "p_id",
+        )[lo : lo + ask.page_size]
+    )
     by_kind: dict[str, dict] = {}
     for r in page:
         by_kind.setdefault(r["p_kind"], {})[r["p_id"]] = {
-            "kind": r["p_kind"], "id": r["p_id"],
+            "kind": r["p_kind"],
+            "id": r["p_id"],
             "date": r["p_date"].isoformat() if r["p_date"] else None,
             "late": r["p_late"],
         }
@@ -458,16 +529,24 @@ def planned_rows(request, tenant, ask) -> dict:
     for kind, base in by_kind.items():
         for pid, row in HYDRATE[kind](list(base), base).items():
             built[(kind, pid)] = row
-    results = [built[(r["p_kind"], r["p_id"])] for r in page
-               if (r["p_kind"], r["p_id"]) in built]
-    return {"count": count, "late": late, "page": ask.page,
-            "page_size": ask.page_size, "results": results}
+    results = [built[(r["p_kind"], r["p_id"])] for r in page if (r["p_kind"], r["p_id"]) in built]
+    return {
+        "count": count,
+        "late": late,
+        "kinds": kinds,
+        "page": ask.page,
+        "page_size": ask.page_size,
+        "results": results,
+    }
 
 
 @extend_schema(
     parameters=[
-        OpenApiParameter("kind", OpenApiTypes.STR, description="change, delivery, "
-                         "maintenance, task; comma separated."),
+        OpenApiParameter(
+            "kind",
+            OpenApiTypes.STR,
+            description="change, delivery, maintenance, task; comma separated.",
+        ),
         OpenApiParameter("site", OpenApiTypes.UUID),
         OpenApiParameter("object_type", OpenApiTypes.STR),
         OpenApiParameter("object_id", OpenApiTypes.UUID),
