@@ -19,6 +19,8 @@ logger = logging.getLogger("danbyte.backups")
 
 class Command(BaseCommand):
     help = "Start the backup schedules that are due."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("backups", "Scheduled backups") as run:

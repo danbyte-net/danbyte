@@ -17,6 +17,8 @@ from monitoring import sla, sla_schedule
 
 class Command(BaseCommand):
     help = "Recompute SLA figures and close finished periods."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("sla-compute", "Compute SLA figures") as run:

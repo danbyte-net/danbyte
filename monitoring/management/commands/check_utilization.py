@@ -18,6 +18,8 @@ class Command(BaseCommand):
         "Fire prefix-utilization alerts for prefixes over the threshold, "
         "and port-utilization alerts for matching rules."
     )
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("utilization", "Interface utilization") as run:

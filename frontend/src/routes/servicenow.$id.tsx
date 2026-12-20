@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Plug } from "lucide-react"
+import { FileCode, Plug } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ServiceNowConnection } from "@/lib/api"
@@ -26,6 +26,7 @@ import {
 } from "@/components/columns/servicenow-columns"
 import { ServiceNowColumnsPanel } from "@/components/servicenow/columns-panel"
 import { ServiceNowConnectionDialog } from "@/components/servicenow/connection-dialog"
+import { ServiceNowSetupScriptDialog } from "@/components/servicenow/setup-script-dialog"
 import { ServiceNowDeleteDialog } from "@/components/servicenow/delete-dialog"
 import { useServiceNowTest } from "@/components/servicenow/use-connection-test"
 
@@ -66,6 +67,7 @@ export function ServiceNowConnectionDetail({
   const canChange = canDo("servicenowconnection", "change")
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [scripting, setScripting] = useState(false)
   const test = useServiceNowTest()
 
   return (
@@ -76,15 +78,24 @@ export function ServiceNowConnectionDetail({
       edit={canChange && <EditButton onClick={() => setEditing(true)} />}
       actions={
         canChange && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={test.isPending}
-            onClick={() => test.mutate(conn.id)}
-          >
-            <Plug className="h-3.5 w-3.5" />
-            {test.isPending ? "Testing…" : "Test connection"}
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={test.isPending}
+              onClick={() => test.mutate(conn.id)}
+            >
+              <Plug className="h-3.5 w-3.5" />
+              {test.isPending ? "Testing…" : "Test connection"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setScripting(true)}
+            >
+              <FileCode className="h-3.5 w-3.5" /> Setup script
+            </Button>
+          </>
         )
       }
       remove={
@@ -140,6 +151,7 @@ export function ServiceNowConnectionDetail({
           onOpenChange={setEditing}
         />
       )}
+      {scripting && <ServiceNowSetupScriptDialog onOpenChange={setScripting} />}
       {deleting && (
         <ServiceNowDeleteDialog
           connection={conn}

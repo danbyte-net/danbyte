@@ -15,6 +15,8 @@ from monitoring import sla_burn
 
 class Command(BaseCommand):
     help = "Evaluate SLA burn-rate alerts."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def handle(self, *args, **opts):
         with record_run("sla-burn", "Check SLA burn rates") as run:

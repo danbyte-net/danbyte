@@ -16,7 +16,9 @@ import {
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
 import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import { ServiceNowColumnsPanel } from "./columns-panel"
+import { ServiceNowConnectionDetail } from "@/routes/servicenow.$id"
 import { ServiceNowConnectionDialog } from "./connection-dialog"
+import { ServiceNowSetupScriptDialog } from "./setup-script-dialog"
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
@@ -24,6 +26,11 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   api: apiMock,
+}))
+const { copyMock } = vi.hoisted(() => ({ copyMock: vi.fn(async () => true) }))
+vi.mock("@/lib/clipboard", async (orig) => ({
+  ...(await orig<object>()),
+  copyWithToast: copyMock,
 }))
 vi.mock("@/lib/use-me", () => ({
   useMe: () => ({ me: {}, canDo: () => true, humanIds: false }),
@@ -136,6 +143,76 @@ describe("ServiceNowConnectionDialog", () => {
     await waitFor(() => expect(saved()).toBeTruthy())
     expect(saved()).not.toHaveProperty("client_secret")
     expect(saved()).not.toHaveProperty("client_id")
+  })
+})
+
+describe("setup script", () => {
+  beforeEach(() => {
+    copyMock.mockClear()
+    apiMock.mockImplementation(async (path) => {
+      const user = new URL(path, "http://x").searchParams.get("user") ?? ""
+      return { user, setup: `setup for ${user}`, undo: "undo it" }
+    })
+  })
+  const asked = () => apiMock.mock.calls.map(([p]) => p)
+
+  it("is there while adding, before anything is saved", async () => {
+    mountWithRouter(() => (
+      <ServiceNowConnectionDialog onOpenChange={() => {}} />
+    ))
+    await screen.findByText("Add ServiceNow connection")
+    type(/^Name/, "Lab")
+    fireEvent.click(screen.getByRole("button", { name: "Setup script" }))
+    expect(await screen.findByText("setup for danbyte.sync")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
+    expect(copyMock).toHaveBeenCalledWith(
+      "setup for danbyte.sync",
+      "Script copied"
+    )
+    expect(asked()).toEqual([
+      "/api/servicenow-connections/setup-script/?user=danbyte.sync",
+    ])
+    fireEvent.keyDown(screen.getByText("setup for danbyte.sync"), {
+      key: "Escape",
+    })
+    await waitFor(() =>
+      expect(screen.queryByText("setup for danbyte.sync")).toBeNull()
+    )
+    expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe("Lab")
+  })
+
+  it("follows the user name and never offers a stale or invalid one", async () => {
+    mountWithRouter(() => (
+      <ServiceNowSetupScriptDialog onOpenChange={() => {}} />
+    ))
+    await screen.findByText("setup for danbyte.sync")
+    const copy = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: "Copy script" })
+    type(/^ServiceNow user/, 'x"; evil')
+    expect(screen.queryByText(/^setup for/)).toBeNull()
+    expect(copy().disabled).toBe(true)
+    type(/^ServiceNow user/, "svc.danbyte")
+    expect(copy().disabled).toBe(true)
+    expect(await screen.findByText("setup for svc.danbyte")).toBeTruthy()
+    expect(copy().disabled).toBe(false)
+    expect(asked().some((p) => p.includes("evil"))).toBe(false)
+  })
+
+  it("has the undo script", async () => {
+    mountWithRouter(() => (
+      <ServiceNowSetupScriptDialog onOpenChange={() => {}} />
+    ))
+    await screen.findByText("setup for danbyte.sync")
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    expect(screen.getByText("undo it")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
+    expect(copyMock).toHaveBeenCalledWith("undo it", "Script copied")
+  })
+
+  it("is on the connection page", async () => {
+    mountWithRouter(() => <ServiceNowConnectionDetail conn={CONN} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Setup script" }))
+    expect(await screen.findByText("setup for danbyte.sync")).toBeTruthy()
   })
 })
 

@@ -25,6 +25,8 @@ from monitoring.snmp_sensors import poll_device_sensors
 
 class Command(BaseCommand):
     help = "Poll BMC (Redfish) + custom SNMP sensors for all configured devices."
+    # Run by a timer: skip the URL import and checks (core.tests_timer_commands).
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument("--tenant", help="Tenant slug or id. Omit for all.")
