@@ -86,6 +86,12 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     owner: "Paessler GmbH",
     notice: "PRTG is a trademark of Paessler GmbH.",
   },
+  servicenow: {
+    key: "servicenow",
+    display: "ServiceNow",
+    short: "ServiceNow",
+    owner: "ServiceNow, Inc.",
+  },
 }
 
 /** The attribution line shown once, under whatever named these vendors.

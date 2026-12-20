@@ -206,6 +206,7 @@ type NavItem = {
     | "zabbix"
     | "prtg"
     | "oxidized"
+    | "servicenow"
     | "discovery"
   >
   /** Also require this deployment-wide feature to be on. */
@@ -1560,6 +1561,13 @@ export const sections: NavSection[] = [
             icon: FileCode,
             objectType: "oxidizedconnection",
             integration: ["oxidized"],
+          },
+          {
+            title: "ServiceNow",
+            url: "/servicenow",
+            icon: Cloud,
+            objectType: "servicenowconnection",
+            integration: ["servicenow"],
           },
         ],
       },

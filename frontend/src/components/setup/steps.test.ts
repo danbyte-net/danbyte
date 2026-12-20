@@ -124,6 +124,7 @@ describe("integrationsPatch", () => {
     prtg_enabled: false,
     oxidized_enabled: false,
     discovery_enabled: false,
+    servicenow_enabled: false,
   }
   it("sends only the switches that changed", () => {
     const d = {

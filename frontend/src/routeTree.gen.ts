@@ -406,6 +406,8 @@ import { Route as SensitivityLabelsNewRouteImport } from './routes/sensitivity-l
 import { Route as ServiceTemplatesIndexRouteImport } from './routes/service-templates.index'
 import { Route as ServiceTemplatesIdRouteImport } from './routes/service-templates.$id'
 import { Route as ServiceTemplatesNewRouteImport } from './routes/service-templates.new'
+import { Route as ServicenowIndexRouteImport } from './routes/servicenow.index'
+import { Route as ServicenowIdRouteImport } from './routes/servicenow.$id'
 import { Route as ServicesIndexRouteImport } from './routes/services.index'
 import { Route as ServicesIdRouteImport } from './routes/services.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
@@ -2621,6 +2623,16 @@ const ServiceTemplatesNewRoute = ServiceTemplatesNewRouteImport.update({
   path: '/service-templates/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServicenowIndexRoute = ServicenowIndexRouteImport.update({
+  id: '/servicenow/',
+  path: '/servicenow/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServicenowIdRoute = ServicenowIdRouteImport.update({
+  id: '/servicenow/$id',
+  path: '/servicenow/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ServicesIndexRoute = ServicesIndexRouteImport.update({
   id: '/services/',
   path: '/services/',
@@ -4066,6 +4078,7 @@ export interface FileRoutesByFullPath {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -4246,6 +4259,7 @@ export interface FileRoutesByFullPath {
   '/scripts/': typeof ScriptsIndexRoute
   '/sensitivity-labels/': typeof SensitivityLabelsIndexRoute
   '/service-templates/': typeof ServiceTemplatesIndexRoute
+  '/servicenow/': typeof ServicenowIndexRoute
   '/services/': typeof ServicesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
@@ -4611,6 +4625,7 @@ export interface FileRoutesByTo {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -4791,6 +4806,7 @@ export interface FileRoutesByTo {
   '/scripts': typeof ScriptsIndexRoute
   '/sensitivity-labels': typeof SensitivityLabelsIndexRoute
   '/service-templates': typeof ServiceTemplatesIndexRoute
+  '/servicenow': typeof ServicenowIndexRoute
   '/services': typeof ServicesIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/sites': typeof SitesIndexRoute
@@ -5239,6 +5255,7 @@ export interface FileRoutesById {
   '/sensitivity-labels/new': typeof SensitivityLabelsNewRoute
   '/service-templates/$id': typeof ServiceTemplatesIdRoute
   '/service-templates/new': typeof ServiceTemplatesNewRoute
+  '/servicenow/$id': typeof ServicenowIdRoute
   '/services/$id': typeof ServicesIdRoute
   '/settings/admin': typeof SettingsAdminRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -5419,6 +5436,7 @@ export interface FileRoutesById {
   '/scripts/': typeof ScriptsIndexRoute
   '/sensitivity-labels/': typeof SensitivityLabelsIndexRoute
   '/service-templates/': typeof ServiceTemplatesIndexRoute
+  '/servicenow/': typeof ServicenowIndexRoute
   '/services/': typeof ServicesIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
@@ -5868,6 +5886,7 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
@@ -6048,6 +6067,7 @@ export interface FileRouteTypes {
     | '/scripts/'
     | '/sensitivity-labels/'
     | '/service-templates/'
+    | '/servicenow/'
     | '/services/'
     | '/settings/'
     | '/sites/'
@@ -6413,6 +6433,7 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
@@ -6593,6 +6614,7 @@ export interface FileRouteTypes {
     | '/scripts'
     | '/sensitivity-labels'
     | '/service-templates'
+    | '/servicenow'
     | '/services'
     | '/settings'
     | '/sites'
@@ -7040,6 +7062,7 @@ export interface FileRouteTypes {
     | '/sensitivity-labels/new'
     | '/service-templates/$id'
     | '/service-templates/new'
+    | '/servicenow/$id'
     | '/services/$id'
     | '/settings/admin'
     | '/settings/backups'
@@ -7220,6 +7243,7 @@ export interface FileRouteTypes {
     | '/scripts/'
     | '/sensitivity-labels/'
     | '/service-templates/'
+    | '/servicenow/'
     | '/services/'
     | '/settings/'
     | '/sites/'
@@ -7543,6 +7567,7 @@ export interface RootRouteChildren {
   ScriptsIdRoute: typeof ScriptsIdRoute
   ServiceTemplatesIdRoute: typeof ServiceTemplatesIdRoute
   ServiceTemplatesNewRoute: typeof ServiceTemplatesNewRoute
+  ServicenowIdRoute: typeof ServicenowIdRoute
   ServicesIdRoute: typeof ServicesIdRoute
   SilencesNewRoute: typeof SilencesNewRoute
   VirtualMachinesIdRoute: typeof VirtualMachinesIdRoute
@@ -7594,6 +7619,7 @@ export interface RootRouteChildren {
   RoomsIndexRoute: typeof RoomsIndexRoute
   ScriptsIndexRoute: typeof ScriptsIndexRoute
   ServiceTemplatesIndexRoute: typeof ServiceTemplatesIndexRoute
+  ServicenowIndexRoute: typeof ServicenowIndexRoute
   ServicesIndexRoute: typeof ServicesIndexRoute
   VirtualMachinesIndexRoute: typeof VirtualMachinesIndexRoute
   VirtualSwitchesIndexRoute: typeof VirtualSwitchesIndexRoute
@@ -10425,6 +10451,20 @@ declare module '@tanstack/react-router' {
       path: '/service-templates/new'
       fullPath: '/service-templates/new'
       preLoaderRoute: typeof ServiceTemplatesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/servicenow/': {
+      id: '/servicenow/'
+      path: '/servicenow'
+      fullPath: '/servicenow/'
+      preLoaderRoute: typeof ServicenowIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/servicenow/$id': {
+      id: '/servicenow/$id'
+      path: '/servicenow/$id'
+      fullPath: '/servicenow/$id'
+      preLoaderRoute: typeof ServicenowIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/services/': {
@@ -13690,6 +13730,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScriptsIdRoute: ScriptsIdRoute,
   ServiceTemplatesIdRoute: ServiceTemplatesIdRoute,
   ServiceTemplatesNewRoute: ServiceTemplatesNewRoute,
+  ServicenowIdRoute: ServicenowIdRoute,
   ServicesIdRoute: ServicesIdRoute,
   SilencesNewRoute: SilencesNewRoute,
   VirtualMachinesIdRoute: VirtualMachinesIdRoute,
@@ -13741,6 +13782,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoomsIndexRoute: RoomsIndexRoute,
   ScriptsIndexRoute: ScriptsIndexRoute,
   ServiceTemplatesIndexRoute: ServiceTemplatesIndexRoute,
+  ServicenowIndexRoute: ServicenowIndexRoute,
   ServicesIndexRoute: ServicesIndexRoute,
   VirtualMachinesIndexRoute: VirtualMachinesIndexRoute,
   VirtualSwitchesIndexRoute: VirtualSwitchesIndexRoute,

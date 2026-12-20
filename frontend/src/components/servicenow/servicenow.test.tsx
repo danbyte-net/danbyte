@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import type {
+  ServiceNowColumns,
+  ServiceNowConnection,
+  ServiceNowTableCheck,
+} from "@/lib/api"
+import { trademarkNotice } from "@/lib/vendors"
+import { DataTable } from "@/components/data-table"
+import {
+  ServiceNowTestBadge,
+  buildServiceNowTableColumns,
+} from "@/components/columns/servicenow-columns"
+import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
+import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
+import { ServiceNowColumnsPanel } from "./columns-panel"
+import { ServiceNowConnectionDialog } from "./connection-dialog"
+
+const { apiMock } = vi.hoisted(() => ({
+  apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
+}))
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<object>()),
+  api: apiMock,
+}))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({ me: {}, canDo: () => true, humanIds: false }),
+}))
+Element.prototype.scrollIntoView = () => {}
+Element.prototype.hasPointerCapture = () => false
+
+const CONN: ServiceNowConnection = {
+  id: "c1",
+  name: "Lab",
+  instance: "dev12345.service-now.com",
+  auth_kind: "oauth",
+  auth_kind_display: "OAuth client credentials",
+  credentials_set: true,
+  verify_ssl: true,
+  sync_mode: "review",
+  enabled: true,
+  last_test_at: null,
+  last_test_status: "",
+  last_test_error: "",
+  last_test_tables: [],
+  created_at: "",
+  updated_at: "",
+}
+
+const COLUMNS: ServiceNowColumns = {
+  table: "cmdb_ci_netgear",
+  parents: ["cmdb_ci"],
+  definitions_read: false,
+  columns: [
+    {
+      name: "u_env",
+      label: "Environment",
+      type: "choice",
+      reference: "",
+      table: "cmdb_ci_netgear",
+      choices: [{ value: "prod", label: "Production" }],
+      samples: ["Production", "Test"],
+    },
+    {
+      name: "u_owner",
+      label: "u_owner",
+      type: "",
+      reference: "",
+      table: "",
+      choices: [],
+      samples: [],
+    },
+  ],
+}
+
+beforeEach(() => {
+  apiMock.mockReset()
+  apiMock.mockImplementation(async (path) =>
+    path.includes("/columns/?") ? COLUMNS : {}
+  )
+})
+afterEach(cleanup)
+
+const saved = () => {
+  const call = apiMock.mock.calls.find(([p]) =>
+    p.startsWith("/api/servicenow-connections/")
+  )
+  return call && { path: call[0], ...JSON.parse(String(call[1]?.body)) }
+}
+const type = (label: RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+describe("ServiceNowConnectionDialog", () => {
+  it("creates with a client ID and secret, TLS verified", async () => {
+    mountWithRouter(() => (
+      <ServiceNowConnectionDialog onOpenChange={() => {}} />
+    ))
+    await screen.findByText("Add ServiceNow connection")
+    type(/^Name/, "Lab")
+    type(/^Instance/, "dev12345")
+    type(/^Client ID/, "cid")
+    const add = screen.getByRole("button", { name: "Add connection" })
+    fireEvent.click(add)
+    expect(saved()).toBeUndefined()
+    type(/^Client secret/, "shh")
+    fireEvent.click(add)
+    await waitFor(() => expect(saved()).toBeTruthy())
+    expect(saved()).toEqual({
+      path: "/api/servicenow-connections/",
+      name: "Lab",
+      instance: "dev12345",
+      auth_kind: "oauth",
+      verify_ssl: true,
+      enabled: true,
+      client_id: "cid",
+      client_secret: "shh",
+    })
+  })
+
+  it("keeps the stored login unless the address changes", async () => {
+    mountWithRouter(() => (
+      <ServiceNowConnectionDialog connection={CONN} onOpenChange={() => {}} />
+    ))
+    await screen.findByText("Edit ServiceNow connection")
+    const secret = screen.getByLabelText<HTMLInputElement>(/^Client secret/)
+    expect(secret.value).toBe("")
+    expect(secret.type).toBe("password")
+    const save = screen.getByRole("button", { name: "Save changes" })
+    type(/^Instance/, "dev99999")
+    fireEvent.click(save)
+    expect(saved()).toBeUndefined()
+    type(/^Instance/, CONN.instance)
+    fireEvent.click(save)
+    await waitFor(() => expect(saved()).toBeTruthy())
+    expect(saved()).not.toHaveProperty("client_secret")
+    expect(saved()).not.toHaveProperty("client_id")
+  })
+})
+
+describe("ServiceNowColumnsPanel", () => {
+  it("lists columns, marking a type nobody defined", async () => {
+    mountWithRouter(() => <ServiceNowColumnsPanel id="c1" />)
+    expect(await screen.findByText("Environment")).toBeTruthy()
+    expect(screen.getByText("Type unknown")).toBeTruthy()
+    expect(screen.getByText("Production · Test")).toBeTruthy()
+    expect(screen.getByText("Definitions not readable")).toBeTruthy()
+    expect(
+      apiMock.mock.calls.some(([p]) => p.includes("table=cmdb_ci_netgear"))
+    ).toBe(true)
+  })
+})
+
+describe("test results", () => {
+  it("shows one pill per table", async () => {
+    const check = { label: "", rows: null, partial: false, detail: "" }
+    mountWithRouter(() => (
+      <DataTable<ServiceNowTableCheck>
+        columns={buildServiceNowTableColumns()}
+        data={[
+          { ...check, table: "a", status: "readable", rows: 1234 },
+          { ...check, table: "b", status: "readable", rows: 5, partial: true },
+          { ...check, table: "c", status: "not_allowed", rows: 0 },
+          { ...check, table: "d", status: "not_found" },
+        ]}
+        embedded
+      />
+    ))
+    expect(await screen.findByText("Readable")).toBeTruthy()
+    for (const label of ["Partly readable", "Not allowed", "Not found"])
+      expect(screen.getByText(label).dataset.variant).toBeTruthy()
+    expect(screen.getByText((1234).toLocaleString())).toBeTruthy()
+    expect(screen.queryByText("0")).toBeNull()
+  })
+
+  it("says when a connection was never tested", async () => {
+    mountWithRouter(() => <ServiceNowTestBadge conn={CONN} />)
+    expect(await screen.findByText("Not tested")).toBeTruthy()
+  })
+})
+
+describe("the integration card", () => {
+  it("names the owner and ships no logo", () => {
+    const card = INTEGRATION_CARDS.find((c) => c.key === "servicenow_enabled")
+    expect(card?.configure?.to).toBe("/servicenow")
+    expect(trademarkNotice(card?.names ?? [])).toContain("ServiceNow, Inc.")
+  })
+})

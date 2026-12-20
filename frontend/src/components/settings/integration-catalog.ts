@@ -21,6 +21,7 @@ export type IntegrationSettings = {
   prtg_enabled: boolean
   oxidized_enabled: boolean
   discovery_enabled: boolean
+  servicenow_enabled: boolean
 }
 
 export interface IntegrationCard {
@@ -138,6 +139,16 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     description:
       "Show each device's backed-up configuration, its history and a diff between versions.",
     configure: { to: "/oxidized", label: "Connection" },
+  },
+  {
+    key: "servicenow_enabled",
+    label: "ServiceNow",
+    vendor: "servicenow",
+    names: ["servicenow"],
+    info: "Reads over the ServiceNow Table API with an OAuth client or a read-only account. Danbyte never writes to ServiceNow.",
+    description:
+      "Connect a ServiceNow instance, test which tables Danbyte can read and list their columns.",
+    configure: { to: "/servicenow", label: "Connections" },
   },
   {
     key: "discovery_enabled",

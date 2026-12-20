@@ -379,6 +379,9 @@ const ROWS: Row[] = [
   ["prtg-credentials", "PRTG · Credentials", "Integrations", "/api/prtg/credentials/"],
   ["prtg-retire-rules", "PRTG · Retirement rules", "Integrations", "/api/prtg/retire-rules/"],
   ["oxidized-links", "Oxidized · Linked nodes", "Integrations", "/api/oxidized/links/"],
+  ["servicenow-connections", "ServiceNow connections", "Integrations", "/api/servicenow-connections/"],
+  ["servicenow-tables", "ServiceNow · Table access", "Integrations", null, sub],
+  ["servicenow-columns", "ServiceNow · Columns", "Integrations", null, sub],
   ["oxidized-unmatched", "Oxidized · Unmatched nodes", "Integrations", null],
   // Discovery (#451 B2): nested refs and counts, not flat list fields.
   ["inventory-profiles", "Discovery · Inventory profiles", "Integrations", null],

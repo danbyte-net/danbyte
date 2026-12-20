@@ -17561,6 +17561,67 @@ export interface SlaAnalysis {
   }
 }
 
+// ─── ServiceNow ─────────────────────────────────────────────────────────────
+
+export interface ServiceNowTableCheck {
+  table: string
+  label: string
+  status: "readable" | "not_allowed" | "not_found"
+  /** Rows ServiceNow counts. Null when it did not say. */
+  rows: number | null
+  /** Some of the counted rows were held back from the account. */
+  partial: boolean
+  detail: string
+}
+
+export interface ServiceNowConnection {
+  id: string
+  name: string
+  /** Bare host name, e.g. dev12345.service-now.com. */
+  instance: string
+  auth_kind: "oauth" | "basic"
+  auth_kind_display: string
+  credentials_set: boolean
+  verify_ssl: boolean
+  sync_mode: "review" | "auto" | "manual"
+  enabled: boolean
+  last_test_at: string | null
+  last_test_status: "" | "ok" | "partial" | "failed"
+  last_test_error: string
+  last_test_tables: ServiceNowTableCheck[]
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/servicenow-connections/<id>/test/ - 200 also when it failed. */
+export interface ServiceNowTestResult {
+  ok: boolean
+  status: "ok" | "partial" | "failed"
+  error: string
+  tables: ServiceNowTableCheck[]
+}
+
+export interface ServiceNowColumn {
+  name: string
+  label: string
+  /** ServiceNow's own type name; blank when the definition is unreadable. */
+  type: string
+  /** The table a reference column points at. */
+  reference: string
+  /** The table that defines it: the one asked for, or a parent. */
+  table: string
+  choices: { value: string; label: string }[]
+  samples: string[]
+}
+
+/** GET /api/servicenow-connections/<id>/columns/?table= */
+export interface ServiceNowColumns {
+  table: string
+  parents: string[]
+  definitions_read: boolean
+  columns: ServiceNowColumn[]
+}
+
 // ─── Oxidized config backups (#35) ──────────────────────────────────────────
 
 export interface OxidizedConnection {

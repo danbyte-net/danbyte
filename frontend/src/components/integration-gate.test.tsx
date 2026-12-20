@@ -58,6 +58,8 @@ describe("integrationKeysFor", () => {
     ["/zabbix", ["zabbix"]],
     ["/oxidized", ["oxidized"]],
     ["/prtg", ["prtg"]],
+    ["/servicenow", ["servicenow"]],
+    ["/servicenow/5f1c", ["servicenow"]],
     ["/dhcp-leases", ["dhcp"]],
     ["/windows-servers", ["dhcp", "dns"]],
     ["/windows-servers/5f1c", ["dhcp", "dns"]],
