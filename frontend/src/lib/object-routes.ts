@@ -142,3 +142,33 @@ export function objectForPath(
   }
   return null
 }
+
+// List pages whose rows are not a detail route's type, or come from several.
+const LIST_TYPES: Record<string, string[]> = {
+  "/macs": ["interface"],
+  "/inventory": ["inventoryitem"],
+  "/lifecycle": ["device"],
+  "/port-utilization": ["device"],
+  "/alerts": ["ipaddress"],
+  "/monitoring/checks": ["ipaddress"],
+  "/change-log": ["device"],
+  "/audit-log": ["device"],
+  "/cables": ["cable"],
+  "/config-drift": ["device"],
+  "/vulnerabilities": ["device"],
+  "/racks/elevations": ["rack"],
+  "/dhcp-scopes": ["dhcpscope"],
+  "/dhcp-reservations": ["dhcpreservation"],
+  "/dhcp-leases": ["dhcplease"],
+  "/virtual-switches": ["virtualswitch"],
+  "/floorplans": ["floorplanstack"],
+}
+
+/** The object types (RBAC slugs) a list page shows: `/devices` → device. */
+export function typesForPath(pathname: string): string[] {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  if (Object.hasOwn(LIST_TYPES, path)) return LIST_TYPES[path]
+  return Object.entries(OBJECT_DETAIL_ROUTES)
+    .filter(([label, to]) => to === `${path}/$id` && !LEGACY_LABELS.has(label))
+    .map(([label]) => label.split(".")[1])
+}

@@ -8,6 +8,7 @@ import { DocsButton } from "@/components/docs-button"
 import { ChatButton } from "@/components/chat/chat-button"
 import { UpdateBadge } from "@/components/update-badge"
 import { UpgradeNotesBadge } from "@/components/upgrade-notes-badge"
+import { SiteSwitcherChip } from "@/components/site-switcher"
 import { PresenceBar } from "@/components/presence-bar"
 import { usePresentUsers } from "@/lib/presence-context"
 import { useMe } from "@/lib/use-me"
@@ -73,6 +74,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
               {brandName}
             </h1>
           )}
+          <SiteSwitcherChip />
           {/* A badge that doesn't fit wraps onto a second line, which this
               one-line box clips: it shows whole or not at all, never cut off
               mid-word. The empty first item lets even the first badge wrap. */}
