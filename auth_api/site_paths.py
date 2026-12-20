@@ -356,6 +356,13 @@ def site_role_types() -> list[str]:
     return sorted(set(SITE_PATHS) - SITE_ROLE_EXCLUDED)
 
 
+#: Types with no site of their own that a site role still holds: their rows
+#: are kept to the role's sites by their own code. Planned changes: by the
+#: site of the object they change (``planning.access``). Not part of
+#: ``site_role_types``, which ``rbac.editable_sites`` reads.
+SITE_ROLE_SITE_FENCED: tuple[str, ...] = ("plannedchange",)
+
+
 # Registered types a site role's types point at that are NOT catalogs, each
 # with the reason. Everything else a role type references - and is neither
 # site-bound (SITE_PATHS) nor a tenant-wide object with site links
