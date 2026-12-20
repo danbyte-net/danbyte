@@ -1,0 +1,326 @@
+import { useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
+
+import { api, ApiError } from "@/lib/api"
+import type { DeliverySendResult } from "@/lib/api"
+import { useDateFormat } from "@/lib/datetime"
+import { useEquipmentChanged, useStatusOptions } from "@/lib/site-equipment"
+import {
+  FormDate,
+  FormFooter,
+  FormSelect,
+  FormStatusSelect,
+  FormText,
+  FormTextarea,
+  useFieldErrors,
+} from "@/components/forms"
+import { Loading } from "@/components/loading"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { SimpleTable } from "@/components/ui/simple-table"
+
+/** A device or stock part to send. */
+export interface SendRow {
+  id: string
+  kind: "device" | "part"
+  name: string
+}
+
+interface Destinations {
+  results: { id: string; name: string }[]
+}
+
+/** The sites the reader may send to. */
+export function useDeliveryDestinations(enabled = true) {
+  return useQuery({
+    queryKey: ["delivery-destinations"],
+    queryFn: () => api<Destinations>("/api/deliveries/destinations/"),
+    staleTime: 60_000,
+    enabled,
+  })
+}
+
+/** Send equipment to another site of the tenant
+ * (docs/features/deliveries.md#sending). The common case is pick a site,
+ * press Send; the preview says what is in the way before anything moves. */
+export function SendToSiteDialog({
+  rows,
+  fromSiteId,
+  onClose,
+  onDone,
+}: {
+  rows: SendRow[]
+  /** The site the rows are at, left out of the destinations. */
+  fromSiteId?: string | null
+  onClose: () => void
+  onDone?: (deliveryId: string) => void
+}) {
+  const nav = useNavigate()
+  const changed = useEquipmentChanged()
+  const { today } = useDateFormat()
+  const [to, setTo] = useState<string | null>(null)
+  const [statusPick, setStatusPick] = useState<string | null>(null)
+  const [expected, setExpected] = useState("")
+  const [more, setMore] = useState(false)
+  const [carrier, setCarrier] = useState("")
+  const [tracking, setTracking] = useState("")
+  const [note, setNote] = useState("")
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
+
+  const devices = rows.filter((r) => r.kind === "device")
+  const parts = rows.filter((r) => r.kind === "part")
+  const sites = useDeliveryDestinations()
+  const siteOptions = (sites.data?.results ?? [])
+    .filter((s) => s.id !== fromSiteId)
+    .map((s) => ({ value: s.id, label: s.name }))
+  // Planned statuses offered to every kind sent; a pick only when there is
+  // more than one.
+  const deviceStatuses = useStatusOptions("device").filter((s) => s.is_planned)
+  const partStatuses = useStatusOptions("inventoryitem").filter(
+    (s) => s.is_planned
+  )
+  const statuses = (devices.length ? deviceStatuses : partStatuses).filter(
+    (s) => !parts.length || partStatuses.some((p) => p.id === s.id)
+  )
+
+  const body = (extra: Record<string, unknown>) => ({
+    destination_id: to,
+    devices: devices.map((r) => r.id),
+    parts: parts.map((r) => r.id),
+    status_id: statuses.length > 1 ? statusPick : null,
+    expected_on: expected || null,
+    carrier,
+    tracking,
+    note,
+    ...extra,
+  })
+
+  // What would happen: asked again whenever the site or status changes.
+  const preview = useQuery({
+    queryKey: ["delivery-preview", to, statusPick, rows.map((r) => r.id)],
+    queryFn: () =>
+      api<DeliverySendResult>("/api/deliveries/send/", {
+        method: "POST",
+        body: JSON.stringify(body({ dry_run: true })),
+      }),
+    enabled: !!to,
+    retry: false,
+  })
+
+  const send = useMutation({
+    mutationFn: () =>
+      api<DeliverySendResult>("/api/deliveries/send/", {
+        method: "POST",
+        body: JSON.stringify(body({})),
+      }),
+    onSuccess: (r) => {
+      changed()
+      toast.success(`Sent to ${r.to}`)
+      const id = r.delivery?.id
+      if (id) {
+        if (onDone) onDone(id)
+        else void nav({ to: "/deliveries/$id", params: { id } })
+      }
+      onClose()
+    },
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
+  })
+
+  const result = preview.data
+  const previewError =
+    preview.error instanceof ApiError ? preview.error : undefined
+  const shown = (result?.rows ?? []).filter(
+    (r) => r.blocked.length || r.notes.length
+  )
+  const nobody = result && !result.told.people && !result.told.mailbox
+  const blocked = result?.blocked ?? 0
+  const what = [
+    devices.length &&
+      `${devices.length} device${devices.length === 1 ? "" : "s"}`,
+    parts.length && `${parts.length} part${parts.length === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ")
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="2xl">
+        <DialogHeader>
+          <DialogTitle>Send to site</DialogTitle>
+          <DialogDescription>
+            {rows.length === 1 ? rows[0].name : what}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            reset()
+            send.mutate()
+          }}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <FormSelect
+              label="To"
+              value={to}
+              onChange={setTo}
+              options={siteOptions}
+              placeholder="Pick a site"
+              error={fieldErrors.destination_id}
+            />
+            <FormDate
+              label="Expected on"
+              value={expected}
+              onChange={setExpected}
+              min={today}
+              error={fieldErrors.expected_on}
+            />
+          </div>
+          {statuses.length > 1 && (
+            <FormStatusSelect
+              label="Status on the way"
+              value={statusPick}
+              onChange={setStatusPick}
+              options={statuses}
+              noneLabel="Pick status"
+              error={fieldErrors.status_id}
+            />
+          )}
+          {more ? (
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <FormText
+                  label="Carrier"
+                  value={carrier}
+                  onChange={setCarrier}
+                  error={fieldErrors.carrier}
+                />
+                <FormText
+                  label="Tracking"
+                  value={tracking}
+                  onChange={setTracking}
+                  placeholder="Number or link"
+                  error={fieldErrors.tracking}
+                />
+              </div>
+              <FormTextarea
+                label="Message"
+                value={note}
+                onChange={setNote}
+                error={fieldErrors.note}
+              />
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto justify-self-start p-0"
+              onClick={() => setMore(true)}
+            >
+              Carrier, tracking, message
+            </Button>
+          )}
+
+          {to && preview.isLoading && <Loading />}
+          {previewError && (
+            <p className="text-xs text-destructive">
+              {fieldMessage(previewError)}
+            </p>
+          )}
+          {result && shown.length > 0 && (
+            <div className="max-h-[40vh] overflow-y-auto">
+              <SimpleTable
+                data={shown}
+                getRowKey={(r) => r.id}
+                columns={[
+                  {
+                    id: "name",
+                    header: "Name",
+                    cell: (r) => (
+                      <span className="font-medium">{r.name ?? "Hidden"}</span>
+                    ),
+                  },
+                  {
+                    id: "what",
+                    header: "On sending",
+                    flex: true,
+                    cell: (r) => (
+                      <div className="grid gap-0.5 text-xs">
+                        {r.blocked.map((b) => (
+                          <span key={b} className="text-destructive">
+                            {b}
+                          </span>
+                        ))}
+                        {r.notes.map((n) => (
+                          <span key={n} className="text-muted-foreground">
+                            {n}
+                          </span>
+                        ))}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+          {result && (
+            <div className="grid gap-1 text-xs">
+              {nobody && (
+                <span className="text-destructive">
+                  Nobody at {result.to} is told.
+                </span>
+              )}
+              {!nobody && (
+                <span className="text-muted-foreground">
+                  Tells {result.told.people}{" "}
+                  {result.told.people === 1 ? "person" : "people"}
+                  {result.told.mailbox && " and the site's mailbox"}
+                </span>
+              )}
+              {result.checks_keep_running && (
+                <span className="text-muted-foreground">
+                  Checks keep running on the way
+                </span>
+              )}
+            </div>
+          )}
+          <FormFooter
+            onCancel={onClose}
+            submitting={send.isPending}
+            submitLabel={
+              blocked
+                ? `${blocked} in the way`
+                : `Send ${rows.length === 1 ? "" : rows.length}`.trim()
+            }
+            submittingLabel="Sending…"
+            disabled={!to || !result || blocked > 0}
+          />
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The first message of a refused preview. */
+function fieldMessage(err: ApiError): string {
+  const body = err.body as Record<string, unknown> | null
+  if (body && typeof body === "object") {
+    for (const v of Object.values(body)) {
+      if (typeof v === "string") return v
+      if (Array.isArray(v) && typeof v[0] === "string") return v[0]
+    }
+  }
+  return err.message
+}

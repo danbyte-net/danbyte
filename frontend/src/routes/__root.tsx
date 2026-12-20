@@ -28,6 +28,7 @@ import { UpdatePrompt } from "@/components/update-prompt"
 import { PresenceProvider } from "@/lib/presence-context"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { IntegrationGate } from "@/components/integration-gate"
+import { IncomingDeliveriesCard } from "@/components/delivery-card"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
@@ -254,6 +255,8 @@ function AppLayout() {
             {/* Release highlights after an update - waits for the shell, the
               setup wizard and any other dialog. */}
             <WhatsNew me={me} />
+            {/* Incoming deliveries: one card, until opened or closed. */}
+            <IncomingDeliveriesCard />
           </SidebarInset>
           {/* Docked beside the app rather than over it, so the page stays
             usable while the assistant is open. */}

@@ -128,6 +128,7 @@ function DevicesPage() {
   // see targets (the backend re-checks on the target itself).
   const canDeploy = canDo("automationtarget", "view")
   const canProfiles = useCanApplyProfiles()
+  const canSend = canDo("delivery", "add")
   const { enabled: eolOn } = useEolSettings()
   const { enabled: vulnsOn } = useVulnSettings()
 
@@ -301,7 +302,9 @@ function DevicesPage() {
           oob_ip: false,
         }}
         onSelectedRowsChange={
-          canDeploy || canDelete || canProfiles ? setSelected : undefined
+          canDeploy || canDelete || canProfiles || canSend
+            ? setSelected
+            : undefined
         }
         selectedRows={selected}
         onPageRowsChange={onPageRowsChange}
@@ -311,13 +314,14 @@ function DevicesPage() {
         device={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
-      {(canDeploy || canDelete || canProfiles) && (
+      {(canDeploy || canDelete || canProfiles || canSend) && (
         <DeviceBulkBar
           selected={selected}
           onCleared={() => setSelected([])}
           canDeploy={canDeploy}
           canDelete={canDelete}
           profiles={canProfiles}
+          canSend={canSend}
         />
       )}
     </ListPageShell>

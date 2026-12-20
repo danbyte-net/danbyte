@@ -236,7 +236,7 @@ def _visibility_q(request):
     constrained grants fail closed once the live object is gone."""
     from auth_api import rbac
     from auth_api.object_types import grant_covers, model_for
-    from auth_api.site_paths import site_path_for
+    from auth_api.site_paths import any_of, site_path_for
 
     user = request.user
     tenant = _get_active_tenant(request)
@@ -291,7 +291,11 @@ def _visibility_q(request):
             continue
 
         for permission in granting:
-            if permission.constraints:
+            # A "+" path's rows belong to several sites, but the stored site
+            # is one of them: a grant limited to sites reads them live.
+            live = permission.constraints or (
+                site_path and any_of(site_path) and site_ids_of[permission.pk])
+            if live:
                 base = model._default_manager.all()
                 if label == "core.tenant":
                     base = base.filter(pk=tenant.pk)

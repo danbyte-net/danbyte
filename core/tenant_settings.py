@@ -72,6 +72,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "allow_site_settings",
             # sharing & delegation
             "allow_site_editor_delegation",
+            # deliveries between sites
+            "sites_may_send",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",

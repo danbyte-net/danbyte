@@ -1,12 +1,20 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ChevronDown, PackageCheck, Plus, ServerCog, X } from "lucide-react"
+import {
+  ChevronDown,
+  PackageCheck,
+  Plus,
+  ServerCog,
+  Truck,
+  X,
+} from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { SiteEquipment, SiteEquipmentRow } from "@/lib/api"
 import { GROUP_LABELS, useStatusOptions } from "@/lib/site-equipment"
 import { useUrlSet } from "@/lib/url-filters"
+import { useMe } from "@/lib/use-me"
 import { buildSiteEquipmentColumns } from "@/components/columns/site-equipment-columns"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -16,6 +24,7 @@ import { QueryError } from "@/components/query-error"
 import { AddPlannedDialog } from "@/components/site-equipment-add"
 import { InstallDialog } from "@/components/site-equipment-install"
 import { ReceiveDialog } from "@/components/site-equipment-receive"
+import { SendToSiteDialog } from "@/components/send-to-site-dialog"
 import { StatusBadge } from "@/components/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -49,9 +58,10 @@ export function SiteEquipmentTab({
       prevQuery?.queryKey[1] === siteId ? prev : undefined,
   })
   const [selected, setSelected] = useState<SiteEquipmentRow[]>([])
-  const [dialog, setDialog] = useState<"add" | "receive" | "install" | null>(
-    null
-  )
+  const [dialog, setDialog] = useState<
+    "add" | "receive" | "install" | "send" | null
+  >(null)
+  const { canDo } = useMe()
   const data = q.data
   const rows = useMemo(
     () => (data ? [...data.arriving.rows, ...data.ready.rows] : []),
@@ -70,6 +80,14 @@ export function SiteEquipmentTab({
   const mine = selected.filter((r) => r.can_change)
   const receivable = mine.filter((r) => r.group === "arriving")
   const installable = mine.filter((r) => r.kind === "device")
+  // A delivery carries devices and stock parts not already on their way.
+  const sendable = canDo("delivery", "add")
+    ? mine.filter(
+        (r) =>
+          !r.delivery &&
+          (r.kind === "device" || (r.kind === "part" && !r.device))
+      )
+    : []
   const done = () => {
     setDialog(null)
     setSelected([])
@@ -178,6 +196,17 @@ export function SiteEquipmentTab({
                 {installable.length})
               </Button>
             )}
+            {sendable.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                onClick={() => setDialog("send")}
+              >
+                <Truck className="mr-1 h-3 w-3" /> Send to site (
+                {sendable.length})
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -212,6 +241,18 @@ export function SiteEquipmentTab({
               setReadyPick(new Set([...data.ready_statuses, status]))
             done()
           }}
+        />
+      )}
+      {dialog === "send" && sendable.length > 0 && (
+        <SendToSiteDialog
+          rows={sendable.map((r) => ({
+            id: r.id,
+            kind: r.kind === "device" ? "device" : "part",
+            name: r.name,
+          }))}
+          fromSiteId={siteId}
+          onClose={() => setDialog(null)}
+          onDone={done}
         />
       )}
       {dialog === "install" && installable.length > 0 && (

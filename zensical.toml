@@ -43,6 +43,7 @@ nav = [
     { "Contacts"          = "features/contacts.md" },
     { "Planning boards & calendar" = "features/planning.md" },
     { "Maintenance & outages" = "features/maintenance.md" },
+    { "Deliveries"        = "features/deliveries.md" },
   ] },
   { "IPAM" = [
     "ipam/index.md",

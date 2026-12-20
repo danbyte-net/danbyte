@@ -73,6 +73,10 @@ on their way to it. **Received** there takes their serial numbers and asset
 tags in one grid and puts them in stock at the site. Devices received there
 stay devices: they never become stock items.
 
+To move stock to another site, tick the parts under **Inventory → Stock** and
+choose **Send to site**: they go in a [delivery](../features/deliveries.md),
+arrive at the other site and are confirmed there.
+
 ## Removing a part
 
 **Remove** on a transceiver (the interface's Overview) or a module (the

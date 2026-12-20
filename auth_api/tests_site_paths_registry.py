@@ -246,6 +246,7 @@ MODULE_PANEL_PORTS = importlib.import_module(
 MODULE_TYPE_LOCALITY = importlib.import_module(
     "auth_api.migrations.0060_site_roles_module_type_locality"
 )
+DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -363,7 +364,8 @@ class SiteRoleUpgradeTests(TestCase):
             | set(VULN_EXCEPTIONS.NEW_TYPES)
             | set(DEPENDENCIES.NEW_TYPES)
             | set(PATHWAYS.NEW_TYPES)
-            | set(CABLE_WAYS.NEW_TYPES),
+            | set(CABLE_WAYS.NEW_TYPES)
+            | set(DELIVERIES.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
@@ -1053,6 +1055,29 @@ class SiteRoleModulePanelPortUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
             self.assertIn(slug, catalog.object_types)
         self.assertEqual(len(view.object_types), len(set(view.object_types)))
         self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleDeliveryUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0063 gives the site viewers and editors deliveries, so a site role
+    sends and confirms without being set up again."""
+
+    def test_roles_gain_deliveries(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS):
+            mod.forwards(django_apps, None)
+        # 0060 to 0062 write nothing to the roles.
+        DELIVERIES.forwards(django_apps, None)
+        DELIVERIES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("delivery", view.object_types)
+        self.assertIn("delivery", edit.object_types)
+        self.assertEqual(len(edit.object_types), len(set(edit.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+        self.assertTrue(rbac.has_action(self.user, self.tenant, "delivery", "change"))
 
 
 def _generic_link_models():

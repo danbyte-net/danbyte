@@ -31,12 +31,14 @@ import {
   type TagOption,
 } from "@/lib/api"
 import { allSites, useDefaultSite } from "@/lib/use-working-site"
+import { useDeliveryDestinations } from "@/components/send-to-site-dialog"
 import type { ResolvedPathways } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { channelKeyOf, channelOptions } from "@/lib/cable-ways"
 import {
   Field,
   FormCombobox,
+  FormCheckbox,
   FormFooter,
   FormColumn,
   FormColumns,
@@ -151,7 +153,8 @@ export interface DeviceFormProps {
    * absent by design, so they start blank; type/role/site/etc. are pre-filled.
    * Distinct from `device` so this still POSTs a new device. */
   clone?: Partial<Device>
-  onSaved: (d: Device) => void
+  /** `send`: the Send to site box was ticked. */
+  onSaved: (d: Device, opts?: { send?: boolean }) => void
   /** After a name range (`sw-[1-10]`) created several devices at once. */
   onSavedMany?: (r: DeviceBulkCreateResult) => void
   onCancel: () => void
@@ -190,6 +193,12 @@ export function DeviceForm({
   // offered while planning (the exempt call is not staged).
   const scanExempt = useScanExemptDraft("device", isPlanning ? null : device)
 
+  // "Send to site" once created: offered where another site can be picked.
+  const destinations = useDeliveryDestinations(
+    !isEdit && !isPlanning && canDo("delivery", "add")
+  )
+  const [sendAfter, setSendAfter] = useState(false)
+
   const [name, setName] = useState(device?.name ?? "")
   // A `[a-b]` range in a new device's name creates one device per name.
   const rangeNames = isEdit ? [] : expandNameRange(name.trim())
@@ -200,6 +209,11 @@ export function DeviceForm({
   const [siteId, setSiteId] = useState<string | null>(
     seed?.site?.id ?? initial?.siteId ?? null
   )
+  const canSendAfter =
+    !isRange &&
+    !!siteId &&
+    (destinations.data?.results ?? []).some((x) => x.id !== siteId)
+
   const [roleId, setRoleId] = useState<string | null>(seed?.role?.id ?? null)
   const [platformId, setPlatformId] = useState<string | null>(
     seed?.platform?.id ?? null
@@ -783,7 +797,7 @@ export function DeviceForm({
         setWarrantyEnd("")
         return
       }
-      onSaved(saved)
+      onSaved(saved, { send: sendAfter && canSendAfter })
     },
     onError: (err) => {
       if (err.message === LOCAL_DATA_INVALID) return
@@ -1492,6 +1506,13 @@ export function DeviceForm({
         value={customFields}
         onChange={setCustomFields}
       />
+      {canSendAfter && (
+        <FormCheckbox
+          label="Send to another site"
+          checked={sendAfter}
+          onChange={setSendAfter}
+        />
+      )}
       <FormFooter
         onCancel={onCancel}
         submitting={mutation.isPending}

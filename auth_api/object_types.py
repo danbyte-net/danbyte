@@ -425,6 +425,8 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("planning.TaskLink", "Task links", "Planning"),
     ("planning.Milestone", "Milestones", "Planning"),
     ("planning.PlannedChange", "Planned changes", "Planning"),
+    # Equipment sent between sites (docs/features/deliveries.md).
+    ("deliveries.Delivery", "Deliveries", "Planning"),
     # ─── Access (RBAC itself) ───────────────────────────────────────
     ("auth.User", "Users", "Access"),
     ("auth.Group", "Groups", "Access"),

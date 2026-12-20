@@ -239,6 +239,7 @@ AUDITED_MODELS = [
     "planning.TaskLink",
     "planning.Milestone",
     "planning.PlannedChange",
+    "deliveries.Delivery",
     "monitoring.MonitoringEngine",
     "monitoring.MonitoringEngineBinding",
     "monitoring.OutpostRelease",

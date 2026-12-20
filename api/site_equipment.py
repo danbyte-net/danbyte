@@ -141,6 +141,29 @@ def _changeable(user, tenant, slug, model, pks) -> set:
     return set(qs.values_list("pk", flat=True))
 
 
+def _deliveries(user, tenant, rows) -> None:
+    """``delivery`` on each arriving row on its way in a delivery the reader
+    may view: ``{id, numid, from, due, late}``, else null. One query."""
+    from deliveries.access import visible_deliveries
+    from deliveries.models import Delivery, DeliveryItem
+    from deliveries.services import badge
+
+    for r in rows:
+        r["delivery"] = None
+    devices = [r["id"] for r in rows if r["kind"] == "device"]
+    parts = [r["id"] for r in rows if r["kind"] == "part"]
+    if not devices and not parts or not rbac.has_action(user, tenant, "delivery", "view"):
+        return
+    items = (DeliveryItem.objects.filter(
+        Q(device_id__in=devices) | Q(part_id__in=parts),
+        state__in=DeliveryItem.OPEN_STATES, delivery__state__in=Delivery.UNDER_WAY,
+        delivery__in=visible_deliveries(user, tenant),
+    ).select_related("delivery__origin", "delivery__destination"))
+    found = {str(i.device_id or i.part_id): badge(i.delivery, i) for i in items}
+    for r in rows:
+        r["delivery"] = found.get(r["id"])
+
+
 def _soonest(row) -> tuple:
     """Late and due first, undated last, then by name."""
     return (row["expected_on"] is None, row["expected_on"] or "", natural_key(row["name"]))
@@ -202,6 +225,7 @@ def equipment(request, tenant, site) -> dict:
 
     for g in groups.values():
         g["rows"] = sorted(g["rows"], key=_soonest)[:LIST_CAP]
+    _deliveries(user, tenant, groups["arriving"]["rows"])
     flagged = Status.objects.filter(tenant=tenant, is_planned=True)
     return {
         "arriving": groups["arriving"],
@@ -577,43 +601,66 @@ def add(request, tenant, site) -> Response:
 
 def receive(request, tenant, site) -> Response:
     """Arriving rows with their serial and asset tag: devices to
-    ``status_id``, parts to ``part_status_id``."""
+    ``status_id``, parts to ``part_status_id``. A row on its way in a
+    delivery is delivered with it (deliveries.signals)."""
+    from deliveries.services import lock_deliveries_of
+
     from .search_index import reindex_rows
 
     body = _body(request)
     rows = _rows(body, _ReceiveRow)
-    by_kind = {k: [r for r in rows if r["kind"] == k] for k in ("device", "part")}
     got = _related(request, tenant, site, body, "status_id", "part_status_id")
-    target = {}
-    if by_kind["device"]:
-        target["device"] = _target_status(got["status_id"], Device, "status_id")
-    if by_kind["part"]:
-        target["part"] = _target_status(got["part_status_id"], InventoryItem, "part_status_id")
+    target = receive_targets(rows, got["status_id"], got["part_status_id"])
 
     with transaction.atomic():
-        errors: dict[str, dict[str, str]] = {}
-        objs: dict[str, dict] = {}
-        for kind, slug in (("device", "device"), ("part", "inventoryitem")):
-            objs[kind] = _lock(request, tenant, site, slug, [r["id"] for r in by_kind[kind]])
-            for r in by_kind[kind]:
-                o = objs[kind].get(r["id"])
-                if o is None:
-                    errors[str(r["id"])] = {"detail": NOT_HERE}
-                elif arrival.arrival(o) is None:
-                    errors[str(r["id"])] = {"detail": "Already received."}
-        for rid, found in _taken(request, tenant, rows).items():
-            errors.setdefault(rid, found)
-        _refuse(errors, len(rows))
-        for kind, slug, model in (("device", "device", Device),
-                                  ("part", "inventoryitem", InventoryItem)):
-            if not by_kind[kind]:
-                continue
-            per_row = {r["id"]: {f: r[f].strip() for f in ("serial_number", "asset_tag")
-                                 if f in r} for r in by_kind[kind]}
-            _write(list(objs[kind].values()), target[kind], per_row)
-            _recheck(request, tenant, slug, model, objs[kind], "change")
+        # Deliveries before devices, the order a confirm locks them in.
+        lock_deliveries_of(
+            [r["id"] for r in rows if r["kind"] == "device"],
+            [r["id"] for r in rows if r["kind"] == "part"],
+        )
+        objs = receive_rows(request, tenant, site, rows, target)
     reindex_rows(Device, objs["device"])
     return Response({"updated": len(rows)})
+
+
+def receive_targets(rows, status, part_status) -> dict:
+    """The statuses received devices and parts take, checked."""
+    target = {}
+    if any(r["kind"] == "device" for r in rows):
+        target["device"] = _target_status(status, Device, "status_id")
+    if any(r["kind"] == "part" for r in rows):
+        target["part"] = _target_status(part_status, InventoryItem, "part_status_id")
+    return target
+
+
+def receive_rows(request, tenant, site, rows, target, *, extra_errors=None) -> dict:
+    """The Received step, inside the caller's transaction: each row at
+    ``site`` through the caller's own grant, still arriving, its serial and
+    asset tag not used elsewhere; all written or none. Confirming a delivery
+    runs it too (deliveries.services.confirm). ``{kind: {pk: row}}``."""
+    by_kind = {k: [r for r in rows if r["kind"] == k] for k in ("device", "part")}
+    errors: dict[str, dict[str, str]] = dict(extra_errors or {})
+    objs: dict[str, dict] = {}
+    for kind, slug in (("device", "device"), ("part", "inventoryitem")):
+        objs[kind] = _lock(request, tenant, site, slug, [r["id"] for r in by_kind[kind]])
+        for r in by_kind[kind]:
+            o = objs[kind].get(r["id"])
+            if o is None:
+                errors[str(r["id"])] = {"detail": NOT_HERE}
+            elif arrival.arrival(o) is None:
+                errors[str(r["id"])] = {"detail": "Already received."}
+    for rid, found in _taken(request, tenant, rows).items():
+        errors.setdefault(rid, found)
+    _refuse(errors, len(rows))
+    for kind, slug, model in (("device", "device", Device),
+                              ("part", "inventoryitem", InventoryItem)):
+        if not by_kind[kind]:
+            continue
+        per_row = {r["id"]: {f: r[f].strip() for f in ("serial_number", "asset_tag")
+                             if f in r} for r in by_kind[kind]}
+        _write(list(objs[kind].values()), target[kind], per_row)
+        _recheck(request, tenant, slug, model, objs[kind], "change")
+    return objs
 
 
 # ─── Installed ───────────────────────────────────────────────────────────────

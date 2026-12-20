@@ -73,6 +73,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/model-pack-install-dialog.tsx",
   // Row action, not the object's form: flips `monitored` on one service.
   "routes/services.$id.tsx",
+  // A delivery's date, carrier and tracking: it moves its rows' dates and
+  // tells the destination, a workflow step with no planned change.
+  "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
   "routes/settings.sso.tsx",
   "routes/settings.backups.tsx",

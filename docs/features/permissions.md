@@ -331,6 +331,12 @@ reading them only until it is made again.
     [sensitivity labels](sensitivity-labels.md#permissions)
     (`sensitivitylabel`) their PDF reports are marked with.
 
+!!! note "Upgrading to 0.22"
+    Site roles created earlier gain [deliveries](deliveries.md#rights)
+    (`delivery`): site editors send from and confirm at their sites, site
+    viewers see the deliveries of their sites. A grant edited away from the
+    role's shape is left as it is.
+
 ### A group for every site
 
 **Sites → Set up local IT** makes one group per site with the site editor role,

@@ -39,6 +39,7 @@ import { Route as CoolingFeedsRouteImport } from './routes/cooling-feeds'
 import { Route as CoolingSourcesRouteImport } from './routes/cooling-sources'
 import { Route as CustomFieldGroupsRouteImport } from './routes/custom-field-groups'
 import { Route as CustomFieldsRouteImport } from './routes/custom-fields'
+import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as DependencyMediaRouteImport } from './routes/dependency-media'
 import { Route as DeployRunsRouteImport } from './routes/deploy-runs'
 import { Route as DeviceTypesRouteImport } from './routes/device-types'
@@ -222,6 +223,8 @@ import { Route as CustomFieldsIdRouteImport } from './routes/custom-fields.$id'
 import { Route as CustomFieldsNewRouteImport } from './routes/custom-fields.new'
 import { Route as DashboardsIndexRouteImport } from './routes/dashboards.index'
 import { Route as DashboardsIdRouteImport } from './routes/dashboards.$id'
+import { Route as DeliveriesIndexRouteImport } from './routes/deliveries.index'
+import { Route as DeliveriesIdRouteImport } from './routes/deliveries.$id'
 import { Route as DependencyMediaIndexRouteImport } from './routes/dependency-media.index'
 import { Route as DependencyMediaIdRouteImport } from './routes/dependency-media.$id'
 import { Route as DependencyMediaNewRouteImport } from './routes/dependency-media.new'
@@ -785,6 +788,11 @@ const CustomFieldGroupsRoute = CustomFieldGroupsRouteImport.update({
 const CustomFieldsRoute = CustomFieldsRouteImport.update({
   id: '/custom-fields',
   path: '/custom-fields',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeliveriesRoute = DeliveriesRouteImport.update({
+  id: '/deliveries',
+  path: '/deliveries',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DependencyMediaRoute = DependencyMediaRouteImport.update({
@@ -1702,6 +1710,16 @@ const DashboardsIdRoute = DashboardsIdRouteImport.update({
   id: '/dashboards/$id',
   path: '/dashboards/$id',
   getParentRoute: () => rootRouteImport,
+} as any)
+const DeliveriesIndexRoute = DeliveriesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DeliveriesRoute,
+} as any)
+const DeliveriesIdRoute = DeliveriesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => DeliveriesRoute,
 } as any)
 const DependencyMediaIndexRoute = DependencyMediaIndexRouteImport.update({
   id: '/',
@@ -3815,6 +3833,7 @@ export interface FileRoutesByFullPath {
   '/cooling-sources': typeof CoolingSourcesRouteWithChildren
   '/custom-field-groups': typeof CustomFieldGroupsRouteWithChildren
   '/custom-fields': typeof CustomFieldsRouteWithChildren
+  '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
@@ -3963,6 +3982,7 @@ export interface FileRoutesByFullPath {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -4190,6 +4210,7 @@ export interface FileRoutesByFullPath {
   '/custom-field-groups/': typeof CustomFieldGroupsIndexRoute
   '/custom-fields/': typeof CustomFieldsIndexRoute
   '/dashboards/': typeof DashboardsIndexRoute
+  '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
@@ -4510,6 +4531,7 @@ export interface FileRoutesByTo {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -4737,6 +4759,7 @@ export interface FileRoutesByTo {
   '/custom-field-groups': typeof CustomFieldGroupsIndexRoute
   '/custom-fields': typeof CustomFieldsIndexRoute
   '/dashboards': typeof DashboardsIndexRoute
+  '/deliveries': typeof DeliveriesIndexRoute
   '/dependency-media': typeof DependencyMediaIndexRoute
   '/device-dependencies': typeof DeviceDependenciesIndexRoute
   '/device-profiles': typeof DeviceProfilesIndexRoute
@@ -4992,6 +5015,7 @@ export interface FileRoutesById {
   '/cooling-sources': typeof CoolingSourcesRouteWithChildren
   '/custom-field-groups': typeof CustomFieldGroupsRouteWithChildren
   '/custom-fields': typeof CustomFieldsRouteWithChildren
+  '/deliveries': typeof DeliveriesRouteWithChildren
   '/dependency-media': typeof DependencyMediaRouteWithChildren
   '/deploy-runs': typeof DeployRunsRoute
   '/device-types': typeof DeviceTypesRouteWithChildren
@@ -5140,6 +5164,7 @@ export interface FileRoutesById {
   '/custom-fields/$id': typeof CustomFieldsIdRoute
   '/custom-fields/new': typeof CustomFieldsNewRoute
   '/dashboards/$id': typeof DashboardsIdRoute
+  '/deliveries/$id': typeof DeliveriesIdRoute
   '/dependency-media/$id': typeof DependencyMediaIdRoute
   '/dependency-media/new': typeof DependencyMediaNewRoute
   '/device-profiles/$id': typeof DeviceProfilesIdRoute
@@ -5367,6 +5392,7 @@ export interface FileRoutesById {
   '/custom-field-groups/': typeof CustomFieldGroupsIndexRoute
   '/custom-fields/': typeof CustomFieldsIndexRoute
   '/dashboards/': typeof DashboardsIndexRoute
+  '/deliveries/': typeof DeliveriesIndexRoute
   '/dependency-media/': typeof DependencyMediaIndexRoute
   '/device-dependencies/': typeof DeviceDependenciesIndexRoute
   '/device-profiles/': typeof DeviceProfilesIndexRoute
@@ -5623,6 +5649,7 @@ export interface FileRouteTypes {
     | '/cooling-sources'
     | '/custom-field-groups'
     | '/custom-fields'
+    | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
     | '/device-types'
@@ -5771,6 +5798,7 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
     | '/device-profiles/$id'
@@ -5998,6 +6026,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/'
     | '/custom-fields/'
     | '/dashboards/'
+    | '/deliveries/'
     | '/dependency-media/'
     | '/device-dependencies/'
     | '/device-profiles/'
@@ -6318,6 +6347,7 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
     | '/device-profiles/$id'
@@ -6545,6 +6575,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups'
     | '/custom-fields'
     | '/dashboards'
+    | '/deliveries'
     | '/dependency-media'
     | '/device-dependencies'
     | '/device-profiles'
@@ -6799,6 +6830,7 @@ export interface FileRouteTypes {
     | '/cooling-sources'
     | '/custom-field-groups'
     | '/custom-fields'
+    | '/deliveries'
     | '/dependency-media'
     | '/deploy-runs'
     | '/device-types'
@@ -6947,6 +6979,7 @@ export interface FileRouteTypes {
     | '/custom-fields/$id'
     | '/custom-fields/new'
     | '/dashboards/$id'
+    | '/deliveries/$id'
     | '/dependency-media/$id'
     | '/dependency-media/new'
     | '/device-profiles/$id'
@@ -7174,6 +7207,7 @@ export interface FileRouteTypes {
     | '/custom-field-groups/'
     | '/custom-fields/'
     | '/dashboards/'
+    | '/deliveries/'
     | '/dependency-media/'
     | '/device-dependencies/'
     | '/device-profiles/'
@@ -7429,6 +7463,7 @@ export interface RootRouteChildren {
   CoolingSourcesRoute: typeof CoolingSourcesRouteWithChildren
   CustomFieldGroupsRoute: typeof CustomFieldGroupsRouteWithChildren
   CustomFieldsRoute: typeof CustomFieldsRouteWithChildren
+  DeliveriesRoute: typeof DeliveriesRouteWithChildren
   DependencyMediaRoute: typeof DependencyMediaRouteWithChildren
   DeployRunsRoute: typeof DeployRunsRoute
   DeviceTypesRoute: typeof DeviceTypesRouteWithChildren
@@ -7882,6 +7917,13 @@ declare module '@tanstack/react-router' {
       path: '/custom-fields'
       fullPath: '/custom-fields'
       preLoaderRoute: typeof CustomFieldsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deliveries': {
+      id: '/deliveries'
+      path: '/deliveries'
+      fullPath: '/deliveries'
+      preLoaderRoute: typeof DeliveriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dependency-media': {
@@ -9164,6 +9206,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboards/$id'
       preLoaderRoute: typeof DashboardsIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/deliveries/': {
+      id: '/deliveries/'
+      path: '/'
+      fullPath: '/deliveries/'
+      preLoaderRoute: typeof DeliveriesIndexRouteImport
+      parentRoute: typeof DeliveriesRoute
+    }
+    '/deliveries/$id': {
+      id: '/deliveries/$id'
+      path: '/$id'
+      fullPath: '/deliveries/$id'
+      preLoaderRoute: typeof DeliveriesIdRouteImport
+      parentRoute: typeof DeliveriesRoute
     }
     '/dependency-media/': {
       id: '/dependency-media/'
@@ -12459,6 +12515,20 @@ const CustomFieldsRouteWithChildren = CustomFieldsRoute._addFileChildren(
   CustomFieldsRouteChildren,
 )
 
+interface DeliveriesRouteChildren {
+  DeliveriesIdRoute: typeof DeliveriesIdRoute
+  DeliveriesIndexRoute: typeof DeliveriesIndexRoute
+}
+
+const DeliveriesRouteChildren: DeliveriesRouteChildren = {
+  DeliveriesIdRoute: DeliveriesIdRoute,
+  DeliveriesIndexRoute: DeliveriesIndexRoute,
+}
+
+const DeliveriesRouteWithChildren = DeliveriesRoute._addFileChildren(
+  DeliveriesRouteChildren,
+)
+
 interface DependencyMediaRouteChildren {
   DependencyMediaIdRoute: typeof DependencyMediaIdRoute
   DependencyMediaNewRoute: typeof DependencyMediaNewRoute
@@ -13592,6 +13662,7 @@ const rootRouteChildren: RootRouteChildren = {
   CoolingSourcesRoute: CoolingSourcesRouteWithChildren,
   CustomFieldGroupsRoute: CustomFieldGroupsRouteWithChildren,
   CustomFieldsRoute: CustomFieldsRouteWithChildren,
+  DeliveriesRoute: DeliveriesRouteWithChildren,
   DependencyMediaRoute: DependencyMediaRouteWithChildren,
   DeployRunsRoute: DeployRunsRoute,
   DeviceTypesRoute: DeviceTypesRouteWithChildren,

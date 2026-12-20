@@ -49,6 +49,10 @@ A device, rack or part in it counts as arriving, not installed, on the
 its LEDs off in 3D.
 No status is planned until you tick it; `is_planned` in the API.
 
+**Pauses checks**, offered on a planned status, stops checks and alerts for the
+devices in it, such as equipment on its way in a [delivery](deliveries.md#monitoring-on-the-way).
+It is off for every existing status; `pauses_checks` in the API.
+
 The built-in statuses your tenant had in use (Active, Reserved, …) are seeded
 on upgrade and merged - so the *Active* you used on IPs becomes the *Active*
 your devices and prefixes use too. Manage them all under **Statuses**.

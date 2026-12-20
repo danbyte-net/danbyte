@@ -1,0 +1,180 @@
+---
+icon: lucide/truck
+---
+
+# Deliveries
+
+A delivery moves devices and stock parts from one site of the tenant to
+another. The sending site picks a site and presses **Send**; the equipment
+shows as arriving at the destination, the destination's local IT is told, and
+they confirm what came. Any site may send to any other: head office to a
+branch, a branch back to head office, or one branch to the next.
+
+Deliveries live under **Organization → Work → Deliveries**.
+
+## Sending
+
+**Send to site** is on:
+
+- a device's page, under **More**;
+- the **Devices** list, for the ticked rows;
+- **Inventory → Stock**, for ticked parts in stock;
+- a site's [Equipment tab](../models/site.md#the-equipment-tab), for ticked rows
+  not already on their way;
+- the **Add device** form, as *Send to another site*: the dialog opens once the
+  device is made. It shows only when another site can be picked.
+
+The dialog asks for the site, and optionally **Expected on**, carrier,
+tracking and a message. Once a site is picked it shows what will happen to each
+row, who will be told, and whether checks keep running on the way. **Send** is
+held while anything is in the way. Nothing moves until every row can go, and
+then all of them go at once.
+
+All rows must be at one site. A device or part is in at most one open delivery.
+
+### What sending does
+
+Each row moves to the destination and gets a [planned status](catalogs-and-settings.md#statuses),
+so it counts as arriving there. With several planned statuses offered to devices
+and parts, the dialog asks which; with one, it is used.
+
+| On the row | What happens |
+|---|---|
+| Rack, cabinet, DIN rail, location | Left behind, and named in the preview. |
+| IP addresses | Kept, and counted in the preview. |
+| VLANs of the old site on its ports | Kept, and named in the preview. |
+| Role | Kept: roles belong to the whole tenant. |
+| Tags and custom fields local to another site | Dropped, named in the preview, and put back if the delivery is cancelled. |
+| Device type or module type local to another site | In the way: pick a shared type, or make it shared. |
+
+These are in the way and must be sorted first: cables, a stack, a device bay
+(in one or holding one), a floor plan tile, a site map marker, virtual machines,
+a cooling source it feeds, a cluster at another site. For a part: fitted in a
+device or a port, part of another part, or holding parts not in the delivery.
+
+Where [site separation](../access/site-separation.md) is off, nothing is local
+to a site and only the first group applies.
+
+### Changes on the way
+
+**Edit** on the delivery changes the date, carrier, tracking and message. A new
+date moves **Expected on** on every row still on its way and tells the
+destination again.
+
+Changes made by hand are followed:
+
+- Moving a row to another site takes it out of the delivery.
+- Giving a row a status that is not planned, at the destination, counts as
+  delivered. So does **Received** on the Equipment tab.
+- Deleting a device or part takes it out of the delivery.
+- A site with an open delivery cannot be deleted. Once closed, a delivery keeps
+  the site's name.
+
+A delivery with nothing left on its way closes: *Delivered* if anything
+arrived, *Cancelled* if nothing did.
+
+## Confirming
+
+**Confirm delivery** on the delivery opens a grid of the rows still open, like
+**Received** on the Equipment tab: serial number, asset tag, a note, and per row
+**Delivered**, **Missing** or **Damaged**. Enter goes to the next box, so a
+barcode scanner can fill it.
+
+Delivered rows get a status that is not planned, at the destination, with the
+same checks as **Received**: a serial number or asset tag entered twice, or
+already in use, is named on its row and nothing is saved. Missing and damaged
+rows stay open and can be confirmed later. Once every row is delivered the
+delivery is *Delivered*; until then it is *Partly delivered*.
+
+## Cancel and decline
+
+**Cancel delivery** is for the sender, while nothing has been confirmed.
+**Decline** is for the destination, with a reason. Both put each open row back:
+its site, status, expected date, tags and custom fields, as they were before
+sending. A row changed by hand since then keeps the change, and the dialog says
+which. A rack place is put back only when it is still free; a DIN rail place is
+not put back.
+
+A declined delivery shows as *Declined*, with who declined it and why.
+
+## Who is told
+
+| Who | When |
+|---|---|
+| The destination's local IT | Sent, new date, cancelled, late. |
+| The site's own list | The same. |
+| The sender | Declined, the result of confirming, late. |
+
+**Local IT** is everybody who may change devices at the site through a grant
+limited to that site, such as the [site editor role](permissions.md#site-roles-local-it-in-one-click).
+A grant for the whole tenant does not count. The site's own list is set on the
+site's Overview, in the **Deliveries** card: people, groups and a shared
+mailbox. The card also says how many are told. Editing it needs change on the
+site.
+
+When nobody would be told, the Send dialog says so.
+
+Everybody told gets the [bell](planning.md#personal-emails-the-bell-mentions),
+and a mail unless *Deliveries* is off under **Settings → Preferences**. Nobody
+is told about a delivery they may not view. The shared mailbox gets the facts
+only: sites, contents, date and carrier, with no serial numbers, tracking or
+link.
+
+A delivery past its date is told once, to both sides, and then listed in the
+daily *Your work* mail until it arrives.
+
+### The corner card
+
+People told about a delivery see a card in the corner: one card for all of
+them, never one per delivery. It stays until it is opened or closed, and the
+server remembers which, so it does not come back on another browser.
+
+## Monitoring on the way
+
+A planned status may also **Pause checks**: devices in it are not checked and
+raise no alerts until they arrive. It is off for every existing status. Tick it
+under **Statuses**, where a status is marked **Planned**. When the status used
+for sending does not pause checks, the Send dialog says that checks keep
+running.
+
+## Rights
+
+| To | Needs |
+|---|---|
+| See a delivery | View on deliveries at the sending or the receiving site. |
+| Send | Add on deliveries at the sending site, and change on every row there. |
+| Cancel, edit | Change on deliveries at the sending site. |
+| Confirm, decline | Change on deliveries at the destination. Confirming needs change on each row there. |
+| Delete | Delete on deliveries at the sending site; never while on its way. |
+
+No rights are needed at the destination to send there. This is the one way a
+device or part leaves the sender's own sites. With **Settings → Separation →
+Sites may send to any site** off, sending also needs change on devices at the
+destination.
+
+The site roles include deliveries: existing site editors can send and confirm
+after the upgrade without being set up again. Rows somebody may not view are
+counted on the delivery, not named. API tokens have the same rights as their
+owner.
+
+## API
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/deliveries/` | The list. `?state=`, `?open=true`, `?site=`, `?device=`, `?part=`, `?search=`. |
+| `GET /api/deliveries/{id}/` | One delivery, with `items` and `hidden` (rows the reader may not view). |
+| `PATCH /api/deliveries/{id}/` | `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. |
+| `DELETE /api/deliveries/{id}/` | One being prepared, or closed. |
+| `POST /api/deliveries/send/` | `destination_id`, `devices`, `parts`, and optionally `status_id`, `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. `dry_run: true` answers the preview only; `prepare: true` saves it unsent. `supplier` instead of a sending site records a delivery from outside: its rows are already planned at the destination. |
+| `POST /api/deliveries/{id}/send/` | Sends one being prepared. |
+| `POST /api/deliveries/{id}/cancel/` | `reason`. `dry_run: true` lists what would stay as it is. |
+| `POST /api/deliveries/{id}/decline/` | `reason`. Also takes `dry_run`. |
+| `POST /api/deliveries/{id}/confirm/` | `rows` (`id`, `kind`, `outcome`: `delivered`, `missing` or `damaged`, `serial_number`, `asset_tag`, `note`), `status_id`, `part_status_id`. |
+| `GET /api/deliveries/destinations/` | The sites one may send to. |
+| `GET /api/deliveries/card/`, `POST /api/deliveries/card/close/` | The corner card. |
+| `GET`/`PUT /api/deliveries/contacts/{site id}/` | A site's own list: `users`, `groups`, `mailbox`. |
+
+A preview or send answers `rows` (`blocked`, `notes`), `blocked`, `from`, `to`,
+`status`, `told` (`people`, `mailbox`) and `checks_keep_running`. A refused
+send answers 400 with the same body. Deliveries have numbers, a journal and a
+[change log](change-log.md), and every device and part moved has its own entry.
