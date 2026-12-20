@@ -79,7 +79,7 @@ function PlannedPage() {
   const kindOptions: FacetOption[] = KINDS.map((k) => ({
     value: k,
     label: PLANNED_KIND_LABEL[k],
-    count: data?.kinds?.[k] ?? 0,
+    count: data?.kinds[k] ?? 0,
   }))
 
   return (

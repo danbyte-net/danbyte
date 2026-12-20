@@ -92,14 +92,14 @@ export function PlannedTitle({ row }: { row: PlannedRow }) {
 export function plannedWhat(row: PlannedRow): string {
   if (row.change) {
     const c = row.change
-    const lines = (c.display ?? [])
+    const lines = c.display
       .slice(0, 2)
       .map((d) =>
         c.kind === "create"
           ? `${d.label || d.field}: ${d.to || "-"}`
           : `${d.label || d.field}: ${d.from || "-"} → ${d.to || "-"}`
       )
-    const more = (c.display?.length ?? 0) > 2 ? " …" : ""
+    const more = c.display.length > 2 ? " …" : ""
     const on = c.object_name ? `${c.object_name} · ` : ""
     return on + lines.join("; ") + more
   }
