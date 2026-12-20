@@ -76,13 +76,20 @@ const muted = (text: string) => (
   <span className="text-xs text-muted-foreground">{text}</span>
 )
 
+/** Maker and model; ServiceNow's model names often start with the maker. */
+function makerAndModel(maker: string, model: string): string {
+  return model.toLowerCase().startsWith(maker.toLowerCase())
+    ? model
+    : [maker, model].filter(Boolean).join(" ")
+}
+
 /** One line saying what a change would do. */
 export function changeSummary(c: ServiceNowChange): string {
   switch (c.kind) {
     case "site":
       return c.info.location ?? ""
     case "new":
-      return [c.info.manufacturer, c.info.model].filter(Boolean).join(" ")
+      return makerAndModel(c.info.manufacturer ?? "", c.info.model ?? "")
     case "link":
     case "update":
       return c.entries.map((e) => e.label).join(", ") || "No differences"

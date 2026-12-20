@@ -17,7 +17,10 @@ import type {
 } from "@/lib/api"
 import { KvCard } from "@/components/kv-card"
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
-import { ServiceNowRecordLink } from "@/components/columns/servicenow-import-columns"
+import {
+  ServiceNowRecordLink,
+  changeSummary,
+} from "@/components/columns/servicenow-import-columns"
 import { ServiceNowChangeDialog } from "./change-dialog"
 import { useServiceNowDeviceRows } from "./device-row"
 import { ServiceNowLinksPanel } from "./import-panels"
@@ -514,5 +517,18 @@ describe("linked records", () => {
     ))
     await screen.findByText("rec")
     expect(screen.queryByRole("link")).toBeNull()
+  })
+})
+
+describe("changeSummary", () => {
+  it.each([
+    ["IBM", "IBM x3690 X5 Rack", "IBM x3690 X5 Rack"],
+    ["Sun Microsystems", "IBM x3690", "Sun Microsystems IBM x3690"],
+    ["Cisco", "", "Cisco"],
+    ["", "Catalyst 6500", "Catalyst 6500"],
+  ])("names %s %s once", (manufacturer, model, text) => {
+    expect(
+      changeSummary(change({ kind: "new", info: { manufacturer, model } }))
+    ).toBe(text)
   })
 })
