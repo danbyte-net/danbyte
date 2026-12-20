@@ -56,7 +56,12 @@ it and moves on. A save that fails stays on the step and marks the field.
 4. **First site** (tenant) - a site name and, optionally, a location in it.
    Blank skips. Going back and changing the name renames the site the wizard
    made rather than adding a second one.
-5. **Device library** (tenant) {#device-library} -
+5. **Site access** (deployment administrators who may add groups) - *Who
+   manages your sites?* **One IT team** is picked and makes nothing. **Local IT
+   at each site** makes a group per site, and optionally a *Head office* group;
+   the step lists them before **Continue**. See
+   [Local IT per site](../access/local-it.md).
+6. **Device library** (tenant) {#device-library} -
     - Online: the packs and bundles of the public
       [device library](../dcim/model-packs.md#browse-the-library), with the
       *Danbyte starter library* bundle picked when it isn't installed, and a
@@ -65,14 +70,14 @@ it and moves on. A save that fails stays on the step and marks the field.
       [install by themselves](../dcim/model-packs.md#auto-install) when there
       is nothing to review, in the background.
     - Offline: **Upload .zip…** opens the usual install dialog.
-6. **Integrations** (tenant) - the cards from
+7. **Integrations** (tenant) - the cards from
    Settings → Integrations, with their switches, saved on
    **Continue** through the same settings. Only the switch: each
    integration's connection is set up on its own page, and becomes an item
    on the getting-started list. One more card, **Coming from NetBox?**, puts
    the [NetBox import](netbox-import.md) on the list in place of *Add your
    first prefix*.
-7. **Done** - what was set, each pack with where it stands (*Checking…*,
+8. **Done** - what was set, each pack with where it stands (*Checking…*,
    *Installing…*, *Installed*, *Needs review* with a link to the pack, or
    *Failed*), and the getting-started list.
 
@@ -128,6 +133,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
+| Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |
 | Choose how updates arrive | Deployment admins | Offline is on, automatic updates are on, or setup was completed. |
 | One per integration that is on | Tenant admins (the assistant's model: deployment admins) | Its connection exists: a Proxmox, vCenter or Cloud Director source; a Windows server for DHCP or DNS; a Zabbix, PRTG, Oxidized or ServiceNow connection; a discovery profile; an API token for agent access; a model provider for the chat. |
 
@@ -151,7 +157,7 @@ first run.
 
 | Endpoint | Who | Body | Answer |
 |---|---|---|---|
-| `GET /api/setup/` | Signed in | - | `{auto_open, steps, deployment, tenant, interest_choices}`. `auto_open`: `"deployment"`, `"tenant"` or null. `steps`: the steps this user may edit, in order (`welcome`, `connectivity`, `use`, `site`, `library`, `integrations`, `done`). `deployment` (deployment admins, else null): `{completed_at, online, auto_update_enabled}`. `tenant` (tenant admins, else null): `{dismissed, has_sites, interests, netbox_import}`. |
+| `GET /api/setup/` | Signed in | - | `{auto_open, steps, deployment, tenant, interest_choices}`. `auto_open`: `"deployment"`, `"tenant"` or null. `steps`: the steps this user may edit, in order (`welcome`, `connectivity`, `use`, `site`, `access`, `library`, `integrations`, `done`). `deployment` (deployment admins, else null): `{completed_at, online, auto_update_enabled}`. `tenant` (tenant admins, else null): `{dismissed, has_sites, interests, netbox_import, site_access}` (`site_access`: `all`, `own` or null, see [Local IT per site](../access/local-it.md)). |
 | `POST /api/setup/` | Deployment admins for `online` and `auto_update_enabled`; tenant admins for `interests` and `netbox_import` | Any of `online` (bool), `auto_update_enabled` (bool, only when online), `interests` (ids from `interest_choices`), `netbox_import` (bool) | The GET answer. `400` with a message per field for an unknown field, a wrong type, an unknown interest or automatic updates while offline - nothing is saved then; `403` for a field the user may not change. Deployment fields go through the Settings → Updates serializer; both are in the change log. |
 | `POST /api/setup/complete/` | Signed in | - | The GET answer. Marks the deployment complete (deployment admins) and dismisses the tenant's wizard. Idempotent. |
 | `GET /api/setup/checklist/` | Signed in | - | `{items, done, total, dismissed}`; each item `{id, title, detail, to, docs, done}`, only those the user may act on. |
