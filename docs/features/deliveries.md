@@ -34,9 +34,11 @@ All rows must be at one site. A device or part is in at most one open delivery.
 
 ### What sending does
 
-Each row moves to the destination and gets a [planned status](catalogs-and-settings.md#statuses),
-so it counts as arriving there. With several planned statuses offered to devices
-and parts, the dialog asks which; with one, it is used.
+Each row moves to the destination. **Status on the way** is a
+[planned status](catalogs-and-settings.md#statuses), so the row counts as
+arriving there, or **Keep its status**: an active device stays active and the
+delivery alone says it is on its way. With one planned status it is picked;
+with none, each row keeps its own.
 
 | On the row | What happens |
 |---|---|
@@ -83,7 +85,8 @@ barcode scanner can fill it.
 Delivered rows get a status that is not planned, at the destination, with the
 same checks as **Received**: a serial number or asset tag entered twice, or
 already in use, is named on its row and nothing is saved. Missing and damaged
-rows stay open and can be confirmed later. Once every row is delivered the
+rows stay open and can be confirmed later. A row sent with its own status keeps
+it, with its serial number and asset tag. Once every row is delivered the
 delivery is *Delivered*; until then it is *Partly delivered*.
 
 ## Cancel and decline
@@ -165,7 +168,7 @@ owner.
 | `GET /api/deliveries/{id}/` | One delivery, with `items` and `hidden` (rows the reader may not view). |
 | `PATCH /api/deliveries/{id}/` | `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. |
 | `DELETE /api/deliveries/{id}/` | One being prepared, or closed. |
-| `POST /api/deliveries/send/` | `destination_id`, `devices`, `parts`, and optionally `status_id`, `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. `dry_run: true` answers the preview only; `prepare: true` saves it unsent. `supplier` instead of a sending site records a delivery from outside: its rows are already planned at the destination. |
+| `POST /api/deliveries/send/` | `destination_id`, `devices`, `parts`, and optionally `status_id` (or `keep_status: true`), `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. `dry_run: true` answers the preview only; `prepare: true` saves it unsent. `supplier` instead of a sending site records a delivery from outside: its rows are already planned at the destination. |
 | `POST /api/deliveries/{id}/send/` | Sends one being prepared. |
 | `POST /api/deliveries/{id}/cancel/` | `reason`. `dry_run: true` lists what would stay as it is. |
 | `POST /api/deliveries/{id}/decline/` | `reason`. Also takes `dry_run`. |

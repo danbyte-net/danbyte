@@ -22,20 +22,17 @@ import {
 /** Shown while no status offered to devices is marked Planned: devices on
  * their way count as installed until one is. Someone who may change statuses
  * can mark one here; nothing is marked without them picking it. */
-export function PlannedStatusNotice({
-  className,
-  text = "No device status is marked planned, so planned devices count as installed.",
-}: {
-  className?: string
-  text?: string
-}) {
+export function PlannedStatusNotice({ className }: { className?: string }) {
   const { canDo } = useMe()
   const [open, setOpen] = useState(false)
   return (
     <div
       className={`flex items-center gap-3 rounded-md border border-border px-3 py-2 text-xs ${className ?? ""}`}
     >
-      <span>{text}</span>
+      <span>
+        No device status is marked planned, so planned devices count as
+        installed.
+      </span>
       {canDo("status", "change") && (
         <Button
           size="sm"

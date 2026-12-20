@@ -181,19 +181,45 @@ class SendTests(_Base):
         with self.assertRaises(IntegrityError), transaction.atomic():
             DeliveryItem.objects.create(delivery=d2, kind="device", device=sw)
 
-    def test_needs_a_planned_status(self):
-        Status.objects.filter(tenant=self.tenant).update(is_planned=False)
-        r = self.send([self.device("sw")], status_id=None)
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("planned", str(r.json()["status_id"]))
-
-    def test_a_planned_cable_status_does_not_count_for_devices(self):
+    def test_without_a_planned_status_a_device_keeps_its_own(self):
         Status.objects.filter(tenant=self.tenant).update(is_planned=False)
         Status.objects.create(tenant=self.tenant, name="Planned run", slug="planned-run",
                               is_planned=True, available_to=["cable"])
-        r = self.send([self.device("sw")], status_id=None)
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(str(r.json()["status_id"]), "No device status is marked planned.")
+        sw = self.device("sw")
+        d = self.sent([sw], status_id=None)
+        sw.refresh_from_db()
+        self.assertEqual((sw.site_id, sw.status_id), (self.north.pk, self.live.pk))
+        self.assertEqual(d.state, Delivery.SENT)
+
+    def test_keep_status_sends_an_active_device_as_it_is(self):
+        sw = self.device("sw")
+        r = self.send([sw], status_id=None, keep_status=True)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIsNone(r.json()["status"])
+        self.assertTrue(r.json()["checks_keep_running"])
+        d = Delivery.objects.get(pk=r.json()["delivery"]["id"])
+        sw.refresh_from_db()
+        self.assertEqual((sw.site_id, sw.status_id), (self.north.pk, self.live.pk))
+        row = self.client.get(f"{URL}{d.pk}/").json()["items"][0]
+        self.assertTrue(row["keeps_status"])
+        # Confirming leaves its status, serial and asset tag alone.
+        r = self.client.post(f"{URL}{d.pk}/confirm/", {
+            "rows": [{"id": str(sw.pk), "kind": "device", "serial_number": "NEW"}],
+            "status_id": str(self.staged.pk)}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        sw.refresh_from_db()
+        self.assertEqual((sw.status_id, sw.serial_number), (self.live.pk, ""))
+        d.refresh_from_db()
+        self.assertEqual(d.state, Delivery.DELIVERED)
+
+    def test_keep_status_cancel_puts_it_back(self):
+        sw = self.device("sw", rack=self.rack, position=3, face="front")
+        d = self.sent([sw], status_id=None, keep_status=True)
+        r = self.client.post(f"{URL}{d.pk}/cancel/", {}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        sw.refresh_from_db()
+        self.assertEqual((sw.site_id, sw.status_id, sw.rack_id), (self.hq.pk, self.live.pk,
+                                                                   self.rack.pk))
 
     def test_default_status_when_only_one_is_planned(self):
         r = self.send([self.device("sw")], status_id=None)

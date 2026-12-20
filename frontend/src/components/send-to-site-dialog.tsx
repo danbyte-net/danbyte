@@ -6,11 +6,7 @@ import { toast } from "sonner"
 import { api, ApiError } from "@/lib/api"
 import type { DeliverySendResult } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
-import {
-  useEquipmentChanged,
-  useStatusOptionsState,
-} from "@/lib/site-equipment"
-import { PlannedStatusNotice } from "@/components/planned-status-notice"
+import { useEquipmentChanged, useStatusOptions } from "@/lib/site-equipment"
 import {
   FormDate,
   FormFooter,
@@ -71,7 +67,10 @@ export function SendToSiteDialog({
   const changed = useEquipmentChanged()
   const { today } = useDateFormat()
   const [to, setTo] = useState<string | null>(null)
-  const [statusPick, setStatusPick] = useState<string | null>(null)
+  // undefined: the default (the only planned status, else keep its own).
+  const [statusPick, setStatusPick] = useState<string | null | undefined>(
+    undefined
+  )
   const [expected, setExpected] = useState("")
   const [more, setMore] = useState(false)
   const [carrier, setCarrier] = useState("")
@@ -85,24 +84,29 @@ export function SendToSiteDialog({
   const siteOptions = (sites.data?.results ?? [])
     .filter((s) => s.id !== fromSiteId)
     .map((s) => ({ value: s.id, label: s.name }))
-  // Planned statuses offered to every kind sent; a pick only when there is
-  // more than one.
-  const deviceState = useStatusOptionsState("device")
-  const partState = useStatusOptionsState("inventoryitem")
-  const deviceStatuses = deviceState.options.filter((s) => s.is_planned)
-  const partStatuses = partState.options.filter((s) => s.is_planned)
-  // Nothing marked planned for devices: offer to mark one right here.
-  const noDeviceStatus =
-    devices.length > 0 && deviceState.loaded && deviceStatuses.length === 0
+  // Planned statuses offered to every kind sent. None picked keeps each
+  // row's own status: the delivery itself says it is on its way.
+  const deviceStatuses = useStatusOptions("device").filter((s) => s.is_planned)
+  const partStatuses = useStatusOptions("inventoryitem").filter(
+    (s) => s.is_planned
+  )
   const statuses = (devices.length ? deviceStatuses : partStatuses).filter(
     (s) => !parts.length || partStatuses.some((p) => p.id === s.id)
   )
+
+  const status =
+    statusPick !== undefined
+      ? statusPick
+      : statuses.length === 1
+        ? statuses[0].id
+        : null
 
   const body = (extra: Record<string, unknown>) => ({
     destination_id: to,
     devices: devices.map((r) => r.id),
     parts: parts.map((r) => r.id),
-    status_id: statuses.length > 1 ? statusPick : null,
+    status_id: status,
+    keep_status: status === null,
     expected_on: expected || null,
     carrier,
     tracking,
@@ -112,7 +116,7 @@ export function SendToSiteDialog({
 
   // What would happen: asked again whenever the site or status changes.
   const preview = useQuery({
-    queryKey: ["delivery-preview", to, statusPick, rows.map((r) => r.id)],
+    queryKey: ["delivery-preview", to, status, rows.map((r) => r.id)],
     queryFn: () =>
       api<DeliverySendResult>("/api/deliveries/send/", {
         method: "POST",
@@ -194,16 +198,13 @@ export function SendToSiteDialog({
               error={fieldErrors.expected_on}
             />
           </div>
-          {noDeviceStatus && (
-            <PlannedStatusNotice text="No device status is marked planned." />
-          )}
-          {statuses.length > 1 && (
+          {statuses.length > 0 && (
             <FormStatusSelect
               label="Status on the way"
-              value={statusPick}
+              value={status}
               onChange={setStatusPick}
               options={statuses}
-              noneLabel="Pick status"
+              noneLabel="Keep its status"
               error={fieldErrors.status_id}
             />
           )}
@@ -244,7 +245,7 @@ export function SendToSiteDialog({
           )}
 
           {to && preview.isLoading && <Loading />}
-          {previewError && !noDeviceStatus && (
+          {previewError && (
             <p className="text-xs text-destructive">
               {fieldMessage(previewError)}
             </p>

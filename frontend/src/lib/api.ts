@@ -20890,6 +20890,8 @@ export interface DeliveryItemRow {
   serial_number: string
   asset_tag: string
   status: StatusMini | null
+  /** Sent with its own status: confirming leaves status, serial and asset tag. */
+  keeps_status: boolean
   can_change: boolean
   confirmed_by: DeliveryPerson | null
   confirmed_at: string | null

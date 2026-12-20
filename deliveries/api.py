@@ -177,6 +177,8 @@ def _items(request, tenant, d: Delivery) -> dict:
             "asset_tag": obj.asset_tag if live and obj is not None else "",
             "status": ({"id": str(st.pk), "name": st.name, "color": st.color,
                         "text_color": st.text_color} if st else None),
+            # Sent with its own status: confirming leaves the status alone.
+            "keeps_status": not (st is not None and st.is_planned),
             "can_change": False,
             "confirmed_by": _person(i.confirmed_by), "confirmed_at": i.confirmed_at,
         })

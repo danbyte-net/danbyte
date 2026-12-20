@@ -168,10 +168,15 @@ def default_status(tenant, kinds=("device",), site=None):
     return found[0] if len(found) == 1 else None
 
 
-def _on_the_way_status(tenant, raw, kinds, dest, separation):
-    """The planned status picked for the trip, checked for every kind sent."""
+def _on_the_way_status(tenant, raw, kinds, dest, separation, keep=False):
+    """The planned status picked for the trip, checked for every kind sent.
+    None keeps each row's own status: when asked to, or when no status for
+    what is sent is marked planned - the delivery still says it is on its
+    way."""
     from api.status_registry import status_label
 
+    if keep:
+        return None
     if raw:
         st = Status.objects.filter(tenant=tenant, pk=raw).first() if _is_uuid(raw) else None
         if st is None:
@@ -180,11 +185,8 @@ def _on_the_way_status(tenant, raw, kinds, dest, separation):
         st = default_status(tenant, kinds, dest if separation else None)
         if st is None:
             planned = Status.objects.filter(tenant=tenant, is_planned=True)
-            for k in kinds:
-                if not planned.filter(available_to__contains=[k]).exists():
-                    what = "device" if k == "device" else "part"
-                    raise ValidationError(
-                        {"status_id": f"No {what} status is marked planned."})
+            if not all(planned.filter(available_to__contains=[k]).exists() for k in kinds):
+                return None
             raise ValidationError({"status_id": "Pick the status it has on the way."})
     if not st.is_planned:
         raise ValidationError({"status_id": "Pick a planned status."})
@@ -484,7 +486,8 @@ def send(request, tenant, body, delivery_id=None) -> dict:
 
         kinds = (["device"] if device_ids else []) + (["inventoryitem"] if part_ids else [])
         status = None if prepare else _on_the_way_status(
-            tenant, body.get("status_id") or None, kinds, dest, separation)
+            tenant, body.get("status_id") or None, kinds, dest, separation,
+            keep=bool(body.get("keep_status")))
 
         fields = {
             "expected_on": _date(body.get("expected_on"), "expected_on")
@@ -543,7 +546,7 @@ def send(request, tenant, body, delivery_id=None) -> dict:
             "to": dest.name,
             "status": {"id": str(status.pk), "name": status.name} if status else None,
             "told": told,
-            "checks_keep_running": bool(status and not status.pauses_checks and devices),
+            "checks_keep_running": bool(devices and not (status and status.pauses_checks)),
         }
         if dry_run or blocked:
             # A refused send answers like the dry run, with what is in the way.
@@ -642,8 +645,9 @@ def _move(delivery, devices, parts, status, separation, tenant):
         rows = list(objs.values())
         dropped = _local_tags(model, [o.pk for o in rows], dest, separation)
         local = _local_fields(tenant, slug, dest, separation)
-        updates = {"site_id": dest.pk, "status_id": status.pk,
-                   "expected_on": delivery.expected_on}
+        updates = {"site_id": dest.pk, "expected_on": delivery.expected_on}
+        if status is not None:
+            updates["status_id"] = status.pk
         per_row = {}
         for o in rows:
             before = {"site_id": _v(o.site_id), "status_id": _v(o.status_id),
@@ -665,14 +669,16 @@ def _move(delivery, devices, parts, status, separation, tenant):
             per_row[o.pk] = change
             item = items[o.pk]
             item.before = before
-            item.after = {"site_id": _v(dest.pk), "status_id": _v(status.pk),
+            item.after = {"site_id": _v(dest.pk),
+                          "status_id": _v(status.pk if status else o.status_id),
                           "expected_on": _v(delivery.expected_on)}
             item.name = o.name
         log_bulk_update(rows, updates, per_row=per_row)
-        fields = {"site", "status", "expected_on", "updated_at"}
+        fields = {"site", "expected_on", "updated_at"} | ({"status"} if status else set())
         for o in rows:
             o.site_id = dest.pk
-            o.status_id = status.pk
+            if status is not None:
+                o.status_id = status.pk
             o.expected_on = delivery.expected_on
             o.updated_at = now
             for k, v in per_row[o.pk].items():
@@ -1069,6 +1075,12 @@ def confirm(request, tenant, delivery_id, body) -> dict:
         here = [r for r in rows if outcomes.get(str(r["id"]), "delivered") == "delivered"]
         objs = {"device": {}, "part": {}}
         rest = [r for r in rows if r not in here]
+        # Rows sent with their own status (not planned) are not received:
+        # they keep their status, serial and asset tag.
+        kept = _kept(tenant, here)
+        if kept:
+            here = [r for r in here if str(r["id"]) not in kept]
+            rest = rest + [r for r in rows if str(r["id"]) in kept]
         if rest:
             # Rows not delivered are still read through the caller's grant.
             _check_rows(request, tenant, d, rest)
@@ -1103,6 +1115,17 @@ def confirm(request, tenant, delivery_id, body) -> dict:
 
     transaction.on_commit(lambda: notify.enqueue(notify.result, d.pk, _uid(user)))
     return {"state": d.state, "closed": closed, "updated": len(rows)}
+
+
+def _kept(tenant, rows) -> set:
+    """The ids of rows whose status is not planned."""
+    out = set()
+    for kind, model in (("device", Device), ("part", InventoryItem)):
+        ids = [r["id"] for r in rows if r["kind"] == kind]
+        if ids:
+            out |= {str(p) for p in model.objects.filter(pk__in=ids).exclude(
+                status__is_planned=True).values_list("pk", flat=True)}
+    return out
 
 
 def _check_rows(request, tenant, d, rows):

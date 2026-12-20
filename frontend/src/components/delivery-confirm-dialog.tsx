@@ -91,8 +91,10 @@ export function ConfirmDeliveryDialog({
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const key = (r: DeliveryItemRow) => r.object_id ?? r.id
   const here = rows.filter((r) => values[key(r)].outcome === "delivered")
-  const devices = here.filter((r) => r.kind === "device").length
-  const parts = here.length - devices
+  // Rows sent with their own status keep it: no status to pick for them.
+  const received = here.filter((r) => !r.keeps_status)
+  const devices = received.filter((r) => r.kind === "device").length
+  const parts = received.length - devices
   // Prefilled where there is one answer, as the Received grid does.
   const pickedDevice =
     deviceStatus ?? (deviceStatuses.length === 1 ? deviceStatuses[0].id : null)
@@ -144,6 +146,7 @@ export function ConfirmDeliveryDialog({
           className={`h-8 ${field === "note" ? "w-40" : "w-44 font-mono"} text-xs`}
           autoComplete="off"
           value={values[key(r)][field]}
+          disabled={field !== "note" && r.keeps_status}
           onChange={(e) => set(r, { [field]: e.target.value })}
           onKeyDown={nextOnEnter}
         />

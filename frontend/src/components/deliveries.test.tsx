@@ -360,6 +360,7 @@ const item = (over: Partial<DeliveryItemRow>): DeliveryItemRow => ({
   note: "",
   confirmed_by: null,
   confirmed_at: null,
+  keeps_status: false,
   can_change: true,
   ...over,
 })
