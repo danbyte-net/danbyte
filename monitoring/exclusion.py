@@ -43,6 +43,25 @@ _STATE_FIELDS = [
 ]
 
 
+#: What a pausing transition says: the address's device has a planned
+#: status that pauses checks (``Status.pauses_checks``), such as equipment on
+#: its way in a delivery (docs/features/deliveries.md#monitoring).
+PAUSED_REASON = "device status pauses checks"
+
+
+def paused_ip_ids(ip_ids) -> set:
+    """The addresses of ``ip_ids`` whose device has a status that pauses
+    checks. One query."""
+    from api.models import IPAddress
+
+    ip_ids = [i for i in ip_ids if i]
+    if not ip_ids:
+        return set()
+    return set(IPAddress.objects.filter(
+        pk__in=ip_ids, assigned_device__status__pauses_checks=True,
+    ).values_list("pk", flat=True))
+
+
 def sentence(text: str) -> str:
     """``text`` ended as a sentence, so a reason reads apart from what
     follows it in a journal entry."""

@@ -4347,6 +4347,13 @@ class Status(_LabeledChoice):
         help_text=("Marks the status as planned work, not yet built - a cable "
                    "in it draws as a planned run (long dash) on floor plans."),
     )
+    pauses_checks = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text=("A planned status whose devices are not monitored: checks "
+                   "on their addresses are skipped and raise no alerts, as "
+                   "for equipment on its way (docs/features/deliveries.md)."),
+    )
     excludes_capacity = models.BooleanField(
         default=False,
         help_text=("Ports carrying this status don't count as capacity in "

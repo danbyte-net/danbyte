@@ -2528,6 +2528,19 @@ class StatusSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
         """The status page's IPs tab: addresses only, not every object."""
         return _visible_count(self, obj, "ips")
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        inst = self.instance
+        planned = attrs.get("is_planned", inst.is_planned if inst is not None else False)
+        pauses = attrs.get("pauses_checks", inst.pauses_checks if inst is not None else False)
+        if pauses and not planned:
+            if "pauses_checks" in attrs:
+                raise serializers.ValidationError(
+                    {"pauses_checks": "Only a planned status pauses checks."})
+            # Unticking Planned unticks it too.
+            attrs["pauses_checks"] = False
+        return attrs
+
     def validate_monitoring_state(self, value):
         """A check state may be claimed by at most one status per tenant.
 
@@ -2566,8 +2579,8 @@ class StatusSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
             "owning_site", "owning_site_id", "permissions", "id", "name", "slug", "color", "text_color", "description",
                   "weight", "available_to", "default_for",
                   "is_available", "requires_note",
-                  "suppresses_alerts", "is_closed", "is_planned", "monitoring_state",
-                  "usage_count", "ip_count", "created_at", "updated_at"]
+                  "suppresses_alerts", "is_closed", "is_planned", "pauses_checks",
+                  "monitoring_state", "usage_count", "ip_count", "created_at", "updated_at"]
         read_only_fields = ["id", "text_color", "usage_count", "ip_count", "created_at",
                             "updated_at"]
 
@@ -2600,7 +2613,7 @@ class StatusPickerSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "text_color",
                   "available_to", "default_for", "is_available",
                   "requires_note", "suppresses_alerts", "is_closed",
-                  "is_planned", "monitoring_state", "weight"]
+                  "is_planned", "pauses_checks", "monitoring_state", "weight"]
 
 
 class IPRolePickerSerializer(NumIdModelSerializer):

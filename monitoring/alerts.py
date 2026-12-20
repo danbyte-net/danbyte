@@ -115,6 +115,11 @@ def process_transitions(transitions, now) -> dict:
     from .root_cause import HELD, SENT, WITHHELD, after_batch, prepare
 
     plan = prepare(bad, clears, ip_map, now)
+    # A device whose status pauses checks - on its way in a delivery - raises
+    # nothing, whatever engine ran the check.
+    from .exclusion import paused_ip_ids
+
+    paused = paused_ip_ids(list(ip_map))
 
     opened = updated = resolved = 0
     # Newly-opened alerts are grouped per tenant (a burst → one digest);
@@ -127,6 +132,8 @@ def process_transitions(transitions, now) -> dict:
         if ip is not None and ip.monitoring_excluded:
             # A verdict that raced the exclusion: the address is not
             # monitored, and nothing would ever clear the alert.
+            continue
+        if tr.target_ip_id in paused:
             continue
         severity, rule_id, should_open = _resolve_severity(
             rules, ip, tr.kind, tr.to_status

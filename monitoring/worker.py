@@ -270,11 +270,15 @@ def _heal_excluded(state_ids, now) -> set:
 
 
 def _partition_skipped(states, settings_map):
-    """Split states into (runnable, skipped) by each tenant's skip-status set."""
+    """Split states into (runnable, skipped) by each tenant's skip-status set,
+    and by device statuses that pause checks (equipment on its way)."""
+    from .exclusion import paused_ip_ids
+
+    paused = paused_ip_ids({s.target_ip_id for s in states})
     runnable, skipped = [], []
     for s in states:
         skip_ids = _cfg(settings_map, s.tenant_id)["skip_ids"]
-        if skip_ids and s.target_ip.status_id in skip_ids:
+        if (skip_ids and s.target_ip.status_id in skip_ids) or s.target_ip_id in paused:
             skipped.append(s)
         else:
             runnable.append(s)
