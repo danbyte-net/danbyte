@@ -1530,7 +1530,7 @@ class SiteSettings(TimestampedModel):
         "auth.User", blank=True, related_name="+")
     delivery_groups = models.ManyToManyField(
         "auth.Group", blank=True, related_name="+")
-    delivery_mailbox = models.EmailField(blank=True, default="")
+    delivery_mailbox = models.EmailField(blank=True, default="", db_default="")
 
     class Meta:
         verbose_name = "site settings"
