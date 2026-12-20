@@ -177,6 +177,7 @@ nav = [
     { "Permissions & access" = "features/permissions.md" },
     { "Single sign-on (SSO)" = "features/sso.md" },
     { "Site separation"   = "access/site-separation.md" },
+    { "Working site"      = "access/working-site.md" },
   ] },
   { "Plugins" = "architecture/plugins.md" },
   { "Architecture" = [
