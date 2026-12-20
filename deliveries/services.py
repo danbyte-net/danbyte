@@ -477,7 +477,10 @@ def send(request, tenant, body, delivery_id=None) -> dict:
         # sending site; with sending between sites off, device change at the
         # destination as well. Rows from several sites are refused below.
         verb = "change" if existing else "add"
-        if not mixed and not access.in_scope(user, tenant, "delivery", verb, sender_site.pk):
+        # Nothing the caller may change: every row says so below, rather than
+        # naming a sending site that was only guessed.
+        if (not mixed and (at or existing)
+                and not access.in_scope(user, tenant, "delivery", verb, sender_site.pk)):
             raise PermissionDenied(f"You may not send deliveries from {sender_site.name}.")
         if origin is not None and not access.sites_may_send(tenant):
             if not access.in_scope(user, tenant, "device", "change", dest.pk):

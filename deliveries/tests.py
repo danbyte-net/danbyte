@@ -354,8 +354,12 @@ class RightsTests(_Base):
         sw = self.device("sw")
         self.login(north_it)
         r = self.send([sw], dest=self.south)
-        # North may not send from head office.
-        self.assertEqual(r.status_code, 403)
+        # North may not change it at head office: refused, on its row.
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["rows"][0]["blocked"],
+                         ["Not found, or you may not change it."])
+        sw.refresh_from_db()
+        self.assertEqual(sw.site_id, self.hq.pk)
         viewer = User.objects.create_user("viewer")
         UserProfile.objects.create(user=viewer).tenants.add(self.tenant)
         assemble_site_role(self.tenant, "viewer", [self.hq], user_ids=[viewer.pk],
@@ -406,8 +410,11 @@ class RightsTests(_Base):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {raw}")
         r = self.send([self.device("sw")])
         self.assertEqual(r.status_code, 200, r.content)
-        r = self.send([self.device("n", site=self.north)], dest=self.south)
-        self.assertEqual(r.status_code, 403)
+        n = self.device("n", site=self.north)
+        r = self.send([n], dest=self.south)
+        self.assertEqual(r.status_code, 400)
+        n.refresh_from_db()
+        self.assertEqual(n.site_id, self.north.pk)
 
     def test_rows_of_others_are_counted_not_named(self):
         sw = self.device("sw")
@@ -425,6 +432,21 @@ class RightsTests(_Base):
         body = self.client.get(f"{URL}{d.pk}/").json()
         self.assertEqual((body["items"][0]["name"], body["items"][0]["object_id"]),
                          ("sw", None))
+
+
+class UnchangeableRowTests(_Base):
+    def test_a_row_one_may_not_change_is_named_not_the_destination(self):
+        north_it = self.local_it("nit", self.north)
+        far = self.device("hq-sw", site=self.hq)
+        self.login(north_it)
+        r = self.send([far], dest=self.south, dry_run=True)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["rows"][0]["blocked"],
+                         ["Not found, or you may not change it."])
+        r = self.send([far], dest=self.south)
+        self.assertEqual(r.status_code, 400, r.content)
+        far.refresh_from_db()
+        self.assertEqual(far.site_id, self.hq.pk)
 
 
 class FlowTests(_Base):
