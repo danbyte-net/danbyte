@@ -1066,9 +1066,9 @@ class SiteRoleDeliveryUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         edit = self._role("B - site edit", ["view", "add", "change", "delete"])
         custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
         for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
-                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
-                    MODULE_TYPE_LOCALITY):
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS):
             mod.forwards(django_apps, None)
+        # 0060 to 0062 write nothing to the roles.
         DELIVERIES.forwards(django_apps, None)
         DELIVERIES.forwards(django_apps, None)
         for perm in (view, edit, custom):
