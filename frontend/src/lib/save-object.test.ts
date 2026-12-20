@@ -54,6 +54,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // port and files it at a site, or the reverse - several writes in
   // sequence, not one object's form.
   "components/stock-place.tsx",
+  // Accepts, ignores or links one proposal of the ServiceNow review: actions
+  // on a queue row, checked against the version shown, not an object's form.
+  "components/servicenow/change-dialog.tsx",
   // Marks a release's change list as read: a per-user note, not an object.
   "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and

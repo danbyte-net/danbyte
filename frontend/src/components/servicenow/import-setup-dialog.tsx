@@ -458,6 +458,7 @@ function siteColumns(
       cell: ({ row }) => (
         <div className="w-56">
           <Combobox
+            aria-label={`Site of ${row.original.name}`}
             value={places[row.original.sys_id]?.site ?? null}
             onChange={(v) =>
               set(row.original, v ? { site: v, create: false } : null)
