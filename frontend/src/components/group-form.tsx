@@ -5,6 +5,8 @@ import { toast } from "sonner"
 import { useQuery } from "@tanstack/react-query"
 
 import {
+  api,
+  type GroupStartDashboards,
   type RBACGroup,
   type RBACGroupWritePayload,
   type SiteOption,
@@ -14,6 +16,7 @@ import {
   CheckList,
   Field,
   FormCheckbox,
+  FormCombobox,
   FormFooter,
   FormSection,
   FormText,
@@ -54,6 +57,17 @@ export function GroupForm({ group, onSaved, onCancel }: GroupFormProps) {
     sitesQuery.data?.results ?? []
   ).map((s) => ({ value: s.id, label: s.name }))
 
+  // Where members start, in the active tenant. Undefined until picked: an
+  // untouched choice is not sent.
+  const [start, setStart] = useState<string | null | undefined>(undefined)
+  const startQuery = useQuery({
+    queryKey: ["group-start-dashboards", group?.id ?? null],
+    queryFn: () =>
+      api<GroupStartDashboards>(
+        `/api/groups/start-dashboards/${group ? `?group=${group.id}` : ""}`
+      ),
+  })
+
   useEffect(() => {
     if (!group) return
     setName(group.name)
@@ -66,6 +80,7 @@ export function GroupForm({ group, onSaved, onCancel }: GroupFormProps) {
       const payload: RBACGroupWritePayload = {
         name: name.trim(),
         set_description: description.trim(),
+        ...(start !== undefined ? { start_dashboard: start } : {}),
       }
       if (!isEdit && siteScoped && siteRoleSites.length > 0) {
         payload.site_role = {
@@ -84,6 +99,8 @@ export function GroupForm({ group, onSaved, onCancel }: GroupFormProps) {
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["groups"] })
       qc.invalidateQueries({ queryKey: ["group", saved.id] })
+      qc.invalidateQueries({ queryKey: ["group-start-dashboards"] })
+      qc.invalidateQueries({ queryKey: ["dashboard-home"] })
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       onSaved(saved)
     },
@@ -121,6 +138,21 @@ export function GroupForm({ group, onSaved, onCancel }: GroupFormProps) {
           onChange={setDescription}
           error={fieldErrors.set_description}
         />
+        {startQuery.data && (
+          <FormCombobox
+            label="Starting dashboard"
+            info="Where members start in this tenant, until they pick a dashboard or save a layout of their own."
+            value={start === undefined ? startQuery.data.value : start}
+            onChange={setStart}
+            options={startQuery.data.options.map((o) => ({
+              value: o.id,
+              label: o.name,
+            }))}
+            noneLabel="Tenant default"
+            placeholder="Tenant default"
+            error={fieldErrors.start_dashboard}
+          />
+        )}
       </FormSection>
 
       {!isEdit && (
