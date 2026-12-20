@@ -99,7 +99,7 @@ export function SendToSiteDialog({
       ? statusPick
       : statuses.length === 1
         ? statuses[0].id
-        : null
+        : onlyPausing(statuses)
 
   const body = (extra: Record<string, unknown>) => ({
     destination_id: to,
@@ -334,4 +334,11 @@ function fieldMessage(err: ApiError): string {
     }
   }
   return err.message
+}
+
+/** The default among several planned statuses: the only one that pauses
+ * checks (the built-in On the way), else none, which keeps each row's own. */
+function onlyPausing(statuses: { id: string; pauses_checks?: boolean }[]) {
+  const pausing = statuses.filter((s) => s.pauses_checks)
+  return pausing.length === 1 ? pausing[0].id : null
 }

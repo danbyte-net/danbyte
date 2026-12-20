@@ -11,6 +11,11 @@ import type {
 } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 // What the deliveries pages, the device page and the Equipment tab share
 // (docs/features/deliveries.md).
@@ -134,4 +139,41 @@ export function useOnTheWay(
 export function DeviceOnTheWay({ deviceId }: { deviceId: string }) {
   const badge = useOnTheWay("device", deviceId)
   return badge ? <OnTheWay badge={badge} /> : null
+}
+
+/** Every device on its way the reader may see, one request per page. */
+export function useOnTheWayMap(): Record<string, DeliveryBadge> {
+  const q = useQuery({
+    queryKey: ["deliveries", "on-the-way"],
+    queryFn: () =>
+      api<Record<string, DeliveryBadge>>("/api/deliveries/on-the-way/"),
+    staleTime: 30_000,
+    retry: false,
+  })
+  return q.data ?? {}
+}
+
+/** A truck beside a device's name in tables while it is on its way. */
+export function OnTheWayMarker({ deviceId }: { deviceId: string }) {
+  const badge = useOnTheWayMap()[deviceId]
+  const { formatDate } = useDateFormat()
+  if (!badge) return null
+  const due = badge.due ? `, due ${formatDate(badge.due)}` : ""
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Link
+          to="/deliveries/$id"
+          params={{ id: badge.id }}
+          aria-label={`On the way to ${badge.to}`}
+          className={`inline-flex shrink-0 items-center ${badge.late ? "text-destructive" : "text-primary"}`}
+        >
+          <Truck className="h-3.5 w-3.5" />
+        </Link>
+      </TooltipTrigger>
+      <TooltipContent side="top">
+        {`On the way from ${badge.from} to ${badge.to}${due}${badge.late ? " (late)" : ""}`}
+      </TooltipContent>
+    </Tooltip>
+  )
 }

@@ -31,6 +31,7 @@ import {
   type PlannedTargetRow,
 } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
+import { OnTheWayMarker } from "@/components/delivery-bits"
 import { numidColumn } from "@/components/cells/numid"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { NamedIcon } from "@/components/dynamic-icon"
@@ -286,6 +287,7 @@ export function buildDeviceColumns<T extends Device = Device>(
               map={opts.planned}
             />
           )}
+          <OnTheWayMarker deviceId={row.original.id} />
         </span>
       ),
     }),

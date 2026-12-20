@@ -434,6 +434,47 @@ class RightsTests(_Base):
                          ("sw", None))
 
 
+class OnTheWayTests(_Base):
+    def test_the_built_in_on_the_way_is_planned_and_pauses_checks(self):
+        from api.status_registry import seed_builtin_statuses
+
+        seed_builtin_statuses(self.tenant)
+        s = Status.objects.get(tenant=self.tenant, slug="on_the_way")
+        self.assertEqual((s.name, s.is_planned, s.pauses_checks), ("On the way", True, True))
+        self.assertTrue({"device", "inventoryitem"} <= set(s.available_to))
+        # With another planned status beside it, sending picks it.
+        self.status(self.tenant, "planned", ["device"], is_planned=True)
+        sw = self.device("sw")
+        self.sent([sw], status_id=None)
+        sw.refresh_from_db()
+        self.assertEqual(sw.status_id, s.pk)
+
+    def test_two_pausing_statuses_keep_the_rows_own(self):
+        self.status(self.tenant, "a", ["device", "inventoryitem"], is_planned=True,
+                    pauses_checks=True)
+        self.status(self.tenant, "b", ["device", "inventoryitem"], is_planned=True,
+                    pauses_checks=True)
+        sw = self.device("sw")
+        r = self.send([sw], status_id=None)
+        self.assertEqual(r.status_code, 400, r.content)
+
+
+class OnTheWayMapTests(_Base):
+    def test_the_map_names_devices_on_their_way_the_reader_may_see(self):
+        sw, other = self.device("sw"), self.device("other")
+        d = self.sent([sw])
+        r = self.client.get(URL + "on-the-way/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(set(r.json()), {str(sw.pk)})
+        self.assertEqual(r.json()[str(sw.pk)]["id"], str(d.pk))
+        # Strict South IT sees neither the device nor the delivery.
+        self.login(self.local_it("sit", self.south, silo=True))
+        self.assertEqual(self.client.get(URL + "on-the-way/").json(), {})
+        self.login(self.admin)
+        self.client.post(f"{URL}{d.pk}/cancel/", {}, format="json")
+        self.assertEqual(self.client.get(URL + "on-the-way/").json(), {})
+
+
 class UnchangeableRowTests(_Base):
     def test_a_row_one_may_not_change_is_named_not_the_destination(self):
         north_it = self.local_it("nit", self.north)

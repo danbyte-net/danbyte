@@ -47,7 +47,9 @@ A device, rack or part in it counts as arriving, not installed, on the
 [Sites overview](site-overview.md#planned-equipment) and a site's
 [Equipment tab](../models/site.md#the-equipment-tab), and a device in it shows
 its LEDs off in 3D.
-No status is planned until you tick it; `is_planned` in the API.
+Of the built-in statuses only **On the way** (devices and parts, new in 0.22)
+comes planned, and it also pauses checks: it is what
+[deliveries](deliveries.md) use. Tick another yourself; `is_planned` in the API.
 
 **Pauses checks**, offered on a planned status, stops checks and alerts for the
 devices in it, such as equipment on its way in a [delivery](deliveries.md#monitoring-on-the-way).

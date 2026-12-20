@@ -156,7 +156,8 @@ def _lock_delivery(tenant, pk) -> Delivery:
 
 def default_status(tenant, kinds=("device",), site=None):
     """The planned status equipment takes on the way when none is picked:
-    the tenant's only planned one offered to every kind, else None."""
+    the tenant's only planned one offered to every kind, else the only one
+    of those that pauses checks (the built-in On the way), else None."""
     from core.effective_settings import separation_enabled
 
     qs = Status.objects.filter(tenant=tenant, is_planned=True)
@@ -165,7 +166,10 @@ def default_status(tenant, kinds=("device",), site=None):
     if site is not None and separation_enabled(tenant):
         qs = qs.filter(Q(owning_site__isnull=True) | Q(owning_site=site))
     found = list(qs[:2])
-    return found[0] if len(found) == 1 else None
+    if len(found) == 1:
+        return found[0]
+    pausing = list(qs.filter(pauses_checks=True)[:2])
+    return pausing[0] if len(pausing) == 1 else None
 
 
 def _on_the_way_status(tenant, raw, kinds, dest, separation, keep=False):

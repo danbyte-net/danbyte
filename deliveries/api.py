@@ -204,6 +204,7 @@ class DeliveryViewSet(TenantScopedViewSet):
     rbac_action_map = {
         "send_new": "add", "send_one": "view", "cancel": "view", "decline": "view",
         "confirm": "view", "destinations": "view", "card": "view", "card_close": "view",
+        "on_the_way": "view",
         # Checked against the sender side in the service.
         "partial_update": "view", "destroy": "view",
     }
@@ -333,6 +334,22 @@ class DeliveryViewSet(TenantScopedViewSet):
         status_id?, part_status_id?}``."""
         d = self.get_object()
         return Response(services.confirm(request, self._tenant_or_403(), d.pk, request.data))
+
+    @extend_schema(summary="Devices on their way, for the lists' truck marker",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["get"], url_path="on-the-way")
+    def on_the_way(self, request):
+        """``{device id: {id, numid, from, to, due, late}}`` for every device
+        in a delivery on its way that the caller may view, devices included."""
+        tenant = self._tenant_or_403()
+        user = request.user
+        rows = list(DeliveryItem.objects.filter(
+            delivery__in=access.visible_deliveries(user, tenant),
+            delivery__state__in=Delivery.UNDER_WAY, state__in=DeliveryItem.OPEN_STATES,
+            device__isnull=False).select_related("delivery"))
+        seen = access.visible_ids(user, tenant, Device, "device", [i.device_id for i in rows])
+        return Response({str(i.device_id): services.badge(i.delivery, i)
+                         for i in rows if i.device_id in seen})
 
     @extend_schema(summary="Sites one may send to", responses={200: OpenApiTypes.OBJECT})
     @action(detail=False, methods=["get"])

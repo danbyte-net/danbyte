@@ -85,6 +85,7 @@ BUILTIN_STATUS_COLORS = {
     "available": "#10b981",
     "reserved": "#f59e0b",
     "planned": "#f59e0b",
+    "on_the_way": "#0ea5e9",
     "staged": "#f59e0b",
     "staging": "#f59e0b",
     "provisioning": "#f59e0b",
@@ -157,7 +158,8 @@ STATUS_MODEL_SEEDS = [
 # from ``STATUS_MODEL_SEEDS``.
 STATUS_MODEL_VALUES = {
     "ipaddress": ["active", "reserved", "deprecated"],
-    "device": ["active", "planned", "staged", "offline", "inventory", "decommissioning"],
+    "device": ["active", "planned", "on_the_way", "staged", "offline", "inventory",
+               "decommissioning"],
     "prefix": ["container", "active", "reserved", "deprecated"],
     "iprange": ["active", "reserved", "deprecated"],
     "rack": ["active", "planned", "reserved", "available", "deprecated"],
@@ -198,7 +200,7 @@ STATUS_MODEL_VALUES = {
     # "empty" is a bay a chassis template stamped that holds nothing.
     # "in_stock", "rma" and "scrapped" are where a part off a device stands
     # (docs/dcim/stock.md); "active" is a part in service on its device.
-    "inventoryitem": ["active", "planned", "failed", "spare", "empty",
+    "inventoryitem": ["active", "planned", "on_the_way", "failed", "spare", "empty",
                       "in_stock", "rma", "scrapped"],
     # Installed modules (PSUs, fans, line cards): the unit's lifecycle and
     # health; the colour drives its status LEDs (api.led_state).
@@ -216,7 +218,7 @@ STATUS_MODEL_VALUES = {
 }
 
 # A built-in whose name is not its slug in title case.
-BUILTIN_STATUS_NAMES = {"rma": "RMA"}
+BUILTIN_STATUS_NAMES = {"rma": "RMA", "on_the_way": "On the way"}
 
 # Semantic flags stamped onto seeded rows so renaming a status never loses
 # its machine meaning (mirrors ``is_available`` for IPs). Applied on create
@@ -235,6 +237,9 @@ STATUS_SEMANTIC_FLAGS = {
     # Interface lifecycle (#105): these ports aren't capacity - the hardware
     # is absent or on its way out.
     "not_present": {"excludes_capacity": True},
+    # Equipment in a delivery (docs/features/deliveries.md): arriving, and
+    # not monitored until it is.
+    "on_the_way": {"is_planned": True, "pauses_checks": True},
     "decommissioning": {"excludes_capacity": True},
 }
 

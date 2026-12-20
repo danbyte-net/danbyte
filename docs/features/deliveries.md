@@ -37,8 +37,12 @@ All rows must be at one site. A device or part is in at most one open delivery.
 Each row moves to the destination. **Status on the way** is a
 [planned status](catalogs-and-settings.md#statuses), so the row counts as
 arriving there, or **Keep its status**: an active device stays active and the
-delivery alone says it is on its way. With one planned status it is picked;
-with none, each row keeps its own.
+delivery alone says it is on its way. Picked for you: the only planned status,
+else the only one that also pauses checks (the built-in **On the way**), else
+**Keep its status**.
+
+Device tables show a truck beside the name of a device on its way; hover it
+for where it goes, press it for the delivery.
 
 | On the row | What happens |
 |---|---|
