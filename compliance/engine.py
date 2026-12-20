@@ -622,6 +622,10 @@ def _row_qs(qs, model, object_type):
     return qs
 
 
+#: Severities in the order the flat list takes them.
+_WORST_FIRST = ("critical", "warning", "info")
+
+
 def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
              universe=None, list_cap: int = LIST_CAP) -> dict:
     """Return per-rule violation counts + a flat violation list.
@@ -642,6 +646,9 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
     has its acknowledgement cleared (:func:`clear_passed_acknowledgements`):
     an acknowledgement follows one occurrence of a violation. Only the rules
     and rows this run judged count - a row past ``cap`` is left as it is.
+
+    The flat list holds ``list_cap`` violations, worst severity first: a
+    warning rule that fails everywhere never keeps a critical one out.
 
     A condition rule (``expression``) runs as SQL, one query per (rule, type)
     for its failing ids plus one for the rows it lists, so its count is exact
@@ -665,7 +672,7 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
     models = _models()
     plan = Plan(tenant, rules)
     errors = {rule.id: plan.error(rule) for rule in rules}
-    violations = []
+    listed_by: dict[str, list] = {s: [] for s in _WORST_FIRST}
     tag_info: dict[str, dict] = {}
     failing_objects: set[tuple[str, str]] = set()
 
@@ -689,9 +696,15 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
             shown_cache[object_type] = shown
         return shown_cache[object_type]
 
+    def room_for(severity) -> int:
+        """What the flat list still takes of ``severity``: less important
+        violations give way, so they don't count."""
+        upto = _WORST_FIRST[:_WORST_FIRST.index(severity) + 1]
+        return list_cap - sum(len(listed_by[s]) for s in upto)
+
     def record(rule, object_type, obj, tags, eol_cfg=None, vuln=None):
         """List one failure, while the flat list has room."""
-        if len(violations) >= list_cap:
+        if room_for(rule.severity) <= 0:
             return
         tri = triage.get((str(rule.id), str(obj.pk)), _OPEN_TRIAGE)
         site_id, site_name = _site_of(object_type, obj)
@@ -700,7 +713,7 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
                 t.slug, {"id": t.pk, "name": t.name, "color": t.color,
                          "text_color": t.text_color}
             )
-        violations.append(
+        listed_by[rule.severity].append(
             {
                 "rule_id": str(rule.id),
                 "rule_name": rule.name,
@@ -811,9 +824,9 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
 
     # Condition rules: SQL per (rule, type), exact counts. A rule whose query
     # fails on any of its types reports the error and nothing else.
-    for rule in sql_rules:
+    for rule in sorted(sql_rules, key=lambda r: _WORST_FIRST.index(r.severity)):
         results = []
-        room = list_cap - len(violations)
+        room = room_for(rule.severity)
         try:
             for object_type in rule.types:
                 if object_type not in models:
@@ -878,6 +891,7 @@ def evaluate(tenant, rules=None, cap: int = 5000, scope=None, triage=None,
         )
 
     clear_passed_acknowledgements(tenant, passed)
+    violations = [v for s in _WORST_FIRST for v in listed_by[s]][:list_cap]
     rule_rows.sort(key=lambda r: -r["violations"])
     return {
         "evaluated_at": timezone.now().isoformat(),

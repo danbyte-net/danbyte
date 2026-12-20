@@ -429,6 +429,19 @@ class EngineTests(_World, TestCase):
         self.assertEqual(len(res["violations"]), 1)
         self.assertEqual(len(res["failing_objects"]), 4)
 
+    def test_a_full_list_keeps_the_worst_first(self):
+        warning = self.rule(["device", "virtualmachine"], cmp("name", "=", value="none"))
+        critical = self.rule(["device"], cmp("name", "=", value="none"), severity="critical")
+        info = self.rule(["device"], cmp("name", "=", value="none"), severity="info")
+        for cap, want in ((1, ["critical"]), (3, ["critical"] * 2 + ["warning"]),
+                          (50, ["critical"] * 2 + ["warning"] * 4 + ["info"] * 2)):
+            with self.subTest(cap=cap):
+                res = evaluate(self.tenant, rules=[info, warning, critical], triage={},
+                               list_cap=cap)
+                self.assertEqual([v["severity"] for v in res["violations"]], want)
+                self.assertEqual({r["id"]: r["violations"] for r in res["rules"]}, {
+                    str(critical.pk): 2, str(warning.pk): 4, str(info.pk): 2})
+
     def test_queries_per_rule_and_type_do_not_grow_with_rows(self):
         rule = self.rule(["device"], cmp("name", "=", value="none"))
         with CaptureQueriesContext(connection) as few:

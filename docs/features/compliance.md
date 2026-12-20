@@ -170,7 +170,8 @@ only objects you can open.
 ### Violations
 
 The **Violations** tab lists every object that currently fails a rule, worst
-first: severity, then open before triaged. Each row shows the severity, the
+first: severity, then open before triaged. It holds up to 5,000 violations: with
+more, the least severe are left out, and the counts per rule stay whole. Each row shows the severity, the
 object (linked to its page), its type, the rule (linked to the rule's page),
 the object's site, and the triage state. A known vulnerabilities violation
 names its worst three records (`detail`, e.g. `CVE-2023-20198 (KEV),
