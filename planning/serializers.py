@@ -1,6 +1,7 @@
 """Planning serializers - boards, statuses, labels, tasks and generic links."""
 from __future__ import annotations
 
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from api.serializers import (
@@ -110,10 +111,22 @@ class TaskLinkSerializer(TenantScopedModelSerializer):
 class PlannedChangeSerializer(TenantScopedModelSerializer):
     """A staged change set. ``payload`` arrives as the *complete* form payload;
     the viewset diffs it against the live object and stores only what differs, so
-    ``before``/``display`` are server-computed and never client-asserted."""
+    ``before``/``display`` are server-computed and never client-asserted.
 
+    ``task`` is optional and may be null in answers: a change stands on its
+    own, with ``title``, ``planned_for`` and ``responsible``."""
+
+    task = TenantScopedPrimaryKeyRelatedField(
+        queryset=Task.objects.all(), required=False, allow_null=True
+    )
+    responsible = serializers.PrimaryKeyRelatedField(
+        queryset=get_user_model().objects.all(), required=False, allow_null=True
+    )
     effective_date = serializers.DateField(read_only=True)
     stale = serializers.SerializerMethodField()
+    task_title = serializers.CharField(source="task.title", read_only=True, default=None)
+    board = serializers.UUIDField(source="task.board_id", read_only=True, default=None)
+    responsible_detail = serializers.SerializerMethodField()
     applied_by_username = serializers.CharField(
         source="applied_by.username", read_only=True, default=None
     )
@@ -124,7 +137,8 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
     class Meta:
         model = PlannedChange
         fields = [
-            "id", "task", "kind", "object_type", "object_id",
+            "id", "task", "task_title", "board", "title", "responsible",
+            "responsible_detail", "kind", "object_type", "object_id",
             "payload", "before", "display", "created_object_id",
             "planned_for", "effective_date", "state", "note", "stale",
             "created_by", "created_by_username",
@@ -141,6 +155,13 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
 
         return is_stale(obj)
 
+    def get_responsible_detail(self, obj) -> dict | None:
+        u = obj.responsible
+        if u is None:
+            return None
+        full = f"{u.first_name} {u.last_name}".strip()
+        return {"id": u.pk, "username": u.username, "display_name": full or u.username}
+
     def validate_object_type(self, value):
         from auth_api.object_types import label_for
 
@@ -153,17 +174,31 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
             raise serializers.ValidationError(ACCESS_NOT_PLANNED)
         return label
 
+    def validate_responsible(self, value):
+        """A member of the active tenant, or nobody."""
+        if value is None:
+            return value
+        from api.views import _get_active_tenant
+        from auth_api.people_api import tenant_members
+
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request is not None else None
+        if tenant is None or not tenant_members(tenant).filter(pk=value.pk).exists():
+            raise serializers.ValidationError("Not a member of this tenant.")
+        return value
+
     def validate(self, attrs):
         # The target and the kind are immutable: retargeting would move the plan
         # onto an object the caller was never checked against, and an
         # applied/cancelled row is history. Editing a staged change means
-        # re-opening the form, which replaces the row.
+        # re-opening the form, which replaces the row. Its task, title, date,
+        # responsible person and note may change while it is open.
         if self.instance is not None:
             if self.instance.state != PlannedChangeState.PLANNED:
                 raise serializers.ValidationError(
                     "This change is no longer open; it can't be edited."
                 )
-            for field in ("task", "kind", "object_type", "object_id", "payload"):
+            for field in ("kind", "object_type", "object_id", "payload"):
                 if field in attrs and attrs[field] != getattr(self.instance, field):
                     raise serializers.ValidationError({
                         field: "A planned change can't be retargeted or "

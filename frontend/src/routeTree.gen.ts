@@ -333,6 +333,7 @@ import { Route as PipelinesIdRouteImport } from './routes/pipelines.$id'
 import { Route as PipelinesNewRouteImport } from './routes/pipelines.new'
 import { Route as PlanningIndexRouteImport } from './routes/planning.index'
 import { Route as PlanningBoardIdRouteImport } from './routes/planning.$boardId'
+import { Route as PlanningBoardsRouteImport } from './routes/planning.boards'
 import { Route as PlanningCalendarRouteImport } from './routes/planning.calendar'
 import { Route as PlatformGroupsIndexRouteImport } from './routes/platform-groups.index'
 import { Route as PlatformGroupsIdRouteImport } from './routes/platform-groups.$id'
@@ -2261,6 +2262,11 @@ const PlanningBoardIdRoute = PlanningBoardIdRouteImport.update({
   path: '/planning/$boardId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlanningBoardsRoute = PlanningBoardsRouteImport.update({
+  id: '/planning/boards',
+  path: '/planning/boards',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlanningCalendarRoute = PlanningCalendarRouteImport.update({
   id: '/planning/calendar',
   path: '/planning/calendar',
@@ -4048,6 +4054,7 @@ export interface FileRoutesByFullPath {
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -4597,6 +4604,7 @@ export interface FileRoutesByTo {
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -5230,6 +5238,7 @@ export interface FileRoutesById {
   '/pipelines/$id': typeof PipelinesIdRoute
   '/pipelines/new': typeof PipelinesNewRoute
   '/planning/$boardId': typeof PlanningBoardIdRoute
+  '/planning/boards': typeof PlanningBoardsRoute
   '/planning/calendar': typeof PlanningCalendarRoute
   '/platform-groups/$id': typeof PlatformGroupsIdRoute
   '/platform-groups/new': typeof PlatformGroupsNewRoute
@@ -5864,6 +5873,7 @@ export interface FileRouteTypes {
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -6413,6 +6423,7 @@ export interface FileRouteTypes {
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -7045,6 +7056,7 @@ export interface FileRouteTypes {
     | '/pipelines/$id'
     | '/pipelines/new'
     | '/planning/$boardId'
+    | '/planning/boards'
     | '/planning/calendar'
     | '/platform-groups/$id'
     | '/platform-groups/new'
@@ -7586,6 +7598,7 @@ export interface RootRouteChildren {
   MonitoringSettingsRoute: typeof MonitoringSettingsRoute
   NatRulesIdRoute: typeof NatRulesIdRoute
   PlanningBoardIdRoute: typeof PlanningBoardIdRoute
+  PlanningBoardsRoute: typeof PlanningBoardsRoute
   PlanningCalendarRoute: typeof PlanningCalendarRoute
   PlatformGroupsIdRoute: typeof PlatformGroupsIdRoute
   PlatformGroupsNewRoute: typeof PlatformGroupsNewRoute
@@ -9975,6 +9988,13 @@ declare module '@tanstack/react-router' {
       path: '/planning/$boardId'
       fullPath: '/planning/$boardId'
       preLoaderRoute: typeof PlanningBoardIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/planning/boards': {
+      id: '/planning/boards'
+      path: '/planning/boards'
+      fullPath: '/planning/boards'
+      preLoaderRoute: typeof PlanningBoardsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/planning/calendar': {
@@ -13785,6 +13805,7 @@ const rootRouteChildren: RootRouteChildren = {
   MonitoringSettingsRoute: MonitoringSettingsRoute,
   NatRulesIdRoute: NatRulesIdRoute,
   PlanningBoardIdRoute: PlanningBoardIdRoute,
+  PlanningBoardsRoute: PlanningBoardsRoute,
   PlanningCalendarRoute: PlanningCalendarRoute,
   PlatformGroupsIdRoute: PlatformGroupsIdRoute,
   PlatformGroupsNewRoute: PlatformGroupsNewRoute,

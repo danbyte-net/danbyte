@@ -311,7 +311,7 @@ class PlannedChangeKind(models.TextChoices):
 
 
 class PlannedChange(TimestampedModel):
-    """A change a task says it will make to the inventory - one saved edit.
+    """A change planned on the inventory - one saved edit, in a task or not.
 
     Planning *is* editing: the operator opens the object's own edit form, changes
     whatever they want, and saves. Nothing is written; the fields that actually
@@ -338,9 +338,20 @@ class PlannedChange(TimestampedModel):
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="planning_planned_changes"
     )
+    # Optional: a change stands on its own, with its own title, date and
+    # responsible person. Deleting a task asks whether its open changes stay
+    # (they lose the task) or go with it (TaskViewSet.destroy).
     task = models.ForeignKey(
-        Task, on_delete=models.CASCADE, related_name="planned_changes"
+        Task, on_delete=models.CASCADE, related_name="planned_changes",
+        null=True, blank=True,
     )
+    title = models.CharField(max_length=120, blank=True, default="", db_default="")
+    responsible = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="planned_changes",
+    )
+    # When the responsible person was told the change is late; told once.
+    late_told_on = models.DateField(null=True, blank=True)
 
     kind = models.CharField(
         max_length=6, choices=PlannedChangeKind.choices,
@@ -408,6 +419,8 @@ class PlannedChange(TimestampedModel):
             models.Index(fields=["tenant", "state"],
                          name="idx_pchange_tenant_state"),
             models.Index(fields=["task", "state"], name="idx_pchange_task_state"),
+            models.Index(fields=["responsible", "state"],
+                         name="idx_pchange_resp_state"),
         ]
 
     def __str__(self) -> str:
@@ -420,7 +433,17 @@ class PlannedChange(TimestampedModel):
     def effective_date(self):
         """When this change is expected to land: its own date, else the task's
         due date. What the target's badge counts down to."""
-        return self.planned_for or self.task.due_date
+        if self.planned_for or self.task_id is None:
+            return self.planned_for
+        return self.task.due_date
+
+    @property
+    def label(self) -> str:
+        """Its title, else what it changes."""
+        if self.title:
+            return self.title
+        what = ", ".join(str(d.get("label") or d.get("field")) for d in self.display or [])
+        return what or self.object_type.split(".")[-1]
 
 
 def seed_default_statuses(board: Board) -> None:

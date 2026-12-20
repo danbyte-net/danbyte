@@ -417,7 +417,7 @@ export const sections: NavSection[] = [
             title: "Planning",
             url: "/planning",
             icon: SquareKanban,
-            objectType: "board",
+            objectType: "plannedchange",
           },
           {
             title: "Calendar",

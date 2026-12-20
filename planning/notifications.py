@@ -266,6 +266,125 @@ def send_commented(task_id, entry_id, actor_id, mentioned_ids):
               f"New comment on: {task.title}", body_base, text_base, url)
 
 
+# ─── Planned changes without a task ────────────────────────────────────────
+#
+# A change in a task is the task's: its people hear through the task. A change
+# on its own has a responsible person, who gets the bell when given it, the
+# daily mail while it is due, and one bell and mail the day it is late.
+
+CHANGE_URL = "/planning?person=me"
+
+
+def _change_eligible(user, pc) -> bool:
+    """Active, works in the change's tenant, and may view the change."""
+    from auth_api import rbac
+
+    from .access import fence
+    from .models import PlannedChange
+
+    if not user.is_active:
+        return False
+    if not user.is_superuser:
+        profile = getattr(user, "profile", None)
+        if profile is None or not profile.tenants.filter(pk=pc.tenant_id).exists():
+            return False
+    rows = rbac.restrict_queryset(
+        PlannedChange.objects.filter(pk=pc.pk), user, pc.tenant, "plannedchange", "view"
+    )
+    return fence(rows, user, pc.tenant).exists()
+
+
+def _change_when(pc) -> str:
+    return pc.planned_for.isoformat() if pc.planned_for else "no date"
+
+
+def send_change_responsible(change_id, actor_id):
+    """You were made responsible for a planned change."""
+    from django.contrib.auth import get_user_model
+
+    from core.models import Notification
+
+    from .models import PlannedChange, PlannedChangeState
+
+    pc = PlannedChange.objects.filter(pk=change_id).select_related(
+        "responsible", "tenant"
+    ).first()
+    if pc is None or pc.state != PlannedChangeState.PLANNED or pc.responsible is None:
+        return
+    if pc.responsible_id == actor_id or not _change_eligible(pc.responsible, pc):
+        return
+    actor = get_user_model().objects.filter(pk=actor_id).first()
+    Notification.push(
+        [pc.responsible], kind="change_responsible",
+        title=f"Planned change for you: {pc.label}",
+        body=f"{actor.get_username() if actor else 'someone'} · {_change_when(pc)}",
+        url=CHANGE_URL, tenant=pc.tenant, actor=actor,
+    )
+
+
+def tell_late_changes(today=None) -> int:
+    """Open changes without a task past their date: the responsible person
+    is told once (bell, and mail by the ``notify_task_due`` preference).
+    Returns how many were told."""
+    from django.utils import timezone
+
+    from auth_api import user_prefs
+    from core import email as ek
+    from core.models import DeploymentSettings, Notification
+
+    from .models import PlannedChange, PlannedChangeState
+
+    today = today or timezone.localdate()
+    told = 0
+    dep = None
+    rows = PlannedChange.objects.filter(
+        state=PlannedChangeState.PLANNED, task__isnull=True,
+        responsible__isnull=False, planned_for__lt=today, late_told_on__isnull=True,
+    ).select_related("responsible", "tenant")
+    for pc in rows:
+        user = pc.responsible
+        if _change_eligible(user, pc):
+            title = f"Planned change is late: {pc.label}"
+            Notification.push([user], kind="change_late", title=title,
+                              body=f"Planned for {_change_when(pc)}",
+                              url=CHANGE_URL, tenant=pc.tenant)
+            if (user.email or "").strip() and user_prefs.get(user, "notify_task_due"):
+                dep = dep or DeploymentSettings.load()
+                base = (dep.public_base_url or "").rstrip("/")
+                body = ek.paragraph(ek.escape(title)) + ek.kv_table([
+                    ("Planned for", _change_when(pc)),
+                    ("Changes", ek.escape(", ".join(
+                        str(d.get("label") or d.get("field")) for d in pc.display or []))),
+                ])
+                text = [title, f"Planned for {_change_when(pc)}"]
+                if base:
+                    body += ek.email_button(f"{base}{CHANGE_URL}", "Open planning")
+                    text += ["", f"{base}{CHANGE_URL}"]
+                html = ek.render_layout(
+                    title, body, deployment_name=dep.deployment_name or "Danbyte",
+                    kicker="Planning", preheader=title,
+                )
+                ek.send_html_email(title, [user.email], html_body=html,
+                                   text_body="\n".join(text), tenant=pc.tenant)
+        PlannedChange.objects.filter(pk=pc.pk).update(late_told_on=today)
+        told += 1
+    return told
+
+
+def _my_changes(user, tenant_ids, horizon):
+    """Open changes without a task this person is responsible for, due by
+    ``horizon`` or late, that they may still view."""
+    from .models import PlannedChange, PlannedChangeState
+
+    qs = PlannedChange.objects.filter(
+        state=PlannedChangeState.PLANNED, task__isnull=True, responsible=user,
+        planned_for__isnull=False, planned_for__lte=horizon,
+    ).select_related("tenant").order_by("planned_for")
+    if tenant_ids is not None:
+        qs = qs.filter(tenant_id__in=tenant_ids)
+    return [pc for pc in qs[:50] if _change_eligible(user, pc)]
+
+
 def send_due_reminders(today=None) -> int:
     """The daily personal "your work" mail - overdue, due today, due this week.
 
@@ -323,7 +442,8 @@ def send_due_reminders(today=None) -> int:
         tasks = list(qs.distinct()[:50])
         late = [d for d in late_deliveries.get(user.pk, [])
                 if tenant_ids is None or d.tenant_id in tenant_ids]
-        if not tasks and not late:
+        changes = _my_changes(user, tenant_ids, horizon)
+        if not tasks and not late and not changes:
             continue
 
         overdue = [t for t in tasks if t.due_date < today]
@@ -339,6 +459,9 @@ def send_due_reminders(today=None) -> int:
         if late:
             counts.append(f"{len(late)} late " + ("delivery" if len(late) == 1
                                                    else "deliveries"))
+        if changes:
+            counts.append(f"{len(changes)} planned " + ("change" if len(changes) == 1
+                                                        else "changes"))
         subject = "Your work: " + ", ".join(counts)
 
         body = ""
@@ -363,6 +486,14 @@ def send_due_reminders(today=None) -> int:
             )
             if base:
                 body += ek.email_button(f"{base}/deliveries", "Open deliveries")
+        if changes:
+            body += ek.data_table(
+                ["Planned change", "Date", ""],
+                [(ek.escape(pc.label), pc.planned_for.isoformat(),
+                  "Late" if pc.planned_for < today else "") for pc in changes],
+            )
+            if base:
+                body += ek.email_button(f"{base}{CHANGE_URL}", "Open planning")
         html = ek.render_layout(
             subject, body,
             deployment_name=dep.deployment_name or "Danbyte",
@@ -374,6 +505,7 @@ def send_due_reminders(today=None) -> int:
                for t in tasks]
             + [f"- {d.expected_on} · {d} late ({d.from_name} to {d.to_name})"
                for d in late]
+            + [f"- {pc.planned_for} · {pc.label} (planned change)" for pc in changes]
         )
         if ek.send_html_email(subject, [user.email], html_body=html, text_body=text):
             sent += 1

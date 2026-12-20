@@ -413,6 +413,10 @@ const ROWS: Row[] = [
   // ─── Planning & system ─────────────────────────────────────────────────
   ["planning-boards", "Boards", "Planning", "/api/planning/boards/"],
   ["deliveries", "Deliveries", "Planning", "/api/deliveries/"],
+  // Rows of four kinds, not one list's fields.
+  ["planned", "Planned", "Planning", null],
+  ["object-planned", "Object · Planning", "Planning", null, sub],
+  ["site-planned", "Site · Planning", "Planning", null, sub],
   ["task-statuses", "Task statuses", "Planning", "/api/planning/statuses/", sub],
   ["jobs", "Jobs", "System", null],
   ["backups", "Backups", "System", "/api/backups/"],

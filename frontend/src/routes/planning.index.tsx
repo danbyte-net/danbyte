@@ -1,240 +1,186 @@
-import { useMemo, useState } from "react"
-import { createFileRoute, Link } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
-import { CalendarDays, Plus, Trash2 } from "lucide-react"
-import { toast } from "sonner"
+import { useCallback, useMemo, useState } from "react"
+import { createFileRoute } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
 
-import { api, type PlanningBoard } from "@/lib/api"
+import type { PlannedKind, PlannedPage } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useMe } from "@/lib/use-me"
-import { Button } from "@/components/ui/button"
-import { DataTable, SortHeader, selectionColumn } from "@/components/data-table"
-import { EmptyState } from "@/components/empty-state"
 import {
-  FilterRail,
+  useListSearch,
+  useSearchWriter,
+  useUrlSet,
+  toggled,
+} from "@/lib/url-filters"
+import { ListPageShell } from "@/components/list-page-shell"
+import {
   FacetGroup,
-  tagObjectsLink,
+  FacetHeading,
+  FilterRail,
   type FacetOption,
 } from "@/components/filter-rail"
-import { ListPageShell } from "@/components/list-page-shell"
-import { RowActions } from "@/components/row-actions"
-import { TagList } from "@/components/cells/tag-list"
-import { timeAgoColumn } from "@/components/cells/time-ago"
-import { BoardDialog } from "@/components/planning/board-dialog"
-import { apiErrorToast } from "@/lib/api-toast"
-import { naturalCompare } from "@/lib/natural-sort"
-import { useUrlSearch, toggled, useKnown, useUrlSet } from "@/lib/url-filters"
+import { Combobox } from "@/components/ui/combobox"
+import { DatePicker } from "@/components/ui/date-picker"
+import { Switch } from "@/components/ui/switch"
+import { PersonPicker } from "@/components/person-picker"
+import { PlannedTable } from "@/components/planning/planned-list"
+import { PlanningNav } from "@/components/planning/planning-nav"
+import { PLANNED_KIND_LABEL } from "@/components/columns/planned-columns"
+
+// Organization > Planning opens here: everything planned, one list by date,
+// late first (docs/features/planning.md#planned).
 
 export const Route = createFileRoute("/planning/")({
-  component: BoardListPage,
+  component: PlannedPage,
 })
 
-function BoardListPage() {
+const KINDS: PlannedKind[] = ["change", "delivery", "maintenance", "task"]
+
+function useUrlValue(key: string): [string, (v: string) => void] {
+  const search = useListSearch()
+  const write = useSearchWriter()
+  const raw = search[key]
+  const value = typeof raw === "string" ? raw : raw == null ? "" : String(raw)
+  const set = useCallback(
+    (v: string) => write((prev) => ({ ...prev, [key]: v || undefined })),
+    [key, write]
+  )
+  return [value, set]
+}
+
+function PlannedPage() {
   const { canDo } = useMe()
-  const canAdd = canDo("board", "add")
-  const canEdit = canDo("board", "change")
-  const canDelete = canDo("board", "delete")
-  const qc = useQueryClient()
-  const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState<PlanningBoard | null>(null)
-  const [q, setQ] = useUrlSearch()
-  const [tagFilterRaw, setTagFilter] = useUrlSet("tag")
-  const [selected, setSelected] = useState<PlanningBoard[]>([])
+  const [kinds, setKinds] = useUrlSet("kind")
+  const [site, setSite] = useUrlValue("site")
+  const [person, setPerson] = useUrlValue("person")
+  const [start, setStart] = useUrlValue("start")
+  const [end, setEnd] = useUrlValue("end")
+  const [late, setLate] = useUrlValue("late")
+  const [data, setData] = useState<PlannedPage | undefined>()
 
-  const query = useQuery({
-    queryKey: ["planning-boards"],
-    queryFn: () => apiAll<PlanningBoard>("/api/planning/boards/"),
-  })
-  const allRows = query.data?.results ?? []
-
-  const tagFacets = useMemo(() => {
-    const c = new Map<string, FacetOption>()
-    for (const b of allRows)
-      for (const t of b.tags) {
-        const cur = c.get(t.slug)
-        if (cur) cur.count++
-        else
-          c.set(t.slug, {
-            value: t.slug,
-            label: t.name,
-            count: 1,
-            color: t.color || undefined,
-            textColor: t.text_color || undefined,
-            link: tagObjectsLink(t.id),
-          })
-      }
-    return [...c.values()].sort((a, b) => naturalCompare(a.label, b.label))
-  }, [allRows])
-  // A value no row carries (a stale link) is ignored.
-  const tagFilter = useKnown(tagFilterRaw, tagFacets)
-  const rows = useMemo(
-    () =>
-      allRows.filter((b) => {
-        if (
-          q &&
-          !`${b.name} ${b.description}`.toLowerCase().includes(q.toLowerCase())
-        )
-          return false
-        if (tagFilter.size > 0 && !b.tags.some((t) => tagFilter.has(t.slug)))
-          return false
-        return true
-      }),
-    [allRows, q, tagFilter]
-  )
-
-  const del = useMutation({
-    mutationFn: async (boards: PlanningBoard[]) => {
-      for (const b of boards)
-        await api(`/api/planning/boards/${b.id}/`, { method: "DELETE" })
-      return boards.length
-    },
-    onSuccess: (n) => {
-      toast.success(n === 1 ? "Board deleted" : `${n} boards deleted`)
-      qc.invalidateQueries({ queryKey: ["planning-boards"] })
-      setSelected([])
-    },
-    onError: (e) => {
-      apiErrorToast(e)
-      qc.invalidateQueries({ queryKey: ["planning-boards"] })
-    },
+  const sites = useQuery({
+    queryKey: ["sites-picker"],
+    queryFn: () => apiAll<{ id: string; name: string }>("/api/sites/?picker=1"),
+    enabled: canDo("site", "view"),
+    staleTime: 5 * 60_000,
   })
 
-  const columns = useMemo<ColumnDef<PlanningBoard>[]>(
-    () => [
-      ...(canDelete ? [selectionColumn<PlanningBoard>()] : []),
-      {
-        id: "name",
-        accessorKey: "name",
-        header: ({ column }) => <SortHeader column={column} label="Board" />,
-        cell: ({ row }) => (
-          <Link
-            to="/planning/$boardId"
-            params={{ boardId: row.original.id }}
-            className="link font-medium"
-          >
-            {row.original.name}
-          </Link>
-        ),
-      },
-      {
-        id: "description",
-        accessorKey: "description",
-        header: "Description",
-        cell: ({ row }) => (
-          <span className="text-muted-foreground">
-            {row.original.description || "-"}
-          </span>
-        ),
-      },
-      {
-        id: "tags",
-        header: "Tags",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <TagList
-            tags={row.original.tags}
-            activeSlugs={tagFilter}
-            onToggle={(v) => setTagFilter((s) => toggled(s, v))}
-          />
-        ),
-      },
-      {
-        id: "tasks",
-        accessorKey: "task_count",
-        header: ({ column }) => <SortHeader column={column} label="Tasks" />,
-        cell: ({ row }) => (
-          <span className="num">{row.original.task_count}</span>
-        ),
-      },
-      timeAgoColumn<PlanningBoard>({ get: (b) => b.updated_at }),
-      {
-        id: "actions",
-        header: "",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <RowActions
-            onEdit={canEdit ? () => setEditing(row.original) : undefined}
-            onDelete={canDelete ? () => del.mutate([row.original]) : undefined}
-          />
-        ),
-      },
-    ],
-    [canEdit, canDelete, del, tagFilter, setTagFilter]
+  const params = useMemo(
+    () => ({
+      kind: [...kinds].join(",") || undefined,
+      site: site || undefined,
+      person: person || undefined,
+      start: start || undefined,
+      end: end || undefined,
+      late: late ? "1" : undefined,
+    }),
+    [kinds, site, person, start, end, late]
   )
+
+  const kindOptions: FacetOption[] = KINDS.map((k) => ({
+    value: k,
+    label: PLANNED_KIND_LABEL[k],
+    count: data?.kinds[k] ?? 0,
+  }))
 
   return (
     <ListPageShell
       title="Planning"
-      count={query.data ? rows.length : undefined}
-      query={query}
+      count={data?.count}
+      actions={<PlanningNav value="planned" />}
       rail={
-        tagFacets.length > 0 ? (
-          <FilterRail>
-            <FacetGroup
-              label="Tags"
-              options={tagFacets}
-              selected={tagFilter}
-              onToggle={(v) => setTagFilter((s) => toggled(s, v))}
+        <FilterRail>
+          <FacetGroup
+            label="Kind"
+            options={kindOptions}
+            selected={kinds}
+            onToggle={(v) => setKinds((s) => toggled(s, v))}
+          />
+          <div>
+            <FacetHeading
+              label="Late"
+              onClear={late ? () => setLate("") : undefined}
             />
-          </FilterRail>
-        ) : undefined
-      }
-      search={{ value: q, onChange: setQ, placeholder: "Filter…" }}
-      add={
-        canAdd && (
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus className="h-3.5 w-3.5" /> New board
-          </Button>
-        )
-      }
-      actions={
-        <>
-          {selected.length > 0 && canDelete && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={del.isPending}
-              onClick={() => del.mutate(selected)}
+            <label className="flex items-center gap-2 text-[13px] whitespace-nowrap">
+              <Switch
+                checked={!!late}
+                onCheckedChange={(v) => setLate(v ? "1" : "")}
+              />
+              Late only
+              {data ? (
+                <span className="num ml-auto text-[11px] text-muted-foreground">
+                  {data.late}
+                </span>
+              ) : null}
+            </label>
+          </div>
+          <div>
+            <FacetHeading
+              label="Site"
+              onClear={site ? () => setSite("") : undefined}
+            />
+            <Combobox
+              aria-label="Site"
+              value={site || null}
+              onChange={(v) => setSite(v ?? "")}
+              noneLabel="All sites"
+              options={(sites.data?.results ?? []).map((s) => ({
+                value: s.id,
+                label: s.name,
+              }))}
+              searchPlaceholder="Search sites…"
+              emptyText="No sites."
+            />
+          </div>
+          <div>
+            <FacetHeading
+              label="Person"
+              onClear={person ? () => setPerson("") : undefined}
+            />
+            <PersonPicker
+              label="Person"
+              labelHidden
+              value={person === "me" ? null : person || null}
+              onChange={(v) => setPerson(v ?? "")}
+              noneLabel="Anyone"
+            />
+            <button
+              type="button"
+              className="link mt-1 text-[12px]"
+              onClick={() => setPerson(person === "me" ? "" : "me")}
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              {del.isPending
-                ? "Deleting..."
-                : `Delete ${selected.length} board${selected.length === 1 ? "" : "s"}`}
-            </Button>
-          )}
-          {/* The calendar reads across every board, so it belongs here rather
-              than inside one of them. */}
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/planning/calendar">
-              <CalendarDays className="h-3.5 w-3.5" /> Calendar
-            </Link>
-          </Button>
-        </>
+              {person === "me" ? "Anyone" : "Me"}
+            </button>
+          </div>
+          <div>
+            <FacetHeading
+              label="Date"
+              onClear={
+                start || end
+                  ? () => {
+                      setStart("")
+                      setEnd("")
+                    }
+                  : undefined
+              }
+            />
+            <div className="grid gap-1.5">
+              <DatePicker
+                value={start}
+                onChange={setStart}
+                placeholder="From"
+              />
+              <DatePicker value={end} onChange={setEnd} placeholder="To" />
+            </div>
+          </div>
+        </FilterRail>
       }
     >
-      {allRows.length === 0 && query.data ? (
-        <EmptyState title="No boards yet.">
-          A board is a kanban surface for a team or a project - "DC migration",
-          "Daily ops". Tasks on it can link straight to devices, prefixes,
-          circuits and anything else Danbyte knows about.
-        </EmptyState>
-      ) : (
-        <DataTable
-          data={rows}
-          columns={columns}
-          tableId="planning-boards"
-          flexColumn="description"
-          onSelectedRowsChange={setSelected}
-        />
-      )}
-      {creating && <BoardDialog onOpenChange={setCreating} />}
-      {editing && (
-        <BoardDialog
-          board={editing}
-          onOpenChange={(o) => !o && setEditing(null)}
-        />
-      )}
+      <PlannedTable
+        params={params}
+        selection
+        tableId="planned"
+        onPage={setData}
+      />
     </ListPageShell>
   )
 }

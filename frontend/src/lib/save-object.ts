@@ -4,6 +4,8 @@ import type { QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
+import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 /**
  * The one sanctioned object write.
@@ -160,11 +162,18 @@ export function isPlanCapable(objectType: string): boolean {
   return PLAN_CAPABLE.has(objectType)
 }
 
-/** The task a form is currently planning for, or null in normal editing.
+/** `?plan=` without a task: the change stands on its own. */
+export const PLAN_NO_TASK = "new"
+
+/** Plan mode, or null in normal editing. `taskId` is the task the change
+ *  starts in - null when planned without one (`?plan=new`).
  *
- *  Both ids ride in the URL because the entry point always knows them and the
- *  helper needs the board to navigate back to the task afterwards. */
-export function usePlanTarget(): { taskId: string; boardId: string } | null {
+ *  Both ids ride in the URL because an entry point from a task knows them and
+ *  the helper needs the board to navigate back to the task afterwards. */
+export function usePlanTarget(): {
+  taskId: string | null
+  boardId: string | null
+} | null {
   // Read the LOCATION's search, not the route's validated search. A route that
   // validates its own params returns only those, which would silently drop
   // `plan` - and a form that thinks it isn't planning writes to the live object
@@ -172,9 +181,11 @@ export function usePlanTarget(): { taskId: string; boardId: string } | null {
   const search = useRouterState({
     select: (state) => state.location.search as Record<string, unknown>,
   })
-  const taskId = typeof search.plan === "string" ? search.plan : ""
+  const plan = typeof search.plan === "string" ? search.plan : ""
   const boardId = typeof search.planBoard === "string" ? search.planBoard : ""
-  return taskId && boardId ? { taskId, boardId } : null
+  if (!plan) return null
+  if (plan === PLAN_NO_TASK) return { taskId: null, boardId: null }
+  return boardId ? { taskId: plan, boardId } : null
 }
 
 /** Search params that put a form into plan mode. Routes that support planning
@@ -234,19 +245,29 @@ export function useSaveObject() {
           : !id && names && names.length > 1
             ? names.map((n) => ({ ...body, [nameField]: n }))
             : [body]
+      const details = await askPlanDetails(
+        { taskId: plan.taskId, boardId: plan.boardId },
+        staged.length
+      )
+      // Closed without saving: stay on the form, nothing recorded.
+      if (!details) throw new PlanStaged()
       for (const one of staged) {
         await api("/api/planning/planned-changes/", {
           method: "POST",
           body: JSON.stringify({
-            task: plan.taskId,
+            task: details.taskId,
             kind: id ? "update" : "create",
             object_type: objectType,
             ...(id ? { object_id: id } : {}),
             payload: one,
+            title: details.title,
+            planned_for: details.plannedFor || null,
+            responsible: details.responsible,
           }),
         })
       }
       qc.invalidateQueries({ queryKey: ["planning-tasks"] })
+      qc.invalidateQueries({ queryKey: ["planned"] })
       qc.invalidateQueries({ queryKey: ["planned-changes-map"] })
       // The per-object query behind the field marks (PendingFieldsProvider) -
       // without this, a detail page kept showing its pre-plan marks until the
@@ -257,13 +278,23 @@ export function useSaveObject() {
           ? `${staged.length} changes planned`
           : "Change planned - nothing written yet"
       )
-      // Back to the task, with its sheet open, so the staged change is right
-      // there rather than something the user has to go find.
-      nav({
-        to: "/planning/$boardId",
-        params: { boardId: plan.boardId },
-        search: { task: plan.taskId },
-      })
+      // Back to the task with its sheet open, else to the object's Planning
+      // tab, else to the Planned list - so the staged change is right there.
+      const detail = OBJECT_DETAIL_ROUTES[objectType]
+      if (details.taskId && details.boardId) {
+        nav({
+          to: "/planning/$boardId",
+          params: { boardId: details.boardId },
+          search: { task: details.taskId },
+        })
+      } else if (id && detail) {
+        nav({
+          to: detail.replace("$id", id),
+          search: { tab: "planning" },
+        } as never)
+      } else {
+        nav({ to: "/planning" })
+      }
       throw new PlanStaged()
     }
 

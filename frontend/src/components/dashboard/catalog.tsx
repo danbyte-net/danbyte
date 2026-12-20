@@ -19,6 +19,7 @@ import { StatusHistoryWidget } from "./widget-status-history"
 import type { StatusHistoryConfig } from "./widget-status-history"
 import { AlertsPerDay, LatencyWeek } from "./widget-monitoring-charts"
 import { MyTasksWidget } from "./widget-tasks"
+import { PlannedWidget } from "./widget-planned"
 import { SupportCoverageWidget } from "./widget-support-coverage"
 import { VulnerabilitiesWidget } from "./widget-vulnerabilities"
 import {
@@ -80,6 +81,7 @@ export type WidgetId =
   | "expired-certs"
   | "cert-health"
   | "my-tasks"
+  | "planned"
   | "map"
   | "floorplan"
   | "status-history"
@@ -185,6 +187,11 @@ export const LAYOUT_META: Partial<Record<WidgetId, WidgetMeta>> = {
   changelog: BIGGY,
   "my-tasks": {
     span: { w: 2, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: 6 },
+  },
+  planned: {
+    span: { w: 3, h: 3 },
     min: { w: 2, h: 2 },
     max: { w: 6, h: 6 },
   },
@@ -580,6 +587,12 @@ export const CATALOG: WidgetDef[] = [
     title: "My tasks",
     description: "Your open planning tasks, most urgent first",
     render: () => <MyTasksWidget />,
+  },
+  {
+    id: "planned",
+    title: "Planned at my sites",
+    description: "This week and late: changes, deliveries, maintenance, tasks",
+    render: (_d, ctx) => <PlannedWidget scope={ctx?.scope} />,
   },
   {
     id: "cert-health",

@@ -11,7 +11,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
@@ -146,6 +146,7 @@ export function CalendarTimeGrid({
   const events = data?.events ?? []
   const milestones = data?.milestones ?? []
   const changes = data?.changes ?? []
+  const deliveries = data?.deliveries ?? []
 
   const nowMin = (() => {
     const now = new Date()
@@ -251,16 +252,43 @@ export function CalendarTimeGrid({
                     ))}
                   {changes
                     .filter((c) => c.effective_date === d)
-                    .map((c) => (
+                    .map((c) =>
+                      c.task && c.board ? (
+                        <Link
+                          key={c.id}
+                          to="/planning/$boardId"
+                          params={{ boardId: c.board }}
+                          search={{ task: c.task }}
+                          className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-primary hover:bg-muted/60"
+                        >
+                          <CalendarClock className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">{c.task_title}</span>
+                        </Link>
+                      ) : (
+                        <span
+                          key={c.id}
+                          className="flex min-w-0 items-center gap-1 truncate px-1 py-0.5 text-[10px] text-primary"
+                        >
+                          <CalendarClock className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">
+                            {c.title || c.fields.join(", ")}
+                          </span>
+                        </span>
+                      )
+                    )}
+                  {deliveries
+                    .filter((x) => x.expected_on === d)
+                    .map((x) => (
                       <Link
-                        key={c.id}
-                        to="/planning/$boardId"
-                        params={{ boardId: c.board }}
-                        search={{ task: c.task }}
-                        className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-primary hover:bg-muted/60"
+                        key={x.id}
+                        to="/deliveries/$id"
+                        params={{ id: x.id }}
+                        className="flex min-w-0 items-center gap-1 truncate rounded-[4px] px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted/60"
                       >
-                        <CalendarClock className="h-2.5 w-2.5 shrink-0" />
-                        <span className="truncate">{c.task_title}</span>
+                        <Truck className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">
+                          {x.title} · {x.to_name}
+                        </span>
                       </Link>
                     ))}
                 </AllDayCell>

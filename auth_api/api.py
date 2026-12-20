@@ -943,7 +943,12 @@ def assemble_site_role(tenant, role, sites, *, user_ids=None, group_ids=None,
     """
     from core.effective_settings import separation_enabled
 
-    from .site_paths import CATALOG_SITE_PATHS, site_role_catalog_types, site_role_types
+    from .site_paths import (
+        CATALOG_SITE_PATHS,
+        SITE_ROLE_SITE_FENCED,
+        site_role_catalog_types,
+        site_role_types,
+    )
 
     sites = list(sites)
     user_ids = list(user_ids or [])
@@ -958,6 +963,8 @@ def assemble_site_role(tenant, role, sites, *, user_ids=None, group_ids=None,
     types = site_role_types()
     if separation_enabled(tenant):
         types = sorted(set(types) | set(CATALOG_SITE_PATHS))
+    # Planned changes at the role's sites (planning.access keeps them there).
+    types = sorted(set(types) | set(SITE_ROLE_SITE_FENCED))
 
     # The catalogs those types point at (device types, roles, statuses, tags,
     # custom fields, …), view only, so the pickers and an import by name work

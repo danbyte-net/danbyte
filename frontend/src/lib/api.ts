@@ -12239,6 +12239,19 @@ export interface PlanningCalendar {
   milestones: PlanningCalendarMilestone[]
   changes: PlanningCalendarChange[]
   events: PlanningCalendarEvent[]
+  /** Open deliveries expected in the window; empty with a board filter. */
+  deliveries?: PlanningCalendarDelivery[]
+}
+
+export interface PlanningCalendarDelivery {
+  id: string
+  numid: number | null
+  title: string
+  state: string
+  state_label: string
+  from_name: string
+  to_name: string
+  expected_on: string
 }
 
 export interface PlanningCalendarTask {
@@ -12287,9 +12300,12 @@ export interface PlanningCalendarEvent {
 
 export interface PlanningCalendarChange {
   id: string
-  task: string
+  /** Null for a change planned without a task. */
+  task: string | null
   task_title: string
-  board: string
+  board: string | null
+  /** Its title, else what it changes. */
+  title?: string
   kind: PlanningPlannedChangeKind
   object_type: string
   object_id: string | null
@@ -12322,7 +12338,13 @@ export interface PlanningChangeLine {
  *  not push config to the device. */
 export interface PlanningPlannedChange {
   id: string
-  task: string
+  /** Null for a change planned without a task. */
+  task: string | null
+  task_title?: string | null
+  board?: string | null
+  title?: string
+  responsible?: number | null
+  responsible_detail?: PlanningPerson | null
   kind: PlanningPlannedChangeKind
   object_type: string
   /** Null for a create until it is applied. */
@@ -12345,6 +12367,79 @@ export interface PlanningPlannedChange {
   created_by_username: string | null
   applied_at: string | null
   applied_by_username: string | null
+}
+
+export interface PlanningPerson {
+  id: number
+  username: string
+  display_name: string
+}
+
+export type PlannedKind = "change" | "delivery" | "maintenance" | "task"
+
+/** One row of `/api/planning/planned/`. */
+export interface PlannedRow {
+  kind: PlannedKind
+  id: string
+  date: string | null
+  late: boolean
+  title: string
+  state: { name: string; color: string } | null
+  site: { id: string; name: string } | null
+  person: PlanningPerson | null
+  change?: {
+    kind: PlanningPlannedChangeKind
+    object_type: string
+    object_id: string | null
+    object_name: string
+    display: PlanningChangeLine[]
+    task: string | null
+    task_title: string
+    board: string | null
+    note: string
+  }
+  task?: {
+    board: string
+    board_name: string
+    priority: PlanningPriority
+    due_date: string | null
+    assignees: string[]
+  }
+  delivery?: {
+    numid: number | null
+    state: string
+    from_name: string
+    to_name: string
+  }
+  maintenance?: {
+    kind: "maintenance" | "outage"
+    provider_name: string
+    starts_at: string
+    ends_at: string | null
+    impact_count: number
+  }
+}
+
+export interface PlannedPage {
+  count: number
+  late: number
+  /** Rows per kind under every other filter, for the kind filter. */
+  kinds: Record<PlannedKind, number>
+  page: number
+  page_size: number
+  results: PlannedRow[]
+}
+
+/** `/api/planning/planned-changes/apply-many/` - one row per id. */
+export interface ApplyManyRow {
+  id: string
+  ok: boolean
+  error: string
+  stale?: boolean
+  label?: string
+  object_type?: string
+  object_id?: string | null
+  display?: PlanningChangeLine[]
 }
 
 /** A candidate task assignee, from /api/planning/assignable-users/. Gated on

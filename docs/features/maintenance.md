@@ -165,6 +165,10 @@ board - provider maintenance matters to everyone's schedule, so the board
 filter deliberately does not hide them. The header counts open events
 separately from tasks, milestones and planned changes.
 
+Events not over yet are also on the [Planned](planning.md#planned) list,
+on the day they start, and on the Planning tab of the objects and sites they
+touch.
+
 ## iCal feed
 
 `GET /api/planning/calendar.ics?token=<api token>[&days=60][&board=<id>]`

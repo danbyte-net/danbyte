@@ -9,11 +9,12 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
   PlanningCalendarChange,
+  PlanningCalendarDelivery,
   PlanningCalendarEvent,
   PlanningCalendarMilestone,
   PlanningCalendarTask,
@@ -175,6 +176,13 @@ export function CalendarMonth({
     const milestones = new Map<string, PlanningCalendarMilestone[]>()
     const changes = new Map<string, PlanningCalendarChange[]>()
     const events = new Map<string, PlanningCalendarEvent[]>()
+    const deliveries = new Map<string, PlanningCalendarDelivery[]>()
+    for (const d of data?.deliveries ?? []) {
+      deliveries.set(d.expected_on, [
+        ...(deliveries.get(d.expected_on) ?? []),
+        d,
+      ])
+    }
     for (const m of data?.milestones ?? []) {
       if (!m.due_date) continue
       milestones.set(m.due_date, [...(milestones.get(m.due_date) ?? []), m])
@@ -197,7 +205,7 @@ export function CalendarMonth({
         if (!day.some((x) => x.id === e.id)) events.set(d, [...day, e])
       }
     }
-    return { milestones, changes, events }
+    return { milestones, changes, events, deliveries }
   }, [data])
 
   return (
@@ -329,7 +337,7 @@ export function CalendarMonth({
                               <span className="flex cursor-default items-center gap-1 truncate text-[11px] text-muted-foreground">
                                 <CalendarClock className="h-3 w-3 shrink-0 text-primary" />
                                 <span className="truncate">
-                                  {c.fields.join(", ") || "Change"}
+                                  {c.title || c.fields.join(", ") || "Change"}
                                 </span>
                               </span>
                             </TooltipTrigger>
@@ -343,11 +351,25 @@ export function CalendarMonth({
                                 {c.fields.join(", ") || "fields"}
                               </p>
                               <p className="text-muted-foreground">
-                                On task “{c.task_title}”. Applied by hand when
-                                the work is done - nothing changes by itself.
+                                {c.task
+                                  ? `On task “${c.task_title}”.`
+                                  : c.title}
                               </p>
                             </TooltipContent>
                           </Tooltip>
+                        ))}
+                        {(byDay.deliveries.get(key) ?? []).map((d) => (
+                          <Link
+                            key={d.id}
+                            to="/deliveries/$id"
+                            params={{ id: d.id }}
+                            className="flex items-center gap-1 truncate text-[11px] text-muted-foreground hover:text-foreground"
+                          >
+                            <Truck className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {d.title} · {d.to_name}
+                            </span>
+                          </Link>
                         ))}
                       </span>
                     </DroppableCell>

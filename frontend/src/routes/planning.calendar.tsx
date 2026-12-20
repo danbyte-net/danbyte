@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CalendarClock,
@@ -24,6 +24,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { PlanningNav } from "@/components/planning/planning-nav"
 import {
   Select,
   SelectContent,
@@ -237,15 +238,8 @@ function CalendarPage() {
       {/* Below sm (a phone) both bars wrap and the controls grow to 44px
           touch targets; from sm up they are one row each, as before. */}
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:h-14 sm:flex-nowrap sm:py-0 lg:px-6">
-        <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Button variant="ghost" size="sm" asChild className="h-6 px-1">
-            <Link to="/planning">
-              <ChevronLeft className="h-3 w-3" /> Boards
-            </Link>
-          </Button>
-          <ChevronRight className="h-3 w-3 opacity-60" />
-          <h1 className="text-sm font-semibold text-foreground">Calendar</h1>
-        </nav>
+        <h1 className="text-base font-semibold">Calendar</h1>
+        <PlanningNav value="calendar" />
 
         <div className="ml-auto flex items-center gap-2 max-sm:w-full">
           {counts && (

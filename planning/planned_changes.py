@@ -206,10 +206,11 @@ def _apply_create(pc, request):
         site_id = _object_site_id(pc.object_type, str(obj.pk))
         _finish(pc, request, site_id)
         # The task now touches a real object - say so in Linked objects.
-        TaskLink.objects.get_or_create(
-            task=pc.task, object_type=pc.object_type, object_id=obj.pk,
-            defaults={"tenant": pc.tenant, "object_site_id": site_id},
-        )
+        if pc.task_id is not None:
+            TaskLink.objects.get_or_create(
+                task=pc.task, object_type=pc.object_type, object_id=obj.pk,
+                defaults={"tenant": pc.tenant, "object_site_id": site_id},
+            )
         _journal(pc, request, obj, created=True)
     return pc
 
@@ -247,8 +248,12 @@ def _journal(pc, request, obj, *, created=False):
         f"{d.get('from') or '-'} → {d.get('to') or '-'}"
         for d in (pc.display or [])
     ]
-    what = "Created from" if created else "Applied planned change from"
-    body = f"{what} task «{pc.task.title}»"
+    if pc.task_id is not None:
+        what = "Created from" if created else "Applied planned change from"
+        body = f"{what} task «{pc.task.title}»"
+    else:
+        what = "Created by" if created else "Applied"
+        body = f"{what} planned change «{pc.label}»"
     if lines:
         body += ": " + "; ".join(lines)
     user = request.user if request.user.is_authenticated else None
