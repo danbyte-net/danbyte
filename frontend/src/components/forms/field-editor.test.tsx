@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactNode } from "react"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -76,6 +77,16 @@ function makeOptions(
   }
 }
 
+const QueryWrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider
+    client={
+      new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+    }
+  >
+    {children}
+  </QueryClientProvider>
+)
+
 /** FieldEditor + the props the caller owns; returns the onChange/onClear spies. */
 function mount(
   spec: BulkFieldSpec,
@@ -91,7 +102,9 @@ function mount(
       onClear={onClear}
       options={makeOptions()}
       {...props}
-    />
+    />,
+    // The date kind reads the user's date format.
+    { wrapper: QueryWrapper }
   )
   return { onChange, onClear, view }
 }
@@ -110,6 +123,23 @@ describe("FieldEditor per kind", () => {
     expect(screen.getByText("Enabled")).toBeTruthy()
     const trigger = screen.getByRole("combobox")
     expect(trigger.textContent).toContain("Keep current")
+  })
+
+  it("arms a date from its checkbox, empty, and shows the one set", () => {
+    const spec: BulkFieldSpec = {
+      key: "expected_on",
+      label: "Expected on",
+      kind: "date",
+    }
+    const { onChange, view } = mount(spec)
+    expect(screen.getByText("Keep current")).toBeTruthy()
+    fireEvent.click(checkbox())
+    expect(onChange).toHaveBeenCalledWith(null)
+    view.unmount()
+    const second = mount(spec, { value: "2030-05-06" })
+    expect(screen.queryByText("Keep current")).toBeNull()
+    fireEvent.click(checkbox())
+    expect(second.onClear).toHaveBeenCalled()
   })
 
   it("shows a bool that has been set, and drops Keep current in always mode", () => {

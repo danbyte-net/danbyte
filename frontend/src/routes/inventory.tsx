@@ -58,7 +58,15 @@ function InventoryPage() {
   )
 }
 
-const FACETS = ["status", "kind", "home", "site", "location", "manufacturer"]
+const FACETS = [
+  "status",
+  "kind",
+  "home",
+  "site",
+  "location",
+  "manufacturer",
+  "expected_on",
+]
 
 function InventoryItems({
   stock,
@@ -118,6 +126,7 @@ const COUNT_FACETS = ["kind", "site", "location", "manufacturer"]
 const COUNT_EXTRA = [
   { id: "status", label: "Status", kind: "enum" as const },
   { id: "home", label: "Where", kind: "enum" as const },
+  { id: "expected_on", label: "Arrival", kind: "enum" as const },
 ]
 
 function InventoryCounts({ viewSwitch }: { viewSwitch: ReactNode }) {

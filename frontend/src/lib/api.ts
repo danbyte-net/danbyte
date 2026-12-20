@@ -1020,6 +1020,9 @@ export interface ASNWritePayload {
 
 // ─── IP addresses ──────────────────────────────────────────────────────
 
+/** Planned equipment on its way: `late` once its expected day has passed. */
+export type Arrival = "due" | "late"
+
 export interface StatusMini {
   id: string
   name: string
@@ -2214,6 +2217,11 @@ export interface Device {
   software_version_source?: SoftwareVersionSource
   /** Last day of the unit's hardware warranty (#421). */
   warranty_end?: string | null
+  /** When it should arrive, while its status is a planned one. */
+  expected_on?: string | null
+  /** Read-only: on its way (`due`, or `late` past its day), else null. */
+  arrival?: Arrival | null
+  order_ref?: string
   /** Support & warranty coverage (#421), derived server-side. */
   coverage?: DeviceCoverageBrief
   /** The soonest end across hardware, OS and coverage (#436). */
@@ -2354,6 +2362,8 @@ export interface DeviceWritePayload {
   software_version?: string
   /** Last day of the hardware warranty (#421). */
   warranty_end?: string | null
+  expected_on?: string | null
+  order_ref?: string
   description?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
@@ -4868,6 +4878,9 @@ export interface InventoryItemRow {
   part_id: string
   serial_number: string
   asset_tag: string
+  expected_on?: string | null
+  arrival?: Arrival | null
+  order_ref?: string
   description: string
   kind: InventoryItemKind
   media: InventoryMedia
@@ -4907,6 +4920,9 @@ export interface InventoryEntryRow {
   part_id: string
   serial_number: string
   asset_tag: string
+  expected_on: string | null
+  arrival: Arrival | null
+  order_ref: string
   description: string
   status: StatusMini | null
   manufacturer: { id: string; name: string } | null
@@ -20423,4 +20439,71 @@ export interface Checklist {
   done: number
   total: number
   dismissed: boolean
+}
+
+// ─── Sites overview (docs/features/site-overview.md) ─────────────────────
+
+export type RiskLevel = "high" | "medium" | "low" | "no_data"
+
+export type RiskCode =
+  | "fix_first"
+  | "critical_alerts"
+  | "past_support"
+  | "high_cves"
+  | "violations"
+  | "ending"
+  | "past_coverage"
+  | "capacity"
+  | "few_versions"
+  | "vulnerabilities_off"
+  | "no_devices"
+  | "not_visible"
+
+export interface RiskReason {
+  code: RiskCode
+  level: RiskLevel
+  /** How many - for `capacity`, the percentage used. */
+  count: number | null
+  /** Its list shows the same number. */
+  linked: boolean
+}
+
+/** One site of `/api/sites/overview/`. A number is null where the reader may
+ * not view what it counts. */
+export interface SiteOverviewRow {
+  id: string
+  name: string
+  region: { id: string; name: string } | null
+  risk: { level: RiskLevel; reasons: RiskReason[] }
+  cves: number | null
+  fix_first: number | null
+  devices: number | null
+  devices_planned: number
+  racks: number | null
+  racks_planned: number
+  capacity: { used: number; total: number; pct: number | null } | null
+  arriving: {
+    devices: number | null
+    parts: number | null
+    late_devices: number
+    late_parts: number
+  }
+  stock: number | null
+  stock_planned: number
+  alerts: number | null
+  ending: number | null
+  tasks: number | null
+  coverage: { known: number; total: number } | null
+  /** The numbers whose filtered list shows the same. */
+  linked: string[]
+}
+
+export interface SiteOverview {
+  count: number
+  results: SiteOverviewRow[]
+  vulnerabilities_enabled: boolean
+  /** A status offered to devices is marked planned. */
+  planned_devices_marked: boolean
+  installed_rack_statuses: string[]
+  min_version_coverage_pct: number
 }
