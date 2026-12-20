@@ -15,8 +15,8 @@ Each connector has its own page:
   switches and port-groups, over the vSphere REST API.
 - **[VMware Cloud Director](virt-vcloud.md)** - organizations, VDCs, vApps,
   VMs and their addresses, over the Cloud Director API.
-- **[ServiceNow](servicenow.md)** - connects, tests and lists columns over the
-  Table API. It does not import anything yet.
+- **[ServiceNow](servicenow.md)** - devices and sites from the CMDB, over the
+  Table API.
 
 Everything is agentless. This page covers the ground rules they all share.
 
