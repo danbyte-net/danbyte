@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import type { QueryClient } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import type {
+  SiteAccessDirectory,
+  SiteAccessMapping,
   SiteAccessRequest,
   SiteAccessResult,
   SiteAccessState,
@@ -72,4 +75,77 @@ export function afterSiteAccess(qc: QueryClient) {
     ["setup-checklist"],
   ])
     void qc.invalidateQueries({ queryKey })
+}
+
+// ─── Directory and SSO groups of the site groups ────────────────────────────
+
+const DIRECTORY = `${URL}directory/`
+
+/** The site groups' directory and SSO groups, from the sources the caller may
+ * manage; `siteId` narrows to that site's group and Head office. Sources
+ * nobody here may manage come back empty: callers hide, not error. */
+export function useSiteAccessDirectory(siteId?: string, enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, "directory", siteId ?? null],
+    queryFn: () =>
+      api<SiteAccessDirectory>(
+        siteId ? `${DIRECTORY}?site=${encodeURIComponent(siteId)}` : DIRECTORY
+      ),
+    enabled,
+  })
+}
+
+export function addDirectoryMapping(body: {
+  source: string
+  group_id: number
+  value: string
+}) {
+  return api<SiteAccessMapping>(DIRECTORY, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+}
+
+export function removeDirectoryMapping(id: string) {
+  return api<void>(`${DIRECTORY}${encodeURIComponent(id)}/`, {
+    method: "DELETE",
+  })
+}
+
+/** The setup's directory column: a source and a group per row. */
+export interface DirectoryDraft {
+  source: string | null
+  groups: Record<string, string>
+}
+
+export const NO_DIRECTORY: DirectoryDraft = { source: null, groups: {} }
+
+/** The request's `directory`, or nothing when no group is typed. */
+export function directoryRequest(
+  d: DirectoryDraft
+): SiteAccessRequest["directory"] {
+  const groups = Object.fromEntries(
+    Object.entries(d.groups)
+      .map(([k, v]) => [k, v.trim()] as const)
+      .filter(([, v]) => v)
+  )
+  return d.source && Object.keys(groups).length
+    ? { source: d.source, groups }
+    : undefined
+}
+
+/** The key of a setup row in `directory.groups`. */
+export function rowKey(g: SiteAccessResult["groups"][number]): string {
+  return g.site?.id ?? "head_office"
+}
+
+/** `value` once it has stopped changing for `ms`: asks the server once the
+ * typing pauses. */
+export function useSettled<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return settled
 }

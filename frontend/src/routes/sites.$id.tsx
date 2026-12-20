@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
+import { SiteDirectoryGroups } from "@/components/site-access/site-directory"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useQuery } from "@tanstack/react-query"
@@ -407,6 +408,8 @@ function SiteAccessPanel({
           })}
         </ul>
       )}
+
+      {!viewerOnly && <SiteDirectoryGroups siteId={siteId} />}
 
       <SiteRoleDialog
         open={adding}

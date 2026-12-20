@@ -8,8 +8,10 @@ import { invalidateSiteViews } from "@/lib/site-cache"
 import {
   afterSiteAccess,
   applySiteAccess,
+  useSettled,
   useSiteAccessPreview,
 } from "@/components/site-access/site-access"
+import { directoryTaken } from "@/components/site-access/site-access-fields"
 import {
   INTEGRATION_SETTINGS_KEY,
   afterIntegrationsSaved,
@@ -81,8 +83,12 @@ export function useSetup(open: boolean) {
 
   const step = steps[Math.min(index, steps.length - 1)]
 
+  // Directory groups are asked for once the typing pauses.
+  const directory = useSettled(draft.directory)
   const accessRequest =
-    open && step === "access" ? siteAccessRequest(draft, state.data) : null
+    open && step === "access"
+      ? siteAccessRequest({ ...draft, directory }, state.data)
+      : null
   const access = useSiteAccessPreview(accessRequest)
 
   const go = (i: number) => {
@@ -216,7 +222,11 @@ export function useSetup(open: boolean) {
     saving,
     access,
     /** Continue waits for the list of what it will make. */
-    blocked: !!accessRequest && !access.ready,
+    blocked:
+      !!accessRequest &&
+      (!access.ready ||
+        directory !== draft.directory ||
+        directoryTaken(access.data)),
     go,
     next,
     back: () => go(index - 1),
