@@ -256,7 +256,9 @@ function ChangeTable({
   conflicts,
   beforeLabel,
   afterLabel,
+  empty,
 }: {
+  empty?: string
   rows: TypeCopyChange[]
   conflicts: Set<string>
   beforeLabel: string
@@ -266,6 +268,7 @@ function ChangeTable({
     <SimpleTable
       data={rows}
       getRowKey={(r) => r.key}
+      empty={empty}
       columns={[
         {
           id: "change",
@@ -287,6 +290,7 @@ function ChangeTable({
         {
           id: "what",
           header: "What",
+          flex: true,
           cell: (r) => (
             <span className="whitespace-nowrap">
               {r.label}
@@ -297,7 +301,7 @@ function ChangeTable({
         {
           id: "before",
           header: beforeLabel,
-          flex: true,
+          className: "whitespace-nowrap",
           cell: (r) =>
             r.kind === "field" ? (
               <span className="text-muted-foreground">
@@ -316,7 +320,7 @@ function ChangeTable({
         {
           id: "after",
           header: afterLabel,
-          flex: true,
+          className: "whitespace-nowrap",
           cell: (r) =>
             r.kind === "field" ? (
               showValue(r.after)
@@ -394,6 +398,7 @@ export function CopyChangesCard({
             conflicts={conflicts}
             beforeLabel={type.copied_from.name}
             afterLabel="This copy"
+            empty={`Same as ${type.copied_from.name}`}
           />
         ) : null}
       </Section>
@@ -588,9 +593,13 @@ export function MoveMembersButton({
       ),
     enabled: !origin,
   })
-  const targets: NamedRef[] = origin
+  const targets: MoveTarget[] = origin
     ? [origin]
-    : (copies.data?.results ?? []).map((c) => ({ id: c.id, name: c.name }))
+    : (copies.data?.results ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        siteId: c.owning_site?.id,
+      }))
   if (targets.length === 0) return null
   return (
     <>
@@ -610,6 +619,11 @@ export function MoveMembersButton({
   )
 }
 
+/** A type to move to; a local copy takes only its own site's rows. */
+interface MoveTarget extends NamedRef {
+  siteId?: string
+}
+
 export function MoveMembersDialog({
   kind,
   source,
@@ -618,7 +632,7 @@ export function MoveMembersDialog({
 }: {
   kind: TypeKind
   source: NamedRef
-  targets: NamedRef[]
+  targets: MoveTarget[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -635,9 +649,11 @@ export function MoveMembersDialog({
     queryFn: () =>
       api<{ results: TypeCopyMember[] }>(`/api/${kind}/${source.id}/members/`),
   })
-  const rows = (members.data?.results ?? []).filter((m) => m.can_change)
   const path = kind === "device-types" ? "move-devices" : "move-modules"
   const target = targets.find((t) => t.id === to)
+  const rows = (members.data?.results ?? []).filter(
+    (m) => m.can_change && (!target?.siteId || m.site?.id === target.siteId)
+  )
 
   const move = useMutation({
     mutationFn: () =>
@@ -648,6 +664,7 @@ export function MoveMembersDialog({
     onSuccess: (r) => {
       invalidateTypes(qc, kind)
       qc.invalidateQueries({ queryKey: ["devices"] })
+      qc.invalidateQueries({ queryKey: ["embedded-devices"] })
       toast.success(`Moved ${member(kind, r.moved)} to ${target?.name ?? ""}`)
       onClose()
     },
@@ -674,6 +691,7 @@ export function MoveMembersDialog({
             value={to}
             onChange={(v) => {
               setTo(v)
+              setPicked([])
               setRefused(null)
             }}
             options={targets.map((t) => ({ value: t.id, label: t.name }))}

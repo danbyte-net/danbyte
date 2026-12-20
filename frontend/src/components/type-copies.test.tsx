@@ -380,6 +380,35 @@ describe("Move to another type", () => {
     expect(sent("/move-devices/")).toEqual([{ to: "c1", ids: ["d1", "d2"] }])
   })
 
+  it("offers a local copy only its own site's devices", async () => {
+    get = () => ({
+      results: [
+        {
+          id: "d1",
+          name: "sw1",
+          site: { id: "s1", name: "A" },
+          can_change: true,
+        },
+        {
+          id: "d2",
+          name: "sw2",
+          site: { id: "s2", name: "B" },
+          can_change: true,
+        },
+      ],
+    })
+    renderAt(
+      <MoveMembersDialog
+        kind="device-types"
+        source={{ id: "dt1", name: "C9300" }}
+        targets={[{ id: "c1", name: "C9300 (A)", siteId: "s1" }]}
+        onClose={() => {}}
+      />
+    )
+    expect(await screen.findByText("sw1")).toBeTruthy()
+    expect(screen.queryByText("sw2")).toBeNull()
+  })
+
   it("posts module moves to move-modules", async () => {
     get = () => ({
       results: [
