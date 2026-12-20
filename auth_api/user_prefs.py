@@ -76,6 +76,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_task_comments": True,  # Comment on a task you're involved in.
     "notify_task_mentions": True,  # You were @named in a comment.
     "notify_task_due":      True,  # The daily "your work" reminder.
+    "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──
     "default_ip_status_id": None,   # Status.id or None - picks tenant's is_default

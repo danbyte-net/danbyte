@@ -291,6 +291,11 @@ def send_due_reminders(today=None) -> int:
     base = (dep.public_base_url or "").rstrip("/")
     User = get_user_model()
     sent = 0
+    # Late deliveries, told once already (deliveries.notify.tell_late), are
+    # listed here every day until they arrive.
+    from deliveries.notify import late_by_user
+
+    late_deliveries = late_by_user(today)
 
     for user in User.objects.filter(is_active=True).exclude(email=""):
         if not user_prefs.get(user, "notify_task_due"):
@@ -316,7 +321,9 @@ def send_due_reminders(today=None) -> int:
         if tenant_ids is not None:
             qs = qs.filter(tenant_id__in=tenant_ids)
         tasks = list(qs.distinct()[:50])
-        if not tasks:
+        late = [d for d in late_deliveries.get(user.pk, [])
+                if tenant_ids is None or d.tenant_id in tenant_ids]
+        if not tasks and not late:
             continue
 
         overdue = [t for t in tasks if t.due_date < today]
@@ -329,20 +336,33 @@ def send_due_reminders(today=None) -> int:
             counts.append(f"{len(due_today)} due today")
         if this_week:
             counts.append(f"{len(this_week)} due this week")
+        if late:
+            counts.append(f"{len(late)} late " + ("delivery" if len(late) == 1
+                                                   else "deliveries"))
         subject = "Your work: " + ", ".join(counts)
 
-        body = ek.stat_grid([
-            (str(len(overdue)), "Overdue", "#ef4444") if overdue
-            else (str(len(overdue)), "Overdue"),
-            (str(len(due_today)), "Due today"),
-            (str(len(this_week)), "This week"),
-        ]) + ek.data_table(
-            ["Task", "Board", "Due", "Status"],
-            [(t.title, t.board.name, t.due_date.isoformat(), t.status.name)
-             for t in tasks],
-        )
-        if base:
-            body += ek.email_button(f"{base}/planning", "Open planning")
+        body = ""
+        if tasks:
+            body += ek.stat_grid([
+                (str(len(overdue)), "Overdue", "#ef4444") if overdue
+                else (str(len(overdue)), "Overdue"),
+                (str(len(due_today)), "Due today"),
+                (str(len(this_week)), "This week"),
+            ]) + ek.data_table(
+                ["Task", "Board", "Due", "Status"],
+                [(ek.escape(t.title), ek.escape(t.board.name), t.due_date.isoformat(),
+                  ek.escape(t.status.name)) for t in tasks],
+            )
+            if base:
+                body += ek.email_button(f"{base}/planning", "Open planning")
+        if late:
+            body += ek.data_table(
+                ["Late delivery", "From", "To", "Due"],
+                [(ek.escape(str(d)), ek.escape(d.from_name), ek.escape(d.to_name),
+                  d.expected_on.isoformat()) for d in late],
+            )
+            if base:
+                body += ek.email_button(f"{base}/deliveries", "Open deliveries")
         html = ek.render_layout(
             subject, body,
             deployment_name=dep.deployment_name or "Danbyte",
@@ -352,6 +372,8 @@ def send_due_reminders(today=None) -> int:
             [subject, ""]
             + [f"- {t.due_date} · {t.title} ({t.board.name}, {t.status.name})"
                for t in tasks]
+            + [f"- {d.expected_on} · {d} late ({d.from_name} to {d.to_name})"
+               for d in late]
         )
         if ek.send_html_email(subject, [user.email], html_body=html, text_body=text):
             sent += 1

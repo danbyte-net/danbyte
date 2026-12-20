@@ -1280,6 +1280,10 @@ class TenantSettings(TimestampedModel):
 
     # ─── sharing & delegation (mirrors DeploymentSettings) ─────────────────
     allow_site_editor_delegation = models.BooleanField(default=False)
+    # Any site may send equipment to any other site of the tenant without
+    # rights there (docs/features/deliveries.md); off leaves sending to
+    # people who may change devices at both ends. Tenant-only, no mirror.
+    sites_may_send = models.BooleanField(default=True, db_default=True)
 
     # ─── date & time display (its OWN override group, mirrors Deployment) ──
     # Same reasoning as separation/popover: changing the date format must not
@@ -1519,6 +1523,14 @@ class SiteSettings(TimestampedModel):
 
     # Fernet-encrypted {"password": smtp}.
     secrets = EncryptedJSONField(default=dict, blank=True)
+
+    # Told about deliveries to this site besides its local IT
+    # (deliveries.notify). The mailbox gets only what is safe outside.
+    delivery_users = models.ManyToManyField(
+        "auth.User", blank=True, related_name="+")
+    delivery_groups = models.ManyToManyField(
+        "auth.Group", blank=True, related_name="+")
+    delivery_mailbox = models.EmailField(blank=True, default="")
 
     class Meta:
         verbose_name = "site settings"

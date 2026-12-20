@@ -822,6 +822,7 @@ urlpatterns = [
     # Built-in discovery: profiles, runs, per-host packages (#451 B2).
     path("", include("discovery.api_urls")),
     path("planning/", include("planning.api_urls")),
+    path("deliveries/", include("deliveries.urls")),
     path("outpost/", include("monitoring.outpost_urls")),
     # Background job queue admin (RQ introspection) - gated on jobs.manage.
     path("jobs/", include("jobs.api_urls")),
