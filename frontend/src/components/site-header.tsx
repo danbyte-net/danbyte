@@ -11,6 +11,8 @@ import { UpgradeNotesBadge } from "@/components/upgrade-notes-badge"
 import { SiteSwitcherChip } from "@/components/site-switcher"
 import { PresenceBar } from "@/components/presence-bar"
 import { usePresentUsers } from "@/lib/presence-context"
+import { useWorkingSite } from "@/lib/use-working-site"
+import { cn } from "@/lib/utils"
 import { useMe } from "@/lib/use-me"
 import {
   Breadcrumb,
@@ -29,6 +31,7 @@ interface Crumb {
 export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
   const present = usePresentUsers()
   const { brandName } = useMe()
+  const { site } = useWorkingSite()
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
       {/* On a narrow window the search box gives up its width first (it only
@@ -70,7 +73,13 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
               </BreadcrumbList>
             </Breadcrumb>
           ) : (
-            <h1 className="max-w-full shrink-0 truncate text-base font-medium">
+            <h1
+              className={cn(
+                "max-w-full shrink-0 truncate text-base font-medium",
+                // A phone has room for one name: the working site's.
+                site && "max-md:hidden"
+              )}
+            >
               {brandName}
             </h1>
           )}
