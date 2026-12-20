@@ -58,9 +58,10 @@ export function SitesOverview({ viewSwitch }: { viewSwitch: ReactNode }) {
     >
       {query.data && !query.data.planned_devices_marked && (
         <p className="mb-2 text-xs text-muted-foreground">
-          No device status is marked as planned.{" "}
-          <Link to="/statuses" className="link">
-            Statuses
+          Planned devices count as installed until their status is marked
+          planned.{" "}
+          <Link to="/statuses" className="text-foreground underline">
+            Open statuses
           </Link>
         </p>
       )}

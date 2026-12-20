@@ -168,3 +168,20 @@ describe("overview columns", () => {
     expect(at("low")).toBeGreaterThan(at("no_data"))
   })
 })
+
+describe("the CVEs column", () => {
+  const cves = buildSiteOverviewColumns(DATA).find((c) => c.id === "cves")!
+  const value = (r: SiteOverviewRow) =>
+    (
+      cves as { accessorFn: (r: SiteOverviewRow, i: number) => unknown }
+    ).accessorFn(r, 0)
+
+  it("has no number when no version is known and none was found", () => {
+    expect(value(row({ coverage: { known: 0, total: 4 } }))).toBeUndefined()
+  })
+
+  it("keeps a real 0, and what was found on a virtual machine", () => {
+    expect(value(row())).toBe(0)
+    expect(value(row({ cves: 2, coverage: { known: 0, total: 4 } }))).toBe(2)
+  })
+})

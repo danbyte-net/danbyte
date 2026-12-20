@@ -24,7 +24,7 @@ import {
 
 // The Sites page's Overview: one row per site, its risk and what it holds
 // (docs/features/site-overview.md). "-" is a number the reader may not view;
-// a 0 is a real one.
+// a 0 is a real one, muted so the others stand out.
 
 const RISK_VARIANT = {
   high: "destructive",
@@ -101,10 +101,16 @@ export function RiskCell({
   )
 }
 
+const zero = <span className="num text-muted-foreground">0</span>
+
+/** No CVE found, but no device there has a known version to look one up by. */
+const cvesUnknown = (r: SiteOverviewRow) =>
+  r.cves === 0 && !!r.coverage?.total && !r.coverage.known
+
 function ArrivingCell({ row }: { row: SiteOverviewRow }) {
   const { devices, parts, late_devices, late_parts } = row.arriving
   if (devices == null && parts == null) return dash
-  if (!devices && !parts) return <span className="num">0</span>
+  if (!devices && !parts) return zero
   const kinds = [
     { what: "devices", noun: "device", n: devices ?? 0, late: late_devices },
     { what: "parts", noun: "part", n: parts ?? 0, late: late_parts },
@@ -149,6 +155,7 @@ export function buildSiteOverviewColumns(
     metric?: OverviewMetric
   ) => {
     if (n == null) return dash
+    if (!n) return zero
     const to = metric ? overviewLink(row, metric, data) : null
     const text = n.toLocaleString()
     return to ? (
@@ -225,11 +232,13 @@ export function buildSiteOverviewColumns(
     },
     {
       id: "cves",
-      accessorFn: (r) => r.cves ?? undefined,
+      accessorFn: (r) => (cvesUnknown(r) ? undefined : (r.cves ?? undefined)),
       sortUndefined: "last",
       header: ({ column }) => <SortHeader column={column} label="CVEs" />,
       cell: ({ row }) => {
         const r = row.original
+        if (cvesUnknown(r))
+          return <span className="text-muted-foreground">No data</span>
         const fix = overviewLink(r, "fix_first", data)
         const text = `${(r.fix_first ?? 0).toLocaleString()} fix first`
         return (

@@ -13,7 +13,7 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 | Column | What it counts at the site |
 |---|---|
 | **Risk** | High, Medium, Low or No data - see [Risk](#risk). Press it for the reasons. |
-| **CVEs** | Different open CVEs on its devices and virtual machines, with the [Fix first](vulnerabilities.md) ones on their own badge. A CVE on forty devices is one. |
+| **CVEs** | Different open CVEs on its devices and virtual machines, with the [Fix first](vulnerabilities.md) ones on their own badge. A CVE on forty devices is one. *No data* when none was found and no device there has a known software version. |
 | **Devices**, **Racks** | Those installed. |
 | **Capacity** | Rack units used of all units in its installed racks. |
 | **Arriving** | Planned devices and parts, with the late ones marked. |
