@@ -100,8 +100,7 @@ export function plannedWhat(row: PlannedRow): string {
           : `${d.label || d.field}: ${d.from || "-"} → ${d.to || "-"}`
       )
     const more = c.display.length > 2 ? " …" : ""
-    const on = c.object_name ? `${c.object_name} · ` : ""
-    return on + lines.join("; ") + more
+    return [c.object_name, lines.join("; ") + more].filter(Boolean).join(" · ")
   }
   if (row.delivery) return `${row.delivery.from_name} → ${row.delivery.to_name}`
   if (row.task) return row.task.board_name
@@ -197,7 +196,9 @@ export function buildPlannedColumns(
       cell: ({ row }) => {
         const text = plannedWhat(row.original)
         return text ? (
-          <span className="block max-w-[28rem] truncate text-muted-foreground">
+          // w-0 + min-w-full: the column takes what is left over and the
+          // text truncates, instead of widening the table past its frame.
+          <span className="block w-0 max-w-[28rem] min-w-full truncate text-muted-foreground">
             {text}
           </span>
         ) : (
@@ -254,7 +255,7 @@ export function buildPlannedColumns(
         row.original.kind === "change" && opts.canApply ? (
           <span className="flex justify-end gap-1">
             <Button
-              size="sm"
+              size="xs"
               variant="outline"
               disabled={opts.busyId === row.original.id}
               onClick={() => opts.onApply?.(row.original)}
@@ -262,7 +263,7 @@ export function buildPlannedColumns(
               Apply
             </Button>
             <Button
-              size="sm"
+              size="xs"
               variant="ghost"
               disabled={opts.busyId === row.original.id}
               onClick={() => opts.onCancel?.(row.original)}

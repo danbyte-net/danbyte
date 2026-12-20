@@ -337,7 +337,7 @@ export function CalendarMonth({
                               <span className="flex cursor-default items-center gap-1 truncate text-[11px] text-muted-foreground">
                                 <CalendarClock className="h-3 w-3 shrink-0 text-primary" />
                                 <span className="truncate">
-                                  {c.fields.join(", ") || "Change"}
+                                  {c.title || c.fields.join(", ") || "Change"}
                                 </span>
                               </span>
                             </TooltipTrigger>

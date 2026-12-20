@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router"
 
+import { useMe } from "@/lib/use-me"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 
 // Organization > Planning: Planned, Boards and Calendar side by side
@@ -15,16 +16,25 @@ const TO: Record<PlanningView, string> = {
 
 export function PlanningNav({ value }: { value: PlanningView }) {
   const nav = useNavigate()
+  const { canDo } = useMe()
+  // Boards and the calendar are task views: a site role without tasks has
+  // only the Planned list.
+  const items = [
+    { value: "planned" as const, label: "Planned" },
+    ...(canDo("board", "view")
+      ? [{ value: "boards" as const, label: "Boards" }]
+      : []),
+    ...(canDo("task", "view")
+      ? [{ value: "calendar" as const, label: "Calendar" }]
+      : []),
+  ]
+  if (items.length < 2) return null
   return (
     <SegmentedTabs<PlanningView>
       label="Planning views"
       value={value}
       onValueChange={(v) => void nav({ to: TO[v] } as never)}
-      items={[
-        { value: "planned", label: "Planned" },
-        { value: "boards", label: "Boards" },
-        { value: "calendar", label: "Calendar" },
-      ]}
+      items={items}
     />
   )
 }
