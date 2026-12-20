@@ -434,8 +434,10 @@ def apply_model3d(obj, block, files: PackFiles | None, *, dry_run: bool = False)
         obj.model_ports = None
         model_3d.store(obj, data)
         if obj.model_3d_far and far_data is None:
-            obj.model_3d_far.delete(save=False)
-            obj.model_3d_far = None
+            from .type_copies import drop_file
+
+            # A local copy may still show the same file.
+            drop_file(obj, "model_3d_far")
             obj.save()
     if far_data is not None:
         obj.model_anchors = anchors
@@ -735,8 +737,10 @@ def apply_renders(dt, block, files: PackFiles, *, pack_name: str = "", pack_vers
         if dry_run:
             continue
         if field and face in made:
-            # A render of ours: nothing else points at the file.
-            field.delete(save=False)
+            # A render of ours: only a local copy of the type may still show it.
+            from .type_copies import drop_file
+
+            drop_file(dt, f"{face}_image")
         img = downscale_image(ContentFile(data, name=f"{face}.{ext}"))
         getattr(dt, f"{face}_image").save(f"{face}-{uuid.uuid4().hex[:10]}.{ext}", img,
                                           save=False)

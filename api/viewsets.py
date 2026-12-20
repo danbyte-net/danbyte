@@ -43,6 +43,7 @@ from .catalog_slug import check_name_and_slug
 from .bulk_delete import MAX_IDS, SafeBulkDeleteMixin, bulk_ids
 from .bulk_edit import BulkEditMixin, BulkEditSpec
 from .text_versions import TemplateCheckMixin, TextVersionsMixin
+from .type_copy_views import COPY_RBAC_ACTIONS, DeviceTypeCopyMixin, ModuleTypeCopyMixin
 # Re-exported: these lived here before api.bulk_update.
 from .bulk_update import (  # noqa: F401
     BulkUpdateMixin,
@@ -3354,7 +3355,8 @@ def _check_unique_name(model, serializer, tenant, noun):
         raise ValidationError({"name": f"A {noun} with this name already exists."})
 
 
-class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSet):
+class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixin,
+                        TenantScopedViewSet):
     queryset = (
         DeviceType.objects.select_related("manufacturer", "platform").prefetch_related(TAGS).all().order_by(NATURAL_NAME)
     )
@@ -3386,6 +3388,7 @@ class DeviceTypeViewSet(CatalogLocalityMixin, CloneableMixin, TenantScopedViewSe
         "reimport_images": "change",
         "import_yaml": "view",
         "import_folder": "view",
+        **COPY_RBAC_ACTIONS,
     }
 
     @action(detail=True, methods=["get"], url_path="library-export")
@@ -7365,7 +7368,7 @@ class TopologyViewViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return Response({"id": str(view.pk) if view else None})
 
 
-class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+class ModuleTypeViewSet(ModuleTypeCopyMixin, CatalogLocalityMixin, TenantScopedViewSet):
     """Module types - local or global under enhanced site separation, as
     device types are (#559, CatalogLocalityMixin)."""
 
@@ -7375,6 +7378,7 @@ class ModuleTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     )
     serializer_class = ModuleTypeSerializer
     pagination_class = StandardPagination
+    rbac_action_map = dict(COPY_RBAC_ACTIONS)
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
@@ -12521,8 +12525,12 @@ class DocumentViewSet(TenantScopedViewSet):
 
     def perform_destroy(self, instance):
         self._check_target(instance)
-        # Remove the stored file, then the row (mirrors ImageAttachment).
-        if instance.file:
+        # Remove the stored file, then the row (mirrors ImageAttachment). A
+        # local copy of a type carries its origin's documents by the same file.
+        from .type_copies import document_file_shared
+
+        if instance.file and not document_file_shared(instance.file.name,
+                                                      exclude_pk=instance.pk):
             instance.file.delete(save=False)
         instance.delete()
 
