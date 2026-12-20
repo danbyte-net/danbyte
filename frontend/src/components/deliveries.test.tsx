@@ -27,12 +27,7 @@ import {
 } from "vitest"
 
 import { ApiError } from "@/lib/api"
-import type {
-  Delivery,
-  DeliveryDetail,
-  DeliveryItemRow,
-  DeliverySendResult,
-} from "@/lib/api"
+import type { Delivery, DeliveryItemRow, DeliverySendResult } from "@/lib/api"
 import { buildDeliveryColumns } from "@/components/columns/delivery-columns"
 import { DataTable } from "@/components/data-table"
 import { IncomingDeliveriesCard } from "./delivery-card"
@@ -351,24 +346,23 @@ const delivery = (over: Partial<Delivery> = {}): Delivery =>
     ...over,
   }) as unknown as Delivery
 
-const item = (over: Partial<DeliveryItemRow>): DeliveryItemRow =>
-  ({
-    id: "i1",
-    kind: "device",
-    object_id: "d1",
-    name: "sw-1",
-    type: "",
-    serial_number: "",
-    asset_tag: "",
-    status: null,
-    state: "pending",
-    state_label: "On the way",
-    note: "",
-    confirmed_by: null,
-    confirmed_at: null,
-    can_change: true,
-    ...over,
-  })
+const item = (over: Partial<DeliveryItemRow>): DeliveryItemRow => ({
+  id: "i1",
+  kind: "device",
+  object_id: "d1",
+  name: "sw-1",
+  type: "",
+  serial_number: "",
+  asset_tag: "",
+  status: null,
+  state: "pending",
+  state_label: "On the way",
+  note: "",
+  confirmed_by: null,
+  confirmed_at: null,
+  can_change: true,
+  ...over,
+})
 
 describe("the confirm grid", () => {
   it("sends each row's outcome and shows the row's error", async () => {

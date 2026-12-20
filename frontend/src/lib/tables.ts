@@ -412,6 +412,7 @@ const ROWS: Row[] = [
 
   // ─── Planning & system ─────────────────────────────────────────────────
   ["planning-boards", "Boards", "Planning", "/api/planning/boards/"],
+  ["deliveries", "Deliveries", "Planning", "/api/deliveries/"],
   ["task-statuses", "Task statuses", "Planning", "/api/planning/statuses/", sub],
   ["jobs", "Jobs", "System", null],
   ["backups", "Backups", "System", "/api/backups/"],
