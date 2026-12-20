@@ -9,7 +9,7 @@ import { apiAll } from "@/lib/api-all"
 
 export const GROUP_LABELS: Record<SiteEquipmentRow["group"], string> = {
   arriving: "Arriving",
-  ready: "Ready",
+  ready: "Not installed",
 }
 
 /** The statuses offered to devices or to inventory items. */

@@ -242,8 +242,8 @@ function ReadyStatuses({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" aria-label="Ready statuses">
-          Ready
+        <Button size="sm" variant="outline" aria-label="Not installed statuses">
+          Not installed
           {shown.map((s) => (
             <StatusBadge key={s.id} status={s} />
           ))}

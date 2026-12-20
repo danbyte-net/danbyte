@@ -55,16 +55,17 @@ CVEs, equipment, capacity and alerts in one table: see
 
 ## The Equipment tab
 
-What is on its way to the site, what stands ready, and how much is installed.
+What is on its way to the site, what is there but not installed, and how much
+is installed.
 The tab shows to anyone who may view devices or inventory items.
 
 | Group | What is in it |
 |---|---|
 | **Arriving** | Devices and parts whose status is marked [Planned](../features/catalogs-and-settings.md#statuses), soonest expected first. Those past their **Expected on** day carry the **Late** badge. |
-| **Ready** | Devices in one of the **Ready** statuses, and the parts in stock at the site. |
+| **Not installed** | Devices in one of the **Not installed** statuses, and every part in the stock pool at the site, returned and scrapped ones too. |
 | **Installed** | Every other device, as a number: **Open in Devices** opens the Devices list filtered to them, which pages and filters however many there are. |
 
-**Ready** above the table picks which device statuses mean ready. It starts as
+**Not installed** above the table picks which device statuses belong there. It starts as
 the built-in *Staged* and *Inventory*, where the tenant has them, and the
 choice stays in the URL (`?ready=`). The table holds the first 500 of each
 group; the group's number counts all of them.
@@ -90,13 +91,13 @@ serial number and asset tag - Enter goes to the next box, so a barcode scanner
 can fill it - and then the status:
 
 - **Devices** take any status that is not planned. It is filled in when there
-  is one ready status, and yours to pick when there are several.
+  is one such status, and yours to pick when there are several.
 - **Parts** take a status for inventory items; a part in stock is suggested
   *In stock*.
 
 A device does not become a [stock item](../dcim/stock.md): a stock item has no
 interfaces, cabling or addresses, so those would be lost. A spare device stays
-a device, in a ready status.
+a device, in a status such as *Staged*.
 
 A serial number or asset tag entered twice, or already on something else, is
 named on its row and nothing is saved until it is changed. Serial numbers are
@@ -120,7 +121,7 @@ in the [change log](../features/change-log.md).
 
 | Endpoint | What it does |
 |---|---|
-| `GET /api/sites/{id}/equipment/` | `arriving` and `ready` (`count`, `late`, `rows`), `installed` (`count`, `statuses`; null without view on devices), `ready_statuses`, `planned_devices_marked`, `can_add`, `add_max`. `?ready=<status ids>` names the ready statuses. |
+| `GET /api/sites/{id}/equipment/` | `arriving` and `ready` (`count`, `late`, `rows`), `installed` (`count`, `statuses`; null without view on devices), `ready_statuses`, `planned_devices_marked`, `can_add`, `add_max`. `?ready=<status ids>` names the *Not installed* statuses. |
 | `POST /api/sites/{id}/equipment/add/` | `name`, `device_type_id`, `status_id`, and optionally `role_id`, `expected_on`, `order_ref`, `rack_id`, `position`, `rack_side`, `face`. `dry_run: true` answers the preview only. |
 | `POST /api/sites/{id}/equipment/receive/` | `rows` (`id`, `kind`: `device` or `part`, `serial_number`, `asset_tag`), `status_id` for devices, `part_status_id` for parts. |
 | `POST /api/sites/{id}/equipment/install/` | `status_id` and `rows` (`id`, and optionally `rack_id`, `position`, `face`, `rack_side`). |
