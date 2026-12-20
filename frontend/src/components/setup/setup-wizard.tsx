@@ -21,6 +21,7 @@ import { WelcomeStep } from "./step-welcome"
 import { ConnectivityStep } from "./step-connectivity"
 import { UseStep } from "./step-use"
 import { SiteStep } from "./step-site"
+import { AccessStep } from "./step-access"
 import { LibraryStep } from "./step-library"
 import { IntegrationsStep } from "./step-integrations"
 import { DoneStep } from "./step-done"
@@ -151,7 +152,7 @@ function WizardDialog({
                 ) : (
                   <Button
                     size="sm"
-                    disabled={c.saving || c.state.isLoading}
+                    disabled={c.saving || c.state.isLoading || c.blocked}
                     onClick={() => void c.next()}
                   >
                     {c.saving ? "Saving…" : "Continue"}
@@ -172,6 +173,7 @@ function StepBody({ c }: { c: SetupController }) {
     connectivity: <ConnectivityStep c={c} />,
     use: <UseStep c={c} />,
     site: <SiteStep c={c} />,
+    access: <AccessStep c={c} />,
     library: <LibraryStep c={c} />,
     integrations: <IntegrationsStep c={c} />,
     done: <DoneStep c={c} />,

@@ -10,6 +10,9 @@ It's **off by default**. Turn it on under **Settings → Separation → Site sep
 opens on the install-wide default, and its **This tenant** scope carries the
 override.
 
+It is not needed for local IT that edits only its own site: the permissions
+[Local IT per site](local-it.md) makes do that with this mode off.
+
 To show one site's objects in the app without changing what anyone may see,
 use the [working site](working-site.md) instead.
 

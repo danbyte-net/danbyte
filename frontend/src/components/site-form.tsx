@@ -55,9 +55,17 @@ import {
   BindingDraftsProvider,
   useBindingDraftsRoot,
 } from "@/lib/binding-drafts"
-import { useSaveObject } from "@/lib/save-object"
+import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { invalidateSiteViews } from "@/lib/site-cache"
 import { useMe } from "@/lib/use-me"
+import { apiErrorToast } from "@/lib/api-toast"
+import { SiteAccessNew } from "@/components/site-access/site-access-new"
+import {
+  afterSiteAccess,
+  applySiteAccess,
+  useMaySetUpSiteAccess,
+  useSiteAccess,
+} from "@/components/site-access/site-access"
 
 export interface SiteFormProps {
   /** Extra card rendered in the right column (the edit page's address-scope
@@ -116,6 +124,14 @@ export function SiteForm({
   const [customFields, setCustomFields] = useState<Record<string, unknown>>(
     site?.custom_fields ?? {}
   )
+
+  // A planned site isn't made yet, so neither is its group.
+  const planning = !!usePlanTarget()
+  const offerLocalIt = useMaySetUpSiteAccess() && !isEdit && !planning
+  const access = useSiteAccess(offerLocalIt)
+  const [localItPick, setLocalIt] = useState<boolean | null>(null)
+  const localIt = offerLocalIt && (localItPick ?? !!access.data?.see)
+  const see = access.data?.see ?? "all"
 
   useEffect(() => {
     if (!site) return
@@ -215,6 +231,15 @@ export function SiteForm({
         payload,
       })
       await bindingDrafts.commit()
+      if (localIt) {
+        // The site is saved: a failure here must not send the form again.
+        try {
+          await applySiteAccess({ sites: [saved.id], see, remember: false })
+          afterSiteAccess(qc)
+        } catch (e) {
+          apiErrorToast(e)
+        }
+      }
       return saved
     },
     onSuccess: (saved) => {
@@ -449,6 +474,17 @@ export function SiteForm({
                 </div>
               </FormSection>
             </BindingDraftsProvider>
+          )}
+
+          {offerLocalIt && (
+            <FormSection title="Access" card>
+              <SiteAccessNew
+                name={name}
+                see={see}
+                checked={localIt}
+                onChange={setLocalIt}
+              />
+            </FormSection>
           )}
 
           {scopePanel}

@@ -19,6 +19,8 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { SitesOverview } from "@/components/sites-overview"
 import { SiteDeleteDialog } from "@/components/site-delete-dialog"
+import { SiteAccessDialog } from "@/components/site-access/site-access-dialog"
+import { useMaySetUpSiteAccess } from "@/components/site-access/site-access"
 import { SiteBulkBar } from "@/components/site-bulk-bar"
 import { useMe } from "@/lib/use-me"
 import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
@@ -56,6 +58,8 @@ function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Site | null>(null)
   const [selectedRows, setSelectedRows] = useState<Site[]>([])
+  const [localIt, setLocalIt] = useState(false)
+  const maySetUp = useMaySetUpSiteAccess()
   const { canDo, humanIds } = useMe()
   const canAdd = canDo("site", "add")
   const canEdit = canDo("site", "change")
@@ -131,6 +135,15 @@ function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
         <>
           {viewSwitch}
           <AvailabilityFramePicker value={sla.frame} onChange={sla.setFrame} />
+          {maySetUp && allRows.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setLocalIt(true)}
+            >
+              Set up local IT
+            </Button>
+          )}
           <TableActions ioType="site" />
         </>
       }
@@ -146,6 +159,11 @@ function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
       <SiteDeleteDialog
         site={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
+      />
+      <SiteAccessDialog
+        open={localIt}
+        onOpenChange={setLocalIt}
+        siteIds={selectedRows.map((s) => s.id)}
       />
       <SiteBulkBar
         selected={selectedRows}

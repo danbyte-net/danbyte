@@ -178,6 +178,7 @@ nav = [
     "access/index.md",
     { "Permissions & access" = "features/permissions.md" },
     { "Single sign-on (SSO)" = "features/sso.md" },
+    { "Local IT per site" = "access/local-it.md" },
     { "Site separation"   = "access/site-separation.md" },
     { "Working site"      = "access/working-site.md" },
   ] },

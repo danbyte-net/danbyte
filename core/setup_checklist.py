@@ -202,6 +202,12 @@ def _people(ctx):
     return UserProfile.objects.filter(tenants=ctx.tenant).count() > 1
 
 
+def _empty_site_groups(ctx) -> bool:
+    from auth_api.site_access import may_set_up, memberless
+
+    return may_set_up(ctx.user, ctx.tenant) and memberless(ctx.tenant)
+
+
 def _updates(ctx):
     dep = ctx.deployment
     return bool(dep.disable_update_check or dep.auto_update_enabled
@@ -309,6 +315,10 @@ ITEMS: list[Item] = [
     Item("people", "Invite people or connect a directory", "Users, LDAP or single sign-on.",
          "/users", "features/permissions/",
          visible=lambda c: c.tenant_admin, done=_people),
+    # Listed only while there is something to do, so it is never "done".
+    Item("site-groups", "Add people to your site groups", "Give each site's IT its group.",
+         "/users", "access/local-it/",
+         visible=_empty_site_groups, done=lambda c: False),
     Item("updates", "Choose how updates arrive", "Checks, automatic updates or offline.",
          "/settings/updates", "getting-started/upgrading/",
          visible=lambda c: c.deployment_admin, done=_updates),

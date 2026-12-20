@@ -42,6 +42,12 @@ def grant_names(name: str) -> tuple[str, str]:
     return (f"{name} - all objects", f"{name} — all objects")
 
 
+def view_everything() -> dict:
+    """What the Read-only group's grant reaches, as ObjectPermission fields."""
+    actions, types = next((a, t) for name, _, a, t in BUILTINS if name == "Read-only")
+    return {"object_types": list(types), "actions": list(actions)}
+
+
 def ensure_builtin_groups() -> None:
     from django.contrib.auth.models import Group
 

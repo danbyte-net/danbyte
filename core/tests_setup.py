@@ -68,8 +68,8 @@ class SetupStateTests(_Base):
         self.login(self.root)
         body = self.get()
         self.assertEqual(body["auto_open"], "deployment")
-        self.assertEqual(body["steps"], ["welcome", "connectivity", "use", "site", "library",
-                                         "integrations", "done"])
+        self.assertEqual(body["steps"], ["welcome", "connectivity", "use", "site", "access",
+                                         "library", "integrations", "done"])
         self.assertEqual(body["deployment"], {"completed_at": None, "online": True,
                                               "auto_update_enabled": False})
         self.assertEqual(body["tenant"]["interests"], [])

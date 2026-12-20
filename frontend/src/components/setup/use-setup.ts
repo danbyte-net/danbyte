@@ -6,6 +6,11 @@ import type { ModelPackDetail, SetupState, SetupStep } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidateSiteViews } from "@/lib/site-cache"
 import {
+  afterSiteAccess,
+  applySiteAccess,
+  useSiteAccessPreview,
+} from "@/components/site-access/site-access"
+import {
   INTEGRATION_SETTINGS_KEY,
   afterIntegrationsSaved,
   getIntegrationSettings,
@@ -18,6 +23,7 @@ import {
   integrationsPatch,
   packsToStart,
   setupPatch,
+  siteAccessRequest,
 } from "./steps"
 import type { SetupDraft } from "./steps"
 
@@ -75,6 +81,10 @@ export function useSetup(open: boolean) {
 
   const step = steps[Math.min(index, steps.length - 1)]
 
+  const accessRequest =
+    open && step === "access" ? siteAccessRequest(draft, state.data) : null
+  const access = useSiteAccessPreview(accessRequest)
+
   const go = (i: number) => {
     setErrors({})
     setIndex(Math.max(0, Math.min(i, steps.length - 1)))
@@ -94,6 +104,14 @@ export function useSetup(open: boolean) {
         void qc.invalidateQueries({ queryKey: ["me"] })
       }
       if (step === "site") await saveSite()
+      if (step === "access" && accessRequest) {
+        const result = await applySiteAccess(accessRequest)
+        const made = result.groups.filter((g) => g.action === "create")
+        update({
+          madeGroups: [...draft.madeGroups, ...made.map((g) => g.name)],
+        })
+        afterSiteAccess(qc)
+      }
       if (step === "library") return await savePacks()
       if (step === "integrations") {
         const ip = integrationsPatch(draft, integrations.data)
@@ -196,6 +214,9 @@ export function useSetup(open: boolean) {
     update,
     errors,
     saving,
+    access,
+    /** Continue waits for the list of what it will make. */
+    blocked: !!accessRequest && !access.ready,
     go,
     next,
     back: () => go(index - 1),

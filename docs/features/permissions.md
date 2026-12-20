@@ -331,6 +331,19 @@ reading them only until it is made again.
     [sensitivity labels](sensitivity-labels.md#permissions)
     (`sensitivitylabel`) their PDF reports are marked with.
 
+### A group for every site
+
+**Sites → Set up local IT** makes one group per site with the site editor role,
+and optionally a *Head office* group that views everything:
+[Local IT per site](../access/local-it.md).
+
+### When a site or tenant is deleted
+
+A permission with no sites covers every site, and one with no tenants every
+tenant. So a permission limited to a site (or tenant) that is deleted loses
+only that one, and a permission limited to nothing else is deleted with it. It
+never becomes wider.
+
 ### Set it up when you create the user
 
 You don't have to make the user first and wire permissions second. The
