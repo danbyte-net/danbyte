@@ -336,6 +336,11 @@ reading them only until it is made again.
     (`delivery`): site editors send from and confirm at their sites, site
     viewers see the deliveries of their sites. A grant edited away from the
     role's shape is left as it is.
+    They also gain [planned changes](planning.md#permissions)
+    (`plannedchange`): site editors plan, apply and cancel changes on the
+    objects at their sites, site viewers read them. Built-in groups are
+    unchanged: Administrator and Operator already plan through `*`,
+    Read-only still cannot.
 
 ### A group for every site
 

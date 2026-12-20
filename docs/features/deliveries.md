@@ -10,7 +10,10 @@ shows as arriving at the destination, the destination's local IT is told, and
 they confirm what came. Any site may send to any other: head office to a
 branch, a branch back to head office, or one branch to the next.
 
-Deliveries live under **Organization → Work → Deliveries**.
+Deliveries live under **Organization → Work → Deliveries**. Open ones are
+also on the [Planned](planning.md#planned) list (late first), on the planning
+calendar on their expected day, and on the Planning tab of the sites they
+travel between and of the devices and parts in them.
 
 ## Sending
 

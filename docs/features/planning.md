@@ -7,8 +7,13 @@ icon: lucide/square-kanban
 Planning gives Danbyte a lightweight ticket board wired straight into your
 inventory: kanban boards whose tasks can **link any Danbyte object** - a device,
 prefix, IP, circuit, site, certificate - so the work and the thing it's about
-live on the same page. Find it under **Organization → Planning**, with
-the org-wide **Calendar** beside it.
+live on the same page. Find it under **Organization → Planning**: it opens on
+**Planned**, everything coming up in one list, with **Boards** and the
+org-wide **Calendar** beside it.
+
+A change can be planned **without a task**: tasks are for discussing and
+dividing work, never required. New equipment is a device with a planned
+status; a change to something that exists is a planned change.
 
 ## Boards
 
@@ -137,14 +142,20 @@ content. The page has its own URL, so it can be linked to and bookmarked.
 
 ## On the object's own page
 
-Every object detail page - a device, a prefix, a circuit - has a **Tasks** tab,
-just before Journal and Change log, for anyone who can view tasks. It lists the
-tasks linked to that object: title, board, status, assignees, due and priority.
-**Open** (the default, counted on the tab) hides tasks whose status means
-*completed* or *cancelled*; **All** shows them too. The tab is added by the
-detail-page shell from the URL, so a new detail page gets it without wiring.
+Every object detail page - a device, a prefix, a circuit - has a **Planning**
+tab, just before Journal and Change log, for anyone who may view planned
+changes, tasks, deliveries or maintenance. It lists, by date with late ones
+first, the object's open planned changes, its open tasks (undated ones last),
+the delivery it is in and the maintenance touching it - the [Planned](#planned)
+list for one object. A site's tab holds everything planned at the site. The
+count on the tab is the number of rows. `?tab=tasks`, the tab's old name,
+still opens it.
 
-**Add task** at the right of the tab's Open/All switch creates a task already
+**Plan a change** and **Add task** sit above the list; **Apply** and
+**Cancel** act on a change in place, and ticking changes offers **Apply** for
+all of them (see [Apply several](#apply-several)).
+
+**Add task** creates a task already
 linked to the object: a title, a board (the first board unless you pick
 another), and optionally a due date and assignees. The task starts in the
 board's leftmost open column, the list and the tab count update in place, and
@@ -162,6 +173,48 @@ that time, in the deployment's time zone.
 The **×** hides the warning for you, on every device you sign in from. It stays
 hidden only for that due moment: move the due date or time and, if the task
 goes overdue again, it comes back. Hiding it changes nothing on the task.
+
+## Planned
+
+**Organization → Planning** opens on **Planned**: one list by date of
+
+- open **planned changes**, on their date (else their task's due date),
+- **deliveries** being prepared or on their way, on their expected day,
+- **maintenance** and outage windows not over yet, on the day they start,
+- open **tasks** with a date, on their due date (else start date),
+
+with late ones first: a change or task past its date, a delivery on its way
+past its expected day. Undated changes and deliveries come last. The rail
+filters by **kind** (with a count each), **late only**, **site**, **person**
+(**Me**, or anyone) and a **date** range; the filters live in the URL.
+
+Each row is shown only to who may view it, by that kind's own permission - a
+planned change also needs view on its object - and the list follows the
+[working site](site-separation.md): rows at that site plus rows with no site
+(a task linked to nothing at another site, a window touching no site). A
+row's site is its object's site for a change, the destination (else the
+origin) for a delivery, and the sites of a window's impacts. The person is a
+change's responsible person (else its task's assignees), a task's assignees,
+a delivery's responsible person; maintenance has none and drops out under a
+person filter.
+
+The list is paged on the server: one query orders and cuts the page across
+the four kinds, then each kind on the page is read once, so it stays the same
+number of queries with tens of thousands of rows.
+
+The same list is the **Planning** tab on a site, and the dashboard widget
+**Planned at my sites**: this week and what is late, at the working site (or
+the named dashboard's site).
+
+### Apply several
+
+Tick changes on the Planned page or a Planning tab and **Apply** them
+together. A preview first lists each change with what it would write and
+whether it is ready, blocked (no right, no longer open) or changed since it
+was planned; **Overwrite changed values** includes those. Each change is then
+applied on its own, through exactly the checks of a single Apply, and each
+result is shown - one refused change does not stop the others. Nothing
+applies itself on its date.
 
 ## On the dashboard and in the digest
 
@@ -189,7 +242,13 @@ switchable off under **Settings → Preferences → Task emails**:
 | *New in `<team>`* | A task is queued on one of your teams and nobody has claimed it. |
 | *New comment* | A comment lands on a task you created, work on, or commented on. |
 | *`<who>` mentioned you* | You are `@named` in a task comment - type `@` in the comment box for username completion. A mention outranks the plain comment mail, so nobody is told twice. |
-| *Your work* | A daily reminder (06:45) with your overdue / due-today / due-this-week tasks and any late [deliveries](deliveries.md#who-is-told) you are told about - only sent when you have some. |
+| *Your work* | A daily reminder (06:45) with your overdue / due-today / due-this-week tasks, the planned changes without a task you are responsible for that are due this week or late, and any late [deliveries](deliveries.md#who-is-told) you are told about - only sent when you have some. |
+| *Planned change is late* | A planned change without a task you are responsible for passed its date. Told once, with the bell; then the daily reminder lists it. |
+
+A change **in a task** is the task's: its people hear through the task. A
+change **without a task** has its responsible person, who gets the bell when
+made responsible by someone else, the daily reminder while it is due, and one
+bell and mail the day it is late - only while they may still view it.
 
 Recipients are always checked server-side: active users with an email address
 who are members of the task's tenant. The comment/mention hooks live on the
@@ -199,17 +258,26 @@ containers).
 
 ## Planned changes
 
-A task can declare **what will change**. Planning is editing: from a linked
-object (or its page's **More ▸ Plan a change**) opens **that object's own edit form**, pre-filled with
-real values. Change whatever you want - three fields, the rack, the status - and
-save. Nothing is written; the fields that actually differ are recorded on the
-task as a planned change. "Plan a new interface" opens the interface create form
-the same way.
+A planned change says **what will change**. Planning is editing: an object's
+**More ▸ Plan a change** (or **Plan a change** on its Planning tab, or **Plan**
+on a task's linked object) opens **that object's own edit form**, pre-filled
+with real values. Change whatever you want - three fields, the rack, the
+status - and save. Nothing is written: saving asks for
 
-The same button sits on every plan-capable object's own page and asks which
-task the work belongs to. If no existing task fits, **New task** in the picker
-creates one on the spot: give it a title, pick a board, and the object is
-linked to the new task automatically before the editor opens in plan mode.
+- a **title** (optional; without one the change reads as its fields),
+- a **date** (optional),
+- a **responsible person** (you, unless you pick someone else or nobody),
+- a **task** to add it to (optional; preset when you came from a task),
+
+and the fields that actually differ are recorded as a planned change. "Plan a
+new interface" opens the interface create form the same way. Afterwards you
+land on the task when there is one, else on the object's Planning tab.
+
+**Deleting a task with open changes** asks first: **Keep** leaves them as
+changes of their own (they take the task's title and due date where they
+have none), **Delete** removes them with the task. Applied and cancelled
+changes go with the task, as before. A change's task can also be set or
+cleared later.
 
 Because it is literally the same form, every field is editable, with the same
 validation and the same layout - there is no second implementation to keep in
@@ -246,15 +314,36 @@ never apply is refused up front rather than failing later.
 
 **An optional implementation date** (`planned_for`) sits on each change, because
 one task often changes several things on different days - disable the port on
-Friday, decommission the device on Monday. Leave it empty and the change
-inherits the task's due date; either way the target's badge counts down to the
-right one.
+Friday, decommission the device on Monday. Leave it empty and a change in a
+task inherits the task's due date; either way the target's badge counts down
+to the right one.
 
-**Permissions split deliberately.** Planning needs **view** on the target - an
-engineer describing desired work is the workflow. Applying an edit needs
-**change** on the target itself, not on the task; applying a *create* needs
-**add**. Applying also cannot move an object outside your own site scope: that is
-re-checked after the write and rolled back.
+### Permissions
+
+| To | You need |
+| --- | --- |
+| Plan a change | **add** on planned changes, and **view** on the object |
+| Apply an edit | **change** on planned changes, and **change** on the object |
+| Apply a create | **change** on planned changes, and **add** on the object's type |
+| Cancel or delete one | **change** / **delete** on planned changes |
+| Add it to a task | view on the task |
+
+A task is not needed for any of them. Applying cannot move an object outside
+your own site scope: that is re-checked after the write and rolled back.
+
+A grant on planned changes **limited to sites** reaches the changes whose
+object is at those sites - a planned create counts at the site of the object
+it will make - for every verb: a site editor plans, applies and cancels at
+their sites only. A change with no site (a catalog entry) is out of its reach.
+What a person may read follows the same rule, so a site viewer sees the
+changes at their sites, while a site editor's *read all* grant reads them
+everywhere, as it reads the objects.
+
+The built-in **Administrator** and **Operator** groups plan through `*`;
+**Read-only** cannot. [Site roles](permissions.md) hold planned changes from
+0.22: site editors with every verb, site viewers with view. Roles made before
+0.22 gain them on upgrade; a grant edited away from the role's shape is left
+alone. Until 0.22 a site editor could not plan at all.
 
 **If the world moved on**, apply refuses. The values are snapshotted when the
 change is planned, and only the fields this change touches are compared - someone
@@ -288,18 +377,29 @@ an object), `assignable-users/`, and `planned-changes/`:
 | --- | --- |
 | `GET tasks/overdue/?object_type=&object_id=` | Open, past-due tasks on this object that are the caller's work, minus the ones the caller hid at the current due moment |
 | `POST tasks/{id}/dismiss-overdue/` | Hide that warning for the caller until the due date or time changes. `403` unless it is the caller's task |
-| `GET planned-changes/?task=` | What this task will change |
+| `GET planned/` | Everything planned, one page, late first: `kind` (comma list of `change`, `delivery`, `maintenance`, `task`), `site`, `object_type` + `object_id`, `person` (a user id or `me`), `start`, `end`, `late=1`, `page`, `page_size` (at most 200). Answers `count`, `late`, `kinds` (a count per kind) and `results` |
+| `DELETE tasks/{id}/?keep_changes=true\|false` | Delete a task. With open planned changes and no `keep_changes`, `409` with `open_changes` |
+| `GET planned-changes/?task=` | What this task will change; `no_task=1` for changes without one, `responsible=me` or a user id |
 | `GET planned-changes/?object_type=&object_id=` | What is planned for this object |
 | `GET planned-changes/map/` | Every open plan grouped by target - one request per table, for the per-row badge |
-| `POST planned-changes/` | Stage one: `task`, `object_type`, `object_id` + the form's full `payload` (optional `planned_for`, `note`). `kind: "create"` omits `object_id`. |
+| `POST planned-changes/` | Stage one: `object_type`, `object_id` + the form's full `payload`; optional `task`, `title`, `planned_for`, `responsible` (a user id in the tenant), `note`. `kind: "create"` omits `object_id`. |
+| `POST planned-changes/apply-many/` | `{ids, preview?, force?}`: with `preview` nothing is written and each row says whether it would apply; otherwise each is applied through the checks of one apply, and each result is reported |
 | `POST planned-changes/{id}/apply/` | Write it. `409` when the live value moved; repeat with `{"force": true}` to overwrite |
 | `POST planned-changes/{id}/cancel/` | Decide against it; writes nothing to the target |
 
 `payload` is reduced to the changed keys server-side, and `before`/`display` are
 computed there too - a client cannot assert what the old values were. `stale` is
 computed per read rather than stored. Target, kind and payload are immutable once
-planned (re-plan instead); applied and cancelled rows are history and can be
+planned (re-plan instead); its task, title, date, responsible person and note
+may change while it is open. Applied and cancelled rows are history and can be
 neither edited nor deleted.
+
+!!! warning "Changed in 0.22 for API clients"
+    A planned change's `task` is no longer required and is `null` in answers
+    for a change planned without one; `board` and `task_title` are `null` with
+    it. The calendar's `changes[].task` and `board` can be `null` too. A
+    client that reads `task` as always set must allow for it. Deleting a task
+    with open planned changes needs `keep_changes`.
 
 All endpoints are tenant-scoped and default-closed; all planning models are
 audited except the per-user overdue dismissal, which is personal display state.
@@ -308,11 +408,12 @@ audited except the per-user overdue dismissal, which is personal display state.
 
 **Planning → Calendar** lays the month out with everything scheduled inside
 it: tasks (spanning start → due), milestones, planned changes on their
-implementation date, and [maintenance & outage events](maintenance.md). The
+implementation date, open [deliveries](deliveries.md) on their expected day,
+and [maintenance & outage events](maintenance.md). The
 header counts each kind for the visible month - hover a counter for what it
 means - and a board picker narrows tasks/milestones/changes to one board.
 Events ignore the board filter on purpose: provider maintenance matters to
-every board's schedule. Dates render in your profile's timezone (the badge in
+every board's schedule; deliveries belong to no board and leave with one. Dates render in your profile's timezone (the badge in
 the header names it).
 
 Every week row carries its **ISO week number**, marked in the corner of the
@@ -332,7 +433,7 @@ Month/Week/Day tabs become a select, and the controls grow to 44 px targets.
 
 **Add task** in the header creates a task due on the selected day (today unless
 you picked a day), on the board the calendar is filtered to - the same dialog
-as an object's Tasks tab, without the link.
+as an object's Planning tab, without the link.
 
 `GET /api/planning/calendar/?start=&end=[&board=]` returns the same window as
 JSON; `GET /api/planning/calendar.ics?token=<api token>` serves it as an iCal
