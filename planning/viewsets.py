@@ -316,6 +316,44 @@ class TaskViewSet(TenantScopedViewSet):
         )
         return Response(status=drf_status.HTTP_204_NO_CONTENT)
 
+    @extend_schema(
+        parameters=[OpenApiParameter(
+            "keep_changes", OpenApiTypes.BOOL, OpenApiParameter.QUERY,
+            description="Required when the task has open planned changes: "
+            "true keeps them without the task, false deletes them with it.",
+        )],
+        responses={
+            204: OpenApiResponse(description="Deleted."),
+            409: OpenApiResponse(description="Open planned changes: say whether to keep them."),
+        },
+    )
+    def destroy(self, request, *args, **kwargs):
+        """Delete a task. Its open planned changes are not deleted silently:
+        ``?keep_changes=true`` keeps them on their own, ``false`` deletes them
+        with it; without the parameter the answer is 409 with their count."""
+        task = self.get_object()
+        open_changes = PlannedChange.objects.filter(
+            task=task, state=PlannedChangeState.PLANNED
+        )
+        n = open_changes.count()
+        raw = (request.query_params.get("keep_changes") or "").lower()
+        if n and raw not in ("true", "1", "false", "0"):
+            return Response(
+                {"detail": "This task has open planned changes.", "open_changes": n},
+                status=drf_status.HTTP_409_CONFLICT,
+            )
+        with transaction.atomic():
+            if n and raw in ("true", "1"):
+                # Kept changes stand on their own: the task's title and date
+                # move onto them where they have none.
+                for pc in open_changes.select_related("task"):
+                    pc.title = pc.title or task.title[:120]
+                    pc.planned_for = pc.planned_for or task.due_date
+                    pc.task = None
+                    pc.save(update_fields=["title", "planned_for", "task", "updated_at"])
+            self.perform_destroy(task)
+        return Response(status=drf_status.HTTP_204_NO_CONTENT)
+
     def perform_update(self, serializer):
         before_users = set(serializer.instance.assignees.values_list("pk", flat=True))
         before_group = serializer.instance.assigned_group_id
@@ -410,25 +448,36 @@ class TaskLinkViewSet(TenantScopedViewSet):
 
 
 class PlannedChangeViewSet(TenantScopedViewSet):
-    """Planned field changes on inventory objects.
+    """Planned field changes on inventory objects, in a task or on their own.
 
-    Planning requires **view** on the target; applying requires **change** on
-    it. An engineer describing a desired change is the workflow - they could
-    already write it in the task description - so the gate that matters is the
-    one on the write. Nothing here schedules or auto-applies.
+    Staging requires **add** on planned changes and **view** on the target;
+    applying requires **change** on both. A grant on planned changes limited
+    to sites reaches the changes at those sites (``planning.access``).
+    Nothing here schedules or auto-applies.
     """
 
-    queryset = PlannedChange.objects.select_related("task").order_by(
-        "planned_for", "created_at"
-    )
+    queryset = PlannedChange.objects.select_related(
+        "task", "responsible", "created_by", "applied_by"
+    ).order_by("planned_for", "created_at")
     serializer_class = PlannedChangeSerializer
-    rbac_action_map = {"apply": "change", "cancel": "change", "map": "view"}
+    rbac_action_map = {
+        "apply": "change", "cancel": "change", "map": "view", "apply_many": "change",
+    }
 
     def get_queryset(self):
+        from . import access
+
         qs = super().get_queryset()
         p = self.request.query_params
         if p.get("task"):
             qs = qs.filter(task_id=p["task"])
+        if p.get("no_task") in ("1", "true"):
+            qs = qs.filter(task__isnull=True)
+        if p.get("responsible"):
+            if p["responsible"] == "me":
+                qs = qs.filter(responsible=self.request.user)
+            else:
+                qs = qs.filter(responsible_id=p["responsible"])
         if p.get("state"):
             qs = qs.filter(state=p["state"])
         # Reverse lookup: "what's planned for this object?"
@@ -439,6 +488,9 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             if label is None:
                 return qs.none()
             qs = qs.filter(object_type=label, object_id=p["object_id"])
+        tenant = _get_active_tenant(self.request)
+        if tenant is not None:
+            qs = access.fence(qs, self.request.user, tenant, "view")
         # Only plans on objects the caller may view, row- and site-scoped
         # whatever the separation setting. A planned create names no object
         # yet and stays with its task.
@@ -446,14 +498,52 @@ class PlannedChangeViewSet(TenantScopedViewSet):
 
         return scope_generic_links(self.request, qs, keep_unlinked=True)
 
+    def _check_site(self, instance, action):
+        from . import access
+
+        access.check_site(
+            self.request.user, self._tenant_or_403(), instance.object_site_id, action
+        )
+
+    def _check_task(self, task, tenant):
+        """A task named on a change: in this tenant, and one the caller sees."""
+        if task is None:
+            return
+        if task.tenant_id != tenant.id or not rbac.restrict_queryset(
+            Task.objects.filter(pk=task.pk), self.request.user, tenant, "task", "view"
+        ).exists():
+            raise ValidationError({"task": "Task is not in this tenant."})
+
     def perform_update(self, serializer):
         inst = serializer.instance
         _check_current_target(self.request, inst)
+        self._check_site(inst, "change")
         new_type = serializer.validated_data.get("object_type", inst.object_type)
         new_id = serializer.validated_data.get("object_id", inst.object_id)
         if str(new_type) != str(inst.object_type) or str(new_id) != str(inst.object_id):
             raise PermissionDenied("A planned change can't be moved to another object.")
+        tenant = self._tenant_or_403()
+        before_task = inst.task_id
+        before_resp = inst.responsible_id
+        if "task" in serializer.validated_data:
+            self._check_task(serializer.validated_data["task"], tenant)
         super().perform_update(serializer)
+        pc = serializer.instance
+        if pc.task_id and pc.task_id != before_task and pc.object_id:
+            TaskLink.objects.get_or_create(
+                task=pc.task, object_type=pc.object_type, object_id=pc.object_id,
+                defaults={"tenant": tenant, "object_site_id": pc.object_site_id},
+            )
+        if pc.responsible_id and pc.responsible_id != before_resp:
+            self._tell_responsible(pc)
+
+    def _tell_responsible(self, pc):
+        from . import notifications
+
+        if pc.responsible_id and pc.responsible_id != self.request.user.pk:
+            notifications.enqueue(
+                notifications.send_change_responsible, str(pc.pk), self.request.user.pk
+            )
 
     def perform_create(self, serializer):
         """Stage a change set from a submitted form payload.
@@ -464,6 +554,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         """
         from audit.api import _can_view_object, _object_site_id
 
+        from . import access
         from .diffing import (
             describe_create,
             diff_update,
@@ -475,8 +566,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         tenant = self._tenant_or_403()
         data = serializer.validated_data
         task = data.get("task")
-        if task is None or task.tenant_id != tenant.id:
-            raise ValidationError({"task": "Task is not in this tenant."})
+        self._check_task(task, tenant)
 
         otype = data.get("object_type")
         model = model_for_label(otype)
@@ -489,8 +579,9 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         kind = data.get("kind") or PlannedChangeKind.UPDATE
         if kind == PlannedChangeKind.CREATE:
             validate_payload(model, payload, request=self.request)
+            site_id = access.site_of_new(model, payload, self.request, tenant)
             # Validated in full, stored without secrets - a plan is readable by
-            # everyone who can see the task.
+            # everyone who can see it.
             payload = strip_secrets(model, payload)
             if not payload:
                 raise ValidationError(
@@ -498,15 +589,14 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 )
             changed, before = payload, {}
             display = describe_create(model, payload)
-            site_id = None
         else:
             oid = data.get("object_id")
             if oid is None:
                 raise ValidationError(
                     {"object_id": "An edit needs the object it edits."}
                 )
-            # Planning requires only *view* - describing desired work is the
-            # workflow; the gate that matters is on the apply.
+            # Planning requires view on the object; the gate that matters is
+            # on the apply.
             if not _can_view_object(self.request, otype, str(oid)):
                 raise PermissionDenied(
                     "You can't plan a change on an object you can't view."
@@ -525,6 +615,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                     {"payload": "Nothing changed - no plan was recorded."}
                 )
             site_id = _object_site_id(otype, str(oid))
+        access.check_site(self.request.user, tenant, site_id, "add")
 
         with transaction.atomic():
             serializer.save(
@@ -535,7 +626,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 before=before,
                 display=display,
             )
-            if kind != PlannedChangeKind.CREATE:
+            if kind != PlannedChangeKind.CREATE and task is not None:
                 # Keep the sheet's two panels honest: an object a task plans a
                 # change on is, by definition, an object the task touches.
                 TaskLink.objects.get_or_create(
@@ -543,9 +634,11 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                     object_id=data.get("object_id"),
                     defaults={"tenant": tenant, "object_site_id": site_id},
                 )
+        self._tell_responsible(serializer.instance)
 
     def perform_destroy(self, instance):
         _check_current_target(self.request, instance)
+        self._check_site(instance, "delete")
         if instance.state != PlannedChangeState.PLANNED:
             raise ValidationError(
                 "Applied and cancelled changes are history - they can't be "
@@ -553,17 +646,23 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             )
         instance.delete()
 
+    def _apply_one(self, pc, force):
+        from .planned_changes import apply_change
+
+        self._check_site(pc, "change")
+        apply_change(pc, self.request, force=force)
+
     @action(detail=True, methods=["post"], url_path="apply")
     def apply(self, request, pk=None):
         """Write the planned value into Danbyte's record.
 
         409 when the live value moved since the plan was written; repeat with
         ``{"force": true}`` to overwrite anyway."""
-        from .planned_changes import StaleValue, apply_change
+        from .planned_changes import StaleValue
 
         pc = self.get_object()
         try:
-            apply_change(pc, request, force=bool(request.data.get("force")))
+            self._apply_one(pc, bool(request.data.get("force")))
         except StaleValue as stale:
             return Response(
                 {
@@ -577,10 +676,82 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         pc.refresh_from_db()
         return Response(self.get_serializer(pc).data)
 
+    @extend_schema(
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiTypes.OBJECT,
+        description="Apply several planned changes. ``{ids, preview?, force?}``: "
+        "with ``preview`` nothing is written and each row says whether it "
+        "would apply; otherwise each change is applied on its own through "
+        "the same checks as one apply, and each result is reported.",
+    )
+    @action(detail=False, methods=["post"], url_path="apply-many")
+    def apply_many(self, request):
+        from audit.api import _can_act_on_object
+
+        from . import access
+        from .planned_changes import StaleValue, is_stale
+
+        ids = request.data.get("ids")
+        if not isinstance(ids, list) or not ids or len(ids) > 200:
+            raise ValidationError({"ids": "Between 1 and 200 ids."})
+        try:
+            wanted = [str(uuid.UUID(str(i))) for i in ids]
+        except ValueError:
+            raise ValidationError({"ids": "Not a list of ids."}) from None
+        preview = bool(request.data.get("preview"))
+        force = bool(request.data.get("force"))
+        tenant = self._tenant_or_403()
+        found = {str(pc.pk): pc for pc in self.get_queryset().filter(pk__in=wanted)}
+        out = []
+        for pid in dict.fromkeys(wanted):
+            pc = found.get(pid)
+            if pc is None:
+                out.append({"id": pid, "ok": False, "error": "Not found."})
+                continue
+            row = {"id": pid, "label": pc.label, "object_type": pc.object_type,
+                   "object_id": str(pc.object_id) if pc.object_id else None,
+                   "display": pc.display}
+            if preview:
+                problem = ""
+                if pc.state != PlannedChangeState.PLANNED:
+                    problem = "No longer open."
+                elif pc.kind == PlannedChangeKind.UPDATE and not _can_act_on_object(
+                    request, pc.object_type, str(pc.object_id), "change"
+                ):
+                    problem = "You may not change this object."
+                elif pc.kind == PlannedChangeKind.CREATE and not rbac.has_action(
+                    request.user, tenant, pc.object_type.split(".")[-1], "add"
+                ):
+                    problem = "You may not add this object."
+                else:
+                    try:
+                        access.check_site(request.user, tenant, pc.object_site_id, "change")
+                    except PermissionDenied as e:
+                        problem = str(e.detail)
+                row.update(ok=not problem, error=problem, stale=is_stale(pc))
+                out.append(row)
+                continue
+            try:
+                with transaction.atomic():
+                    self._apply_one(pc, force)
+                row.update(ok=True, error="")
+            except StaleValue:
+                row.update(ok=False, stale=True,
+                           error="Changed since it was planned.")
+            except (ValidationError, PermissionDenied) as e:
+                row.update(ok=False, error=_first_error(e.detail))
+            out.append(row)
+        return Response({
+            "preview": preview,
+            "results": out,
+            "applied": sum(1 for r in out if r.get("ok")) if not preview else 0,
+        })
+
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request, pk=None):
         """Decide not to do it. Writes nothing to the target."""
         pc = self.get_object()
+        self._check_site(pc, "change")
         if pc.state != PlannedChangeState.PLANNED:
             raise ValidationError("This change is no longer open.")
         pc.state = PlannedChangeState.CANCELLED
@@ -607,16 +778,17 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 "samples": [],
             })
             row["count"] += 1
-            row["task_ids"].add(str(pc.task_id))
+            if pc.task_id:
+                row["task_ids"].add(str(pc.task_id))
             due = pc.effective_date
             if due is not None and (
                 row["next_due"] is None or str(due) < row["next_due"]
             ):
                 row["next_due"] = str(due)
             # Link to the earliest-dated task; fall back to the first seen.
-            if row["task_id"] is None or (
+            if pc.task_id and (row["task_id"] is None or (
                 due is not None and str(due) == row["next_due"]
-            ):
+            )):
                 row["task_id"] = str(pc.task_id)
                 row["board_id"] = str(pc.task.board_id)
                 row["task_title"] = pc.task.title
@@ -631,6 +803,18 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         for row in targets.values():
             row["tasks"] = len(row.pop("task_ids"))
         return Response({"targets": targets})
+
+
+def _first_error(detail) -> str:
+    """One readable line from a DRF error detail."""
+    if isinstance(detail, dict):
+        for key, val in detail.items():
+            msg = _first_error(val)
+            return msg if key in ("detail", "non_field_errors") else f"{key}: {msg}"
+        return "Refused."
+    if isinstance(detail, list):
+        return _first_error(detail[0]) if detail else "Refused."
+    return str(detail)
 
 
 @api_view(["GET"])
