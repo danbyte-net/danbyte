@@ -7,13 +7,14 @@ class AuthApiConfig(AppConfig):
 
     def ready(self):
         from django.contrib.auth import get_user_model
-        from django.db.models.signals import m2m_changed, post_delete, post_save
+        from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete
 
         from core.effective_settings import forget_separation
         from core.models import DeploymentSettings, TenantSettings
 
         # Register the drf-spectacular auth extension for our token scheme.
         from . import schema  # noqa: F401
+        from .grant_scope import on_site_delete, on_tenant_delete
         from .models import ObjectPermission
         from .rbac import invalidate_request_cache
 
@@ -31,3 +32,10 @@ class AuthApiConfig(AppConfig):
                         get_user_model().groups.through):
             m2m_changed.connect(invalidate_request_cache, sender=through,
                                 dispatch_uid=f"rbac-memo-m2m-{through.__name__}")
+
+        # An empty site or tenant limit means "all": deleting the last one
+        # must not widen the grant.
+        pre_delete.connect(on_site_delete, sender="api.Site",
+                           dispatch_uid="grant-scope-site")
+        pre_delete.connect(on_tenant_delete, sender="core.Tenant",
+                           dispatch_uid="grant-scope-tenant")
