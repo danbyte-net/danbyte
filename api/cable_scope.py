@@ -132,3 +132,18 @@ def viewable_cable_ids(user, tenant, pks) -> set:
         return set()
     qs = Cable.objects.filter(pk__in=pks, tenant=tenant)
     return set(restrict_cables(qs, user, tenant, "view").values_list("pk", flat=True))
+
+
+def cables_at_site(qs, site):
+    """``qs`` cut to the cables with an end at ``site``, and those with no
+    end at any site. A display filter (``auth_api.working_site``), not RBAC:
+    one end is enough here, where a site-limited grant wants every end."""
+    ends = CableTermination.objects.filter(cable_id=OuterRef("pk"))
+    anywhere = Q(circuit_termination__site_id__isnull=False)
+    anywhere |= Q(power_feed__power_panel__site_id__isnull=False)
+    for field in _DEVICE_POINTS:
+        anywhere |= Q(**{f"{field}__device__site_id__isnull": False})
+    return qs.filter(
+        Exists(ends.filter(_allowed_termination_q({site.pk}, include_shared=False)))
+        | ~Exists(ends.filter(anywhere))
+    )

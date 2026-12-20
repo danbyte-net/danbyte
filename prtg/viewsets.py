@@ -856,6 +856,7 @@ class PrtgSensorViewSet(IntegrationToggleMixin, _ByConnection, TenantScopedReadV
     query_param_aliases = {"device_id": "device", "interface_id": "interface"}
 
     integration_keys = ("prtg",)
+    working_site_actions = ("summary",)
     queryset = PrtgSensor.objects.select_related(
         "device", "virtual_machine", "connection", "link",
         "ip_address", "interface", "vm_interface", "service",

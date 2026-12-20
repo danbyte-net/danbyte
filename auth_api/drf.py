@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from . import rbac
+from . import rbac, working_site
 from .object_types import is_registered
 
 
@@ -119,7 +119,9 @@ def restrict_for_view(view, qs):
     action = _action_for(view, request)
     if action == "add":
         return qs
-    return rbac.restrict_queryset(qs, user, _active_tenant(request), slug, action)
+    qs = rbac.restrict_queryset(qs, user, _active_tenant(request), slug, action)
+    # A display filter on top of the restriction, never instead of it.
+    return working_site.narrow_for_view(view, qs, slug)
 
 
 class RBACViewSetMixin:

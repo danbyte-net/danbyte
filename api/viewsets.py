@@ -32,6 +32,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
+from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
@@ -1195,6 +1196,7 @@ def _tag_params_filter(qs, params):
 class PrefixViewSet(
     TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
 ):
+    working_site_actions = ("tree",)
     # Mirrors what this viewset's own bulk_update action already accepts, so
     # api.editable_fields can describe prefixes without a second list. The
     # bespoke action stays the enforcer; a test asserts the two agree.
@@ -3073,6 +3075,7 @@ class TenantViewSet(viewsets.ModelViewSet):
         if not tenant.is_active:
             raise ValidationError({"detail": f"Tenant '{tenant.name}' is inactive."})
         request.session["current_tenant_id"] = str(tenant.id)
+        working_site.clear(request)  # a site belongs to one tenant
         return Response({"id": str(tenant.id), "name": tenant.name})
 
     @action(detail=False, methods=["get"], url_path="active")
@@ -4269,6 +4272,8 @@ class DeviceViewSet(
     TableListMixin, PrtgCleanupDeleteMixin, FieldWriteAllowList, CloneableMixin,
     ImageAttachmentMixin, DeviceDependencyActionsMixin, TenantScopedViewSet,
 ):
+    # Reads of the collection beside the list (auth_api.working_site).
+    working_site_actions = ("coverage_summary", "port_utilization_rollup")
     queryset = _device_rows()
     detail_queryset = _device_rows(one=True, counts=True)
     one_queryset = _device_rows(one=True)
@@ -12335,6 +12340,8 @@ def resolve_shortlink(request):
     # Point the session at the label's tenant so the SPA opens the object in the
     # right context (only reached once the user has proven view access above).
     switched = request.session.get("current_tenant_id") != str(tenant.id)
+    if tenant != _get_active_tenant(request):
+        working_site.clear(request)  # a site belongs to one tenant
     request.session["current_tenant_id"] = str(tenant.id)
     return Response(
         {

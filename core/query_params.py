@@ -44,6 +44,10 @@ from django.http import JsonResponse, QueryDict
 # conventional cache-buster.
 GLOBAL_QUERY_PARAMS = frozenset({"page", "page_size", "format", "strict", "_"})
 
+# Accepted by every list but left out of what a 400 says the list takes: the
+# site the caller works in (auth_api.working_site).
+SILENT_QUERY_PARAMS = frozenset({"working_site"})
+
 UNKNOWN_HEADER = "X-Danbyte-Unknown-Params"
 STRICT_HEADER = "HTTP_X_DANBYTE_STRICT"
 _MAX_HEADER_NAMES = 20
@@ -254,7 +258,7 @@ def check_response(request, response, view_cls, tracked: TrackedQueryDict, origi
     if not 200 <= response.status_code < 300:
         return response
     known = declared_query_params(view_cls) | tracked._seen
-    unknown = [k for k in original_keys if k not in known]
+    unknown = [k for k in original_keys if k not in known and k not in SILENT_QUERY_PARAMS]
     if not unknown:
         return response
     if is_strict(request):
