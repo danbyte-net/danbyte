@@ -27,8 +27,8 @@ KNOWN = _0064.KNOWN | CATALOG_TYPES
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("auth_api", "0065_userprofile_avatar"),
-        ("api", "0316_labeltemplate_owning_site"),
+        ("auth_api", "0066_userprofile_home_site"),
+        ("api", "0317_labeltemplate_owning_site"),
         ("profiles", "0002_deviceprofile_owning_site"),
     ]
 

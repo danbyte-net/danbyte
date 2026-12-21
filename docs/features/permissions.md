@@ -346,6 +346,9 @@ site limit does not narrow a catalog.
     objects at their sites, site viewers read them. Built-in groups are
     unchanged: Administrator and Operator already plan through `*`,
     Read-only still cannot.
+    Writing local device roles, platforms, device profiles and label
+    templates is not added to earlier site editor roles: make the role again
+    while site separation is on.
 
 ### A group for every site
 

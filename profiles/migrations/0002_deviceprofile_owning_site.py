@@ -6,7 +6,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('profiles', '0001_initial'),
-        ('api', '0315_platform_owning_site'),
+        ('api', '0316_platform_owning_site'),
     ]
 
     operations = [

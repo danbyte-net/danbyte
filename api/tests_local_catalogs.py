@@ -29,7 +29,7 @@ from core.models import DeploymentSettings, Organization, Tag, Tenant
 from customization.models import CustomField
 from profiles.models import DeviceProfile, DeviceProfileAssignment
 
-LOCAL = importlib.import_module("auth_api.migrations.0066_site_roles_local_catalogs")
+LOCAL = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
 PREVIOUS = importlib.import_module("auth_api.migrations.0064_site_roles_planned_changes")
 
 

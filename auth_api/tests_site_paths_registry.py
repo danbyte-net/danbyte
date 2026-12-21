@@ -247,7 +247,7 @@ MODULE_TYPE_LOCALITY = importlib.import_module(
     "auth_api.migrations.0060_site_roles_module_type_locality"
 )
 DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
-LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0066_site_roles_local_catalogs")
+LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
 
 
 class SiteRoleUpgradeTests(TestCase):
