@@ -26,6 +26,7 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ObjectDocuments } from "@/components/object-documents"
 import { useMe } from "@/lib/use-me"
+import { UserAvatar } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/contacts/$id")({
   component: ContactDetail,
@@ -134,9 +135,24 @@ function Body({ contact: c }: { contact: Contact }) {
       }
       hero={
         <DetailHero
-          title={c.name}
+          title={
+            c.user ? (
+              <span className="flex items-center gap-2.5">
+                <UserAvatar
+                  name={c.name}
+                  avatar={c.user.avatar}
+                  id={c.user.id}
+                  size="lg"
+                />
+                {c.name}
+              </span>
+            ) : (
+              c.name
+            )
+          }
           badges={
             <>
+              {c.user && <Badge variant="secondary">User</Badge>}
               {c.title && (
                 <span className="text-sm text-muted-foreground">{c.title}</span>
               )}

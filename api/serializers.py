@@ -10180,10 +10180,32 @@ class ContactRoleSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "assignment_count", "created_at", "updated_at"]
 
 
+class ContactUserSerializer(serializers.Serializer):
+    """The account a contact is linked to: who, and their avatar. No
+    username or address - the contact's own name and email carry those."""
+
+    id = serializers.IntegerField(read_only=True)
+    display_name = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+
+    def get_display_name(self, obj) -> str:
+        from .contact_people import display_name
+
+        return display_name(obj)
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
+    def get_avatar(self, obj):
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj)
+
+
 class ContactMiniSerializer(NumIdModelSerializer):
+    user = ContactUserSerializer(read_only=True, allow_null=True)
+
     class Meta:
         model = Contact
-        fields = ["id", "name", "title", "email", "phone"]
+        fields = ["id", "name", "title", "email", "phone", "user"]
 
 
 class BusinessHoursSerializerMixin(serializers.Serializer):
@@ -10276,14 +10298,32 @@ class ContactSerializer(DocumentCountSerializerMixin,
         write_only=True, required=False, many=True,
     )
 
+    user = ContactUserSerializer(read_only=True, allow_null=True)
+
     def get_assignment_count(self, obj) -> int:
         v = getattr(obj, "assignment_count_annotated", None)
         return v if v is not None else _visible_count(self, obj, "assignments")
 
+    def _follows_account(self, field, value):
+        # A linked contact's name and email are the account's
+        # (api.contact_people); resending the current value is fine.
+        if self.instance is not None and self.instance.user_id and \
+                value != getattr(self.instance, field):
+            raise serializers.ValidationError(
+                "Follows the linked user's account. Change it there."
+            )
+        return value
+
+    def validate_name(self, value):
+        return self._follows_account("name", value)
+
+    def validate_email(self, value):
+        return self._follows_account("email", value)
+
     class Meta:
         model = Contact
         fields = ["id", "name", "title", "phone", "email", "address", "link",
-                  "comments", "group", "group_id", "assignment_count",
+                  "comments", "group", "group_id", "assignment_count", "user",
                   *BusinessHoursSerializerMixin.BUSINESS_HOURS_FIELDS,
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]
         read_only_fields = ["id", "assignment_count", "business_hours_display",
@@ -10299,11 +10339,32 @@ class ContactAssignmentSerializer(NumIdModelSerializer):
 
     contact_id = TenantScopedPrimaryKeyRelatedField(
         source="contact", queryset=Contact.objects.all(), write_only=True,
+        required=False,
+    )
+    # Instead of contact_id: a person (a /api/people/ id). Their linked
+    # contact is made or reused in the same request - see
+    # ContactAssignmentViewSet._contact_for_person.
+    user_id = serializers.IntegerField(
+        write_only=True, required=False, min_value=1,
+        help_text="Attach this person (a /api/people/ id) instead of a "
+        "contact: their linked contact is made or reused.",
     )
     role_id = TenantScopedPrimaryKeyRelatedField(
         source="role", queryset=ContactRole.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        has_contact = "contact" in attrs
+        has_user = "user_id" in attrs
+        if has_contact and has_user:
+            raise serializers.ValidationError(
+                {"user_id": "Give a contact or a person, not both."}
+            )
+        if self.instance is None and not has_contact and not has_user:
+            raise serializers.ValidationError({"contact_id": "This field is required."})
+        return attrs
 
     def validate_object_type(self, value):
         from .models import CONTACTABLE_TYPES
@@ -10316,7 +10377,7 @@ class ContactAssignmentSerializer(NumIdModelSerializer):
 
     class Meta:
         model = ContactAssignment
-        fields = ["id", "contact", "contact_id", "role", "role_id",
+        fields = ["id", "contact", "contact_id", "user_id", "role", "role_id",
                   "object_type", "object_id", "priority", "priority_display",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]

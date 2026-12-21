@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 
 import type { ContactAssignment } from "@/lib/api"
 import { CONTACT_OBJECT_TYPES, contactObjectLabel } from "@/lib/contact-objects"
+import { ContactName } from "@/components/cells/contact-name"
 import { dash } from "@/components/cells/dash"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { selectionColumn } from "@/components/data-table"
@@ -60,15 +61,7 @@ export function buildContactAssignmentColumns<
       id: "contact",
       accessorFn: (a) => a.contact.name,
       header: "Contact",
-      cell: ({ row }) => (
-        <Link
-          to="/contacts/$id"
-          params={{ id: row.original.contact.id }}
-          className="link font-medium"
-        >
-          {row.original.contact.name}
-        </Link>
-      ),
+      cell: ({ row }) => <ContactName contact={row.original.contact} />,
     }),
     object: () => ({
       id: "object",

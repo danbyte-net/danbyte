@@ -78,13 +78,60 @@ Once a contact exists, attach it to the things it's responsible for. Open the
 detail page of a **site** or **device** and go to its **Contacts** tab.
 
 1. Click to attach a contact.
-2. Pick the **contact**.
+2. Pick the **contact** - or, on the **People** tab, a Danbyte user (see
+   below).
 3. Choose the **role** it acts in here (technical, billing, …).
 4. Set a **priority** - primary, secondary, tertiary, or inactive.
 5. Save.
 
 The same contact can be attached to many objects, each with its own role and
 priority. To remove an attachment, detach it from that object's Contacts tab.
+
+## People as contacts
+
+The attach picker has two tabs: **Contacts** and **People**. People lists the
+active users of the tenant, with their avatar. Picking one attaches that
+person directly: Danbyte makes their contact on the spot, or reuses the one it
+made before, so there is nothing to create first.
+
+- **One contact per person per tenant.** Every attachment of the same person
+  uses the same contact. If a plain contact already carries their exact name
+  and email, Danbyte links that one instead of making a near-duplicate. When
+  another contact already has their name, the new one is named
+  *Jane Doe (jdoe)*.
+- **Name and email follow the account.** Rename the user or change their
+  email and their contacts follow. On the contact form the two fields are
+  read-only and marked **From account**; phone, title, group, working hours,
+  tags and the rest stay editable on the contact. The API answers a different
+  `name` or `email` on a linked contact with a `400`.
+- **Linked contacts show it.** The contact's page and the contact tables lead
+  with the person's avatar and a **User** badge.
+- **Deactivated or deleted users.** The link is removed and the contact stays
+  as a plain contact with its last name and email, so attachments and history
+  keep saying who it was. The change log records the unlink.
+
+Who sees the People tab is the same rule as every other people picker - see
+[Picking people outside Admin](permissions.md#picking-people-outside-admin).
+Without it the picker shows contacts only. Attaching a person who has no
+contact yet also needs permission to add contacts. The server checks both,
+and only accepts users who can work in the active tenant.
+
+!!! note "Copied, not looked up"
+    A linked contact stores the name and email and Danbyte keeps them in step
+    with the account, rather than reading the account each time. Exports,
+    search, notifications and the API keep reading the contact as before, and
+    a contact outlives its account.
+
+The link is not part of the contact form, the round-trip export/import file or
+the contact's writable API fields: it is made only by picking a person. A
+contact's read shape carries `user` (`id`, `display_name`, `avatar`), `null`
+for plain contacts. The attach endpoint takes `user_id` in place of
+`contact_id`:
+
+```http
+POST /api/contact-assignments/
+{"user_id": 12, "object_type": "api.site", "object_id": "…", "priority": "primary"}
+```
 
 !!! tip "See where a contact is used"
     Open any contact to see an **Attached to** list - every object it's currently

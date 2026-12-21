@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { Plus, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { PEOPLE_ENDPOINT } from "@/lib/people"
+import type { Person } from "@/lib/people"
 import type {
   ContactAssignment,
+  ContactAssignmentWritePayload,
   ContactMini,
   ContactPriority,
   ContactRoleOption,
@@ -27,7 +29,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { QueryError } from "@/components/query-error"
+import { ContactName } from "@/components/cells/contact-name"
+import { UserAvatar } from "@/components/user-avatar"
 import { apiErrorToast } from "@/lib/api-toast"
+
+/** Picker values for people: their linked contact is made on attach. */
+const PERSON = "user:"
+
+const NO_PEOPLE: Person[] = []
+
+const PICK_TABS = [
+  { value: "contacts", label: "Contacts", emptyText: "No contacts." },
+  { value: "people", label: "People", emptyText: "No people." },
+]
 
 const PRIORITIES: { value: ContactPriority; label: string }[] = [
   { value: "primary", label: "Primary" },
@@ -40,6 +54,10 @@ const PRIORITIES: { value: ContactPriority; label: string }[] = [
  * Per-object contacts - lists the contacts attached to one object (by the
  * `object_type` label + `object_id` convention) and lets the user attach a
  * contact in a role at a priority, or detach one. Drop into any detail page.
+ *
+ * The picker's People tab attaches a Danbyte account: the server makes or
+ * reuses that person's linked contact in the same request. The tab shows
+ * only when the caller may list people (`/api/people/`).
  */
 export function ContactsPanel({
   objectType,
@@ -66,37 +84,86 @@ export function ContactsPanel({
     queryFn: () => apiAll<ContactMini>("/api/contacts/?picker=1"),
     staleTime: 5 * 60_000,
   })
+  // Members of this tenant only: a pick must belong to it. A 403 means the
+  // caller may not list people - the tab is left out, not an error.
+  const people = useQuery({
+    queryKey: ["people-picker", "members"],
+    queryFn: () => apiAll<Person>(`${PEOPLE_ENDPOINT}?members=1`),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
   const roles = useQuery({
     queryKey: ["contact-roles-picker"],
     queryFn: () => apiAll<ContactRoleOption>("/api/contact-roles/?picker=1"),
     staleTime: 10 * 60_000,
   })
 
+  const withPeople = people.isSuccess
+  const peopleRows = people.isSuccess ? people.data.results : NO_PEOPLE
   const contactOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (contacts.data?.results ?? []).map((c) => ({
+    () => [
+      ...(contacts.data?.results ?? []).map((c) => ({
         value: c.id,
         label: c.title ? `${c.name} · ${c.title}` : c.name,
+        tab: "contacts",
+        leading: c.user ? (
+          <UserAvatar
+            name={c.name}
+            avatar={c.user.avatar}
+            id={c.user.id}
+            size="sm"
+          />
+        ) : undefined,
       })),
-    [contacts.data]
+      ...peopleRows.map((p) => {
+        const name = p.display_name || p.username
+        return {
+          value: `${PERSON}${p.id}`,
+          label: name,
+          tab: "people",
+          hint: name !== p.username ? p.username : undefined,
+          leading: (
+            <UserAvatar name={name} avatar={p.avatar} id={p.id} size="sm" />
+          ),
+        }
+      }),
+    ],
+    [contacts.data, peopleRows]
   )
 
   const refresh = () => qc.invalidateQueries({ queryKey: key })
 
   const add = useMutation({
-    mutationFn: () =>
-      api(`/api/contact-assignments/`, {
+    mutationFn: () => {
+      const target: ContactAssignmentWritePayload = contactId?.startsWith(
+        PERSON
+      )
+        ? {
+            user_id: Number(contactId.slice(PERSON.length)),
+            role_id: roleId,
+            object_type: objectType,
+            object_id: objectId,
+            priority,
+          }
+        : {
+            contact_id: contactId ?? undefined,
+            role_id: roleId,
+            object_type: objectType,
+            object_id: objectId,
+            priority,
+          }
+      return api(`/api/contact-assignments/`, {
         method: "POST",
-        body: JSON.stringify({
-          contact_id: contactId,
-          role_id: roleId,
-          object_type: objectType,
-          object_id: objectId,
-          priority,
-        }),
-      }),
+        body: JSON.stringify(target),
+      })
+    },
     onSuccess: () => {
       toast.success("Contact attached")
+      if (contactId?.startsWith(PERSON)) {
+        // A person's contact may have just been made.
+        qc.invalidateQueries({ queryKey: ["contacts-picker"] })
+        qc.invalidateQueries({ queryKey: ["contacts"] })
+      }
       setContactId(null)
       setRoleId(null)
       setPriority("primary")
@@ -121,15 +188,7 @@ export function ContactsPanel({
     {
       id: "contact",
       header: "Contact",
-      cell: (a) => (
-        <Link
-          to="/contacts/$id"
-          params={{ id: a.contact.id }}
-          className="link font-medium"
-        >
-          {a.contact.name}
-        </Link>
-      ),
+      cell: (a) => <ContactName contact={a.contact} />,
     },
     {
       id: "email",
@@ -201,8 +260,9 @@ export function ContactsPanel({
               value={contactId}
               onChange={setContactId}
               options={contactOptions}
+              tabs={withPeople ? PICK_TABS : undefined}
               placeholder="Attach a contact…"
-              searchPlaceholder="Search contacts…"
+              searchPlaceholder={withPeople ? "Search…" : "Search contacts…"}
             />
           </div>
           <div className="w-36">

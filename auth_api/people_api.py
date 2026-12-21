@@ -216,7 +216,10 @@ class _PersonBase(_PeopleBase):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return get_user_model().objects.none()
-        qs = tenant_members(self.tenant, self.request.user).select_related("profile")
+        # ?members=1: this tenant's members even for a caller who sees every
+        # account - a pick that must belong to the tenant (a contact).
+        viewer = None if self.request.query_params.get("members") == "1" else self.request.user
+        qs = tenant_members(self.tenant, viewer).select_related("profile")
         s = self._search()
         if s:
             q = (
@@ -249,6 +252,11 @@ _SEARCH = OpenApiParameter(
     "search", OpenApiTypes.STR, OpenApiParameter.QUERY,
     description="Case-insensitive match on the name.",
 )
+_MEMBERS = OpenApiParameter(
+    "members", OpenApiTypes.STR, OpenApiParameter.QUERY,
+    description="'1' lists only the tenant's members, also for a superuser "
+    "or deployment admin, who otherwise get every account.",
+)
 _CUSTOM_FIELD = OpenApiParameter(
     "custom_field", OpenApiTypes.UUID, OpenApiParameter.QUERY,
     description="The user/group custom field being filled in; editing a type "
@@ -260,7 +268,7 @@ _CUSTOM_FIELD = OpenApiParameter(
     get=extend_schema(
         summary="Active members of the active tenant, for pickers",
         tags=["people"],
-        parameters=[_SEARCH, _CUSTOM_FIELD],
+        parameters=[_SEARCH, _MEMBERS, _CUSTOM_FIELD],
     )
 )
 class PeopleList(_PersonBase, generics.ListAPIView):

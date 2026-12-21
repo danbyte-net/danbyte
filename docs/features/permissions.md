@@ -429,13 +429,16 @@ fail:
 ### Picking people outside Admin
 
 Some features name people without being user administration: notification
-subscriptions, script sharing, a site editor's viewer invite, and user or
-group [custom fields](tags-and-custom-fields.md). Their pickers list the
+subscriptions, script sharing, a site editor's viewer invite, user or
+group [custom fields](tags-and-custom-fields.md), and the People tab of the
+[contact picker](contacts.md#people-as-contacts). Their pickers list the
 **active accounts that can work in the tenant** - the tenant is on their
 user page, a permission limited to the tenant names them or their group,
 or they are a superuser - and the groups those accounts are in, for anyone
 who works with the feature - no permission on users needed. Superusers and
-deployment admins see every account. The address is shown only to people
+deployment admins see every account; `GET /api/people/?members=1` lists only
+the tenant's members for them too, as the contact picker does. The address
+is shown only to people
 who may view users. A spreadsheet import resolves person and group cells
 against the same list for people without a permission on users.
 
