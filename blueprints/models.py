@@ -101,11 +101,14 @@ class BlueprintDeployment(NumIdMixin, TimestampedModel):
 
 
 class BlueprintDeploymentObject(models.Model):
-    """One object a deployment made. ``role`` is ``created`` in stage 1;
-    adopted and referenced objects come with the allocation helpers."""
+    """One object of a deployment: one it made (``created``), one that was
+    already there and it took over as it was (``adopted``), or an existing
+    one it changed, such as a core switch whose port it cabled (``changed``)."""
 
     CREATED = "created"
-    ROLE_CHOICES = [(CREATED, "Created")]
+    ADOPTED = "adopted"
+    CHANGED = "changed"
+    ROLE_CHOICES = [(CREATED, "Created"), (ADOPTED, "Adopted"), (CHANGED, "Changed")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")

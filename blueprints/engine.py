@@ -26,7 +26,9 @@ from django.db import IntegrityError, transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from . import schema
+from . import adopt as adopting
+from . import allocate, schema
+from . import lookup as existing
 from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
 
@@ -52,6 +54,8 @@ class PlanResult:
     objects: list = field(default_factory=list)
     summary: dict = field(default_factory=dict)
     deployment: BlueprintDeployment | None = None
+    #: How many objects it adopts, changes and only uses.
+    counts: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
@@ -62,6 +66,7 @@ class PlanResult:
             "objects": self.objects,
             "summary": self.summary,
             "summary_text": schema.summary_text(self.summary),
+            "counts": self.counts,
         }
 
 
@@ -401,9 +406,11 @@ _PLAIN = {
 }
 
 
-def _payload(step, made, lookup, site, location):
+def _payload(step, made, lookup, site, location, run=None):
     """The create body for one step, or raise ValidationError keyed on the
-    blueprint's own field names."""
+    blueprint's own field names. ``run`` (a :class:`_Run`) collects the
+    existing objects the step uses or changes, and its picks."""
+    run = run or _Run(lookup.request)
     kind = step.kind
     f = step.fields
     body: dict = {}
@@ -421,34 +428,69 @@ def _payload(step, made, lookup, site, location):
         else:
             body[_CATALOG_IDS[fname]] = str(obj.pk)
 
-    def ref(name, label):
+    def ref(name, label, of=None):
+        if isinstance(name, dict):  # {existing: ...}
+            obj, msg = existing.find(lookup, of, name["existing"])
+            if msg:
+                errors[label] = msg
+            return obj
         obj = made.get(name)
         if obj is None:
             errors[label] = f"{name} was not made (see its error)."
         return obj
+
+    def device_of(e, label):
+        if e.get("existing"):
+            obj, msg = existing.find(lookup, "device", e["device"])
+            if msg:
+                errors[label] = msg
+            return obj
+        return ref(e["device"], label)
+
+    def changes(dev, line):
+        """A port or interface of a device this run did not make: ``change``
+        on that device, and a line on its review row."""
+        if dev.pk in run.created:
+            return True
+        try:
+            existing.check_change(lookup.request, "device", dev)
+        except PermissionDenied as exc:
+            errors.setdefault("detail", str(exc.detail))
+            return False
+        run.pending.append(("change", "device", dev, line))
+        return True
 
     if kind in ("rack", "device", "vlan", "prefix"):
         body["site_id"] = str(site.pk)
     if kind in ("rack", "device", "prefix") and location is not None:
         body["location_id"] = str(location.pk)
     if kind == "device" and f.get("rack"):
-        rack = ref(f["rack"], "rack")
+        rack = ref(f["rack"], "rack", "rack")
         if rack is not None:
+            if rack.pk not in run.created:
+                run.pending.append(("use", "rack", rack, f"Holds {f.get('name')}"))
             body["rack_id"] = str(rack.pk)
             if rack.location_id:
                 body["location_id"] = str(rack.location_id)
     if kind == "interface":
-        dev = ref(f["device"], "device")
-        if dev is not None:
+        dev = ref(f["device"], "device", "device")
+        if dev is not None and changes(dev, f"{f.get('name')} added"):
             body["device_id"] = str(dev.pk)
     if kind == "prefix" and f.get("vlan"):
-        vlan = ref(f["vlan"], "vlan")
+        vlan = ref(f["vlan"], "vlan", "vlan")
         if vlan is not None:
             body["vlan_id"] = str(vlan.pk)
+            if vlan.pk not in run.created:
+                run.pending.append(("use", "vlan", vlan, "VLAN of {made}"))
+    if kind == "prefix" and f.get("from"):
+        _pick_prefix(step, f, body, errors, made, lookup, run)
+    if kind == "vlan" and f.get("from"):
+        _pick_vid(step, f, body, errors, lookup, site, run)
     if kind == "cable":
+        names = {}
         for end in ("a", "b"):
             e = f[end]
-            dev = ref(e["device"], f"{end}.device")
+            dev = device_of(e, f"{end}.device")
             if dev is None:
                 continue
             port = _port(dev, e["kind"], e["port"])
@@ -456,22 +498,34 @@ def _payload(step, made, lookup, site, location):
                 errors[end] = f"{dev.name} has no {e['kind'].replace('_', ' ')} {e['port']}."
             else:
                 body[end] = [{"kind": e["kind"], "id": str(port.pk)}]
+                names[end] = (dev, e["port"])
+        if len(names) == 2:
+            for end, other in (("a", "b"), ("b", "a")):
+                dev, port = names[end]
+                far = names[other]
+                changes(dev, f"{port} cabled to {far[0].name} {far[1]}")
     if kind == "ip":
-        prefix = ref(f["prefix"], "prefix") if f.get("prefix") else _holding_prefix(
-            f["address"], made)
-        if prefix is None and not f.get("prefix"):
-            errors["prefix"] = (f"No prefix of this blueprint holds {f['address']}; "
-                                "add one before it.")
-        elif prefix is not None:
+        if f.get("from"):
+            prefix = _pick_address(step, f, body, errors, made, lookup, run)
+        elif f.get("prefix"):
+            prefix = ref(f["prefix"], "prefix", "prefix")
+        else:
+            prefix = _holding_prefix(f["address"], made)
+            if prefix is None:
+                errors["prefix"] = (f"No prefix of this blueprint holds {f['address']}; "
+                                    "add one before it.")
+        if prefix is not None:
             body["prefix_id"] = str(prefix.pk)
+            if prefix.pk not in run.created:
+                run.pending.append(("use", "prefix", prefix, "Holds {made}"))
     if kind == "ip" and f.get("interface"):
         e = f["interface"]
-        dev = ref(e["device"], "interface.device")
+        dev = device_of(e, "interface.device")
         if dev is not None:
             port = _port(dev, "interface", e["name"])
             if port is None:
                 errors["interface"] = f"{dev.name} has no interface {e['name']}."
-            else:
+            elif changes(dev, f"{e['name']} gets {{made}}"):
                 body["assigned_interface_id"] = str(port.pk)
                 body["assigned_device_id"] = str(dev.pk)
     if kind in ("device", "rack", "interface") and "[" in str(f.get("name") or ""):
@@ -482,6 +536,125 @@ def _payload(step, made, lookup, site, location):
     if errors:
         raise ValidationError(errors)
     return body
+
+
+class _Run:
+    """What one run collects besides the objects it makes: which it made,
+    the values it picked, the existing rows it uses or changes."""
+
+    def __init__(self, request, overrides=None, adopt=()):
+        self.request = request
+        self.overrides = overrides or {}
+        self.adopt = set(adopt or ())
+        self.created: set = set()
+        self.picks: dict = {}
+        self.pending: list = []   # (what, kind, obj, line) of the step under way
+        self.rows: dict = {}      # (label, pk) → review row of an existing object
+        self.adopted: list = []
+
+
+def _pick_row(run, step, value, within, override):
+    run.picks[step.where] = {"value": str(value), "within": within, "override": override}
+
+
+def _parent_of(spec, made, lookup, errors):
+    """The prefix a ``from`` names: one this blueprint made, or existing."""
+    from api.models import Prefix
+
+    if "ref" in spec:
+        obj = made.get(spec["ref"])
+        if obj is None:
+            errors["from"] = f"{spec['ref']} was not made (see its error)."
+        elif not isinstance(obj, Prefix):
+            errors["from"] = f"{spec['ref']} is not a prefix."
+            obj = None
+        return obj
+    obj, msg = existing.find(lookup, "prefix", spec["existing"])
+    if msg:
+        errors["from"] = msg
+    return obj
+
+
+def _pick_prefix(step, f, body, errors, made, lookup, run):
+    spec = f["from"]
+    override = run.overrides.get(step.where) or None
+    if "status" in spec or "tag" in spec:
+        candidates, msg = existing.parents(lookup, spec)
+        if msg:
+            errors["from"] = msg
+            return
+    else:
+        parent = _parent_of(spec, made, lookup, errors)
+        if parent is None:
+            return
+        candidates = [parent]
+    if f.get("vrf") and body.get("vrf_id") and any(
+            str(p.vrf_id) != body["vrf_id"] for p in candidates):
+        errors["vrf"] = "from already sets the VRF; leave vrf out."
+        return
+    cidr, msg = None, None
+    for parent in candidates:
+        if override and not _inside(override, parent):
+            continue
+        cidr, msg = allocate.next_prefix(parent, f["length"], override)
+        if cidr:
+            break
+    if not cidr:
+        errors["from"] = msg or f"{override} is not inside {candidates[0].cidr}."
+        return
+    body["cidr"] = cidr
+    body["vrf_id"] = str(parent.vrf_id) if parent.vrf_id else None
+    _pick_row(run, step, cidr, parent.cidr, bool(override))
+    if parent.pk not in run.created:
+        run.pending.append(("use", "prefix", parent, f"Parent of {cidr}"))
+
+
+def _inside(text, parent) -> bool:
+    import ipaddress
+
+    try:
+        net = ipaddress.ip_network(str(text).strip(), strict=False)
+        return net.subnet_of(ipaddress.ip_network(str(parent.cidr), strict=False))
+    except (ValueError, TypeError):
+        return False
+
+
+def _pick_address(step, f, body, errors, made, lookup, run):
+    prefix = _parent_of(f["from"], made, lookup, errors)
+    if prefix is None:
+        return None
+    override = run.overrides.get(step.where) or None
+    address, msg = allocate.next_address(prefix, override)
+    if msg:
+        errors["from"] = msg
+        return None
+    body["ip_address"] = address
+    _pick_row(run, step, address, prefix.cidr, bool(override))
+    return prefix
+
+
+def _pick_vid(step, f, body, errors, lookup, site, run):
+    spec = f["from"]
+    group = None
+    if spec.get("group"):
+        group, msg = lookup.catalog("vlangroup", spec["group"])
+        if msg:
+            errors["from"] = msg
+            return
+        body["group_id"] = str(group.pk)
+    elif body.get("group_id"):
+        from api.models import VLANGroup
+
+        group = VLANGroup.objects.filter(pk=body["group_id"]).first()
+    lo, hi = (spec.get("range") or [None, None])
+    override = run.overrides.get(step.where)
+    vid, msg = allocate.next_vid(lookup.tenant, site, group, lo, hi, override)
+    if msg:
+        errors["from"] = msg
+        return
+    body["vlan_id"] = vid
+    within = (f"{group.name} " if group else "") + (f"{lo}-{hi}" if lo else "")
+    _pick_row(run, step, vid, within.strip() or site.name, override not in (None, ""))
 
 
 def _holding_prefix(address, made):
@@ -529,7 +702,10 @@ def _prepare(request, tenant, blueprint, site, location, raw_values):
     for p in params:
         if p["type"] != "object" or p["name"] in value_errors:
             continue
-        obj, msg = lookup.catalog(p["object"], values[p["name"]])
+        if p["object"] in schema.SITE_OBJECT_TYPES:
+            obj, msg = existing.find(lookup, p["object"], values[p["name"]])
+        else:
+            obj, msg = lookup.catalog(p["object"], values[p["name"]])
         if msg:
             value_errors[p["name"]] = msg
         else:
@@ -545,28 +721,90 @@ def _prepare(request, tenant, blueprint, site, location, raw_values):
     return steps, values, errors, {}, lookup
 
 
-def _token(blueprint, site, location, values, lookup) -> str:
-    data = {
+#: The token is what the plan read (this many characters), then what the
+#: run picked and adopted (the rest).
+_READ = 24
+
+
+def _hash(data, n) -> str:
+    raw = json.dumps(data, sort_keys=True, default=str).encode()
+    return hashlib.sha256(raw).hexdigest()[:n]
+
+
+def _token(blueprint, site, location, values, lookup, overrides=None, adopt=()) -> str:
+    return _hash({
         "blueprint": str(blueprint.pk),
         "version": blueprint.version,
         "site": str(site.pk),
         "location": str(location.pk) if location else None,
         "values": values,
+        "overrides": overrides or {},
+        "adopt": sorted(adopt or ()),
         "read": sorted([list(k) + [v] for k, v in lookup.read.items()]),
-    }
-    raw = json.dumps(data, sort_keys=True, default=str).encode()
-    return hashlib.sha256(raw).hexdigest()[:40]
+    }, _READ)
+
+
+def _outcome(run) -> str:
+    return _hash({"picks": {k: v["value"] for k, v in run.picks.items()},
+                  "adopted": sorted(run.adopted)}, 40 - _READ)
+
+
+def _prefetch(steps, lookup) -> None:
+    """Read every catalog row and existing object the steps name before
+    anything is written, so the review and the apply read the same rows and
+    an object the run makes is never taken for an existing one."""
+    for step in steps:
+        for fname, ftype in schema.KINDS[step.kind].items():
+            v = step.fields.get(fname)
+            if not v:
+                continue
+            if ftype.startswith("catalog:"):
+                lookup.catalog(ftype[8:], v)
+            elif ftype.startswith("ref:") and isinstance(v, dict):
+                existing.find(lookup, ftype[4:], v["existing"])
+            elif ftype in ("end", "iface") and v.get("existing"):
+                existing.find(lookup, "device", v["device"])
+            elif ftype.startswith("from:"):
+                if "existing" in v:
+                    existing.find(lookup, "prefix", v["existing"])
+                elif "status" in v or "tag" in v:
+                    existing.parents(lookup, v)
+                elif v.get("group"):
+                    lookup.catalog("vlangroup", v["group"])
 
 
 def _cause_for(blueprint, deployment) -> str:
     return f"Deployed from blueprint {blueprint.name} v{blueprint.version} (deployment #{deployment.numid})"
 
 
+def _clean_choices(overrides, adopt):
+    """The person's own picks (``{where: value}``) and adopted rows
+    (``[where]``), as plain text; anything else is dropped."""
+    out = {}
+    if isinstance(overrides, dict):
+        for k, v in list(overrides.items())[:schema.MAX_OBJECTS]:
+            if isinstance(k, str) and isinstance(v, (str, int)) and not isinstance(v, bool):
+                v = str(v).strip()[:64]
+                if v:
+                    out[k[:200]] = v
+    rows = sorted({str(a)[:200] for a in (adopt or [])[:schema.MAX_OBJECTS]
+                   if isinstance(a, str)})
+    return out, rows
+
+
 def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
-        token: str | None = None) -> PlanResult:
+        token: str | None = None, overrides=None, adopt=None) -> PlanResult:
     """Review (``commit=False``) or apply. Apply raises :class:`Conflict`
-    when the token differs or anything fails; nothing is written then."""
+    when the token differs or anything fails; nothing is written then.
+    ``overrides`` are values typed in place of picks, by step; ``adopt`` the
+    steps whose clash the person chose to adopt."""
     check_gate(request, tenant, blueprint, site, location)
+    overrides, adopt = _clean_choices(overrides, adopt)
+
+    def again():
+        return run(request, tenant, blueprint, site, location, raw_values,
+                   overrides=overrides, adopt=adopt)
+
     steps, values, errors, value_errors, lookup = _prepare(
         request, tenant, blueprint, site, location, raw_values)
     if errors or value_errors:
@@ -574,42 +812,48 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
         if commit:
             raise Conflict(_conflict_reason(token, ""), result)
         return result
-    # Catalog rows the steps name, read before anything is written, so the
-    # token is the same for the review and the apply.
-    for step in steps:
-        for fname, ftype in schema.KINDS[step.kind].items():
-            if ftype.startswith("catalog:") and step.fields.get(fname):
-                lookup.catalog(ftype[8:], step.fields[fname])
-    fresh = _token(blueprint, site, location, values, lookup)
-    if commit and token != fresh:
-        raise Conflict(_conflict_reason(token, fresh),
-                       run(request, tenant, blueprint, site, location, raw_values))
+    # Rows the steps name, read before anything is written, so the token is
+    # the same for the review and the apply.
+    _prefetch(steps, lookup)
+    fresh = _token(blueprint, site, location, values, lookup, overrides, adopt)
+    if commit and (token or "")[:_READ] != fresh:
+        raise Conflict(_conflict_reason(token, fresh), again())
 
     result = PlanResult(ok=True, summary=schema.summarise(steps))
+    moved = False
     try:
         with transaction.atomic():
             if commit:
                 from api.models import Site
 
                 Site.objects.select_for_update().filter(pk=site.pk).first()
-            _execute(request, tenant, blueprint, site, location, values, steps, result, lookup)
-            if not result.ok or not commit:
+            state = _Run(request, overrides, adopt)
+            _execute(request, tenant, blueprint, site, location, values, steps, result,
+                     lookup, state)
+            if result.ok:
+                result.token = fresh + _outcome(state)
+                moved = commit and result.token != token
+            if not result.ok or not commit or moved:
                 raise _Rollback
     except _Rollback:
         pass
+    if moved:
+        # Picked under the lock, something else came out than in the review.
+        raise Conflict("A value picked for you, or an object to adopt, changed since the "
+                       "review. Check the fresh review and apply again.", again())
     if commit and not result.ok:
         # The review passed with this token, so the world moved under it.
         raise Conflict("Something at the site changed since the review.",
                        _strip(result))
-    if result.ok:
-        result.token = fresh
     return result if commit else _strip(result)
 
 
 def _strip(result: PlanResult) -> PlanResult:
-    """A review never names ids of rows that were rolled back."""
+    """A review never names ids of rows that were rolled back; rows that
+    were there before keep theirs."""
     for o in result.objects:
-        o["id"] = None
+        if o.get("role", "created") == "created":
+            o["id"] = None
     result.deployment = None
     if not result.ok:
         result.token = ""
@@ -623,8 +867,14 @@ def _conflict_reason(token, fresh) -> str:
             "Check the fresh review and apply again.")
 
 
-def _execute(request, tenant, blueprint, site, location, values, steps, result, lookup):
+def _execute(request, tenant, blueprint, site, location, values, steps, result, lookup,
+             state=None):
+    from django.utils import timezone
+
     from audit.context import cause
+
+    state = state or _Run(request)
+    started = timezone.now()
 
     deployment = BlueprintDeployment(
         tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
@@ -646,17 +896,32 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                                    else step.fields.get("prefix"))
                                or step.fields.get("address")
                                or _upper_first(schema.KIND_LABELS[step.kind][0])),
-                   "detail": [], "errors": [], "id": None, "object_type": ""}
+                   "detail": [], "errors": [], "id": None, "object_type": "",
+                   "role": "created", "notes": []}
             result.objects.append(row)
+            state.pending = []
+            if step.where in state.overrides:
+                # Shown even when it fails, so it can be typed over again.
+                row["picked"] = {"value": state.overrides[step.where], "within": "",
+                                 "override": True}
+            wants = step.adopt or step.where in state.adopt
+            obj = body = None
             try:
-                body = _payload(step, made, lookup, site, location)
+                body = _payload(step, made, lookup, site, location, state)
                 with transaction.atomic():
-                    obj = (step.kind == "ip"
-                           and _adopt_gateway(request, body, tenant, made)) or _create(
-                        request, step.kind, body, tenant)
+                    obj = step.kind == "ip" and _adopt_gateway(request, body, tenant, made)
+                    if not obj and wants:
+                        obj = _adoptable(request, tenant, site, step.kind, body, state,
+                                         started)
+                        if obj is not None:
+                            row["role"] = "adopted"
+                            row["notes"].append("Already here; left as it is.")
+                    if not obj:
+                        obj = _create(request, step.kind, body, tenant)
             except (ValidationError, PermissionDenied) as exc:
                 result.ok = False
                 row["errors"] = _plain(_flatten(exc.detail) or [str(exc)], row["name"])
+                _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
                 continue
             except DjangoValidationError as exc:
                 result.ok = False
@@ -667,18 +932,93 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                 taken = "unique" in str(exc).lower() or "uniq_" in str(exc)
                 row["errors"] = [f"{row['name']} already exists." if taken
                                  else "The database refused it: a required value is missing."]
+                _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
                 continue
             # By ref for later steps; unnamed ones too, by position, so an
             # address finds the prefix it sits in.
             made[step.ref or (position,)] = obj
             label = obj._meta.label_lower
+            if row["role"] == "created":
+                state.created.add(obj.pk)
+            else:
+                state.adopted.append((label, str(obj.pk)))
             row.update(id=str(obj.pk), object_type=label, name=_name_of(step.kind, obj),
                        detail=_kind_detail(step.kind, obj))
+            if step.where in state.picks:
+                row["picked"] = state.picks[step.where]
+            _touch(state, result, row["name"])
             BlueprintDeploymentObject.objects.create(
                 tenant=tenant, deployment=deployment, kind=step.kind, ref=step.ref,
                 object_type=label, object_id=obj.pk, name=row["name"][:255],
-                position=position,
+                position=position, role=row["role"],
             )
+        # Existing objects it changed are part of the record too.
+        for row in state.rows.values():
+            if row["role"] == "changed":
+                BlueprintDeploymentObject.objects.create(
+                    tenant=tenant, deployment=deployment, kind=row["kind"], ref="",
+                    object_type=row["object_type"], object_id=row["id"],
+                    name=row["name"][:255], position=len(steps),
+                    role=BlueprintDeploymentObject.CHANGED,
+                )
+    made_rows = [o for o in result.objects if o.get("role") == "created"]
+    result.summary = {k: n for k in schema.KINDS
+                      if (n := sum(1 for o in made_rows if o["kind"] == k))}
+    result.counts = {r: n for r in ("adopted", "changed", "existing")
+                     if (n := sum(1 for o in result.objects if o.get("role") == r))}
+    deployment.summary = result.summary
+    deployment.save(update_fields=["summary"])
+
+
+def _adoptable(request, tenant, site, kind, body, state, started):
+    """The existing object this step may adopt, or None. Never one this run
+    made (that would differ between the review and the apply)."""
+    if kind not in schema.ADOPTABLE or not body:
+        return None
+    obj = adopting.find(request, tenant, site, kind, body)
+    if obj is None or obj.pk in state.created:
+        return None
+    made_at = getattr(obj, "created_at", None)
+    if made_at is not None and made_at >= started:
+        return None
+    return obj
+
+
+def _offer_adopt(request, tenant, site, step, body, state, started, row, wants):
+    """A clash with an object that could be adopted: say so on the row."""
+    if wants or not body:
+        return
+    try:
+        with transaction.atomic():
+            obj = _adoptable(request, tenant, site, step.kind, body, state, started)
+    except Exception:  # noqa: BLE001 - only an offer; the row keeps its error
+        obj = None
+    if obj is not None:
+        row["adoptable"] = True
+
+
+def _touch(state, result, made_name):
+    """Rows for the existing objects the step just used or changed."""
+    for what, kind, obj, line in state.pending:
+        key = (obj._meta.label_lower, str(obj.pk))
+        row = state.rows.get(key)
+        if row is None:
+            adopted = next((o for o in result.objects
+                            if o.get("id") == str(obj.pk) and o.get("role") == "adopted"),
+                           None)
+            row = adopted or {
+                "kind": kind, "ref": "", "where": f"existing {key[0]} {key[1]}",
+                "name": _name_of(kind, obj), "detail": _kind_detail(kind, obj),
+                "errors": [], "id": str(obj.pk), "object_type": key[0],
+                "role": "existing", "notes": [],
+            }
+            state.rows[key] = row
+            if adopted is None:
+                result.objects.append(row)
+        if what == "change" and row["role"] == "existing":
+            row["role"] = "changed"
+        row["notes"].append(line.replace("{made}", made_name))
+    state.pending = []
 
 
 __all__ = ["Conflict", "PlanResult", "check_gate", "run"]

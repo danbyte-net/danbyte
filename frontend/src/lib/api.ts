@@ -21472,6 +21472,10 @@ export type BlueprintObjectType =
   | "racktype"
   | "vlangroup"
   | "vrf"
+  // Objects at the target site, not catalog rows.
+  | "device"
+  | "vlan"
+  | "prefix"
 
 export interface BlueprintParameter {
   name: string
@@ -21541,7 +21545,18 @@ export interface BlueprintPlanObject {
   errors: string[]
   id: string | null
   object_type: string
+  /** New, adopted (there already, left as it is), an existing one it only
+   * uses, or an existing one it changes (a port cabled). */
+  role: BlueprintRowRole
+  /** One line each: what it does to or with the object. */
+  notes: string[]
+  /** A clash with an object that could be adopted instead. */
+  adoptable?: boolean
+  /** A next-free value the run picked, or the one typed in its place. */
+  picked?: { value: string; within: string; override: boolean }
 }
+
+export type BlueprintRowRole = "created" | "adopted" | "existing" | "changed"
 
 export interface BlueprintPlan {
   ok: boolean
@@ -21552,6 +21567,8 @@ export interface BlueprintPlan {
   objects: BlueprintPlanObject[]
   summary: BlueprintSummary
   summary_text: string
+  /** How many objects it adopts, changes, or only uses. */
+  counts: Partial<Record<"adopted" | "changed" | "existing", number>>
 }
 
 export interface BlueprintDeployResult extends BlueprintPlan {
@@ -21574,7 +21591,7 @@ export interface BlueprintDeploymentObject {
   name: string
   hidden: boolean
   exists: boolean
-  role: "created"
+  role: "created" | "adopted" | "changed"
 }
 
 export interface BlueprintDeployment {

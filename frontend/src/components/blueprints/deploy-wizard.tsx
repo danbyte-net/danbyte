@@ -47,7 +47,14 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { LocalityBadge } from "@/components/locality-badge"
 import { QueryError } from "@/components/query-error"
-import { KIND_TITLE } from "@/components/blueprints/kinds"
+import { KIND_ONE, KIND_TITLE } from "@/components/blueprints/kinds"
+import {
+  DeployRoleBadge,
+  countsText,
+} from "@/components/blueprints/deploy-role"
+import { DevicePicker } from "@/components/device-picker"
+import { PrefixPicker } from "@/components/prefix-picker"
+import { VlanPicker } from "@/components/vlan-picker"
 
 // Deploy a blueprint at a site (docs/features/blueprints.md): choose, where,
 // settings, review - and apply from the review. The rail and frame are the
@@ -154,7 +161,42 @@ export function localError(
   return undefined
 }
 
-const OBJECT_ENDPOINTS: Record<BlueprintObjectType, string> = {
+/** The review's own choices sent back on every check and on apply: values
+ * typed in place of picks, and clashes adopted, by the row's `where`. */
+export interface DeployChoices {
+  overrides: Record<string, string>
+  adopt: string[]
+}
+
+/** The choices with one pick set; an empty value, or the pick itself when
+ * it was not typed, drops it so the server picks again. */
+export function withOverride(
+  c: DeployChoices,
+  where: string,
+  value: string,
+  picked?: BlueprintPlanObject["picked"]
+): DeployChoices {
+  const overrides = { ...c.overrides }
+  const v = value.trim()
+  if (!v || (picked && !picked.override && v === picked.value))
+    delete overrides[where]
+  else overrides[where] = v
+  return { ...c, overrides }
+}
+
+/** The choices with one row adopted, or no longer adopted. */
+export function withAdopt(
+  c: DeployChoices,
+  where: string,
+  on: boolean
+): DeployChoices {
+  const rest = c.adopt.filter((w) => w !== where)
+  return { ...c, adopt: on ? [...rest, where] : rest }
+}
+
+const NO_CHOICES: DeployChoices = { overrides: {}, adopt: [] }
+
+const OBJECT_ENDPOINTS: Partial<Record<BlueprintObjectType, string>> = {
   devicetype: "/api/device-types/?picker=1",
   devicerole: "/api/device-roles/?picker=1",
   platform: "/api/platforms/?picker=1",
@@ -208,6 +250,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
     blueprintId ? "where" : "blueprint"
   )
   const [plan, setPlan] = useState<BlueprintPlan | null>(null)
+  const [choices, setChoices] = useState<DeployChoices>(NO_CHOICES)
   const [conflict, setConflict] = useState<string | null>(null)
   const [done, setDone] = useState<BlueprintDeployResult | null>(null)
 
@@ -241,17 +284,18 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
   const steps = useMemo(() => deploySteps(!!blueprintId, b), [blueprintId, b])
   const index = steps.indexOf(step)
 
-  const target = () => ({
+  const target = (c: DeployChoices = choices) => ({
     site_id: site,
     location_id: location,
     values: valuesToSend(values),
+    ...c,
   })
 
   const review = useMutation({
-    mutationFn: () =>
+    mutationFn: (c?: DeployChoices) =>
       api<BlueprintPlan>(`/api/blueprints/${pick}/plan/`, {
         method: "POST",
-        body: JSON.stringify(target()),
+        body: JSON.stringify(target(c)),
       }),
     onSuccess: (p) => {
       setPlan(p)
@@ -291,8 +335,16 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
   const next = () => {
     setConflict(null)
     const following = steps.at(index + 1)
-    if (following === "review") review.mutate()
-    else if (following) setStep(following)
+    // Picks and adoptions belong to one review: other settings start over.
+    if (following === "review") {
+      setChoices(NO_CHOICES)
+      review.mutate(NO_CHOICES)
+    } else if (following) setStep(following)
+  }
+  const choose = (c: DeployChoices) => {
+    setConflict(null)
+    setChoices(c)
+    review.mutate(c)
   }
   const back = () => {
     setConflict(null)
@@ -371,13 +423,20 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
               />
             ) : step === "settings" ? (
               <SettingsStep
+                site={site}
                 params={b.parameters}
                 values={values}
                 setValues={setValues}
                 errors={plan?.value_errors ?? {}}
               />
             ) : plan ? (
-              <ReviewStep plan={plan} conflict={conflict} />
+              <ReviewStep
+                plan={plan}
+                conflict={conflict}
+                choices={choices}
+                choose={choose}
+                busy={busy}
+              />
             ) : (
               <Loading />
             )}
@@ -426,7 +485,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                         disabled={busy}
                         onClick={() => {
                           setConflict(null)
-                          review.mutate()
+                          review.mutate(choices)
                         }}
                       >
                         {review.isPending ? "Checking…" : "Check again"}
@@ -691,11 +750,13 @@ function WhereStep({
 }
 
 function SettingsStep({
+  site,
   params,
   values,
   setValues,
   errors,
 }: {
+  site: string | null
   params: BlueprintParameter[]
   values: Record<string, string | boolean>
   setValues: (v: Record<string, string | boolean>) => void
@@ -709,6 +770,7 @@ function SettingsStep({
         <ParameterField
           key={p.name}
           param={p}
+          site={site}
           value={values[p.name] ?? (p.type === "boolean" ? false : "")}
           help={fillHelp(p.help, values, params)}
           onChange={(v) => set(p.name, v)}
@@ -742,12 +804,14 @@ export function fillHelp(
 
 function ParameterField({
   param: p,
+  site,
   value,
   help,
   onChange,
   error,
 }: {
   param: BlueprintParameter
+  site: string | null
   value: string | boolean
   help: string
   onChange: (v: string | boolean) => void
@@ -779,6 +843,7 @@ function ParameterField({
     return (
       <ObjectParameter
         param={p}
+        site={site}
         help={help}
         value={value as string}
         onChange={onChange}
@@ -809,6 +874,54 @@ function ParameterField({
 }
 
 function ObjectParameter({
+  param: p,
+  site,
+  help,
+  value,
+  onChange,
+  error,
+}: {
+  param: BlueprintParameter
+  site: string | null
+  help: string
+  value: string
+  onChange: (v: string) => void
+  error?: string
+}) {
+  // An object at the target site: the shared pickers, narrowed to the site
+  // (VLANs and prefixes without a site are offered too).
+  const pickerProps = {
+    label: p.label,
+    required: true,
+    value: value || null,
+    onChange: (v: string | null) => onChange(v ?? ""),
+    hint: help || undefined,
+    error,
+  }
+  if (p.object === "device")
+    return <DevicePicker {...pickerProps} siteId={site} allSites />
+  if (p.object === "vlan" || p.object === "prefix") {
+    const near = site
+      ? { initialFilters: { site }, preferQuery: `site=${site}` }
+      : {}
+    return p.object === "vlan" ? (
+      <VlanPicker {...pickerProps} {...near} allSites />
+    ) : (
+      <PrefixPicker {...pickerProps} {...near} allSites />
+    )
+  }
+  return (
+    <CatalogParameter
+      param={p}
+      help={help}
+      value={value}
+      onChange={onChange}
+      error={error}
+    />
+  )
+}
+
+function CatalogParameter({
   param: p,
   help,
   value,
@@ -848,12 +961,20 @@ function ObjectParameter({
 function ReviewStep({
   plan,
   conflict,
+  choices,
+  choose,
+  busy,
 }: {
   plan: BlueprintPlan
   conflict: string | null
+  choices: DeployChoices
+  choose: (c: DeployChoices) => void
+  busy: boolean
 }) {
   const problems =
     plan.errors.length + plan.objects.filter((o) => o.errors.length).length
+  const picks = plan.objects.filter((o) => o.picked)
+  const also = countsText(plan.counts)
   return (
     <div className="space-y-4">
       {conflict && (
@@ -875,7 +996,8 @@ function ReviewStep({
       <div className="flex items-center gap-2 text-sm">
         <span className="font-medium">Makes</span>
         <span className="text-muted-foreground">
-          {plan.summary_text || "nothing"}
+          {plan.summary_text || "nothing new"}
+          {also && ` · ${also.toLowerCase()}`}
         </span>
         {problems > 0 && (
           <Badge variant="destructive" className="ml-auto">
@@ -888,33 +1010,151 @@ function ReviewStep({
           {e.where}: {e.message}
         </p>
       ))}
+      {picks.length > 0 && (
+        <PicksSection
+          picks={picks}
+          choices={choices}
+          choose={choose}
+          busy={busy}
+        />
+      )}
       {groupByKind(plan.objects).map(([kind, rows]) => (
         <section key={kind} className="space-y-1.5">
           <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
             {KIND_TITLE[kind] ?? kind} · {rows.length}
           </h3>
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {rows.map((o) => (
-              <li key={o.where} className="px-3 py-2 text-[13px]">
-                <div className="flex items-baseline gap-3">
-                  <span className="font-medium whitespace-nowrap">
-                    {o.name}
-                  </span>
-                  <span className="min-w-0 break-words text-muted-foreground">
-                    {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
-                  </span>
-                </div>
-                {o.errors.map((e) => (
-                  <p key={e} className="mt-0.5 text-[12px] text-destructive">
-                    {e}
-                  </p>
-                ))}
-              </li>
-            ))}
+            {rows.map((o) => {
+              const chosen = choices.adopt.includes(o.where)
+              return (
+                <li key={o.where} className="px-3 py-2 text-[13px]">
+                  <div className="flex items-baseline gap-3">
+                    <span className="font-medium whitespace-nowrap">
+                      {o.name}
+                    </span>
+                    <DeployRoleBadge role={o.role} />
+                    <span className="min-w-0 flex-1 break-words text-muted-foreground">
+                      {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
+                    </span>
+                    {(o.adoptable || chosen) && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        className="shrink-0 self-center"
+                        disabled={busy}
+                        onClick={() =>
+                          choose(withAdopt(choices, o.where, !chosen))
+                        }
+                      >
+                        {chosen ? "Don't adopt" : "Adopt"}
+                      </Button>
+                    )}
+                  </div>
+                  {o.notes.map((n) => (
+                    <p
+                      key={n}
+                      className="mt-0.5 text-[12px] text-muted-foreground"
+                    >
+                      {n}
+                    </p>
+                  ))}
+                  {o.errors.map((e) => (
+                    <p key={e} className="mt-0.5 text-[12px] text-destructive">
+                      {e}
+                    </p>
+                  ))}
+                </li>
+              )
+            })}
           </ul>
         </section>
       ))}
     </div>
+  )
+}
+
+/** The values picked for you - next free prefixes, addresses, VIDs - each
+ * one editable: type a free value of your own and the review checks it. */
+function PicksSection({
+  picks,
+  choices,
+  choose,
+  busy,
+}: {
+  picks: BlueprintPlanObject[]
+  choices: DeployChoices
+  choose: (c: DeployChoices) => void
+  busy: boolean
+}) {
+  return (
+    <section className="space-y-1.5">
+      <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+        Picked for you · {picks.length}
+      </h3>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {picks.map((o) => (
+          <PickRow
+            // A fresh review starts the field over at its new value.
+            key={`${o.where}:${o.picked?.value}`}
+            row={o}
+            disabled={busy}
+            onSet={(v) => choose(withOverride(choices, o.where, v, o.picked))}
+          />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function PickRow({
+  row,
+  disabled,
+  onSet,
+}: {
+  row: BlueprintPlanObject
+  disabled: boolean
+  onSet: (v: string) => void
+}) {
+  const picked = row.picked!
+  const [draft, setDraft] = useState(picked.value)
+  const commit = () => {
+    if (draft.trim() !== picked.value) onSet(draft)
+  }
+  return (
+    <li className="flex items-center gap-3 px-3 py-1.5 text-[13px]">
+      <span className="w-28 shrink-0 whitespace-nowrap text-muted-foreground">
+        {KIND_ONE[row.kind] ?? row.kind}
+      </span>
+      <Input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur()
+        }}
+        disabled={disabled}
+        aria-label={`Value for ${row.where}`}
+        className="h-7 w-44 font-mono text-[12px]"
+      />
+      <span className="min-w-0 truncate text-muted-foreground">
+        {picked.override
+          ? picked.within
+            ? `Your value, in ${picked.within}`
+            : "Your value"
+          : `Next free in ${picked.within}`}
+      </span>
+      {picked.override && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="ml-auto shrink-0"
+          disabled={disabled}
+          onClick={() => onSet("")}
+        >
+          Pick for me
+        </Button>
+      )}
+    </li>
   )
 }
 

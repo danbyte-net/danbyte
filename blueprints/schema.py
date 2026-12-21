@@ -47,7 +47,13 @@ OBJECT_TYPES = {
     "racktype": "Rack type",
     "vlangroup": "VLAN group",
     "vrf": "VRF",
+    # Objects at the target site, not catalog rows (blueprints.lookup).
+    "device": "Device",
+    "vlan": "VLAN",
+    "prefix": "Prefix",
 }
+#: Object parameter types that pick an object at the target site.
+SITE_OBJECT_TYPES = ("device", "vlan", "prefix")
 #: Names the engine fills in; a parameter may not take them.
 BUILT_INS = ("site", "location", "index")
 
@@ -67,7 +73,10 @@ class BlueprintError(Exception):
 
 # ── Kinds ────────────────────────────────────────────────────────────────
 
-# Field kinds: str, int, bool, num, catalog:<slug>, ref:<kind>, end, iface.
+# Field kinds: str, int, bool, num, catalog:<slug>, ref:<kind>, end, iface,
+# from:<kind> (next free, blueprints.allocate). A ref field also takes
+# ``{existing: <name>}``, an end or iface ``{existing: {...}}``
+# (blueprints.lookup).
 KINDS: dict[str, dict[str, str]] = {
     "rack": {
         "name": "str", "role": "catalog:rackrole", "rack_type": "catalog:racktype",
@@ -90,16 +99,18 @@ KINDS: dict[str, dict[str, str]] = {
     },
     "vlan": {
         "vid": "int", "name": "str", "group": "catalog:vlangroup",
-        "status": "catalog:status", "description": "str",
+        "status": "catalog:status", "description": "str", "from": "from:vlan",
     },
     "prefix": {
         "prefix": "str", "vrf": "catalog:vrf", "vlan": "ref:vlan",
-        "status": "catalog:status", "description": "str",
+        "status": "catalog:status", "description": "str", "from": "from:prefix",
+        "length": "int",
     },
     "ip": {
         "address": "str", "prefix": "ref:prefix", "interface": "iface",
         "status": "catalog:status",
         "role": "catalog:iprole", "dns_name": "str", "description": "str",
+        "from": "from:ip",
     },
 }
 REQUIRED: dict[str, tuple[str, ...]] = {
@@ -107,10 +118,18 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "device": ("name", "device_type", "role"),
     "interface": ("device", "name", "type"),
     "cable": ("a", "b"),
-    "vlan": ("vid", "name"),
-    "prefix": ("prefix",),
-    "ip": ("address",),
+    "vlan": ("name",),
+    "prefix": (),
+    "ip": (),
 }
+#: Exactly one of these: a value given, or one picked (``from``).
+ONE_OF: dict[str, tuple[str, str]] = {
+    "vlan": ("vid", "from"),
+    "prefix": ("prefix", "from"),
+    "ip": ("address", "from"),
+}
+#: Kinds an entry may adopt when the object already exists (blueprints.adopt).
+ADOPTABLE = ("rack", "device", "interface", "vlan", "prefix", "ip")
 #: How the review names a kind, one and many.
 KIND_LABELS = {
     "rack": ("rack", "racks"),
@@ -137,6 +156,8 @@ class Step:
     where: str
     ref: str = ""
     fields: dict = field(default_factory=dict)
+    #: ``adopt: true``: take an object that already exists instead of failing.
+    adopt: bool = False
 
 
 # ── Reading YAML safely ──────────────────────────────────────────────────
@@ -593,7 +614,8 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
         if not isinstance(spec, dict):
             errors.append({"where": where, "message": "Give the fields as a mapping."})
             continue
-        allowed = set(KINDS[kind]) | {"ref", "count", "when"}
+        allowed = set(KINDS[kind]) | {"ref", "count", "when"} | (
+            {"adopt"} if kind in ADOPTABLE else set())
         unknown = sorted(set(spec) - allowed)
         if unknown:
             errors.append({"where": where, "message":
@@ -622,7 +644,15 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
                 fields = {}
                 for fname, ftype in KINDS[kind].items():
                     raw = spec.get(fname)
-                    if ftype == "end":
+                    if ftype.startswith("from:"):
+                        fields[fname] = None if raw is None else _render_from(
+                            ftype[5:], raw, local, refs)
+                    elif ftype.startswith("ref:") and isinstance(raw, dict):
+                        fields[fname] = _render_existing(raw, local, fname)
+                    elif ftype in ("end", "iface") and isinstance(raw, dict) \
+                            and "existing" in raw:
+                        fields[fname] = _render_existing_port(ftype, raw, local, fname)
+                    elif ftype == "end":
                         fields[fname] = None if raw is None else _render_mapping(
                             raw, local, fname, ("device", "port", "kind"), ("device", "port"))
                         end = fields[fname]
@@ -639,7 +669,9 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
                 for fname in REQUIRED[kind]:
                     if fields.get(fname) in (None, ""):
                         raise RenderError(f"{fname} is required.")
+                _check_one_of(kind, fields)
                 _check_refs(kind, fields, refs)
+                adopt = _flag(spec.get("adopt"), local, "adopt") if "adopt" in spec else False
                 if ref:
                     if ref in refs:
                         raise RenderError(f"ref {ref} is used twice.")
@@ -647,7 +679,7 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
             except RenderError as exc:
                 errors.append({"where": label, "message": str(exc)})
                 continue
-            steps.append(Step(kind=kind, where=label, ref=ref, fields=fields))
+            steps.append(Step(kind=kind, where=label, ref=ref, fields=fields, adopt=adopt))
             if len(steps) > MAX_OBJECTS:
                 errors.append({"where": "objects", "message":
                                f"More than {MAX_OBJECTS} objects; split the blueprint."})
@@ -668,9 +700,132 @@ def _check_refs(kind, fields, refs):
         if v is None:
             continue
         if ftype.startswith("ref:"):
-            need(v, ftype[4:], fname)
+            if not isinstance(v, dict):  # {existing: ...} is looked up later
+                need(v, ftype[4:], fname)
         elif ftype in ("end", "iface"):
-            need(v["device"], "device", f"{fname}.device")
+            if not v.get("existing"):
+                need(v["device"], "device", f"{fname}.device")
+
+
+_SAMPLE_ID = "00000000-0000-4000-8000-000000000000"
+_RANGE_RE = re.compile(r"^\s*(\d{1,4})\s*-\s*(\d{1,4})\s*$")
+
+
+def _flag(raw, ctx, label) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    v = substitute(raw, ctx)
+    if isinstance(v, str) and v.lower() in ("true", "false"):
+        return v.lower() == "true"
+    if not isinstance(v, bool):
+        raise RenderError(f"{label} is true or false.")
+    return v
+
+
+def _text(value, ctx, label) -> str:
+    v = substitute(value, ctx)
+    if v is None or isinstance(v, (dict, list, bool)) or not str(v).strip():
+        raise RenderError(f"{label} is a name.")
+    return str(v).strip()[:255]
+
+
+def _render_existing(raw, ctx, label) -> dict:
+    """``{existing: <name or object parameter>}`` in a ref field."""
+    if set(raw) != {"existing"}:
+        raise RenderError(f"{label} is a ref, or {{existing: <name>}}.")
+    return {"existing": _text(raw["existing"], ctx, f"{label}.existing")}
+
+
+def _render_existing_port(ftype, raw, ctx, label) -> dict:
+    """``{existing: {device: <name>, port: <name>}}``: a port of a device
+    already at the site."""
+    if set(raw) != {"existing"}:
+        raise RenderError(f"{label}: existing goes on its own.")
+    keys = ("device", "port", "kind") if ftype == "end" else ("device", "name")
+    out = _render_mapping(raw["existing"], ctx, f"{label}.existing", keys, keys[:2])
+    if ftype == "end":
+        out["kind"] = out.get("kind") or "interface"
+        if out["kind"] not in PORT_KINDS:
+            raise RenderError(f"{label}.kind is one of {', '.join(PORT_KINDS)}.")
+    out["existing"] = True
+    return out
+
+
+def _is_uuid(text: str) -> bool:
+    try:
+        uuid.UUID(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_network(text: str) -> bool:
+    try:
+        ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return False
+    return "/" in text
+
+
+def _render_from(kind, raw, ctx, refs) -> dict:
+    """``from`` of a prefix, an address or a VLAN, as a plain dict:
+
+    * prefix / ip: a ref of an earlier prefix, a CIDR or an object parameter
+      (an existing prefix), or ``{existing: ...}``; a prefix also takes
+      ``{status: <slug>}`` or ``{tag: <slug>}``, a parent at the site.
+    * vlan: ``{group: <slug>}`` and/or ``{range: "100-199"}``.
+    """
+    if kind == "vlan":
+        if not isinstance(raw, dict) or not raw or set(raw) - {"group", "range"}:
+            raise RenderError('from is {group: <slug>} and/or {range: "100-199"}.')
+        out = {}
+        if "group" in raw:
+            out["group"] = _text(raw["group"], ctx, "from.group")
+        if "range" in raw:
+            m = _RANGE_RE.match(str(substitute(raw["range"], ctx)))
+            lo, hi = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+            if not m or not 1 <= lo <= hi <= 4094:
+                raise RenderError('from.range is two VIDs from 1 to 4094, like "100-199".')
+            out["range"] = [lo, hi]
+        return out
+    if isinstance(raw, dict):
+        allowed = {"existing", "status", "tag"} if kind == "prefix" else {"existing"}
+        if len(raw) != 1 or not set(raw) <= allowed:
+            raise RenderError(f"from takes one of {', '.join(sorted(allowed))}.")
+        (key, value), = raw.items()
+        return {key: _text(value, ctx, f"from.{key}")}
+    text = _text(raw, ctx, "from")
+    if text in refs:
+        if refs[text] != "prefix":
+            raise RenderError(f"from: {text} is a {refs[text]}, not a prefix.")
+        return {"ref": text}
+    if _is_uuid(text) or _is_network(text):
+        return {"existing": text}
+    raise RenderError(f"from: no earlier prefix has ref {text}; give a ref, a CIDR "
+                      "or {existing: ...}.")
+
+
+def _check_one_of(kind, fields):
+    pair = ONE_OF.get(kind)
+    if pair:
+        given, picked = (fields.get(k) not in (None, "") for k in pair)
+        if given == picked:
+            raise RenderError(f"Give {pair[0]} or from, not both." if given
+                              else f"{pair[0]} is required, or from to pick one.")
+    if kind == "prefix":
+        if fields.get("from") and fields.get("length") is None:
+            raise RenderError("length is required with from.")
+        if fields.get("length") is not None and not fields.get("from"):
+            raise RenderError("length goes with from.")
+        n = fields.get("length")
+        if n is not None and not 1 <= n <= 128:
+            raise RenderError("length is from 1 to 128.")
+    if kind == "ip" and fields.get("from") and fields.get("prefix"):
+        raise RenderError("from already names the prefix; leave prefix out.")
+    if kind == "vlan":
+        group = (fields.get("from") or {}).get("group")
+        if group and fields.get("group") and group != fields["group"]:
+            raise RenderError("Give the group once: in from or in group.")
 
 
 def summarise(steps: list[Step]) -> dict:
@@ -706,7 +861,8 @@ def _sample(p: dict):
     if t == "ip":
         return "10.0.0.1/24"
     if t == "object":
-        return {"id": "sample", "name": "sample", "slug": "sample"}
+        # An id, so `from: "{{ parent }}"` reads as an existing object.
+        return {"id": _SAMPLE_ID, "name": "sample", "slug": "sample"}
     return "x"
 
 

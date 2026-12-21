@@ -158,6 +158,11 @@ class _TargetSerializer(serializers.Serializer):
     location_id = serializers.UUIDField(required=False, allow_null=True)
     values = serializers.DictField(required=False)
     token = serializers.CharField(required=False, allow_blank=True)
+    #: Values typed in place of the review's picks, by the row's ``where``.
+    overrides = serializers.DictField(required=False)
+    #: Rows whose clash the person chose to adopt, by ``where``.
+    adopt = serializers.ListField(child=serializers.CharField(max_length=200),
+                                  required=False, max_length=500)
 
 
 class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
@@ -219,6 +224,8 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             location = Location.objects.filter(pk=data["location_id"], tenant=tenant).first()
             if location is None:
                 raise ValidationError({"location_id": f"Pick a location at {site.name}."})
+        self._choices = {"overrides": data.get("overrides") or {},
+                         "adopt": data.get("adopt") or []}
         return tenant, site, location, data.get("values") or {}, data.get("token") or ""
 
     @extend_schema(
@@ -251,7 +258,8 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     def plan(self, request, pk=None):
         blueprint = self.get_object()
         tenant, site, location, values, _token = self._target(request)
-        result = engine.run(request, tenant, blueprint, site, location, values)
+        result = engine.run(request, tenant, blueprint, site, location, values,
+                            **self._choices)
         return Response(result.as_dict())
 
     @extend_schema(
@@ -265,7 +273,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         tenant, site, location, values, token = self._target(request)
         try:
             result = engine.run(request, tenant, blueprint, site, location, values,
-                                commit=True, token=token)
+                                commit=True, token=token, **self._choices)
         except engine.Conflict as conflict:
             return Response(
                 {"detail": conflict.reason, "reason": conflict.reason,

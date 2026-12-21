@@ -16,6 +16,7 @@ import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
 import { CodeEditor } from "@/components/code-editor"
 import { Badge } from "@/components/ui/badge"
+import { DeployRoleBadge } from "@/components/blueprints/deploy-role"
 import type { SimpleColumn } from "@/components/ui/simple-table"
 import { KIND_ONE } from "@/components/blueprints/kinds"
 
@@ -72,6 +73,11 @@ const OBJECT_COLUMNS: SimpleColumn<BlueprintDeploymentObject>[] = [
     ),
   },
   { id: "name", header: "Object", cell: (o) => <ObjectName o={o} /> },
+  {
+    id: "role",
+    header: "Role",
+    cell: (o) => <DeployRoleBadge role={o.role} />,
+  },
   {
     id: "ref",
     header: "Ref",
@@ -160,7 +166,7 @@ function Body({ d }: { d: BlueprintDeployment }) {
             <EmptyState title="Made nothing." />
           ) : (
             <OverviewTable
-              title="Made"
+              title="Objects"
               count={objects.length}
               columns={OBJECT_COLUMNS}
               data={objects}
