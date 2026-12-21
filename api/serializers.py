@@ -9181,7 +9181,17 @@ class DeviceRoleMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name", "slug", "color", "icon", "is_patch_panel", "has_fov"]
 
 
-class DeviceRoleSerializer(TaggableSerializerMixin, CustomFieldsSerializerMixin, NumIdModelSerializer):
+class DeviceRolePickerSerializer(OwningSiteSerializerMixin, DeviceRoleMiniSerializer):
+    """``?picker=1``: the mini shape plus its scope, so a picker tells a
+    global role from a site's local one."""
+
+    class Meta(DeviceRoleMiniSerializer.Meta):
+        fields = [*DeviceRoleMiniSerializer.Meta.fields, "owning_site"]
+
+
+class DeviceRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                           TaggableSerializerMixin, CustomFieldsSerializerMixin,
+                           NumIdModelSerializer):
     cf_model = "devicerole"
     slug = serializers.SlugField(required=False, allow_blank=True)
     config_template = serializers.SerializerMethodField()
@@ -9217,7 +9227,8 @@ class DeviceRoleSerializer(TaggableSerializerMixin, CustomFieldsSerializerMixin,
                   "has_fov", "topology_photo_size",
                   "description", "custom_fields", "tags", "tag_ids",
                   "config_template", "config_template_id",
-                  "device_count", "vm_count", "created_at", "updated_at"]
+                  "device_count", "vm_count", "owning_site", "owning_site_id",
+                  "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "device_count", "vm_count",
                             "created_at", "updated_at"]
 
@@ -9265,16 +9276,19 @@ class PlatformGroupSerializer(NumIdModelSerializer):
                             "created_at", "updated_at"]
 
 
-class PlatformMiniSerializer(NumIdModelSerializer):
+class PlatformMiniSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
+    """The ``?picker=1`` shape, with its scope (Global or a site's local)."""
+
     lifecycle_state = serializers.ReadOnlyField()
 
     class Meta:
         model = Platform
         fields = ["id", "name", "slug",
-                  "release_date", "end_of_support", "lifecycle_state"]
+                  "release_date", "end_of_support", "lifecycle_state", "owning_site"]
 
 
-class PlatformSerializer(TaggableSerializerMixin, NumIdModelSerializer):
+class PlatformSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                         TaggableSerializerMixin, NumIdModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True)
     group = PlatformGroupMiniSerializer(read_only=True)
     group_id = TenantScopedPrimaryKeyRelatedField(
@@ -9353,7 +9367,8 @@ class PlatformSerializer(TaggableSerializerMixin, NumIdModelSerializer):
                   "version_pattern", "license", "purl_template", "cpe_template",
                   "description", "tags", "tag_ids", *LIFECYCLE_FIELDS,
                   "eol", "effective_release", "effective_end", "effective_source",
-                  "device_count", "vm_count", "created_at", "updated_at"]
+                  "device_count", "vm_count", "owning_site", "owning_site_id",
+                  "permissions", "created_at", "updated_at"]
         read_only_fields = ["id", "device_count", "vm_count", "lifecycle_state", "eol",
                             "created_at", "updated_at"]
 
@@ -11918,7 +11933,8 @@ class ConfigBundleSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "numid", "created_at", "updated_at"]
 
 
-class LabelTemplateSerializer(NumIdModelSerializer):
+class LabelTemplateSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                              NumIdModelSerializer):
     """A printable per-object label template (Jinja2 HTML + QR, sized in mm)."""
 
     object_type_label = serializers.SerializerMethodField()
@@ -11994,6 +12010,7 @@ class LabelTemplateSerializer(NumIdModelSerializer):
                   "qr_enabled", "qr_content", "qr_size_mm", "is_default",
                   "device_type_ids", "role_ids",
                   "device_types_detail", "roles_detail",
+                  "owning_site", "owning_site_id", "permissions",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "object_type_label", "device_types_detail",
                             "roles_detail", "created_at", "updated_at"]

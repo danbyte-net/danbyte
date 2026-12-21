@@ -50,7 +50,8 @@ class CatalogTests(ProfileBase):
                          [{"label": "RDS", "from": "RDS HR", "inherited": True}])
         self.assertEqual(eff["custom_field"][0]["value"], "Night")
         picker = self.ok(self.client.get(f"{PROFILES}?picker=1"))["results"]
-        self.assertEqual(set(picker[0]), {"id", "name", "slug", "color", "path", "numid"})
+        self.assertEqual(set(picker[0]),
+                         {"id", "name", "slug", "color", "path", "numid", "owning_site"})
         names = [r["name"] for r in self.ok(self.client.get(f"{PROFILES}?parent={pid}"))["results"]]
         self.assertEqual(names, ["RDS HR Night"])
         self.ok(self.client.delete(f"{PROFILES}{child['id']}/"), 204)

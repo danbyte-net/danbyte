@@ -404,6 +404,11 @@ def check_applies(profile, host) -> None:
         raise ProfileError(f"{profile.name} is not for devices.")
     if host_slug(host) == "virtualmachine" and not profile.applies_to_vms:
         raise ProfileError(f"{profile.name} is not for virtual machines.")
+    from .locality import host_problem
+
+    why = host_problem(profile, host)
+    if why:
+        raise ProfileError(why)
 
 
 def assign(profile, host, *, position=None, user=None):

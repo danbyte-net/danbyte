@@ -40,6 +40,7 @@ from core.tags import TAGS, tags_of
 from customization.models import CustomField, CustomFieldGroup
 from routing.models import RoutingKeychain
 from .catalog_slug import check_name_and_slug
+from .catalog_copies import COPY_ACTIONS, LocalCopyMixin
 from .bulk_delete import MAX_IDS, SafeBulkDeleteMixin, bulk_ids
 from .bulk_edit import BulkEditMixin, BulkEditSpec
 from .text_versions import TemplateCheckMixin, TextVersionsMixin
@@ -759,6 +760,20 @@ class TenantScopedViewSet(RBACViewSetMixin, viewsets.ModelViewSet):
             )
 
 
+def usable_at_filter(request, qs):
+    """``?usable_at=<site id>``: the entries a row at that site may use -
+    global ones and that site's local ones. What a form's picker offers for
+    an object at a site; a filter, never wider than the reader's grants."""
+    raw = request.query_params.get("usable_at") if request is not None else None
+    if not raw:
+        return qs
+    try:
+        site_pk = uuid.UUID(str(raw))
+    except ValueError:
+        raise ValidationError({"usable_at": "A site id."}) from None
+    return qs.filter(Q(owning_site__isnull=True) | Q(owning_site_id=site_pk))
+
+
 class CatalogLocalityMixin:
     """Local/global behavior for catalog viewsets (enhanced site separation).
 
@@ -774,7 +789,7 @@ class CatalogLocalityMixin:
     def get_queryset(self):
         # Every row names its owning site; join it rather than fetch it per
         # row of a site-local catalog (#444).
-        return super().get_queryset().select_related("owning_site")
+        return usable_at_filter(self.request, super().get_queryset().select_related("owning_site"))
 
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
@@ -820,9 +835,15 @@ class CatalogLocalityMixin:
         self._require_unscoped_change(request)
         obj = self.get_object()
         self._guard_locality_change(obj)
+        self.check_locality_change(obj, None)
         obj.owning_site = None
         obj.save()
         return Response(self.get_serializer(obj).data)
+
+    def check_locality_change(self, obj, site) -> None:
+        """Hook run before promote (``site`` None) or assign-site moves
+        ``obj``: raise ``ValidationError`` to refuse, or adjust ``obj``.
+        Default: nothing."""
 
     @action(detail=True, methods=["post"], url_path="assign-site")
     def assign_site(self, request, pk=None):
@@ -844,6 +865,7 @@ class CatalogLocalityMixin:
                 site = None
             if site is None:
                 raise ValidationError({"site_id": "Not a site of this entry's tenant."})
+        self.check_locality_change(obj, site)
         obj.owning_site = site
         obj.save()
         return Response(self.get_serializer(obj).data)
@@ -9342,16 +9364,23 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
 
 # ─── Device roles + platforms ────────────────────────────────────────────────
-class DeviceRoleViewSet(TenantScopedViewSet):
+class DeviceRoleViewSet(LocalCopyMixin, CatalogLocalityMixin, TenantScopedViewSet):
+    """Device roles - global, or local to a site under enhanced site
+    separation (CatalogLocalityMixin); a global role is copied to a site with
+    ``copy`` (api.catalog_copies)."""
+
     queryset = DeviceRole.objects.all().order_by(NATURAL_NAME)
     serializer_class = DeviceRoleSerializer
     pagination_class = StandardPagination
+    rbac_action_map = {**COPY_ACTIONS}
+    copy_fields = ("color", "icon", "has_fov", "is_patch_panel", "topology_photo_size",
+                   "config_template", "description")
 
     def get_serializer_class(self):
         if self.action == "list" and self.request and \
                 self.request.query_params.get("picker") == "1":
-            from .serializers import DeviceRoleMiniSerializer
-            return DeviceRoleMiniSerializer
+            from .serializers import DeviceRolePickerSerializer
+            return DeviceRolePickerSerializer
         return DeviceRoleSerializer
 
     def get_queryset(self):
@@ -9374,7 +9403,8 @@ class DeviceRoleViewSet(TenantScopedViewSet):
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
         self._slug(serializer, tenant)
-        serializer.save(tenant=tenant)
+        serializer.save(
+            tenant=tenant, **self._site_default_kwargs(serializer, field_name="owning_site"))
 
     def perform_update(self, serializer):
         self._slug(serializer, self._tenant_or_403())
@@ -12071,14 +12101,20 @@ class ExportTemplateViewSet(
 
 
 class LabelTemplateViewSet(
-    TextVersionsMixin, TemplateCheckMixin, BulkEditMixin, TenantScopedViewSet
+    LocalCopyMixin, CatalogLocalityMixin, TextVersionsMixin, TemplateCheckMixin,
+    BulkEditMixin, TenantScopedViewSet,
 ):
     """Printable per-object label templates (Jinja2 HTML + QR, sized in mm).
 
     CRUD, plus ``fields`` (token reference for the editor), ``preview`` (render an
     unsaved draft against a sample object), and ``render`` (render the saved
     template against a set of objects for the print sheet). All rendering is
-    tenant-scoped and sandboxed.
+    tenant-scoped and sandboxed, and runs as the person who prints: a
+    template never reads more than its reader may view.
+
+    Global, or local to a site under enhanced site separation
+    (CatalogLocalityMixin, ``copy`` in api.catalog_copies). The default flag
+    is per scope: a site's local default and the global one.
     """
 
     queryset = LabelTemplate.objects.all().order_by(NATURAL_NAME)
@@ -12088,7 +12124,70 @@ class LabelTemplateViewSet(
     bulk_edit = BulkEditSpec(fields=("qr_enabled", "description"), tags=False)
     versions_field = "template_html"
     check_field = "template_html"
-    rbac_action_map = {**BulkEditMixin.rbac_action_map, "validate_template": "view"}
+    rbac_action_map = {**BulkEditMixin.rbac_action_map, "validate_template": "view",
+                       **COPY_ACTIONS}
+    copy_fields = ("object_type", "description", "width_mm", "height_mm", "margin_mm",
+                   "template_html", "css", "qr_enabled", "qr_content", "qr_size_mm")
+
+    def perform_create(self, serializer):
+        tenant = self._tenant_or_403()
+        extra = self._site_default_kwargs(serializer, field_name="owning_site")
+        self._check_targets(serializer, tenant, extra)
+        serializer.save(tenant=tenant, **extra)
+
+    def perform_update(self, serializer):
+        self._check_targets(serializer, self._tenant_or_403(), {})
+        serializer.save()
+
+    @staticmethod
+    def _check_targets(serializer, tenant, extra) -> None:
+        """Under site separation a template's device types and roles are
+        usable where it is: global ones, or its own site's."""
+        from core.effective_settings import separation_enabled
+
+        from .catalog_copies import usable_at
+
+        if not separation_enabled(tenant):
+            return
+        data, inst = serializer.validated_data, serializer.instance
+        site = extra.get("owning_site", data.get(
+            "owning_site", inst.owning_site if inst is not None else None))
+        site_pk = getattr(site, "pk", None)
+        errors = {}
+        for key, field in (("device_types", "device_type_ids"), ("roles", "role_ids")):
+            rows = data.get(key)
+            if rows is None:
+                rows = list(getattr(inst, key).all()) if inst is not None else []
+            bad = sorted(str(r) for r in rows if not usable_at(r, site_pk))
+            if bad:
+                errors[field] = f"Local to another site: {', '.join(bad)}."
+        if errors:
+            raise ValidationError(errors)
+
+    def check_locality_change(self, obj, site) -> None:
+        from core.effective_settings import separation_enabled
+
+        from .catalog_copies import usable_at
+
+        site_pk = getattr(site, "pk", None)
+        if separation_enabled(obj.tenant):
+            bad = sorted(str(r) for r in [*obj.device_types.all(), *obj.roles.all()]
+                         if not usable_at(r, site_pk))
+            if bad:
+                raise ValidationError(
+                    {"site_id": f"Targets local to another site: {', '.join(bad)}."})
+        # A default belongs to its scope: moving it would replace the new
+        # scope's default without anyone choosing that.
+        obj.is_default = False
+
+    def copy_related(self, origin, copy, site) -> None:
+        from .catalog_copies import usable_at
+
+        copy.device_types.set([d for d in origin.device_types.all() if usable_at(d, site.pk)])
+        copy.roles.set([r for r in origin.roles.all() if usable_at(r, site.pk)])
+        if self.request.user.is_authenticated:
+            copy.created_by = self.request.user
+            copy.save(update_fields=["created_by"])
 
     def check_environment(self):
         # The environment LabelTemplateSerializer checks a body with.

@@ -15,6 +15,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { scopeColumn } from "@/components/local-catalog"
 import {
   ProfileStateBadge,
   profileStateLabel,
@@ -26,6 +27,7 @@ import {
 export type DeviceProfileColumnId =
   | "numid"
   | "name"
+  | "scope"
   | "parent"
   | "applies_to"
   | "groups"
@@ -38,6 +40,7 @@ export type DeviceProfileColumnId =
 const CANONICAL_ORDER: DeviceProfileColumnId[] = [
   "numid",
   "name",
+  "scope",
   "parent",
   "applies_to",
   "groups",
@@ -57,6 +60,8 @@ export interface DeviceProfileColumnOpts<
   selection?: boolean
   /** Leading "#" numid column - gate on `useMe().humanIds`. */
   humanIds?: boolean
+  /** Global / Local column - gate on `useMe().siteSeparation`. */
+  scope?: boolean
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -81,6 +86,7 @@ export function buildDeviceProfileColumns<
 >(opts: DeviceProfileColumnOpts<T> = {}): ColumnDef<T, unknown>[] {
   const omit = new Set(opts.omit ?? [])
   if (!opts.humanIds) omit.add("numid")
+  if (!opts.scope) omit.add("scope")
   const keep = (id: DeviceProfileColumnId) =>
     !omit.has(id) && (!opts.include || opts.include.includes(id))
 
@@ -184,6 +190,7 @@ export function buildDeviceProfileColumns<
       ),
       meta: { label: "Children", defaultHidden: true },
     }),
+    scope: () => scopeColumn<T>(),
     description: () => ({
       id: "description",
       accessorKey: "description",

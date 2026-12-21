@@ -177,7 +177,7 @@ class CatalogLocalityTests(_Catalogs):
         self.assertEqual(types, {str(self.dt.id), str(self.dt_a.id)})
         tags = self._ids("/api/tags/")
         self.assertEqual(tags, {str(self.tag.id), str(self.tag_a.id)})
-        # Tenant-wide catalogs without locality read in full.
+        # Another tenant's device role is never offered.
         self.assertIn(str(self.role.id), self._ids("/api/device-roles/?picker=1"))
         self.assertNotIn(str(self.role2.id), self._ids("/api/device-roles/?picker=1"))
 
@@ -189,8 +189,10 @@ class CatalogLocalityTests(_Catalogs):
         # grant (separation on) covers only its own sites' local tags.
         self.assertIn(self.client.patch(
             f"/api/tags/{self.tag.id}/", {"name": "x"}, format="json").status_code, (403, 404))
-        self.assertEqual(self.client.patch(
-            f"/api/device-roles/{self.role.id}/", {"name": "x"}, format="json").status_code, 403)
+        # A global device role too (local or global since 0.22).
+        self.assertIn(self.client.patch(
+            f"/api/device-roles/{self.role.id}/", {"name": "x"}, format="json").status_code,
+            (403, 404))
         self.tag.refresh_from_db()
         self.assertEqual(self.tag.name, "prod")
         self.assertEqual(self.client.patch(

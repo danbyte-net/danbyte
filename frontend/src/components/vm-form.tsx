@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
 import { useDefaultSite } from "@/lib/use-working-site"
+import { useMe } from "@/lib/use-me"
+import { quickAddScope, scopedOptions } from "@/lib/locality"
 import { toast } from "sonner"
 
 import {
@@ -99,6 +101,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
     vm?.device?.id ?? null
   )
   const [siteId, setSiteId] = useState<string | null>(vm?.site?.id ?? null)
+  const { siteSeparation, editableSites } = useMe()
   const [roleId, setRoleId] = useState<string | null>(vm?.role?.id ?? null)
   const [platformId, setPlatformId] = useState<string | null>(
     vm?.platform?.id ?? null
@@ -383,11 +386,12 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                 hint="optional"
                 value={roleId}
                 onChange={setRoleId}
-                options={(roles.data?.results ?? []).map((r) => ({
-                  value: r.id,
-                  label: r.name,
-                  color: r.color,
-                }))}
+                options={scopedOptions(
+                  roles.data?.results ?? [],
+                  siteId,
+                  siteSeparation,
+                  (r) => ({ color: r.color })
+                )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
@@ -397,6 +401,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                   <QuickAddDialog
                     title="New device role"
                     endpoint="/api/device-roles/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[
                       { name: "name", label: "Name", required: true },
                       {
@@ -420,10 +425,11 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                 hint="optional"
                 value={platformId}
                 onChange={setPlatformId}
-                options={(platforms.data?.results ?? []).map((p) => ({
-                  value: p.id,
-                  label: p.name,
-                }))}
+                options={scopedOptions(
+                  platforms.data?.results ?? [],
+                  siteId,
+                  siteSeparation
+                )}
                 noneLabel="No platform"
                 placeholder="Select a platform…"
                 searchPlaceholder="Search platforms…"
@@ -433,6 +439,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
                   <QuickAddDialog
                     title="New platform"
                     endpoint="/api/platforms/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[{ name: "name", label: "Name", required: true }]}
                     onCreated={(p) => {
                       qc.invalidateQueries({ queryKey: ["platforms-picker"] })

@@ -40,22 +40,31 @@ from rest_framework.response import Response
 
 from api.applications_api import _uuid_param
 from api.bulk_delete import SafeBulkDeleteMixin
+from api.catalog_copies import COPY_ACTIONS, LocalCopyMixin
 from api.cf_search import cf_text_q
 from api.models import ApplicationGroup, Device, Platform, VirtualMachine
 from api.natural import natural
 from api.serializers import (
     CustomFieldsSerializerMixin,
     NumIdModelSerializer,
+    ObjectPermsSerializerMixin,
+    OwningSiteSerializerMixin,
     TaggableSerializerMixin,
     TagSerializer,
     TenantScopedPrimaryKeyRelatedField,
 )
 from api.views import _get_active_tenant
-from api.viewsets import StandardPagination, TenantScopedViewSet, _all_n, _visible_n
+from api.viewsets import (
+    CatalogLocalityMixin,
+    StandardPagination,
+    TenantScopedViewSet,
+    _all_n,
+    _visible_n,
+)
 from core.models import Tag
 from core.tags import TAGS
 
-from . import engine
+from . import engine, locality
 from .models import (
     MAX_DEPTH,
     DeviceProfile,
@@ -86,18 +95,19 @@ def _ref(obj, *extra) -> dict | None:
     return out
 
 
-class DeviceProfileMiniSerializer(NumIdModelSerializer):
+class DeviceProfileMiniSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
     path = serializers.SerializerMethodField()
 
     class Meta:
         model = DeviceProfile
-        fields = ["id", "name", "slug", "color", "path"]
+        fields = ["id", "name", "slug", "color", "path", "owning_site"]
 
     def get_path(self, obj) -> str:
         return _path(obj)
 
 
 class DeviceProfileSerializer(
+    OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
     CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer,
 ):
     cf_model = "deviceprofile"
@@ -139,7 +149,8 @@ class DeviceProfileSerializer(
             "applies_to_devices", "applies_to_vms", "platform", "platform_id",
             "runbook_url", "notes", "application_groups", "application_group_ids",
             "add_tags", "add_tag_ids", "cf_values", "tags", "tag_ids", "custom_fields",
-            "assignment_count", "child_count", "effective", "created_at", "updated_at",
+            "assignment_count", "child_count", "effective", "owning_site", "owning_site_id",
+            "permissions", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -203,17 +214,6 @@ class DeviceProfileSerializer(
             if g.pk in seen:
                 raise serializers.ValidationError(f"{g.name} is listed twice.")
             seen.add(g.pk)
-        return value
-
-    def validate_add_tag_ids(self, value):
-        from core.effective_settings import separation_enabled
-
-        tenant = self._tenant()
-        if tenant is not None and separation_enabled(tenant):
-            local = [t.name for t in value if t.owning_site_id]
-            if local:
-                raise serializers.ValidationError(
-                    f"Site-local tags cannot go on a profile: {', '.join(local)}.")
         return value
 
     def _tenant(self):
@@ -382,8 +382,15 @@ def _refuse(exc: engine.ProfileError):
     return ValidationError({"profile_id": str(exc)})
 
 
-class DeviceProfileViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
-    rbac_action_map = {"bulk_delete": "delete", "preview": "view"}
+class DeviceProfileViewSet(LocalCopyMixin, CatalogLocalityMixin, SafeBulkDeleteMixin,
+                           TenantScopedViewSet):
+    """Device profiles - global, or local to a site under enhanced site
+    separation (``profiles.locality`` keeps what a profile names usable
+    where it can be assigned)."""
+
+    rbac_action_map = {"bulk_delete": "delete", "preview": "view", **COPY_ACTIONS}
+    copy_fields = ("description", "color", "parent", "applies_to_devices", "applies_to_vms",
+                   "platform", "runbook_url", "notes")
     queryset = DeviceProfile.objects.select_related("parent", "platform").order_by(natural("name"))
     serializer_class = DeviceProfileSerializer
     pagination_class = StandardPagination
@@ -439,11 +446,59 @@ class DeviceProfileViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
         _slug_for(serializer, tenant)
-        serializer.save(tenant=tenant)
+        extra = self._site_default_kwargs(serializer, field_name="owning_site")
+        self._check_scope(serializer, tenant, extra)
+        serializer.save(tenant=tenant, **extra)
 
     def perform_update(self, serializer):
-        _slug_for(serializer, self._tenant_or_403())
+        tenant = self._tenant_or_403()
+        _slug_for(serializer, tenant)
+        self._check_scope(serializer, tenant, {})
         serializer.save()
+
+    @staticmethod
+    def _check_scope(serializer, tenant, extra) -> None:
+        """What the profile names is usable where it is (profiles.locality):
+        the values this write sets, else the stored ones."""
+        data, inst = serializer.validated_data, serializer.instance
+        have = locality.stored(inst) if inst is not None else {}
+        site = extra.get("owning_site", data.get(
+            "owning_site", inst.owning_site if inst is not None else None))
+        cf = data.get("cf_values")
+        errors = locality.problems(
+            tenant, getattr(site, "pk", None),
+            parent=data.get("parent", have.get("parent")),
+            platform=data.get("platform", have.get("platform")),
+            tags=data.get("add_tags", have.get("tags", [])),
+            cf_keys=list(cf.keys()) if cf is not None else have.get("cf_keys", []),
+            profile=inst if inst is not None and "owning_site" in data else None,
+        )
+        if errors:
+            raise ValidationError(errors)
+
+    def check_locality_change(self, obj, site) -> None:
+        errors = locality.problems(obj.tenant, getattr(site, "pk", None),
+                                   profile=obj, **locality.stored(obj))
+        if errors:
+            raise ValidationError(errors)
+
+    def copy_related(self, origin, copy, site) -> None:
+        """The sections a site may use: its application groups, the tags and
+        custom-field values usable at the site."""
+        from api.catalog_copies import usable_at
+        from customization.models import CustomField
+
+        copy.add_tags.set([t for t in origin.add_tags.all() if usable_at(t, site.pk)])
+        keys = set(CustomField.objects.filter(
+            tenant_id=origin.tenant_id, key__in=list((origin.cf_values or {}).keys()),
+        ).filter(Q(owning_site__isnull=True) | Q(owning_site_id=site.pk))
+            .values_list("key", flat=True))
+        copy.cf_values = {k: v for k, v in (origin.cf_values or {}).items() if k in keys}
+        copy.save(update_fields=["cf_values"])
+        for row in origin.application_group_items.all():
+            DeviceProfileApplicationGroup.objects.create(
+                tenant_id=copy.tenant_id, profile=copy, group_id=row.group_id,
+                position=row.position)
 
     @staticmethod
     def _held(objects: int, children: int) -> str | None:

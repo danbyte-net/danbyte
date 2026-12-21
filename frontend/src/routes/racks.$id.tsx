@@ -124,7 +124,9 @@ function RackDetailBody({ rack: r }: { rack: Rack }) {
         )
       }
       actions={<ShowOnFloorPlan rackId={r.id} />}
-      exports={<PrintLabelMenuItem objectType="rack" ids={[r.id]} />}
+      exports={
+        <PrintLabelMenuItem objectType="rack" ids={[r.id]} siteId={r.site.id} />
+      }
       more={
         (syncType.item || move.item) && (
           <>

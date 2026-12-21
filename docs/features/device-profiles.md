@@ -164,10 +164,34 @@ A profile that is assigned anywhere, or has child profiles, cannot be deleted
 either: the 409 names the profiles. A deleted tag or custom field simply drops
 out of the profiles.
 
+## Local and global profiles
+
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a profile is **Global** or **Local - \<site\>** (`owning_site`, the
+**Scope** column and the badge on its page). A site editor creates profiles
+for their own site and changes only those; a global profile offers **Make a
+local copy**, which keeps the sections the site may use.
+
+What a profile writes must exist wherever it can be assigned, so:
+
+- a global profile names only global rows - its parent, platform, tags and
+  custom fields;
+- a local profile names global rows or its own site's;
+- a local profile is assigned only to devices and VMs at its site (`400`
+  naming the site otherwise), from the API, the device form and bulk
+  assign alike;
+- a profile can't be re-homed while it is assigned at another site or has
+  child profiles somewhere else, and a profile with a local parent can't be
+  promoted to global.
+
+A rack moved to another site stops with a reason while one of its devices
+carries a profile local to the old site.
+
 ## Permissions
 
-`deviceprofile` is a tenant-wide catalog a site role reads; changing a profile
-takes `change` on it. `deviceprofileassignment` belongs to its device's or
+`deviceprofile` is a catalog a site role reads; changing a profile takes
+`change` on it, and under site separation a site editor holds it for their
+own sites' local profiles. `deviceprofileassignment` belongs to its device's or
 VM's site, like an application group assignment, so a site editor assigns
 profiles on their own sites.
 
@@ -187,7 +211,7 @@ naming it, and the preview lists it first.
 
 | Endpoint | |
 |---|---|
-| `/api/device-profiles/` | CRUD. `?search=`, `?parent=`, `?application_group=`, `?device=`, `?virtual_machine=`, `?picker=1` (`{id, name, slug, color, path}`). `POST bulk-delete/`. Delete answers `409` while assigned or with children. |
+| `/api/device-profiles/` | CRUD. `?search=`, `?parent=`, `?application_group=`, `?device=`, `?virtual_machine=`, `?usable_at=<site id>`, `?picker=1` (`{id, name, slug, color, path, owning_site}`). `POST bulk-delete/`, `POST {id}/promote/`, `POST {id}/assign-site/`, `GET {id}/copy-sites/`, `POST {id}/copy/`. Delete answers `409` while assigned or with children. |
 | `/api/device-profiles/<id>/preview/` | `POST {device_id \| virtual_machine_id}`: per section what assigning would `create`, `change`, find `present` and `skip` (with the reason), plus `missing_permissions`. Nothing is written. |
 | `/api/device-profile-assignments/` | List, `POST` (assign → `{assignment, created}`), `PATCH` (`position` only), `DELETE` (unassign → `{removed, kept, moved}`). `?profile=`, `?device=`, `?virtual_machine=`. |
 | `/api/device-profile-assignments/set/` | `POST {device_id \| virtual_machine_id, profile_ids}`: the object's profiles become exactly the list, in its order. |

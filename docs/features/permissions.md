@@ -298,7 +298,12 @@ editor's own local entries under
 [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries).
 Module types became local or global in 0.21: a site editor role made while
 separation is on writes its sites' local module types; one made before keeps
-reading them only until it is made again.
+reading them only until it is made again. Device roles, platforms, device
+profiles and label templates followed in 0.22, the same way: a site editor
+role made while separation is on writes its sites' local entries; one made
+earlier gains that when it is made again. Upgrading changes no grant: an
+older role can't tell whether separation is still on, and with it off a
+site limit does not narrow a catalog.
 
 !!! note "Upgrading to 0.18"
     Site roles created earlier gain view on their sites, and the services, NAT
@@ -341,6 +346,9 @@ reading them only until it is made again.
     objects at their sites, site viewers read them. Built-in groups are
     unchanged: Administrator and Operator already plan through `*`,
     Read-only still cannot.
+    Writing local device roles, platforms, device profiles and label
+    templates is not added to earlier site editor roles: make the role again
+    while site separation is on.
 
 ### A group for every site
 
