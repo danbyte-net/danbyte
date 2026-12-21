@@ -869,6 +869,16 @@ class DocExamplesTests(Base):
                 / "docs" / "features" / "blueprints.md").read_text()
         return re.findall(r"```yaml\n(.*?)```", text, re.S)
 
+    def _examples(self):
+        """The blocks under ## Examples, in order."""
+        import re
+        from pathlib import Path
+
+        text = (Path(__file__).resolve().parent.parent
+                / "docs" / "features" / "blueprints.md").read_text()
+        section = text.split("\n## Examples\n", 1)[1].split("\n## ", 1)[0]
+        return re.findall(r"```yaml\n(.*?)```", section, re.S)
+
     def _type(self, model, ports):
         mfr = Manufacturer.objects.get(slug="cisco")
         dt = DeviceType.objects.create(tenant=self.tenant, manufacturer=mfr, model=model,
@@ -894,7 +904,7 @@ class DocExamplesTests(Base):
             self.assertEqual(schema.analyse(block)["errors"], [], block[:60])
 
     def test_the_worked_examples_deploy(self):
-        _, branch, closet, vlans = self._blocks()[:4]
+        branch, closet, vlans = self._examples()[:3]
         for slug in ("router", "access-switch", "core-switch"):
             DeviceRole.objects.create(tenant=self.tenant, name=slug, slug=slug)
         router = self._type("ISR1100", ["Gi0/0", "Gi0/1"])
@@ -919,3 +929,27 @@ class DocExamplesTests(Base):
         self._deploy(vlans, {"base": "40", "guest": False})
         self.assertFalse(VLAN.objects.filter(name="guest").exists())
         self.assertEqual(Prefix.objects.filter(cidr__startswith="10.40.").count(), 2)
+
+    def test_the_example_on_an_existing_core_deploys(self):
+        closet = self._examples()[3]
+        DeviceRole.objects.create(tenant=self.tenant, name="Access", slug="access-switch")
+        core = Device.objects.create(tenant=self.tenant, name="AMS01-CORE", site=self.site_a,
+                                     device_type=self.dt, role=self.role)
+        Interface.objects.create(device=core, name="Te1/1/1", type="10gbase-x-sfpp")
+        supernet = Prefix.objects.create(tenant=self.tenant, cidr="10.60.0.0/16",
+                                         site=self.site_a)
+        Prefix.objects.create(tenant=self.tenant, cidr="10.60.0.0/24", site=self.site_a)
+        self.site_a.code = "AMS01"
+        self.site_a.save(update_fields=["code"])
+        r = self._deploy(closet, {"core": str(core.pk), "supernet": str(supernet.pk),
+                                  "access": str(self.dt.pk)})
+        sw = Device.objects.get(name="AMS01-SW01")
+        self.assertEqual(Prefix.objects.get(cidr="10.60.1.0/24").vlan.vlan_id, 100)
+        ip = IPAddress.objects.get(assigned_interface__device=sw)
+        self.assertEqual(ip.ip_address, "10.60.1.2")
+        self.assertEqual(Cable.objects.count(), 1)
+        roles = {o["name"]: o["role"] for o in r["objects"]}
+        core_row = next(o for o in r["objects"] if o["name"] == "AMS01-CORE")
+        self.assertEqual(core_row["notes"], ["Te1/1/1 cabled to AMS01-SW01 Gi1/0/48"])
+        self.assertEqual(roles["AMS01-CORE"], "changed")
+        self.assertEqual(roles["10.60.0.0/16"], "existing")

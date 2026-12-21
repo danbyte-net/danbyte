@@ -14,11 +14,11 @@ Blueprints live under **Organization → Work → Blueprints**. A blueprint is
 global to the tenant, or local to one site, like other
 [catalogs](../access/site-separation.md#local-vs-global-catalog-entries).
 
-!!! note "Stage 1"
-    This is the first stage of blueprints (#542). A blueprint makes new
-    objects at one site. It does not yet look up or change existing
-    objects, hand out free addresses, or remove what it made. See
-    [What comes later](#what-comes-later).
+A blueprint can also pick the next free prefix, address or VLAN ID, use
+objects already at the site (a core switch to cable to, a parent prefix),
+and adopt an object that is already there instead of failing on it. See
+[Picking free values](#picking-free-values),
+[Existing objects](#existing-objects) and [Adopting](#adopting-what-is-there).
 
 ## Writing a blueprint
 
@@ -82,10 +82,12 @@ object, or a setting not filled in yet, shows `…`.
 | `choice` | one of a list | `choices` |
 | `prefix` | a prefix, `10.0.0.0/24` | |
 | `ip` | an address with its mask, `10.0.0.1/24` | |
-| `object` | a catalog row | `object`: `devicetype`, `devicerole`, `platform`, `rackrole`, `racktype`, `vlangroup` or `vrf` |
+| `object` | a catalog row, or an object at the site | `object`: `devicetype`, `devicerole`, `platform`, `rackrole`, `racktype`, `vlangroup` or `vrf`; or `device`, `vlan` or `prefix` |
 
 An `object` parameter is always required, and offers only the rows the
-person deploying may view, global or local to the target site.
+person deploying may view, global or local to the target site. A `device`
+is one at the target site; a `vlan` or `prefix` one at the site or without
+a site.
 
 ### Objects
 
@@ -98,14 +100,17 @@ know is an error.
 | `device` | **`name`**, **`device_type`**, **`role`**, `platform`, `status`, `rack`, `position`, `face`, `description` |
 | `interface` | **`device`**, **`name`**, **`type`**, `description`, `enabled`, `mtu`, `mgmt_only` |
 | `cable` | **`a`**, **`b`**, `type`, `status`, `color`, `length`, `length_unit`, `label`, `description` |
-| `vlan` | **`vid`**, **`name`**, `group`, `status`, `description` |
-| `prefix` | **`prefix`**, `vrf`, `vlan`, `status`, `description` |
-| `ip` | **`address`**, `prefix`, `interface`, `status`, `role`, `dns_name`, `description` |
+| `vlan` | **`vid`** or **`from`**, **`name`**, `group`, `status`, `description` |
+| `prefix` | **`prefix`** or **`from`** with **`length`**, `vrf`, `vlan`, `status`, `description` |
+| `ip` | **`address`** or **`from`**, `prefix`, `interface`, `status`, `role`, `dns_name`, `description` |
+
+`rack`, `device`, `interface`, `vlan`, `prefix` and `ip` also take
+`adopt: true` (see [Adopting](#adopting-what-is-there)).
 
 - **`ref`** names an entry so later entries can point at it: a device's
   `rack`, an interface's `device`, a prefix's `vlan`, an address's `prefix`,
-  and cable ends. Refs are unique in the blueprint. In stage 1 they point
-  only at objects the blueprint makes itself.
+  and cable ends. Refs are unique in the blueprint. Any of them can name an
+  object already at the site instead (see [Existing objects](#existing-objects)).
 - **Catalog fields** (device type, role, platform, status, rack role and
   type, VLAN group, VRF, IP role) take an `object` parameter, or a slug - a
   device type's model, a VRF's or rack type's name. It must match exactly
@@ -150,6 +155,91 @@ number. Nothing else is evaluated: there are no expressions, filters or
 loops, and an unknown name is an error.
 
 The YAML is read safely: anchors, aliases and tagged values are refused.
+
+### Picking free values
+
+Instead of a fixed value, a prefix, an address or a VLAN can take the next
+free one with `from`:
+
+| Entry | `from` | Picks |
+|---|---|---|
+| `prefix` (with `length`) | a prefix's `ref`, a CIDR, or a `prefix` parameter | the lowest free `/length` inside it |
+| `prefix` (with `length`) | `{status: container}` or `{tag: <slug>}` | the same, in the first prefix at the site with that status or tag that has room |
+| `ip` | a prefix's `ref`, a CIDR, or a `prefix` parameter | the next free address in it, with its mask |
+| `vlan` | `{group: <slug>}`, `{range: "100-199"}` or both | the lowest free VID in the group's range, or among the site's VLANs without a group |
+
+```yaml
+parameters:
+  supernet: {type: object, object: prefix, label: Allocate from}
+
+objects:
+  - vlan: {ref: users, name: users, from: {range: "100-199"}}
+  - prefix: {ref: net, from: "{{ supernet }}", length: 24, vlan: users}
+  - ip: {from: net, description: printer}
+```
+
+A new prefix goes in its parent's VRF. An address follows the prefix's own
+rules: allocation ranges when it has them, never the network or broadcast
+address, and never one taken in the VRF. The site's gateway policy runs
+first, so a new prefix's `.1` is already its gateway and the next free
+address is `.2`.
+
+Picking uses the same free-space code and lock as **Allocate** on a prefix,
+so two deployments, or a deployment and someone allocating by hand, never
+get the same block.
+
+### Existing objects
+
+A field that takes a ref can name an object already at the site with
+`existing`, by name or with an `object` parameter:
+
+| Field | `existing` names |
+|---|---|
+| a device's `rack` | a rack at the site, by name |
+| an interface's `device` | a device at the site, by name |
+| a prefix's `vlan` | a VLAN at the site or without a site, by VID or name |
+| an address's `prefix`, a `from` | a prefix at the site or without a site, by CIDR |
+| a cable end | `{existing: {device: <name>, port: <name>}}`, with `kind` as usual |
+| an address's `interface` | `{existing: {device: <name>, name: <interface>}}` |
+
+```yaml
+parameters:
+  core:  {type: object, object: device, label: Core switch}
+  model: {type: object, object: devicetype, label: Switch model}
+
+objects:
+  - device: {ref: sw1, name: "{{ site.short_name }}-SW09", device_type: "{{ model }}", role: access-switch}
+  - cable:
+      a: {device: sw1, port: Gi1/0/48}
+      b: {existing: {device: "{{ core }}", port: Te1/1/1}}
+```
+
+Only objects the person deploying may view, in the tenant, at the target
+site, are found. A name that matches none, or more than one, is an error on
+that entry; use a parameter to pick one.
+
+Cabling an existing device's port, adding an interface to it, or giving one
+of its interfaces an address changes that device, so it needs *change* on
+that device as well. The review lists each existing object once, marked
+**Existing** when it is only used (a parent prefix, a rack) or **Changed**,
+with one line for each change (*Te1/1/1 cabled to KBH-SW01 Gi1/0/48*).
+
+### Adopting what is there
+
+An object that already exists is an error by default: *VLAN 99 already
+exists here*. When the object with the same identity is already at the
+site, the review offers **Adopt** on that row. An adopted object is left
+exactly as it is, later entries can use it, and the deployment records it
+as adopted. `adopt: true` on an entry adopts it whenever it exists, and
+makes it when it does not.
+
+| Kind | The same object is |
+|---|---|
+| `rack`, `device` | the same name at the site |
+| `interface` | the same name on its device |
+| `vlan` | the same VID in its group, else among the site's VLANs without a group |
+| `prefix` | the same CIDR in the same VRF, at the site or without a site |
+| `ip` | the same address in its prefix's VRF |
 
 ## Examples
 
@@ -265,6 +355,36 @@ objects:
       description: Guest Wi-Fi, internet only
 ```
 
+### Access closet on an existing core
+
+One access switch, uplinked to a port on the site's core switch, with a
+users VLAN, its prefix carved from a supernet you pick, and the switch's
+address. The VID, the prefix and the address are the next free ones; the
+review shows what it picked, and the core switch is marked changed.
+
+```yaml
+parameters:
+  core:     {type: object, object: device, label: Core switch}
+  uplink:   {type: text, label: Core port, default: Te1/1/1}
+  supernet: {type: object, object: prefix, label: Allocate from}
+  access:   {type: object, object: devicetype, label: Access switch model}
+
+objects:
+  - device:
+      ref: sw
+      name: "{{ site.short_name }}-SW01"
+      device_type: "{{ access }}"
+      role: access-switch
+  - interface: {device: sw, name: Vlan10, type: virtual}
+  - cable:
+      a: {device: sw, port: Gi1/0/48}
+      b: {existing: {device: "{{ core }}", port: "{{ uplink }}"}}
+      type: smf
+  - vlan: {ref: users, name: "{{ site.short_name }}-users", from: {range: "100-199"}}
+  - prefix: {ref: net, from: "{{ supernet }}", length: 24, vlan: users}
+  - ip: {from: net, interface: {device: sw, name: Vlan10}}
+```
+
 ## Deploying
 
 **Deploy blueprint** is on the Blueprints list, on a blueprint's page, on the
@@ -277,10 +397,14 @@ step with nothing to ask:
    working site.
 3. **Settings** - the parameters, filled in with their defaults. Skipped
    when the blueprint has none.
-4. **Review** - every object that will be made, grouped by kind, with what
-   it will be: a device's type, role and rack position, a cable's two ends.
-   A problem is shown on the object it belongs to. Nothing has been made
-   yet.
+4. **Review** - every object, grouped by kind, with what it will be: a
+   device's type, role and rack position, a cable's two ends. Each is
+   marked **New**, **Adopted**, **Existing** or **Changed**, with a line
+   saying why. A problem is shown on the object it belongs to; a clash with
+   an object that could be adopted has an **Adopt** button. Values picked
+   for you are listed first under **Picked for you**: type a free value of
+   your own over any of them, or **Pick for me** to go back. Nothing has
+   been made yet.
 
 **Apply** makes everything. The last screen links to each object made and
 to the deployment.
@@ -293,9 +417,12 @@ Apply runs the same steps again and keeps them.
 ### When something changed
 
 Apply only goes through if nothing the review read has changed since: the
-blueprint, the values, the site and location, and every catalog row it uses.
-If something did, or an object fails on the way, nothing is made: the wizard
-says what changed and shows the fresh review. Apply that one, or go back and
+blueprint, the values, the site and location, every catalog row and
+existing object it uses, the values picked for you, and the objects it
+adopts. Apply picks again under the allocation lock; if a block or address
+was taken in the meantime, it says so. If something changed, or an object
+fails on the way, nothing is made: the wizard says what changed and shows
+the fresh review. Apply that one, or go back and
 fix what it names. **Check again** reviews anew at any time.
 
 ## Deployments
@@ -303,8 +430,8 @@ fix what it names. **Check again** reviews anew at any time.
 **Blueprint deployments** (from the Blueprints list, or a blueprint's
 Deployments tab) lists each deployment: the blueprint and version, the site,
 what it made, who and when. A deployment's page shows its settings, links to
-every object it made (an object since deleted is marked so; one you may not
-view is not named), and the YAML it used.
+every object it made, adopted or changed (an object since deleted is marked
+so; one you may not view is not named), and the YAML it used.
 
 Every change log entry written by a deployment reads *Deployed from blueprint
 Branch v3 (deployment #12)*.
@@ -316,6 +443,8 @@ Branch v3 (deployment #12)*.
 | See blueprints | *view* on **Blueprints** |
 | Add, edit, delete | *add*, *change*, *delete* on **Blueprints** |
 | Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site |
+| Use an existing device's ports | *change* on that device |
+| Adopt | *view* on the object (it is left as it is) |
 | See deployments | *view* on **Blueprint deployments** (limited to their sites) |
 
 **Deploy** is its own verb: *change* does not imply it. The built-in
@@ -343,17 +472,21 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `GET/POST /api/blueprints/` | List (`?search=`, `?site=` for the ones usable there) and add |
 | `GET/PATCH/DELETE /api/blueprints/<id>/` | One blueprint |
 | `POST /api/blueprints/check/` | `{body}` → parameters, summary and problems, without saving |
-| `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values}` → the review and its `token` |
+| `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token` |
 | `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
 | `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?search=`); read only |
 
+`overrides` is `{<where>: <value>}`, values typed over the review's picks;
+`adopt` is a list of `where`s to adopt. Each review object has `role`
+(`created`, `adopted`, `existing`, `changed`), `notes`, and `picked`
+(`{value, within, override}`) or `adoptable` when they apply; `counts` says
+how many it adopts, changes and uses.
+
 ## What comes later
 
-Stage 1 makes new objects at one site. Later stages are planned to add:
+Later stages are planned to add:
 
-- next-free prefixes, addresses and VLAN IDs, and a step to pick them;
-- using existing objects (a core switch to cable to, a site's VRF);
-- removing what a deployment made, and adopting existing objects;
+- removing what a deployment made;
 - staging a deployment as a planned change;
 - a visual builder, saving a site as a blueprint, version history;
 - comparing a site with the blueprint it was built from.

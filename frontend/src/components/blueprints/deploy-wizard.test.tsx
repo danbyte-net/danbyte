@@ -24,6 +24,8 @@ import {
   initialValues,
   localError,
   valuesToSend,
+  withAdopt,
+  withOverride,
 } from "./deploy-wizard"
 
 // The Deploy wizard (#542): fewest steps, defaults filled in, a plain review,
@@ -110,6 +112,8 @@ const row = (over: Partial<BlueprintPlanObject>): BlueprintPlanObject => ({
   errors: [],
   id: null,
   object_type: "",
+  role: "created",
+  notes: [],
   ...over,
 })
 
@@ -124,6 +128,7 @@ const plan = (over: Partial<BlueprintPlan> = {}): BlueprintPlan => ({
   ],
   summary: { rack: 1, device: 1 },
   summary_text: "1 rack · 1 device",
+  counts: {},
   ...over,
 })
 
@@ -196,6 +201,26 @@ describe("deploy wizard helpers", () => {
   })
 })
 
+describe("review choices", () => {
+  const none = { overrides: {}, adopt: [] }
+  const picked = {
+    value: "10.0.1.0/24",
+    within: "10.0.0.0/16",
+    override: false,
+  }
+  it("keeps a typed value and drops an empty one or the pick itself", () => {
+    const c = withOverride(none, "w", " 10.0.9.0/24 ", picked)
+    expect(c.overrides).toEqual({ w: "10.0.9.0/24" })
+    expect(withOverride(c, "w", "", picked).overrides).toEqual({})
+    expect(withOverride(c, "w", "10.0.1.0/24", picked).overrides).toEqual({})
+  })
+  it("adopts a row once and lets it go again", () => {
+    const c = withAdopt(withAdopt(none, "a", true), "a", true)
+    expect(c.adopt).toEqual(["a"])
+    expect(withAdopt(c, "a", false).adopt).toEqual([])
+  })
+})
+
 describe("DeployBlueprintWizard", () => {
   beforeEach(() => {
     globalThis.ResizeObserver = ResizeObserverStub
@@ -255,6 +280,8 @@ describe("DeployBlueprintWizard", () => {
       site_id: "s1",
       location_id: null,
       values: { code: "AMS", switches: "2" },
+      overrides: {},
+      adopt: [],
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }))
@@ -383,5 +410,62 @@ describe("DeployBlueprintWizard", () => {
           .at(-1) as HTMLButtonElement
       ).disabled
     ).toBe(true)
+  })
+
+  it("says what is new, existing, changed or adopted, and sends picks and adoptions", async () => {
+    const reviewed = plan({
+      objects: [
+        row({
+          kind: "vlan",
+          where: "objects[1] vlan",
+          name: "99 mgmt",
+          errors: ["99 mgmt already exists here."],
+          adoptable: true,
+        }),
+        row({
+          kind: "prefix",
+          where: "objects[2] prefix",
+          name: "10.0.1.0/24",
+          picked: {
+            value: "10.0.1.0/24",
+            within: "10.0.0.0/16",
+            override: false,
+          },
+        }),
+        row({
+          kind: "device",
+          where: "existing api.device d9",
+          name: "AMS-CORE",
+          role: "changed",
+          id: "d9",
+          notes: ["Te1/1/1 cabled to AMS-SW01 Gi1/0/48"],
+        }),
+      ],
+      counts: { changed: 1 },
+    })
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/api/blueprints/b1/") return blueprint
+      if (path === "/api/blueprints/b1/plan/") return reviewed
+      throw new Error(`unexpected ${path}`)
+    })
+    renderWizard()
+    await press("Continue")
+    await press("Review")
+    expect(await screen.findByText("AMS-CORE")).toBeTruthy()
+    expect(screen.getByText("Changed")).toBeTruthy()
+    expect(screen.getByText("Te1/1/1 cabled to AMS-SW01 Gi1/0/48")).toBeTruthy()
+    expect(screen.getByText(/changes 1/)).toBeTruthy()
+    expect(screen.getByText("Next free in 10.0.0.0/16")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Adopt" }))
+    await waitFor(() => expect(apiMock.mock.calls.length).toBe(3))
+    expect(bodyOf(2).adopt).toEqual(["objects[1] vlan"])
+
+    const input = screen.getByLabelText("Value for objects[2] prefix")
+    fireEvent.change(input, { target: { value: "10.0.9.0/24" } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(apiMock.mock.calls.length).toBe(4))
+    expect(bodyOf(3).overrides).toEqual({ "objects[2] prefix": "10.0.9.0/24" })
+    expect(bodyOf(3).adopt).toEqual(["objects[1] vlan"])
   })
 })
