@@ -1195,7 +1195,7 @@ class AdminUnitSwitchTests(StageTestCase):
         self.assertLinked(h)
         # A retired timer that was off: its job stays off in the scheduler.
         env = (h.app / ".env").read_text()
-        self.assertRegex(env, r"(?m)^DANBYTE_SCHEDULER_OFF=(digest dispatch|dispatch digest)$")
+        self.assertRegex(env, r"(?m)^DANBYTE_SCHEDULER_OFF=(digest,dispatch|dispatch,digest)$")
 
     def test_an_upgrade_does_not_enable_a_switched_off_unit_it_links_again(self):
         h = self.host()
@@ -1722,6 +1722,19 @@ class RetireTimersTests(SimpleTestCase):
         self.assertTrue((dropins / "50-local.conf").exists())
         self.assertIn("danbyte-dispatch danbyte-digest", r.stdout)
 
+    def test_a_timer_whose_file_is_gone_still_counts_as_on(self):
+        # A git pull deletes the old tree's unit files before install-services
+        # runs: is-enabled fails on the dangling link, the manager has lost it.
+        shutil.rmtree(self.root / "oldtree")
+        for t in ("danbyte-dispatch", "danbyte-digest"):
+            (self.sd / f"{t}.timer.enabled").unlink()
+            (self.sd / f"{t}.timer.active").write_text("inactive\n")
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        env = (self.app / ".env").read_text()
+        self.assertIn("DANBYTE_SCHEDULER_OFF=digest\n", env)
+        self.assertNotIn("dispatch", env)
+
     def test_running_again_changes_nothing(self):
         self.run_script()
         env = (self.app / ".env").read_text()
@@ -1738,8 +1751,15 @@ class RetireTimersTests(SimpleTestCase):
         self.assertEqual((self.sd / "danbyte-dispatch.timer.enabled").read_text().strip(), "enabled")
         self.assertNotIn("DANBYTE_SCHEDULER_OFF", (self.app / ".env").read_text())
 
+    def test_the_list_stays_valid_shell(self):
+        (self.app / ".env").write_text("DANBYTE_SCHEDULER_OFF=discover\n")
+        self.run_script("off", "danbyte-digest", "danbyte-dispatch")
+        r = subprocess.run(["/bin/sh", "-c", f'set -e; . "{self.app / ".env"}"; '
+                            'echo "$DANBYTE_SCHEDULER_OFF"'], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "discover,digest,dispatch", ""))
+
     def test_off_adds_to_an_existing_list(self):
         (self.app / ".env").write_text("A=1\nDANBYTE_SCHEDULER_OFF=discover\nB=2\n")
         self.run_script("off", "danbyte-digest", "discover")
         self.assertEqual((self.app / ".env").read_text(),
-                         "A=1\nDANBYTE_SCHEDULER_OFF=discover digest\nB=2\n")
+                         "A=1\nDANBYTE_SCHEDULER_OFF=discover,digest\nB=2\n")

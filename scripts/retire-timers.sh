@@ -22,15 +22,18 @@ retired() { sed -n 's/^RETIRED_TIMERS[[:space:]]*:=[[:space:]]*//p' "$APP/Makefi
 
 sc() { timeout 90 systemctl --user "$@"; }
 
-# off <name...>: each job's short name joins DANBYTE_SCHEDULER_OFF in .env.
+# off <name...>: each job's short name joins DANBYTE_SCHEDULER_OFF in .env,
+# comma-separated.
 off() {
   [ $# -gt 0 ] || return 0
   _env="$APP/.env"
   _cur=$(sed -n 's/^[[:space:]]*DANBYTE_SCHEDULER_OFF[[:space:]]*=[[:space:]]*//p' "$_env" 2>/dev/null \
     | tail -n 1 | tr -d "\"'" | tr ',' ' ')
   _new=$(printf '%s\n' $_cur "$@" | sed 's/^danbyte-//; s/\.timer$//; s/\.service$//' \
-    | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ $//')
-  [ "$_new" != "$(printf '%s\n' $_cur | awk 'NF' | tr '\n' ' ' | sed 's/ $//')" ] || return 0
+    | awk 'NF && !seen[$0]++' | tr '\n' ',' | sed 's/,$//')
+  # Commas, not spaces: .env is also read by shells, and an unquoted space
+  # there would run the rest of the line as a command.
+  [ "$_new" != "$(printf '%s\n' $_cur | awk 'NF' | tr '\n' ',' | sed 's/,$//')" ] || return 0
   if [ -f "$_env" ] && grep -q '^[[:space:]]*DANBYTE_SCHEDULER_OFF[[:space:]]*=' "$_env"; then
     _tmp="$_env.retire.$$"
     awk -v v="$_new" '/^[[:space:]]*DANBYTE_SCHEDULER_OFF[[:space:]]*=/ { print "DANBYTE_SCHEDULER_OFF=" v; next } { print }' \
@@ -65,7 +68,14 @@ retire() {
       if [ -L "$_f" ] || [ -e "$_f" ]; then _have=1; fi
     done
     [ "$_have" = 1 ] || continue
-    if [ -L "$SYSTEMD_DIR/$_t.timer" ] || [ -e "$SYSTEMD_DIR/$_t.timer" ]; then
+    # An enable link in a .wants directory means on, even when the file it
+    # names is gone (a git pull deletes the old tree's .timer before this
+    # runs, and is-enabled then fails); only without one ask systemd.
+    _wanted=0
+    for _f in "$SYSTEMD_DIR"/*.wants/"$_t".timer; do
+      if [ -L "$_f" ] || [ -e "$_f" ]; then _wanted=1; fi
+    done
+    if [ "$_wanted" = 0 ] && { [ -L "$SYSTEMD_DIR/$_t.timer" ] || [ -e "$SYSTEMD_DIR/$_t.timer" ]; }; then
       _en=$(sc is-enabled "$_t.timer" 2>/dev/null | head -n 1)
       _ac=$(sc is-active "$_t.timer" 2>/dev/null | head -n 1)
       case "$_en" in enabled|enabled-runtime) ;; *)
