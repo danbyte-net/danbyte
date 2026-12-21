@@ -348,7 +348,7 @@ function ParameterRow({
   const extra = kinds.parameter_keys[type] ?? []
   return (
     <div className="grid gap-2 rounded-md border p-3">
-      <div className="grid grid-cols-[minmax(8rem,1fr)_9rem_minmax(10rem,2fr)_minmax(8rem,1fr)_auto_auto] items-end gap-2">
+      <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(6rem,8rem)_minmax(7rem,2fr)_minmax(5rem,1fr)_auto_auto] items-end gap-2">
         <FormText
           label="Name"
           mono
