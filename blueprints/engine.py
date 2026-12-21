@@ -900,6 +900,10 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                    "role": "created", "notes": []}
             result.objects.append(row)
             state.pending = []
+            if step.where in state.overrides:
+                # Shown even when it fails, so it can be typed over again.
+                row["picked"] = {"value": state.overrides[step.where], "within": "",
+                                 "override": True}
             wants = step.adopt or step.where in state.adopt
             obj = body = None
             try:

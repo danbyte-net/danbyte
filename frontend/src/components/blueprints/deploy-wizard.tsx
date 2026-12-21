@@ -1137,7 +1137,11 @@ function PickRow({
         className="h-7 w-44 font-mono text-[12px]"
       />
       <span className="min-w-0 truncate text-muted-foreground">
-        {picked.override ? "Your value, in" : "Next free in"} {picked.within}
+        {picked.override
+          ? picked.within
+            ? `Your value, in ${picked.within}`
+            : "Your value"
+          : `Next free in ${picked.within}`}
       </span>
       {picked.override && (
         <Button

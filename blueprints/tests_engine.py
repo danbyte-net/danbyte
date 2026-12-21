@@ -201,6 +201,7 @@ class AllocationTests(EngineBase):
             self.assertFalse(p["ok"])
             row = next(o for o in p["objects"] if o["where"] == where)
             self.assertIn("10.50.0.0/16", " ".join(row["errors"]))
+            self.assertEqual(row["picked"], {"value": bad, "within": "", "override": True})
 
     def test_vlan_group_and_container_at_the_site(self):
         group = VLANGroup.objects.create(tenant=self.tenant, name="Users", slug="users",
