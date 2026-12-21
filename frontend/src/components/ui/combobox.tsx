@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { NamedIcon } from "@/components/dynamic-icon"
 import { TruncatedText } from "@/components/ui/truncated-text"
 
@@ -48,6 +49,10 @@ export interface ComboboxOption {
   /** A label chip after the name, here and on the trigger - e.g. `Custom`
    * on a tenant's own end-of-life product among the fetched ones. */
   chip?: string
+  /** Shown before the label, here and on the trigger - a person's avatar. */
+  leading?: ReactNode
+  /** The tab this row is listed under, when the list has `tabs`. */
+  tab?: string
 }
 
 export interface ComboboxProps {
@@ -73,6 +78,10 @@ export interface ComboboxProps {
   onSearchChange?: (search: string) => void
   /** Options on their way: the empty row says so. */
   loading?: boolean
+  /** Split the list by kind: a tab strip under the search, each tab listing
+   * the options whose `tab` matches. Opens on the selected option's tab. A
+   * tab's `emptyText` replaces the list's own when that tab has no rows. */
+  tabs?: { value: string; label: string; emptyText?: string }[]
 }
 
 // Searchable single-select (shadcn Combobox pattern: Button + Popover +
@@ -93,18 +102,28 @@ export function Combobox({
   onOpenChange,
   onSearchChange,
   loading,
+  tabs,
 }: ComboboxProps) {
   const [open, setOpenState] = useState(false)
   const [search, setSearch] = useState("")
+  const selected = options.find((o) => o.value === value)
+  const [tabState, setTab] = useState<string | undefined>(undefined)
+  const tab = tabs?.length
+    ? tabs.some((t) => t.value === tabState)
+      ? tabState
+      : tabs[0].value
+    : undefined
   const setOpen = (next: boolean) => {
     setOpenState(next)
     if (!next && onSearchChange) {
       setSearch("")
       onSearchChange("")
     }
+    // Reopening shows the picked row's tab, not the one last browsed.
+    if (next && tabs?.length && selected?.tab) setTab(selected.tab)
     onOpenChange?.(next)
   }
-  const selected = options.find((o) => o.value === value)
+  const tabEmpty = tabs?.find((t) => t.value === tab)?.emptyText
   // Inside a Field the trigger takes the label's id and name (#428).
   const fieldProps = useFieldControlProps(
     { "aria-label": ariaLabel },
@@ -117,6 +136,7 @@ export function Combobox({
     const out: { heading?: string; items: ComboboxOption[] }[] = []
     const byGroup = new Map<string, ComboboxOption[]>()
     for (const o of options) {
+      if (tab !== undefined && o.tab !== tab) continue
       const key = o.group ?? ""
       let items = byGroup.get(key)
       if (!items) {
@@ -127,7 +147,7 @@ export function Combobox({
       items.push(o)
     }
     return out
-  }, [options])
+  }, [options, tab])
 
   function pick(v: string | null) {
     // Re-picking the current row is a no-op, as in a native select: a
@@ -164,10 +184,13 @@ export function Combobox({
                 ) : undefined
               }
             />
-          ) : selected?.chip ? (
+          ) : selected?.chip || selected?.leading ? (
             <span className="flex min-w-0 items-center gap-1.5">
+              {selected.leading}
               <TruncatedText>{selected.label}</TruncatedText>
-              <Badge variant="secondary">{selected.chip}</Badge>
+              {selected.chip && (
+                <Badge variant="secondary">{selected.chip}</Badge>
+              )}
             </span>
           ) : selected ? (
             // The field is narrow, so a long value still truncates here -
@@ -200,8 +223,18 @@ export function Combobox({
           ) : (
             <CommandInput placeholder={searchPlaceholder} className="h-9" />
           )}
+          {tab !== undefined && tabs && (
+            <SegmentedTabs
+              items={tabs}
+              value={tab}
+              onValueChange={setTab}
+              className="border-b border-border px-2 py-1"
+            />
+          )}
           <CommandList>
-            <CommandEmpty>{loading ? "Loading…" : emptyText}</CommandEmpty>
+            <CommandEmpty>
+              {loading ? "Loading…" : (tabEmpty ?? emptyText)}
+            </CommandEmpty>
             {noneLabel && (
               <CommandGroup>
                 <CommandItem
@@ -258,7 +291,14 @@ export function Combobox({
                         }
                       />
                     ) : (
-                      <span className="whitespace-normal">{o.label}</span>
+                      <>
+                        {o.leading && (
+                          <span className="flex shrink-0 items-center">
+                            {o.leading}
+                          </span>
+                        )}
+                        <span className="whitespace-normal">{o.label}</span>
+                      </>
                     )}
                     {o.chip && <Badge variant="secondary">{o.chip}</Badge>}
                     {o.hint && (

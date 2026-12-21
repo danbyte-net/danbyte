@@ -38,6 +38,10 @@ class ApiConfig(AppConfig):
         # A live view following an area keeps its crop when the area goes.
         floor_plan_snapshots.connect_signals()
         io.register_builtins()
+        # A contact linked to an account follows its name and email.
+        from . import contact_people
+
+        contact_people.connect_signals()
         autodiscover_modules("io")
         # The global search index follows every indexed model's saves/deletes.
         from .search_index import connect_signals

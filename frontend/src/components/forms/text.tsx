@@ -15,6 +15,8 @@ export interface FormTextProps extends Base {
   autoComplete?: string
   mono?: boolean
   disabled?: boolean
+  /** Shown but not editable (still selectable): a value kept elsewhere. */
+  readOnly?: boolean
   inputClassName?: string
   inputMode?:
     | "text"
@@ -42,6 +44,7 @@ export function FormText({
   autoComplete,
   mono,
   disabled,
+  readOnly,
   inputClassName,
   inputMode,
   min,
@@ -61,7 +64,12 @@ export function FormText({
     min,
     max,
     step,
-    className: cn(mono && "font-mono", inputClassName),
+    readOnly,
+    className: cn(
+      mono && "font-mono",
+      readOnly && "bg-muted/50 text-muted-foreground focus-visible:ring-0",
+      inputClassName
+    ),
   }
   return (
     <Field {...field}>

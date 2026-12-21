@@ -9434,13 +9434,30 @@ class Contact(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         help_text="IANA zone the working hours are stated in.",
     )
     comments = models.TextField(blank=True, default="")
+    # A Danbyte account this contact is (api.contact_people). Its name and
+    # email follow the account; the other fields stay the contact's own. Set
+    # only by the attach picker's People tab, never by a form or a file, and
+    # cleared when the account is deactivated or deleted, which leaves a
+    # plain contact behind.
+    user = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True,
+        editable=False, related_name="linked_contacts",
+    )
+
+    #: Columns the round-trip export/import leaves out (api.bulk_import).
+    IO_SKIP_FIELDS = ("user",)
 
     class Meta:
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tenant", "name"], name="uniq_contact_tenant_name"
-            )
+            ),
+            # One linked contact per person per tenant. NULLs stay distinct,
+            # so any number of plain contacts.
+            models.UniqueConstraint(
+                fields=["tenant", "user"], name="uniq_contact_tenant_user"
+            ),
         ]
 
     def __str__(self) -> str:

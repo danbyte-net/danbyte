@@ -10108,7 +10108,7 @@ class ContactViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("group")
+            .select_related("group", "user__profile")
             .prefetch_related(TAGS)
         )
         if self.request:
@@ -10137,7 +10137,7 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         qs = (
             super()
             .get_queryset()
-            .select_related("contact", "role")
+            .select_related("contact__user__profile", "role")
         )
         if self.request:
             ot = self.request.query_params.get("object_type")
@@ -10197,13 +10197,48 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         if not _can_view_object(self.request, instance.object_type, str(instance.object_id)):
             raise NotFound("Not found.")
 
+    def _contact_for_person(self, serializer):
+        """Swap a ``user_id`` for that person's linked contact, made or
+        reused here so attaching a person is one request. The person must be
+        an active member of this tenant, the caller may pick people as
+        ``/api/people/`` allows, and making a contact needs the right to add
+        one. Runs inside the create/update transaction, so a refused
+        assignment leaves no contact behind."""
+        uid = serializer.validated_data.pop("user_id", None)
+        if uid is None:
+            return
+        from auth_api import rbac
+        from auth_api.people_api import may_pick_people, tenant_members
+
+        from .contact_people import contact_for_user
+
+        tenant = self._tenant_or_403()
+        if not may_pick_people(self.request.user, tenant):
+            raise PermissionDenied("You can't pick people in this tenant.")
+        # Members only, whoever asks: a superuser's people picker lists every
+        # account, but a contact belongs to this tenant.
+        person = tenant_members(tenant).filter(pk=uid).first()
+        if person is None:
+            raise ValidationError({"user_id": "Not a member of this tenant."})
+        from .models import Contact
+
+        if not Contact.objects.filter(tenant=tenant, user=person).exists() and \
+                not rbac.has_action(self.request.user, tenant, "contact", "add"):
+            raise PermissionDenied(
+                "This person has no contact yet, and you can't add contacts."
+            )
+        contact, _ = contact_for_user(tenant, person)
+        serializer.validated_data["contact"] = contact
+
     def perform_create(self, serializer):
         self._check_target(serializer)
+        self._contact_for_person(serializer)
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
         self._check_current_target(serializer.instance)
         self._check_target(serializer)
+        self._contact_for_person(serializer)
         super().perform_update(serializer)
 
     def perform_destroy(self, instance):
@@ -10227,7 +10262,9 @@ class ProviderViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     def get_queryset(self):
         # Two reverse joins in one query - distinct on each, or every circuit
         # would be counted once per network and vice versa.
-        qs = super().get_queryset().prefetch_related(TAGS).annotate(
+        qs = super().get_queryset().select_related(
+            "account_manager__user__profile"
+        ).prefetch_related(TAGS).annotate(
             circuit_count_annotated=_visible_n(self, "circuits"),
             network_count_annotated=_visible_n(self, "networks"),
         )

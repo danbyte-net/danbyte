@@ -1,0 +1,42 @@
+import { Link } from "@tanstack/react-router"
+
+import type { ContactUser } from "@/lib/api"
+import { Badge } from "@/components/ui/badge"
+import { UserAvatar } from "@/components/user-avatar"
+
+/** A contact's name linking to its page. A contact that is a Danbyte
+ * account leads with the person's avatar and, with `userBadge`, a `User`
+ * chip after the name. */
+export function ContactName({
+  contact,
+  userBadge = false,
+  children,
+}: {
+  contact: { id: string; name: string; user?: ContactUser | null }
+  userBadge?: boolean
+  /** Trailing marks inside the same row (a planned-change marker). */
+  children?: React.ReactNode
+}) {
+  const user = contact.user
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      {user && (
+        <UserAvatar
+          name={contact.name}
+          avatar={user.avatar}
+          id={user.id}
+          size="xs"
+        />
+      )}
+      <Link
+        to="/contacts/$id"
+        params={{ id: contact.id }}
+        className="link truncate font-medium"
+      >
+        {contact.name}
+      </Link>
+      {user && userBadge && <Badge variant="secondary">User</Badge>}
+      {children}
+    </span>
+  )
+}

@@ -7132,10 +7132,20 @@ export interface Contact extends BusinessHoursReads {
   comments: string
   group: { id: string; name: string; slug: string } | null
   assignment_count: number
+  /** The Danbyte account this contact is, if any: its name and email
+   * follow the account and are read-only here. */
+  user?: ContactUser | null
   tags: Tag[]
   custom_fields: Record<string, unknown>
   created_at: string
   updated_at: string
+}
+
+/** The account a contact is linked to. */
+export interface ContactUser {
+  id: number
+  display_name: string
+  avatar: UserAvatarInfo | null
 }
 
 export interface ContactMini {
@@ -7144,6 +7154,7 @@ export interface ContactMini {
   title: string
   email: string
   phone: string
+  user?: ContactUser | null
 }
 
 export interface ContactWritePayload {
@@ -7176,7 +7187,10 @@ export interface ContactAssignment {
 }
 
 export interface ContactAssignmentWritePayload {
-  contact_id: string
+  /** One of the two: a contact, or a person whose linked contact the
+   * server makes or reuses. */
+  contact_id?: string
+  user_id?: number
   role_id?: string | null
   object_type: string
   object_id: string

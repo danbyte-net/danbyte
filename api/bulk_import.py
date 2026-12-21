@@ -46,12 +46,14 @@ _SECRET_REF_FIELDS = {"psk_secret_path", "psk_secret_provider", "key_ref", "acco
 
 def _exportable_fields(model):
     """Concrete fields a round-trip file carries: everything but the system
-    columns and secrets. Includes read-only columns such as ``numid``."""
+    columns, secrets and a model's ``IO_SKIP_FIELDS``. Includes read-only
+    columns such as ``numid``."""
     from core.secret_fields import is_secret_field
 
     out = []
+    skip = getattr(model, "IO_SKIP_FIELDS", ())
     for f in model._meta.concrete_fields:
-        if f.name in _SKIP or f.auto_created:
+        if f.name in _SKIP or f.name in skip or f.auto_created:
             continue
         # Credentials never round-trip through spreadsheets: no export
         # column (EncryptedJSONField decrypts on read!) and no import
