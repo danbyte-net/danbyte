@@ -59,12 +59,16 @@ const RESULT_CAP = 50
 export function AssignIpDialog({
   target,
   onOpenChange,
+  stayOnPlan,
 }: {
   target: AssignIpTarget | null
   onOpenChange: (open: boolean) => void
+  /** In plan mode, stage and stay on the page instead of going to the plan -
+   * the device edit page, whose unsaved typing must survive. */
+  stayOnPlan?: boolean
 }) {
   const qc = useQueryClient()
-  const saveObject = useSaveObject()
+  const saveObject = useSaveObject({ stay: stayOnPlan })
   const open = !!target
 
   const [site, setSite] = useState<string | null>(null)
@@ -218,7 +222,10 @@ export function AssignIpDialog({
       close(false)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof PlanStaged) {
+        if (err.recorded) close(false)
+        return
+      }
       apiErrorToast(err)
     },
   })

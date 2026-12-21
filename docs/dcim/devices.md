@@ -134,6 +134,27 @@ over its type's and its role's; blank uses theirs. See
 You can also add devices in bulk from a spreadsheet - see
 [Import & export](../features/import-export.md).
 
+### IP addresses while editing {#edit-ips}
+
+Editing a device shows an **IP addresses** card under **Device**: the
+device's addresses, read only, with two buttons.
+
+- **Assign IP** opens the same picker as the IPs tab and attaches an existing
+  address to the device, without leaving the form.
+- **+ Add IP** opens the IP form with the device filled in. **Save** or
+  **Cancel** brings you back to the edit form, and anything you had typed
+  there is restored; the new address is in the list.
+
+**Assign IP** needs the change right on IP addresses, **+ Add IP** the add
+right; without them the buttons are hidden. Adding a device has no card - the
+device needs saving first. Slots (primary, management) stay on the
+[IPs tab](#other-tabs) and the IP form.
+
+In [plan mode](../features/planning.md) both stage instead of writing:
+**Assign IP** plans the change and keeps you on the form, and **+ Add IP**
+plans the new address in the same plan and returns to the form, still in plan
+mode. Planned addresses are not listed in the card until they are applied.
+
 ## Picking a device
 
 Anywhere Danbyte asks you to choose a device - assigning an IP, adding an

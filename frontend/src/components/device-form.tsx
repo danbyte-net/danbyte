@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import type { ReactNode, Ref } from "react"
 import {
   EAR_POSITION_LABELS,
   earPositions,
@@ -159,6 +166,20 @@ export interface DeviceFormProps {
   /** After a name range (`sw-[1-10]`) created several devices at once. */
   onSavedMany?: (r: DeviceBulkCreateResult) => void
   onCancel: () => void
+  /** Unsaved values from {@link DeviceFormHandle.snapshot}, laid over the
+   * device once on mount - the edit page's Add IP round trip. */
+  draft?: DeviceFormDraft | null
+  /** Hands the page a way to read the unsaved values. */
+  handle?: Ref<DeviceFormHandle>
+  /** Edit only: the IP addresses card, under Device. */
+  ipSection?: ReactNode
+}
+
+/** The form's own field values, by state name. */
+export type DeviceFormDraft = Record<string, unknown>
+
+export interface DeviceFormHandle {
+  snapshot: () => DeviceFormDraft
 }
 
 export function DeviceForm({
@@ -168,6 +189,9 @@ export function DeviceForm({
   onSaved,
   onSavedMany,
   onCancel,
+  draft,
+  handle,
+  ipSection,
 }: DeviceFormProps) {
   const { canDo, siteSeparation, editableSites } = useMe()
   const isEdit = !!device
@@ -421,6 +445,76 @@ export function DeviceForm({
     setIcon(device.icon ?? "")
     reset()
   }, [device, reset])
+
+  // Every field's value and setter, by name: what a draft holds and restores.
+  const draftFields: Record<string, readonly [unknown, (v: never) => void]> = {
+    name: [name, setName],
+    deviceTypeId: [deviceTypeId, setDeviceTypeId],
+    siteId: [siteId, setSiteId],
+    roleId: [roleId, setRoleId],
+    platformId: [platformId, setPlatformId],
+    configTemplateId: [configTemplateId, setConfigTemplateId],
+    localData: [localData, setLocalData],
+    statusId: [statusId, setStatusId],
+    serial: [serial, setSerial],
+    assetTag: [assetTag, setAssetTag],
+    softwareVersion: [softwareVersion, setSoftwareVersion],
+    warrantyEnd: [warrantyEnd, setWarrantyEnd],
+    expectedOn: [expectedOn, setExpectedOn],
+    orderRef: [orderRef, setOrderRef],
+    description: [description, setDescription],
+    rackId: [rackId, setRackId],
+    position: [position, setPosition],
+    face: [face, setFace],
+    side: [side, setSide],
+    mount: [mount, setMount],
+    mountOffset: [mountOffset, setMountOffset],
+    mountSpan: [mountSpan, setMountSpan],
+    earPosition: [earPosition, setEarPosition],
+    channelKey: [channelKey, setChannelKey],
+    mountIn: [mountIn, setMountIn],
+    cabinetId: [cabinetId, setCabinetId],
+    railId: [railId, setRailId],
+    dinOffset: [dinOffset, setDinOffset],
+    tagIds: [tagIds, setTagIds],
+    customFields: [customFields, setCustomFields],
+    comments: [comments, setComments],
+    prtgSync: [prtgSync, setPrtgSync],
+    prtgHost: [prtgHost, setPrtgHost],
+    locationId: [locationId, setLocationId],
+    roomId: [roomId, setRoomId],
+    clusterId: [clusterId, setClusterId],
+    airflow: [airflow, setAirflow],
+    coolingMethod: [coolingMethod, setCoolingMethod],
+    widthMm: [widthMm, setWidthMm],
+    heightMm: [heightMm, setHeightMm],
+    depthMm: [depthMm, setDepthMm],
+    portLabels: [portLabels, setPortLabels],
+    latitude: [latitude, setLatitude],
+    longitude: [longitude, setLongitude],
+    vcId: [vcId, setVcId],
+    vcPosition: [vcPosition, setVcPosition],
+    vcPriority: [vcPriority, setVcPriority],
+    stationId: [stationId, setStationId],
+    stationSlot: [stationSlot, setStationSlot],
+    topologyCard: [topologyCard, setTopologyCard],
+    photoSize: [photoSize, setPhotoSize],
+    portName: [portName, setPortName],
+    icon: [icon, setIcon],
+  }
+  useImperativeHandle(handle, () => ({
+    snapshot: () =>
+      Object.fromEntries(Object.entries(draftFields).map(([k, [v]]) => [k, v])),
+  }))
+  // Lay a draft over the device once, after the effect above seeded it.
+  const draftApplied = useRef(false)
+  useEffect(() => {
+    if (!draft || draftApplied.current) return
+    draftApplied.current = true
+    for (const [k, v] of Object.entries(draft))
+      if (Object.hasOwn(draftFields, k)) draftFields[k][1](v as never)
+    // The setters are stable; this runs once per draft.
+  }, [draft])
 
   const types = useQuery({
     queryKey: ["device-types-picker"],
@@ -976,6 +1070,7 @@ export function DeviceForm({
               error={fieldErrors.config_template_id}
             />
           </FormSection>
+          {ipSection}
           <FormSection title="Notes" card>
             <FormTextarea
               label="Description"

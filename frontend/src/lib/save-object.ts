@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
+import { isSafeReturn } from "@/lib/return-to"
 import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 /**
@@ -25,9 +26,12 @@ import { askPlanDetails } from "@/components/planning/plan-details-store"
 /** Thrown after a planned change is recorded, to stop the form's success path.
  *  Not an error the user should ever see - see `useFieldErrors`. */
 export class PlanStaged extends Error {
-  constructor() {
+  /** False when the plan-details dialog was closed and nothing was staged. */
+  readonly recorded: boolean
+  constructor(recorded = true) {
     super("Change planned")
     this.name = "PlanStaged"
+    this.recorded = recorded
   }
 }
 
@@ -224,10 +228,15 @@ export interface SaveObjectArgs {
   bodies?: unknown[]
 }
 
-export function useSaveObject() {
+export function useSaveObject(opts: { stay?: boolean } = {}) {
   const plan = usePlanTarget()
   const nav = useNavigate()
   const qc = useQueryClient()
+  // A form opened with `?from=` (the device edit page's Add IP) goes back
+  // there once the change is planned, like a real save does.
+  const from = useRouterState({
+    select: (state) => (state.location.search as Record<string, unknown>).from,
+  })
 
   return async function saveObject<T>({
     objectType,
@@ -251,7 +260,7 @@ export function useSaveObject() {
         staged.length
       )
       // Closed without saving: stay on the form, nothing recorded.
-      if (!details) throw new PlanStaged()
+      if (!details) throw new PlanStaged(false)
       for (const one of staged) {
         await api("/api/planning/planned-changes/", {
           method: "POST",
@@ -279,10 +288,16 @@ export function useSaveObject() {
           ? `${staged.length} changes planned`
           : "Change planned - nothing written yet"
       )
-      // Back to the task with its sheet open, else to the object's Planning
-      // tab, else to the Planned list - so the staged change is right there.
+      // `stay`: the caller keeps the person where they are (a dialog on an
+      // edit page with unsaved typing). Else back to `from`, else to the task
+      // with its sheet open, else to the object's Planning tab, else to the
+      // Planned list - so the staged change is right there.
       const detail = OBJECT_DETAIL_ROUTES[objectType]
-      if (details.taskId && details.boardId) {
+      if (opts.stay) {
+        // The caller stays put; the toast above is the confirmation.
+      } else if (isSafeReturn(from)) {
+        nav({ href: from })
+      } else if (details.taskId && details.boardId) {
         nav({
           to: "/planning/$boardId",
           params: { boardId: details.boardId },
