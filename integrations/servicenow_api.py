@@ -115,13 +115,13 @@ class ServiceNowConnectionSerializer(
                   "credentials_set", "verify_ssl", "sync_mode", "enabled",
                   *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
                   "poll_interval_minutes", "grace_days", "setup_at", "import_tables",
-                  "last_sync_at", "last_sync_status", "last_sync_error",
+                  "import_assets", "last_sync_at", "last_sync_status", "last_sync_error",
                   "last_sync_counts", "last_full_at", "queued_at",
                   "last_test_at", "last_test_status", "last_test_error",
                   "last_test_tables", "created_at", "updated_at"]
         read_only_fields = ["id", "last_test_at", "last_test_status", "last_test_error",
                             "last_test_tables", "setup_at", "import_tables",
-                            "last_sync_at", "last_sync_status", "last_sync_error",
+                            "import_assets", "last_sync_at", "last_sync_status", "last_sync_error",
                             "last_sync_counts", "last_full_at", "queued_at",
                             *AddressPlacementSerializerMixin.PLACEMENT_READ_ONLY,
                             "created_at", "updated_at"]
@@ -149,7 +149,7 @@ class ServiceNowConnectionViewSet(
     # Columns carry live values out of ServiceNow, read with the stored login:
     # more than seeing that a connection exists.
     rbac_action_map = {"columns": "change", "setup": "change", "locations": "change",
-                       "fields": "change"}
+                       "fields": "change", "asset_categories": "change"}
 
     def get_permissions(self):
         if self.action == "setup_script":

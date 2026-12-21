@@ -1625,6 +1625,9 @@ class ServiceNowConnection(AddressPlacementMixin, TimestampedModel):
     #: The CI tables to read: ``[{"table", "label", "role"}]``; ``role`` is the
     #: id of the role new devices of that table get, or None.
     import_tables = models.JSONField(default=list, blank=True, db_default=[])
+    #: The hardware asset model categories to read from ``alm_hardware``:
+    #: ``[{"sys_id", "name", "ci_class"}]``. Empty: assets are not read.
+    import_assets = models.JSONField(default=list, blank=True, db_default=[])
     poll_interval_minutes = models.PositiveIntegerField(default=60, db_default=60)
     #: Days a record may be missing before that is raised for review.
     grace_days = models.PositiveSmallIntegerField(default=7, db_default=7)
@@ -1825,6 +1828,59 @@ class ServiceNowLink(TimestampedModel):
                 condition=models.Q(device__isnull=False),
             ),
         ]
+
+    def __str__(self) -> str:
+        return self.name or self.sys_id
+
+
+class ServiceNowAsset(TimestampedModel):
+    """Which device or stock item a ServiceNow hardware asset is.
+
+    Apart from :class:`ServiceNowLink`, because an asset and its CI are two
+    records of one device. ``state`` is the asset state last applied. Both
+    sides null: what it stood for was deleted in Danbyte, and the asset is
+    never added again by itself.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_assets"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="assets"
+    )
+    sys_id = models.CharField(max_length=32)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_assets",
+    )
+    item = models.ForeignKey(
+        "api.InventoryItem", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="servicenow_assets",
+    )
+    state = models.CharField(max_length=16, blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "sys_id"], name="uniq_servicenow_asset_record"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_servicenow_asset_device",
+                condition=models.Q(device__isnull=False),
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "item"], name="uniq_servicenow_asset_item",
+                condition=models.Q(item__isnull=False),
+            ),
+        ]
+
+    #: The table every asset is read from; a missing one is queued with it.
+    table = "alm_hardware"
 
     def __str__(self) -> str:
         return self.name or self.sys_id

@@ -71,6 +71,7 @@ const change = (over: Partial<ServiceNowChange>): ServiceNowChange => ({
   entries: [],
   candidates: [],
   version: "v1",
+  asset: null,
   needs_choice: false,
   ignored: false,
   error: "",
@@ -248,6 +249,46 @@ describe("other changes", () => {
     )
   })
 
+  it("sends only the site of an asset that goes into stock", async () => {
+    routes["/api/servicenow-changes/c1/accept/"] = () => ({ detail: "ok" })
+    open(
+      change({
+        kind: "new",
+        device: null,
+        table: "alm_hardware",
+        asset: {
+          action: "stock",
+          label: "Stock",
+          summary: "In stock in ServiceNow. Added to stock at North / Spares.",
+        },
+      })
+    )
+    expect(await screen.findByText(/Added to stock at North/)).toBeTruthy()
+    expect(screen.queryByText("Role")).toBeNull()
+    fireEvent.click(button("Accept"))
+    await waitFor(() =>
+      expect(sent("/api/servicenow-changes/c1/accept/")).toEqual([
+        { version: "v1", site_id: "s1" },
+      ])
+    )
+  })
+
+  it("names taking an asset out of stock", async () => {
+    open(
+      change({
+        table: "alm_hardware",
+        needs_choice: true,
+        asset: {
+          action: "unstock",
+          label: "Out of stock",
+          summary: "In use in ServiceNow as sw-01. Removes the stock item X.",
+        },
+      })
+    )
+    expect(await screen.findByText(/Removes the stock item X/)).toBeTruthy()
+    expect(button("Take out of stock")).toBeTruthy()
+  })
+
   it("leaves a site still to be created to the server", async () => {
     routes["/api/servicenow-changes/c1/accept/"] = () => ({ detail: "ok" })
     open(
@@ -344,6 +385,7 @@ describe("the import setup", () => {
       { table: "cmdb_ci_server", label: "Servers" },
     ],
     tables: [],
+    assets: [],
     locations: [],
     fields: [
       {
@@ -453,6 +495,7 @@ describe("the import setup", () => {
         model: "Acme X9",
         fields: [],
         custom: [{ label: "Owner team", value: "Network" }],
+        asset: null,
       },
       {
         sys_id: "2",
@@ -467,6 +510,26 @@ describe("the import setup", () => {
         model: "",
         fields: [],
         custom: [],
+        asset: null,
+      },
+      {
+        sys_id: "3",
+        name: "P100",
+        kind: "new",
+        table: "alm_hardware",
+        reason: "",
+        notes: [],
+        device: null,
+        site: "North",
+        device_type: "",
+        model: "",
+        fields: [],
+        custom: [],
+        asset: {
+          action: "plan",
+          label: "Planned device",
+          summary: "On order in ServiceNow. Added as Planned at North.",
+        },
       },
     ],
   }
@@ -476,6 +539,19 @@ describe("the import setup", () => {
     routes[`${base}setup/`] = (init) => (init ? { queued: true } : SETUP)
     routes[`${base}preview/`] = () => PREVIEW
     routes[`${base}fields/`] = () => FIELDS
+    routes[`${base}asset-categories/`] = () => ({
+      readable: true,
+      assets_readable: true,
+      categories: [
+        {
+          sys_id: "m1",
+          name: "Network Gear",
+          ci_class: "cmdb_ci_netgear",
+          suggested: true,
+        },
+        { sys_id: "m2", name: "Computer", ci_class: "", suggested: false },
+      ],
+    })
     routes[`${base}locations/`] = () => ({
       truncated: false,
       locations: [
@@ -502,6 +578,17 @@ describe("the import setup", () => {
       <ServiceNowImportSetupDialog id="k1" onClose={onClose} />
     ))
     fireEvent.click(await screen.findByRole("checkbox", { name: "Servers" }))
+    // Asset categories of the chosen tables are ticked.
+    expect(
+      (
+        await screen.findByRole("checkbox", { name: "Network Gear" })
+      ).getAttribute("data-state")
+    ).toBe("checked")
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Computer" })
+        .getAttribute("data-state")
+    ).toBe("unchecked")
     fireEvent.click(button(/Next/))
     // A location of the same name is its site; another only when ticked.
     expect(await screen.findByText("1 of 2 are sites")).toBeTruthy()
@@ -525,12 +612,17 @@ describe("the import setup", () => {
     fireEvent.click(button(/Next/))
     expect(await screen.findByText("Retired in ServiceNow")).toBeTruthy()
     expect(screen.getByText(/Owner team: Network/)).toBeTruthy()
+    expect(screen.getByText("Planned device")).toBeTruthy()
+    expect(screen.getByText(/Added as Planned at North/)).toBeTruthy()
     expect(screen.getByText("3 hidden by ServiceNow")).toBeTruthy()
     expect(
       screen.getByRole("link", { name: "Device library" }).getAttribute("href")
     ).toBe("/settings/device-library/browse")
     const body = {
       tables: [{ table: "cmdb_ci_netgear", label: "Network gear", role: null }],
+      assets: [
+        { sys_id: "m1", name: "Network Gear", ci_class: "cmdb_ci_netgear" },
+      ],
       locations: [
         { sys_id: "l1", name: "North", site: "s1", create: false },
         { sys_id: "l2", name: "South", site: null, create: true },

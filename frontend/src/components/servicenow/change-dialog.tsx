@@ -115,6 +115,8 @@ function ChangeBody({
   const [role, setRole] = useState(c.role?.id ?? null)
   const [type, setType] = useState(c.values.device_type?.value ?? null)
   const isNew = c.kind === "new"
+  // A hardware asset kept in stock takes a site, not a role or a type.
+  const stock = c.asset?.action === "stock"
 
   const show = (row: ServiceNowChange) =>
     qc.setQueryData(["servicenow-change", c.id], row)
@@ -130,8 +132,7 @@ function ChangeBody({
           ...(isNew
             ? {
                 ...(site || !c.waits_for ? { site_id: site } : {}),
-                role_id: role,
-                device_type_id: type,
+                ...(stock ? {} : { role_id: role, device_type_id: type }),
               }
             : {}),
         }),
@@ -180,6 +181,9 @@ function ChangeBody({
     <div className="space-y-5">
       {c.error && <p className="text-xs text-destructive">{c.error}</p>}
       {c.reason && <p className="text-xs">{c.reason}</p>}
+      {c.asset && !c.reason && c.kind !== "missing" && (
+        <p className="text-xs">{c.asset.summary}</p>
+      )}
       {(c.kind === "link" || c.kind === "update") && c.device && (
         <p className="flex items-center gap-2 text-xs">
           <span className="text-muted-foreground">Device</span>
@@ -200,12 +204,13 @@ function ChangeBody({
         />
       )}
       {apply.length > 0 && <Applied entries={apply} />}
-      {c.kind === "link" && c.entries.length === 0 && (
+      {c.kind === "link" && !c.asset && c.entries.length === 0 && (
         <p className="text-xs text-muted-foreground">No differences.</p>
       )}
       {c.kind !== "link" && c.kind !== "update" && <Facts change={c} />}
       {isNew && canChange && !c.ignored && (
         <NewDevicePicks
+          siteOnly={stock}
           waitsFor={c.waits_for}
           site={site}
           onSite={setSite}
@@ -251,7 +256,9 @@ function ChangeBody({
               ? "Accepting…"
               : c.kind === "missing"
                 ? "Unlink"
-                : "Accept"}
+                : c.asset?.action === "unstock"
+                  ? "Take out of stock"
+                  : "Accept"}
           </Button>
         )}
       </div>
@@ -393,6 +400,7 @@ function Facts({ change: c }: { change: ServiceNowChange }) {
 }
 
 function NewDevicePicks({
+  siteOnly,
   waitsFor,
   site,
   onSite,
@@ -401,6 +409,7 @@ function NewDevicePicks({
   type,
   onType,
 }: {
+  siteOnly: boolean
   waitsFor: string
   site: string | null
   onSite: (v: string | null) => void
@@ -425,20 +434,24 @@ function NewDevicePicks({
         noneLabel={waitsFor ? `New: ${waitsFor}` : "No site"}
         placeholder={waitsFor ? `New: ${waitsFor}` : "No site"}
       />
-      <FormCombobox
-        label="Role"
-        value={role}
-        onChange={onRole}
-        options={roles}
-        noneLabel="No role"
-        placeholder="No role"
-      />
-      <DeviceTypePicker
-        value={type}
-        onChange={onType}
-        noneLabel="No type"
-        placeholder="No type"
-      />
+      {!siteOnly && (
+        <>
+          <FormCombobox
+            label="Role"
+            value={role}
+            onChange={onRole}
+            options={roles}
+            noneLabel="No role"
+            placeholder="No role"
+          />
+          <DeviceTypePicker
+            value={type}
+            onChange={onType}
+            noneLabel="No type"
+            placeholder="No type"
+          />
+        </>
+      )}
     </div>
   )
 }

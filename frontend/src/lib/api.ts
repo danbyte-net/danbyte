@@ -18063,6 +18063,8 @@ export interface ServiceNowConnection {
   /** When the import setup was finished; null before that. */
   setup_at: string | null
   import_tables: ServiceNowImportTable[]
+  /** Asset model categories read from alm_hardware; empty: none. */
+  import_assets: ServiceNowAssetCategory[]
   last_sync_at: string | null
   last_sync_status: "" | "ok" | "failed"
   last_sync_error: string
@@ -18115,6 +18117,44 @@ export interface ServiceNowImportTable {
   role: string | null
 }
 
+/** A hardware asset model category. */
+export interface ServiceNowAssetCategory {
+  sys_id: string
+  name: string
+  /** The CI class its assets are. */
+  ci_class: string
+}
+
+/** GET /api/servicenow-connections/<id>/asset-categories/?table=… */
+export interface ServiceNowAssetCategories {
+  /** False: the categories table is closed; these come from the assets. */
+  readable: boolean
+  assets_readable: boolean
+  categories: (ServiceNowAssetCategory & { suggested: boolean })[]
+}
+
+/** What an asset row does: plan, stock, link, receive, install, fill or
+ * unstock (the stock item goes; its device stands for it). */
+export type ServiceNowAssetAction =
+  "plan" | "stock" | "link" | "receive" | "install" | "fill" | "unstock"
+
+export interface ServiceNowAssetPlan {
+  action: ServiceNowAssetAction
+  label: string
+  /** What will happen and why, in one or two sentences. */
+  summary: string
+  status?: {
+    id: string
+    name: string
+    color: string
+    text_color: string
+  } | null
+  from?: { id: string; name: string } | null
+  fills?: Record<string, string>
+  item?: { id: string; name: string } | null
+  location?: { id: string; name: string } | null
+}
+
 export interface ServiceNowSyncCounts {
   full?: boolean
   complete?: boolean
@@ -18133,6 +18173,7 @@ export interface ServiceNowImportSetup {
   setup_at: string | null
   offered_tables: { table: string; label: string }[]
   tables: ServiceNowImportTable[]
+  assets: ServiceNowAssetCategory[]
   locations: {
     sys_id: string
     name: string
@@ -18233,6 +18274,8 @@ export interface ServiceNowPreviewRow {
   fields: string[]
   /** Custom-field values a new device gets. */
   custom: { label: string; value: string }[]
+  /** Set on a hardware asset's row. */
+  asset: Pick<ServiceNowAssetPlan, "action" | "label" | "summary"> | null
 }
 
 export interface ServiceNowUnmatchedModel {
@@ -18300,6 +18343,8 @@ export interface ServiceNowChange {
   candidates: { id: string; name: string }[]
   /** Names what was shown; an accept sends it back. */
   version: string
+  /** Set on a hardware asset's row. */
+  asset: ServiceNowAssetPlan | null
   needs_choice: boolean
   ignored: boolean
   error: string

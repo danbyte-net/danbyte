@@ -22,6 +22,7 @@ from auth_api import rbac
 from customization.models import CUSTOM_FIELD_TYPES, CustomField
 
 from . import servicenow_apply as apply_
+from . import servicenow_assets as assets_
 from . import servicenow_custom as custom
 from .models import (
     ServiceNowChange,
@@ -153,8 +154,22 @@ class _ColumnSerializer(serializers.Serializer):
         return attrs
 
 
+class _AssetCategorySerializer(serializers.Serializer):
+    sys_id = serializers.CharField(max_length=32)
+    name = serializers.CharField(max_length=100)
+    ci_class = serializers.CharField(max_length=80, required=False, allow_blank=True)
+
+    def validate_sys_id(self, value):
+        if not valid_sys_id(value):
+            raise serializers.ValidationError("Not a ServiceNow record id.")
+        return value
+
+
 class ImportSetupSerializer(serializers.Serializer):
     tables = _TableSerializer(many=True, allow_empty=False, max_length=MAX_TABLES)
+    #: The asset model categories to read; none: no assets.
+    assets = _AssetCategorySerializer(many=True, required=False,
+                                      max_length=assets_.MAX_CATEGORIES)
     locations = _PlaceSerializer(many=True, required=False, max_length=MAX_PLACES)
     rules = serializers.DictField(
         child=serializers.ChoiceField(choices=ServiceNowFieldMap.RULE_CHOICES), required=False)
@@ -172,6 +187,11 @@ class ImportSetupSerializer(serializers.Serializer):
     def validate_tables(self, value):
         if len({t["table"] for t in value}) != len(value):
             raise serializers.ValidationError("A table is listed twice.")
+        return value
+
+    def validate_assets(self, value):
+        if len({a["sys_id"] for a in value}) != len(value):
+            raise serializers.ValidationError("A category is listed twice.")
         return value
 
     def validate_locations(self, value):
@@ -203,6 +223,9 @@ class ImportSetupSerializer(serializers.Serializer):
             },
             columns=[custom.draft_spec(self.context["tenant"], c)
                      for c in data.get("columns") or []],
+            assets=[{"sys_id": a["sys_id"], "name": clean(a["name"], 100),
+                     "ci_class": clean(a.get("ci_class"), 80)}
+                    for a in data.get("assets") or []],
         )
 
 
@@ -212,6 +235,7 @@ def setup_payload(conn) -> dict:
         "setup_at": conn.setup_at,
         "offered_tables": [{"table": t, "label": label} for t, label in TABLES],
         "tables": conn.import_tables,
+        "assets": conn.import_assets,
         "locations": [
             {"sys_id": m.sys_id, "name": m.name, "create": m.create,
              "site": {"id": str(m.site_id), "name": m.site.name} if m.site_id else None}
@@ -269,6 +293,7 @@ def save_setup(conn, config: ImportConfig, request=None) -> None:
             row.rule = rule
             row.save()
     conn.import_tables = config.tables
+    conn.import_assets = config.assets
     conn.setup_at = timezone.now()
     conn.last_full_at = conn.synced_through = conn.last_sync_at = None
     conn.save()
@@ -331,6 +356,22 @@ class ServiceNowImportActions:
             "types": [{"value": t, "label": dict(CUSTOM_FIELD_TYPES)[t]}
                       for t in custom.TYPES],
         })
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="asset-categories")
+    def asset_categories(self, request, pk=None):
+        """The model categories hardware assets are picked by, each ticked
+        when its CI class is one of the ``?table=`` tables."""
+        conn = self.get_object()
+        tables = [t for t in request.query_params.getlist("table") if valid_table(t)]
+        try:
+            with ServiceNowClient(conn) as client:
+                return Response(assets_.read_categories(client, tables[:MAX_TABLES]))
+        except ServiceNowError as exc:
+            if exc.code in UNREADABLE:
+                return Response({"readable": False, "assets_readable": False,
+                                 "categories": []})
+            return _remote_error(exc)
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
@@ -458,7 +499,17 @@ def _preview_row(o, planner, devices) -> dict:
             {"label": v.get("field") or k[len(CF_PREFIX):], "value": v["label"]}
             for k, v in values.items() if k.startswith(CF_PREFIX)
         ] if o.kind == "new" else [],
+        "asset": _asset_shown(o.detail.get("asset"), o.device_id is None or visible),
     }
+
+
+def _asset_shown(asset, visible: bool) -> dict | None:
+    """What an asset row will do. Its sentence may name a device, so it goes
+    with the device."""
+    if not asset:
+        return None
+    return {"action": asset["action"], "label": asset["label"],
+            "summary": asset["summary"] if visible else ""}
 
 
 # ─── Review list ─────────────────────────────────────────────────────────────
@@ -480,6 +531,12 @@ class ServiceNowChangeSerializer(serializers.ModelSerializer):
     entries = serializers.SerializerMethodField()
     candidates = serializers.SerializerMethodField()
     version = serializers.SerializerMethodField()
+    asset = serializers.SerializerMethodField()
+
+    def get_asset(self, obj) -> dict | None:
+        """What an asset row does: ``action``, ``label``, ``summary``,
+        ``status``, ``from``, ``fills``, ``item``, ``location``."""
+        return obj.detail.get("asset")
 
     def get_device(self, obj) -> dict | None:
         return {"id": str(obj.device_id), "name": obj.device.name} if obj.device_id else None
@@ -529,7 +586,8 @@ class ServiceNowChangeSerializer(serializers.ModelSerializer):
         model = ServiceNowChange
         fields = ["id", "connection", "kind", "kind_display", "name", "table", "sys_id", "url",
                   "device", "site", "info", "notes", "reason", "role", "matched_by", "waits_for",
-                  "missing_since", "values", "entries", "candidates", "version", "needs_choice",
+                  "missing_since", "values", "entries", "candidates", "version", "asset",
+                  "needs_choice",
                   "ignored", "error", "created_at", "updated_at"]
         read_only_fields = fields
 
@@ -617,7 +675,9 @@ class ServiceNowChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
     def _one(self, change) -> dict:
         """The row with both sides as they are at this moment."""
-        if change.kind in (ServiceNowChange.LINK, ServiceNowChange.UPDATE):
+        if change.table != assets_.ASSET_TABLE and change.kind in (
+            ServiceNowChange.LINK, ServiceNowChange.UPDATE
+        ):
             entries = apply_.live_entries(change, apply_.rules_of(change.connection))
             change.detail = {**change.detail, "entries": entries}
             change.needs_choice = apply_.needs_choice(entries)

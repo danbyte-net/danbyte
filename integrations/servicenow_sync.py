@@ -22,15 +22,16 @@ from itertools import batched
 import django_rq
 from django.db import connection as db_connection
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import ServiceNowChange, ServiceNowConnection, ServiceNowLink
+from .models import ServiceNowAsset, ServiceNowChange, ServiceNowConnection, ServiceNowLink
 from .servicenow_apply import NeedsChoice, Refused, accept
+from .servicenow_assets import ASSET_TABLE
 from .servicenow_client import ServiceNowClient, ServiceNowError
 from .servicenow_custom import remember_new_choices
 from .servicenow_fields import digest
-from .servicenow_plan import ImportConfig, Planner
+from .servicenow_plan import KEPT_WHEN_CONTESTED, ImportConfig, Planner
 from .toggles import integration_enabled
 
 log = logging.getLogger("danbyte.external_sync")
@@ -185,17 +186,24 @@ def scan(conn, *, full: bool, now) -> dict:
             store_page(conn, outcomes, held=first, now=now)
             contest_earlier(conn, planner)
 
-    complete = full and bool(scans) and all(s.complete for s in scans.values())
+    # Assets are judged apart: a category without assets reads as no rows,
+    # which must not hold back the devices' clock.
+    devices = [s for t, s in scans.items() if t != ASSET_TABLE]
+    complete = full and bool(devices) and all(s.complete for s in devices)
+    assets = full and ASSET_TABLE in scans and scans[ASSET_TABLE].complete
     counts = {
         **planner.counts, "full": full, "complete": complete,
         "hidden": sum(s.hidden for s in scans.values()),
         "skipped_by": dict(planner.skipped.most_common(20)),
     }
+    if complete or assets:
+        counts["missing"] = flag_missing(conn, config, now, devices=complete, assets=assets)
     if complete:
-        counts["missing"] = flag_missing(conn, config, now)
-        drop_stale(conn, now)
+        drop_stale(conn, now, **({} if assets else {"exclude": ASSET_TABLE}))
     elif full:
         drop_stale(conn, now, kinds=(C.SITE,))
+        if assets:
+            drop_stale(conn, now, table=ASSET_TABLE)
     remember_new_choices(conn, planner.new_choices)
     summary = ", ".join(f"{n} {why}" for why, n in planner.skipped.most_common(5))
     conn.record_skipped(planner.skip_samples, summary=summary)
@@ -225,12 +233,19 @@ def store_page(conn, outcomes, *, held: bool, now) -> None:
         linked = dict(ServiceNowLink.objects.filter(
             connection=conn, sys_id__in=ids, device__isnull=False,
         ).values_list("sys_id", "device_id"))
+        linked.update(ServiceNowAsset.objects.filter(
+            Q(device__isnull=False) | Q(item__isnull=False), connection=conn, sys_id__in=ids,
+        ).values_list("sys_id", "device_id"))
         ServiceNowLink.objects.filter(connection=conn, sys_id__in=ids).update(
+            last_seen_at=now, missing_since=None)
+        ServiceNowAsset.objects.filter(connection=conn, sys_id__in=ids).update(
             last_seen_at=now, missing_since=None)
         create, update, drop = [], [], []
         for o in outcomes:
             row = rows.get(o.record.sys_id)
-            if o.kind != C.UPDATE and o.kind != "same" and o.record.sys_id in linked:
+            # An asset that is linked and now has nothing to say drops its row.
+            quiet = o.record.table == ASSET_TABLE and o.kind == "skipped"
+            if o.kind not in (C.UPDATE, "same") and not quiet and o.record.sys_id in linked:
                 continue
             if o.kind in ("same", "skipped"):
                 if row is None:
@@ -271,7 +286,7 @@ def contest_earlier(conn, planner) -> None:
         connection=conn, sys_id__in=planner.contested, kind=C.LINK
     ):
         row.detail = {
-            **{k: row.detail.get(k) for k in ("values", "info", "notes")},
+            **{k: row.detail[k] for k in KEPT_WHEN_CONTESTED if k in row.detail},
             "reason": planner.contested[row.sys_id], "candidates": [str(row.device_id)],
         }
         C.objects.filter(pk=row.pk, kind=C.LINK).update(
@@ -301,18 +316,29 @@ def queue_sites(conn, planner, *, held: bool, now) -> None:
         row.save()
 
 
-def flag_missing(conn, config, now) -> int:
+def flag_missing(conn, config, now, *, devices: bool = True, assets: bool = False) -> int:
     """After a complete full pass: start or check the clock of every linked
-    record it did not meet. Returns how many are missing."""
-    tables = [t["table"] for t in config.tables]
-    gone = ServiceNowLink.objects.filter(
-        connection=conn, table__in=tables, device__isnull=False,
-    ).filter(Q(last_seen_at__lt=now) | Q(last_seen_at__isnull=True))
-    gone.filter(missing_since=None).update(missing_since=now)
-    due = gone.filter(missing_since__lte=now - timedelta(days=conn.grace_days))
-    for links in batched(due.order_by("pk").iterator(chunk_size=500), 500, strict=False):
-        _queue_missing(conn, links, now)
-    return gone.count()
+    record it did not meet. Returns how many are missing. ``devices`` and
+    ``assets`` say which reads were complete."""
+    unseen = Q(last_seen_at__lt=now) | Q(last_seen_at__isnull=True)
+    sets = []
+    if devices:
+        sets.append(ServiceNowLink.objects.filter(
+            connection=conn, table__in=[t["table"] for t in config.tables],
+            device__isnull=False,
+        ).filter(unseen))
+    if assets and config.assets:
+        sets.append(ServiceNowAsset.objects.filter(
+            Q(device__isnull=False) | Q(item__isnull=False), connection=conn,
+        ).filter(unseen).annotate(missing_site_id=F("item__site_id")))
+    total = 0
+    for gone in sets:
+        gone.filter(missing_since=None).update(missing_since=now)
+        due = gone.filter(missing_since__lte=now - timedelta(days=conn.grace_days))
+        for links in batched(due.order_by("pk").iterator(chunk_size=500), 500, strict=False):
+            _queue_missing(conn, links, now)
+        total += gone.count()
+    return total
 
 
 def _queue_missing(conn, links, now) -> None:
@@ -329,7 +355,8 @@ def _queue_missing(conn, links, now) -> None:
         if row.kind != C.MISSING:
             row.ignored, row.error = False, ""
         row.kind, row.table, row.name = C.MISSING, link.table, link.name or link.sys_id
-        row.device_id, row.site_id, row.needs_choice = link.device_id, None, False
+        row.device_id, row.needs_choice = link.device_id, False
+        row.site_id = getattr(link, "missing_site_id", None)
         row.detail = {"since": link.missing_since.isoformat()}
         row.fingerprint = digest(row.detail)
         row.last_seen_at, row.updated_at = now, now
@@ -339,13 +366,17 @@ def _queue_missing(conn, links, now) -> None:
         "ignored", "error", "last_seen_at", "updated_at"])
 
 
-def drop_stale(conn, now, kinds=None) -> None:
+def drop_stale(conn, now, kinds=None, *, table: str = "", exclude: str = "") -> None:
     """Proposals this pass did not make again: their record is gone, or their
     location is no longer ticked."""
     rows = C.objects.filter(connection=conn).filter(
         Q(last_seen_at__lt=now) | Q(last_seen_at__isnull=True))
     if kinds:
         rows = rows.filter(kind__in=kinds)
+    if table:
+        rows = rows.filter(table=table)
+    if exclude:
+        rows = rows.exclude(table=exclude)
     rows.delete()
 
 
