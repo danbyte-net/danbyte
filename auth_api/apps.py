@@ -7,6 +7,12 @@ class AuthApiConfig(AppConfig):
 
     def ready(self):
         from django.contrib.auth import get_user_model
+        from django.contrib.auth.signals import user_logged_in
+
+        from .working_site import on_login
+
+        # A new session settles its working site at sign-in (working_site).
+        user_logged_in.connect(on_login, dispatch_uid="auth-working-site-at-login")
         from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete
 
         from core.effective_settings import forget_separation

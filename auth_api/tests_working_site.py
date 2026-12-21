@@ -139,7 +139,7 @@ class ChoosingTests(_Base):
     def test_tenant_switch_clears_it(self):
         self.pick(self.a)
         self.client.post(f"/api/tenants/{self.other.id}/switch/")
-        self.assertNotIn(working_site.SESSION_KEY, self.client.session)
+        self.assertIn(self.client.session.get(working_site.SESSION_KEY), (None, working_site.ALL))
         self.client.post(f"/api/tenants/{self.tenant.id}/switch/")
         self.assertIsNone(self.client.get(URL).json()["site"])
 
@@ -152,7 +152,7 @@ class ChoosingTests(_Base):
         far = Device.objects.create(tenant=self.other, name="far", site=self.foreign)
         params = {"type": "device", "numid": far.numid, "tenant": "t2"}
         self.assertEqual(self.client.get("/api/resolve/", params).status_code, 200)
-        self.assertNotIn(working_site.SESSION_KEY, self.client.session)
+        self.assertIn(self.client.session.get(working_site.SESSION_KEY), (None, working_site.ALL))
 
     def test_deleted_site_falls_back_to_all(self):
         gone = Site.objects.create(tenant=self.tenant, name="Gone")
@@ -160,7 +160,7 @@ class ChoosingTests(_Base):
         gone.delete()
         self.assertEqual(self.names("/api/devices/"), {"sw-a", "sw-b"})
         self.assertIsNone(self.client.get(URL).json()["site"])
-        self.assertNotIn(working_site.SESSION_KEY, self.client.session)
+        self.assertIn(self.client.session.get(working_site.SESSION_KEY), (None, working_site.ALL))
 
     def test_site_no_longer_viewable_falls_back(self):
         user = self.member("m", (["site", "device"], ["view"], [self.a, self.b]))
@@ -179,7 +179,7 @@ class LockTests(_Base):
         self.assertTrue(got["locked"])
         self.assertEqual((got["site"]["name"], got["count"]), ("Aarhus", 1))
         # RBAC alone keeps the lists: nothing is stored, nothing changes.
-        self.assertNotIn(working_site.SESSION_KEY, self.client.session)
+        self.assertIn(self.client.session.get(working_site.SESSION_KEY), (None, working_site.ALL))
         self.assertEqual(self.names("/api/vlans/"), {"vlan-a", "vlan-shared"})
         res = self.client.put(URL, {"site": str(self.b.pk)}, format="json")
         self.assertEqual(res.status_code, 400)
@@ -734,3 +734,26 @@ class QueryCountTests(_Base):
                     # Resolving the session's site: a few queries, once.
                     self.assertLessEqual(small[url] - whole[url], 4)
             self.pick(None)
+
+
+class SettleAtSignInTests(APITestCase):
+    """Without a home site, sign-in stores All sites so the first ordinary
+    request needs no session write; with one, the first request picks it."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="SO", slug="so")
+        self.tenant = Tenant.objects.create(org=org, name="ST", slug="st")
+        self.site = Site.objects.create(tenant=self.tenant, name="Home")
+        self.user = User.objects.create_superuser("settle-root", password="x")
+        UserProfile.objects.get_or_create(user=self.user)[0].tenants.add(self.tenant)
+
+    def test_no_home_site_settles_to_all_at_sign_in(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.session.get(working_site.SESSION_KEY), working_site.ALL)
+
+    def test_a_home_site_is_left_for_the_first_request(self):
+        profile = UserProfile.objects.get(user=self.user)
+        profile.home_site = self.site
+        profile.save()
+        self.client.force_login(User.objects.get(pk=self.user.pk))
+        self.assertNotIn(working_site.SESSION_KEY, self.client.session)

@@ -318,7 +318,28 @@ def choose(request, site) -> None:
     request.session[SESSION_KEY] = str(site.pk) if site is not None else ALL
 
 
+def settle(request) -> None:
+    """Without a home site a session starts at All sites: say so now, on a
+    request that saves the session anyway (sign-in, tenant switch), so the
+    first ordinary request doesn't have to write it. With a home site the
+    first request in the tenant picks it (``_session_raw``)."""
+    session = getattr(request, "session", None)
+    user = getattr(request, "user", None)
+    if session is None or user is None or not user.is_authenticated:
+        return
+    if home_site_id(user) is None:
+        session[SESSION_KEY] = ALL
+
+
+def on_login(sender, request, user, **kwargs) -> None:
+    """``user_logged_in``: settle the new session's working site."""
+    if request is not None:
+        request.user = user
+        settle(request)
+
+
 def clear(request) -> None:
     """Forget the choice - on a tenant switch, so the next read starts at
     the home site again (or All sites)."""
     request.session.pop(SESSION_KEY, None)
+    settle(request)
