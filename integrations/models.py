@@ -1737,11 +1737,13 @@ class ServiceNowFieldMap(TimestampedModel):
 
 
 class ServiceNowColumnMap(TimestampedModel):
-    """A ServiceNow column brought over into a device custom field.
+    """A ServiceNow column brought over into a device custom field, or into
+    a tag when ``custom_field`` is null.
 
     ``rule`` says who is right when both sides have a value, as for the
     device fields. ``new_choices`` are values a run met that are no choice
-    of the field yet: the Fields step proposes them.
+    of the field yet: the Fields step proposes them. ``tag_prefix`` goes in
+    front of a tag's name.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1755,13 +1757,15 @@ class ServiceNowColumnMap(TimestampedModel):
     #: ServiceNow's label of the column.
     label = models.CharField(max_length=128, blank=True, default="")
     custom_field = models.ForeignKey(
-        "customization.CustomField", on_delete=models.CASCADE, related_name="+"
+        "customization.CustomField", on_delete=models.CASCADE, related_name="+",
+        null=True, blank=True,
     )
     rule = models.CharField(
         max_length=10, choices=ServiceNowFieldMap.RULE_CHOICES,
         default=ServiceNowFieldMap.KEEP,
     )
     new_choices = models.JSONField(default=list, blank=True)
+    tag_prefix = models.CharField(max_length=40, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["column"]
@@ -1814,6 +1818,9 @@ class ServiceNowLink(TimestampedModel):
     #: ``{field: ServiceNow's value}`` where Danbyte's value was chosen. The
     #: difference stays quiet until ServiceNow's value is another one.
     kept = models.JSONField(default=dict, blank=True)
+    #: ``{column: tag name}``: the tag each tag column last put on the device.
+    #: Only those are ever swapped; tags added by hand stay.
+    tags = models.JSONField(default=dict, blank=True, db_default={})
     last_seen_at = models.DateTimeField(null=True, blank=True)
     missing_since = models.DateTimeField(null=True, blank=True)
 

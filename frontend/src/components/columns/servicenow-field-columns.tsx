@@ -5,6 +5,9 @@ import type {
   ServiceNowFieldColumn,
   ServiceNowFieldPlan,
   ServiceNowRule,
+  ServiceNowSide,
+  ServiceNowTagPlan,
+  Tag,
 } from "@/lib/api"
 import { fieldTypeLabel } from "@/lib/custom-fields"
 import { SortHeader } from "@/components/data-table"
@@ -17,10 +20,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { dash } from "@/components/cells/dash"
-import { FormSelect } from "@/components/forms"
+import { TagList } from "@/components/cells/tag-list"
+import { FormSelect, FormText } from "@/components/forms"
+import { InfoTip } from "@/components/ui/info-tip"
 
 // The ServiceNow setup's Fields step: which columns go into which custom
-// field, and the preview of what saving does to custom fields.
+// field or into tags, and the preview of what saving does to custom fields.
 
 export const SERVICENOW_RULES: { value: ServiceNowRule; label: string }[] = [
   { value: "danbyte", label: "Keep Danbyte" },
@@ -39,15 +44,35 @@ export interface PickedColumn {
   type: string
   /** ServiceNow's choice labels. */
   choices: string[]
+  /** Into a tag per record instead of a custom field. */
+  tag: boolean
+  /** Goes before the value in the tag's name. */
+  prefix: string
 }
 
 const NEW = "__new__"
+const TAG = "__tag__"
+
+/** A tag as ServiceNow's side names it, for the shared tag badge. */
+export function serviceNowTag(
+  t: Pick<ServiceNowSide, "color" | "text_color"> & { name: string },
+  id = 0
+): Tag {
+  return {
+    id,
+    name: t.name,
+    slug: "",
+    color: t.color ?? "",
+    text_color: t.text_color ?? "",
+  }
+}
 
 /** The choices saving would add to the field. */
 export function addedChoices(
   p: PickedColumn,
   fields: ServiceNowCustomField[]
 ): string[] {
+  if (p.tag) return []
   const target = p.field ? fields.find((f) => f.id === p.field) : null
   if (target) {
     if (target.type !== "select") return []
@@ -90,6 +115,7 @@ export function buildServiceNowFieldMapColumns(opts: {
   const { picked, fields, types, onPick, onChange } = opts
   const targets = [
     { value: NEW, label: "New field" },
+    { value: TAG, label: "Tag" },
     ...fields.map((f) => ({ value: f.id, label: f.label })),
   ]
   return [
@@ -148,13 +174,14 @@ export function buildServiceNowFieldMapColumns(opts: {
           <div className="w-52">
             <Combobox
               aria-label={`Custom field of ${row.original.label}`}
-              value={p ? (p.field ?? NEW) : null}
+              value={p ? (p.tag ? TAG : (p.field ?? NEW)) : null}
               disabled={!p}
               options={targets}
               placeholder="Not brought over"
               onChange={(v) => {
                 const target = fields.find((f) => f.id === v)
                 onChange(row.original.name, {
+                  tag: v === TAG,
                   field: target?.id ?? null,
                   type: target ? target.type : row.original.guess,
                 })
@@ -171,6 +198,20 @@ export function buildServiceNowFieldMapColumns(opts: {
       cell: ({ row }) => {
         const p = picked[row.original.name]
         if (!p) return null
+        if (p.tag)
+          return (
+            <div className="w-40">
+              <FormText
+                label={`Tag prefix of ${row.original.label}`}
+                labelHidden
+                value={p.prefix}
+                placeholder="Prefix"
+                onChange={(v) =>
+                  onChange(row.original.name, { prefix: v.slice(0, 40) })
+                }
+              />
+            </div>
+          )
         if (p.field)
           return (
             <span className="text-xs whitespace-nowrap text-muted-foreground">
@@ -216,6 +257,16 @@ export function buildServiceNowFieldMapColumns(opts: {
       cell: ({ row }) => {
         const p = picked[row.original.name]
         if (!p) return null
+        if (p.tag)
+          return (
+            <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              Add or swap
+              <InfoTip>
+                Each record's value becomes a tag on its device. When the value
+                changes, the tag this column added is swapped. Other tags stay.
+              </InfoTip>
+            </span>
+          )
         return (
           <div className="w-40">
             <FormSelect
@@ -245,10 +296,55 @@ const ACTION: Record<
   create: { label: "New", variant: "success" },
   extend: { label: "Changed", variant: "info" },
   use: { label: "As it is", variant: "secondary" },
+  tag: { label: "Tags", variant: "secondary" },
+}
+
+const TAGS_SHOWN = 8
+
+function TagPlan({
+  tags,
+  mayAdd,
+}: {
+  tags: ServiceNowTagPlan[]
+  mayAdd: boolean
+}) {
+  if (tags.length === 0) return dash
+  const made = tags.filter((t) => t.new).map((t) => t.name)
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="flex items-center gap-1">
+        {tags.slice(0, TAGS_SHOWN).map((t, i) => (
+          <span
+            key={t.name}
+            className="flex items-center gap-1 text-xs whitespace-nowrap"
+          >
+            <TagList tags={[serviceNowTag(t, i)]} inline />
+            <span className="num text-muted-foreground">{t.count}</span>
+          </span>
+        ))}
+      </span>
+      {tags.length > TAGS_SHOWN && (
+        <ListBadge
+          items={tags.slice(TAGS_SHOWN).map((t) => `${t.name} ${t.count}`)}
+          label={`+${tags.length - TAGS_SHOWN}`}
+        />
+      )}
+      {made.length > 0 && (
+        <ListBadge
+          items={made}
+          variant={mayAdd ? "outline" : "warning"}
+          label={
+            mayAdd ? `${made.length} new` : `${made.length} new, not allowed`
+          }
+        />
+      )}
+    </span>
+  )
 }
 
 export function buildServiceNowFieldPlanColumns(
-  notChoices: Record<string, string[]>
+  notChoices: Record<string, string[]>,
+  mayAddTags = true
 ): ColumnDef<ServiceNowFieldPlan, unknown>[] {
   return [
     {
@@ -260,9 +356,11 @@ export function buildServiceNowFieldPlanColumns(
       cell: ({ row }) => (
         <span className="flex items-center gap-2 whitespace-nowrap">
           <span className="font-medium">{row.original.label}</span>
-          <span className="font-mono text-[11px] text-muted-foreground">
-            {row.original.key}
-          </span>
+          {row.original.key && (
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {row.original.key}
+            </span>
+          )}
         </span>
       ),
     },
@@ -281,11 +379,13 @@ export function buildServiceNowFieldPlanColumns(
     },
     {
       id: "type",
-      accessorFn: (p) => fieldTypeLabel(p.type),
+      accessorFn: (p) => (p.type === "tag" ? "Tag" : fieldTypeLabel(p.type)),
       header: ({ column }) => <SortHeader column={column} label="Type" />,
       cell: ({ row }) => (
         <span className="whitespace-nowrap">
-          {fieldTypeLabel(row.original.type)}
+          {row.original.type === "tag"
+            ? "Tag"
+            : fieldTypeLabel(row.original.type)}
         </span>
       ),
     },
@@ -305,6 +405,8 @@ export function buildServiceNowFieldPlanColumns(
       enableSorting: false,
       cell: ({ row }) => {
         const p = row.original
+        if (p.action === "tag")
+          return <TagPlan tags={p.tags ?? []} mayAdd={mayAddTags} />
         const missing = notChoices[p.label] ?? []
         const parts = [
           p.choices.length > 0 && (

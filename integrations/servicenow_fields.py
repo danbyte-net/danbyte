@@ -148,6 +148,8 @@ DEVICE_COLUMNS = (
 
 #: Key prefix of a custom field among the compared fields.
 CF_PREFIX = "cf:"
+#: Key prefix of a tag column (``tag:<column>``) among the compared fields.
+TAG_PREFIX = "tag:"
 
 
 def side(value, label=None, raw=None, field=None) -> dict:
@@ -189,7 +191,7 @@ def device_sides(row: dict) -> dict:
 
 
 def _same(field: str, a: str, b: str) -> bool:
-    if field in ("serial_number", "asset_tag"):
+    if field in ("serial_number", "asset_tag") or field.startswith(TAG_PREFIX):
         return a.strip().casefold() == b.strip().casefold()
     if field == "description":
         return " ".join(a.split()) == " ".join(b.split())
@@ -206,8 +208,8 @@ def compare(theirs: dict, ours: dict, rules: dict, *, linking=False) -> list[dic
     ``required`` tells the ones that must be decided.
     """
     labels = {f: label for f, (label, _column) in FIELDS.items()}
-    labels.update({f: s.get("field") or f[len(CF_PREFIX):]
-                   for f, s in theirs.items() if f.startswith(CF_PREFIX)})
+    labels.update({f: s.get("field") or f.partition(":")[2]
+                   for f, s in theirs.items() if f.startswith((CF_PREFIX, TAG_PREFIX))})
     out = []
     for field, label in labels.items():
         their, our = theirs.get(field), ours.get(field) or side("")

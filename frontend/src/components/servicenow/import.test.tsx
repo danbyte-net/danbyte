@@ -479,7 +479,27 @@ describe("the import setup", () => {
         choices: [],
         adds_device: false,
       },
+      {
+        column: "u_class",
+        key: "",
+        label: "Class tag",
+        type: "tag",
+        action: "tag",
+        choices: [],
+        adds_device: false,
+        prefix: "Class: ",
+        tags: [
+          {
+            name: "Class: Firewall",
+            count: 2,
+            new: true,
+            color: "",
+            text_color: "",
+          },
+        ],
+      },
     ],
+    may_add_tags: false,
     new_choices: {},
     rows: [
       {
@@ -615,6 +635,9 @@ describe("the import setup", () => {
     expect(screen.getByText("Planned device")).toBeTruthy()
     expect(screen.getByText(/Added as Planned at North/)).toBeTruthy()
     expect(screen.getByText("3 hidden by ServiceNow")).toBeTruthy()
+    // A tag column lists its tags with counts; new ones the reader may not add.
+    expect(screen.getByText("Class: Firewall")).toBeTruthy()
+    expect(screen.getByText("1 new, not allowed")).toBeTruthy()
     expect(
       screen.getByRole("link", { name: "Device library" }).getAttribute("href")
     ).toBe("/settings/device-library/browse")

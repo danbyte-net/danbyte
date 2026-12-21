@@ -82,6 +82,8 @@ function suggested(
     key: c.key,
     type: target?.type ?? c.guess,
     choices: c.choices,
+    tag: false,
+    prefix: "",
   }
 }
 
@@ -222,10 +224,13 @@ function Wizard({
             column: m.column,
             label: m.label,
             rule: m.rule,
-            field: m.custom_field.id,
-            key: m.custom_field.key,
-            type: m.custom_field.type,
+            field: m.custom_field?.id ?? null,
+            key: m.custom_field?.key ?? offered.get(m.column)?.key ?? "",
+            type:
+              m.custom_field?.type ?? offered.get(m.column)?.guess ?? "text",
             choices: offered.get(m.column)?.choices ?? m.new_choices,
+            tag: m.tag,
+            prefix: m.prefix,
           },
         ])
       )
@@ -246,15 +251,19 @@ function Wizard({
         ...p,
       })),
       rules,
-      columns: Object.values(picked).map((p) => ({
-        column: p!.column,
-        label: p!.label,
-        rule: p!.rule,
-        choices: p!.choices,
-        ...(p!.field
-          ? { custom_field: p!.field }
-          : { create: { key: p!.key, label: p!.label, type: p!.type } }),
-      })),
+      columns: Object.values(picked).map((p) =>
+        p!.tag
+          ? { column: p!.column, label: p!.label, tag: true, prefix: p!.prefix }
+          : {
+              column: p!.column,
+              label: p!.label,
+              rule: p!.rule,
+              choices: p!.choices,
+              ...(p!.field
+                ? { custom_field: p!.field }
+                : { create: { key: p!.key, label: p!.label, type: p!.type } }),
+            }
+      ),
     })
 
   const preview = useMutation({
@@ -745,7 +754,7 @@ function CustomFieldsStep({
     [picked, data, onChange]
   )
   const ticked = Object.values(picked)
-  const made = ticked.filter((p) => !p!.field).length
+  const made = ticked.filter((p) => !p!.field && !p!.tag).length
   const choices = ticked.reduce(
     (n, p) => n + (p!.field ? addedChoices(p!, data.custom_fields).length : 0),
     0
@@ -766,6 +775,7 @@ function CustomFieldsStep({
               {choices} new {choices === 1 ? "choice" : "choices"}
             </Badge>
           )}
+
           {!data.definitions_read && (
             <Badge variant="warning">Definitions not readable</Badge>
           )}
@@ -836,8 +846,8 @@ function PreviewStep({ preview: p }: { preview: ServiceNowPreview }) {
   const columns = useMemo(() => buildServiceNowPreviewColumns(), [])
   const models = useMemo(() => buildServiceNowModelColumns(), [])
   const plan = useMemo(
-    () => buildServiceNowFieldPlanColumns(p.new_choices),
-    [p.new_choices]
+    () => buildServiceNowFieldPlanColumns(p.new_choices, p.may_add_tags),
+    [p.new_choices, p.may_add_tags]
   )
   const kinds = ["new", "link", "ambiguous", "skipped"] as const
   return (

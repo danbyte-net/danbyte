@@ -39,7 +39,7 @@ from .servicenow_client import (
     valid_sys_id,
     valid_table,
 )
-from .servicenow_fields import CF_PREFIX, FIELDS, KEEP, TypeIndex, clean
+from .servicenow_fields import CF_PREFIX, FIELDS, KEEP, TAG_PREFIX, TypeIndex, clean
 from .servicenow_plan import UNREADABLE, ImportConfig, LocationTree, Place, Planner
 from .servicenow_sync import enqueue, skip_reason
 from .toggles import IntegrationToggleMixin
@@ -125,6 +125,10 @@ class _ColumnSerializer(serializers.Serializer):
     custom_field = TenantScopedPrimaryKeyRelatedField(
         queryset=CustomField.objects.all(), required=False, allow_null=True)
     create = _NewFieldSerializer(required=False, allow_null=True)
+    #: Into a tag instead of a custom field, with ``prefix`` before the value.
+    tag = serializers.BooleanField(required=False, default=False)
+    prefix = serializers.CharField(
+        max_length=custom.TAG_PREFIX_LIMIT, required=False, allow_blank=True, trim_whitespace=False)
     #: ServiceNow's choice labels. A select field gains the ones it lacks.
     choices = serializers.ListField(
         child=serializers.CharField(max_length=255, allow_blank=True), required=False,
@@ -138,8 +142,18 @@ class _ColumnSerializer(serializers.Serializer):
     def validate_label(self, value):
         return clean(value, 128)
 
+    def validate_prefix(self, value):
+        # Inner spaces stay, a trailing one too: "Category: " + "Hardware".
+        text = clean(value, custom.TAG_PREFIX_LIMIT)
+        return f"{text} " if text and value[-1:].isspace() else text
+
     def validate(self, attrs):
         target, made = attrs.get("custom_field"), attrs.get("create")
+        if attrs.get("tag"):
+            if target or made:
+                raise serializers.ValidationError("A tag column has no custom field.")
+            attrs["rule"] = ServiceNowFieldMap.TAKE
+            return attrs
         if bool(target) == bool(made):
             raise serializers.ValidationError("Pick a custom field, or create one.")
         if target is not None:
@@ -179,7 +193,7 @@ class ImportSetupSerializer(serializers.Serializer):
         if len({c["column"] for c in value}) != len(value):
             raise serializers.ValidationError("A column is listed twice.")
         targets = [c["custom_field"].pk if c.get("custom_field") else c["create"]["key"]
-                   for c in value]
+                   for c in value if not c.get("tag")]
         if len(set(targets)) != len(targets):
             raise serializers.ValidationError("Two columns go into one custom field.")
         return value
@@ -247,7 +261,9 @@ def setup_payload(conn) -> dict:
         ],
         "columns": [
             {"column": m.column, "label": m.label, "rule": m.rule,
-             "custom_field": custom.field_row(m.custom_field), "new_choices": m.new_choices}
+             "custom_field": custom.field_row(m.custom_field) if m.custom_field else None,
+             "tag": m.custom_field is None, "prefix": m.tag_prefix,
+             "new_choices": m.new_choices}
             for m in conn.column_maps.select_related("custom_field")
         ],
     }
@@ -257,6 +273,8 @@ def check_field_rights(request, tenant, config: ImportConfig) -> None:
     """Making a custom field takes the right to add one for the whole tenant;
     adding choices or devices to one takes the right to change it."""
     for spec in config.columns:
+        if spec.tag:
+            continue  # tags are made, with the accepting person's rights, on accept
         if spec.creating:
             if not rbac.has_unscoped_action(request.user, tenant, "customfield", "add"):
                 raise PermissionDenied(f"You may not add custom fields: {spec.field.label}.")
@@ -472,7 +490,9 @@ def _preview(conn, config: ImportConfig, request) -> Response:
         "stopped": stopped,
         "truncated": len(rows) >= PREVIEW_ROWS,
         "unmatched_models": planner.unmatched_models(),
-        "custom_fields": custom.plan_rows(config.columns),
+        "custom_fields": custom.plan_rows(
+            config.columns, planner.tags.counts if planner.tags else None),
+        "may_add_tags": rbac.has_action(request.user, conn.tenant, "tag", "add"),
         "new_choices": {
             spec.field.label: sorted(planner.new_choices[spec.column])[:custom.MAX_NEW_CHOICES]
             for spec in config.columns if planner.new_choices.get(spec.column)
@@ -496,8 +516,8 @@ def _preview_row(o, planner, devices) -> dict:
         "fields": [e["label"] for e in o.detail.get("entries") or []] if visible else [],
         # ServiceNow's values; a new device gets them as they are.
         "custom": [
-            {"label": v.get("field") or k[len(CF_PREFIX):], "value": v["label"]}
-            for k, v in values.items() if k.startswith(CF_PREFIX)
+            {"label": v.get("field") or k.partition(":")[2], "value": v["label"]}
+            for k, v in values.items() if k.startswith((CF_PREFIX, TAG_PREFIX))
         ] if o.kind == "new" else [],
         "asset": _asset_shown(o.detail.get("asset"), o.device_id is None or visible),
     }

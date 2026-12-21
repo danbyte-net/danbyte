@@ -18193,12 +18193,16 @@ export interface ServiceNowImportSetup {
     column: string
     rule: ServiceNowRule
   }[]
-  /** ServiceNow columns brought over into device custom fields. */
+  /** ServiceNow columns brought over into device custom fields or tags. */
   columns: {
     column: string
     label: string
     rule: ServiceNowRule
-    custom_field: ServiceNowCustomField
+    /** Null for a tag column. */
+    custom_field: ServiceNowCustomField | null
+    /** Into a tag per record, named `prefix` + the value. */
+    tag: boolean
+    prefix: string
     /** Values a run met that are no choice of the field yet. */
     new_choices: string[]
   }[]
@@ -18242,16 +18246,30 @@ export interface ServiceNowFields {
   types: { value: string; label: string }[]
 }
 
-/** What saving the setup does to one custom field. */
+/** A tag a tag column would put on records, in the preview. */
+export interface ServiceNowTagPlan {
+  name: string
+  /** Records that get it. */
+  count: number
+  /** No such tag yet: made on accept. */
+  new: boolean
+  color: string
+  text_color: string
+}
+
+/** What saving the setup does to one custom field, or a tag column. */
 export interface ServiceNowFieldPlan {
   column: string
   key: string
   label: string
   type: string
-  action: "create" | "extend" | "use"
+  action: "create" | "extend" | "use" | "tag"
   /** A new field's choices, or the ones an existing field gains. */
   choices: string[]
   adds_device: boolean
+  /** Tag columns only. */
+  prefix?: string
+  tags?: ServiceNowTagPlan[]
 }
 
 export interface ServiceNowLocation {
@@ -18305,9 +18323,22 @@ export interface ServiceNowPreview {
   truncated: boolean
   unmatched_models: ServiceNowUnmatchedModel[]
   custom_fields: ServiceNowFieldPlan[]
+  /** The reader may add tags: tag columns can make the ones missing. */
+  may_add_tags: boolean
   /** Values per field label that are no choice yet. */
   new_choices: Record<string, string[]>
   rows: ServiceNowPreviewRow[]
+}
+
+/** One side of a difference. A tag (`tag:<column>`) carries its colours,
+ * or `new` when it does not exist yet. */
+export interface ServiceNowSide {
+  value: string
+  label: string
+  field?: string
+  color?: string
+  text_color?: string
+  new?: boolean
 }
 
 export interface ServiceNowEntry {
@@ -18316,8 +18347,8 @@ export interface ServiceNowEntry {
   /** `fill` a blank, `set` ServiceNow's value, or `choose`. */
   mode: "fill" | "set" | "choose"
   required?: boolean
-  danbyte: { value: string; label: string }
-  servicenow: { value: string; label: string }
+  danbyte: ServiceNowSide
+  servicenow: ServiceNowSide
 }
 
 export interface ServiceNowChange {
@@ -18341,11 +18372,9 @@ export interface ServiceNowChange {
   /** The site that has to be accepted before this device. */
   waits_for: string
   missing_since: string | null
-  /** Keys `cf:<key>` are custom fields; `field` is their label. */
-  values: Record<
-    string,
-    { value: string; label: string; field?: string } | undefined
-  >
+  /** Keys `cf:<key>` are custom fields, `tag:<column>` tags; `field` is
+   * their label. */
+  values: Record<string, ServiceNowSide | undefined>
   entries: ServiceNowEntry[]
   candidates: { id: string; name: string }[]
   /** Names what was shown; an accept sends it back. */

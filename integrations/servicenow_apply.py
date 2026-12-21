@@ -18,9 +18,12 @@ from auth_api import rbac
 from . import servicenow_assets as assets
 from .models import ServiceNowAsset, ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
 from .servicenow_assets import ASSET_TABLE
+from .servicenow_custom import device_tags, tag_key, tag_sides
 from .servicenow_fields import (
     CF_PREFIX,
     DEVICE_COLUMNS,
+    TAG_PREFIX,
+    TAKE,
     compare,
     device_sides,
     digest,
@@ -70,12 +73,18 @@ def live_entries(change, rules: dict) -> list[dict]:
     if row is None:
         return []
     linking = change.kind == C.LINK
-    entries = compare((change.detail or {}).get("values") or {}, device_sides(row),
-                      rules, linking=linking)
+    theirs = (change.detail or {}).get("values") or {}
+    link = ServiceNowLink.objects.filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).only(
+        "kept", "tags", "device_id").first()
+    ours = device_sides(row)
+    if any(k.startswith(TAG_PREFIX) for k in theirs):
+        mine = link is not None and link.device_id == row["id"]
+        ours.update(tag_sides(theirs, device_tags([row["id"]]).get(row["id"], {}),
+                              (link.tags or {}) if mine else {}))
+    entries = compare(theirs, ours, rules, linking=linking)
     if linking:
         return entries
-    link = ServiceNowLink.objects.filter(
-        connection_id=change.connection_id, sys_id=change.sys_id).only("kept").first()
     return without_kept(entries, (link.kept if link else None) or {})
 
 
@@ -94,10 +103,13 @@ def shown_version(change, entries=None) -> str:
 def rules_of(conn) -> dict:
     """Who is right per field: device fields, then custom fields."""
     rules = dict(conn.field_maps.values_list("field", "rule"))
-    rules.update({
-        f"{CF_PREFIX}{key}": rule
-        for key, rule in conn.column_maps.values_list("custom_field__key", "rule")
-    })
+    for column, key, rule in conn.column_maps.values_list(
+        "column", "custom_field__key", "rule"
+    ):
+        if key is None:
+            rules[f"{TAG_PREFIX}{column}"] = TAKE
+        else:
+            rules[f"{CF_PREFIX}{key}"] = rule
     return rules
 
 
@@ -282,9 +294,10 @@ def _new(change, how: _Accept) -> str:
                  "The address is outside your permission scope.")
     _require(how.user, tenant, "device", "add", device,
              "The device would be outside your permission scope.")
-    _store_link(change, device, "created", {})
+    tags, notes = _apply_tags(device, _wanted_tags(values), {}, how)
+    _store_link(change, device, "created", {}, tags)
     change.delete()
-    return f"{device.name} added."
+    return _with_notes(f"{device.name} added.", notes)
 
 
 def _still(model, tenant, pk):
@@ -326,16 +339,17 @@ def _device(change, how: _Accept) -> str:
             take[e["field"]] = e["servicenow"]["value"]
         elif e["field"] in how.choices or e.get("required"):
             kept[e["field"]] = e["servicenow"].get("raw", "")
-    if take:
-        if "name" in take:
-            _free_name(tenant, take["name"], device.pk)
-        custom = _custom_values(tenant, take)
+    fields = {f: v for f, v in take.items() if not f.startswith(TAG_PREFIX)}
+    if fields:
+        if "name" in fields:
+            _free_name(tenant, fields["name"], device.pk)
+        custom = _custom_values(tenant, fields)
         data = {
             f"{f}_id" if f in ("site", "device_type", "primary_ip") else f: v
-            for f, v in take.items() if not f.startswith(CF_PREFIX)
+            for f, v in fields.items() if not f.startswith(CF_PREFIX)
         }
-        if "primary_ip" in take:
-            address = _address_row(change.connection, take["primary_ip"], device, how)
+        if "primary_ip" in fields:
+            address = _address_row(change.connection, fields["primary_ip"], device, how)
             if address.assigned_device_id != device.pk:
                 address.assigned_device = device
                 address.save()
@@ -347,19 +361,38 @@ def _device(change, how: _Accept) -> str:
                              if custom else {}))
         _require(how.user, tenant, "device", "change", device,
                  "The device would move outside your permission scope.")
-    _store_link(change, device, change.detail.get("matched_by") or "", kept)
+    # After the fields: a tag local to a site goes by the device's site now.
+    wanted = _wanted_tags({f: {"value": v} for f, v in take.items()})
+    tags, notes = None, []
+    if wanted:
+        link = ServiceNowLink.objects.select_for_update().filter(
+            connection_id=change.connection_id, sys_id=change.sys_id, device=device).first()
+        tags, notes = _apply_tags(device, wanted, (link.tags or {}) if link else {}, how)
+    _store_link(change, device, change.detail.get("matched_by") or "", kept, tags)
     change.delete()
     if not take:
-        return f"{device.name} linked." if change.kind == C.LINK else f"{device.name} kept."
-    return f"{device.name} updated."
+        done = f"{device.name} linked." if change.kind == C.LINK else f"{device.name} kept."
+    else:
+        done = f"{device.name} updated."
+    return _with_notes(done, notes)
 
 
-def _store_link(change, device, matched_by: str, kept: dict) -> None:
+def _with_notes(done: str, notes: list[str]) -> str:
+    return " ".join([done, *notes])
+
+
+def _store_link(change, device, matched_by: str, kept: dict, tags=None) -> None:
+    """``tags`` is the link's ``tags`` as they are now; None leaves them."""
     link = ServiceNowLink.objects.select_for_update().filter(
         connection_id=change.connection_id, sys_id=change.sys_id).first()
     if link is not None and link.device_id == device.pk:
-        if kept:  # not an edit of the link: what was chosen, kept quiet
-            ServiceNowLink.objects.filter(pk=link.pk).update(kept={**link.kept, **kept})
+        quiet = {}  # not an edit of the link: what was chosen, kept quiet
+        if kept:
+            quiet["kept"] = {**link.kept, **kept}
+        if tags is not None and tags != link.tags:
+            quiet["tags"] = tags
+        if quiet:
+            ServiceNowLink.objects.filter(pk=link.pk).update(**quiet)
         return
     if ServiceNowLink.objects.filter(
         connection_id=change.connection_id, device=device
@@ -369,9 +402,87 @@ def _store_link(change, device, matched_by: str, kept: dict) -> None:
         link = ServiceNowLink(connection_id=change.connection_id, sys_id=change.sys_id,
                               tenant_id=change.tenant_id)
     link.device, link.matched_by, link.kept = device, matched_by, kept
+    link.tags = tags or {}
     link.table, link.name, link.last_seen_at = change.table, change.name, change.last_seen_at
     link.missing_since = None
     link.save()
+
+
+# ─── Tags (servicenow_custom) ────────────────────────────────────────────────
+
+
+class _NoTag(Exception):
+    pass
+
+
+def _wanted_tags(values: dict) -> dict:
+    """``{column: tag name}`` among a proposal's values."""
+    return {f[len(TAG_PREFIX):]: v["value"] for f, v in values.items()
+            if f.startswith(TAG_PREFIX) and v.get("value")}
+
+
+def _tag_for(name: str, device, how: _Accept):
+    """``(tag, "")`` to put on ``device``, or ``(None, why not)``. An existing
+    tag is the tenant's of that name, case ignored; a missing one is made
+    for the whole tenant when the person may add tags there."""
+    from core.models import Tag
+    from core.tags import find_visible_tag
+
+    tenant = how.tenant
+    tag = find_visible_tag(name, tenant)
+    if tag is not None:
+        if tag.owning_site_id and tag.owning_site_id != device.site_id:
+            return None, f"Tag {tag.name} skipped: it belongs to another site."
+        if not _allowed(how.user, tenant, "tag", "view", tag):
+            return None, f"Tag {tag.name} skipped: you may not see it."
+        return tag, ""
+    if how.user is not None and not rbac.has_action(how.user, tenant, "tag", "add"):
+        return None, f"Tag {name} skipped: you may not add tags."
+    try:
+        with transaction.atomic():  # undone alone when the scope refuses it
+            tag = Tag(tenant=tenant, name=name)
+            tag.save()  # a slug from the name, the default colour
+            if not _allowed(how.user, tenant, "tag", "add", tag):
+                raise _NoTag
+    except _NoTag:
+        return None, f"Tag {name} skipped: it would be outside your permission scope."
+    return tag, ""
+
+
+def _apply_tags(device, wanted: dict, before: dict, how: _Accept) -> tuple[dict, list[str]]:
+    """Put the wanted tags on ``device``; swap out a tag a column put there
+    before (``before``, the link's ``tags``), never one added by hand.
+
+    Returns the link's ``tags`` as they are now, and notes on tags skipped.
+    One change-log entry for the device, as a tag edit makes."""
+    from audit.bulk import log_tag_change
+
+    if not wanted:
+        return dict(before), []
+    have = {tag_key(t.name): t for t in device.tags.all()}
+    now, notes, added, removed = dict(before), [], set(), set()
+    # Tags another column still claims, or that one is putting on now.
+    claimed = {tag_key(n) for c, n in before.items() if c not in wanted}
+    claimed |= {tag_key(n) for n in wanted.values()}
+    for column, name in wanted.items():
+        key, old = tag_key(name), before.get(column) or ""
+        if key not in have:
+            tag, why = _tag_for(name, device, how)
+            if tag is None:
+                notes.append(why)
+                continue  # the old tag stays until a new one replaces it
+            device.tags.add(tag)
+            have[key] = tag
+            added.add(tag.name)
+            now[column] = tag.name
+        elif tag_key(old) != key:
+            now.pop(column, None)  # there already, by hand: not this column's
+        if old and tag_key(old) != key and tag_key(old) not in claimed and tag_key(old) in have:
+            gone = have.pop(tag_key(old))
+            device.tags.remove(gone)
+            removed.add(gone.name)
+    log_tag_change(device, added=added, removed=removed)
+    return now, notes
 
 
 def _address_row(conn, ip: str, device, how: _Accept) -> IPAddress:
