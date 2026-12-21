@@ -43,6 +43,9 @@ export interface PlannedColumnOpts {
   /** Apply / Cancel on a change row; omitted = no action column. */
   onApply?: (row: PlannedRow) => void
   onCancel?: (row: PlannedRow) => void
+  /** Accept / Reject on a link between sites, for the site it waits for. */
+  onAccept?: (row: PlannedRow) => void
+  onReject?: (row: PlannedRow) => void
   canApply?: boolean
   busyId?: string | null
 }
@@ -109,6 +112,13 @@ export function plannedWhat(row: PlannedRow): string {
 }
 
 function StateCell({ row }: { row: PlannedRow }) {
+  const link = row.change?.link
+  if (link)
+    return (
+      <Badge variant="warning" className="whitespace-nowrap">
+        Waits for {link.far_site.name}
+      </Badge>
+    )
   if (row.delivery)
     return <DeliveryStateBadge state={row.delivery.state as DeliveryState} />
   if (!row.state) return dash
@@ -152,6 +162,55 @@ function changeSelection(): ColumnDef<PlannedRow, unknown> {
         />
       ) : null,
   }
+}
+
+/** A link between sites: the site it waits for accepts or rejects it, the
+ * proposing site withdraws it. */
+function LinkActions({
+  row,
+  opts,
+}: {
+  row: PlannedRow
+  opts: PlannedColumnOpts
+}) {
+  const link = row.change?.link
+  if (!link) return null
+  const busy = opts.busyId === row.id
+  if (link.can_accept)
+    return (
+      <span className="flex justify-end gap-1">
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={busy}
+          onClick={() => opts.onAccept?.(row)}
+        >
+          Accept
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => opts.onReject?.(row)}
+        >
+          Reject
+        </Button>
+      </span>
+    )
+  if (link.can_withdraw)
+    return (
+      <span className="flex justify-end">
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => opts.onCancel?.(row)}
+        >
+          Withdraw
+        </Button>
+      </span>
+    )
+  return null
 }
 
 export function buildPlannedColumns(
@@ -252,7 +311,9 @@ export function buildPlannedColumns(
       enableSorting: false,
       enableHiding: false,
       cell: ({ row }) =>
-        row.original.kind === "change" && opts.canApply ? (
+        row.original.change?.link ? (
+          <LinkActions row={row.original} opts={opts} />
+        ) : row.original.kind === "change" && opts.canApply ? (
           <span className="flex justify-end gap-1">
             <Button
               size="xs"

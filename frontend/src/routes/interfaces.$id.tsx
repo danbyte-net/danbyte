@@ -61,6 +61,7 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { VlanBadge } from "@/components/cells/vlan-badge"
 import { InterfaceRoutingCard } from "@/components/routing/interface-routing-card"
 import { useMe } from "@/lib/use-me"
+import { canStartCable } from "@/lib/cable-rights"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
 import { TransceiverValue } from "@/components/transceiver-dialog"
 import { PortPartThumb } from "@/components/pluggable-model"
@@ -178,7 +179,7 @@ function Body({ iface: i }: { iface: Interface }) {
       }
       actions={
         <>
-          {canDo("cable", "add") && i.cable_count === 0 && (
+          {canStartCable(canDo) && i.cable_count === 0 && (
             <Button variant="outline" size="sm" asChild>
               <Link
                 to="/cables/new"

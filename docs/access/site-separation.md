@@ -125,6 +125,13 @@ rights there. **Settings → Separation → Sites may send to any site** turns t
 off, so sending then also needs change on devices at the destination. A
 delivery is a row of both its sites, so people at either side see it.
 
+## Links between sites
+
+A cable whose ends are at two sites needs both: a site editor
+[proposes it](../features/planning.md#links-between-sites), and the other
+site's editor or head office accepts it. A proposal is a row of both sites,
+so people at either side see it.
+
 ## Which rows belong to a site
 
 A row belongs to a site through its own site, or through the object it hangs

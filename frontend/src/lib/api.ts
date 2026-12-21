@@ -12539,6 +12539,21 @@ export interface PlanningPlannedChange {
   created_by_username: string | null
   applied_at: string | null
   applied_by_username: string | null
+  /** Set on a link between two sites: the far site that accepts it. */
+  far_site_id?: string | null
+  link?: SiteLinkInfo | null
+}
+
+/** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */
+export interface SiteLinkInfo {
+  near_site: { id: string; name: string }
+  far_site: { id: string; name: string }
+  /** The reader may accept or reject it now. */
+  can_accept: boolean
+  /** The reader is at the proposing site and may withdraw it. */
+  can_withdraw: boolean
+  rejected_by: string | null
+  reject_reason: string
 }
 
 export interface PlanningPerson {
@@ -12569,6 +12584,7 @@ export interface PlannedRow {
     task_title: string
     board: string | null
     note: string
+    link?: SiteLinkInfo | null
   }
   task?: {
     board: string

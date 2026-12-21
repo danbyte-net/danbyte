@@ -143,6 +143,7 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
     created_by_username = serializers.CharField(
         source="created_by.username", read_only=True, default=None
     )
+    link = serializers.SerializerMethodField()
 
     class Meta:
         model = PlannedChange
@@ -153,12 +154,22 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
             "planned_for", "effective_date", "state", "note", "stale",
             "created_by", "created_by_username",
             "applied_at", "applied_by", "applied_by_username",
+            "far_site_id", "link",
             "created_at", "updated_at",
         ]
         read_only_fields = [
             "before", "display", "created_object_id", "state", "created_by",
-            "applied_at", "applied_by", "created_at", "updated_at",
+            "applied_at", "applied_by", "far_site_id", "created_at", "updated_at",
         ]
+
+    def get_link(self, obj) -> dict | None:
+        """A link between two sites: both sites, and whether the reader may
+        accept or withdraw it (``planning.site_links``). Null otherwise."""
+        from .site_links import link_info
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return link_info(obj, user) if user is not None else None
 
     def get_stale(self, obj) -> bool:
         from .planned_changes import is_stale

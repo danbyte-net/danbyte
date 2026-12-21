@@ -21,6 +21,7 @@ import { usePlannedChangeMap } from "@/components/planning/planned-change-badge"
 import { wireFacetColumns } from "@/components/table-filters"
 import type { ServerFacetExtra } from "@/components/table-filters"
 import { useMe } from "@/lib/use-me"
+import { canStartCable } from "@/lib/cable-rights"
 import { hereUrl } from "@/lib/return-url"
 import { useUrlSearch } from "@/lib/url-filters"
 
@@ -52,7 +53,7 @@ function InterfacesPage() {
   const [deleting, setDeleting] = useState<Interface | null>(null)
 
   const { canDo } = useMe()
-  const canAddCable = canDo("cable", "add")
+  const canAddCable = canStartCable(canDo)
   const canChangeCable = canDo("cable", "change")
   const canReserve = canDo("portreservation", "add")
   const canAdd = canDo("interface", "add")

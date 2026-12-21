@@ -364,6 +364,17 @@ class PlannedChange(TimestampedModel):
     )
     object_id = models.UUIDField(null=True, blank=True)
     object_site_id = models.UUIDField(null=True, blank=True, db_index=True)
+    # A link between two sites (planning.site_links): a cable whose ends
+    # are at two sites, proposed by the near site (object_site_id) and
+    # waiting for the far site here to accept it. Null on every other change.
+    far_site_id = models.UUIDField(null=True, blank=True, db_index=True)
+    rejected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    reject_reason = models.CharField(
+        max_length=255, blank=True, default="", db_default=""
+    )
 
     payload = models.JSONField(
         default=dict,
