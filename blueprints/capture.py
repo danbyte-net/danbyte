@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from django.db.models import Q
+from django.db.models import Exists, F, OuterRef, Q
 
 from . import files, schema
 
@@ -130,28 +130,74 @@ def _param_name(prefix: str, text: str, taken: set) -> str:
     return name
 
 
+def _extra_interfaces(request, tenant, devices):
+    """Interfaces of ``devices`` (ids or a subquery) beyond their type's
+    templates, the caller may view."""
+    from api.models import Interface, InterfaceTemplate
+
+    templated = InterfaceTemplate.objects.filter(
+        device_type_id=OuterRef("device__device_type_id"), name=OuterRef("name"))
+    qs = Interface.objects.filter(device__in=devices, module__isnull=True).exclude(
+        Exists(templated))
+    return _viewable(qs, request, tenant, "interface")
+
+
+def _on_devices(devices) -> Q:
+    """A cable termination whose port is on one of ``devices``."""
+    q = Q()
+    for kind in _PORTS:
+        q |= Q(**{f"{kind}__device__in": devices})
+    return q
+
+
+def _cables(request, tenant, devices, *, inside: bool):
+    """Viewable cables with an end on ``devices``; with ``inside``, only
+    those with every end there."""
+    from api.models import Cable, CableTermination
+
+    on = _on_devices(devices)
+    qs = Cable.objects.filter(tenant=tenant, pk__in=CableTermination.objects.filter(
+        cable__tenant=tenant).filter(on).values("cable_id"))
+    if inside:
+        qs = qs.exclude(pk__in=CableTermination.objects.filter(
+            cable__tenant=tenant).exclude(on).values("cable_id"))
+    return _viewable(qs, request, tenant, "cable")
+
+
+def _addresses(request, tenant, prefixes, devices):
+    """Viewable addresses on ``prefixes`` that sit on an interface of
+    ``devices`` or are the prefix's gateway."""
+    from api.models import IPAddress
+
+    qs = IPAddress.objects.filter(tenant=tenant, prefix__in=prefixes).filter(
+        Q(assigned_interface__device__in=devices) | Q(ip_address=F("prefix__gateway"))
+        | Q(role__is_gateway=True))
+    return _viewable(qs, request, tenant, "ipaddress")
+
+
 def available(request, tenant, site) -> dict:
     """What the site has to capture, per kind, among the rows the caller may
-    view. Interfaces, cables and addresses are counted only when the
-    devices and prefixes are within the cap."""
+    view. Counts only; interfaces, cables and addresses are an upper bound
+    (a row left out for its text still counts)."""
     from api.models import VLAN, Device, Prefix, Rack
 
+    devices = _viewable(Device.objects.filter(tenant=tenant, site=site),
+                        request, tenant, "device")
+    prefixes = _viewable(Prefix.objects.filter(tenant=tenant, site=site),
+                         request, tenant, "prefix")
+    named = devices.exclude(name__isnull=True).exclude(name="").filter(
+        device_type__isnull=False, role__isnull=False).values("pk")
     out = {
         "rack": _viewable(Rack.objects.filter(tenant=tenant, site=site),
                           request, tenant, "rack").count(),
-        "device": _viewable(Device.objects.filter(tenant=tenant, site=site),
-                            request, tenant, "device").count(),
+        "device": devices.count(),
         "vlan": _viewable(VLAN.objects.filter(tenant=tenant, site=site),
                           request, tenant, "vlan").count(),
-        "prefix": _viewable(Prefix.objects.filter(tenant=tenant, site=site),
-                            request, tenant, "prefix").count(),
-        "interface": None, "cable": None, "ip": None,
+        "prefix": prefixes.count(),
+        "interface": _extra_interfaces(request, tenant, named).count(),
+        "cable": _cables(request, tenant, named, inside=True).count(),
+        "ip": _addresses(request, tenant, prefixes.values("pk"), named).count(),
     }
-    if out["device"] + out["prefix"] <= schema.MAX_OBJECTS:
-        found = capture(request, tenant, site, set(KINDS), as_parameters=False,
-                        enforce_cap=False)
-        for k in ("interface", "cable", "ip"):
-            out[k] = found["counts"].get(k, 0)
     return {"counts": out, "max_objects": schema.MAX_OBJECTS}
 
 
@@ -159,7 +205,7 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
             enforce_cap: bool = True) -> dict:
     """``{name, description, body, counts, notes, errors}``. Raises
     :class:`CaptureError` past the cap."""
-    from api.models import VLAN, CableTermination, Device, Interface, IPAddress, Prefix, Rack
+    from api.models import VLAN, VRF, CableTermination, Device, Prefix, Rack
 
     names = _Names(site)
     notes: list[str] = []
@@ -172,7 +218,14 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
         entries.append({kind: spec})
         counts[kind] = counts.get(kind, 0) + 1
 
-    def cap_check(n):
+    planned = 0
+
+    def cap_check(more):
+        # ``planned`` is what the body would hold at most, counted before
+        # each kind is read.
+        nonlocal planned
+        planned += more
+        n = planned
         if enforce_cap and n > schema.MAX_OBJECTS:
             raise CaptureError(
                 f"This would capture {n} objects; a blueprint holds at most "
@@ -205,11 +258,16 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
             if not _literal_ok(r.name, r.facility_id, r.description):
                 notes.append(f"Rack {r.name}: its text holds {{{{ or }}}}; left out.")
                 continue
+            rack_type = r.rack_type.name if r.rack_type_id else None
+            if not _literal_ok(rack_type):
+                notes.append(f"Rack {r.name}: its rack type's name holds {{{{ or }}}}; "
+                             "rack type left out.")
+                rack_type = None
             ref = names.ref(r.name, "rack")
             rack_refs[r.pk] = ref
             add("rack", _clean({
                 "ref": ref, "name": names.template(r.name), "role": _slug(r.role),
-                "rack_type": r.rack_type.name if r.rack_type_id else None,
+                "rack_type": rack_type,
                 "status": _slug(r.status), "u_height": r.u_height,
                 "facility_id": r.facility_id, "description": r.description,
             }))
@@ -233,6 +291,10 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
                 continue
             dtype = d.device_type.model
             role = d.role.slug
+            if not _literal_ok(dtype):
+                notes.append(f"Device {d.name}: its type's model holds {{{{ or }}}}; "
+                             "left out.")
+                continue
             if as_parameters:
                 if d.device_type_id not in type_params:
                     pname = _param_name("type", dtype, taken)
@@ -273,13 +335,9 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
             }
     added_ifaces: set = set()  # (device pk, name) the blueprint makes
     if captured and "interface" in include:
-        ifaces = _viewable(
-            Interface.objects.filter(device__in=[d.pk for d in captured],
-                                     module__isnull=True),
-            request, tenant, "interface").order_by("device__name", "name")
-        for i in ifaces:
-            if i.name in template_names[dev_types[i.device_id]]["interface"]:
-                continue
+        ifaces = _extra_interfaces(request, tenant, list(dev_refs))
+        cap_check(ifaces.count())
+        for i in ifaces.order_by("device__name", "name"):
             if not i.type or not _literal_ok(i.name, i.description):
                 notes.append(f"Interface {i.name}: no type, or its text holds "
                              "{{ or }}; left out.")
@@ -300,17 +358,14 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
 
     # ── Cables between captured devices ──
     if captured and "cable" in include:
-        ids = [d.pk for d in captured]
-        q = Q()
-        for kind in _PORTS:
-            q |= Q(**{f"{kind}__device_id__in": ids})
-        terms = (CableTermination.objects.filter(cable__tenant=tenant).filter(q)
-                 .select_related(*_PORTS))
-        cable_ids = {t.cable_id for t in terms}
-        from api.models import Cable
-
-        cables = _viewable(Cable.objects.filter(tenant=tenant, pk__in=cable_ids),
-                           request, tenant, "cable").select_related("status")
+        ids = list(dev_refs)
+        cables = _cables(request, tenant, ids, inside=True).select_related("status")
+        n = cables.count()
+        cap_check(n)
+        outside = _cables(request, tenant, ids, inside=False).count() - n
+        if outside:
+            notes.append(f"{outside} cable(s) with an end off the captured devices; "
+                         "left out.")
         all_terms: dict = {}
         for t in CableTermination.objects.filter(cable__in=cables).select_related(*_PORTS):
             all_terms.setdefault(t.cable_id, []).append(t)
@@ -321,7 +376,8 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
                 kind = next((k for k in _PORTS if getattr(t, f"{k}_id")), None)
                 port = getattr(t, kind) if kind else None
                 if (port is None or t.end in ends or port.device_id not in dev_refs
-                        or not port_ok(port.device_id, kind, port.name)):
+                        or not port_ok(port.device_id, kind, port.name)
+                        or not _literal_ok(port.name)):
                     ok = False
                     break
                 ends[t.end] = {"device": dev_refs[port.device_id], "port": port.name,
@@ -356,15 +412,27 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
     prefix_refs: dict = {}
     prefixes = []
     if prefixes_qs is not None and "prefix" in include:
-        prefixes = list(prefixes_qs.select_related("vrf", "status").order_by("cidr"))
+        prefixes = list(prefixes_qs.select_related("status").order_by("cidr"))
+        # A VRF's name comes along only when the caller may view the VRF.
+        vrf_names = dict(_viewable(
+            VRF.objects.filter(tenant=tenant, pk__in={p.vrf_id for p in prefixes if p.vrf_id}),
+            request, tenant, "vrf").values_list("pk", "name"))
         for p in prefixes:
             if not _literal_ok(p.description):
                 notes.append(f"Prefix {p.cidr}: its text holds {{{{ or }}}}; left out.")
                 continue
+            vrf = vrf_names.get(p.vrf_id) if p.vrf_id else None
+            if p.vrf_id and vrf is None:
+                notes.append(f"Prefix {p.cidr}: its VRF is not one you can view; "
+                             "VRF left out.")
+            elif not _literal_ok(vrf):
+                notes.append(f"Prefix {p.cidr}: its VRF's name holds {{{{ or }}}}; "
+                             "VRF left out.")
+                vrf = None
             ref = names.ref("net_" + str(p.cidr), "net")
             prefix_refs[p.pk] = ref
             add("prefix", _clean({
-                "ref": ref, "prefix": str(p.cidr), "vrf": p.vrf.name if p.vrf_id else None,
+                "ref": ref, "prefix": str(p.cidr), "vrf": vrf,
                 "vlan": vlan_refs.get(p.vlan_id), "status": _slug(p.status),
                 "description": p.description,
             }))
@@ -372,12 +440,10 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
     # ── Addresses: on a captured interface, or the gateway ──
     if prefix_refs and "ip" in include:
         gateways = {p.pk: p.gateway for p in prefixes if p.gateway}
-        ips = _viewable(
-            IPAddress.objects.filter(tenant=tenant, prefix_id__in=list(prefix_refs)),
-            request, tenant, "ipaddress",
-        ).select_related("prefix", "status", "role", "assigned_interface").order_by(
-            "prefix__cidr", "ip_address")
-        for ip in ips:
+        ips = _addresses(request, tenant, list(prefix_refs), list(dev_refs))
+        cap_check(ips.count())
+        for ip in ips.select_related("prefix", "status", "role", "assigned_interface").order_by(
+                "prefix__cidr", "ip_address"):
             iface = ip.assigned_interface
             on_iface = (iface is not None and iface.device_id in dev_refs
                         and port_ok(iface.device_id, "interface", iface.name))
@@ -398,7 +464,6 @@ def capture(request, tenant, site, include: set, *, as_parameters: bool,
                 "dns_name": ip.dns_name, "description": ip.description,
             }))
 
-    cap_check(sum(counts.values()))
     doc: dict = {}
     if params:
         doc["parameters"] = params

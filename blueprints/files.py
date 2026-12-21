@@ -27,6 +27,12 @@ MARK = "# Danbyte blueprint"
 MAX_FILE = schema.MAX_BODY + 4 * 1024
 _HEADER_RE = re.compile(r"^#\s?(name|description|version):\s?(.*)$")
 _MORE_RE = re.compile(r"^#\s{3}(.*)$")
+#: A version number as a file or a query gives it: ASCII digits, at most 9.
+NUMBER_RE = re.compile(r"[0-9]{1,9}")
+#: How deep the builder's document may nest, and roughly how much text it
+#: may hold, before it is written as YAML.
+MAX_DEPTH = 8
+MAX_DOCUMENT = 4 * schema.MAX_BODY
 
 
 class FileError(Exception):
@@ -44,9 +50,16 @@ def _flat(value) -> bool:
     return not isinstance(value, (dict, list))
 
 
+def _short(data) -> bool:
+    """Whether ``{k: v, ...}`` could fit in 72 characters. YAML never writes
+    a plain value shorter than ``str`` does, so this is a lower bound and a
+    long mapping skips the trial dump."""
+    return 2 * len(data) + sum(len(str(k)) + len(str(v)) + 2 for k, v in data.items()) < 72
+
+
 def _represent_dict(dumper, data):
     # A short mapping of plain values stays on one line: {type: text, ...}.
-    one_line = all(_flat(v) for v in data.values()) and len(
+    one_line = all(_flat(v) for v in data.values()) and _short(data) and len(
         yaml.dump(data, Dumper=yaml.SafeDumper, default_flow_style=True,
                   width=10**6, allow_unicode=True)) <= 72
     return dumper.represent_mapping("tag:yaml.org,2002:map", data.items(),
@@ -72,6 +85,33 @@ def dump(doc: dict) -> str:
             parts.append(yaml.dump({key: doc[key]}, Dumper=_Dumper, sort_keys=False,
                                    allow_unicode=True, width=88))
     return "\n".join(parts)
+
+
+def check_document(doc: dict) -> None:
+    """The builder's document within reach of a body: at most
+    :data:`schema.MAX_OBJECTS` objects and :data:`schema.MAX_PARAMETERS`
+    parameters, :data:`MAX_DEPTH` levels and :data:`MAX_DOCUMENT` characters
+    of keys and text. Walks without recursion. Raises :class:`FileError`."""
+    objects, params = doc.get("objects"), doc.get("parameters")
+    if isinstance(objects, list) and len(objects) > schema.MAX_OBJECTS:
+        raise FileError(f"More than {schema.MAX_OBJECTS} objects; split the blueprint.")
+    if isinstance(params, dict) and len(params) > schema.MAX_PARAMETERS:
+        raise FileError(f"At most {schema.MAX_PARAMETERS} parameters.")
+    size = 0
+    stack = [(doc, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, (dict, list)):
+            if depth > MAX_DEPTH:
+                raise FileError(f"Nested deeper than {MAX_DEPTH} levels.")
+            items = value.items() if isinstance(value, dict) else enumerate(value)
+            for k, v in items:
+                size += len(k) + 2 if isinstance(k, str) else 2
+                stack.append((v, depth + 1))
+        else:
+            size += len(value) if isinstance(value, str) else 8
+        if size > MAX_DOCUMENT:
+            raise FileError(f"The document is larger than {MAX_DOCUMENT // 1024} KB.")
 
 
 def _clean(text: str) -> str:
@@ -119,7 +159,7 @@ def read(text: str) -> dict:
                 last = m.group(1)
                 value = m.group(2).strip()
                 if last == "version":
-                    out["version"] = int(value) if value.isdigit() else None
+                    out["version"] = int(value) if NUMBER_RE.fullmatch(value) else None
                 else:
                     out[last] = value
             elif more and last == "description":

@@ -51,18 +51,19 @@ def connect():
 
 def record(blueprint: Blueprint, user=None, note: str = "") -> BlueprintVersion | None:
     """Keep the blueprint's current body as its current version number, once.
-    A version already kept under that number is left alone."""
-    if BlueprintVersion.objects.filter(blueprint=blueprint,
-                                       version=blueprint.version).exists():
-        return None
-    return BlueprintVersion.objects.create(
-        tenant_id=blueprint.tenant_id,
+    A version already kept under that number is left alone, also when another
+    save wrote it first."""
+    kept, created = BlueprintVersion.objects.get_or_create(
         blueprint=blueprint,
         version=blueprint.version,
-        body=blueprint.body,
-        note=(note or "").strip()[:MAX_NOTE],
-        created_by=user if getattr(user, "is_authenticated", False) else None,
+        defaults={
+            "tenant_id": blueprint.tenant_id,
+            "body": blueprint.body,
+            "note": (note or "").strip()[:MAX_NOTE],
+            "created_by": user if getattr(user, "is_authenticated", False) else None,
+        },
     )
+    return kept if created else None
 
 
 def deployment_counts(blueprint: Blueprint) -> dict[int, int]:
