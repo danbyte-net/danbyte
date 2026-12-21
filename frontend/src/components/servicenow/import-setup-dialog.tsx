@@ -1,30 +1,34 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, ArrowRight, Check } from "lucide-react"
+import { Boxes, CalendarClock, Columns3, Eye, MapPin } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
   ServiceNowAssetCategories,
   ServiceNowAssetCategory,
+  ServiceNowConnection,
   ServiceNowFields,
   ServiceNowImportSetup,
   ServiceNowLocations,
   ServiceNowPreview,
   ServiceNowRule,
 } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { PagerWords } from "@/components/data-table"
+import type { PagerWordsValue } from "@/components/data-table"
+import {
+  FormCombobox,
+  FormSelect,
+  FormText,
+  useFieldErrors,
+} from "@/components/forms"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { WizardSteps } from "@/components/wizard-steps"
+import type { WizardStepItem } from "@/components/wizard-steps"
 import { refreshServiceNow } from "./change-dialog"
 import {
   CustomFieldsStep,
@@ -36,11 +40,23 @@ import {
   suggestedColumn,
 } from "./setup-steps"
 import type { Picked, PickedTable, Places } from "./setup-steps"
+import { usePickerOptions } from "./use-picker-options"
 
-const STEPS = ["Equipment", "Sites", "Fields", "Preview"] as const
+const STEPS: readonly WizardStepItem[] = [
+  { key: "equipment", label: "Equipment", icon: Boxes },
+  { key: "sites", label: "Sites", icon: MapPin },
+  { key: "fields", label: "Fields", icon: Columns3 },
+  { key: "preview", label: "Preview", icon: Eye },
+  { key: "schedule", label: "Schedule", icon: CalendarClock },
+]
+const SITES = 1
+const PREVIEW = 3
+const SCHEDULE = 4
+const WIZARD_PAGER: PagerWordsValue = { back: "Earlier", forward: "Later" }
 
-/** The four steps before a first import: what, which locations are sites,
- * who is right per field, and a dry run. */
+/** The steps before a first import: what, which locations are sites, who
+ * is right per field, a dry run, and when it runs. */
+
 export function ServiceNowImportSetupDialog({
   id,
   onClose,
@@ -57,31 +73,60 @@ export function ServiceNowImportSetupDialog({
     gcTime: 0,
     refetchOnWindowFocus: false,
   })
+  const conn = useQuery({
+    queryKey: ["servicenow-connection", id],
+    queryFn: () =>
+      api<ServiceNowConnection>(`/api/servicenow-connections/${id}/`),
+  })
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="5xl" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Import setup</DialogTitle>
-        </DialogHeader>
-        {q.isPending ? (
-          <Loading />
-        ) : q.isError ? (
-          <QueryError error={q.error} />
+      <DialogContent
+        size="6xl"
+        aria-describedby={undefined}
+        onInteractOutside={(e) => e.preventDefault()}
+        className="h-[min(48rem,calc(100dvh-2rem))] w-[min(78rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
+      >
+        {q.isPending || conn.isPending ? (
+          <Shell title="Import setup">
+            <Loading />
+          </Shell>
+        ) : q.isError || conn.isError ? (
+          <Shell title="Import setup">
+            <QueryError error={q.error ?? conn.error} />
+          </Shell>
         ) : (
-          <Wizard id={id} setup={q.data} onClose={onClose} />
+          <Wizard id={id} setup={q.data} conn={conn.data} onClose={onClose} />
         )}
       </DialogContent>
     </Dialog>
   )
 }
 
+/** Loading and errors, before the wizard has its rail. */
+function Shell({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex min-h-0 flex-col p-6">
+      <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
+      <div className="mt-5">{children}</div>
+    </div>
+  )
+}
+
 function Wizard({
   id,
   setup,
+  conn,
   onClose,
 }: {
   id: string
   setup: ServiceNowImportSetup
+  conn: ServiceNowConnection
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -195,29 +240,29 @@ function Wizard({
   }, [setup, fieldsQ.data])
   const picked = editedCols ?? initialCols
 
-  const body = () =>
-    JSON.stringify({
-      tables,
-      assets,
-      locations: Object.entries(places).map(([sys_id, p]) => ({
-        sys_id,
-        ...p,
-      })),
-      rules,
-      columns: Object.values(picked).map((p) =>
-        p!.tag
-          ? { column: p!.column, label: p!.label, tag: true, prefix: p!.prefix }
-          : {
-              column: p!.column,
-              label: p!.label,
-              rule: p!.rule,
-              choices: p!.choices,
-              ...(p!.field
-                ? { custom_field: p!.field }
-                : { create: { key: p!.key, label: p!.label, type: p!.type } }),
-            }
-      ),
-    })
+  const payload = () => ({
+    tables,
+    assets,
+    locations: Object.entries(places).map(([sys_id, p]) => ({
+      sys_id,
+      ...p,
+    })),
+    rules,
+    columns: Object.values(picked).map((p) =>
+      p!.tag
+        ? { column: p!.column, label: p!.label, tag: true, prefix: p!.prefix }
+        : {
+            column: p!.column,
+            label: p!.label,
+            rule: p!.rule,
+            choices: p!.choices,
+            ...(p!.field
+              ? { custom_field: p!.field }
+              : { create: { key: p!.key, label: p!.label, type: p!.type } }),
+          }
+    ),
+  })
+  const body = () => JSON.stringify(payload())
 
   const preview = useMutation({
     mutationFn: () =>
@@ -226,147 +271,273 @@ function Wizard({
         body: body(),
       }),
   })
+  const [schedule, setSchedule] = useState<Schedule>(() => ({
+    sync_mode: conn.sync_mode,
+    poll_interval_minutes: String(conn.poll_interval_minutes),
+    grace_days: String(conn.grace_days),
+    vrf_id: conn.vrf_id ?? null,
+    vrf_mode: conn.vrf_mode,
+  }))
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (sync: boolean) =>
       api<{ queued: boolean }>(`/api/servicenow-connections/${id}/setup/`, {
         method: "PUT",
-        body: body(),
+        body: JSON.stringify({
+          ...payload(),
+          sync,
+          schedule: {
+            ...schedule,
+            poll_interval_minutes: Number(schedule.poll_interval_minutes) || 60,
+            grace_days: Number(schedule.grace_days) || 0,
+          },
+        }),
       }),
-    onSuccess: (r) => {
-      toast.success(r.queued ? "Saved. Import started." : "Saved")
+    onSuccess: (r, sync) => {
+      reset()
+      toast.success(
+        !sync ? "Saved" : r.queued ? "Saved. Sync started." : "Saved"
+      )
       refreshServiceNow(qc)
+      void qc.invalidateQueries({ queryKey: ["servicenow-connections"] })
+      void qc.invalidateQueries({ queryKey: ["servicenow-connection"] })
       onClose()
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
-  const [confirming, setConfirming] = useState(false)
+  // Saving with devices that have no site sends them to review: ask first.
+  const [confirming, setConfirming] = useState<boolean | null>(null)
   const go = (to: number) => {
     setStep(to)
-    if (to === 3) preview.mutate()
+    if (to === PREVIEW) preview.mutate()
   }
-  const ready = tables.length > 0 && (step !== 1 || !locations.isPending)
-  const noSite = step === 3 ? (preview.data?.no_site ?? 0) : 0
+  const ready =
+    tables.length > 0 &&
+    (step !== SITES || !locations.isPending) &&
+    (step !== PREVIEW || !preview.isPending)
+  const noSite = step === SCHEDULE ? (preview.data?.no_site ?? 0) : 0
+  const busy = save.isPending
+  const submit = (sync: boolean) =>
+    noSite > 0 ? setConfirming(sync) : save.mutate(sync)
 
   return (
-    <div className="space-y-5">
-      <ol className="flex items-center gap-2 text-[13px]">
-        {STEPS.map((label, i) => (
-          <li
-            key={label}
-            aria-current={i === step ? "step" : undefined}
-            className="flex items-center gap-2 whitespace-nowrap"
-          >
-            <span
-              className={cn(
-                "flex size-5 items-center justify-center rounded-full border text-[11px]",
-                i < step && "border-primary bg-primary text-primary-foreground",
-                i === step && "border-primary text-foreground",
-                i > step && "border-border text-muted-foreground"
-              )}
-            >
-              {i < step ? <Check className="size-3" /> : i + 1}
-            </span>
-            <span
-              className={
-                i === step
-                  ? "font-medium text-foreground"
-                  : "text-muted-foreground"
-              }
-            >
-              {label}
-            </span>
-            {i < STEPS.length - 1 && (
-              <span className="mx-1 h-px w-6 bg-border" />
-            )}
-          </li>
-        ))}
-      </ol>
-
-      {step === 0 && (
-        <EquipmentStep
-          offered={setup.offered_tables}
-          tables={tables}
-          onTables={setTables}
-          categories={categories}
-          assets={assets}
-          onAssets={setAssets}
+    <div className="grid h-full min-h-0 grid-cols-[12rem_minmax(0,1fr)]">
+      <aside className="flex min-h-0 flex-col border-r border-border bg-muted/40 p-5">
+        <p className="text-sm font-semibold whitespace-nowrap">Import setup</p>
+        <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+          {conn.name}
+        </p>
+        <WizardSteps
+          className="mt-6"
+          label="Import steps"
+          steps={STEPS}
+          index={step}
+          onGo={go}
+          disabled={busy}
         />
-      )}
-      {step === 1 &&
-        (locations.isPending ? (
-          <Loading />
-        ) : locations.isError ? (
-          <QueryError error={locations.error} />
-        ) : (
-          <SitesStep
-            data={locations.data}
-            places={places}
-            onChange={setEdited}
-          />
-        ))}
-      {step === 2 && (
-        <FieldsStep fields={setup.fields} rules={rules} onChange={setRules}>
-          {fieldsQ.isPending ? (
-            <Loading />
-          ) : fieldsQ.isError ? (
-            <QueryError error={fieldsQ.error} />
-          ) : (
-            <CustomFieldsStep
-              data={fieldsQ.data}
-              picked={picked}
-              onChange={setEditedCols}
-            />
-          )}
-        </FieldsStep>
-      )}
-      {step === 3 &&
-        (preview.isError ? (
-          <QueryError error={preview.error} />
-        ) : preview.data ? (
-          <PreviewStep preview={preview.data} onFixSites={() => go(1)} />
-        ) : (
-          <Loading />
-        ))}
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        <header className="px-6 pt-6 pr-12">
+          <DialogTitle className="text-base font-semibold">
+            {STEPS[step].label}
+          </DialogTitle>
+        </header>
+        {/* The tables' own pagers say Earlier/Later here: Back and
+            Continue in the footer are the wizard's. */}
+        <PagerWords.Provider value={WIZARD_PAGER}>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            {step === 0 && (
+              <EquipmentStep
+                offered={setup.offered_tables}
+                tables={tables}
+                onTables={setTables}
+                categories={categories}
+                assets={assets}
+                onAssets={setAssets}
+              />
+            )}
+            {step === SITES &&
+              (locations.isPending ? (
+                <Loading />
+              ) : locations.isError ? (
+                <QueryError error={locations.error} />
+              ) : (
+                <SitesStep
+                  data={locations.data}
+                  places={places}
+                  onChange={setEdited}
+                />
+              ))}
+            {step === 2 && (
+              <FieldsStep
+                fields={setup.fields}
+                rules={rules}
+                onChange={setRules}
+              >
+                {fieldsQ.isPending ? (
+                  <Loading />
+                ) : fieldsQ.isError ? (
+                  <QueryError error={fieldsQ.error} />
+                ) : (
+                  <CustomFieldsStep
+                    data={fieldsQ.data}
+                    picked={picked}
+                    onChange={setEditedCols}
+                  />
+                )}
+              </FieldsStep>
+            )}
+            {step === PREVIEW &&
+              (preview.isError ? (
+                <QueryError error={preview.error} />
+              ) : preview.data ? (
+                <PreviewStep
+                  preview={preview.data}
+                  onFixSites={() => go(SITES)}
+                />
+              ) : (
+                <Loading />
+              ))}
 
-      <div className="flex items-center justify-between border-t border-border pt-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => (step === 0 ? onClose() : go(step - 1))}
-        >
-          {step === 0 ? (
-            "Cancel"
-          ) : (
-            <>
-              <ArrowLeft className="size-3.5" /> Back
-            </>
-          )}
-        </Button>
-        {step < 3 ? (
-          <Button size="sm" disabled={!ready} onClick={() => go(step + 1)}>
-            Next <ArrowRight className="size-3.5" />
+            {step === SCHEDULE && (
+              <ScheduleStep
+                value={schedule}
+                onChange={setSchedule}
+                errors={fieldErrors}
+              />
+            )}
+          </div>
+        </PagerWords.Provider>
+        <footer className="flex items-center gap-2 border-t border-border px-6 py-3">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            Cancel
           </Button>
-        ) : (
-          <Button
-            size="sm"
-            disabled={save.isPending || preview.isPending}
-            onClick={() => (noSite > 0 ? setConfirming(true) : save.mutate())}
-          >
-            {save.isPending ? "Saving…" : "Save and import"}
-          </Button>
-        )}
+          <div className="ml-auto flex items-center gap-2">
+            {step > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => go(step - 1)}
+              >
+                Back
+              </Button>
+            )}
+            {step < SCHEDULE ? (
+              <Button size="sm" disabled={!ready} onClick={() => go(step + 1)}>
+                Continue to {STEPS[step + 1].label}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => submit(false)}
+                >
+                  {busy && !save.variables ? "Saving…" : "Save"}
+                </Button>
+                <Button size="sm" disabled={busy} onClick={() => submit(true)}>
+                  {busy && save.variables ? "Saving…" : "Save and sync now"}
+                </Button>
+              </>
+            )}
+          </div>
+        </footer>
       </div>
       <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
+        open={confirming !== null}
+        onOpenChange={(o) => !o && setConfirming(null)}
         title={`Save with ${noSite} ${noSite === 1 ? "device" : "devices"} without a site?`}
         description="They wait in review until each is accepted with a site."
-        confirmLabel="Save and import"
+        confirmLabel={confirming ? "Save and sync now" : "Save"}
         pendingLabel="Saving…"
         destructive={false}
-        pending={save.isPending}
-        onConfirm={() => save.mutate()}
+        pending={busy}
+        onConfirm={() =>
+          save.mutate(!!confirming, { onSettled: () => setConfirming(null) })
+        }
+      />
+    </div>
+  )
+}
+
+interface Schedule {
+  sync_mode: ServiceNowConnection["sync_mode"]
+  poll_interval_minutes: string
+  grace_days: string
+  vrf_id: string | null
+  vrf_mode: ServiceNowConnection["vrf_mode"]
+}
+
+/** When the import runs and where its addresses go. Stored with the setup. */
+function ScheduleStep({
+  value: v,
+  onChange,
+  errors,
+}: {
+  value: Schedule
+  onChange: (v: Schedule) => void
+  errors: Record<string, string | undefined>
+}) {
+  const vrfs = usePickerOptions("vrfs-picker", "/api/vrfs/?picker=1")
+  const set = (patch: Partial<Schedule>) => onChange({ ...v, ...patch })
+  return (
+    <div className="grid max-w-3xl gap-3 sm:grid-cols-3">
+      <FormSelect
+        label="Mode"
+        value={v.sync_mode}
+        onChange={(m) =>
+          set({ sync_mode: m === "auto" || m === "manual" ? m : "review" })
+        }
+        options={[
+          { value: "review", label: "Review" },
+          { value: "auto", label: "Automatic" },
+          { value: "manual", label: "Manual" },
+        ]}
+        info="Review: each run proposes changes for a person to accept. Automatic: clear changes apply by themselves; unclear ones still wait. Manual: runs only on Sync now."
+        error={errors.sync_mode}
+      />
+      <FormText
+        label="Interval in minutes"
+        type="number"
+        value={v.poll_interval_minutes}
+        onChange={(x) => set({ poll_interval_minutes: x })}
+        disabled={v.sync_mode === "manual"}
+        error={errors.poll_interval_minutes}
+      />
+      <FormText
+        label="Missing after days"
+        type="number"
+        value={v.grace_days}
+        onChange={(x) => set({ grace_days: x })}
+        info="A linked record gone from ServiceNow this long is flagged as missing."
+        error={errors.grace_days}
+      />
+      <FormCombobox
+        label="Address VRF"
+        value={v.vrf_id}
+        onChange={(x) => set({ vrf_id: x })}
+        noneLabel="Global"
+        placeholder="Global"
+        options={vrfs}
+        error={errors.vrf_id}
+      />
+      <FormSelect
+        label="Address outside it"
+        value={v.vrf_mode}
+        onChange={(x) =>
+          set({ vrf_mode: x === "search" ? "search" : "pinned" })
+        }
+        options={[
+          { value: "pinned", label: "Skip" },
+          { value: "search", label: "Look in other VRFs" },
+        ]}
+        info="What to do with a management address that has no prefix in the VRF."
+        error={errors.vrf_mode}
       />
     </div>
   )

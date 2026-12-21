@@ -596,6 +596,15 @@ describe("the import setup", () => {
 
   it("walks to a preview that saves nothing, then saves", async () => {
     const base = "/api/servicenow-connections/k1/"
+    routes[base] = () => ({
+      id: "k1",
+      name: "CMDB",
+      sync_mode: "review",
+      poll_interval_minutes: 60,
+      grace_days: 7,
+      vrf_id: null,
+      vrf_mode: "pinned",
+    })
     routes[`${base}setup/`] = (init) => (init ? { queued: true } : SETUP)
     routes[`${base}preview/`] = () => PREVIEW
     routes[`${base}fields/`] = () => FIELDS
@@ -672,7 +681,7 @@ describe("the import setup", () => {
     expect(screen.queryByLabelText("Other table")).toBeNull()
     fireEvent.click(button("Advanced"))
     expect(screen.getByLabelText("Other table")).toBeTruthy()
-    fireEvent.click(button(/Next/))
+    fireEvent.click(button("Continue to Sites"))
     // Locations in use, by count: a site of the same name, else a new one.
     expect(await screen.findByText("2 of 2 in use have a site")).toBeTruthy()
     expect(screen.queryByText("East")).toBeNull()
@@ -687,7 +696,7 @@ describe("the import setup", () => {
     expect(screen.getByText("2 of 2 in use have a site")).toBeTruthy()
     fireEvent.click(button("Show all 3 locations"))
     expect(screen.getByText("East")).toBeTruthy()
-    fireEvent.click(button(/Next/))
+    fireEvent.click(button("Continue to Fields"))
     expect(screen.getAllByText("Keep Danbyte").length).toBeGreaterThan(0)
     // Device fields name ServiceNow's column plainly.
     expect(screen.getByText("Model")).toBeTruthy()
@@ -709,7 +718,7 @@ describe("the import setup", () => {
     expect(screen.queryByText("Blank column")).toBeNull()
     fireEvent.click(button("Show all 4"))
     expect(screen.getByText("Blank column")).toBeTruthy()
-    fireEvent.click(button(/Next/))
+    fireEvent.click(button("Continue to Preview"))
     expect(await screen.findByText("Retired in ServiceNow")).toBeTruthy()
     expect(screen.getByText(/Owner team: Network/)).toBeTruthy()
     expect(screen.getByText("Planned device")).toBeTruthy()
@@ -755,15 +764,166 @@ describe("the import setup", () => {
     }
     expect(sent(`${base}preview/`)).toEqual([body])
     expect(sent(`${base}setup/`)).toEqual([])
+    fireEvent.click(button("Continue to Schedule"))
+    // The schedule starts from the connection's own.
+    fireEvent.change(screen.getByLabelText(/^Interval in minutes/), {
+      target: { value: "120" },
+    })
     // Records without a site: saving asks first.
-    fireEvent.click(button("Save and import"))
+    fireEvent.click(button("Save and sync now"))
     const ask = await screen.findByRole("alertdialog")
     expect(sent(`${base}setup/`)).toEqual([])
     fireEvent.click(
-      within(ask).getByRole("button", { name: "Save and import" })
+      within(ask).getByRole("button", { name: "Save and sync now" })
     )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(sent(`${base}setup/`)).toEqual([body])
+    expect(sent(`${base}setup/`)).toEqual([
+      {
+        ...body,
+        sync: true,
+        schedule: {
+          sync_mode: "review",
+          poll_interval_minutes: 120,
+          grace_days: 7,
+          vrf_id: null,
+          vrf_mode: "pinned",
+        },
+      },
+    ])
+  })
+
+  it("saves without a run, and the step buttons name the next step", async () => {
+    const base = "/api/servicenow-connections/k1/"
+    routes[base] = () => ({
+      id: "k1",
+      name: "CMDB",
+      sync_mode: "manual",
+      poll_interval_minutes: 30,
+      grace_days: 3,
+      vrf_id: null,
+      vrf_mode: "search",
+    })
+    routes[`${base}setup/`] = (init) =>
+      init
+        ? { queued: false }
+        : {
+            ...SETUP,
+            setup_at: "2026-01-01T00:00:00Z",
+            tables: [
+              { table: "cmdb_ci_netgear", label: "Network gear", role: null },
+            ],
+            locations: [],
+            columns: [],
+          }
+    routes[`${base}preview/`] = () => ({ ...PREVIEW, no_site: 0 })
+    routes[`${base}fields/`] = () => FIELDS
+    routes[`${base}locations/`] = () => ({ truncated: false, locations: [] })
+    const onClose = vi.fn()
+    mountWithRouter(() => (
+      <ServiceNowImportSetupDialog id="k1" onClose={onClose} />
+    ))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continue to Sites" })
+    )
+    // Continue waits for the locations.
+    await waitFor(() =>
+      expect((button("Continue to Fields") as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    )
+    fireEvent.click(button("Continue to Fields"))
+    fireEvent.click(button("Continue to Preview"))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continue to Schedule" })
+    )
+    expect(screen.queryByRole("button", { name: /^(Next|Prev)$/ })).toBeNull()
+    fireEvent.click(button("Save"))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const [saved] = sent(`${base}setup/`) as {
+      sync: boolean
+      schedule: object
+    }[]
+    expect(saved.sync).toBe(false)
+    expect(saved.schedule).toEqual({
+      sync_mode: "manual",
+      poll_interval_minutes: 30,
+      grace_days: 3,
+      vrf_id: null,
+      vrf_mode: "search",
+    })
+    expect(toastMock.success).toHaveBeenCalledWith("Saved")
+  })
+
+  it("asks before either save while devices have no site", async () => {
+    const base = "/api/servicenow-connections/k1/"
+    routes[base] = () => ({
+      id: "k1",
+      name: "CMDB",
+      sync_mode: "review",
+      poll_interval_minutes: 60,
+      grace_days: 7,
+      vrf_id: null,
+      vrf_mode: "pinned",
+    })
+    routes[`${base}setup/`] = (init) =>
+      init
+        ? { queued: false }
+        : {
+            ...SETUP,
+            setup_at: "2026-01-01T00:00:00Z",
+            tables: [
+              { table: "cmdb_ci_netgear", label: "Network gear", role: null },
+            ],
+            locations: [],
+            columns: [],
+          }
+    routes[`${base}preview/`] = () => PREVIEW
+    routes[`${base}fields/`] = () => FIELDS
+    routes[`${base}locations/`] = () => ({ truncated: false, locations: [] })
+    const onClose = vi.fn()
+    mountWithRouter(() => (
+      <ServiceNowImportSetupDialog id="k1" onClose={onClose} />
+    ))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continue to Sites" })
+    )
+    // Continue waits for the locations.
+    await waitFor(() =>
+      expect((button("Continue to Fields") as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    )
+    fireEvent.click(button("Continue to Fields"))
+    fireEvent.click(button("Continue to Preview"))
+    // The preview warns and leads back to Sites.
+    expect(
+      await screen.findByText(/have no site, so they wait in review/)
+    ).toBeTruthy()
+    fireEvent.click(button("Fix in Sites"))
+    expect(screen.getByRole("heading", { name: "Sites" })).toBeTruthy()
+    fireEvent.click(button("Continue to Fields"))
+    fireEvent.click(button("Continue to Preview"))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continue to Schedule" })
+    )
+    for (const name of ["Save", "Save and sync now"]) {
+      fireEvent.click(button(name))
+      const ask = await screen.findByRole("alertdialog")
+      expect(within(ask).getByText(/without a site\?/)).toBeTruthy()
+      expect(within(ask).getByRole("button", { name })).toBeTruthy()
+      fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    }
+    expect(sent(`${base}setup/`)).toEqual([])
+    fireEvent.click(button("Save"))
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Save",
+      })
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    const [saved] = sent(`${base}setup/`) as { sync: boolean }[]
+    expect(saved.sync).toBe(false)
   })
 })
 

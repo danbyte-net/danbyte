@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileCode, ListChecks, Plug, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
@@ -41,9 +41,11 @@ import {
 } from "@/components/servicenow/review"
 import { refreshServiceNow } from "@/components/servicenow/change-dialog"
 import { ServiceNowRunsPanel } from "@/components/servicenow/runs-panel"
-import { ServiceNowRunBadge } from "@/components/columns/servicenow-run-columns"
-import { SyncStatusBadge } from "@/components/integrations/sync-status-badge"
 import { useServiceNowTest } from "@/components/servicenow/use-connection-test"
+import {
+  ServiceNowSetupChecklist,
+  ServiceNowSetupFirst,
+} from "@/components/servicenow/setup-checklist"
 
 const OBJECT_TYPE = "integrations.servicenowconnection"
 
@@ -122,6 +124,30 @@ export function ServiceNowConnectionDetail({
     onError: (e) => apiErrorToast(e),
   })
   const syncing = sync.isPending || !!conn.queued_at
+  // A connection just added arrives with ?test=1: test it once, then drop it.
+  const search: Record<string, unknown> = useSearch({ strict: false })
+  const testFlag = search.test
+  const autoTested = useRef(false)
+  const { mutate: runTest } = test
+  useEffect(() => {
+    if (!testFlag || autoTested.current) return
+    autoTested.current = true
+    if (canChange) runTest(conn.id)
+    void nav({
+      to: ".",
+      search: (prev: Record<string, unknown>) => {
+        const next = { ...prev }
+        delete next.test
+        return next
+      },
+      replace: true,
+    })
+  }, [testFlag, canChange, runTest, conn.id, nav])
+  const setupFirst = !conn.setup_at && (
+    <ServiceNowSetupFirst
+      onSetup={canChange ? () => setImporting(true) : undefined}
+    />
+  )
   // A run that just ended has changed what the other tabs show.
   const lastSync = conn.last_sync_at
   const seenSync = useRef(lastSync)
@@ -227,26 +253,42 @@ export function ServiceNowConnectionDetail({
       onTabChange={(v) => setTab(v)}
     >
       <DetailTab value="overview">
-        <Overview conn={conn} />
+        <Overview
+          conn={conn}
+          checklist={
+            <ServiceNowSetupChecklist
+              conn={conn}
+              testing={test.isPending}
+              syncing={syncing}
+              onTest={canChange ? () => test.mutate(conn.id) : undefined}
+              onSetup={canChange ? () => setImporting(true) : undefined}
+              onSync={canChange ? () => sync.mutate() : undefined}
+            />
+          }
+        />
       </DetailTab>
       {canReview && (
         <DetailTab value="review">
-          <ServiceNowReview
-            id={conn.id}
-            canChange={canDo("servicenowchange", "change")}
-          />
+          {setupFirst || (
+            <ServiceNowReview
+              id={conn.id}
+              canChange={canDo("servicenowchange", "change")}
+            />
+          )}
         </DetailTab>
       )}
       {canLinks && (
         <DetailTab value="linked">
-          <ServiceNowLinksPanel id={conn.id} />
+          {setupFirst || <ServiceNowLinksPanel id={conn.id} />}
         </DetailTab>
       )}
       <DetailTab value="runs">
-        <ServiceNowRunsPanel id={conn.id} lastSync={conn.last_sync_at} />
+        {setupFirst || (
+          <ServiceNowRunsPanel id={conn.id} lastSync={conn.last_sync_at} />
+        )}
       </DetailTab>
       <DetailTab value="models">
-        <ServiceNowModelsPanel id={conn.id} />
+        {setupFirst || <ServiceNowModelsPanel id={conn.id} />}
       </DetailTab>
       {canChange && (
         <DetailTab value="columns">
@@ -283,17 +325,19 @@ export function ServiceNowConnectionDetail({
   )
 }
 
-function Overview({ conn }: { conn: ServiceNowConnection }) {
+function Overview({
+  conn,
+  checklist,
+}: {
+  conn: ServiceNowConnection
+  checklist: React.ReactNode
+}) {
   const columns = useMemo(() => buildServiceNowTableColumns(), [])
   const rows: KvRow[] = [
     { label: "Instance", value: mono(conn.instance), copy: conn.instance },
     { label: "Sign-in", value: conn.auth_kind_display },
     { label: "Login", value: conn.credentials_set ? "Set" : "Not set" },
     { label: "Verify TLS", value: conn.verify_ssl ? "Yes" : "No" },
-    {
-      label: "Last test",
-      value: conn.last_test_at ? <TimeCell iso={conn.last_test_at} /> : dash,
-    },
   ]
   if (conn.last_test_error)
     rows.push({
@@ -304,6 +348,7 @@ function Overview({ conn }: { conn: ServiceNowConnection }) {
     })
   return (
     <div className="space-y-6">
+      {checklist}
       <div className="grid gap-4 lg:grid-cols-2">
         <KvCard title="Connection" rows={rows} />
         <KvCard title="Import" rows={importRows(conn)} />
@@ -336,28 +381,19 @@ function importRows(conn: ServiceNowConnection): KvRow[] {
   const rows: KvRow[] = [
     { label: "Mode", value: MODE[conn.sync_mode] },
     {
-      label: "Records",
-      value: conn.setup_at
-        ? conn.import_tables.map((t) => t.label).join(", ")
-        : "Not set up",
+      label: "Interval",
+      value:
+        conn.sync_mode === "manual" ? (
+          dash
+        ) : (
+          <span className="num">{conn.poll_interval_minutes} min</span>
+        ),
     },
     {
-      label: "Last sync",
-      value: (
-        <span className="inline-flex items-center gap-2">
-          <SyncStatusBadge
-            status={conn.last_sync_status}
-            error={conn.last_sync_error}
-            skipped={conn.last_sync_skipped}
-          />
-          {conn.last_sync_at && <TimeCell iso={conn.last_sync_at} />}
-        </span>
-      ),
+      label: "Missing after",
+      value: <span className="num">{conn.grace_days} days</span>,
     },
-    {
-      label: "Last run",
-      value: conn.last_run ? <LastRun run={conn.last_run} /> : dash,
-    },
+    { label: "Address VRF", value: conn.vrf_name || "Global" },
     {
       label: "Last full sync",
       value: conn.last_full_at ? <TimeCell iso={conn.last_full_at} /> : dash,
@@ -374,29 +410,4 @@ function importRows(conn: ServiceNowConnection): KvRow[] {
       value: <span className="num">{c.missing}</span>,
     })
   return rows
-}
-
-function LastRun({
-  run,
-}: {
-  run: NonNullable<ServiceNowConnection["last_run"]>
-}) {
-  const c = run.counts
-  const parts = [
-    c.created && `${c.created} created`,
-    c.updated && `${c.updated} updated`,
-    c.skipped && `${c.skipped} skipped`,
-    c.waiting && `${c.waiting} in review`,
-  ].filter(Boolean)
-  return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      <ServiceNowRunBadge state={run.state} />
-      <TimeCell iso={run.finished_at ?? run.started_at} />
-      {parts.length > 0 && (
-        <span className="text-xs text-muted-foreground">
-          {parts.join(" · ")}
-        </span>
-      )}
-    </span>
-  )
 }
