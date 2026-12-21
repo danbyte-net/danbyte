@@ -356,7 +356,7 @@ describe("the review list", () => {
     mountWithRouter(() => <ServiceNowReview id="k1" canChange />)
     await screen.findByText("fw-01")
     expect(screen.getByText("Choose").dataset.variant).toBe("warning")
-    fireEvent.click(screen.getAllByRole("checkbox")[0])
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
     fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
     await waitFor(() =>
       expect(sent("/api/servicenow-changes/accept-selected/")).toEqual([
@@ -373,7 +373,22 @@ describe("the review list", () => {
     list([change({})])
     mountWithRouter(() => <ServiceNowReview id="k1" canChange={false} />)
     await screen.findAllByText("sw-01")
-    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: /^Select/ })).toBeNull()
+  })
+
+  it("filters the list from the side rail", async () => {
+    list([
+      change({ id: "n1", kind: "new", device: null, name: "fw-01" }),
+      change({ id: "s1", kind: "site", device: null, name: "North" }),
+    ])
+    mountWithRouter(() => <ServiceNowReview id="k1" canChange />)
+    await screen.findByText("fw-01")
+    expect(screen.getByText("State")).toBeTruthy()
+    // The rail's "New site" option, not the row's badge.
+    const opts = screen.getAllByText("New site")
+    fireEvent.click(opts[0].closest("label") ?? opts[0])
+    await waitFor(() => expect(screen.queryByText("fw-01")).toBeNull())
+    expect(screen.getAllByText("North").length).toBeGreaterThan(0)
   })
 })
 

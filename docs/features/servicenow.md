@@ -413,7 +413,9 @@ A category with no assets does not hold back the devices' own missing check.
 
 ## Review
 
-The **Review** tab lists what the last runs proposed.
+The **Review** tab lists what the last runs proposed. The filter rail on its
+left narrows the list by **Change**, **Site** and **State** (*Ready*, *Needs a
+choice*, *Failed*).
 
 | Change | Accepting it |
 | --- | --- |

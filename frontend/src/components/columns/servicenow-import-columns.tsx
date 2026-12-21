@@ -130,6 +130,13 @@ export function buildServiceNowChangeColumns({
       id: "kind",
       accessorFn: (c) => assetLabel(c) || KIND[c.kind].label,
       header: ({ column }) => <SortHeader column={column} label="Change" />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Change",
+          get: (c: ServiceNowChange) => assetLabel(c) || KIND[c.kind].label,
+        },
+      },
       cell: ({ row }) => (
         <span className="flex items-center gap-1">
           <ServiceNowKindBadge
@@ -168,6 +175,14 @@ export function buildServiceNowChangeColumns({
       id: "site",
       accessorFn: (c) => c.site?.name ?? c.waits_for,
       header: ({ column }) => <SortHeader column={column} label="Site" />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Site",
+          get: (c: ServiceNowChange) =>
+            c.site?.name || c.waits_for || "No site",
+        },
+      },
       cell: ({ row }) =>
         row.original.site?.name || row.original.waits_for || dash,
     },
@@ -175,6 +190,14 @@ export function buildServiceNowChangeColumns({
       id: "what",
       accessorFn: (c) => c.error || changeSummary(c),
       header: "What",
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "State",
+          get: (c: ServiceNowChange) =>
+            c.error ? "Failed" : c.needs_choice ? "Needs a choice" : "Ready",
+        },
+      },
       enableSorting: false,
       cell: ({ row }) =>
         row.original.error ? (

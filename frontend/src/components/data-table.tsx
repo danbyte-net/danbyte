@@ -777,6 +777,14 @@ export function DataTable<T>({
         never[] | undefined,
   })
 
+  // A list that shrank (rows accepted, a filter ticked) must not leave the
+  // pager past its last page - "Page 3 of 2" with no rows.
+  const finalPage = Math.max(0, table.getPageCount() - 1)
+  useEffect(() => {
+    if (!serverPagination && pagination.pageIndex > finalPage)
+      setPagination((p) => ({ ...p, pageIndex: finalPage }))
+  }, [serverPagination, pagination.pageIndex, finalPage])
+
   // Footer figures, in one place for the pager's "is there anything to page"
   // question and the row count's grammar.
   const rowTotal =
