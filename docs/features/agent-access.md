@@ -120,6 +120,8 @@ off at once.
 | `changes` | Change-log entries for one object: who, what, when. |
 | `lifecycle` | Device types past or approaching end of sale or support. |
 | `script_guide` | The script SDK and the fields a script row takes, so an assistant can write a [script](scripts.md) that runs against the same API. |
+| `blueprint_guide` | The [blueprint](blueprints.md) schema read off the code (kinds, fields, parameter types, placeholders, limits), rules for a good blueprint and worked examples. Says whether it may save one. |
+| `blueprint_check` | Checks blueprint YAML as the caller, like saving does, without saving: `ok`, each error with its entry and line, and what it makes. `site` holds includes to that site's scope. |
 | `find_setting` | Where a setting is configured, read from the same catalog the settings sidebar, hub and search are built from - so the path it answers with exists. |
 
 With writes on, five more: `create`, `update`, `delete`, `connect` and

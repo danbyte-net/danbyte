@@ -332,6 +332,10 @@ The Builder writes the YAML itself, so comments in the YAML are dropped
 once you change something in the Builder. If the YAML doesn't read at all,
 the Builder says where and sends you back to fix it.
 
+The [in-app assistant](assistant.md#asking-it-for-a-blueprint) can also
+write a blueprint: it checks the YAML with the same check, then saves it or
+shows it to paste. It never deploys.
+
 ## Versions
 
 The **Versions** tab on a blueprint lists every saved version, newest first:
@@ -751,7 +755,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 |---|---|
 | `GET/POST /api/blueprints/` | List (`?search=`, `?site=` or `?usable_at=` for the ones usable there, `?global=1` for global ones) and add |
 | `GET/PATCH/DELETE /api/blueprints/<id>/` | One blueprint |
-| `POST /api/blueprints/check/` | `{body}` → parameters, summary and problems, without saving |
+| `POST /api/blueprints/check/` | `{body, owning_site_id?}` → parameters, summary and problems, without saving; with `owning_site_id` includes are held to that site's scope, as saving a local blueprint does |
 | `GET /api/blueprints/kinds/` | Each kind's fields and each parameter type's keys, from the schema |
 | `POST /api/blueprints/parse/` | `{body}` → `{document, error}`: the body as plain values |
 | `POST /api/blueprints/dump/` | `{document}` → the body as YAML, with the same check as `check/` |

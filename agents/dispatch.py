@@ -52,6 +52,7 @@ _ROUTER_MODULES = (
     ("planning/", "planning.api_urls"),
     ("backups/", "backups.api_urls"),
     ("scripts/", "scripting.api_urls"),
+    ("", "blueprints.api_urls"),
 )
 
 
@@ -391,6 +392,7 @@ _ROUTES_UI = {
     "tenant": "tenants", "interface": "interfaces", "cable": "cables",
     "tunnel": "tunnels", "aggregate": "aggregates", "region": "regions",
     "contact": "contacts", "platform": "platforms", "script": "scripts",
+    "blueprint": "blueprints", "blueprintdeployment": "blueprint-deployments",
 }
 
 
@@ -499,6 +501,20 @@ def create_object(principal, slug: str, payload: dict, *, settings_row=None) -> 
     return {"type": resolved,
             "object": _with_url(clean(body, viewset.queryset.model), resolved),
             "created": True}
+
+
+def post_action(principal, slug: str, action: str, payload: dict, *,
+                settings_row=None) -> dict:
+    """A list-level POST action of a type's viewset (``check`` on
+    blueprints), as the caller: the action's own RBAC and validation."""
+    resolved, prefix, viewset = resolve(slug, settings_row)
+    url_path = getattr(getattr(viewset, action, None), "url_path", None)
+    if not url_path:
+        raise ToolError(f"{resolved} has no {action} action.")
+    request = _factory.post(f"/api/{prefix}/{url_path}/", payload or {}, format="json")
+    status, body = _dispatch(principal, viewset, {"post": action}, request)
+    _refuse(status, body, slug=resolved, what="that request")
+    return body
 
 
 def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None) -> dict:

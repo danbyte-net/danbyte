@@ -80,6 +80,24 @@ its parameters and run it yourself; the run log and any files it wrote are
 on the script's page. Saving a script needs writes on and the script
 permission; without either, it shows you the code to paste in.
 
+## Asking it for a blueprint
+
+Ask for a [blueprint](blueprints.md) - "make a blueprint for a branch
+office with a router and two switches", "a wiring closet I can deploy per
+floor" - and it reads `blueprint_guide` first: the schema's kinds and
+fields, parameter types, placeholders and limits, read off the code, with
+short rules for a blueprint that is pleasant to deploy (labelled settings
+with defaults, names from `{{ site.short_name }}`, `from` for prefixes,
+addresses and VLAN IDs, `existing` for what the site has, `count`, `when`
+and includes) and worked examples from these docs. It checks its YAML with
+`blueprint_check`, the same check as saving, as you - another tenant's
+blueprints, and ones you may not view, are not found as includes - and
+fixes it until it is clean.
+
+It then saves the blueprint and links to it, or, without writes or *add*
+on blueprints, shows the YAML to paste at **Add blueprint**. It **never
+deploys**: you review and deploy from the blueprint's page.
+
 ## What it can and cannot do
 
 - It runs with **your** permissions. A site-scoped account's chat only sees

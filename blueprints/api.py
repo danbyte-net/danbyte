@@ -301,6 +301,21 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         global or local to any site; saving holds it to its own site."""
         return including.Live(self.request, self._tenant_or_403(), any_site=True)
 
+    def _check_site(self, raw):
+        """A site of this tenant the caller may view, for ``check/``."""
+        from auth_api import rbac
+
+        tenant = self._tenant_or_403()
+        try:
+            pk = uuid.UUID(str(raw))
+        except ValueError:
+            raise ValidationError({"owning_site_id": "A site id."}) from None
+        site = rbac.restrict_queryset(Site.objects.filter(pk=pk, tenant=tenant),
+                                      self.request.user, tenant, "site", "view").first()
+        if site is None:
+            raise ValidationError({"owning_site_id": "Pick a site of this tenant you can see."})
+        return site
+
     def _target(self, request):
         tenant = self._tenant_or_403()
         ser = _TargetSerializer(data=request.data)
@@ -321,17 +336,24 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     @extend_schema(
         summary="What a blueprint body declares",
         request=inline_serializer(name="BlueprintCheckRequest", fields={
-            "body": serializers.CharField(allow_blank=True)}),
+            "body": serializers.CharField(allow_blank=True),
+            "owning_site_id": serializers.UUIDField(required=False, allow_null=True)}),
         responses={200: OpenApiTypes.OBJECT},
     )
     @action(detail=False, methods=["post"], url_path="check")
     def check(self, request):
         """``{parameters, summary, summary_text, errors}`` for a body; nothing
-        is saved. The editor calls it as you type."""
-        body = (request.data or {}).get("body", "")
+        is saved. The editor calls it as you type. With ``owning_site_id``
+        the includes are held to that scope, as saving a blueprint local to
+        that site would."""
+        data = request.data or {}
+        body = data.get("body", "")
         if not isinstance(body, str):
             raise ValidationError({"body": "Text."})
-        found = schema.analyse(body, includes=self._editor_includes())
+        if data.get("owning_site_id"):
+            found = check_includes(request, body, self._check_site(data["owning_site_id"]))
+        else:
+            found = schema.analyse(body, includes=self._editor_includes())
         found["summary_text"] = schema.summary_text(found["summary"])
         # The shape the code editor's live check reads (TemplateCheck).
         found["ok"] = not found["errors"]

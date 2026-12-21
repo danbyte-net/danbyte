@@ -583,6 +583,177 @@ def _script_guide(ctx, **_kw) -> dict:
     }
 
 
+# What each field kind in blueprints.schema.KINDS takes. The kinds come from
+# the schema; this only says how to write one.
+_BP_FIELD_KINDS = {
+    "str": "text; placeholders allowed",
+    "int": "a number, or one placeholder (`\"{{ index }}\"`)",
+    "num": "a number",
+    "bool": "true or false",
+    "catalog:<type>": "an `object` parameter (`\"{{ model }}\"`), or the row's slug "
+                      "(a device type's model, a VRF's name)",
+    "ref:<kind>": "the `ref` of an earlier entry, or `{existing: <name>}` for one at "
+                  "the site (`\"{{ core }}\"` from an object parameter)",
+    "end": "`{device: <ref>, port: <name>, kind?: <port kind>}`, or "
+           "`{existing: {device, port, kind?}}`",
+    "iface": "`{device: <ref>, name: <interface>}`, or `{existing: {device, name}}`",
+    "from:<kind>": "pick the next free one instead of a fixed value: prefix and ip "
+                   "take a prefix ref, a CIDR or a parameter (prefix also "
+                   "`{status: container}` or `{tag: <slug>}`, and needs `length`); "
+                   "vlan takes `{group: <slug>}` and/or `{range: \"100-199\"}`",
+}
+
+_BP_GOOD = [
+    "Ask for the person's naming scheme, which roles and how many before writing, "
+    "unless they said.",
+    "Every parameter has a `label`, `help` when the label alone is unclear, and a "
+    "sensible `default`, so the deploy dialog is one click. `object` parameters are "
+    "always asked.",
+    "Build names from `{{ site.short_name }}` (and `{{ location.short_name }}`), "
+    "never a site's name typed in, so the blueprint works at every site.",
+    "Use `from` instead of a fixed prefix, address or VLAN ID, so a second deployment "
+    "does not clash; a fixed value only when the person asked for one.",
+    "Use `existing` (or an `object` parameter of kind device, vlan or prefix) for "
+    "what the site already has: a core switch, a supernet.",
+    "Give every entry a later one points at a `ref`; cables, prefixes and addresses "
+    "point at refs, not names.",
+    "Repeat with `count` and `{{ index }}`/`{{ index:02 }}`, make optional parts "
+    "with `when`; never copy entries. A repeated piece used by several blueprints "
+    "is its own blueprint, pulled in with `include`.",
+    "A `pattern` only with a default that matches it and an example in `help`.",
+    "Roles, platforms and device types: an `object` parameter, or a slug that "
+    "exists - check with `list` first.",
+    "Port names come from the device type's templates; take them from `list` of "
+    "an existing device of that type rather than guessing, or make them parameters.",
+    "Scope: global (no owning_site_id) to deploy anywhere; local "
+    "(owning_site_id) for one site's own. A global blueprint includes only global "
+    "ones.",
+]
+
+
+def _blueprint_guide(ctx, **_kw) -> dict:
+    """How to write a Danbyte blueprint, read off the schema so it cannot drift."""
+    from blueprints import schema
+    from blueprints.examples import EXAMPLES
+
+    may_write = dispatch.can(ctx.user, ctx.tenant, "blueprint", "add") and ctx.writes_enabled
+    params = {
+        t: sorted(schema._PARAM_KEYS.get(t, set())) for t in schema.PARAM_TYPES
+    }
+    return {
+        "what": (
+            "A blueprint is a YAML body with `parameters` (what the deploy dialog "
+            "asks) and `objects` (what to make, in order). Someone deploys it at a "
+            "site from its page: a review, then all or nothing."
+        ),
+        "you_may": (
+            "Write the blueprint, check it with `blueprint_check`, then save it with "
+            "`create(type=\"blueprint\", ...)` and link to /blueprints/<id>. You never "
+            "deploy: the person reviews and deploys it from its page."
+            if may_write else
+            "You can read blueprints but not save one. Check the YAML with "
+            "`blueprint_check`, show it in a ```yaml block and tell the person to "
+            "paste it at /blueprints/new. You never deploy."
+        ),
+        "workflow": [
+            "Draft the YAML.",
+            "Call `blueprint_check(body=...)`; fix every error it lists and check "
+            "again until `ok` is true.",
+            "Save or show it, and link to it.",
+        ],
+        "kinds": {
+            k: {"fields": dict(fields), "required": list(schema.REQUIRED[k]),
+                **({"one_of": list(schema.ONE_OF[k])} if k in schema.ONE_OF else {}),
+                **({"adopt": True} if k in schema.ADOPTABLE else {})}
+            for k, fields in schema.KINDS.items()
+        },
+        "field_kinds": _BP_FIELD_KINDS,
+        "entry_keys": {
+            "ref": "a name later entries point at; unique",
+            "count": f"repeat 0-{schema.MAX_COUNT} times; `{{{{ index }}}}` counts from 1",
+            "when": "`\"{{ flag }}\"` or `\"{{ not flag }}\"`, a boolean parameter",
+            "adopt": "true: use the object when it already exists, else make it",
+        },
+        "port_kinds": list(schema.PORT_KINDS),
+        "include": {
+            "keys": list(schema.INCLUDE_KEYS),
+            "shape": "- include: {blueprint: <slug>, as: <name>, values: {...}}",
+            "note": ("`values` fills the child's parameters (its defaults fill the "
+                     "rest); its refs read as `<as>.<ref>`; `version` pins one."),
+            "max_depth": schema.MAX_DEPTH,
+        },
+        "parameters": {
+            "shape": "name: {type: integer, label: Switches, help: ..., default: 2, min: 1}",
+            "common_keys": sorted(schema._PARAM_KEYS["common"]),
+            "type_keys": params,
+            "object_kinds": list(schema.OBJECT_TYPES),
+            "at_site": list(schema.SITE_OBJECT_TYPES),
+            "reserved_names": list(schema.BUILT_INS),
+            "names": "lowercase letters, digits and _, starting with a letter",
+        },
+        "placeholders": {
+            "syntax": ("`{{ name }}`, `{{ name.name }}`/`{{ name.slug }}` of an object "
+                       "parameter, `{{ index }}`, `{{ index:02 }}` (zero-padded). No "
+                       "expressions or filters."),
+            "site": [f"site.{a}" for a in schema._ATTRS],
+            "location": [f"location.{a}" for a in schema._ATTRS],
+            "typed": "A field that is one placeholder keeps the value's type.",
+        },
+        "limits": {
+            "objects": schema.MAX_OBJECTS,
+            "count": schema.MAX_COUNT,
+            "parameters": schema.MAX_PARAMETERS,
+            "body_bytes": schema.MAX_BODY,
+            "include_depth": schema.MAX_DEPTH,
+            "expansion": schema.MAX_EXPANSION,
+            "included_blueprints": schema.MAX_CHILDREN,
+            "included_bytes": schema.MAX_INCLUDED_BYTES,
+        },
+        "good": _BP_GOOD,
+        "create_with": {
+            "tool": "create",
+            "type": "blueprint",
+            "payload": {
+                "name": "Wiring closet",
+                "description": "One line saying what it makes.",
+                "body": "<the YAML>",
+                "owning_site_id": "<a site id, or leave out for global>",
+            },
+        },
+        "examples": [
+            {"title": title, "slug": slug, "shows": shows, "body": body}
+            for title, slug, shows, body in EXAMPLES
+        ],
+    }
+
+
+def _blueprint_check(ctx, body: str = "", site: str = "", **_kw) -> dict:
+    """``POST /api/blueprints/check/`` as the person; errors per entry."""
+    if not isinstance(body, str) or not body.strip():
+        raise ToolError("Pass the blueprint YAML as `body`.")
+    payload: dict = {"body": body}
+    if site:
+        payload["owning_site_id"] = dispatch.id_of(ctx.principal, "site", site,
+                                                   settings_row=ctx.settings)
+    found = dispatch.post_action(ctx.principal, "blueprint", "check", payload,
+                                 settings_row=ctx.settings)
+    errors = found.get("errors") or []
+    return {
+        "ok": not errors,
+        "errors": [{"where": e.get("where"), "message": e.get("message"),
+                    "line": _line_of(body, e)} for e in errors[:50]],
+        "more_errors": max(0, len(errors) - 50),
+        "makes": found.get("summary_text") or "",
+        "parameters": [p.get("name") for p in found.get("parameters") or []],
+    }
+
+
+def _line_of(body: str, error: dict):
+    from blueprints.schema import line_of
+
+    return line_of(body, error)
+
+
 def _find_setting(ctx, query: str = "", **_kw) -> dict:
     """Where a setting lives, from the catalog the settings UI is built from.
 
@@ -924,6 +1095,22 @@ TOOLS: tuple[Tool, ...] = (
         "Call it before writing or changing a script, so the code uses the real "
         "API rather than an invented one.",
         {}, _script_guide,
+    ),
+    Tool(
+        "blueprint_guide", "How to write a Danbyte blueprint",
+        "Danbyte blueprints (/blueprints) are YAML templates a person deploys at a "
+        "site. This returns the schema's kinds and fields, parameter types, "
+        "placeholders, limits, what makes a good blueprint and worked examples. "
+        "Call it before writing or changing a blueprint.",
+        {}, _blueprint_guide,
+    ),
+    Tool(
+        "blueprint_check", "Check a blueprint",
+        "Check blueprint YAML the way saving does, without saving: `ok`, the "
+        "errors per entry with their line, and what it makes. `site` (name or id) "
+        "checks includes as a blueprint local to that site; leave it out for a "
+        "global one. Run it until `ok` before saving or showing a blueprint.",
+        {"body": STR, "site": STR}, _blueprint_check, required=("body",),
     ),
     Tool(
         "find_setting", "Find where a setting lives",

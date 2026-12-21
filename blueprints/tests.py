@@ -908,6 +908,14 @@ class DocExamplesTests(Base):
                                 body=bodies[slug])
         return resolve
 
+    def test_shared_examples_are_the_docs_examples(self):
+        """blueprints.examples (the assistant's guide) holds bodies from here."""
+        from .examples import EXAMPLES
+
+        examples = self._examples()
+        for title, _slug, _shows, body in EXAMPLES:
+            self.assertIn(body, examples, title)
+
     def test_every_example_parses_cleanly(self):
         blocks = self._blocks()
         self.assertGreaterEqual(len(blocks), 4)
