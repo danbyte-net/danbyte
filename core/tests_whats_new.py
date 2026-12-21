@@ -388,18 +388,26 @@ class MigrationTests(TestCase):
         # On to the newest core migration, not just this one: the checks below
         # read the live model, which has every later column too.
         self._migrate(AFTER)
-        state = self._migrate(MigrationExecutor(connection).loader.graph.leaf_nodes("core")[0])
+        # Every app's newest migration, as an upgrade runs: going back to
+        # BEFORE unapplied later migrations of other apps too (auth_api's).
+        ex = MigrationExecutor(connection)
+        leaves = ex.loader.graph.leaf_nodes()
+        ex.migrate(leaves)
+        state = ex.loader.project_state(leaves).apps
         wn.record_after_migrate(sender=apps.get_app_config("core"), apps=state)
 
     def test_upgrade_shows_the_highlights_to_existing_users(self):
-        old = self._migrate(BEFORE).get_model("core", "DeploymentSettings")
+        before = self._migrate(BEFORE)
+        old = before.get_model("core", "DeploymentSettings")
         old.objects.all().delete()
         old.objects.create(pk=1)
-        existing = User.objects.create_user("old", "o@e.com", "x")
-        User.objects.filter(pk=existing.pk).update(
+        # Made through the old state: the live model's profile signal would
+        # write columns that table does not have yet.
+        made = before.get_model("auth", "User").objects.create(
+            username="old", email="o@e.com",
             date_joined=timezone.now() - timedelta(days=200))
-        existing.refresh_from_db()
         self._forward_then_record()
+        existing = User.objects.get(pk=made.pk)
         dep = DeploymentSettings.load()
         self.assertTrue(dep.whats_new_enabled)
         self.assertEqual(list(dep.version_first_seen), ["0.21.0"])
