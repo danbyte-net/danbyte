@@ -371,6 +371,7 @@ SITE_ROLE_SITE_FENCED: tuple[str, ...] = ("plannedchange",)
 SITE_ROLE_REFERENCE_EXCLUDED: dict[str, str] = {
     "tenant": "the row's own tenant, set by the server",
     "user": "accounts are administration",
+    "group": "groups are administration; delivery picks are checked by the recipients list",
     "cable": "inventory that spans sites, not a catalog",
     "circuit": "inventory that spans sites, not a catalog",
     "providernetwork": "circuit inventory, read with the circuits",

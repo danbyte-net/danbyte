@@ -260,9 +260,11 @@ class CablePathDrawingTests(_Fixture):
     def test_is_planned_defaults_off(self):
         from .models import Status
 
-        self.assertFalse(Status.objects.filter(tenant=self.tenant, is_planned=True).exists())
+        # Only the built-in On the way comes planned; the rest start off.
+        planned = Status.objects.filter(tenant=self.tenant, is_planned=True)
+        self.assertEqual(set(planned.values_list("slug", flat=True)) - {"on_the_way"}, set())
         r = self.client.patch(
-            f"/api/statuses/{Status.objects.filter(tenant=self.tenant).first().pk}/",
+            f"/api/statuses/{Status.objects.filter(tenant=self.tenant, is_planned=False).first().pk}/",
             {"is_planned": True}, format="json",
         )
         self.assertEqual(r.status_code, 200, r.content)
