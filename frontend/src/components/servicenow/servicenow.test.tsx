@@ -54,6 +54,7 @@ const CONN: ServiceNowConnection = {
   grace_days: 7,
   setup_at: null,
   import_tables: [],
+  import_assets: [],
   last_sync_at: null,
   last_sync_status: "",
   last_sync_error: "",

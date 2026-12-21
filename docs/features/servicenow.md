@@ -177,6 +177,8 @@ before the last one.
 
 1. **What to import**: network gear, servers, and any other CI table by name
    (`cmdb_ci_…`, `u_…`, `x_…`). Each can have a role for its new devices.
+   Below them, the [hardware assets](#hardware-assets) to read, by model
+   category.
 2. **Sites**: ServiceNow's locations as paths. Pick the site a location is, or
    tick **Create site**. Locations with the name of an existing site are filled
    in. A device gets the site of its own location, or else of the nearest
@@ -273,6 +275,56 @@ devices that have none.
 Skipped: records without a name, virtual servers, and new records that are
 *Retired* or *Absent* in ServiceNow.
 
+## Hardware assets
+
+Assets (`alm_hardware`) show what is on order or in stock for each site. They
+end up in the same places as equipment entered by hand: the
+[Sites overview](site-overview.md) counts them under **Arriving** and
+**In stock**, and a site's [Equipment tab](../models/site.md#the-equipment-tab)
+lists them.
+
+The setup picks assets by **model category**. A category whose CI class is
+one of the chosen tables is ticked on a first setup, so *Network Gear* comes
+with network gear and laptops stay out. Without the right to read
+`cmdb_model_category`, the categories of the first 1,000 assets are offered and
+the step says **Categories not readable**. No ticked category: no assets are
+read.
+
+| Asset state | Becomes |
+| --- | --- |
+| **On order** | A planned device at its site, with the PO number as its order reference and the delivery date as **Expected on**. |
+| **In stock** | A stock item at its site, named after its model. Its location is the Danbyte location named like its stockroom, or like a ServiceNow location below the site; else the site alone. |
+| **In use** | Linked to its device. |
+| Retired, missing, consumed, in maintenance, in transit, build | Reported under skipped. Nothing changes. |
+
+An asset finds its device by the device its CI is linked to, then by serial
+number, asset tag, and the CI's name at the same site, as
+[a record does](#how-a-record-finds-its-device). An asset in stock may also be
+a stock item with the same serial number or asset tag. A new device is named
+after its CI, else its asset tag.
+
+When the state changes later:
+
+| From | To | Proposed |
+| --- | --- | --- |
+| Planned device | In stock | **Received**: the device gets *Inventory* (else *Staged*). It stays a device. |
+| Planned or not installed device | In use | **Installed**: the device gets *Active*. |
+| Stock item | In use, with a device found | **Out of stock**: the stock item is removed and the device stands for the asset. Only a person can accept it, in every mode. |
+| Any | An earlier state | Nothing. A device is never made planned again. |
+| Any | Retired, missing | Reported; the device or stock item stays. |
+
+Blank serial numbers and asset tags are filled; while a device is planned, so
+are its order reference and expected date.
+
+A new planned device needs a device status marked
+[Planned](catalogs-and-settings.md#statuses); without one the asset is skipped
+with *No device status is marked Planned*. It gets the role of the CI table
+its category belongs to.
+
+An asset that disappears is reported as **Missing** like a record, after a
+complete full read of the assets; unlinking it leaves the device or stock item.
+A category with no assets does not hold back the devices' own missing check.
+
 ## Review
 
 The **Review** tab lists what the last runs proposed.
@@ -285,6 +337,9 @@ The **Review** tab lists what the last runs proposed.
 | **Changed** | Applies the new values. |
 | **Unclear match** | Pick the device first. |
 | **Missing** | Removes the link. The device stays. |
+
+An asset's row names what it does instead: *Planned device*, *Stock*,
+*Received*, *Installed* or *Out of stock*, with one line that says why.
 
 Open a row to see it side by side: one line per field that differs, with
 Danbyte's value selected. Choose per field, or use **All from Danbyte** and
@@ -309,7 +364,7 @@ new devices without a site, are skipped and counted.
 | **Manual** | Runs only with **Sync now**. Everything waits in the review. |
 
 Automatic never applies a first run, a Merge choice, an unclear match, a missing
-record or a new device without a site.
+record, a new device without a site, or an asset taken out of stock.
 
 A normal run reads only records that changed. Once a night, after 02:00 server
 time, and with **Sync now**, everything is read. The runs use the existing
@@ -348,7 +403,8 @@ or uses them, and gets no script.
 | **ServiceNow links** | The links and the device page's line | | Unlink |
 
 Accepting also needs the right to add or change what it writes, such as the
-device, site or IP address, checked at that moment. Someone limited to some
+device, site, IP address or stock item, checked at that moment. Taking an
+asset out of stock needs the right to delete the stock item. Someone limited to some
 sites sees and accepts only what belongs to those sites.
 
 ## Errors
@@ -382,8 +438,11 @@ entry.
 - `sync_mode` is `review`, `auto` or `manual`. `poll_interval_minutes`,
   `grace_days`, `vrf_id` and `vrf_mode` are the other sync settings.
 - `GET` and `PUT /api/servicenow-connections/<id>/setup/`: `tables`,
-  `locations`, `rules` (`danbyte`, `servicenow` or `merge` per field) and
-  `columns`. `PUT` replaces all of it and starts a run.
+  `assets`, `locations`, `rules` (`danbyte`, `servicenow` or `merge` per
+  field) and `columns`. `PUT` replaces all of it and starts a run. An `assets`
+  entry is a model category: `sys_id`, `name` and `ci_class`.
+- `GET …/<id>/asset-categories/?table=cmdb_ci_netgear&table=…` lists the model
+  categories with `suggested` for those of the given tables, and `readable`.
 - A `columns` entry has `column`, `label`, `rule`, `choices` (labels), and
   either `custom_field` (an id) or `create` (`key`, `label`, `type`).
 - `GET …/<id>/fields/?table=cmdb_ci_netgear&table=…` lists the columns of the
@@ -393,7 +452,11 @@ entry.
   adds `custom_fields` and `new_choices`),
   `POST …/<id>/sync/` and `GET …/<id>/models/`.
 - `GET /api/servicenow-changes/`, with the filters `connection`, `device`,
-  `kind`, `search` and `ignored`.
+  `kind`, `search` and `ignored`. An asset's row has `table` `alm_hardware`
+  and `asset`: `action` (`plan`, `stock`, `link`, `receive`, `install`,
+  `fill` or `unstock`), `label`, `summary`, `status`, `from`, `fills`, `item`
+  and `location`. A preview row has `asset` with `action`, `label` and
+  `summary`.
 - `POST /api/servicenow-changes/<id>/accept/` takes the `version` that was shown
   and `choices` (`danbyte` or `servicenow` per field). For a new device it also
   takes `site_id`, `role_id` and `device_type_id`. It answers 409 with the

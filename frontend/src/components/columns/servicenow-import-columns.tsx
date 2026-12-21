@@ -36,14 +36,20 @@ const KIND: Record<
   skipped: { label: "Skipped", variant: "secondary" },
 }
 
+/** The kind's badge; a hardware asset's row names what it does instead. */
 export function ServiceNowKindBadge({
   kind,
+  label,
 }: {
   kind: ServiceNowChangeKind | "skipped"
+  label?: string
 }) {
   return (
-    <Badge variant={KIND[kind].variant} className="text-[10px]">
-      {KIND[kind].label}
+    <Badge
+      variant={KIND[kind].variant}
+      className="text-[10px] whitespace-nowrap"
+    >
+      {label || KIND[kind].label}
     </Badge>
   )
 }
@@ -85,6 +91,8 @@ function makerAndModel(maker: string, model: string): string {
 
 /** One line saying what a change would do. */
 export function changeSummary(c: ServiceNowChange): string {
+  if (c.asset && c.kind !== "ambiguous" && c.kind !== "missing")
+    return c.asset.summary
   switch (c.kind) {
     case "site":
       return c.info.location ?? ""
@@ -120,14 +128,21 @@ export function buildServiceNowChangeColumns({
     },
     {
       id: "kind",
-      accessorFn: (c) => KIND[c.kind].label,
+      accessorFn: (c) => assetLabel(c) || KIND[c.kind].label,
       header: ({ column }) => <SortHeader column={column} label="Change" />,
       cell: ({ row }) => (
         <span className="flex items-center gap-1">
-          <ServiceNowKindBadge kind={row.original.kind} />
+          <ServiceNowKindBadge
+            kind={row.original.kind}
+            label={assetLabel(row.original)}
+          />
           {row.original.needs_choice && row.original.kind !== "ambiguous" && (
             <Badge variant="warning" className="text-[10px]">
-              {row.original.kind === "new" ? "No site" : "Choose"}
+              {row.original.kind === "new"
+                ? "No site"
+                : row.original.asset
+                  ? "Confirm"
+                  : "Choose"}
             </Badge>
           )}
           {row.original.error && (
@@ -286,9 +301,14 @@ export function buildServiceNowPreviewColumns(): ColumnDef<
     },
     {
       id: "kind",
-      accessorFn: (r) => KIND[r.kind].label,
+      accessorFn: (r) => assetLabel(r) || KIND[r.kind].label,
       header: ({ column }) => <SortHeader column={column} label="Result" />,
-      cell: ({ row }) => <ServiceNowKindBadge kind={row.original.kind} />,
+      cell: ({ row }) => (
+        <ServiceNowKindBadge
+          kind={row.original.kind}
+          label={assetLabel(row.original)}
+        />
+      ),
     },
     {
       id: "site",
@@ -326,9 +346,20 @@ export function buildServiceNowPreviewColumns(): ColumnDef<
   ]
 }
 
+/** What a hardware asset's row does, where the kind alone would not say. */
+function assetLabel(r: {
+  kind: ServiceNowChangeKind | "skipped"
+  asset: { label: string } | null
+}): string {
+  return r.asset && r.kind !== "ambiguous" && r.kind !== "missing"
+    ? r.asset.label
+    : ""
+}
+
 function previewDetail(r: ServiceNowPreviewRow): string {
   return [
     r.reason,
+    r.asset?.summary ?? "",
     r.device && r.device.name !== r.name ? r.device.name : "",
     r.fields.join(", "),
     ...r.custom.map((c) => `${c.label}: ${c.value}`),

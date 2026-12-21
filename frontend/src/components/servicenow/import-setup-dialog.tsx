@@ -1,11 +1,14 @@
 import { Fragment, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { UseQueryResult } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { ArrowLeft, ArrowRight, Check, Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
+  ServiceNowAssetCategories,
+  ServiceNowAssetCategory,
   ServiceNowCustomField,
   ServiceNowFieldColumn,
   ServiceNowFields,
@@ -171,6 +174,28 @@ function Wizard({
   const places = edited ?? initial
 
   const tableNames = tables.map((t) => t.table)
+  // Null until edited: a first setup ticks the categories of the CI tables.
+  const [editedAssets, setAssets] = useState<ServiceNowAssetCategory[] | null>(
+    () => (setup.setup_at ? setup.assets : null)
+  )
+  const categories = useQuery({
+    queryKey: ["servicenow-asset-categories", id, tableNames],
+    queryFn: () =>
+      api<ServiceNowAssetCategories>(
+        `/api/servicenow-connections/${id}/asset-categories/?${new URLSearchParams(
+          tableNames.map((t) => ["table", t])
+        )}`
+      ),
+    enabled: step === 0 && tableNames.length > 0,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+  const assets =
+    editedAssets ??
+    (categories.data?.categories ?? [])
+      .filter((c) => c.suggested)
+      .map(({ sys_id, name, ci_class }) => ({ sys_id, name, ci_class }))
   const fieldsQ = useQuery({
     queryKey: ["servicenow-fields", id, tableNames],
     queryFn: () =>
@@ -215,6 +240,7 @@ function Wizard({
   const body = () =>
     JSON.stringify({
       tables,
+      assets,
       locations: Object.entries(places).map(([sys_id, p]) => ({
         sys_id,
         ...p,
@@ -293,11 +319,14 @@ function Wizard({
       </ol>
 
       {step === 0 && (
-        <TablesStep
-          offered={setup.offered_tables}
-          tables={tables}
-          onChange={setTables}
-        />
+        <div className="space-y-5">
+          <TablesStep
+            offered={setup.offered_tables}
+            tables={tables}
+            onChange={setTables}
+          />
+          <AssetsStep query={categories} picked={assets} onChange={setAssets} />
+        </div>
       )}
       {step === 1 &&
         (locations.isPending ? (
@@ -469,6 +498,79 @@ function TablesStep({
         </Button>
       </form>
     </div>
+  )
+}
+
+/** Hardware assets by model category: on order becomes planned devices, in
+ * stock becomes stock, in use links to its device. */
+function AssetsStep({
+  query,
+  picked,
+  onChange,
+}: {
+  query: UseQueryResult<ServiceNowAssetCategories>
+  picked: ServiceNowAssetCategory[]
+  onChange: (v: ServiceNowAssetCategory[]) => void
+}) {
+  const offered = query.data?.categories ?? []
+  // Ticked categories the instance no longer lists stay, to be unticked.
+  const rows = [
+    ...picked.filter((p) => !offered.some((o) => o.sys_id === p.sys_id)),
+    ...offered,
+  ]
+  const on = new Set(picked.map((p) => p.sys_id))
+  return (
+    <Section
+      title="Hardware assets"
+      count={picked.length}
+      badge={
+        query.data &&
+        !query.data.readable && (
+          <Badge variant="warning">Categories not readable</Badge>
+        )
+      }
+    >
+      {query.isPending && query.fetchStatus !== "idle" ? (
+        <Loading />
+      ) : query.isError ? (
+        <QueryError error={query.error} />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No asset categories." />
+      ) : (
+        <div className="grid max-h-56 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 overflow-y-auto text-sm">
+          {rows.map((c) => (
+            <Fragment key={c.sys_id}>
+              <Checkbox
+                checked={on.has(c.sys_id)}
+                aria-label={c.name}
+                onCheckedChange={(v) =>
+                  onChange(
+                    v === true
+                      ? [
+                          ...picked,
+                          {
+                            sys_id: c.sys_id,
+                            name: c.name,
+                            ci_class: c.ci_class,
+                          },
+                        ]
+                      : picked.filter((p) => p.sys_id !== c.sys_id)
+                  )
+                }
+              />
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <span className="font-medium">{c.name}</span>
+                {c.ci_class && (
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {c.ci_class}
+                  </span>
+                )}
+              </span>
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </Section>
   )
 }
 

@@ -52,6 +52,8 @@ from .servicenow_fields import (
 C = ServiceNowChange
 #: What a table answers when the account may not read it.
 UNREADABLE = ("forbidden", "api_unauthorized", "not_found")
+#: What an unclear match keeps of a proposal.
+KEPT_WHEN_CONTESTED = ("values", "info", "notes", "record")
 LOCATION_COLUMNS = ("sys_id", "name", "parent", "street", "city", "zip", "country")
 MAX_LOCATIONS = 20_000
 #: Ids per ``IN`` query: 3.3 kB of address.
@@ -128,6 +130,8 @@ class ImportConfig:
     places: dict[str, Place]
     #: The columns that go into custom fields.
     columns: list[ColumnSpec] = field(default_factory=list)
+    #: The asset model categories to read (``ServiceNowConnection.import_assets``).
+    assets: list[dict] = field(default_factory=list)
 
     def __post_init__(self):
         self.rules = {**self.rules, **{c.key: c.rule for c in self.columns}}
@@ -142,6 +146,7 @@ class ImportConfig:
                 for m in conn.location_maps.all()
             },
             columns=stored_specs(conn),
+            assets=list(conn.import_assets or []),
         )
 
 
@@ -526,7 +531,7 @@ class Planner:
     @staticmethod
     def contest(o: Outcome, reason: str) -> None:
         o.detail = {
-            **{k: o.detail[k] for k in ("values", "info", "notes")}, "reason": reason,
+            **{k: o.detail[k] for k in KEPT_WHEN_CONTESTED if k in o.detail}, "reason": reason,
             "candidates": [str(o.device_id)] if o.device_id else [],
         }
         o.kind, o.device_id, o.needs_choice = C.AMBIGUOUS, None, True
@@ -541,6 +546,10 @@ class Planner:
             fields = (*CI_COLUMNS, *self.extra)
             for rows in self.client.scan(table, scan, fields=fields, query=query):
                 yield table, self.page(table, rows)
+        if self.config.assets:
+            from .servicenow_assets import AssetPlanner
+
+            yield from AssetPlanner(self).read(scans, query)
 
     def unmatched_models(self, cap: int = 500) -> list[dict]:
         return [

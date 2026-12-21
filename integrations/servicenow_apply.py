@@ -15,7 +15,9 @@ from api.vrf_placement import Placement, existing_row, place
 from audit.context import cause
 from auth_api import rbac
 
-from .models import ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
+from . import servicenow_assets as assets
+from .models import ServiceNowAsset, ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
+from .servicenow_assets import ASSET_TABLE
 from .servicenow_fields import (
     CF_PREFIX,
     DEVICE_COLUMNS,
@@ -26,6 +28,7 @@ from .servicenow_fields import (
     version,
     without_kept,
 )
+from .servicenow_plan import KEPT_WHEN_CONTESTED
 
 C = ServiceNowChange
 CAUSE = "ServiceNow sync"
@@ -78,6 +81,9 @@ def live_entries(change, rules: dict) -> list[dict]:
 
 def shown_version(change, entries=None) -> str:
     """What an accept must name: it differs once anything shown has changed."""
+    if change.table == ASSET_TABLE:
+        return digest([change.kind, change.fingerprint, str(change.site_id or ""),
+                       str(change.device_id or ""), (change.detail or {}).get("asset")])
     if change.kind in (C.LINK, C.UPDATE):
         shown = version((change.detail or {}).get("entries") or []
                         if entries is None else entries)
@@ -112,6 +118,9 @@ def _custom_values(tenant, values: dict) -> dict:
 
 def refresh(change, rules: dict) -> None:
     """Store the differences as they are now on a ``link`` or ``update`` row."""
+    if change.table == ASSET_TABLE:
+        _refresh_asset(change)
+        return
     if change.kind not in (C.LINK, C.UPDATE):
         return
     entries = live_entries(change, rules)
@@ -146,7 +155,8 @@ def accept(change_id, *, tenant, user=None, request=None, shown=None, choices=No
                 raise Gone("This change was already handled.")
             if change.ignored:
                 raise Refused("This change is ignored. Restore it first.")
-            return _HANDLERS[change.kind](
+            handlers = _ASSET_HANDLERS if change.table == ASSET_TABLE else _HANDLERS
+            return handlers[change.kind](
                 change, _Accept(tenant, user, request, shown, choices or {}, picks))
     except Moved:
         _refresh_row(change_id)
@@ -413,6 +423,233 @@ _HANDLERS = {
 }
 
 
+# ─── Assets (servicenow_assets) ──────────────────────────────────────────────
+
+
+def _asset_facts(change) -> dict:
+    values = change.detail.get("values") or {}
+    return {**(change.detail.get("record") or {}),
+            **{f: (values.get(f) or {}).get("value", "") for f in ("serial_number", "asset_tag")}}
+
+
+def _asset_detail_now(change, tenant):
+    """The ``asset`` detail of a row on a device, as the device is now; None
+    when nothing is left to do."""
+    row = Device.objects.filter(pk=change.device_id, tenant=tenant).values(
+        *assets.DEVICE_COLUMNS).first()
+    if row is None:
+        return None
+    linked = ServiceNowAsset.objects.filter(
+        connection_id=change.connection_id, sys_id=change.sys_id, device=row["id"]).exists()
+    found = assets.for_device(_asset_facts(change), row, assets.statuses(tenant), linked=linked)
+    if found is not None:
+        found.pop("notes")
+    return found
+
+
+def _refresh_asset(change) -> None:
+    """A row on a device whose status moved since the run made it."""
+    action = (change.detail.get("asset") or {}).get("action")
+    if change.kind not in (C.LINK, C.UPDATE) or action in ("unstock", None) or (
+        change.device_id is None
+    ):
+        return
+    now = _asset_detail_now(change, change.connection.tenant)
+    if now is None:
+        change.delete()
+    elif now != change.detail.get("asset"):
+        change.detail = {**change.detail, "asset": now}
+        C.objects.filter(pk=change.pk).update(detail=change.detail)
+
+
+def _asset_site(change, how, picks):
+    detail = change.detail
+    if picks is None and change.site_id is None and not detail.get("waits_for"):
+        raise NeedsChoice("No site is known for this asset. Open it and choose one.")
+    picks = picks or {}
+    site_id = picks["site"] if "site" in picks else change.site_id
+    if site_id is None and detail.get("waits_for") and "site" not in picks:
+        raise Refused(f"Accept the site {detail.get('waits_for_name') or ''} first.")
+    if site_id is None:
+        raise NeedsChoice("Choose a site first.")
+    found = _still(Site, how.tenant, site_id)
+    if found is None:
+        raise Gone("The site no longer exists.")
+    return found
+
+
+def _asset_new(change, how: _Accept) -> str:
+    """A planned device for an asset on order, or a stock item for one in stock."""
+    from api.models import Location, Status, materialize_device_components
+    from api.serializers import DeviceSerializer, InventoryItemSerializer
+
+    how.check_version(change)
+    detail, tenant = change.detail, how.tenant
+    values, asset = detail.get("values") or {}, detail.get("asset") or {}
+    record = detail.get("record") or {}
+    picks = how.picks
+    site_id = _asset_site(change, how, picks)
+    location = (asset.get("location") or {}).get("id")
+    if location and (str(site_id) != str(change.site_id) or not Location.objects.filter(
+        tenant=tenant, site_id=site_id, pk=location
+    ).exists()):
+        location = None
+    status = Status.objects.filter(
+        tenant=tenant, pk=(asset.get("status") or {}).get("id")).first()
+    text = {f: values[f]["value"] for f in ("serial_number", "asset_tag") if f in values}
+    if asset.get("action") == "plan":
+        if status is None or not status.is_planned:
+            raise Refused("Mark a device status as Planned first.")
+        if how.user is not None and not rbac.has_action(how.user, tenant, "device", "add"):
+            raise Refused("You may not add devices.")
+        _free_name(tenant, values["name"]["value"])
+        picks = picks or {}
+        ser = DeviceSerializer(data={
+            "name": values["name"]["value"], "site_id": site_id, "location_id": location,
+            "device_type_id": (
+                picks["device_type"] if "device_type" in picks
+                else _still(DeviceType, tenant, (values.get("device_type") or {}).get("value"))),
+            "role_id": (
+                picks["role"] if "role" in picks
+                else _still(DeviceRole, tenant, (detail.get("role") or {}).get("id"))),
+            "status_id": status.pk, "order_ref": record.get("order_ref", ""),
+            "expected_on": record.get("expected_on") or None, **text,
+        }, context=how.context)
+        ser.is_valid(raise_exception=True)
+        device = ser.save(tenant=tenant)
+        materialize_device_components(device)
+        _require(how.user, tenant, "device", "add", device,
+                 "The device would be outside your permission scope.")
+        _store_asset(change, device=device)
+        change.delete()
+        return f"{device.name} planned."
+    if how.user is not None and not rbac.has_action(how.user, tenant, "inventoryitem", "add"):
+        raise Refused("You may not add inventory items.")
+    name = ((detail.get("info") or {}).get("model") or values["name"]["value"])[:128]
+    ser = InventoryItemSerializer(data={
+        "name": name, "site_id": site_id, "location_id": location,
+        "status_id": status.pk if status else None, **text,
+    }, context=how.context)
+    ser.is_valid(raise_exception=True)
+    item = ser.save()
+    _require(how.user, tenant, "inventoryitem", "add", item,
+             "The stock item would be outside your permission scope.")
+    _store_asset(change, item=item)
+    change.delete()
+    return f"{item.name} in stock at {item.site.name}."
+
+
+def _asset_link(change, how: _Accept) -> str:
+    """Link, receive, install or fill: the asset's device moves forward."""
+    from api.models import InventoryItem
+    from api.serializers import DeviceSerializer
+
+    tenant = how.tenant
+    asset = change.detail.get("asset") or {}
+    if asset.get("action") == "unstock":
+        return _asset_unstock(change, how)
+    if change.device_id is None:  # a stock item it already is
+        item = InventoryItem.objects.select_for_update(of=("self",)).filter(
+            pk=(asset.get("item") or {}).get("id"), site__tenant=tenant,
+            device__isnull=True).first()
+        if item is None:
+            raise Gone("The stock item no longer exists.")
+        how.check_version(change)
+        _require(how.user, tenant, "inventoryitem", "change", item,
+                 "You may not change this stock item.")
+        _store_asset(change, item=item)
+        change.delete()
+        return f"{item.name} linked."
+    device = Device.objects.select_for_update(of=("self",)).filter(
+        pk=change.device_id, tenant=tenant).first()
+    if device is None:
+        raise Gone("The device no longer exists.")
+    _require(how.user, tenant, "device", "change", device, "You may not change this device.")
+    how.check_version(change)
+    if _asset_detail_now(change, tenant) != asset:
+        raise Moved("The device changed meanwhile. Check it again.")
+    data = dict(asset.get("fills") or {})
+    if asset.get("status"):
+        data["status_id"] = asset["status"]["id"]
+    if data:
+        ser = DeviceSerializer(device, data=data, partial=True, context=how.context)
+        ser.is_valid(raise_exception=True)
+        device = ser.save()
+        _require(how.user, tenant, "device", "change", device,
+                 "The device would move outside your permission scope.")
+    _store_asset(change, device=device)
+    change.delete()
+    return {"receive": f"{device.name} received.", "install": f"{device.name} installed.",
+            "fill": f"{device.name} updated."}.get(asset.get("action"), f"{device.name} linked.")
+
+
+def _asset_unstock(change, how: _Accept) -> str:
+    """The asset kept as a stock item is in use as a device now: the stock item
+    goes, the device stands for it. Only with a person who looked at it."""
+    from api.models import InventoryItem
+
+    if how.shown is None:
+        raise NeedsChoice("Open it to confirm.")
+    tenant = how.tenant
+    item = InventoryItem.objects.select_for_update(of=("self",)).filter(
+        pk=(change.detail["asset"].get("item") or {}).get("id"), site__tenant=tenant,
+        device__isnull=True).first()
+    device = Device.objects.select_for_update(of=("self",)).filter(
+        pk=change.device_id, tenant=tenant).first()
+    if item is None or device is None:
+        raise Gone("The stock item or the device no longer exists.")
+    how.check_version(change)
+    _require(how.user, tenant, "inventoryitem", "delete", item,
+             "You may not remove this stock item.")
+    _require(how.user, tenant, "device", "change", device, "You may not change this device.")
+    _store_asset(change, device=device)
+    name = item.name
+    item.delete()
+    change.delete()
+    return f"{name} out of stock; {device.name} linked."
+
+
+def _store_asset(change, *, device=None, item=None) -> None:
+    for field, obj, noun in (("device", device, "device"), ("item", item, "stock item")):
+        if obj is not None and ServiceNowAsset.objects.filter(
+            connection_id=change.connection_id, **{field: obj}
+        ).exclude(sys_id=change.sys_id).exists():
+            raise Refused(f"The {noun} is linked to another ServiceNow asset.")
+    link = ServiceNowAsset.objects.select_for_update().filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).first()
+    if link is None:
+        link = ServiceNowAsset(connection_id=change.connection_id, sys_id=change.sys_id,
+                               tenant_id=change.tenant_id)
+    link.device, link.item = device, item
+    link.name, link.last_seen_at, link.missing_since = change.name, change.last_seen_at, None
+    link.state = (change.detail.get("record") or {}).get("state", "")
+    link.save()
+
+
+def _asset_missing(change, how: _Accept) -> str:
+    """The asset is gone from ServiceNow: what it stood for stays, the link goes."""
+    how.check_version(change)
+    link = ServiceNowAsset.objects.select_for_update(of=("self",)).filter(
+        connection_id=change.connection_id, sys_id=change.sys_id).select_related(
+        "device", "item").first()
+    if link is not None:
+        if link.device is not None:
+            _require(how.user, how.tenant, "device", "change", link.device,
+                     "You may not change this device.")
+        if link.item is not None:
+            _require(how.user, how.tenant, "inventoryitem", "change", link.item,
+                     "You may not change this stock item.")
+        link.delete()
+    change.delete()
+    return f"{change.name} unlinked."
+
+
+_ASSET_HANDLERS = {
+    C.NEW: _asset_new, C.LINK: _asset_link, C.UPDATE: _asset_link,
+    C.AMBIGUOUS: _ambiguous, C.MISSING: _asset_missing,
+}
+
+
 # ─── Ignore, restore, pick ───────────────────────────────────────────────────
 
 
@@ -458,13 +695,21 @@ def pick(change_id, device, *, tenant, user):
         if change is None or change.ignored or change.kind not in (C.AMBIGUOUS, C.NEW):
             raise Gone("This change was already handled.")
         _require(user, tenant, "device", "change", device, "You may not change this device.")
-        if ServiceNowLink.objects.filter(
+        asset = change.table == ASSET_TABLE
+        links = ServiceNowAsset if asset else ServiceNowLink
+        if links.objects.filter(
             connection_id=change.connection_id, device=device
         ).exclude(sys_id=change.sys_id).exists():
-            raise Refused("The device is linked to another ServiceNow record.")
-        keep = {k: change.detail[k] for k in ("values", "info", "notes") if k in change.detail}
+            raise Refused("The device is linked to another ServiceNow "
+                          f"{'asset' if asset else 'record'}.")
+        keep = {k: change.detail[k] for k in KEPT_WHEN_CONTESTED if k in change.detail}
         change.kind, change.device, change.site = C.LINK, device, None
         change.detail = {**keep, "matched_by": "manual"}
+        if asset:
+            change.detail["asset"] = _asset_detail_now(change, tenant)
+            change.needs_choice, change.error = False, ""
+            change.save()
+            return change
         entries = live_entries(change, rules_of(change.connection))
         change.detail["entries"] = entries
         change.needs_choice, change.error = needs_choice(entries), ""
