@@ -221,6 +221,59 @@ class StackAutoConnectTests(_Case):
         self.assertEqual(r.status_code, 200, r.content)
 
 
+class StackJoinTests(_Case):
+    """Joining or leaving a stack that auto-connects rewires its cables, so
+    a device edit that does it needs cable rights at the stack's sites."""
+
+    def setUp(self):
+        super().setUp()
+        self.vc = VirtualChassis.objects.create(
+            tenant=self.tenant, name="B-STACK", auto_connect_stack=True)
+        self.b1.virtual_chassis = self.vc
+        self.b1.vc_position = 1
+        self.b1.save()
+
+    def join(self):
+        return self.client.patch(f"/api/devices/{self.a1.id}/", {
+            "virtual_chassis_id": str(self.vc.id), "vc_position": 2}, format="json")
+
+    def test_device_rights_alone_cannot_join(self):
+        self.login(self.user("op", [
+            (["device", "interface"], ["view", "change"], [self.site_a]),
+            (["virtualchassis"], ["view"], []),
+        ]))
+        r = self.join()
+        self.assertEqual(r.status_code, 400, r.content)
+        self.a1.refresh_from_db()
+        self.assertIsNone(self.a1.virtual_chassis_id)
+
+    def test_a_cable_grant_at_one_site_cannot_join_across(self):
+        self.login(self.user("op", [
+            (["device", "interface"], ["view", "change"], [self.site_a]),
+            (["virtualchassis"], ["view"], []),
+            (["cable"], ["view", "add", "delete"], [self.site_a]),
+        ]))
+        self.assertEqual(self.join().status_code, 400)
+
+    def test_cable_rights_at_both_sites_join(self):
+        self.login(self.user("op", [
+            (["device", "interface"], ["view", "change"], [self.site_a]),
+            (["virtualchassis"], ["view"], []),
+            (["cable"], ["view", "add", "delete"], [self.site_a, self.site_b]),
+        ]))
+        r = self.join()
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_a_stack_without_auto_connect_needs_no_cable_rights(self):
+        self.vc.auto_connect_stack = False
+        self.vc.save()
+        self.login(self.user("op", [
+            (["device", "interface"], ["view", "change"], [self.site_a]),
+            (["virtualchassis"], ["view"], []),
+        ]))
+        self.assertEqual(self.join().status_code, 200)
+
+
 class PlannedChangeTests(_Case):
     """Applying a planned cable edit or create is a cable write."""
 

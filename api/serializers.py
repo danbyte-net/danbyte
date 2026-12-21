@@ -4106,6 +4106,45 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             ),
         }
 
+    def _check_stack_rewire(self, attrs):
+        """Joining, leaving or moving within a stack that auto-connects makes
+        and deletes its cables (api.stack_cables.reconcile, run as the
+        system): the caller needs cable add and delete reaching every member
+        of the stacks involved and this device, as switching auto-connect on
+        does (VirtualChassisSerializer._check_auto_connect)."""
+        request = self.context.get("request")
+        if request is None:
+            return
+        old_vc = getattr(self.instance, "virtual_chassis", None)
+        new_vc = attrs.get("virtual_chassis", old_vc)
+        old_pos = getattr(self.instance, "vc_position", None)
+        new_pos = attrs.get("vc_position", old_pos)
+        if self.instance is not None and new_vc == old_vc and new_pos == old_pos:
+            return
+        stacks = [vc for vc in {old_vc, new_vc} if vc is not None and (
+            vc.auto_connect_stack or vc.auto_connect_power)]
+        if not stacks:
+            return
+        from auth_api import rbac
+
+        from .cable_scope import may_cable_between
+        from .views import _get_active_tenant
+
+        user = request.user
+        tenant = _get_active_tenant(request)
+        sites = set(Device.objects.filter(virtual_chassis__in=stacks)
+                    .values_list("site_id", flat=True))
+        site = attrs.get("site", getattr(self.instance, "site", None))
+        sites.add(getattr(site, "pk", None))
+        if self.instance is not None:
+            sites.add(self.instance.site_id)
+        for action in ("add", "delete"):
+            if not (rbac.has_action(user, tenant, "cable", action)
+                    and may_cable_between(user, tenant, action, sites)):
+                raise serializers.ValidationError({"virtual_chassis_id": (
+                    f"This stack connects its members by itself: needs cable "
+                    f"{action} rights at the stack's sites.")})
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         self._reject_nested_relation_inputs()
@@ -4115,6 +4154,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         follow_frame_change(self.instance, attrs)
 
         mark_manual(attrs, self.instance)
+        self._check_stack_rewire(attrs)
 
         vc = attrs.get(
             "virtual_chassis", getattr(self.instance, "virtual_chassis", None)
@@ -12224,6 +12264,11 @@ class VirtualChassisSerializer(
         sites = set()
         if self.instance is not None:
             sites = set(self.instance.members.values_list("site_id", flat=True))
+            # Switching off deletes every auto cable, ones still ending on a
+            # former member too: their ends' sites count as well.
+            from .cable_scope import auto_cable_end_sites
+
+            sites |= auto_cable_end_sites(self.instance)
         for action in ("add", "delete"):
             # The cables run between the members: one grant must reach
             # every member's site, as every end of a cable must be inside.

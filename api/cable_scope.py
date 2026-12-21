@@ -141,6 +141,15 @@ def may_cable_between(user, tenant, action: str, site_ids) -> bool:
     return False
 
 
+def auto_cable_end_sites(vc) -> set:
+    """The sites of every device end of ``vc``'s auto cables."""
+    fields = [f"{field}__device__site_id" for field in _DEVICE_POINTS]
+    out = set()
+    for row in CableTermination.objects.filter(cable__auto_chassis=vc).values_list(*fields):
+        out.update(site for site in row if site is not None)
+    return out
+
+
 def viewable_cable_ids(user, tenant, pks) -> set:
     """Of ``pks``, the cables ``user`` may view in ``tenant``: the rows
     ``/api/cables/`` lists. A superuser sees every one without a query.

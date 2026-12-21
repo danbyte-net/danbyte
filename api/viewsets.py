@@ -6434,9 +6434,12 @@ class CableViewSet(TableListMixin, TenantScopedViewSet):
         pk = (response.data or {}).get("id") if hasattr(response, "data") else None
         cable = Cable.objects.filter(pk=pk, tenant=tenant).first() if pk else None
         if not can_act_on_cable(self.request.user, tenant, action, cable):
-            raise PermissionDenied(
-                "Your cable permission does not cover every termination site."
-            )
+            # The code lets the cable form offer Propose link for this
+            # refusal only, not for any other 403.
+            raise PermissionDenied({
+                "detail": "Your cable permission does not cover every termination site.",
+                "code": "cable_other_site",
+            })
 
     @action(detail=False, methods=["post"], url_path="bulk-create")
     def bulk_create(self, request):

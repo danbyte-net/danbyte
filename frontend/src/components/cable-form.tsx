@@ -263,6 +263,7 @@ export function CableForm({
         !isEdit &&
         err instanceof ApiError &&
         err.status === 403 &&
+        (err.body as { code?: string } | null)?.code === "cable_other_site" &&
         mayProposeInstead(canDo)
       ) {
         setCrossSite(true)

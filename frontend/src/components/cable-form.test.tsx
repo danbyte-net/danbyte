@@ -31,6 +31,7 @@ vi.mock("@/lib/api", async (orig) => ({
 vi.mock("@/lib/save-object", () => ({
   useSaveObject: () => saveMock,
   usePlanTarget: () => null,
+  PlanStaged: class PlanStaged extends Error {},
 }))
 // The pickers are covered on their own; here an end is just its port ids.
 vi.mock("@/components/cable-endpoint-picker", () => ({
@@ -209,5 +210,43 @@ describe("CableForm - a link to another site", () => {
       b: [{ kind: "interface", id: "e1" }],
     })
     expect(saveMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("CableForm - an end at another site", () => {
+  beforeEach(() => {
+    rights.held = new Set(["cable:add", "plannedchange:add"])
+    apiMock.mockReset()
+    saveMock.mockReset()
+    apiMock.mockImplementation((path: string) =>
+      path.startsWith("/api/")
+        ? Promise.resolve(page([]))
+        : new Promise(() => {})
+    )
+  })
+
+  it("offers Propose link when the refusal is about the other site", async () => {
+    const { ApiError } = await vi.importActual<typeof Api>("@/lib/api")
+    saveMock.mockRejectedValueOnce(
+      new ApiError(403, { detail: "x", code: "cable_other_site" })
+    )
+    renderForm()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save and add another" })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Propose link" })
+    ).toBeTruthy()
+  })
+
+  it("keeps the form for any other refusal", async () => {
+    const { ApiError } = await vi.importActual<typeof Api>("@/lib/api")
+    saveMock.mockRejectedValueOnce(new ApiError(403, { detail: "No." }))
+    renderForm()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save and add another" })
+    )
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("button", { name: "Propose link" })).toBeNull()
   })
 })
