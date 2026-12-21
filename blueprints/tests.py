@@ -839,3 +839,65 @@ class RegistryTests(SimpleTestCase):
 
     def test_migrations_are_safe(self):
         self.assertEqual(problems(only_apps={"blueprints"}), [])
+
+
+class DocExamplesTests(Base):
+    """The examples in docs/features/blueprints.md parse, and the three
+    worked examples deploy for real, so the docs can't drift."""
+
+    def _blocks(self):
+        import re
+        from pathlib import Path
+
+        text = (Path(__file__).resolve().parent.parent
+                / "docs" / "features" / "blueprints.md").read_text()
+        return re.findall(r"```yaml\n(.*?)```", text, re.S)
+
+    def _type(self, model, ports):
+        mfr = Manufacturer.objects.get(slug="cisco")
+        dt = DeviceType.objects.create(tenant=self.tenant, manufacturer=mfr, model=model,
+                                       name=model, u_height=1)
+        for name in ports:
+            InterfaceTemplate.objects.create(device_type=dt, name=name, type="1000base-t")
+        return dt
+
+    def _deploy(self, body, values):
+        n = Blueprint.objects.count()
+        bp = Blueprint.objects.create(tenant=self.tenant, name=f"Doc {n}",
+                                      slug=f"doc-{n}", body=body,
+                                      **_derived(body))
+        target = {"site_id": str(self.site_a.pk), "values": values}
+        p = self.ok(self.plan(blueprint=bp, **target))
+        self.assertTrue(p["ok"], p)
+        return self.ok(self.deploy(p["token"], blueprint=bp, body=target), 201)
+
+    def test_every_example_parses_cleanly(self):
+        blocks = self._blocks()
+        self.assertGreaterEqual(len(blocks), 4)
+        for block in blocks:
+            self.assertEqual(schema.analyse(block)["errors"], [], block[:60])
+
+    def test_the_worked_examples_deploy(self):
+        _, branch, closet, vlans = self._blocks()[:4]
+        for slug in ("router", "access-switch", "core-switch"):
+            DeviceRole.objects.create(tenant=self.tenant, name=slug, slug=slug)
+        router = self._type("ISR1100", ["Gi0/0", "Gi0/1"])
+        core = self._type("C9500", [f"Gi1/0/{i}" for i in range(1, 49)])
+
+        self._deploy(branch, {"code": "AMS01", "router": str(router.pk),
+                              "switch": str(self.dt.pk)})
+        rtr = Device.objects.get(name="AMS01-RTR01")
+        self.assertEqual(rtr.rack.name, "AMS01-R1")
+        # The router takes over the .1 the gateway policy gave the prefix.
+        gw = IPAddress.objects.get(ip_address="10.20.0.1")
+        self.assertEqual(gw.assigned_interface.device, rtr)
+
+        self._deploy(closet, {"closet": "IDF2", "switches": 3, "core": str(core.pk),
+                              "access": str(self.dt.pk)})
+        self.assertEqual(Device.objects.filter(name__startswith="IDF2-SW").count(), 3)
+        self.assertEqual(Cable.objects.count(), 1 + 3)
+
+        status_for(self.tenant, "reserved")
+        self._deploy(vlans, {"base": "40", "guest": False})
+        self.assertFalse(VLAN.objects.filter(name="guest").exists())
+        self.assertEqual(Prefix.objects.filter(cidr__startswith="10.40.").count(), 2)

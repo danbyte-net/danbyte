@@ -229,6 +229,46 @@ def _create(request, kind, payload, tenant):
     return obj
 
 
+def _adopt_gateway(request, payload, tenant, made):
+    """The address a prefix of this deployment already got from the site's
+    gateway policy, updated with the step's fields, or None.
+
+    A blueprint that gives a router its prefix's .1 would otherwise clash
+    with the gateway the same prefix just made. Only an unassigned address
+    in a prefix this deployment made is taken over, through the viewset's
+    own update path, so nothing that existed before is touched."""
+    from api.models import IPAddress, Prefix
+
+    ours = {o.pk for o in made.values() if isinstance(o, Prefix)}
+    prefix_id = payload.get("prefix_id")
+    if not prefix_id or not ours or str(prefix_id) not in {str(pk) for pk in ours}:
+        return None
+    host = str(payload.get("ip_address") or "").split("/")[0]
+    existing = (IPAddress.objects.filter(tenant=tenant, prefix_id=prefix_id,
+                                         ip_address=host,
+                                         assigned_interface__isnull=True)
+                .first() if host else None)
+    if existing is None:
+        return None
+    vs = _viewset_for("ip")()
+    vs.request = request
+    vs.args = ()
+    vs.kwargs = {"pk": str(existing.pk)}
+    vs.format_kwarg = None
+    vs.action = "partial_update"
+    vs.headers = {}
+    try:
+        vs.check_permissions(request)
+        vs.check_object_permissions(request, existing)
+    except PermissionDenied:
+        raise PermissionDenied("You don't have permission to change IP addresses.") from None
+    data = {k: v for k, v in payload.items() if k not in ("ip_address", "prefix_id")}
+    ser = vs.get_serializer(existing, data=data, partial=True)
+    ser.is_valid(raise_exception=True)
+    vs.perform_update(ser)
+    return ser.instance
+
+
 def _port(device, kind, name):
     from api.models import (
         ConsolePort,
@@ -601,7 +641,10 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     with cause(deployment.cause):
         for position, step in enumerate(steps):
             row = {"kind": step.kind, "ref": step.ref, "where": step.where,
-                   "name": str(step.fields.get("name") or step.fields.get("prefix")
+                   # An address's `prefix` is a ref, not its name.
+                   "name": str(step.fields.get("name")
+                               or (step.fields.get("address") if step.kind == "ip"
+                                   else step.fields.get("prefix"))
                                or step.fields.get("address")
                                or _upper_first(schema.KIND_LABELS[step.kind][0])),
                    "detail": [], "errors": [], "id": None, "object_type": ""}
@@ -609,7 +652,9 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
             try:
                 body = _payload(step, made, lookup, site, location)
                 with transaction.atomic():
-                    obj = _create(request, step.kind, body, tenant)
+                    obj = (step.kind == "ip"
+                           and _adopt_gateway(request, body, tenant, made)) or _create(
+                        request, step.kind, body, tenant)
             except (ValidationError, PermissionDenied) as exc:
                 result.ok = False
                 row["errors"] = _plain(_flatten(exc.detail) or [str(exc)], row["name"])

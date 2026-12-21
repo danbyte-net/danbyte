@@ -112,8 +112,9 @@ know is an error.
   from the device type's templates or from an `interface` entry.
 - **An IP address** sits in a prefix the blueprint makes: the one its
   `prefix` names, or else the most specific one that holds it. If the
-  site's gateway policy adds a gateway address to new prefixes, leave that
-  address out.
+  site's gateway policy already gave that prefix the same address, the
+  blueprint takes it over (adding the interface, DNS name and description)
+  instead of refusing, so a router can be its own prefix's gateway.
 - **`count`** (0 to 128) repeats an entry, with `{{ index }}` counting from 1.
   **`when: "{{ flag }}"`** or `"{{ not flag }}"` keeps or drops an entry.
 - Devices get their interfaces and other ports from their device type, as
@@ -131,6 +132,120 @@ number. Nothing else is evaluated: there are no expressions, filters or
 loops, and an unknown name is an error.
 
 The YAML is read safely: anchors, aliases and tagged values are refused.
+
+## Examples
+
+Each one can be pasted into **Add blueprint** as it is. Slugs such as
+`router` or `access-switch` must match roles in your own catalog, so change
+them to yours first. Pick device types when you deploy.
+
+### Small branch office
+
+One rack, a router and a switch cabled together, a management VLAN and its
+prefix, and the router's address on it. The office code names everything.
+
+```yaml
+parameters:
+  code:   {type: text, label: Office code, required: true, pattern: "[A-Z]{3}[0-9]{2}"}
+  router: {type: object, object: devicetype, label: Router model}
+  switch: {type: object, object: devicetype, label: Switch model}
+  mgmt:   {type: prefix, label: Management prefix, default: 10.20.0.0/24}
+  gw:     {type: ip, label: Router address, default: 10.20.0.1/24}
+
+objects:
+  - rack: {ref: rack, name: "{{ code }}-R1", u_height: 12}
+  - device:
+      ref: rtr
+      name: "{{ code }}-RTR01"
+      device_type: "{{ router }}"
+      role: router
+      rack: rack
+      position: 10
+      face: front
+  - device:
+      ref: sw
+      name: "{{ code }}-SW01"
+      device_type: "{{ switch }}"
+      role: access-switch
+      rack: rack
+      position: 8
+      face: front
+  - interface: {device: rtr, name: Vlan99, type: virtual}
+  - cable:
+      a: {device: rtr, port: Gi0/1}
+      b: {device: sw, port: Gi1/0/48}
+      type: cat6
+  - vlan: {ref: mgmt_vlan, vid: 99, name: "{{ code }}-mgmt"}
+  - prefix: {ref: mgmt, prefix: "{{ mgmt }}", vlan: mgmt_vlan}
+  - ip: {address: "{{ gw }}", prefix: mgmt, interface: {device: rtr, name: Vlan99}}
+```
+
+The port names `Gi0/1` and `Gi1/0/48` come from the device types' templates.
+If your models name their ports differently, change them here.
+
+### A wiring closet
+
+Up to twelve access switches in one rack, each uplinked to its own port on a
+core switch. `count` repeats an entry and `{{ index }}` numbers the copies, so
+switch 3 goes in U3 and is cabled to the core's port 3.
+
+```yaml
+parameters:
+  closet:   {type: text, label: Closet name, required: true}
+  switches: {type: integer, label: Access switches, default: 4, min: 1, max: 12}
+  core:     {type: object, object: devicetype, label: Core switch model}
+  access:   {type: object, object: devicetype, label: Access switch model}
+
+objects:
+  - rack: {ref: rack, name: "{{ closet }}", u_height: 42}
+  - device:
+      ref: core
+      name: "{{ closet }}-CORE"
+      device_type: "{{ core }}"
+      role: core-switch
+      rack: rack
+      position: 40
+      face: front
+  - device:
+      ref: "sw{{ index }}"
+      count: "{{ switches }}"
+      name: "{{ closet }}-SW{{ index:02 }}"
+      device_type: "{{ access }}"
+      role: access-switch
+      rack: rack
+      position: "{{ index }}"
+      face: front
+  - cable:
+      count: "{{ switches }}"
+      a: {device: "sw{{ index }}", port: Gi1/0/48}
+      b: {device: core, port: "Gi1/0/{{ index }}"}
+      type: smf
+```
+
+### Office VLANs, guest network optional
+
+No devices: the VLANs and prefixes a new office gets. The guest network is
+made only when the box is ticked, and the status applies to every prefix.
+
+```yaml
+parameters:
+  base:   {type: text, label: Second octet, required: true, pattern: "[0-9]{1,3}"}
+  guest:  {type: boolean, label: Guest Wi-Fi, default: true}
+  status: {type: choice, label: Status, choices: [active, reserved], default: reserved}
+
+objects:
+  - vlan: {ref: users, vid: 10, name: users}
+  - vlan: {ref: voice, vid: 20, name: voice}
+  - vlan: {ref: guest, vid: 30, name: guest, when: "{{ guest }}"}
+  - prefix: {prefix: "10.{{ base }}.10.0/24", vlan: users, status: "{{ status }}"}
+  - prefix: {prefix: "10.{{ base }}.20.0/24", vlan: voice, status: "{{ status }}"}
+  - prefix:
+      when: "{{ guest }}"
+      prefix: "10.{{ base }}.30.0/24"
+      vlan: guest
+      status: "{{ status }}"
+      description: Guest Wi-Fi, internet only
+```
 
 ## Deploying
 
