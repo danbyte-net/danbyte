@@ -203,6 +203,9 @@ rows*.
    no site (VRFs, route targets, tags, catalog entries) are unaffected. Leave
    empty for all sites. The full list is under
    [Which rows belong to a site](../access/site-separation.md#which-rows-belong-to-a-site).
+   A **cable** belongs to a site when every end does: a grant on Cables
+   limited to sites adds, edits, re-routes or deletes a cable only when both
+   ends - before and after the edit - are inside its sites.
 
     **Shared objects** (a prefix or VLAN with no site - e.g. a supernet the
     whole company allocates from) are *readable* under a site-scoped grant:
@@ -264,9 +267,9 @@ Rather than hand-build the grants, open **Admin → Access → Permissions** and
 click **Site role**:
 
 - **Site editor** - can add, edit, and delete everything **in the chosen
-  site(s)** - devices, racks, locations, [rooms](../dcim/rooms.md) and the
-  rest - and can **read everything elsewhere** except users, groups and
-  permissions. This is the local-IT recipe: full control of their own site,
+  site(s)** - devices, racks, locations, [rooms](../dcim/rooms.md), the
+  cables between them and the rest - and can **read everything elsewhere**
+  except users, groups and permissions. This is the local-IT recipe: full control of their own site,
   look-but-don't-touch everywhere else.
 - **Site viewer** - read-only access to the chosen site(s), and **nothing
   outside them**. Use this when someone should only see their own site.
@@ -356,6 +359,11 @@ site limit does not narrow a catalog.
     and the site editors' catalog view read blueprints (`blueprint`), and
     both read the deployments at their sites (`blueprintdeployment`). No
     role gains *deploy*.
+
+    They also gain cables (`cable`): site editors add, edit and delete the
+    cables whose ends are all at their sites, and propose a cable to
+    another site ([Links between sites](planning.md#links-between-sites));
+    site viewers read the cables of their sites.
 
 ### A group for every site
 

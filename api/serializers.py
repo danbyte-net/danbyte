@@ -7281,7 +7281,7 @@ class FrontPortTemplateSerializer(_ComponentTemplateSerializer):
         ]
 
 
-class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write cable with A/B termination sets (1:1, breakout 1:N, M:N).
 
     Read: ``a_terminations`` / ``b_terminations`` (lists of
@@ -7583,7 +7583,7 @@ class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusS
                   "length", "length_unit", "length_source", "color", "description",
                   "fiber_count", "strands", "is_fiber", "pve_vnet",
                   "a_terminations", "b_terminations", "a", "b",
-                  "auto_source", "auto_chassis", "ways",
+                  "auto_source", "auto_chassis", "ways", "permissions",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "is_fiber", "length_source",
                             "auto_source", "auto_chassis",
@@ -12217,15 +12217,18 @@ class VirtualChassisSerializer(
         request = self.context.get("request")
         if not changed or request is None:
             return
+        from .cable_scope import may_cable_between
+
         user = request.user
         tenant = _get_active_tenant(request)
         sites = set()
         if self.instance is not None:
-            sites = {s for s in self.instance.members.values_list("site_id", flat=True) if s}
+            sites = set(self.instance.members.values_list("site_id", flat=True))
         for action in ("add", "delete"):
-            scope = rbac.site_scope(user, tenant, "cable", action)
+            # The cables run between the members: one grant must reach
+            # every member's site, as every end of a cable must be inside.
             ok = rbac.has_action(user, tenant, "cable", action) and (
-                scope is None or sites <= scope)
+                may_cable_between(user, tenant, action, sites))
             if not ok:
                 raise serializers.ValidationError({changed[0]: (
                     f"Needs cable {action} rights at the stack's sites.")})

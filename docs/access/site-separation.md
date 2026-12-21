@@ -127,7 +127,8 @@ delivery is a row of both its sites, so people at either side see it.
 
 ## Links between sites
 
-A cable whose ends are at two sites needs both: a site editor
+A site editor adds, edits and deletes the cables whose ends are all at their
+sites. A cable whose ends are at two sites needs both: a site editor
 [proposes it](../features/planning.md#links-between-sites), and the other
 site's editor or head office accepts it. A proposal is a row of both sites,
 so people at either side see it.
@@ -166,7 +167,10 @@ that only *refer* to a site-bound row stay tenant-wide: FHRP groups, wireless
 LANs, prefix-list rules, notification channels, virtualization networks and
 placement rules, Zabbix connections and adoption rules. Check assignments,
 monitoring policies, alert rules and silences follow the object they target,
-and cables follow their ends.
+and cables follow their ends: a site-limited grant writes a cable only when
+every end - before and after the edit - is at one of its sites, on every path
+that writes one (the cable form, bulk create, routing on a floor plan, a
+stack's auto-connect, an applied planned change, a blueprint).
 
 A site limit never writes the tenant itself or its tenant-wide
 configuration, even on a grant for every type (`*`): the tenant row (deleting

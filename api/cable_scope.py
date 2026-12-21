@@ -57,56 +57,54 @@ def _allowed_termination_q(site_ids: set, *, include_shared: bool) -> Q:
     return out | (Q(circuit_termination__isnull=False) & circuit_site_q)
 
 
-def restrict_cables(qs, user, tenant, action: str):
-    """Compose each cable grant's constraints with all termination sites."""
-    if getattr(user, "is_superuser", False):
-        return qs
-
-    clauses = Q(pk__in=[])
-    annotations = {}
-    matched = False
-    for index, perm in enumerate(rbac.applicable_permissions(user, tenant)):
-        types = perm.object_types or []
-        if "cable" not in types and "*" not in types:
-            continue
-        if action not in (perm.actions or []):
-            continue
-
-        constraint = _constraint_q(perm.constraints)
-        try:
-            Cable.objects.filter(constraint)
-        except FieldError:
-            continue
-
-        site_ids = {site.pk for site in perm.sites.all()}
-        clause = constraint
-        if not clause and not site_ids:
-            return qs
-        if site_ids:
-            allowed = _allowed_termination_q(
-                site_ids, include_shared=action == "view"
-            )
-            outside_name = f"_rbac_outside_{index}"
-            terms_name = f"_rbac_terms_{index}"
-            annotations[outside_name] = Exists(
-                CableTermination.objects.filter(cable_id=OuterRef("pk")).exclude(
-                    allowed
-                )
-            )
-            annotations[terms_name] = Exists(
-                CableTermination.objects.filter(cable_id=OuterRef("pk"))
-            )
-            clause &= Q(**{outside_name: False, terms_name: True})
-
-        clauses |= clause
-        matched = True
-
-    if not matched:
-        return qs.none()
-    if annotations:
-        qs = qs.annotate(**annotations)
+def _cable_fits(q) -> bool:
     try:
-        return qs.filter(clauses)
+        Cable.objects.filter(q)
+        return True
+    except FieldError:
+        return False
+
+
+def cable_row_q(user, tenant, action: str):
+    """Per-row access for ``(cable, action)``: ``None`` (not granted),
+    ``True`` (every cable) or a ``Q`` for one row - each grant's
+    constraints AND, for a grant limited to sites, every end inside its
+    sites (shared ends count for *view* only). OR'd across grants. The
+    cable twin of ``rbac.row_filter``, which hands cables here."""
+    if getattr(user, "is_superuser", False):
+        return True
+    perms = rbac._granting_perms(user, tenant, "cable", action)
+    if not perms:
+        return None
+    out = Q(pk__in=[])
+    matched = False
+    for perm in perms:
+        constraint = _constraint_q(perm.constraints)
+        if not _cable_fits(constraint):
+            continue
+        site_ids = {site.pk for site in perm.sites.all()}
+        if not constraint and not site_ids:
+            return True
+        clause = constraint
+        if site_ids:
+            ends = CableTermination.objects.filter(cable_id=OuterRef("pk"))
+            allowed = _allowed_termination_q(site_ids, include_shared=action == "view")
+            clause &= Q(~Exists(ends.exclude(allowed))) & Q(Exists(ends))
+        out |= clause
+        matched = True
+    return out if matched else None
+
+
+def restrict_cables(qs, user, tenant, action: str):
+    """``qs`` cut to the cables ``user`` may ``action``: each grant's
+    constraints with every end inside its sites (:func:`cable_row_q`)."""
+    q = cable_row_q(user, tenant, action)
+    if q is True:
+        return qs
+    if q is None:
+        return qs.none()
+    try:
+        return qs.filter(q)
     except FieldError:
         return qs.none()
 
@@ -114,9 +112,33 @@ def restrict_cables(qs, user, tenant, action: str):
 def can_act_on_cable(user, tenant, action: str, cable) -> bool:
     if cable is None:
         return False
+    if getattr(user, "is_superuser", False):
+        return True
     return restrict_cables(
         Cable.objects.filter(pk=cable.pk, tenant=tenant), user, tenant, action
     ).exists()
+
+
+def cable_site_scope(user, tenant, action: str):
+    """The sites a cable grant of ``action`` is limited to, as
+    ``rbac.site_scope`` answers: ``None`` = any site, ``set()`` = not
+    granted, else the union of the grants' sites."""
+    return rbac.granted_site_ids(user, tenant, "cable", action)
+
+
+def may_cable_between(user, tenant, action: str, site_ids) -> bool:
+    """Whether one grant of ``(cable, action)`` reaches every site in
+    ``site_ids``: the ends of cables not made yet (a stack's auto-connect).
+    ``None`` in ``site_ids`` is an end at no site, which a grant limited to
+    sites never writes. Constraints are not read: there is no row yet."""
+    if getattr(user, "is_superuser", False):
+        return True
+    wanted = set(site_ids)
+    for perm in rbac._granting_perms(user, tenant, "cable", action):
+        sites = {site.pk for site in perm.sites.all()}
+        if not sites or (None not in wanted and wanted <= sites):
+            return True
+    return False
 
 
 def viewable_cable_ids(user, tenant, pks) -> set:

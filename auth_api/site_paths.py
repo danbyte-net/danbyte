@@ -371,9 +371,11 @@ def site_role_types() -> list[str]:
 
 #: Types with no site of their own that a site role still holds: their rows
 #: are kept to the role's sites by their own code. Planned changes: by the
-#: site of the object they change (``planning.access``). Not part of
-#: ``site_role_types``, which ``rbac.editable_sites`` reads.
-SITE_ROLE_SITE_FENCED: tuple[str, ...] = ("plannedchange",)
+#: site of the object they change (``planning.access``). Cables: by every
+#: end (``api.cable_scope``), so a site editor cables inside their sites and
+#: proposes a cable to another site. Not part of ``site_role_types``, which
+#: ``rbac.editable_sites`` reads.
+SITE_ROLE_SITE_FENCED: tuple[str, ...] = ("cable", "plannedchange")
 
 
 # Registered types a site role's types point at that are NOT catalogs, each
@@ -385,7 +387,7 @@ SITE_ROLE_REFERENCE_EXCLUDED: dict[str, str] = {
     "tenant": "the row's own tenant, set by the server",
     "user": "accounts are administration",
     "group": "groups are administration; delivery picks are checked by the recipients list",
-    "cable": "inventory that spans sites, not a catalog",
+    "cable": "inventory scoped by its ends (SITE_ROLE_SITE_FENCED), not a catalog",
     "circuit": "inventory that spans sites, not a catalog",
     "providernetwork": "circuit inventory, read with the circuits",
     "l2vpn": "inventory that spans sites, not a catalog",

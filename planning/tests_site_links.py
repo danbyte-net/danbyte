@@ -78,6 +78,15 @@ class ProposeTests(_LinkBase):
         self.assertEqual(r.status_code, 403)
         self.assertFalse(Cable.objects.exists())
 
+    def test_site_editor_cables_inside_own_site(self):
+        self._as(self.ed_a)
+        other = Interface.objects.create(device=self.dev_a, name="xe-1",
+                                         type="10gbase-x-sfpp")
+        r = self.client.post("/api/cables/", self.body(self.ia, other), format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        r = self.client.delete(f"/api/cables/{r.json()['id']}/")
+        self.assertEqual(r.status_code, 204, r.content)
+
     def test_propose_writes_nothing_and_waits_for_far_site(self):
         self._as(self.ed_a)
         r = self.propose(title="Fibre to B", note="Rack 4")

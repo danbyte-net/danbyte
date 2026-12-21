@@ -136,12 +136,16 @@ class _Fixture(APITestCase):
 
 
 class SiteViewerTests(_Fixture):
-    """A site viewer holds no cable grant (cables span sites): the plan's
-    cable reads show no cable at all and count them hidden."""
+    """A site viewer whose role was edited to drop cables holds no cable
+    grant: the plan's cable reads show no cable at all and count them
+    hidden."""
 
     def setUp(self):
         super().setUp()
-        assemble_site_role(self.tenant, "viewer", [self.site_a], user_ids=[self.user.id])
+        for perm in assemble_site_role(self.tenant, "viewer", [self.site_a],
+                                       user_ids=[self.user.id]):
+            perm.object_types = [t for t in perm.object_types if t != "cable"]
+            perm.save()
         self.login()
 
     def test_cable_api_refuses(self):
@@ -160,6 +164,21 @@ class SiteViewerTests(_Fixture):
             self.assertEqual(row["cables"], [])
             self.assertEqual(row["hidden_cable_count"], 2)
         self.assertNoSecrets(*responses)
+
+
+class SiteViewerRoleCableTests(_Fixture):
+    """The site viewer role reads the cables inside its sites; the one to
+    site B is absent and counted."""
+
+    def setUp(self):
+        super().setUp()
+        assemble_site_role(self.tenant, "viewer", [self.site_a], user_ids=[self.user.id])
+        self.login()
+
+    def test_cable_paths_show_only_the_local_cable(self):
+        body = self.paths().json()
+        self.assertEqual([c["label"] for c in body["cables"]], ["L-1"])
+        self.assertEqual(body["hidden_count"], 1)
 
 
 class SiteScopedCableGrantTests(_Fixture):

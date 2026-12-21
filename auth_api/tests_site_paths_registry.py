@@ -250,6 +250,7 @@ DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_delive
 LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
 BLUEPRINTS = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
 STATIONS = importlib.import_module("auth_api.migrations.0069_site_roles_stations")
+CABLES = importlib.import_module("auth_api.migrations.0071_site_roles_cables")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -1146,6 +1147,46 @@ class SiteRoleStationUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
     def test_known_builds_on_the_newest_chain(self):
         self.assertLessEqual(BLUEPRINTS.KNOWN, STATIONS.KNOWN)
         self.assertIn("station", STATIONS.KNOWN)
+
+
+class SiteRoleCableUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0071 gives the site roles cables, after every role migration before it
+    - stations included - has run. 0070 is not a site-role migration."""
+
+    def test_roles_gain_cables(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS, STATIONS):
+            mod.forwards(django_apps, None)
+        CABLES.forwards(django_apps, None)
+        CABLES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("cable", view.object_types)
+        self.assertIn("cable", edit.object_types)
+        for perm in (view, edit):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+        self.assertTrue(rbac.has_action(self.user, self.tenant, "cable", "add"))
+        self.assertEqual(rbac.site_scope(self.user, self.tenant, "cable", "add"),
+                         {self.site_a.pk})
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(STATIONS.KNOWN, CABLES.KNOWN)
+        self.assertIn("cable", CABLES.KNOWN)
+
+    def test_roles_made_now_hold_cables(self):
+        from auth_api.api import assemble_site_role
+
+        made = assemble_site_role(self.tenant, "editor", [self.site_a], name="N")
+        edit = next(p for p in made if p.name == "N - site edit")
+        self.assertIn("cable", edit.object_types)
+        self.assertLessEqual(set(edit.object_types), CABLES.KNOWN | {"site"})
+        made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
+        self.assertIn("cable", made[0].object_types)
 
 
 def _generic_link_models():
