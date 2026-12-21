@@ -86,6 +86,29 @@ class LabelRenderTests(TestCase):
         self.assertIn("device.name", data["tokens"])
         self.assertIn("url", data["special"])
 
+    def test_short_names_fall_back_to_the_name(self):
+        from .models import Location
+
+        loc = Location.objects.create(tenant=self.tenant, site=self.site, name="Floor 1",
+                                      slug="floor-1")
+        self.device.location = loc
+        self.device.save(update_fields=["location"])
+        tmpl = LabelTemplate(
+            object_type="device",
+            template_html="{{ device.site.short_name }}/{{ location.short_name }}",
+        )
+        self.assertIn("S/Floor 1", render_label(tmpl, self.device)["html"])
+        self.site.code, loc.code = "KBH", "F1"
+        self.site.save(update_fields=["code"])
+        loc.save(update_fields=["code"])
+        self.device.refresh_from_db()
+        self.assertIn("KBH/F1", render_label(tmpl, self.device)["html"])
+        tokens = available_fields("device")["tokens"]
+        self.assertIn("device.site.short_name", tokens)
+        self.assertIn("device.location.short_name", tokens)
+        self.assertIn("site.short_name", available_fields("site")["tokens"])
+        self.assertIn("site.code", available_fields("site")["tokens"])
+
     def test_cable_context_exposes_bare_port_names(self):
         """`a_port` stringifies with its device; `a_port_name` is just the
         port, for short cable labels."""

@@ -7339,6 +7339,8 @@ export interface Site {
   id: string
   numid: number | null
   name: string
+  /** Short name ("KBH") generated names use in place of the name; "" = unset. */
+  code: string
   region: { id: string; name: string } | null
   /** Free-text postal address (labelled "Address" in the UI). `address` is a
    * read+write alias of the same value; `location` stays for compatibility. */
@@ -7462,6 +7464,7 @@ export interface SiteCapacity {
 
 export interface SiteWritePayload {
   name: string
+  code?: string
   region_id?: string | null
   location?: string
   /** Alias of `location`; either may be sent. */

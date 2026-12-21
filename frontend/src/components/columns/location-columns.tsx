@@ -95,7 +95,7 @@ export function buildLocationColumns<T extends Location = Location>(
     code: () => ({
       id: "code",
       accessorKey: "code",
-      header: ({ column }) => <SortHeader column={column} label="Code" />,
+      header: ({ column }) => <SortHeader column={column} label="Short name" />,
       cell: ({ row }) =>
         row.original.code ? (
           <span className="font-mono text-xs">{row.original.code}</span>

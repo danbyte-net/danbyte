@@ -13,6 +13,7 @@ A physical location - DC, office, POP, edge.
 | `id` | UUID | `uuid4()` | |
 | `tenant` | FK → `Tenant` | required | |
 | `name` | char(255) | required | |
+| `code` | char(32) | `""` | **Short name** in the UI, e.g. `KBH`. Generated names use it in place of the name: [blueprints](../features/blueprints.md#placeholders) (`{{ site.short_name }}`) and [labels](../features/label-templates.md). Unique per tenant when set (case-insensitive on save); blank on any number of sites. The Sites list filters by it and global search finds it. |
 | `location` | char(255) | `""` | Free-form postal address (city, street, …). Labelled **Address** in the UI (to avoid clashing with the `Location` object), where the site page's Overview has a copy button for it. The API also exposes it read+write as `address`, an alias of this field - either name works; `location` is kept for backward compatibility. |
 | `time_zone` | char(63) | `""` | IANA name (e.g. `Europe/Copenhagen`); validated against the zoneinfo set. The detail page shows the current local time so you can read the offset between sites. |
 | `description` | text | `""` | |
@@ -23,7 +24,8 @@ A physical location - DC, office, POP, edge.
 
 ## Constraints
 
-`unique_together = ("tenant", "name")`
+`unique_together = ("tenant", "name")`; `code` is unique per tenant when not
+blank (`uniq_site_tenant_code`).
 
 ## Gateway policy
 

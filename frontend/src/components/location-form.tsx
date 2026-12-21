@@ -175,7 +175,7 @@ export function LocationForm({
       <FormColumns>
         <FormColumn>
           <FormSection title="Location" card>
-            <div className="grid gap-3 @md:grid-cols-[1fr_8rem]">
+            <div className="grid gap-3 @md:grid-cols-[1fr_11rem]">
               <FormText
                 label="Name"
                 required
@@ -185,11 +185,12 @@ export function LocationForm({
                 error={fieldErrors.name}
               />
               <FormText
-                label="Code"
+                label="Short name"
                 hint="optional"
+                info="Used in place of the name where names are generated, such as blueprint device names and labels."
                 value={code}
                 onChange={setCode}
-                placeholder="A1"
+                placeholder="F1"
                 error={fieldErrors.code}
               />
             </div>

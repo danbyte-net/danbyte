@@ -55,7 +55,10 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}")
 _INNER_RE = re.compile(r"^([a-z][a-z0-9_]*)(?:\.([a-z_]+))?(?::0([1-9]))?$")
 _WHEN_RE = re.compile(r"^\s*\{\{\s*(not\s+)?([a-z][a-z0-9_]*)\s*\}\}\s*$")
-_ATTRS = ("name", "slug")
+_ATTRS = ("name", "slug", "code", "short_name")
+#: Attributes only the site and the location carry.
+_PLACE_ATTRS = ("code", "short_name")
+_PLACES = ("site", "location")
 
 
 class BlueprintError(Exception):
@@ -436,7 +439,9 @@ def _lookup(ctx: dict, inner: str):
     value = ctx[name]
     if attr is not None:
         if attr not in _ATTRS:
-            raise RenderError(f"{name}.{attr}: only .name and .slug.")
+            raise RenderError(f"{name}.{attr}: only .name, .slug, .code and .short_name.")
+        if attr in _PLACE_ATTRS and name not in _PLACES:
+            raise RenderError(f"{name}.{attr}: only site and location have .{attr}.")
         if not isinstance(value, dict):
             raise RenderError(f"{name} has no .{attr}.")
         value = value.get(attr) or ""
@@ -546,13 +551,27 @@ def _render_mapping(value, ctx, label, keys, required):
     return out
 
 
+def place_context(obj=None, *, id="", name="", slug="", code="") -> dict:
+    """The ``site`` / ``location`` a body sees: ``{id, name, slug, code,
+    short_name}``, from a model instance or from the keywords.
+    ``short_name`` is the short name (``code``) when set, else the name."""
+    if obj is not None:
+        id, name = str(obj.pk), obj.name
+        slug, code = getattr(obj, "slug", "") or "", getattr(obj, "code", "") or ""
+    return {"id": id, "name": name, "slug": slug, "code": code,
+            "short_name": code or name}
+
+
 def render(body: dict, params: list[dict], values: dict, *, site=None, location=None):
     """``(steps, errors)`` for a parsed body and checked values. ``site`` and
-    ``location`` are ``{id, name}`` dicts (location may be None). Errors are
+    ``location`` are ``place_context`` dicts (location may be None). Errors are
     ``{"where", "message"}``; references are checked here, so every
     ``ref:`` field names an earlier step of its kind."""
-    ctx: dict = {"site": site or {"id": "", "name": ""},
-                 "location": location or {"id": "", "name": "", "slug": ""}}
+    def _place(d):
+        d = d or {}
+        return place_context(**{k: d.get(k) or "" for k in ("id", "name", "slug", "code")})
+
+    ctx: dict = {"site": _place(site), "location": _place(location)}
     for p in params:
         ctx[p["name"]] = values.get(p["name"])
     steps: list[Step] = []
@@ -704,8 +723,8 @@ def analyse(text: str) -> dict:
     values = {p["name"]: (p["default"] if p["default"] is not None else _sample(p))
               for p in params}
     steps, render_errors = render(body, params, values,
-                                  site={"id": "", "name": "SITE"},
-                                  location={"id": "", "name": "", "slug": ""})
+                                  site={"id": "", "name": "SITE", "code": "SITE"},
+                                  location={"id": "", "name": ""})
     errors += render_errors
     return {"parameters": params, "summary": summarise(steps), "errors": errors}
 

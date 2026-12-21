@@ -137,18 +137,23 @@ export function useSetup(open: boolean) {
 
   const saveSite = async () => {
     const name = draft.siteName.trim()
+    const code = draft.siteCode.trim()
     let site = draft.createdSite
-    if (name && (!site || site.name !== name)) {
+    if (
+      name &&
+      (!site || site.name !== name || (site.code ?? "") !== code)
+    ) {
+      type Saved = { id: string; name: string; code: string }
       site = site
-        ? await api<{ id: string; name: string }>(`/api/sites/${site.id}/`, {
+        ? await api<Saved>(`/api/sites/${site.id}/`, {
             method: "PATCH",
-            body: JSON.stringify({ name }),
+            body: JSON.stringify({ name, code }),
           })
-        : await api<{ id: string; name: string }>("/api/sites/", {
+        : await api<Saved>("/api/sites/", {
             method: "POST",
-            body: JSON.stringify({ name }),
+            body: JSON.stringify({ name, code }),
           })
-      update({ createdSite: { id: site.id, name: site.name } })
+      update({ createdSite: { id: site.id, name: site.name, code: site.code } })
       invalidateSiteViews(qc, [site.id])
       void qc.invalidateQueries({ queryKey: SETUP_KEY })
     }

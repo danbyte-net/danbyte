@@ -36,7 +36,6 @@ fills in, and `objects`, what to make, in order.
 
 ```yaml
 parameters:
-  code:     {type: text, label: Site code, required: true, pattern: "[A-Z]{3}"}
   switches: {type: integer, label: Access switches, default: 2, min: 1, max: 8}
   model:    {type: object, object: devicetype, label: Switch model}
   mgmt:     {type: prefix, label: Management prefix, default: 10.0.0.0/24}
@@ -44,11 +43,11 @@ parameters:
   uplinks:  {type: boolean, label: Cable the uplinks, default: true}
 
 objects:
-  - rack: {ref: r1, name: "{{ code }}-R1", role: network, u_height: 42}
+  - rack: {ref: r1, name: "{{ site.short_name }}-R1", role: network, u_height: 42}
   - device:
       ref: "sw{{ index }}"
       count: "{{ switches }}"
-      name: "{{ code }}-SW{{ index:02 }}"
+      name: "{{ site.short_name }}-SW{{ index:02 }}"
       device_type: "{{ model }}"
       role: access-switch
       rack: r1
@@ -130,8 +129,22 @@ A blueprint makes at most 500 objects. The body is at most 64 KB.
 ### Placeholders
 
 `{{ name }}` puts a parameter in. `{{ name.name }}` and `{{ name.slug }}`
-read an object parameter; `{{ site.name }}` and `{{ location.name }}` are the
-target; `{{ index:02 }}` pads the counter to two digits. A field that is just
+read an object parameter. `{{ index:02 }}` pads the counter to two digits.
+
+The target site and location are `site` and `location`:
+
+| Placeholder | Value |
+| --- | --- |
+| `{{ site.name }}` | The site's name, e.g. *København HQ* |
+| `{{ site.code }}` | The site's short name, e.g. *KBH*; empty when not set |
+| `{{ site.short_name }}` | The short name when set, else the name |
+| `{{ location.name }}`, `.code`, `.short_name` | The same for the location; empty when none is picked |
+| `{{ location.slug }}` | The location's slug |
+
+Use `{{ site.short_name }}` to build names, so a device at *København HQ*
+with the short name *KBH* is called `KBH-SW01`, not `København HQ-SW01`.
+Set the short name on the site's or location's form. `.code` and
+`.short_name` exist only on `site` and `location`. A field that is just
 one placeholder keeps the value's type, so `position: "{{ index }}"` is a
 number. Nothing else is evaluated: there are no expressions, filters or
 loops, and an unknown name is an error.
@@ -147,21 +160,21 @@ them to yours first. Pick device types when you deploy.
 ### Small branch office
 
 One rack, a router and a switch cabled together, a management VLAN and its
-prefix, and the router's address on it. The office code names everything.
+prefix, and the router's address on it. The site's short name names
+everything.
 
 ```yaml
 parameters:
-  code:   {type: text, label: Office code, required: true, pattern: "[A-Z]{3}[0-9]{2}"}
   router: {type: object, object: devicetype, label: Router model}
   switch: {type: object, object: devicetype, label: Switch model}
   mgmt:   {type: prefix, label: Management prefix, default: 10.20.0.0/24}
   gw:     {type: ip, label: Router address, default: 10.20.0.1/24}
 
 objects:
-  - rack: {ref: rack, name: "{{ code }}-R1", u_height: 12}
+  - rack: {ref: rack, name: "{{ site.short_name }}-R1", u_height: 12}
   - device:
       ref: rtr
-      name: "{{ code }}-RTR01"
+      name: "{{ site.short_name }}-RTR01"
       device_type: "{{ router }}"
       role: router
       rack: rack
@@ -169,7 +182,7 @@ objects:
       face: front
   - device:
       ref: sw
-      name: "{{ code }}-SW01"
+      name: "{{ site.short_name }}-SW01"
       device_type: "{{ switch }}"
       role: access-switch
       rack: rack
@@ -180,7 +193,7 @@ objects:
       a: {device: rtr, port: Gi0/1}
       b: {device: sw, port: Gi1/0/48}
       type: cat6
-  - vlan: {ref: mgmt_vlan, vid: 99, name: "{{ code }}-mgmt"}
+  - vlan: {ref: mgmt_vlan, vid: 99, name: "{{ site.short_name }}-mgmt"}
   - prefix: {ref: mgmt, prefix: "{{ mgmt }}", vlan: mgmt_vlan}
   - ip: {address: "{{ gw }}", prefix: mgmt, interface: {device: rtr, name: Vlan99}}
 ```
@@ -202,10 +215,10 @@ parameters:
   access:   {type: object, object: devicetype, label: Access switch model}
 
 objects:
-  - rack: {ref: rack, name: "{{ closet }}", u_height: 42}
+  - rack: {ref: rack, name: "{{ site.short_name }}-{{ closet }}", u_height: 42}
   - device:
       ref: core
-      name: "{{ closet }}-CORE"
+      name: "{{ site.short_name }}-{{ closet }}-CORE"
       device_type: "{{ core }}"
       role: core-switch
       rack: rack
@@ -214,7 +227,7 @@ objects:
   - device:
       ref: "sw{{ index }}"
       count: "{{ switches }}"
-      name: "{{ closet }}-SW{{ index:02 }}"
+      name: "{{ site.short_name }}-{{ closet }}-SW{{ index:02 }}"
       device_type: "{{ access }}"
       role: access-switch
       rack: rack

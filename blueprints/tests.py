@@ -270,6 +270,28 @@ class RenderTests(SimpleTestCase):
         self.assertEqual(len(steps), schema.MAX_OBJECTS)
         self.assertIn("split the blueprint", errors[-1]["message"])
 
+    def test_short_name_falls_back_to_the_name(self):
+        body = schema.load(
+            "objects:\n"
+            "  - vlan: {vid: 1, name: '{{ site.short_name }}-{{ location.short_name }}'}\n"
+            "  - vlan: {vid: 2, name: 'x{{ site.code }}x{{ location.code }}x'}\n")
+        named = schema.render(body, [], {},
+                              site={"id": "s", "name": "København HQ", "code": "KBH"},
+                              location={"id": "l", "name": "Floor 1", "code": "F1"})[0]
+        self.assertEqual([s.fields["name"] for s in named], ["KBH-F1", "xKBHxF1x"])
+        unnamed = schema.render(body, [], {},
+                                site={"id": "s", "name": "København HQ"},
+                                location={"id": "l", "name": "Floor 1"})[0]
+        self.assertEqual([s.fields["name"] for s in unnamed],
+                         ["København HQ-Floor 1", "xxx"])
+        self.assertEqual(schema.analyse(
+            "objects:\n  - vlan: {vid: 1, name: '{{ site.short_name }}'}\n")["errors"], [])
+
+    def test_short_name_only_on_site_and_location(self):
+        ctx = {"dt": {"id": "a", "name": "C9300", "slug": ""}}
+        with self.assertRaisesMessage(schema.RenderError, "only site and location"):
+            schema.substitute("{{ dt.short_name }}", ctx)
+
     def test_analyse_counts_at_defaults(self):
         found = schema.analyse(BODY)
         self.assertEqual(found["errors"], [])
@@ -878,8 +900,9 @@ class DocExamplesTests(Base):
         router = self._type("ISR1100", ["Gi0/0", "Gi0/1"])
         core = self._type("C9500", [f"Gi1/0/{i}" for i in range(1, 49)])
 
-        self._deploy(branch, {"code": "AMS01", "router": str(router.pk),
-                              "switch": str(self.dt.pk)})
+        self.site_a.code = "AMS01"
+        self.site_a.save(update_fields=["code"])
+        self._deploy(branch, {"router": str(router.pk), "switch": str(self.dt.pk)})
         rtr = Device.objects.get(name="AMS01-RTR01")
         self.assertEqual(rtr.rack.name, "AMS01-R1")
         # The router takes over the .1 the gateway policy gave the prefix.
@@ -888,7 +911,8 @@ class DocExamplesTests(Base):
 
         self._deploy(closet, {"closet": "IDF2", "switches": 3, "core": str(core.pk),
                               "access": str(self.dt.pk)})
-        self.assertEqual(Device.objects.filter(name__startswith="IDF2-SW").count(), 3)
+        self.assertEqual(Device.objects.filter(name__startswith="AMS01-IDF2-SW").count(), 3)
+        self.assertTrue(Rack.objects.filter(name="AMS01-IDF2").exists())
         self.assertEqual(Cable.objects.count(), 1 + 3)
 
         status_for(self.tenant, "reserved")

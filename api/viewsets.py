@@ -2418,6 +2418,7 @@ class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet)
         if search:
             qs = (
                 qs.filter(name__icontains=search)
+                | qs.filter(code__icontains=search)
                 | qs.filter(location__icontains=search)
                 | qs.filter(description__icontains=search)
             ) | qs.filter(cf_text_q(qs.model, search))
@@ -11870,7 +11871,10 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         if self.request:
             s = self.request.query_params.get("search", "").strip()
             if s:
-                qs = qs.filter(name__icontains=s) | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
+                qs = (
+                    qs.filter(name__icontains=s) | qs.filter(code__icontains=s)
+                    | qs.filter(description__icontains=s) | qs.filter(cf_text_q(qs.model, s))
+                )
             for param, field in (("site", "site_id"), ("parent", "parent_id"),
                                  ("status", "status")):
                 val = self.request.query_params.get(param)

@@ -99,6 +99,7 @@ export function SiteForm({
   const bindingDrafts = useBindingDraftsRoot()
 
   const [name, setName] = useState(site?.name ?? "")
+  const [code, setCode] = useState(site?.code ?? "")
   const [regionId, setRegionId] = useState<string | null>(
     site?.region?.id ?? null
   )
@@ -136,6 +137,7 @@ export function SiteForm({
   useEffect(() => {
     if (!site) return
     setName(site.name)
+    setCode(site.code ?? "")
     setRegionId(site.region?.id ?? null)
     setLocation(site.location)
     setLatitude(site.latitude ?? "")
@@ -210,6 +212,7 @@ export function SiteForm({
     mutationFn: async () => {
       const payload: SiteWritePayload = {
         name: name.trim(),
+        code: code.trim(),
         region_id: regionId,
         location: location.trim(),
         time_zone: timeZone.trim(),
@@ -264,15 +267,26 @@ export function SiteForm({
       <FormColumns>
         <FormColumn>
           <FormSection title="Site" card>
-            <FormText
-              label="Name"
-              required
-              autoFocus={!isEdit}
-              placeholder="dc-fra-01"
-              value={name}
-              onChange={setName}
-              error={fieldErrors.name}
-            />
+            <div className="grid gap-3 @md:grid-cols-[1fr_11rem]">
+              <FormText
+                label="Name"
+                required
+                autoFocus={!isEdit}
+                placeholder="dc-fra-01"
+                value={name}
+                onChange={setName}
+                error={fieldErrors.name}
+              />
+              <FormText
+                label="Short name"
+                hint="optional"
+                info="Used in place of the name where names are generated, such as blueprint device names and labels. Unique among sites."
+                placeholder="KBH"
+                value={code}
+                onChange={setCode}
+                error={fieldErrors.code}
+              />
+            </div>
 
             <FormCombobox
               label="Region"
