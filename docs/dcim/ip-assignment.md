@@ -56,8 +56,9 @@ Click **Assign IP** to open the picker. Because a large network can hold
 2. Or type part of an **address or DNS name** in the search box.
 3. Pick the address from the (capped) results list and click **Assign**.
 
-If the IP was attached somewhere else, the picker shows you where - assigning it
-here moves it.
+**Hide assigned** is ticked by default, so the list shows only addresses that
+are on no device, interface or VM. Untick it to see every address; the picker
+then shows where each one is attached, and assigning it here moves it.
 
 ## Seeing what's attached
 

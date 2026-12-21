@@ -2057,7 +2057,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         """Tenant/RBAC-scoped, with optional server-side narrowing so the
         IP-assign picker scales to very large address spaces (filter, don't
         ship millions of rows): ``?search=`` (address or DNS), ``?prefix=``,
-        ``?vrf=``, ``?site=``, ``?assigned_interface=``, ``?assigned_vm=``,
+        ``?vrf=``, ``?site=``, ``?assigned_interface=``, ``?assigned_vm=``, ``?unassigned=1``,
         ``?monitoring_excluded=true|false``.
 
         A paged list leaves the DHCP flags off and attaches them to the
@@ -2139,6 +2139,13 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
             qs = qs.filter(assigned_interface_id=iface)
         if vm := p.get("assigned_vm"):
             qs = qs.filter(assigned_vm_id=vm)
+        # The assign picker's "Hide assigned": only addresses on no device,
+        # interface, VM or VM interface.
+        if p.get("unassigned") in ("1", "true"):
+            qs = qs.filter(
+                assigned_device__isnull=True, assigned_interface__isnull=True,
+                assigned_vm__isnull=True, assigned_vm_interface__isnull=True,
+            )
         # Everything a device / VM uses - assigned to it, to one of its
         # interfaces, or in its primary/OOB/secondary slot (api/ip_usage.py).
         for param, kind, model in (

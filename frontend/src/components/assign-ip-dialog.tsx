@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Combobox } from "@/components/ui/combobox"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -74,6 +75,7 @@ export function AssignIpDialog({
   const [site, setSite] = useState<string | null>(null)
   const [vrf, setVrf] = useState<string | null>(null)
   const [prefix, setPrefix] = useState<string | null>(null)
+  const [hideAssigned, setHideAssigned] = useState(true)
   const [search, setSearch] = useState("")
   const [debounced, setDebounced] = useState("")
   const [ipId, setIpId] = useState<string | null>(null)
@@ -89,6 +91,7 @@ export function AssignIpDialog({
       setSite(null)
       setVrf(null)
       setPrefix(null)
+      setHideAssigned(true)
       setSearch("")
       setDebounced("")
       setIpId(null)
@@ -156,7 +159,7 @@ export function AssignIpDialog({
 
   // The candidate IPs - narrowed server-side, capped at RESULT_CAP.
   const ips = useQuery({
-    queryKey: ["ips-assign", site, vrf, prefix, debounced],
+    queryKey: ["ips-assign", site, vrf, prefix, debounced, hideAssigned],
     queryFn: () => {
       const p = new URLSearchParams({ page_size: String(RESULT_CAP) })
       if (site) {
@@ -166,6 +169,7 @@ export function AssignIpDialog({
       if (vrf) p.set("vrf", vrf)
       if (prefix) p.set("prefix", prefix)
       if (debounced) p.set("search", debounced)
+      if (hideAssigned) p.set("unassigned", "1")
       return api<Paginated<IPAddress>>(allSites(`/api/ips/?${p}`))
     },
     enabled: open,
@@ -304,11 +308,20 @@ export function AssignIpDialog({
           />
         </div>
 
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by address or DNS name…"
-        />
+        <div className="flex items-center gap-3">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by address or DNS name…"
+          />
+          <label className="flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+            <Checkbox
+              checked={hideAssigned}
+              onCheckedChange={(v) => setHideAssigned(v === true)}
+            />
+            Hide assigned
+          </label>
+        </div>
 
         <div className="max-h-64 overflow-auto rounded-md border border-border">
           {ips.isLoading ? (
