@@ -12,6 +12,7 @@ import type {
   BlueprintWritePayload,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
 import {
   Field,
   FormFooter,
@@ -20,6 +21,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 import { Button } from "@/components/ui/button"
 import { CodeEditor } from "@/components/code-editor"
 import { Loading } from "@/components/loading"
@@ -94,6 +96,10 @@ export function BlueprintForm({
     blueprint?.body ?? draft?.body ?? STARTER_BODY
   )
   const [note, setNote] = useState("")
+  // New blueprints and drafts pick a scope; an existing one shows its own,
+  // changed through Promote to global on its page.
+  const scope = useScopeState(isEdit)
+  const { siteSeparation } = useMe()
   const contents = useBodySummary(body)
   const editor = useEditorMode(body, setBody)
 
@@ -106,6 +112,7 @@ export function BlueprintForm({
         slug: slug || undefined,
         description,
         body: current ?? body,
+        ...scope.payload,
         ...(isEdit && note.trim() ? { version_note: note.trim() } : {}),
       }
       return api<Blueprint>(
@@ -174,6 +181,14 @@ export function BlueprintForm({
           onChange={setDescription}
           error={fieldErrors.description}
         />
+        {siteSeparation && (
+          <ScopeField
+            value={isEdit ? (blueprint.owning_site?.id ?? null) : scope.scope}
+            onChange={scope.setScope}
+            locked={isEdit}
+            error={fieldErrors.owning_site_id}
+          />
+        )}
         {isEdit && (
           <FormText
             label="Version note"

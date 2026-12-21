@@ -21551,6 +21551,8 @@ export interface BlueprintWritePayload {
   body?: string
   /** Kept on the version this save writes, when it changes the body. */
   version_note?: string
+  /** On create, under site separation: the owning site; null = global. */
+  owning_site_id?: string | null
 }
 
 /** One saved body of a blueprint; `body` only on the one-version read. */

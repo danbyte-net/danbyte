@@ -95,15 +95,18 @@ export function copyable(
 
 /** The Scope field of a form. Hidden while site separation is off. A site
  * editor picks among their own sites - preselected, locked when they have
- * one; head office gets Global plus every site. */
+ * one; head office gets Global plus every site. `locked` shows an existing
+ * entry's scope read-only. */
 export function ScopeField({
   value,
   onChange,
   error,
+  locked = false,
 }: {
   value: string | null
   onChange: (v: string | null) => void
   error?: string
+  locked?: boolean
 }) {
   const { siteSeparation, editableSites } = useMe()
   const sites = useSiteOptions()
@@ -119,8 +122,8 @@ export function ScopeField({
         label: `Local - ${s.name}`,
       }))}
       noneLabel={hq ? "Global" : undefined}
-      placeholder={hq ? "Global" : "Pick a site"}
-      disabled={!hq && sites.lockedId !== null}
+      placeholder={hq || locked ? "Global" : "Pick a site"}
+      disabled={locked || (!hq && sites.lockedId !== null)}
       error={error}
     />
   )
