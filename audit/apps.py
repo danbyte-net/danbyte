@@ -240,6 +240,8 @@ AUDITED_MODELS = [
     "planning.Milestone",
     "planning.PlannedChange",
     "deliveries.Delivery",
+    "blueprints.Blueprint",
+    "blueprints.BlueprintDeployment",
     "monitoring.MonitoringEngine",
     "monitoring.MonitoringEngineBinding",
     "monitoring.OutpostRelease",

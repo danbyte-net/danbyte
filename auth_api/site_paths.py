@@ -199,6 +199,8 @@ SITE_PATHS: dict[str, str] = {
     # paths of which ANY may match, where "|" takes the first that is set.
     # Which side may do what is the delivery's own rule (deliveries.access).
     "delivery": "destination+origin",
+    # The record of a blueprint deployed at a site (#542).
+    "blueprintdeployment": "site",
 }
 
 # Site-bound types the one-click site roles do NOT grant (auth_api.api.
@@ -316,6 +318,8 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "customfieldgroup": "owning_site",
     "zone": "owning_site",
     "dependencymedium": "owning_site",
+    # Blueprints (#542): global, or local to the site they deploy at.
+    "blueprint": "owning_site",
     # Component templates inherit the locality of their owning DeviceType.
     "interfacetemplate": "device_type__owning_site",
     "consoleporttemplate": "device_type__owning_site",
@@ -419,6 +423,9 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "monitoring.snmpvrfbinding": "binding endpoint checks the target's scope",
     "prtg.prtggrouplink": "no API; written by the PRTG writer for its own layout",
     "profiles.deviceprofileitemlink": "no API; read through its device profile",
+    "blueprints.blueprintdeploymentobject": (
+        "no API of its own; listed by its deployment, each object checked with ViewableRows"
+    ),
     "core.taggeditem": "read through the tagged object; tag usage counts what the reader may view",
     "taggit.taggeditem": "the library's own through model; Danbyte tags use core.taggeditem",
     "admin.logentry": "Django admin history, superusers only",

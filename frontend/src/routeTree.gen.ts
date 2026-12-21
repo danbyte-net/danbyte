@@ -152,6 +152,11 @@ import { Route as BgpPeerGroupsNewRouteImport } from './routes/bgp-peer-groups.n
 import { Route as BgpSessionsIndexRouteImport } from './routes/bgp-sessions.index'
 import { Route as BgpSessionsIdRouteImport } from './routes/bgp-sessions.$id'
 import { Route as BgpSessionsNewRouteImport } from './routes/bgp-sessions.new'
+import { Route as BlueprintDeploymentsIndexRouteImport } from './routes/blueprint-deployments.index'
+import { Route as BlueprintDeploymentsIdRouteImport } from './routes/blueprint-deployments.$id'
+import { Route as BlueprintsIndexRouteImport } from './routes/blueprints.index'
+import { Route as BlueprintsIdRouteImport } from './routes/blueprints.$id'
+import { Route as BlueprintsNewRouteImport } from './routes/blueprints.new'
 import { Route as CabinetRolesIndexRouteImport } from './routes/cabinet-roles.index'
 import { Route as CabinetRolesIdRouteImport } from './routes/cabinet-roles.$id'
 import { Route as CabinetRolesNewRouteImport } from './routes/cabinet-roles.new'
@@ -529,6 +534,7 @@ import { Route as AutomationTargetsIdEditRouteImport } from './routes/automation
 import { Route as BfdProfilesIdEditRouteImport } from './routes/bfd-profiles.$id_.edit'
 import { Route as BgpPeerGroupsIdEditRouteImport } from './routes/bgp-peer-groups.$id_.edit'
 import { Route as BgpSessionsIdEditRouteImport } from './routes/bgp-sessions.$id_.edit'
+import { Route as BlueprintsIdEditRouteImport } from './routes/blueprints.$id_.edit'
 import { Route as CabinetRolesIdEditRouteImport } from './routes/cabinet-roles.$id_.edit'
 import { Route as CabinetTypesIdEditRouteImport } from './routes/cabinet-types.$id_.edit'
 import { Route as CabinetsIdEditRouteImport } from './routes/cabinets.$id_.edit'
@@ -1355,6 +1361,32 @@ const BgpSessionsNewRoute = BgpSessionsNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => BgpSessionsRoute,
+} as any)
+const BlueprintDeploymentsIndexRoute =
+  BlueprintDeploymentsIndexRouteImport.update({
+    id: '/blueprint-deployments/',
+    path: '/blueprint-deployments/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const BlueprintDeploymentsIdRoute = BlueprintDeploymentsIdRouteImport.update({
+  id: '/blueprint-deployments/$id',
+  path: '/blueprint-deployments/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsIndexRoute = BlueprintsIndexRouteImport.update({
+  id: '/blueprints/',
+  path: '/blueprints/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsIdRoute = BlueprintsIdRouteImport.update({
+  id: '/blueprints/$id',
+  path: '/blueprints/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlueprintsNewRoute = BlueprintsNewRouteImport.update({
+  id: '/blueprints/new',
+  path: '/blueprints/new',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const CabinetRolesIndexRoute = CabinetRolesIndexRouteImport.update({
   id: '/cabinet-roles/',
@@ -3244,6 +3276,11 @@ const BgpSessionsIdEditRoute = BgpSessionsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => BgpSessionsRoute,
 } as any)
+const BlueprintsIdEditRoute = BlueprintsIdEditRouteImport.update({
+  id: '/blueprints/$id_/edit',
+  path: '/blueprints/$id/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CabinetRolesIdEditRoute = CabinetRolesIdEditRouteImport.update({
   id: '/cabinet-roles/$id_/edit',
   path: '/cabinet-roles/$id/edit',
@@ -3941,6 +3978,9 @@ export interface FileRoutesByFullPath {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -4193,6 +4233,8 @@ export interface FileRoutesByFullPath {
   '/bgp-instances/': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups/': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints/': typeof BlueprintsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
@@ -4329,6 +4371,7 @@ export interface FileRoutesByFullPath {
   '/bfd-profiles/$id/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -4491,6 +4534,9 @@ export interface FileRoutesByTo {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -4743,6 +4789,8 @@ export interface FileRoutesByTo {
   '/bgp-instances': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints': typeof BlueprintsIndexRoute
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
@@ -4879,6 +4927,7 @@ export interface FileRoutesByTo {
   '/bfd-profiles/$id/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -5125,6 +5174,9 @@ export interface FileRoutesById {
   '/bgp-peer-groups/new': typeof BgpPeerGroupsNewRoute
   '/bgp-sessions/$id': typeof BgpSessionsIdRoute
   '/bgp-sessions/new': typeof BgpSessionsNewRoute
+  '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
+  '/blueprints/$id': typeof BlueprintsIdRoute
+  '/blueprints/new': typeof BlueprintsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -5377,6 +5429,8 @@ export interface FileRoutesById {
   '/bgp-instances/': typeof BgpInstancesIndexRoute
   '/bgp-peer-groups/': typeof BgpPeerGroupsIndexRoute
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
+  '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
+  '/blueprints/': typeof BlueprintsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
@@ -5513,6 +5567,7 @@ export interface FileRoutesById {
   '/bfd-profiles/$id_/edit': typeof BfdProfilesIdEditRoute
   '/bgp-peer-groups/$id_/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id_/edit': typeof BgpSessionsIdEditRoute
+  '/blueprints/$id_/edit': typeof BlueprintsIdEditRoute
   '/cabinet-roles/$id_/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id_/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id_/edit': typeof CabinetsIdEditRoute
@@ -5760,6 +5815,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -6012,6 +6070,8 @@ export interface FileRouteTypes {
     | '/bgp-instances/'
     | '/bgp-peer-groups/'
     | '/bgp-sessions/'
+    | '/blueprint-deployments/'
+    | '/blueprints/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
@@ -6148,6 +6208,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id/edit'
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
+    | '/blueprints/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -6310,6 +6371,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -6562,6 +6626,8 @@ export interface FileRouteTypes {
     | '/bgp-instances'
     | '/bgp-peer-groups'
     | '/bgp-sessions'
+    | '/blueprint-deployments'
+    | '/blueprints'
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
@@ -6698,6 +6764,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id/edit'
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
+    | '/blueprints/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -6943,6 +7010,9 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/new'
     | '/bgp-sessions/$id'
     | '/bgp-sessions/new'
+    | '/blueprint-deployments/$id'
+    | '/blueprints/$id'
+    | '/blueprints/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -7195,6 +7265,8 @@ export interface FileRouteTypes {
     | '/bgp-instances/'
     | '/bgp-peer-groups/'
     | '/bgp-sessions/'
+    | '/blueprint-deployments/'
+    | '/blueprints/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
@@ -7331,6 +7403,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles/$id_/edit'
     | '/bgp-peer-groups/$id_/edit'
     | '/bgp-sessions/$id_/edit'
+    | '/blueprints/$id_/edit'
     | '/cabinet-roles/$id_/edit'
     | '/cabinet-types/$id_/edit'
     | '/cabinets/$id_/edit'
@@ -7560,6 +7633,9 @@ export interface RootRouteChildren {
   ApplicationsIdRoute: typeof ApplicationsIdRoute
   ApplicationsNewRoute: typeof ApplicationsNewRoute
   AuditLogIdRoute: typeof AuditLogIdRoute
+  BlueprintDeploymentsIdRoute: typeof BlueprintDeploymentsIdRoute
+  BlueprintsIdRoute: typeof BlueprintsIdRoute
+  BlueprintsNewRoute: typeof BlueprintsNewRoute
   CabinetRolesIdRoute: typeof CabinetRolesIdRoute
   CabinetRolesNewRoute: typeof CabinetRolesNewRoute
   CabinetTypesIdRoute: typeof CabinetTypesIdRoute
@@ -7629,6 +7705,8 @@ export interface RootRouteChildren {
   ApplicationGroupsIndexRoute: typeof ApplicationGroupsIndexRoute
   ApplicationsIndexRoute: typeof ApplicationsIndexRoute
   BgpInstancesIndexRoute: typeof BgpInstancesIndexRoute
+  BlueprintDeploymentsIndexRoute: typeof BlueprintDeploymentsIndexRoute
+  BlueprintsIndexRoute: typeof BlueprintsIndexRoute
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
@@ -7682,6 +7760,7 @@ export interface RootRouteChildren {
   AlertRulesIdEditRoute: typeof AlertRulesIdEditRoute
   ApplicationGroupsIdEditRoute: typeof ApplicationGroupsIdEditRoute
   ApplicationsIdEditRoute: typeof ApplicationsIdEditRoute
+  BlueprintsIdEditRoute: typeof BlueprintsIdEditRoute
   CabinetRolesIdEditRoute: typeof CabinetRolesIdEditRoute
   CabinetTypesIdEditRoute: typeof CabinetTypesIdEditRoute
   CabinetsIdEditRoute: typeof CabinetsIdEditRoute
@@ -8722,6 +8801,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/bgp-sessions/new'
       preLoaderRoute: typeof BgpSessionsNewRouteImport
       parentRoute: typeof BgpSessionsRoute
+    }
+    '/blueprint-deployments/': {
+      id: '/blueprint-deployments/'
+      path: '/blueprint-deployments'
+      fullPath: '/blueprint-deployments/'
+      preLoaderRoute: typeof BlueprintDeploymentsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprint-deployments/$id': {
+      id: '/blueprint-deployments/$id'
+      path: '/blueprint-deployments/$id'
+      fullPath: '/blueprint-deployments/$id'
+      preLoaderRoute: typeof BlueprintDeploymentsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/': {
+      id: '/blueprints/'
+      path: '/blueprints'
+      fullPath: '/blueprints/'
+      preLoaderRoute: typeof BlueprintsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/$id': {
+      id: '/blueprints/$id'
+      path: '/blueprints/$id'
+      fullPath: '/blueprints/$id'
+      preLoaderRoute: typeof BlueprintsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blueprints/new': {
+      id: '/blueprints/new'
+      path: '/blueprints/new'
+      fullPath: '/blueprints/new'
+      preLoaderRoute: typeof BlueprintsNewRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/cabinet-roles/': {
       id: '/cabinet-roles/'
@@ -11362,6 +11476,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BgpSessionsIdEditRouteImport
       parentRoute: typeof BgpSessionsRoute
     }
+    '/blueprints/$id_/edit': {
+      id: '/blueprints/$id_/edit'
+      path: '/blueprints/$id/edit'
+      fullPath: '/blueprints/$id/edit'
+      preLoaderRoute: typeof BlueprintsIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/cabinet-roles/$id_/edit': {
       id: '/cabinet-roles/$id_/edit'
       path: '/cabinet-roles/$id/edit'
@@ -13767,6 +13888,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApplicationsIdRoute: ApplicationsIdRoute,
   ApplicationsNewRoute: ApplicationsNewRoute,
   AuditLogIdRoute: AuditLogIdRoute,
+  BlueprintDeploymentsIdRoute: BlueprintDeploymentsIdRoute,
+  BlueprintsIdRoute: BlueprintsIdRoute,
+  BlueprintsNewRoute: BlueprintsNewRoute,
   CabinetRolesIdRoute: CabinetRolesIdRoute,
   CabinetRolesNewRoute: CabinetRolesNewRoute,
   CabinetTypesIdRoute: CabinetTypesIdRoute,
@@ -13836,6 +13960,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApplicationGroupsIndexRoute: ApplicationGroupsIndexRoute,
   ApplicationsIndexRoute: ApplicationsIndexRoute,
   BgpInstancesIndexRoute: BgpInstancesIndexRoute,
+  BlueprintDeploymentsIndexRoute: BlueprintDeploymentsIndexRoute,
+  BlueprintsIndexRoute: BlueprintsIndexRoute,
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
@@ -13889,6 +14015,7 @@ const rootRouteChildren: RootRouteChildren = {
   AlertRulesIdEditRoute: AlertRulesIdEditRoute,
   ApplicationGroupsIdEditRoute: ApplicationGroupsIdEditRoute,
   ApplicationsIdEditRoute: ApplicationsIdEditRoute,
+  BlueprintsIdEditRoute: BlueprintsIdEditRoute,
   CabinetRolesIdEditRoute: CabinetRolesIdEditRoute,
   CabinetTypesIdEditRoute: CabinetTypesIdEditRoute,
   CabinetsIdEditRoute: CabinetsIdEditRoute,

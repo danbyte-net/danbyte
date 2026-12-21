@@ -248,6 +248,7 @@ MODULE_TYPE_LOCALITY = importlib.import_module(
 )
 DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
 LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
+BLUEPRINTS = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -366,12 +367,14 @@ class SiteRoleUpgradeTests(TestCase):
             | set(DEPENDENCIES.NEW_TYPES)
             | set(PATHWAYS.NEW_TYPES)
             | set(CABLE_WAYS.NEW_TYPES)
-            | set(DELIVERIES.NEW_TYPES),
+            | set(DELIVERIES.NEW_TYPES)
+            | set(BLUEPRINTS.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
-            | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES,
+            | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES
+            | BLUEPRINTS.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -441,7 +444,7 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + ROUTING_ROWS.NEW_CATALOGS + RPKI.NEW_CATALOGS
                 + SENSITIVITY.NEW_CATALOGS + DEPENDENCIES.NEW_CATALOGS
                 + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
-                + MODULE_PANEL_PORTS.NEW_CATALOGS
+                + MODULE_PANEL_PORTS.NEW_CATALOGS + BLUEPRINTS.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -1080,6 +1083,40 @@ class SiteRoleDeliveryUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         self.assertEqual(custom.object_types, ["device", "prefix"])
         self.assertTrue(rbac.has_action(self.user, self.tenant, "delivery", "change"))
 
+
+
+class SiteRoleBlueprintUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0066 gives the site roles blueprint deployments, and the viewers and the
+    editors' catalog view blueprints. No role gains deploy."""
+
+    def test_roles_gain_blueprints(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        catalog = ObjectPermission.objects.create(
+            name="B - catalog view", actions=["view"],
+            object_types=sorted(CATALOG_MIGRATION.ROLE_CATALOGS + OUTLINES.NEW_CATALOGS
+                                + AREA_TYPES.NEW_CATALOGS),
+        )
+        catalog.sites.set([self.site_a])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES):
+            mod.forwards(django_apps, None)
+        BLUEPRINTS.forwards(django_apps, None)
+        BLUEPRINTS.forwards(django_apps, None)
+        for perm in (view, edit, catalog, custom):
+            perm.refresh_from_db()
+        self.assertIn("blueprintdeployment", view.object_types)
+        self.assertIn("blueprint", view.object_types)
+        self.assertIn("blueprintdeployment", edit.object_types)
+        self.assertNotIn("blueprint", edit.object_types)
+        self.assertIn("blueprint", catalog.object_types)
+        self.assertNotIn("blueprintdeployment", catalog.object_types)
+        for perm in (view, edit, catalog):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+            self.assertNotIn("deploy", perm.actions)
+        self.assertEqual(custom.object_types, ["device", "prefix"])
 
 def _generic_link_models():
     """Every model that names its object generically by ``object_id``."""

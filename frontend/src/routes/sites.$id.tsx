@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
 import { Button } from "@/components/ui/button"
@@ -134,6 +135,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       }
       actions={
         <>
+          <DeployBlueprintButton siteId={s.id} variant="outline" />
           <Button variant="outline" size="sm" asChild>
             <Link to="/racks/elevations" search={{ site: s.id }}>
               Rack elevations

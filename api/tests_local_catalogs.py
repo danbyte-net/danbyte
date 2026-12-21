@@ -30,6 +30,7 @@ from customization.models import CustomField
 from profiles.models import DeviceProfile, DeviceProfileAssignment
 
 LOCAL = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
+LATEST = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
 PREVIOUS = importlib.import_module("auth_api.migrations.0064_site_roles_planned_changes")
 
 
@@ -579,5 +580,7 @@ class RoleUpgradeTests(TestCase):
         dep.save()
         made = assemble_site_role(tenant, "editor", [site], name="S")
         edit = next(p for p in made if p.name == "S - site edit")
-        self.assertLessEqual(set(edit.object_types), LOCAL.KNOWN)
+        # The newest frozen list, which builds on this one.
+        self.assertLessEqual(set(edit.object_types), LATEST.KNOWN)
+        self.assertLessEqual(LOCAL.KNOWN, LATEST.KNOWN)
         self.assertFalse(set(edit.object_types) <= PREVIOUS.KNOWN)

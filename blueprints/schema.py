@@ -1,0 +1,745 @@
+"""A blueprint's YAML body: parse, check and render it (docs/features/blueprints.md).
+
+Nothing here touches the database. The body is read with a safe loader that
+refuses anchors and aliases, so a small document cannot expand into a huge
+one, and only plain mappings, lists and scalars come out. Placeholders are
+the one template form: ``{{ name }}``, ``{{ name.attr }}`` and
+``{{ index:02 }}``. There are no expressions, filters or code: a value is
+looked up in a dict and put in place, so nothing a blueprint says can run.
+
+The body::
+
+    parameters:
+      code:     {type: text, required: true, pattern: "^[A-Z]{3}$"}
+      switches: {type: integer, default: 2, min: 1, max: 8}
+    objects:
+      - rack:   {ref: r1, name: "{{ code }}-R1"}
+      - device: {ref: "sw{{ index }}", count: "{{ switches }}", ...}
+
+:func:`render` turns a body and values into :class:`Step` rows, in order,
+with references between them checked. :mod:`blueprints.engine` makes them.
+"""
+from __future__ import annotations
+
+import ipaddress
+import re
+import uuid
+from dataclasses import dataclass, field
+
+import yaml
+
+#: The longest body accepted, in characters.
+MAX_BODY = 64 * 1024
+#: The most objects one deployment makes.
+MAX_OBJECTS = 500
+#: The highest ``count`` of one entry.
+MAX_COUNT = 128
+#: The most parameters a blueprint declares.
+MAX_PARAMETERS = 50
+
+PARAM_TYPES = ("text", "integer", "boolean", "choice", "prefix", "ip", "object")
+#: What an ``object`` parameter may pick: RBAC slug → label.
+OBJECT_TYPES = {
+    "devicetype": "Device type",
+    "devicerole": "Device role",
+    "platform": "Platform",
+    "rackrole": "Rack role",
+    "racktype": "Rack type",
+    "vlangroup": "VLAN group",
+    "vrf": "VRF",
+}
+#: Names the engine fills in; a parameter may not take them.
+BUILT_INS = ("site", "location", "index")
+
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}")
+_INNER_RE = re.compile(r"^([a-z][a-z0-9_]*)(?:\.([a-z_]+))?(?::0([1-9]))?$")
+_WHEN_RE = re.compile(r"^\s*\{\{\s*(not\s+)?([a-z][a-z0-9_]*)\s*\}\}\s*$")
+_ATTRS = ("name", "slug")
+
+
+class BlueprintError(Exception):
+    """A body that can't be read at all."""
+
+
+# ── Kinds ────────────────────────────────────────────────────────────────
+
+# Field kinds: str, int, bool, num, catalog:<slug>, ref:<kind>, end, iface.
+KINDS: dict[str, dict[str, str]] = {
+    "rack": {
+        "name": "str", "role": "catalog:rackrole", "rack_type": "catalog:racktype",
+        "status": "catalog:status", "u_height": "int", "facility_id": "str",
+        "description": "str",
+    },
+    "device": {
+        "name": "str", "device_type": "catalog:devicetype", "role": "catalog:devicerole",
+        "platform": "catalog:platform", "status": "catalog:status", "rack": "ref:rack",
+        "position": "int", "face": "str", "description": "str",
+    },
+    "interface": {
+        "device": "ref:device", "name": "str", "type": "str", "description": "str",
+        "enabled": "bool", "mtu": "int", "mgmt_only": "bool",
+    },
+    "cable": {
+        "a": "end", "b": "end", "type": "str", "status": "catalog:status",
+        "color": "str", "length": "num", "length_unit": "str", "label": "str",
+        "description": "str",
+    },
+    "vlan": {
+        "vid": "int", "name": "str", "group": "catalog:vlangroup",
+        "status": "catalog:status", "description": "str",
+    },
+    "prefix": {
+        "prefix": "str", "vrf": "catalog:vrf", "vlan": "ref:vlan",
+        "status": "catalog:status", "description": "str",
+    },
+    "ip": {
+        "address": "str", "prefix": "ref:prefix", "interface": "iface",
+        "status": "catalog:status",
+        "role": "catalog:iprole", "dns_name": "str", "description": "str",
+    },
+}
+REQUIRED: dict[str, tuple[str, ...]] = {
+    "rack": ("name",),
+    "device": ("name", "device_type", "role"),
+    "interface": ("device", "name", "type"),
+    "cable": ("a", "b"),
+    "vlan": ("vid", "name"),
+    "prefix": ("prefix",),
+    "ip": ("address",),
+}
+#: How the review names a kind, one and many.
+KIND_LABELS = {
+    "rack": ("rack", "racks"),
+    "device": ("device", "devices"),
+    "interface": ("interface", "interfaces"),
+    "cable": ("cable", "cables"),
+    "vlan": ("VLAN", "VLANs"),
+    "prefix": ("prefix", "prefixes"),
+    "ip": ("IP address", "IP addresses"),
+}
+#: Port kinds a cable end may name.
+PORT_KINDS = (
+    "interface", "front_port", "rear_port", "console_port", "console_server_port",
+    "power_port", "power_outlet",
+)
+
+
+@dataclass
+class Step:
+    """One object to make. ``fields`` hold rendered values: catalog fields
+    as the text or id to look up, reference fields as the ref they name."""
+
+    kind: str
+    where: str
+    ref: str = ""
+    fields: dict = field(default_factory=dict)
+
+
+# ── Reading YAML safely ──────────────────────────────────────────────────
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader without anchors and aliases."""
+
+    def compose_node(self, parent, index):
+        event = self.peek_event()
+        if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None):
+            raise BlueprintError(
+                f"Line {event.start_mark.line + 1}: anchors and aliases (& and *) "
+                "are not allowed."
+            )
+        return super().compose_node(parent, index)
+
+
+def _plain(value, where="body"):
+    """Only mappings with text keys, lists, text, numbers, booleans and null."""
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise BlueprintError(f"{where}: keys must be text, not {k!r}.")
+            out[k] = _plain(v, f"{where}.{k}")
+        return out
+    if isinstance(value, list):
+        return [_plain(v, f"{where}[{i}]") for i, v in enumerate(value)]
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    # Dates and the like: write them as text.
+    raise BlueprintError(f"{where}: put {value!r} in quotes.")
+
+
+def load(text: str) -> dict:
+    """The body as a dict with ``parameters`` and ``objects``. Raises
+    :class:`BlueprintError` with a plain message."""
+    text = text or ""
+    if len(text) > MAX_BODY:
+        raise BlueprintError(f"The body is longer than {MAX_BODY // 1024} KB.")
+    if not text.strip():
+        return {"parameters": {}, "objects": []}
+    try:
+        data = yaml.load(text, Loader=_Loader)  # noqa: S506 - SafeLoader subclass
+    except BlueprintError:
+        raise
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        line = f"Line {mark.line + 1}: " if mark is not None else ""
+        problem = getattr(exc, "problem", None) or "not valid YAML"
+        raise BlueprintError(f"{line}{problem}.") from None
+    data = _plain(data)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise BlueprintError("The body is a mapping with parameters and objects.")
+    extra = sorted(set(data) - {"parameters", "objects"})
+    if extra:
+        raise BlueprintError(f"Unknown top-level key: {', '.join(extra)}.")
+    params = data.get("parameters")
+    objects = data.get("objects")
+    params = {} if params is None else params
+    objects = [] if objects is None else objects
+    if not isinstance(params, dict):
+        raise BlueprintError("parameters is a mapping of name to settings.")
+    if not isinstance(objects, list):
+        raise BlueprintError("objects is a list.")
+    return {"parameters": params, "objects": objects}
+
+
+# ── Parameters ───────────────────────────────────────────────────────────
+
+_PARAM_KEYS = {
+    "common": {"type", "label", "help", "required", "default"},
+    "text": {"min_length", "max_length", "pattern"},
+    "integer": {"min", "max"},
+    "boolean": set(),
+    "choice": {"choices"},
+    "prefix": set(),
+    "ip": set(),
+    "object": {"object"},
+}
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def normalise_parameters(raw: dict) -> tuple[list[dict], list[dict]]:
+    """``(parameters, errors)``. Each parameter is a dict with every key
+    present; errors are ``{"where", "message"}``."""
+    out: list[dict] = []
+    errors: list[dict] = []
+    if len(raw) > MAX_PARAMETERS:
+        errors.append({"where": "parameters",
+                       "message": f"At most {MAX_PARAMETERS} parameters."})
+        return out, errors
+    for name, spec in raw.items():
+        where = f"parameters.{name}"
+
+        def err(msg, _where=where):
+            errors.append({"where": _where, "message": msg})
+
+        if not _NAME_RE.match(name):
+            err("A name is lower case letters, digits and _, starting with a letter.")
+            continue
+        if name in BUILT_INS:
+            err(f"{name} is filled in by Danbyte; choose another name.")
+            continue
+        if not isinstance(spec, dict):
+            err("Give the settings as a mapping, e.g. {type: text}.")
+            continue
+        ptype = spec.get("type")
+        if ptype not in PARAM_TYPES:
+            err(f"type is one of {', '.join(PARAM_TYPES)}.")
+            continue
+        unknown = sorted(set(spec) - _PARAM_KEYS["common"] - _PARAM_KEYS[ptype])
+        if unknown:
+            err(f"Unknown setting for a {ptype} parameter: {', '.join(unknown)}.")
+            continue
+        p = {
+            "name": name,
+            "type": ptype,
+            "label": str(spec.get("label") or name.replace("_", " ").capitalize())[:80],
+            "help": str(spec.get("help") or "")[:300],
+            "required": bool(spec.get("required", False)),
+            "default": None,
+        }
+        bad = False
+        if ptype == "text":
+            for k in ("min_length", "max_length"):
+                v = spec.get(k)
+                if v is not None and (not _is_int(v) or v < 0):
+                    err(f"{k} is a whole number.")
+                    bad = True
+                p[k] = v
+            pattern = spec.get("pattern")
+            if pattern is not None:
+                if not isinstance(pattern, str) or len(pattern) > 200:
+                    err("pattern is text of at most 200 characters.")
+                    bad = True
+                else:
+                    try:
+                        re.compile(pattern)
+                    except re.error as exc:
+                        err(f"pattern is not a valid regular expression: {exc}.")
+                        bad = True
+            p["pattern"] = pattern
+        elif ptype == "integer":
+            for k in ("min", "max"):
+                v = spec.get(k)
+                if v is not None and not _is_int(v):
+                    err(f"{k} is a whole number.")
+                    bad = True
+                p[k] = v
+            if _is_int(p["min"]) and _is_int(p["max"]) and p["min"] > p["max"]:
+                err("min is more than max.")
+                bad = True
+        elif ptype == "choice":
+            choices = spec.get("choices")
+            if (not isinstance(choices, list) or not choices
+                    or not all(isinstance(c, (str, int)) and not isinstance(c, bool)
+                               for c in choices)):
+                err("choices is a list of text values.")
+                bad = True
+                choices = []
+            choices = [str(c) for c in choices]
+            if len(set(choices)) != len(choices):
+                err("A choice is listed twice.")
+                bad = True
+            p["choices"] = choices
+        elif ptype == "object":
+            obj = spec.get("object")
+            if obj not in OBJECT_TYPES:
+                err(f"object is one of {', '.join(OBJECT_TYPES)}.")
+                bad = True
+            p["object"] = obj
+            if spec.get("default") is not None:
+                err("An object parameter has no default; it is picked when deploying.")
+                bad = True
+        if bad:
+            continue
+        default = spec.get("default")
+        if default is not None and ptype != "object":
+            value, msg = coerce_value(p, default)
+            if msg:
+                err(f"default: {msg}")
+                continue
+            p["default"] = value
+        out.append(p)
+    return out, errors
+
+
+def coerce_value(p: dict, raw):
+    """``(value, error)`` for one parameter value, typed. An object value is
+    an id; the engine checks it against what the caller may view."""
+    t = p["type"]
+    if t == "text":
+        if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+            return None, "Enter text."
+        v = str(raw).strip()
+        if p.get("min_length") is not None and len(v) < p["min_length"]:
+            return None, f"At least {p['min_length']} characters."
+        if p.get("max_length") is not None and len(v) > p["max_length"]:
+            return None, f"At most {p['max_length']} characters."
+        if len(v) > 255:
+            return None, "At most 255 characters."
+        if p.get("pattern") and not re.fullmatch(p["pattern"], v):
+            return None, f"Doesn't match {p['pattern']}."
+        return v, None
+    if t == "integer":
+        if isinstance(raw, bool):
+            return None, "Enter a whole number."
+        if isinstance(raw, str) and re.fullmatch(r"\s*-?\d{1,12}\s*", raw):
+            raw = int(raw)
+        if not _is_int(raw):
+            return None, "Enter a whole number."
+        if p.get("min") is not None and raw < p["min"]:
+            return None, f"At least {p['min']}."
+        if p.get("max") is not None and raw > p["max"]:
+            return None, f"At most {p['max']}."
+        return raw, None
+    if t == "boolean":
+        if isinstance(raw, bool):
+            return raw, None
+        if isinstance(raw, str) and raw.lower() in ("true", "false"):
+            return raw.lower() == "true", None
+        return None, "Yes or no."
+    if t == "choice":
+        v = str(raw) if isinstance(raw, (str, int)) and not isinstance(raw, bool) else None
+        if v not in p["choices"]:
+            return None, f"One of {', '.join(p['choices'])}."
+        return v, None
+    if t == "prefix":
+        try:
+            net = ipaddress.ip_network(str(raw).strip(), strict=True)
+        except ValueError:
+            return None, "A network like 10.0.0.0/24."
+        return str(net), None
+    if t == "ip":
+        text = str(raw).strip()
+        if "/" not in text:
+            return None, "An address with its mask, like 10.0.0.1/24."
+        try:
+            iface = ipaddress.ip_interface(text)
+        except ValueError:
+            return None, "An address with its mask, like 10.0.0.1/24."
+        return str(iface), None
+    if t == "object":
+        try:
+            return str(uuid.UUID(str(raw))), None
+        except ValueError:
+            return None, f"Pick a {OBJECT_TYPES.get(p.get('object'), 'object').lower()}."
+    return None, "Unknown type."  # pragma: no cover - normalise refuses it
+
+
+def check_values(params: list[dict], raw: dict) -> tuple[dict, dict]:
+    """``(values, errors)``: every parameter typed, defaults filled in.
+    Errors are keyed by parameter name. Unknown names are refused."""
+    raw = raw if isinstance(raw, dict) else {}
+    values: dict = {}
+    errors: dict = {}
+    names = {p["name"] for p in params}
+    for k in raw:
+        if k not in names:
+            errors[k] = "This blueprint has no such parameter."
+    for p in params:
+        given = raw.get(p["name"])
+        if given is None or (isinstance(given, str) and not given.strip()):
+            if p["default"] is not None:
+                values[p["name"]] = p["default"]
+            elif p["type"] == "boolean":
+                values[p["name"]] = False
+            elif p["required"] or p["type"] == "object":
+                errors[p["name"]] = "Required."
+            else:
+                values[p["name"]] = "" if p["type"] in ("text", "choice") else None
+            continue
+        value, msg = coerce_value(p, given)
+        if msg:
+            errors[p["name"]] = msg
+        else:
+            values[p["name"]] = value
+    return values, errors
+
+
+# ── Placeholders ─────────────────────────────────────────────────────────
+
+class RenderError(Exception):
+    pass
+
+
+def _lookup(ctx: dict, inner: str):
+    m = _INNER_RE.match(inner.strip())
+    if not m:
+        raise RenderError(f"{{{{{inner}}}}} is not a placeholder; write {{{{ name }}}}.")
+    name, attr, pad = m.group(1), m.group(2), m.group(3)
+    if name not in ctx:
+        raise RenderError(f"Unknown name {name}.")
+    value = ctx[name]
+    if attr is not None:
+        if attr not in _ATTRS:
+            raise RenderError(f"{name}.{attr}: only .name and .slug.")
+        if not isinstance(value, dict):
+            raise RenderError(f"{name} has no .{attr}.")
+        value = value.get(attr) or ""
+    elif isinstance(value, dict):
+        # An object on its own stands for its id (a catalog field).
+        value = value.get("id") or ""
+    if pad is not None:
+        if not _is_int(value):
+            raise RenderError(f"{name} is not a number to pad.")
+        value = str(value).zfill(int(pad))
+    return value
+
+
+def substitute(text, ctx: dict):
+    """Fill the placeholders in ``text``. A value that is one placeholder and
+    nothing else keeps its type; otherwise the result is text."""
+    if not isinstance(text, str):
+        return text
+    matches = list(_PLACEHOLDER_RE.finditer(text))
+    if not matches:
+        if "{{" in text or "}}" in text:
+            raise RenderError("A placeholder is not closed: write {{ name }}.")
+        return text
+    if len(matches) == 1 and matches[0].span() == (0, len(text)):
+        return _lookup(ctx, matches[0].group(1))
+    out, pos = [], 0
+    for m in matches:
+        out.append(text[pos:m.start()])
+        v = _lookup(ctx, m.group(1))
+        out.append("" if v is None else ("true" if v is True else "false" if v is False
+                                         else str(v)))
+        pos = m.end()
+    out.append(text[pos:])
+    rest = _PLACEHOLDER_RE.sub("", text)
+    if "{{" in rest or "}}" in rest:
+        raise RenderError("A placeholder is not closed: write {{ name }}.")
+    return "".join(out)
+
+
+def _when(raw, ctx) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    m = _WHEN_RE.match(raw) if isinstance(raw, str) else None
+    if not m:
+        raise RenderError('when is "{{ flag }}" or "{{ not flag }}".')
+    neg, name = m.group(1), m.group(2)
+    if name not in ctx:
+        raise RenderError(f"Unknown name {name}.")
+    value = bool(ctx[name])
+    return not value if neg else value
+
+
+# ── Rendering ────────────────────────────────────────────────────────────
+
+def _coerce_field(ftype: str, value, label: str):
+    if value is None:
+        return None
+    if ftype == "str":
+        if isinstance(value, (dict, list)):
+            raise RenderError(f"{label} is text.")
+        v = "true" if value is True else "false" if value is False else str(value)
+        if len(v) > 255:
+            raise RenderError(f"{label} is at most 255 characters.")
+        return v
+    if ftype == "int":
+        if isinstance(value, str) and re.fullmatch(r"-?\d{1,9}", value.strip()):
+            value = int(value)
+        if not _is_int(value):
+            raise RenderError(f"{label} is a whole number.")
+        return value
+    if ftype == "num":
+        if isinstance(value, str):
+            try:
+                value = float(value)
+            except ValueError:
+                raise RenderError(f"{label} is a number.") from None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise RenderError(f"{label} is a number.")
+        return value
+    if ftype == "bool":
+        if isinstance(value, str) and value.lower() in ("true", "false"):
+            return value.lower() == "true"
+        if not isinstance(value, bool):
+            raise RenderError(f"{label} is true or false.")
+        return value
+    if ftype.startswith("catalog:") or ftype.startswith("ref:"):
+        if isinstance(value, (dict, list, bool)):
+            raise RenderError(f"{label} is a name.")
+        v = str(value).strip()
+        return v or None
+    raise RenderError(f"{label}: unknown field.")  # pragma: no cover
+
+
+def _render_mapping(value, ctx, label, keys, required):
+    if not isinstance(value, dict):
+        raise RenderError(f"{label} is a mapping with {', '.join(keys)}.")
+    unknown = sorted(set(value) - set(keys))
+    if unknown:
+        raise RenderError(f"{label}: unknown key {', '.join(unknown)}.")
+    out = {}
+    for k in keys:
+        v = substitute(value.get(k), ctx)
+        out[k] = None if v is None else str(v).strip()
+    for k in required:
+        if not out.get(k):
+            raise RenderError(f"{label}.{k} is required.")
+    return out
+
+
+def render(body: dict, params: list[dict], values: dict, *, site=None, location=None):
+    """``(steps, errors)`` for a parsed body and checked values. ``site`` and
+    ``location`` are ``{id, name}`` dicts (location may be None). Errors are
+    ``{"where", "message"}``; references are checked here, so every
+    ``ref:`` field names an earlier step of its kind."""
+    ctx: dict = {"site": site or {"id": "", "name": ""},
+                 "location": location or {"id": "", "name": "", "slug": ""}}
+    for p in params:
+        ctx[p["name"]] = values.get(p["name"])
+    steps: list[Step] = []
+    errors: list[dict] = []
+    refs: dict[str, str] = {}
+
+    for i, entry in enumerate(body.get("objects") or []):
+        where = f"objects[{i + 1}]"
+        if not isinstance(entry, dict) or len(entry) != 1:
+            errors.append({"where": where, "message":
+                           f"Each entry is one kind: {', '.join(KINDS)}."})
+            continue
+        kind, spec = next(iter(entry.items()))
+        if kind not in KINDS:
+            errors.append({"where": where, "message":
+                           f"Unknown kind {kind}; one of {', '.join(KINDS)}."})
+            continue
+        where = f"{where} {kind}"
+        if not isinstance(spec, dict):
+            errors.append({"where": where, "message": "Give the fields as a mapping."})
+            continue
+        allowed = set(KINDS[kind]) | {"ref", "count", "when"}
+        unknown = sorted(set(spec) - allowed)
+        if unknown:
+            errors.append({"where": where, "message":
+                           f"Unknown field {', '.join(unknown)}; a {kind} takes "
+                           f"{', '.join(sorted(KINDS[kind]))}."})
+            continue
+        try:
+            if "when" in spec and not _when(spec["when"], ctx):
+                continue
+            count = 1
+            if "count" in spec:
+                count = substitute(spec["count"], ctx)
+                if isinstance(count, str) and count.strip().isdigit():
+                    count = int(count)
+                if not _is_int(count) or count < 0 or count > MAX_COUNT:
+                    raise RenderError(f"count is a whole number from 0 to {MAX_COUNT}.")
+        except RenderError as exc:
+            errors.append({"where": where, "message": str(exc)})
+            continue
+        for n in range(1, count + 1):
+            label = f"{where} #{n}" if count > 1 or "count" in spec else where
+            local = {**ctx, "index": n}
+            try:
+                ref = substitute(spec.get("ref"), local)
+                ref = str(ref).strip() if ref not in (None, "") else ""
+                fields = {}
+                for fname, ftype in KINDS[kind].items():
+                    raw = spec.get(fname)
+                    if ftype == "end":
+                        fields[fname] = None if raw is None else _render_mapping(
+                            raw, local, fname, ("device", "port", "kind"), ("device", "port"))
+                        end = fields[fname]
+                        if end:
+                            end["kind"] = end.get("kind") or "interface"
+                            if end["kind"] not in PORT_KINDS:
+                                raise RenderError(
+                                    f"{fname}.kind is one of {', '.join(PORT_KINDS)}.")
+                    elif ftype == "iface":
+                        fields[fname] = None if raw is None else _render_mapping(
+                            raw, local, fname, ("device", "name"), ("device", "name"))
+                    else:
+                        fields[fname] = _coerce_field(ftype, substitute(raw, local), fname)
+                for fname in REQUIRED[kind]:
+                    if fields.get(fname) in (None, ""):
+                        raise RenderError(f"{fname} is required.")
+                _check_refs(kind, fields, refs)
+                if ref:
+                    if ref in refs:
+                        raise RenderError(f"ref {ref} is used twice.")
+                    refs[ref] = kind
+            except RenderError as exc:
+                errors.append({"where": label, "message": str(exc)})
+                continue
+            steps.append(Step(kind=kind, where=label, ref=ref, fields=fields))
+            if len(steps) > MAX_OBJECTS:
+                errors.append({"where": "objects", "message":
+                               f"More than {MAX_OBJECTS} objects; split the blueprint."})
+                return steps[:MAX_OBJECTS], errors
+    return steps, errors
+
+
+def _check_refs(kind, fields, refs):
+    def need(ref, want, label):
+        got = refs.get(ref)
+        if got is None:
+            raise RenderError(f"{label}: no earlier object has ref {ref}.")
+        if got != want:
+            raise RenderError(f"{label}: {ref} is a {got}, not a {want}.")
+
+    for fname, ftype in KINDS[kind].items():
+        v = fields.get(fname)
+        if v is None:
+            continue
+        if ftype.startswith("ref:"):
+            need(v, ftype[4:], fname)
+        elif ftype in ("end", "iface"):
+            need(v["device"], "device", f"{fname}.device")
+
+
+def summarise(steps: list[Step]) -> dict:
+    out: dict = {}
+    for s in steps:
+        out[s.kind] = out.get(s.kind, 0) + 1
+    return {k: out[k] for k in KINDS if k in out}
+
+
+def summary_text(summary: dict) -> str:
+    """``2 racks · 6 devices · 4 cables``."""
+    parts = []
+    for k in KINDS:
+        n = summary.get(k)
+        if n:
+            one, many = KIND_LABELS[k]
+            parts.append(f"{n} {one if n == 1 else many}")
+    return " · ".join(parts)
+
+
+def _sample(p: dict):
+    """A value to count a blueprint's objects with when a parameter has no
+    default."""
+    t = p["type"]
+    if t == "integer":
+        return p.get("min") if p.get("min") is not None else 1
+    if t == "boolean":
+        return False
+    if t == "choice":
+        return p["choices"][0] if p.get("choices") else ""
+    if t == "prefix":
+        return "10.0.0.0/24"
+    if t == "ip":
+        return "10.0.0.1/24"
+    if t == "object":
+        return {"id": "sample", "name": "sample", "slug": "sample"}
+    return "x"
+
+
+def analyse(text: str) -> dict:
+    """What a body declares, for saving and for the editor's check:
+    ``{parameters, summary, errors}``. ``summary`` counts the objects at the
+    default values."""
+    try:
+        body = load(text)
+    except BlueprintError as exc:
+        return {"parameters": [], "summary": {}, "errors": [
+            {"where": "body", "message": str(exc)}]}
+    params, errors = normalise_parameters(body["parameters"])
+    values = {p["name"]: (p["default"] if p["default"] is not None else _sample(p))
+              for p in params}
+    steps, render_errors = render(body, params, values,
+                                  site={"id": "", "name": "SITE"},
+                                  location={"id": "", "name": "", "slug": ""})
+    errors += render_errors
+    return {"parameters": params, "summary": summarise(steps), "errors": errors}
+
+
+_WHERE_RE = re.compile(r"^(objects)\[(\d+)\]|^parameters\.([a-z0-9_]+)", re.I)
+_LINE_RE = re.compile(r"^Line (\d+):")
+
+
+def line_of(text: str, error: dict) -> int | None:
+    """The 1-based line an error from :func:`analyse` points at, for the
+    editor: the line a YAML error names, else the line its entry starts on."""
+    m = _LINE_RE.match(error.get("message") or "")
+    if m:
+        return int(m.group(1))
+    m = _WHERE_RE.match(error.get("where") or "")
+    if not m:
+        return None
+    try:
+        root = yaml.compose(text or "", Loader=_Loader)
+    except (yaml.YAMLError, BlueprintError):
+        return None
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    key = "objects" if m.group(1) else "parameters"
+    for k, v in root.value:
+        if getattr(k, "value", None) != key:
+            continue
+        if m.group(1) and isinstance(v, yaml.SequenceNode):
+            i = int(m.group(2)) - 1
+            if 0 <= i < len(v.value):
+                return v.value[i].start_mark.line + 1
+        if m.group(3) and isinstance(v, yaml.MappingNode):
+            for pk, _pv in v.value:
+                if getattr(pk, "value", None) == m.group(3):
+                    return pk.start_mark.line + 1
+        return k.start_mark.line + 1
+    return None

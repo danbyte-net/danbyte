@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "monitoring.apps.MonitoringConfig",
     "planning.apps.PlanningConfig",
     "deliveries.apps.DeliveriesConfig",
+    "blueprints.apps.BlueprintsConfig",
     "backups.apps.BackupsConfig",
     "scripting.apps.ScriptingConfig",
     "agents.apps.AgentsConfig",

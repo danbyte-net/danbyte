@@ -44,6 +44,7 @@ nav = [
     { "Planning boards & calendar" = "features/planning.md" },
     { "Maintenance & outages" = "features/maintenance.md" },
     { "Deliveries"        = "features/deliveries.md" },
+    { "Blueprints"        = "features/blueprints.md" },
   ] },
   { "IPAM" = [
     "ipam/index.md",

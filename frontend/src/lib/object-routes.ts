@@ -61,6 +61,8 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "api.application": "/applications/$id",
   "api.applicationgroup": "/application-groups/$id",
   "profiles.deviceprofile": "/device-profiles/$id",
+  "blueprints.blueprint": "/blueprints/$id",
+  "blueprints.blueprintdeployment": "/blueprint-deployments/$id",
   "api.platformgroup": "/platform-groups/$id",
   "api.powerfeed": "/power-feeds/$id",
   "api.powerpanel": "/power-panels/$id",
