@@ -282,6 +282,12 @@ Because it is literally the same form, every field is editable, with the same
 validation and the same layout - there is no second implementation to keep in
 sync and no "which fields are plannable" question.
 
+A [blueprint deployment](blueprints.md#staging-a-deployment) can be
+planned too: **Stage as planned** in the Deploy wizard records the whole
+deployment as one planned change. Applying it runs the blueprint, with the
+rights checks of Deploy; cancelling or deleting it drops the planned
+deployment.
+
 **What can be planned** is anything the API exposes as an editable object: every
 IPAM, DCIM, connectivity, organization and customization form goes through the one
 save path, so its type is plan-capable. The exceptions are deliberate - a **cable
@@ -325,6 +331,7 @@ to the right one.
 | Plan a change | **add** on planned changes, and **view** on the object |
 | Apply an edit | **change** on planned changes, and **change** on the object |
 | Apply a create | **change** on planned changes, and **add** on the object's type |
+| Apply a staged blueprint deployment | **change** on planned changes, and what [Deploy](blueprints.md#permissions) needs |
 | Cancel or delete one | **change** / **delete** on planned changes |
 | Add it to a task | view on the task |
 

@@ -104,6 +104,12 @@ def apply_change(pc, request, *, force=False):
     # Also refuses a row staged before planning turned these types away.
     if is_access_type(pc.object_type):
         raise ValidationError(ACCESS_NOT_PLANNED)
+    if pc.object_type == "blueprints.blueprintdeployment":
+        # A staged blueprint deployment: the blueprint run makes its objects
+        # (blueprints.staging), with Deploy's own checks.
+        from blueprints import staging
+
+        return staging.apply_staged(pc, request)
     if pc.kind == PlannedChangeKind.CREATE:
         return _apply_create(pc, request)
     return _apply_update(pc, request, force=force)

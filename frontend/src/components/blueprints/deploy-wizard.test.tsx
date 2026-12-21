@@ -30,10 +30,21 @@ import {
 // a conflict that says what changed and shows the fresh review, and links to
 // what was made.
 
-const { apiMock, apiAllMock, toastMock } = vi.hoisted(() => ({
+const { apiMock, apiAllMock, toastMock, navigateMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
   apiAllMock: vi.fn<(path: string) => Promise<unknown>>(),
   toastMock: vi.fn(),
+  navigateMock: vi.fn(),
+}))
+vi.mock("@/components/planning/plan-details-store", () => ({
+  askPlanDetails: () =>
+    Promise.resolve({
+      title: "",
+      plannedFor: "2027-01-04",
+      responsible: 7,
+      taskId: null,
+      boardId: null,
+    }),
 }))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof Api>()),
@@ -53,6 +64,7 @@ vi.mock("@/lib/use-working-site", () => ({
 }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
+  useNavigate: () => navigateMock,
   Link: ({
     to,
     params,
@@ -267,6 +279,37 @@ describe("DeployBlueprintWizard", () => {
     expect(
       screen.getByText("Open deployment").closest("a")?.getAttribute("href")
     ).toBe("/blueprint-deployments/dep1")
+  })
+
+  it("stages the reviewed deploy as a planned change", async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/api/blueprints/b1/") return blueprint
+      if (path === "/api/blueprints/b1/plan/") return plan()
+      if (path === "/api/blueprints/b1/stage/")
+        return {
+          deployment: { id: "dep9" },
+          planned_change: { id: "pc1", title: "Deploy Branch at Amsterdam" },
+        }
+      throw new Error(`unexpected ${path}`)
+    })
+    renderWizard()
+    await press("Continue")
+    await press("Review")
+    expect(await screen.findByText("AMS-R1")).toBeTruthy()
+    await press("Stage as planned")
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/blueprint-deployments/$id",
+        params: { id: "dep9" },
+      })
+    )
+    expect(bodyOf(2)).toMatchObject({
+      site_id: "s1",
+      token: "t1",
+      task: null,
+      planned_for: "2027-01-04",
+      responsible: 7,
+    })
   })
 
   it("chooses the only blueprint there is and starts at the page's site", async () => {

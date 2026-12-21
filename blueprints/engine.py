@@ -563,9 +563,10 @@ def _cause_for(blueprint, deployment) -> str:
 
 
 def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
-        token: str | None = None) -> PlanResult:
+        token: str | None = None, deployment: BlueprintDeployment | None = None) -> PlanResult:
     """Review (``commit=False``) or apply. Apply raises :class:`Conflict`
-    when the token differs or anything fails; nothing is written then."""
+    when the token differs or anything fails; nothing is written then.
+    ``deployment``: a planned one to fill in (:mod:`blueprints.staging`)."""
     check_gate(request, tenant, blueprint, site, location)
     steps, values, errors, value_errors, lookup = _prepare(
         request, tenant, blueprint, site, location, raw_values)
@@ -592,7 +593,8 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
                 from api.models import Site
 
                 Site.objects.select_for_update().filter(pk=site.pk).first()
-            _execute(request, tenant, blueprint, site, location, values, steps, result, lookup)
+            _execute(request, tenant, blueprint, site, location, values, steps, result, lookup,
+                     deployment if commit else None)
             if not result.ok or not commit:
                 raise _Rollback
     except _Rollback:
@@ -623,16 +625,20 @@ def _conflict_reason(token, fresh) -> str:
             "Check the fresh review and apply again.")
 
 
-def _execute(request, tenant, blueprint, site, location, values, steps, result, lookup):
+def _execute(request, tenant, blueprint, site, location, values, steps, result, lookup,
+             deployment=None):
+    from django.utils import timezone
+
     from audit.context import cause
 
-    deployment = BlueprintDeployment(
-        tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
-        blueprint_version=blueprint.version, body=blueprint.body, site=site, location=location,
-        values=values, summary=result.summary,
-        created_by=request.user if request.user.is_authenticated else None,
-    )
-    deployment.save()
+    if deployment is None:
+        deployment = BlueprintDeployment(
+            tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
+            blueprint_version=blueprint.version, body=blueprint.body, site=site,
+            location=location, values=values, summary=result.summary,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        deployment.save()
     deployment.cause = _cause_for(blueprint, deployment)[:255]
     deployment.save(update_fields=["cause"])
     result.deployment = deployment
@@ -679,6 +685,9 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                 object_type=label, object_id=obj.pk, name=row["name"][:255],
                 position=position,
             )
+    # After the last write: what changes later is "changed since" (teardown).
+    deployment.applied_at = timezone.now()
+    deployment.save(update_fields=["applied_at", "updated_at"])
 
 
 __all__ = ["Conflict", "PlanResult", "check_gate", "run"]

@@ -59,7 +59,17 @@ class Blueprint(NumIdMixin, TimestampedModel):
 
 
 class BlueprintDeployment(NumIdMixin, TimestampedModel):
-    """One apply of a blueprint at a site. A record: it is never edited."""
+    """One apply of a blueprint at a site. A record: it is never deleted.
+
+    ``state`` says where it is: ``planned`` (staged as a planned change,
+    nothing made yet - :mod:`blueprints.staging`), ``applied`` (the objects
+    were made) or ``removed`` (what it made was deleted -
+    :mod:`blueprints.teardown`)."""
+
+    PLANNED = "planned"
+    APPLIED = "applied"
+    REMOVED = "removed"
+    STATE_CHOICES = [(PLANNED, "Planned"), (APPLIED, "Applied"), (REMOVED, "Removed")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -89,6 +99,16 @@ class BlueprintDeployment(NumIdMixin, TimestampedModel):
     #: The change-log cause every entry of the apply carries.
     cause = models.CharField(max_length=255, blank=True, default="", db_default="")
     created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    state = models.CharField(
+        max_length=8, choices=STATE_CHOICES, default=APPLIED, db_default=APPLIED,
+    )
+    #: When the objects were made; the baseline "changed since" is read against.
+    applied_at = models.DateTimeField(null=True, blank=True)
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
     )

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   AlertTriangle,
@@ -12,11 +12,14 @@ import {
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
+import { toast } from "sonner"
+
 import { ApiError, api } from "@/lib/api"
 import type {
   Blueprint,
   BlueprintConflict,
   BlueprintDeployResult,
+  BlueprintStageResult,
   BlueprintObjectType,
   BlueprintParameter,
   BlueprintPlan,
@@ -26,6 +29,7 @@ import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { useMe } from "@/lib/use-me"
 import { useWorkingSite } from "@/lib/use-working-site"
 import { cn } from "@/lib/utils"
 import {
@@ -48,6 +52,7 @@ import { Loading } from "@/components/loading"
 import { LocalityBadge } from "@/components/locality-badge"
 import { QueryError } from "@/components/query-error"
 import { KIND_TITLE } from "@/components/blueprints/kinds"
+import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 // Deploy a blueprint at a site (docs/features/blueprints.md): choose, where,
 // settings, review - and apply from the review. The rail and frame are the
@@ -287,7 +292,51 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
     },
   })
 
-  const busy = review.isPending || apply.isPending
+  // Stage as planned: one planned change that makes the objects when it is
+  // applied (docs/features/blueprints.md#staging-a-deployment).
+  const navigate = useNavigate()
+  const { canDo } = useMe()
+  const canStage = canDo("plannedchange", "add")
+  const stage = useMutation({
+    mutationFn: async () => {
+      const details = await askPlanDetails({})
+      if (!details) return null
+      return api<BlueprintStageResult>(`/api/blueprints/${pick}/stage/`, {
+        method: "POST",
+        body: JSON.stringify({
+          ...target(),
+          token: plan?.token ?? "",
+          task: details.taskId,
+          title: details.title,
+          planned_for: details.plannedFor || null,
+          responsible: details.responsible,
+        }),
+      })
+    },
+    onSuccess: (r) => {
+      if (!r) return
+      toast.success("Planned - nothing made yet")
+      qc.invalidateQueries({ queryKey: ["blueprint-deployments"] })
+      qc.invalidateQueries({ queryKey: ["planned"] })
+      qc.invalidateQueries({ queryKey: ["planning-tasks"] })
+      onOpenChange(false)
+      void navigate({
+        to: "/blueprint-deployments/$id",
+        params: { id: r.deployment.id },
+      })
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        const body = err.body as BlueprintConflict
+        setPlan(body.plan)
+        setConflict(body.reason)
+        return
+      }
+      apiErrorToast(err)
+    },
+  })
+
+  const busy = review.isPending || apply.isPending || stage.isPending
   const next = () => {
     setConflict(null)
     const following = steps.at(index + 1)
@@ -431,6 +480,16 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                       >
                         {review.isPending ? "Checking…" : "Check again"}
                       </Button>
+                      {canStage && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={!plan?.ok || busy}
+                          onClick={() => stage.mutate()}
+                        >
+                          {stage.isPending ? "Planning…" : "Stage as planned"}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         disabled={!plan?.ok || busy}

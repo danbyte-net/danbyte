@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { BlueprintDeployment, BlueprintDeploymentObject } from "@/lib/api"
@@ -17,7 +19,11 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { CodeEditor } from "@/components/code-editor"
 import { Badge } from "@/components/ui/badge"
 import type { SimpleColumn } from "@/components/ui/simple-table"
+import { Button } from "@/components/ui/button"
 import { KIND_ONE } from "@/components/blueprints/kinds"
+import { DeploymentComparePanel } from "@/components/blueprints/compare-panel"
+import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
+import { RemoveDeploymentDialog } from "@/components/blueprints/remove-deployment-dialog"
 
 export const Route = createFileRoute("/blueprint-deployments/$id")({
   component: DeploymentPage,
@@ -73,6 +79,16 @@ const OBJECT_COLUMNS: SimpleColumn<BlueprintDeploymentObject>[] = [
   },
   { id: "name", header: "Object", cell: (o) => <ObjectName o={o} /> },
   {
+    id: "role",
+    header: "Role",
+    cell: (o) =>
+      o.role === "created" ? (
+        <span className="text-muted-foreground">Made</span>
+      ) : (
+        <span className="whitespace-nowrap capitalize">{o.role}</span>
+      ),
+  },
+  {
     id: "ref",
     header: "Ref",
     cell: (o) =>
@@ -81,24 +97,42 @@ const OBJECT_COLUMNS: SimpleColumn<BlueprintDeploymentObject>[] = [
 ]
 
 function Body({ d }: { d: BlueprintDeployment }) {
-  const [tab, setTab] = useUrlTab<"overview" | "yaml" | "journal" | "history">(
-    "overview"
-  )
+  const [tab, setTab] = useUrlTab<
+    "overview" | "compare" | "yaml" | "journal" | "history"
+  >("overview")
+  const [removing, setRemoving] = useState(false)
   const objects = d.objects ?? []
   const values = Object.entries(d.values)
+  const pc = d.planned_change
   return (
     <DetailShell
       backTo="/blueprint-deployments"
       backLabel="Blueprint deployments"
       title={`${d.blueprint_name} at ${d.site.name}`}
+      remove={
+        d.can_remove && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive"
+            onClick={() => setRemoving(true)}
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Remove deployment
+          </Button>
+        )
+      }
       hero={
         <DetailHero
           title={`${d.blueprint_name} at ${d.site.name}`}
+          badges={<DeploymentStateBadge state={d.state} />}
           subtitle={d.summary_text}
         />
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        ...(d.state === "applied"
+          ? [{ value: "compare", label: "Compare" }]
+          : []),
         { value: "yaml", label: "YAML" },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -106,6 +140,11 @@ function Body({ d }: { d: BlueprintDeployment }) {
       tab={tab}
       onTabChange={setTab}
     >
+      <RemoveDeploymentDialog
+        deployment={d}
+        open={removing}
+        onOpenChange={setRemoving}
+      />
       <DetailTab value="overview">
         <div className="grid gap-4">
           <KvCard
@@ -139,7 +178,50 @@ function Body({ d }: { d: BlueprintDeployment }) {
               },
               { label: "Location", value: d.location?.name ?? dash },
               { label: "By", value: d.created_by?.name ?? dash },
-              { label: "Deployed", value: <TimeCell iso={d.created_at} /> },
+              d.state === "planned"
+                ? { label: "Planned", value: <TimeCell iso={d.created_at} /> }
+                : {
+                    label: "Deployed",
+                    value: <TimeCell iso={d.applied_at ?? d.created_at} />,
+                  },
+              ...(pc
+                ? [
+                    {
+                      label: "Planned change",
+                      value:
+                        pc.task && pc.board ? (
+                          <Link
+                            to="/planning/$boardId/tasks/$taskId"
+                            params={{ boardId: pc.board, taskId: pc.task }}
+                            className="link"
+                          >
+                            {pc.title}
+                          </Link>
+                        ) : (
+                          <Link to="/planning" className="link">
+                            {pc.title}
+                          </Link>
+                        ),
+                    },
+                  ]
+                : []),
+              ...(d.state === "removed"
+                ? [
+                    {
+                      label: "Removed",
+                      value: (
+                        <span className="flex items-center gap-1.5 whitespace-nowrap">
+                          <TimeCell iso={d.removed_at ?? d.created_at} />
+                          {d.removed_by && (
+                            <span className="text-muted-foreground">
+                              by {d.removed_by.name}
+                            </span>
+                          )}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
               { label: "Change log", value: d.cause || dash },
             ]}
           />
@@ -157,10 +239,16 @@ function Body({ d }: { d: BlueprintDeployment }) {
             />
           )}
           {objects.length === 0 ? (
-            <EmptyState title="Made nothing." />
+            <EmptyState
+              title={
+                d.state === "planned"
+                  ? "Nothing is made until its planned change is applied."
+                  : "Made nothing."
+              }
+            />
           ) : (
             <OverviewTable
-              title="Made"
+              title="Objects"
               count={objects.length}
               columns={OBJECT_COLUMNS}
               data={objects}
@@ -169,6 +257,11 @@ function Body({ d }: { d: BlueprintDeployment }) {
           )}
         </div>
       </DetailTab>
+      {d.state === "applied" && (
+        <DetailTab value="compare">
+          <DeploymentComparePanel id={d.id} />
+        </DetailTab>
+      )}
       <DetailTab value="yaml">
         <CodeEditor
           value={d.body}

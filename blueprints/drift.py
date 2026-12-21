@@ -1,0 +1,220 @@
+"""Compare a deployment with its blueprint (docs/features/blueprints.md#compare).
+
+Read only. The deployment's stored body is rendered again with its stored
+values at its site, as a review would, but nothing runs through the create
+APIs: each rendered object is matched to the row the deployment recorded at
+the same position, and the fields the blueprint sets are compared with the
+live object. Each object is unchanged, changed (which fields, what the
+blueprint says and what is there), missing, or not visible to the caller.
+Rendered objects with no recorded row are listed as not there.
+"""
+from __future__ import annotations
+
+import ipaddress
+from types import SimpleNamespace
+
+from django.apps import apps as django_apps
+
+from . import engine, schema
+from .models import BlueprintDeployment
+
+#: Blueprint field → model attribute, where they differ.
+_ATTR = {
+    "vlan": {"vid": "vlan_id"},
+    "prefix": {"prefix": "cidr"},
+    "ip": {"address": "ip_address", "interface": "assigned_interface"},
+}
+_LABEL = {
+    "u_height": "Height", "facility_id": "Facility ID", "device_type": "Device type",
+    "rack_type": "Rack type", "vid": "VID", "mtu": "MTU", "mgmt_only": "Management only",
+    "dns_name": "DNS name", "length_unit": "Length unit", "vrf": "VRF",
+    "a": "A end", "b": "B end", "ip": "Address",
+}
+
+
+def _label(field: str) -> str:
+    return _LABEL.get(field) or field.replace("_", " ").capitalize()
+
+
+def _text(v) -> str:
+    if v is None or v == "":
+        return ""
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    return str(v)
+
+
+def _same_net(a, b) -> bool:
+    try:
+        return ipaddress.ip_network(str(a), strict=False) == ipaddress.ip_network(str(b),
+                                                                                  strict=False)
+    except ValueError:
+        return str(a) == str(b)
+
+
+def _same_host(a, b) -> bool:
+    try:
+        return ipaddress.ip_interface(str(a)).ip == ipaddress.ip_interface(str(b)).ip
+    except ValueError:
+        return str(a) == str(b)
+
+
+def _ends(cable) -> dict:
+    """``{"a": {(device id, port name)}, "b": …}`` of a live cable."""
+    out = {"a": set(), "b": set()}
+    for t in cable.terminations.all():
+        for f in schema.PORT_KINDS:
+            if getattr(t, f"{f}_id", None):
+                port = getattr(t, f)
+                out[t.end.lower()].add((port.device_id, port.name, f))
+    return out
+
+
+def _port_text(dev_name, port) -> str:
+    return f"{dev_name} {port}".strip()
+
+
+def _compare(step, obj, made) -> list[dict]:
+    """The fields of ``step`` that differ on ``obj``."""
+    kind = step.kind
+    changes = []
+    catalogs = engine._catalogs()
+    for fname, ftype in schema.KINDS[kind].items():
+        want = step.fields.get(fname)
+        if want is None:
+            continue
+        attr = _ATTR.get(kind, {}).get(fname, fname)
+        expected, actual, same = _text(want), "", True
+        if ftype.startswith("catalog:"):
+            live = getattr(obj, attr, None)
+            text_key = catalogs[ftype[8:]][1]
+            same = live is not None and (str(live.pk) == str(want)
+                                         or str(getattr(live, text_key, "")) == str(want))
+            actual = engine._display(live) if live is not None else ""
+        elif ftype.startswith("ref:"):
+            target = made.get(want)
+            live = getattr(obj, attr, None)
+            same = target is not None and live is not None and live.pk == target.pk
+            expected = engine._display(target) if target is not None else want
+            actual = engine._display(live) if live is not None else ""
+        elif ftype == "iface":
+            dev = made.get(want["device"])
+            live = obj.assigned_interface
+            same = (dev is not None and live is not None and live.device_id == dev.pk
+                    and live.name == want["name"])
+            expected = _port_text(dev.name if dev else want["device"], want["name"])
+            actual = _port_text(live.device.name, live.name) if live is not None else ""
+        elif ftype == "end":
+            dev = made.get(want["device"])
+            live = _ends(obj)[fname]
+            same = dev is not None and (dev.pk, want["port"], want.get("kind", "interface")) \
+                in live and len(live) == 1
+            expected = _port_text(dev.name if dev else want["device"], want["port"])
+            names = {}
+            if live:
+                from api.models import Device
+
+                names = dict(Device.objects.filter(pk__in={d for d, _, _ in live})
+                             .values_list("pk", "name"))
+            actual = ", ".join(sorted(_port_text(names.get(d, ""), p) for d, p, _ in live))
+        else:
+            live = getattr(obj, attr, None)
+            actual = _text(live)
+            if kind == "prefix" and fname == "prefix":
+                same = _same_net(live, want)
+            elif kind == "ip" and fname == "address":
+                same = _same_host(live, want)
+                actual = _text(getattr(obj, "cidr", None) or live)
+            elif ftype in ("int", "num"):
+                try:
+                    same = live is not None and float(live) == float(want)
+                except (TypeError, ValueError):
+                    same = False
+            else:
+                same = (live if live is not None else "") == want or _text(live) == _text(want)
+        if not same:
+            changes.append({"field": fname, "label": _label(fname),
+                            "expected": expected, "actual": actual})
+    return changes
+
+
+def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
+    from auth_api.rbac import ViewableRows
+
+    base = {"state": deployment.state, "deployed_version": deployment.blueprint_version,
+            "blueprint_version": deployment.blueprint.version if deployment.blueprint else None,
+            "objects": [], "not_made": [], "counts": {}, "differs": False}
+    if deployment.state == BlueprintDeployment.PLANNED:
+        return {**base, "ok": False, "error": "Nothing was made yet: the deployment is planned."}
+    if deployment.state == BlueprintDeployment.REMOVED:
+        return {**base, "ok": False, "error": "This deployment was removed."}
+    steps, _values, errors, value_errors, _lookup = engine._prepare(
+        request, tenant, SimpleNamespace(body=deployment.body), deployment.site,
+        deployment.location, deployment.values)
+    if errors or value_errors:
+        first = errors[0]["message"] if errors else next(iter(value_errors.values()))
+        return {**base, "ok": False, "error": f"The blueprint no longer renders: {first}"}
+
+    rows = {r.position: r for r in deployment.items.all()}
+    by_type: dict[str, list] = {}
+    for r in rows.values():
+        by_type.setdefault(r.object_type, []).append(r.object_id)
+    live = {}
+    for label, ids in by_type.items():
+        try:
+            model = django_apps.get_model(label)
+        except (LookupError, ValueError):
+            continue
+        for obj in model._default_manager.filter(pk__in=ids):
+            live[obj.pk] = obj
+    viewable = ViewableRows(request.user, tenant)
+    for label, ids in by_type.items():
+        viewable.prime(label.split(".")[-1], ids)
+
+    made = {}
+    for r in rows.values():
+        if r.ref and r.object_id in live:
+            made[r.ref] = live[r.object_id]
+
+    counts = {"unchanged": 0, "changed": 0, "missing": 0, "hidden": 0, "not_made": 0}
+    out, not_made = [], []
+    for pos, step in enumerate(steps):
+        r = rows.get(pos)
+        if r is None or r.kind != step.kind:
+            name = str(step.fields.get("name") or step.fields.get("address")
+                       or step.fields.get("prefix") or schema.KIND_LABELS[step.kind][0])
+            not_made.append({"kind": step.kind, "name": name})
+            counts["not_made"] += 1
+            continue
+        obj = live.get(r.object_id)
+        visible = viewable.may_view(r.object_type.split(".")[-1], r.object_id)
+        row = {"key": str(r.pk), "kind": r.kind, "object_type": r.object_type, "role": r.role,
+               "id": str(r.object_id) if visible and obj is not None else None,
+               "name": r.name if visible else "Not visible to you", "changes": []}
+        if not visible:
+            row["state"] = "hidden"
+        elif obj is None:
+            row["state"] = "missing"
+        else:
+            row["changes"] = _compare(step, obj, made)
+            row["state"] = "changed" if row["changes"] else "unchanged"
+        counts[row["state"]] += 1
+        out.append(row)
+    return {**base, "ok": True, "error": "", "objects": out, "not_made": not_made,
+            "counts": counts,
+            "differs": bool(counts["changed"] or counts["missing"] or counts["not_made"])}
+
+
+def differing(request, tenant, deployments) -> list[str]:
+    """Ids of the applied deployments that differ from their blueprint."""
+    out = []
+    for d in deployments:
+        if d.state != BlueprintDeployment.APPLIED:
+            continue
+        result = compare(request, tenant, d)
+        if result["ok"] and result["differs"]:
+            out.append(str(d.pk))
+    return out
+
+
+__all__ = ["compare", "differing"]
