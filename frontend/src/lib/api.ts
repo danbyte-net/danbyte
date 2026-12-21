@@ -18129,6 +18129,65 @@ export interface ServiceNowImportSetup {
     column: string
     rule: ServiceNowRule
   }[]
+  /** ServiceNow columns brought over into device custom fields. */
+  columns: {
+    column: string
+    label: string
+    rule: ServiceNowRule
+    custom_field: ServiceNowCustomField
+    /** Values a run met that are no choice of the field yet. */
+    new_choices: string[]
+  }[]
+}
+
+export interface ServiceNowCustomField {
+  id: string
+  key: string
+  label: string
+  type: string
+  choices: string[]
+  /** Applies to devices already. */
+  device: boolean
+}
+
+/** One column the Fields step offers. */
+export interface ServiceNowFieldColumn {
+  name: string
+  label: string
+  /** ServiceNow's type; blank when the definitions are not readable. */
+  type: string
+  reference: string
+  tables: string[]
+  samples: string[]
+  /** Choice labels: ServiceNow's list, else samples, plus values runs met. */
+  choices: string[]
+  /** The Danbyte type it most likely is. */
+  guess: string
+  /** Key for a new field: free in the tenant. */
+  key: string
+  /** The custom field it most likely goes into. */
+  match: string | null
+}
+
+/** GET /api/servicenow-connections/<id>/fields/?table=… */
+export interface ServiceNowFields {
+  definitions_read: boolean
+  unreadable: string[]
+  columns: ServiceNowFieldColumn[]
+  custom_fields: ServiceNowCustomField[]
+  types: { value: string; label: string }[]
+}
+
+/** What saving the setup does to one custom field. */
+export interface ServiceNowFieldPlan {
+  column: string
+  key: string
+  label: string
+  type: string
+  action: "create" | "extend" | "use"
+  /** A new field's choices, or the ones an existing field gains. */
+  choices: string[]
+  adds_device: boolean
 }
 
 export interface ServiceNowLocation {
@@ -18156,6 +18215,8 @@ export interface ServiceNowPreviewRow {
   device_type: string
   model: string
   fields: string[]
+  /** Custom-field values a new device gets. */
+  custom: { label: string; value: string }[]
 }
 
 export interface ServiceNowUnmatchedModel {
@@ -18177,6 +18238,9 @@ export interface ServiceNowPreview {
   stopped: boolean
   truncated: boolean
   unmatched_models: ServiceNowUnmatchedModel[]
+  custom_fields: ServiceNowFieldPlan[]
+  /** Values per field label that are no choice yet. */
+  new_choices: Record<string, string[]>
   rows: ServiceNowPreviewRow[]
 }
 
@@ -18211,7 +18275,11 @@ export interface ServiceNowChange {
   /** The site that has to be accepted before this device. */
   waits_for: string
   missing_since: string | null
-  values: Record<string, { value: string; label: string } | undefined>
+  /** Keys `cf:<key>` are custom fields; `field` is their label. */
+  values: Record<
+    string,
+    { value: string; label: string; field?: string } | undefined
+  >
   entries: ServiceNowEntry[]
   candidates: { id: string; name: string }[]
   /** Names what was shown; an accept sends it back. */

@@ -148,7 +148,8 @@ class ServiceNowConnectionViewSet(
     serializer_class = ServiceNowConnectionSerializer
     # Columns carry live values out of ServiceNow, read with the stored login:
     # more than seeing that a connection exists.
-    rbac_action_map = {"columns": "change", "setup": "change", "locations": "change"}
+    rbac_action_map = {"columns": "change", "setup": "change", "locations": "change",
+                       "fields": "change"}
 
     def get_permissions(self):
         if self.action == "setup_script":

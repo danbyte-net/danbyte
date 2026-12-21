@@ -378,6 +378,8 @@ function Facts({ change: c }: { change: ServiceNowChange }) {
   add("Manufacturer", c.info.manufacturer)
   add("Model", c.info.model)
   for (const [field, label] of VALUE_LABELS) add(label, c.values[field]?.label)
+  for (const [field, v] of Object.entries(c.values))
+    if (field.startsWith("cf:") && v) add(v.field ?? field.slice(3), v.label)
   add("Class", c.info.class)
   add("Status", c.info.status)
   if (c.kind === "missing") {

@@ -274,6 +274,7 @@ AUDITED_MODELS = [
     "integrations.ServiceNowConnection",
     "integrations.ServiceNowLocationMap",
     "integrations.ServiceNowFieldMap",
+    "integrations.ServiceNowColumnMap",
     "integrations.ServiceNowLink",
     "integrations.IntegrationSettings",
     "integrations.DhcpScope",

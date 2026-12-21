@@ -73,6 +73,13 @@ def _coerce(d: CustomField, raw, tenant):
     return True, raw, ""
 
 
+def coerce_value(definition: CustomField, raw, tenant):
+    """``(ok, value, error)`` for one value of one field, as a form write
+    would store it. For callers that hold values from elsewhere, such as an
+    import, and must check them before they write."""
+    return _coerce(definition, raw, tenant)
+
+
 def clean_custom_fields(tenant, model_slug: str, value):
     """Validate ``value`` against the tenant's defs for ``model_slug``.
 

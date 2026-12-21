@@ -1733,6 +1733,48 @@ class ServiceNowFieldMap(TimestampedModel):
         return f"{self.field}: {self.get_rule_display()}"
 
 
+class ServiceNowColumnMap(TimestampedModel):
+    """A ServiceNow column brought over into a device custom field.
+
+    ``rule`` says who is right when both sides have a value, as for the
+    device fields. ``new_choices`` are values a run met that are no choice
+    of the field yet: the Fields step proposes them.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_columns"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="column_maps"
+    )
+    column = models.CharField(max_length=160)
+    #: ServiceNow's label of the column.
+    label = models.CharField(max_length=128, blank=True, default="")
+    custom_field = models.ForeignKey(
+        "customization.CustomField", on_delete=models.CASCADE, related_name="+"
+    )
+    rule = models.CharField(
+        max_length=10, choices=ServiceNowFieldMap.RULE_CHOICES,
+        default=ServiceNowFieldMap.KEEP,
+    )
+    new_choices = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["column"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "column"], name="uniq_servicenow_column"
+            ),
+            models.UniqueConstraint(
+                fields=["connection", "custom_field"], name="uniq_servicenow_column_field"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.label or self.column
+
+
 class ServiceNowLink(TimestampedModel):
     """Which device a ServiceNow record is.
 

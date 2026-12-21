@@ -331,6 +331,7 @@ function previewDetail(r: ServiceNowPreviewRow): string {
     r.reason,
     r.device && r.device.name !== r.name ? r.device.name : "",
     r.fields.join(", "),
+    ...r.custom.map((c) => `${c.label}: ${c.value}`),
     ...r.notes,
   ]
     .filter(Boolean)

@@ -17,6 +17,7 @@ from auth_api import rbac
 
 from .models import ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
 from .servicenow_fields import (
+    CF_PREFIX,
     DEVICE_COLUMNS,
     compare,
     device_sides,
@@ -85,7 +86,28 @@ def shown_version(change, entries=None) -> str:
 
 
 def rules_of(conn) -> dict:
-    return dict(conn.field_maps.values_list("field", "rule"))
+    """Who is right per field: device fields, then custom fields."""
+    rules = dict(conn.field_maps.values_list("field", "rule"))
+    rules.update({
+        f"{CF_PREFIX}{key}": rule
+        for key, rule in conn.column_maps.values_list("custom_field__key", "rule")
+    })
+    return rules
+
+
+def _custom_values(tenant, values: dict) -> dict:
+    """The custom-field values among ``values`` (``{compared key: text}``),
+    checked and typed by the field definitions as they are now."""
+    from customization.cf_validation import clean_custom_field_patch
+
+    given = {k[len(CF_PREFIX):]: v for k, v in values.items() if k.startswith(CF_PREFIX)}
+    if not given:
+        return {}
+    sets, _clears, errors = clean_custom_field_patch(tenant, "device", given)
+    if errors:
+        key, message = next(iter(errors.items()))
+        raise Refused(f"Custom field {key}: {message}")
+    return sets
 
 
 def refresh(change, rules: dict) -> None:
@@ -219,6 +241,7 @@ def _new(change, how: _Accept) -> str:
     if how.user is not None and not rbac.has_action(how.user, tenant, "device", "add"):
         raise Refused("You may not add devices.")
     _free_name(tenant, values["name"]["value"])
+    custom = _custom_values(tenant, {k: v["value"] for k, v in values.items()})
     status = resolve_status(tenant, "active", "device")
     data = {
         "name": values["name"]["value"],
@@ -239,7 +262,8 @@ def _new(change, how: _Accept) -> str:
     if "primary_ip" in values:
         address = _address_row(change.connection, values["primary_ip"]["value"], None, how)
     # With its address in one save, so the change log has one entry for it.
-    device = ser.save(tenant=tenant, **({"primary_ip": address} if address else {}))
+    device = ser.save(tenant=tenant, **({"primary_ip": address} if address else {}),
+                      **({"custom_fields": custom} if custom else {}))
     materialize_device_components(device)
     if address is not None:
         address.assigned_device = device
@@ -295,9 +319,10 @@ def _device(change, how: _Accept) -> str:
     if take:
         if "name" in take:
             _free_name(tenant, take["name"], device.pk)
+        custom = _custom_values(tenant, take)
         data = {
             f"{f}_id" if f in ("site", "device_type", "primary_ip") else f: v
-            for f, v in take.items()
+            for f, v in take.items() if not f.startswith(CF_PREFIX)
         }
         if "primary_ip" in take:
             address = _address_row(change.connection, take["primary_ip"], device, how)
@@ -307,7 +332,9 @@ def _device(change, how: _Accept) -> str:
             data["primary_ip_id"] = address.pk
         ser = DeviceSerializer(device, data=data, partial=True, context=how.context)
         ser.is_valid(raise_exception=True)
-        device = ser.save()
+        # Only the fields sent change; other custom values stay as they are.
+        device = ser.save(**({"custom_fields": {**(device.custom_fields or {}), **custom}}
+                             if custom else {}))
         _require(how.user, tenant, "device", "change", device,
                  "The device would move outside your permission scope.")
     _store_link(change, device, change.detail.get("matched_by") or "", kept)
