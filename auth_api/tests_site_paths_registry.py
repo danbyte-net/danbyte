@@ -249,6 +249,7 @@ MODULE_TYPE_LOCALITY = importlib.import_module(
 DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
 LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
 BLUEPRINTS = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
+STATIONS = importlib.import_module("auth_api.migrations.0069_site_roles_stations")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -368,7 +369,8 @@ class SiteRoleUpgradeTests(TestCase):
             | set(PATHWAYS.NEW_TYPES)
             | set(CABLE_WAYS.NEW_TYPES)
             | set(DELIVERIES.NEW_TYPES)
-            | set(BLUEPRINTS.NEW_TYPES),
+            | set(BLUEPRINTS.NEW_TYPES)
+            | set(STATIONS.NEW_TYPES),
             set(site_role_types()),
         )
         self.assertEqual(
@@ -1117,6 +1119,34 @@ class SiteRoleBlueprintUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
             self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
             self.assertNotIn("deploy", perm.actions)
         self.assertEqual(custom.object_types, ["device", "prefix"])
+
+
+class SiteRoleStationUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0069 gives the site roles PLC stations, after every role migration
+    before it - blueprints included - has run."""
+
+    def test_roles_gain_stations(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS):
+            mod.forwards(django_apps, None)
+        STATIONS.forwards(django_apps, None)
+        STATIONS.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("station", view.object_types)
+        self.assertIn("station", edit.object_types)
+        for perm in (view, edit):
+            self.assertEqual(len(perm.object_types), len(set(perm.object_types)))
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(BLUEPRINTS.KNOWN, STATIONS.KNOWN)
+        self.assertIn("station", STATIONS.KNOWN)
+
 
 def _generic_link_models():
     """Every model that names its object generically by ``object_id``."""

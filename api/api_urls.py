@@ -376,6 +376,7 @@ from .viewsets import (
     TunnelTerminationViewSet,
     TunnelViewSet,
     VirtualChassisViewSet,
+    StationViewSet,
     VirtualDiskViewSet,
     VirtualMachineGroupViewSet,
     VirtualMachineViewSet,
@@ -435,6 +436,7 @@ router.register(r"tunnel-terminations", TunnelTerminationViewSet, basename="tunn
 router.register(r"l2vpns",        L2VPNViewSet,       basename="l2vpn")
 router.register(r"l2vpn-terminations", L2VPNTerminationViewSet, basename="l2vpn-termination")
 router.register(r"virtual-chassis", VirtualChassisViewSet, basename="virtual-chassis")
+router.register(r"stations", StationViewSet, basename="station")
 router.register(r"power-panels",  PowerPanelViewSet,  basename="power-panel")
 router.register(r"power-feeds",   PowerFeedViewSet,   basename="power-feed")
 router.register(r"cooling-sources", CoolingSourceViewSet, basename="cooling-source")
