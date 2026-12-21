@@ -6,6 +6,9 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
+  ServiceNowCustomField,
+  ServiceNowFieldColumn,
+  ServiceNowFields,
   ServiceNowImportSetup,
   ServiceNowLocation,
   ServiceNowPreview,
@@ -35,16 +38,17 @@ import {
   buildServiceNowModelColumns,
   buildServiceNowPreviewColumns,
 } from "@/components/columns/servicenow-import-columns"
+import {
+  SERVICENOW_RULES as RULES,
+  addedChoices,
+  buildServiceNowFieldMapColumns,
+  buildServiceNowFieldPlanColumns,
+} from "@/components/columns/servicenow-field-columns"
+import type { PickedColumn } from "@/components/columns/servicenow-field-columns"
 import { refreshServiceNow } from "./change-dialog"
 import { usePickerOptions } from "./use-picker-options"
 
 const STEPS = ["What to import", "Sites", "Fields", "Preview"] as const
-
-const RULES: { value: ServiceNowRule; label: string }[] = [
-  { value: "danbyte", label: "Keep Danbyte" },
-  { value: "servicenow", label: "Use ServiceNow" },
-  { value: "merge", label: "Merge" },
-]
 
 interface PickedTable {
   table: string
@@ -58,6 +62,25 @@ interface Place {
   create: boolean
 }
 type Places = Partial<Record<string, Place>>
+type Picked = Partial<Record<string, PickedColumn>>
+
+/** A column as a first setup ticks it: the instance's own columns that
+ * have values, into the field they most likely are. */
+function suggested(
+  c: ServiceNowFieldColumn,
+  fields: ServiceNowCustomField[]
+): PickedColumn {
+  const target = fields.find((f) => f.id === c.match)
+  return {
+    column: c.name,
+    label: c.label,
+    rule: "danbyte",
+    field: target?.id ?? null,
+    key: c.key,
+    type: target?.type ?? c.guess,
+    choices: c.choices,
+  }
+}
 
 /** The four steps before a first import: what, which locations are sites,
  * who is right per field, and a dry run. */
@@ -146,6 +169,49 @@ function Wizard({
     [setup, locations.data]
   )
   const places = edited ?? initial
+
+  const tableNames = tables.map((t) => t.table)
+  const fieldsQ = useQuery({
+    queryKey: ["servicenow-fields", id, tableNames],
+    queryFn: () =>
+      api<ServiceNowFields>(
+        `/api/servicenow-connections/${id}/fields/?${new URLSearchParams(
+          tableNames.map((t) => ["table", t])
+        )}`
+      ),
+    enabled: step >= 2 && tableNames.length > 0,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+  const [editedCols, setEditedCols] = useState<Picked | null>(null)
+  const initialCols = useMemo<Picked>(() => {
+    const offered = new Map(
+      (fieldsQ.data?.columns ?? []).map((c) => [c.name, c])
+    )
+    if (setup.setup_at)
+      return Object.fromEntries(
+        setup.columns.map((m) => [
+          m.column,
+          {
+            column: m.column,
+            label: m.label,
+            rule: m.rule,
+            field: m.custom_field.id,
+            key: m.custom_field.key,
+            type: m.custom_field.type,
+            choices: offered.get(m.column)?.choices ?? m.new_choices,
+          },
+        ])
+      )
+    return Object.fromEntries(
+      [...offered.values()]
+        .filter((c) => c.name.startsWith("u_") && c.samples.length > 0)
+        .map((c) => [c.name, suggested(c, fieldsQ.data?.custom_fields ?? [])])
+    )
+  }, [setup, fieldsQ.data])
+  const picked = editedCols ?? initialCols
+
   const body = () =>
     JSON.stringify({
       tables,
@@ -154,6 +220,15 @@ function Wizard({
         ...p,
       })),
       rules,
+      columns: Object.values(picked).map((p) => ({
+        column: p!.column,
+        label: p!.label,
+        rule: p!.rule,
+        choices: p!.choices,
+        ...(p!.field
+          ? { custom_field: p!.field }
+          : { create: { key: p!.key, label: p!.label, type: p!.type } }),
+      })),
     })
 
   const preview = useMutation({
@@ -238,7 +313,19 @@ function Wizard({
           />
         ))}
       {step === 2 && (
-        <FieldsStep fields={setup.fields} rules={rules} onChange={setRules} />
+        <FieldsStep fields={setup.fields} rules={rules} onChange={setRules}>
+          {fieldsQ.isPending ? (
+            <Loading />
+          ) : fieldsQ.isError ? (
+            <QueryError error={fieldsQ.error} />
+          ) : (
+            <CustomFieldsStep
+              data={fieldsQ.data}
+              picked={picked}
+              onChange={setEditedCols}
+            />
+          )}
+        </FieldsStep>
       )}
       {step === 3 &&
         (preview.isError ? (
@@ -491,6 +578,124 @@ function FieldsStep({
   fields,
   rules,
   onChange,
+  children,
+}: {
+  fields: ServiceNowImportSetup["fields"]
+  rules: Record<string, ServiceNowRule>
+  onChange: (v: Record<string, ServiceNowRule>) => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="space-y-5">
+      <Section title="Device fields">
+        <DeviceFields fields={fields} rules={rules} onChange={onChange} />
+      </Section>
+      {children}
+    </div>
+  )
+}
+
+function CustomFieldsStep({
+  data,
+  picked,
+  onChange,
+}: {
+  data: ServiceNowFields
+  picked: Picked
+  onChange: (v: Picked) => void
+}) {
+  // Ticked columns the tables no longer offer stay listed, to be unticked.
+  const rows = useMemo<ServiceNowFieldColumn[]>(() => {
+    const known = new Set(data.columns.map((c) => c.name))
+    const gone = Object.values(picked)
+      .filter((p) => !known.has(p!.column))
+      .map((p) => ({
+        name: p!.column,
+        label: p!.label || p!.column,
+        type: "-",
+        reference: "",
+        tables: [],
+        samples: [],
+        choices: p!.choices,
+        guess: p!.type,
+        key: p!.key,
+        match: p!.field,
+      }))
+    return [...gone, ...data.columns]
+  }, [data, picked])
+  const columns = useMemo(
+    () =>
+      buildServiceNowFieldMapColumns({
+        picked,
+        fields: data.custom_fields,
+        types: data.types,
+        onPick: (c, on) => {
+          const next = { ...picked }
+          if (on) next[c.name] = suggested(c, data.custom_fields)
+          else delete next[c.name]
+          onChange(next)
+        },
+        onChange: (column, patch) => {
+          const p = picked[column]
+          if (p) onChange({ ...picked, [column]: { ...p, ...patch } })
+        },
+      }),
+    [picked, data, onChange]
+  )
+  const ticked = Object.values(picked)
+  const made = ticked.filter((p) => !p!.field).length
+  const choices = ticked.reduce(
+    (n, p) => n + (p!.field ? addedChoices(p!, data.custom_fields).length : 0),
+    0
+  )
+  return (
+    <Section
+      title="Custom fields"
+      count={ticked.length}
+      badge={
+        <span className="flex items-center gap-1.5">
+          {made > 0 && (
+            <Badge variant="secondary">
+              {made} new {made === 1 ? "field" : "fields"}
+            </Badge>
+          )}
+          {choices > 0 && (
+            <Badge variant="secondary">
+              {choices} new {choices === 1 ? "choice" : "choices"}
+            </Badge>
+          )}
+          {!data.definitions_read && (
+            <Badge variant="warning">Definitions not readable</Badge>
+          )}
+          {data.unreadable.length > 0 && (
+            <Badge variant="warning">
+              Not readable: {data.unreadable.join(", ")}
+            </Badge>
+          )}
+        </span>
+      }
+    >
+      {rows.length === 0 ? (
+        <EmptyState title="No columns." />
+      ) : (
+        <DataTable
+          data={rows}
+          columns={columns}
+          flexColumn="samples"
+          tableId="servicenow-field-map"
+          embedded
+          searchable
+          searchPlaceholder="Filter columns…"
+        />
+      )}
+    </Section>
+  )
+}
+
+function DeviceFields({
+  fields,
+  rules,
+  onChange,
 }: {
   fields: ServiceNowImportSetup["fields"]
   rules: Record<string, ServiceNowRule>
@@ -528,6 +733,10 @@ function FieldsStep({
 function PreviewStep({ preview: p }: { preview: ServiceNowPreview }) {
   const columns = useMemo(() => buildServiceNowPreviewColumns(), [])
   const models = useMemo(() => buildServiceNowModelColumns(), [])
+  const plan = useMemo(
+    () => buildServiceNowFieldPlanColumns(p.new_choices),
+    [p.new_choices]
+  )
   const kinds = ["new", "link", "ambiguous", "skipped"] as const
   return (
     <div className="space-y-4">
@@ -568,6 +777,17 @@ function PreviewStep({ preview: p }: { preview: ServiceNowPreview }) {
           searchable
           searchPlaceholder="Filter records…"
         />
+      )}
+      {p.custom_fields.length > 0 && (
+        <Section title="Custom fields" count={p.custom_fields.length}>
+          <DataTable
+            data={p.custom_fields}
+            columns={plan}
+            flexColumn="detail"
+            tableId="servicenow-field-plan"
+            embedded
+          />
+        </Section>
       )}
       {p.unmatched_models.length > 0 && (
         <Section title="Unmatched models" count={p.unmatched_models.length}>

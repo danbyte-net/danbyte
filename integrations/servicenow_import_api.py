@@ -12,15 +12,17 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
-from rest_framework.exceptions import MethodNotAllowed
+from rest_framework.exceptions import MethodNotAllowed, PermissionDenied
 from rest_framework.response import Response
 
 from api.models import Device, DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from customization.models import CUSTOM_FIELD_TYPES, CustomField
 
 from . import servicenow_apply as apply_
+from . import servicenow_custom as custom
 from .models import (
     ServiceNowChange,
     ServiceNowConnection,
@@ -31,12 +33,13 @@ from .models import (
 from .servicenow_client import (
     ServiceNowClient,
     ServiceNowError,
+    list_columns,
     record_url,
     valid_sys_id,
     valid_table,
 )
-from .servicenow_fields import FIELDS, KEEP, TypeIndex, clean
-from .servicenow_plan import ImportConfig, LocationTree, Place, Planner
+from .servicenow_fields import CF_PREFIX, FIELDS, KEEP, TypeIndex, clean
+from .servicenow_plan import UNREADABLE, ImportConfig, LocationTree, Place, Planner
 from .servicenow_sync import enqueue, skip_reason
 from .toggles import IntegrationToggleMixin
 
@@ -100,11 +103,71 @@ class _PlaceSerializer(serializers.Serializer):
         return attrs
 
 
+def visible_fields(request, tenant):
+    """The custom fields the reader may see that a column can go into."""
+    return rbac.restrict_queryset(
+        CustomField.objects.filter(tenant=tenant, type__in=custom.TARGET_TYPES),
+        request.user, tenant, "customfield", "view")
+
+
+class _NewFieldSerializer(serializers.Serializer):
+    key = serializers.SlugField(max_length=64)
+    label = serializers.CharField(max_length=128)
+    type = serializers.ChoiceField(choices=custom.TYPES)
+
+
+class _ColumnSerializer(serializers.Serializer):
+    column = serializers.RegexField(r"^[a-z][a-z0-9_]{0,159}$", max_length=160)
+    label = serializers.CharField(max_length=128, required=False, allow_blank=True)
+    rule = serializers.ChoiceField(
+        choices=ServiceNowFieldMap.RULE_CHOICES, required=False, default=KEEP)
+    custom_field = TenantScopedPrimaryKeyRelatedField(
+        queryset=CustomField.objects.all(), required=False, allow_null=True)
+    create = _NewFieldSerializer(required=False, allow_null=True)
+    #: ServiceNow's choice labels. A select field gains the ones it lacks.
+    choices = serializers.ListField(
+        child=serializers.CharField(max_length=255, allow_blank=True), required=False,
+        max_length=custom.MAX_CHOICES)
+
+    def validate_column(self, value):
+        if value in custom.TAKEN:
+            raise serializers.ValidationError("This column is imported already.")
+        return value
+
+    def validate_label(self, value):
+        return clean(value, 128)
+
+    def validate(self, attrs):
+        target, made = attrs.get("custom_field"), attrs.get("create")
+        if bool(target) == bool(made):
+            raise serializers.ValidationError("Pick a custom field, or create one.")
+        if target is not None:
+            request = self.context["request"]
+            if not visible_fields(request, target.tenant).filter(pk=target.pk).exists():
+                raise serializers.ValidationError({"custom_field": "Unknown custom field."})
+        if made and made["type"] == "select" and not any(
+            c.strip() for c in attrs.get("choices") or []
+        ):
+            raise serializers.ValidationError(
+                {"choices": "A choice field needs at least one choice."})
+        return attrs
+
+
 class ImportSetupSerializer(serializers.Serializer):
     tables = _TableSerializer(many=True, allow_empty=False, max_length=MAX_TABLES)
     locations = _PlaceSerializer(many=True, required=False, max_length=MAX_PLACES)
     rules = serializers.DictField(
         child=serializers.ChoiceField(choices=ServiceNowFieldMap.RULE_CHOICES), required=False)
+    columns = _ColumnSerializer(many=True, required=False, max_length=custom.MAX_COLUMNS)
+
+    def validate_columns(self, value):
+        if len({c["column"] for c in value}) != len(value):
+            raise serializers.ValidationError("A column is listed twice.")
+        targets = [c["custom_field"].pk if c.get("custom_field") else c["create"]["key"]
+                   for c in value]
+        if len(set(targets)) != len(targets):
+            raise serializers.ValidationError("Two columns go into one custom field.")
+        return value
 
     def validate_tables(self, value):
         if len({t["table"] for t in value}) != len(value):
@@ -138,6 +201,8 @@ class ImportSetupSerializer(serializers.Serializer):
                                    p["create"])
                 for p in data.get("locations") or []
             },
+            columns=[custom.draft_spec(self.context["tenant"], c)
+                     for c in data.get("columns") or []],
         )
 
 
@@ -156,14 +221,33 @@ def setup_payload(conn) -> dict:
             {"field": f, "label": label, "column": column, "rule": rules.get(f, KEEP)}
             for f, (label, column) in FIELDS.items()
         ],
+        "columns": [
+            {"column": m.column, "label": m.label, "rule": m.rule,
+             "custom_field": custom.field_row(m.custom_field), "new_choices": m.new_choices}
+            for m in conn.column_maps.select_related("custom_field")
+        ],
     }
 
 
+def check_field_rights(request, tenant, config: ImportConfig) -> None:
+    """Making a custom field takes the right to add one for the whole tenant;
+    adding choices or devices to one takes the right to change it."""
+    for spec in config.columns:
+        if spec.creating:
+            if not rbac.has_unscoped_action(request.user, tenant, "customfield", "add"):
+                raise PermissionDenied(f"You may not add custom fields: {spec.field.label}.")
+        elif (spec.new_choices or spec.adds_device) and not rbac.can_act_on(
+            request.user, tenant, "customfield", "change", spec.field
+        ):
+            raise PermissionDenied(f"You may not change the custom field {spec.field.label}.")
+
+
 @transaction.atomic
-def save_setup(conn, config: ImportConfig) -> None:
+def save_setup(conn, config: ImportConfig, request=None) -> None:
     """Store the setup. The next run starts over as a first one: it reads
     everything, and what it proposes waits for a person in every mode."""
     conn = ServiceNowConnection.objects.select_for_update().get(pk=conn.pk)
+    custom.save_fields(conn, config.columns, request)
     old = {m.sys_id: m for m in conn.location_maps.all()}
     for m in old.values():
         if m.sys_id not in config.places:
@@ -202,13 +286,51 @@ class ServiceNowImportActions:
         field. ``PUT`` replaces all of it and queues a first run."""
         conn = self.get_object()
         if request.method == "PUT":
-            ser = ImportSetupSerializer(data=request.data, context={"request": request})
+            ser = ImportSetupSerializer(
+            data=request.data, context={"request": request, "tenant": conn.tenant})
             ser.is_valid(raise_exception=True)
-            save_setup(conn, ser.config())
+            config = ser.config()
+            check_field_rights(request, conn.tenant, config)
+            save_setup(conn, config, request)
             conn.refresh_from_db()
             queued = not skip_reason(conn) and enqueue(conn.pk, full=True)
             return Response({**setup_payload(conn), "queued": queued})
         return Response(setup_payload(conn))
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"])
+    def fields(self, request, pk=None):
+        """The columns of the ``?table=`` tables that can go into custom
+        fields, each with a guessed type and the field it most likely goes
+        into, and the custom fields there are."""
+        conn = self.get_object()
+        tables = list(dict.fromkeys(request.query_params.getlist("table")))
+        if not tables or len(tables) > MAX_TABLES or any(
+            not valid_table(t) or not t.startswith(("cmdb_ci_", "u_", "x_")) for t in tables
+        ):
+            raise serializers.ValidationError({"table": "Give the CI tables to import."})
+        reads, unreadable = [], []
+        try:
+            with ServiceNowClient(conn) as client:
+                for table in tables:
+                    try:
+                        reads.append(list_columns(client, table))
+                    except ServiceNowError as exc:
+                        if exc.code not in UNREADABLE:
+                            raise
+                        unreadable.append(table)
+        except ServiceNowError as exc:
+            return _remote_error(exc)
+        fields = list(visible_fields(request, conn.tenant).order_by("label"))
+        maps = {m.column: m for m in conn.column_maps.select_related("custom_field")}
+        return Response({
+            "definitions_read": bool(reads) and all(r["definitions_read"] for r in reads),
+            "unreadable": unreadable,
+            "columns": custom.suggestions(reads, fields, maps),
+            "custom_fields": [custom.field_row(cf) for cf in fields],
+            "types": [{"value": t, "label": dict(CUSTOM_FIELD_TYPES)[t]}
+                      for t in custom.TYPES],
+        })
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
@@ -239,7 +361,8 @@ class ServiceNowImportActions:
     def preview(self, request, pk=None):
         """What a first run with this setup would propose. Writes nothing."""
         conn = self.get_object()
-        ser = ImportSetupSerializer(data=request.data, context={"request": request})
+        ser = ImportSetupSerializer(
+            data=request.data, context={"request": request, "tenant": conn.tenant})
         ser.is_valid(raise_exception=True)
         return _preview(conn, ser.config(), request)
 
@@ -308,6 +431,11 @@ def _preview(conn, config: ImportConfig, request) -> Response:
         "stopped": stopped,
         "truncated": len(rows) >= PREVIEW_ROWS,
         "unmatched_models": planner.unmatched_models(),
+        "custom_fields": custom.plan_rows(config.columns),
+        "new_choices": {
+            spec.field.label: sorted(planner.new_choices[spec.column])[:custom.MAX_NEW_CHOICES]
+            for spec in config.columns if planner.new_choices.get(spec.column)
+        },
         "rows": [_preview_row(o, planner, devices) for o in rows],
     })
 
@@ -325,6 +453,11 @@ def _preview_row(o, planner, devices) -> dict:
         "device_type": (values.get("device_type") or {}).get("label", ""),
         "model": o.record.model_name,
         "fields": [e["label"] for e in o.detail.get("entries") or []] if visible else [],
+        # ServiceNow's values; a new device gets them as they are.
+        "custom": [
+            {"label": v.get("field") or k[len(CF_PREFIX):], "value": v["label"]}
+            for k, v in values.items() if k.startswith(CF_PREFIX)
+        ] if o.kind == "new" else [],
     }
 
 

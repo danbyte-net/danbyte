@@ -28,6 +28,7 @@ from django.utils import timezone
 from .models import ServiceNowChange, ServiceNowConnection, ServiceNowLink
 from .servicenow_apply import NeedsChoice, Refused, accept
 from .servicenow_client import ServiceNowClient, ServiceNowError
+from .servicenow_custom import remember_new_choices
 from .servicenow_fields import digest
 from .servicenow_plan import ImportConfig, Planner
 from .toggles import integration_enabled
@@ -195,6 +196,7 @@ def scan(conn, *, full: bool, now) -> dict:
         drop_stale(conn, now)
     elif full:
         drop_stale(conn, now, kinds=(C.SITE,))
+    remember_new_choices(conn, planner.new_choices)
     summary = ", ".join(f"{n} {why}" for why, n in planner.skipped.most_common(5))
     conn.record_skipped(planner.skip_samples, summary=summary)
     fields = {

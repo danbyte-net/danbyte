@@ -85,10 +85,12 @@ class Record:
     __slots__ = ("sys_id", "table", "kind", "name", "serial_number", "asset_tag",
                  "description", "ip", "location", "location_name", "model",
                  "model_name", "manufacturer", "status", "status_name", "virtual",
-                 "too_long")
+                 "too_long", "extra")
 
-    def __init__(self, row: dict, table: str):
+    def __init__(self, row: dict, table: str, extra=()):
         self.table = table
+        #: ``(value, shown)`` of the columns that go into custom fields.
+        self.extra = {name: cell(row, name) for name in extra}
         self.sys_id = cell(row, "sys_id")[0]
         self.kind = clean(cell(row, "sys_class_name")[1], 100)
         self.too_long = ""
@@ -141,16 +143,34 @@ def _address(text: str) -> str:
 DEVICE_COLUMNS = (
     "id", "name", "serial_number", "asset_tag", "description", "site_id", "site__name",
     "device_type_id", "device_type__name", "primary_ip_id", "primary_ip__ip_address",
+    "custom_fields",
 )
 
+#: Key prefix of a custom field among the compared fields.
+CF_PREFIX = "cf:"
 
-def side(value, label=None, raw=None) -> dict:
+
+def side(value, label=None, raw=None, field=None) -> dict:
     """One side of a comparison. ``raw`` is what ServiceNow itself sent, so a
-    remembered choice holds until that changes - not until a mapping does."""
+    remembered choice holds until that changes - not until a mapping does.
+    ``field`` names a custom field on ServiceNow's side."""
     out = {"value": str(value or ""), "label": str(label if label is not None else value or "")}
     if raw is not None:
         out["raw"] = str(raw)
+    if field is not None:
+        out["field"] = str(field)
     return out
+
+
+def cf_text(value) -> str:
+    """A stored custom-field value as it is compared."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    return str(value)
 
 
 def device_sides(row: dict) -> dict:
@@ -163,6 +183,8 @@ def device_sides(row: dict) -> dict:
         "site": side(row["site_id"], row["site__name"] or ""),
         "device_type": side(row["device_type_id"], row["device_type__name"] or ""),
         "primary_ip": side(str(row["primary_ip__ip_address"] or "").split("/")[0]),
+        **{f"{CF_PREFIX}{k}": side(cf_text(v))
+           for k, v in (row.get("custom_fields") or {}).items()},
     }
 
 
@@ -183,9 +205,12 @@ def compare(theirs: dict, ours: dict, rules: dict, *, linking=False) -> list[dic
     offered while ``linking``, where the operator decides per field;
     ``required`` tells the ones that must be decided.
     """
+    labels = {f: label for f, (label, _column) in FIELDS.items()}
+    labels.update({f: s.get("field") or f[len(CF_PREFIX):]
+                   for f, s in theirs.items() if f.startswith(CF_PREFIX)})
     out = []
-    for field, (label, _column) in FIELDS.items():
-        their, our = theirs.get(field), ours[field]
+    for field, label in labels.items():
+        their, our = theirs.get(field), ours.get(field) or side("")
         if not their or not their["value"] or _same(field, their["value"], our["value"]):
             continue
         entry = {"field": field, "label": label, "danbyte": our, "servicenow": their}

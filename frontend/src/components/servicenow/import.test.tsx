@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
 import type {
   ServiceNowChange,
+  ServiceNowFields,
   ServiceNowImportSetup,
   ServiceNowLink,
   ServiceNowPreview,
@@ -352,6 +353,63 @@ describe("the import setup", () => {
         rule: "danbyte",
       },
     ],
+    columns: [],
+  }
+  const FIELDS: ServiceNowFields = {
+    definitions_read: true,
+    unreadable: [],
+    types: [
+      { value: "text", label: "Text" },
+      { value: "select", label: "Selection" },
+    ],
+    custom_fields: [
+      {
+        id: "cf1",
+        key: "environment",
+        label: "Environment",
+        type: "select",
+        choices: ["Test"],
+        device: true,
+      },
+    ],
+    columns: [
+      {
+        name: "u_env",
+        label: "Environment",
+        type: "choice",
+        reference: "",
+        tables: ["cmdb_ci_netgear"],
+        samples: ["Production"],
+        choices: ["Production", "Test"],
+        guess: "select",
+        key: "env",
+        match: "cf1",
+      },
+      {
+        name: "u_owner",
+        label: "Owner team",
+        type: "string",
+        reference: "",
+        tables: ["cmdb_ci_netgear"],
+        samples: ["Network"],
+        choices: [],
+        guess: "text",
+        key: "owner",
+        match: null,
+      },
+      {
+        name: "support_group",
+        label: "Support group",
+        type: "reference",
+        reference: "sys_user_group",
+        tables: ["cmdb_ci_netgear"],
+        samples: ["Network Ops"],
+        choices: [],
+        guess: "text",
+        key: "support_group",
+        match: null,
+      },
+    ],
   }
   const PREVIEW: ServiceNowPreview = {
     counts: {
@@ -369,6 +427,18 @@ describe("the import setup", () => {
     stopped: false,
     truncated: false,
     unmatched_models: [{ manufacturer: "Acme", model: "X9", count: 1 }],
+    custom_fields: [
+      {
+        column: "u_owner",
+        key: "owner",
+        label: "Owner team",
+        type: "text",
+        action: "create",
+        choices: [],
+        adds_device: false,
+      },
+    ],
+    new_choices: {},
     rows: [
       {
         sys_id: "1",
@@ -382,6 +452,7 @@ describe("the import setup", () => {
         device_type: "",
         model: "Acme X9",
         fields: [],
+        custom: [{ label: "Owner team", value: "Network" }],
       },
       {
         sys_id: "2",
@@ -395,6 +466,7 @@ describe("the import setup", () => {
         device_type: "",
         model: "",
         fields: [],
+        custom: [],
       },
     ],
   }
@@ -403,6 +475,7 @@ describe("the import setup", () => {
     const base = "/api/servicenow-connections/k1/"
     routes[`${base}setup/`] = (init) => (init ? { queued: true } : SETUP)
     routes[`${base}preview/`] = () => PREVIEW
+    routes[`${base}fields/`] = () => FIELDS
     routes[`${base}locations/`] = () => ({
       truncated: false,
       locations: [
@@ -435,9 +508,23 @@ describe("the import setup", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Create site South" }))
     expect(screen.getByText("2 of 2 are sites")).toBeTruthy()
     fireEvent.click(button(/Next/))
-    expect(screen.getByText("Keep Danbyte")).toBeTruthy()
+    expect(screen.getAllByText("Keep Danbyte").length).toBeGreaterThan(0)
+    // The instance's own columns are ticked; one goes into the field there is.
+    expect(await screen.findByText("1 new field")).toBeTruthy()
+    expect(screen.getByText("1 new choice")).toBeTruthy()
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Bring over Support group" })
+        .getAttribute("data-state")
+    ).toBe("unchecked")
+    expect(
+      apiMock.mock.calls.some(([p]) =>
+        p.startsWith(`${base}fields/?table=cmdb_ci_netgear`)
+      )
+    ).toBe(true)
     fireEvent.click(button(/Next/))
     expect(await screen.findByText("Retired in ServiceNow")).toBeTruthy()
+    expect(screen.getByText(/Owner team: Network/)).toBeTruthy()
     expect(screen.getByText("3 hidden by ServiceNow")).toBeTruthy()
     expect(
       screen.getByRole("link", { name: "Device library" }).getAttribute("href")
@@ -449,6 +536,22 @@ describe("the import setup", () => {
         { sys_id: "l2", name: "South", site: null, create: true },
       ],
       rules: { serial_number: "danbyte" },
+      columns: [
+        {
+          column: "u_env",
+          label: "Environment",
+          rule: "danbyte",
+          choices: ["Production", "Test"],
+          custom_field: "cf1",
+        },
+        {
+          column: "u_owner",
+          label: "Owner team",
+          rule: "danbyte",
+          choices: [],
+          create: { key: "owner", label: "Owner team", type: "text" },
+        },
+      ],
     }
     expect(sent(`${base}preview/`)).toEqual([body])
     expect(sent(`${base}setup/`)).toEqual([])

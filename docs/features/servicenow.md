@@ -181,9 +181,11 @@ before the last one.
    tick **Create site**. Locations with the name of an existing site are filled
    in. A device gets the site of its own location, or else of the nearest
    location above it. Other locations are left alone.
-3. **Fields**: what happens when both sides have a different value.
+3. **Fields**: what happens when both sides have a different value, and which
+   ServiceNow columns go into [custom fields](#custom-fields).
 4. **Preview**: a dry run that changes nothing. It shows each record as new,
-   matched, changed, unclear or skipped, with the reason.
+   matched, changed, unclear or skipped, with the reason, the custom-field
+   values a new device gets, and what saving does to custom fields.
 
 **Save and import** stores the setup and starts a first run. Changing the setup
 later starts over the same way: open proposals are made again, ignored ones and
@@ -204,6 +206,44 @@ than a field allows is left out, and markup is removed.
 
 A primary IP is only recorded inside a prefix Danbyte has, and never taken from
 another device.
+
+### Custom fields
+
+The Fields step lists the columns of the chosen tables with label, ServiceNow
+type and up to three sample values. Columns the import already reads into
+device fields, and password columns, are not offered.
+
+| Column | Meaning |
+| --- | --- |
+| Tick | Bring the column over. On a first setup, the instance's own columns (`u_…`) that have values are ticked. |
+| **Custom field** | An existing custom field, or **New field**. A field with the same key or label is picked for you. |
+| **Type** | For a new field: text, integer, decimal, boolean, date, URL or selection. Guessed from ServiceNow's type. |
+| **Choices** | The choices a selection field gets, or gains. |
+| **When both differ** | Keep Danbyte, Use ServiceNow or Merge, as for device fields. |
+
+**Save and import** creates the new fields for devices, with the column named
+in their description. An existing field can gain choices, and devices when it
+applied only to other objects. Nothing is removed from a field, and unticking a
+column leaves its field and values alone. The preview lists each field as
+*New*, *Changed* or *As it is*.
+
+| ServiceNow column | Stored as |
+| --- | --- |
+| Choice | Its label, as a selection. ServiceNow's labels are proposed as choices. |
+| Reference | The text ServiceNow shows, such as a group's name. |
+| Date or date and time | The date. |
+| True/false, number, URL | The value. A URL must start with `http://` or `https://`. |
+
+A value that does not fit the field is left out with a note on the record, such
+as *Environment: Staging is no choice yet*. Values that are no choice yet are
+remembered, and the Fields step proposes them the next time it is opened.
+
+Without the rights to read `sys_dictionary` or `sys_choice`, the columns come
+from sampled records: names and values, without labels or types. The step says
+**Definitions not readable**, guesses the type from the samples, and you set it.
+
+Making a field needs the right to add custom fields for the whole tenant.
+Adding choices or devices to one needs the right to change it.
 
 ### How a record finds its device
 
@@ -342,9 +382,15 @@ entry.
 - `sync_mode` is `review`, `auto` or `manual`. `poll_interval_minutes`,
   `grace_days`, `vrf_id` and `vrf_mode` are the other sync settings.
 - `GET` and `PUT /api/servicenow-connections/<id>/setup/`: `tables`,
-  `locations` and `rules` (`danbyte`, `servicenow` or `merge` per field). `PUT`
-  replaces all of it and starts a run.
-- `GET …/<id>/locations/`, `POST …/<id>/preview/` (same body as `setup`),
+  `locations`, `rules` (`danbyte`, `servicenow` or `merge` per field) and
+  `columns`. `PUT` replaces all of it and starts a run.
+- A `columns` entry has `column`, `label`, `rule`, `choices` (labels), and
+  either `custom_field` (an id) or `create` (`key`, `label`, `type`).
+- `GET …/<id>/fields/?table=cmdb_ci_netgear&table=…` lists the columns of the
+  chosen tables with `guess`, `key`, `match` and `choices`, and the custom
+  fields they can go into. It needs `change`.
+- `GET …/<id>/locations/`, `POST …/<id>/preview/` (same body as `setup`; it
+  adds `custom_fields` and `new_choices`),
   `POST …/<id>/sync/` and `GET …/<id>/models/`.
 - `GET /api/servicenow-changes/`, with the filters `connection`, `device`,
   `kind`, `search` and `ignored`.

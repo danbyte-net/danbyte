@@ -32,6 +32,7 @@ from api.vrf_placement import Placement, existing_row, load_prefixes, place
 
 from .models import ServiceNowChange, ServiceNowLink
 from .servicenow_client import ServiceNowError, TableScan, cell, valid_sys_id
+from .servicenow_custom import ColumnSpec, convert, stored_specs
 from .servicenow_fields import (
     CI_COLUMNS,
     DEVICE_COLUMNS,
@@ -125,6 +126,11 @@ class ImportConfig:
     tables: list[dict]
     rules: dict[str, str]
     places: dict[str, Place]
+    #: The columns that go into custom fields.
+    columns: list[ColumnSpec] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.rules = {**self.rules, **{c.key: c.rule for c in self.columns}}
 
     @classmethod
     def stored(cls, conn) -> ImportConfig:
@@ -135,6 +141,7 @@ class ImportConfig:
                 m.sys_id: Place(m.name, str(m.site_id) if m.site_id else None, m.create)
                 for m in conn.location_maps.all()
             },
+            columns=stored_specs(conn),
         )
 
 
@@ -198,6 +205,10 @@ class Planner:
         self.skipped: Counter = Counter()
         self.skip_samples: list[str] = []
         self.unmatched: Counter = Counter()
+        #: Values met per column that are no choice of their field yet.
+        self.new_choices: dict[str, set] = {}
+        self.extra = tuple(dict.fromkeys(
+            c.column for c in config.columns if c.column not in CI_COLUMNS))
 
     # ── lookups, one query per page ──────────────────────────────────
 
@@ -310,7 +321,7 @@ class Planner:
     def page(self, table: str, rows: list[dict]) -> list[Outcome]:
         records = []
         for row in rows:
-            r = Record(row, table)
+            r = Record(row, table, extra=[c.column for c in self.config.columns])
             if not valid_sys_id(r.sys_id):
                 continue
             key = bytes.fromhex(r.sys_id)
@@ -403,6 +414,15 @@ class Planner:
                 self.counts["addresses_skipped"] += 1
             else:
                 values["primary_ip"] = side(r.ip, raw=r.ip)
+        for spec in self.config.columns:
+            value, shown = r.extra.get(spec.column, ("", ""))
+            text, why, choice = convert(spec.field, value, shown, self.tenant)
+            if text:
+                values[spec.key] = side(text, raw=value, field=spec.field.label)
+            elif why:
+                notes.append(f"{spec.field.label}: {why}")
+            if choice and len(self.new_choices.setdefault(spec.column, set())) < 50:
+                self.new_choices[spec.column].add(choice)
         return values, notes
 
     def _decide(self, r, link, linked, by, taken, addresses) -> Outcome:
@@ -518,7 +538,8 @@ class Planner:
         for entry in self.config.tables:
             table = entry["table"]
             scans[table] = scan = TableScan()
-            for rows in self.client.scan(table, scan, fields=CI_COLUMNS, query=query):
+            fields = (*CI_COLUMNS, *self.extra)
+            for rows in self.client.scan(table, scan, fields=fields, query=query):
                 yield table, self.page(table, rows)
 
     def unmatched_models(self, cap: int = 500) -> list[dict]:
