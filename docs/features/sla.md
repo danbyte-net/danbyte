@@ -90,7 +90,7 @@ the last 7, 30 or 90 days.
 Calendar periods go through three states:
 
 - **Open** - the current period, recomputed every 15 minutes by the
-  `danbyte-sla` timer (`manage.py sla_compute`).
+  scheduler's `sla` job (`manage.py sla_compute`).
 - **Closed** - the period has ended. For seven days it is still recomputed,
   so exclusions can be added.
 - **Frozen** - seven days after the period ends, the figure is final and
@@ -552,7 +552,7 @@ each rule's two windows, and a badge while it fires. Outside service hours
 nothing is measured, so nothing burns. Viewers with a limited view do not see
 burn rates, because they cover the whole agreement.
 
-The `danbyte-sla-burn` timer (`manage.py sla_burn`) checks the rules every
+The scheduler's `sla-burn` job (`manage.py sla_burn`) checks the rules every
 minute. **At risk above burn rate** stays as it was: the pace over the whole
 period, sent once per period as *SLA at risk*.
 
@@ -620,7 +620,7 @@ hour), which period (this period so far, or the last one), the recipients
 and the format. The hour is read in the agreement's timezone; the
 overview's in the tenant's.
 
-Schedules are sent by the same `danbyte-sla` timer that computes the
+Schedules are sent by the same `sla` job that computes the
 figures, so a report goes out within fifteen minutes of its hour. Each
 schedule keeps when it last sent. A new schedule waits for its first slot.
 

@@ -1,7 +1,7 @@
 """Scheduling glue for the external syncs (Windows DHCP/DNS, virtualization,
 ServiceNow).
 
-The beat (``manage.py external_sync``, driven by ``danbyte-external-sync.timer``)
+The beat (``manage.py external_sync``, driven by the scheduler's ``external-sync`` job)
 selects due, enabled connections whose tenant is active and has the matching
 toggle on, and enqueues one RQ job each on the ``low`` queue. Jobs re-check
 enablement and the tenant at run time - a toggle flipped or a tenant

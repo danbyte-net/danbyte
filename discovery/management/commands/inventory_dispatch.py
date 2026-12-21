@@ -2,8 +2,7 @@
 
     manage.py inventory_dispatch
 
-Run by ``danbyte-inventory.timer`` every 15 minutes (and ``run_scheduler``
-in a container). While the deployment switch is off, or no tenant
+Run by the scheduler's ``inventory`` job every 15 minutes. While the deployment switch is off, or no tenant
 has the Discovery integration on, it queues nothing; it still purges
 packages removed more than 30 days ago and gives up runs whose worker died.
 """

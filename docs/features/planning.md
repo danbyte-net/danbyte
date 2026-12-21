@@ -253,8 +253,7 @@ bell and mail the day it is late - only while they may still view it.
 Recipients are always checked server-side: active users with an email address
 who are members of the task's tenant. The comment/mention hooks live on the
 task's journal, and the reminder runs as `manage.py send_task_reminders`
-(`danbyte-task-reminders.timer` on bare metal, the built-in scheduler in
-containers).
+(the scheduler's `task-reminders` job).
 
 ## Planned changes
 

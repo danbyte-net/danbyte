@@ -1,7 +1,6 @@
 """Send each user their personal "your work" email.
 
-Run daily by a systemd timer (services/danbyte-task-reminders.timer) or the
-container scheduler. One mail per user with overdue / due-today / due-this-week
+Run daily by the scheduler (job ``task-reminders``). One mail per user with overdue / due-today / due-this-week
 tasks - assigned to them, or unclaimed in one of their teams' queues - and
 late deliveries and planned changes they are responsible for, and no mail at all when there is nothing to say. Deliveries
 newly late are told once first (deliveries.notify.tell_late). Users opt out with the

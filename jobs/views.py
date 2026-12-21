@@ -99,8 +99,8 @@ def jobs_list_view(request):
     return Response(payload)
 
 
-# Known periodic tasks (systemd-timer oneshots) + cadence, so the page shows the
-# whole beat - including a task that has never run yet (its row stays empty).
+# Known periodic tasks (danbyte-scheduler jobs and the four timers) + cadence, so
+# the page shows the whole beat - including a task that has never run yet (its row stays empty).
 SCHEDULED_TASKS = [
     {"name": "dispatch", "label": "Check engine (dispatch)", "cadence": "every minute"},
     {"name": "drift", "label": "Config-drift dispatch", "cadence": "every minute"},

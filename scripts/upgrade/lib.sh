@@ -19,11 +19,13 @@ TAB="$(printf '\t')"
 # danbyte-* unit is left alone, and so are the upgrade's own units, the
 # compose infra and the mockups.
 UNITS_WORK="danbyte-workers danbyte-fastlane"
+# The periodic jobs: stopped with the timers, started with them at resume.
+UNITS_BEAT="danbyte-scheduler"
 UNITS_WEB="danbyte-web danbyte-ws danbyte-backend danbyte-frontend-prod danbyte-frontend danbyte-docs"
 # Dev servers a production host must never run beside danbyte-web.
 UNITS_DEV="danbyte-backend danbyte-frontend"
 # Long-running units a release may add: linked for the first time, they start.
-UNITS_NEW_OK="danbyte-workers danbyte-fastlane danbyte-docs danbyte-web danbyte-ws danbyte-frontend-prod"
+UNITS_NEW_OK="danbyte-workers danbyte-fastlane danbyte-scheduler danbyte-docs danbyte-web danbyte-ws danbyte-frontend-prod"
 
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 # Units an admin switched off in danbyte-admin, one per line: never enabled
@@ -304,10 +306,15 @@ tree_timers() {  # <tree>
   sed -n 's/^TIMERS[[:space:]]*:=[[:space:]]*//p' "$1/Makefile" 2>/dev/null | head -n 1
 }
 
+# Timers a tree's Makefile names as retired: the scheduler runs their jobs.
+tree_retired() {  # <tree>
+  sed -n 's/^RETIRED_TIMERS[[:space:]]*:=[[:space:]]*//p' "$1/Makefile" 2>/dev/null | head -n 1
+}
+
 # Record every app unit that is loaded: "unit enabled-state active-state".
 record_units() {
   : >"$STATE_DIR/units"
-  for _u in $UNITS_WEB $UNITS_WORK; do
+  for _u in $UNITS_WEB $UNITS_WORK $UNITS_BEAT; do
     _u="$_u.service"
     unit_loaded "$_u" || continue
     printf '%s %s %s\n' "$_u" "$(sc is-enabled "$_u" 2>/dev/null | head -n 1)" \
@@ -375,19 +382,22 @@ loaded_of() {  # <unit...> -> the loaded ones
   return 0
 }
 
-all_timers() {  # every Danbyte timer either tree knows
-  { tree_timers "$APP"; [ -d "${SRC:-/nonexistent}" ] && tree_timers "$SRC"; } \
+all_timers() {  # every Danbyte timer either tree knows, the retired ones too
+  { tree_timers "$APP"; [ -d "${SRC:-/nonexistent}" ] && { tree_timers "$SRC"; tree_retired "$SRC"; }; } \
     | tr ' ' '\n' | sed -n 's/^\(danbyte-[a-z0-9-]*\)$/\1.timer/p' | sort -u
 }
 
-# Stop timers, let a oneshot they started finish (up to 120 s), then the
-# workers, then everything that serves.
+# Stop the scheduler (it waits for its running jobs) and the timers, let a
+# oneshot they started finish (up to 120 s), then the workers, then
+# everything that serves.
 stop_all() {
+  # shellcheck disable=SC2046,SC2086  # unit names: one word each
+  _beat=$(loaded_of $(printf '%s.service ' $UNITS_BEAT))
   # shellcheck disable=SC2046  # unit names: one word each
   _timers=$(loaded_of $(all_timers))
-  if [ -n "$_timers" ]; then
+  if [ -n "$_timers$_beat" ]; then
     # shellcheck disable=SC2086
-    sc stop $_timers || return 1
+    sc stop $_timers $_beat || return 1
   fi
   _deadline=$(( $(now) + ${DANBYTE_UPGRADE_ONESHOT_WAIT:-120} ))
   for _t in $_timers; do
@@ -424,7 +434,7 @@ stop_all() {
     # shellcheck disable=SC2086
     sc stop $_web || return 1
   fi
-  for _u in $_timers $_work $_web; do
+  for _u in $_timers $_beat $_work $_web; do
     case "$(sc is-active "$_u" 2>/dev/null)" in
       active|activating|deactivating|reloading) log "still running: $_u"; return 1 ;;
     esac
@@ -613,7 +623,7 @@ install_recover() {
     cp -p "$HERE/../../backups/pgswap.py" "$UPG_ROOT/recover/" || return 1
   fi
   _before=""
-  for _u in $UNITS_WEB $UNITS_WORK; do _before="$_before $_u.service"; done
+  for _u in $UNITS_WEB $UNITS_WORK $UNITS_BEAT; do _before="$_before $_u.service"; done
   cat >"$SYSTEMD_DIR/danbyte-upgrade-recover.service" <<EOF
 # Written by the Danbyte upgrade stage; removed when the upgrade finishes.
 # Finishes or rolls back an upgrade that was killed, before any app unit or
@@ -837,14 +847,33 @@ cleanup_work() {  # keep the log and journal of a failed run, not its bulk
   rm -rf "${SRC:?}" "${PREV:?}" "$WORK/depcheck" "$WORK/wheels" "$WORK/snapshot.dump"
 }
 
-# Start what ran before, the way it ran: services first, then timers.
+# Start what ran before, the way it ran: services first, then the beat.
 start_recorded() {  # <no-block?>
   # shellcheck disable=SC2046,SC2086
   start_units "$1" $(wanted service $UNITS_WEB) || return 1
   # shellcheck disable=SC2046,SC2086
   start_units "$1" $(wanted service $UNITS_WORK) || return 1
-  # shellcheck disable=SC2046
-  start_units "$1" $(wanted timer) || return 1
+  # shellcheck disable=SC2046,SC2086
+  start_units "$1" $(wanted service $UNITS_BEAT) $(wanted timer) || return 1
+}
+
+# The timers the scheduler took over: one that did not run before (an admin
+# switched it off) stays off as a scheduler job, then all of them go. Only
+# once the new release stays - a rollback needs their enablement.
+retire_timers() {
+  [ -f "$APP/scripts/retire-timers.sh" ] || return 0
+  _ret=$(tree_retired "$APP")
+  [ -n "$_ret" ] || return 0
+  _off=""
+  _want=" $(wanted timer | tr '\n' ' ') "
+  while read -r _u _en _ac; do
+    case "$_u" in *.timer) ;; *) continue ;; esac
+    case " $_ret " in *" ${_u%.timer} "*) ;; *) continue ;; esac
+    case "$_want" in *" $_u "*) ;; *) _off="$_off ${_u%.timer}" ;; esac
+  done <"$STATE_DIR/units"
+  # shellcheck disable=SC2086
+  [ -z "$_off" ] || run 60 /bin/sh "$APP/scripts/retire-timers.sh" off $_off || warn "could not keep$_off switched off: $(tail_out)"
+  run 120 /bin/sh "$APP/scripts/retire-timers.sh" || warn "the old timers could not all be taken away: $(tail_out)"
 }
 
 # Everything before "resume" goes back: files, then the database when it
@@ -952,6 +981,7 @@ finish_forward() {
   done
   # shellcheck disable=SC2046
   start_units "$_nb" $(new_units service) $(new_units timer) || :
+  retire_timers
   OUTCOME=new
   if db_touched; then OUT_DB=migrated; else OUT_DB=unchanged; fi
   OUT_SVC=running

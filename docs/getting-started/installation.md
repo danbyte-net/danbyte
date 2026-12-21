@@ -113,7 +113,7 @@ The other tabs cover building from source and a local dev checkout.
         3. Deploys the app to `<service-home>/danbyte` and builds the venv from the bundle's vendored CPython 3.13 + wheelhouse (no internet needed).
         4. **Generates secrets** with Python's CSPRNG and writes a `chmod 600`, service-user-owned `.env` - `DJANGO_SECRET_KEY` + `MONITORING_SECRET_KEY` (~400-bit), a 24-char DB password, and a 20-char admin password.
         5. Creates the PostgreSQL role + database, runs migrations, and bootstraps the `admin` superuser.
-        6. Installs the systemd units (web, workers, websocket, docs, timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops (Settings → Updates → Site certificate). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
+        6. Installs the systemd units (web, workers, websocket, docs, the scheduler and four timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops (Settings → Updates → Site certificate). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
         7. Prints the generated **admin password** at the end.
 
         Run again on a box that already has Danbyte, the installer **upgrades**
@@ -151,7 +151,7 @@ The other tabs cover building from source and a local dev checkout.
         |---|---|
         | `<service-home>/danbyte` | the application + `.env` (`600`, owned by `danbyte`) |
         | `/var/log/danbyte` | service logs (`make logs` / `make logs-file`) |
-        | systemd `--user`/system units | `danbyte-web`, `danbyte-workers`, `danbyte-ws`, timers |
+        | systemd `--user`/system units | `danbyte-web`, `danbyte-workers`, `danbyte-ws`, `danbyte-scheduler`, four timers |
 
         **Re-running = upgrade.** Running the installer again (same or newer
         bundle) finds the existing install by the service user's home, **reuses
@@ -289,11 +289,13 @@ The other tabs cover building from source and a local dev checkout.
         | `danbyte-frontend-prod` | the built SSR frontend (node) on `127.0.0.1:3000` |
         | `danbyte-workers` | background jobs - scans, deploys (RQ) |
         | `danbyte-fastlane` | sub-minute checks, from an in-memory schedule |
-        | `danbyte-*` timers | drift dispatch, cleanup, materialise, … |
+        | `danbyte-scheduler` | the periodic jobs - dispatch, materialise, syncs, digests, … |
+        | `danbyte-backups`, `-prune`, `-acme-renew`, `-auto-upgrade` timers | the four jobs that keep a timer of their own |
 
         gunicorn serves all plain HTTP; daphne serves **only** `/ws/`. Keeping the
         ASGI server off the HTTP path is deliberate - putting it in front of
-        everything wedges ordinary requests.
+        everything wedges ordinary requests. See
+        [Periodic jobs](#periodic-jobs) for the scheduler.
 
     ??? tip "Shortcut: `make service-user`"
         With the repo checked out, `make service-user` does all of step 1 (creates
@@ -516,3 +518,58 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8000/prefixes/   # exp
 ```
 
 Next: **[Upgrading](upgrading.md)** when a new release lands.
+
+## Periodic jobs
+
+Most of Danbyte's background work is periodic: dispatching due checks every
+minute, materialising check assignments, the Zabbix, PRTG and Windows syncs,
+SLA burn alerts, rollups, the digest, discovery. On bare metal one long-lived
+unit runs them, `danbyte-scheduler`, with `manage.py run_scheduler
+--bare-metal`; a container install runs the same command as the `scheduler`
+service (see [Docker](docker.md#the-scheduler)). The schedule itself is
+`core/schedule.py`.
+
+The scheduler loads Django once and forks a child for each run. Before 0.22
+each job was a systemd timer that started its own Python and Django - about
+1.5 s of CPU per run before the job did anything, and close to 800 start-ups an
+hour on a full install, all landing on the same minute boundaries. A fork costs a
+few milliseconds.
+
+- **One run of a job at a time.** A job still running when its next slot comes
+  round skips that slot and logs `… is still running; this run is skipped`, as
+  a systemd oneshot did. A Redis lock holds the same rule across a second
+  scheduler and a run by hand.
+- **A slow or failing job holds up no other.** Each run is its own process; the
+  scheduler only starts and reaps them. A failure is logged with the job's name
+  and exit code, and the job runs again at its next slot.
+- **Daily jobs run once a day.** Occurrences are recorded in Redis, so a restart
+  or an upgrade does not repeat this morning's digest, and a run missed while
+  the scheduler was stopped happens when it is back.
+- **Times are the host's clock**, as they were for the timers.
+
+Four jobs keep a timer of their own: `danbyte-backups`, `danbyte-prune` and
+`danbyte-acme-renew` run under a different sandbox (they write the app tree or
+the backups), and `danbyte-auto-upgrade` starts the upgrade that stops the
+scheduler.
+
+```bash
+# as the service user, from the app directory
+.venv/bin/python manage.py run_scheduler --list --bare-metal   # every job, its cadence, where it runs
+.venv/bin/python manage.py run_scheduler --run dispatch       # one job now, in the foreground
+.venv/bin/python manage.py run_scheduler --request digest     # ask the running scheduler to start it now
+journalctl --user -u danbyte-scheduler -f                     # every run, by job name
+```
+
+`--run` waits for the job and exits non-zero when it fails; it refuses while the
+scheduler is running the same job. The plain management commands
+(`manage.py dispatch_checks`, …) still work as before.
+
+The log names each job: the scheduler logs `dispatch started (pid …)` and
+`dispatch finished in 0.8s` (or `failed (exit 1)`), and every line a job prints
+starts with `[dispatch]`. The **Jobs** page shows each job's last runs as
+before.
+
+To switch one job off, name it in `DANBYTE_SCHEDULER_OFF` in `.env`
+(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler`.
+That replaces switching off its timer; an upgrade from a release with the
+timers carries a timer you had switched off over to this list.

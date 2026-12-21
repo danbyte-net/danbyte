@@ -1,6 +1,6 @@
 """Sweep external-link documents and reconcile their dead-link status.
 
-Run daily by ``danbyte-document-linkcheck.timer``. For every URL-bearing
+Run daily by the scheduler's ``document-linkcheck`` job. For every URL-bearing
 :class:`api.models.Document` it does a short, SSRF-guarded ``GET`` (redirects are
 disabled and the connection is pinned to a validated public IP) and records
 whether the link is reachable - so a broken datasheet/runbook link surfaces in

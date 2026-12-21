@@ -125,7 +125,7 @@ sudo tee /etc/logrotate.d/danbyte >/dev/null <<'EOF'
 }
 EOF
 # then, as the service user:
-systemctl --user restart danbyte-web danbyte-workers danbyte-ws danbyte-fastlane"""
+systemctl --user restart danbyte-web danbyte-workers danbyte-ws danbyte-fastlane danbyte-scheduler"""
 
 # The certificate unit alone - which the installer's root steps leave out on
 # an install without nginx - from the same root-owned bundle.

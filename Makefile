@@ -15,14 +15,19 @@ LOG_DIR        ?= /var/log/danbyte
 # doing so left an idle, empty Postgres container on hosts that already had one.
 DEV_SERVICES   := danbyte-mockups danbyte-infra danbyte-backend
 # Units both dev and production run.
-SHARED_SERVICES := danbyte-workers danbyte-fastlane danbyte-docs
+SHARED_SERVICES := danbyte-workers danbyte-fastlane danbyte-scheduler danbyte-docs
 SERVICES       := $(DEV_SERVICES) $(SHARED_SERVICES)
-# Timer-driven oneshots (monitoring beat). Each has a .service + a .timer; the
-# timer is what gets enabled. Not part of `up`/`down` (they're not long-running).
-TIMERS         := danbyte-dispatch danbyte-materialise danbyte-prune danbyte-utilization danbyte-alert-maintenance danbyte-discover danbyte-cleanup danbyte-drift-dispatch danbyte-auto-upgrade danbyte-drive-outposts danbyte-digest danbyte-hardware danbyte-certificate-expiry danbyte-acme-renew danbyte-document-linkcheck danbyte-task-reminders danbyte-external-sync danbyte-zabbix-sync danbyte-extmon-sync danbyte-search-reindex danbyte-backups danbyte-scripts danbyte-rollups danbyte-sla danbyte-sla-burn danbyte-snmp-poll danbyte-eol-refresh danbyte-vuln-refresh danbyte-oxidized-sync danbyte-update-check danbyte-inventory
+# Timer-driven oneshots. Each has a .service + a .timer; the timer is what gets
+# enabled. Every other periodic job runs in danbyte-scheduler (core/schedule.py):
+# these four keep a timer for their sandbox, the upgrade, or the backups.
+TIMERS         := danbyte-prune danbyte-auto-upgrade danbyte-acme-renew danbyte-backups
+# Timers older releases installed for jobs the scheduler runs now. link-units
+# takes their links away and scripts/retire-timers.sh the rest, so no job runs
+# twice after an upgrade. Never reuse one of these names for a new timer.
+RETIRED_TIMERS := danbyte-dispatch danbyte-materialise danbyte-utilization danbyte-alert-maintenance danbyte-discover danbyte-cleanup danbyte-drift-dispatch danbyte-drive-outposts danbyte-digest danbyte-hardware danbyte-certificate-expiry danbyte-document-linkcheck danbyte-task-reminders danbyte-external-sync danbyte-zabbix-sync danbyte-extmon-sync danbyte-search-reindex danbyte-scripts danbyte-rollups danbyte-sla danbyte-sla-burn danbyte-snmp-poll danbyte-eol-refresh danbyte-vuln-refresh danbyte-oxidized-sync danbyte-update-check danbyte-inventory
 PY             := $(PROJECT_DIR)/.venv/bin/python
 
-.PHONY: help install-services link-units unit-hardening unit-hardening-status print-timers uninstall-services reload admin-link install-tls-unit uninstall-tls-unit host-sync root-tree-only \
+.PHONY: help install-services link-units retire-timers unit-hardening unit-hardening-status print-timers uninstall-services reload admin-link install-tls-unit uninstall-tls-unit host-sync root-tree-only \
         up down restart status logs logs-file \
         mockups-up mockups-down mockups-restart mockups-logs \
         docs-up docs-down docs-restart docs-logs docs-build schema \
@@ -30,6 +35,7 @@ PY             := $(PROJECT_DIR)/.venv/bin/python
         backend-up backend-down backend-restart backend-logs \
         workers-up workers-down workers-restart workers-logs \
         fastlane-up fastlane-down fastlane-restart fastlane-logs \
+        scheduler-up scheduler-down scheduler-restart scheduler-logs \
         migrate makemigrations superuser bootstrap seed-demo seed-fabric seed-floorplan-demo seed-building-demo shell test test-fast test-timings check \
         collectstatic install-prod-services prod-up prod-down prod-restart prod-logs \
         proxy-cert proxy-install proxy-reload proxy-uninstall \
@@ -95,6 +101,7 @@ install-services:
 		ln -sfn $(PROJECT_DIR)/services/$$s.timer $(SYSTEMD_DIR)/$$s.timer ; \
 		echo "  linked $$s.service + $$s.timer" ; \
 	done
+	@/bin/sh $(PROJECT_DIR)/scripts/retire-timers.sh
 	@systemctl --user daemon-reload
 	@/bin/sh $(PROJECT_DIR)/scripts/unit-hardening.sh
 	@for s in $(TIMERS); do \
@@ -102,8 +109,9 @@ install-services:
 	done
 	@# A long-running service added after an install is linked above but
 	@# nothing starts it - the upgrader before 0.16 restarts only the units it
-	@# knew. The fast lane runs on every install, so start it here.
+	@# knew. The fast lane and the scheduler run on every install: start them.
 	@systemctl --user enable --now danbyte-fastlane 2>/dev/null || true
+	@systemctl --user enable --now danbyte-scheduler.service 2>/dev/null || true
 	@echo ""
 	@echo "Installed. Try:"
 	@echo "    make mockups-up        # http://localhost:8080"
@@ -122,8 +130,15 @@ link-units:
 		ln -sfn $(PROJECT_DIR)/services/$$s.service $(SYSTEMD_DIR)/$$s.service ; \
 		ln -sfn $(PROJECT_DIR)/services/$$s.timer $(SYSTEMD_DIR)/$$s.timer ; \
 	done
+	@/bin/sh $(PROJECT_DIR)/scripts/retire-timers.sh links
 	@systemctl --user daemon-reload
 	@/bin/sh $(PROJECT_DIR)/scripts/unit-hardening.sh
+
+# The timers older releases ran the scheduler's jobs from: stopped, disabled
+# and unlinked (scripts/retire-timers.sh). install-services and the upgrade
+# do it; by hand only on a host managed some other way.
+retire-timers:
+	@/bin/sh $(PROJECT_DIR)/scripts/retire-timers.sh
 
 # The sandboxing drop-ins of the app units (#500), again: after a change to
 # DANBYTE_UNIT_HARDENING or DANBYTE_UNIT_WRITABLE_PATHS in .env. Restart the
@@ -141,7 +156,7 @@ uninstall-services:
 	@for s in $(SERVICES); do \
 		rm -f $(SYSTEMD_DIR)/$$s.service ; \
 	done
-	@for s in $(TIMERS); do \
+	@for s in $(TIMERS) $(RETIRED_TIMERS); do \
 		systemctl --user disable --now $$s.timer 2>/dev/null || true ; \
 		rm -f $(SYSTEMD_DIR)/$$s.service $(SYSTEMD_DIR)/$$s.timer ; \
 	done
@@ -193,6 +208,10 @@ fastlane-up:      ; systemctl --user start danbyte-fastlane
 fastlane-down:    ; systemctl --user stop danbyte-fastlane
 fastlane-restart: ; systemctl --user restart danbyte-fastlane
 fastlane-logs:    ; journalctl --user -fu danbyte-fastlane
+scheduler-up:     ; systemctl --user start danbyte-scheduler
+scheduler-down:   ; systemctl --user stop danbyte-scheduler
+scheduler-restart: ; systemctl --user restart danbyte-scheduler
+scheduler-logs:   ; journalctl --user -fu danbyte-scheduler
 
 docs-up:          ; systemctl --user start danbyte-docs
 docs-down:        ; systemctl --user stop danbyte-docs
@@ -517,11 +536,14 @@ install-prod-services:
 		ln -sfn $(PROJECT_DIR)/services/$$s.service $(SYSTEMD_DIR)/$$s.service ; \
 		ln -sfn $(PROJECT_DIR)/services/$$s.timer $(SYSTEMD_DIR)/$$s.timer ; \
 	done
+	@/bin/sh $(PROJECT_DIR)/scripts/retire-timers.sh
 	@systemctl --user daemon-reload
 	@/bin/sh $(PROJECT_DIR)/scripts/unit-hardening.sh
 	@for s in $(TIMERS); do \
 		systemctl --user enable --now $$s.timer >/dev/null 2>&1 || true ; \
 	done
+	@# The periodic jobs: the retired timers above ran them until now.
+	@systemctl --user enable --now danbyte-scheduler.service >/dev/null 2>&1 || true
 	@echo "Linked. Build the frontend + collect static, then enable:"
 	@echo "    make frontend-build collectstatic"
 	@echo "    systemctl --user enable --now $(PROD_SERVICES)"

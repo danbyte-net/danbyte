@@ -1,5 +1,5 @@
 """Fetch vulnerability data from NVD, OSV, CISA KEV and FIRST EPSS (#451).
-Daily (danbyte-vuln-refresh.timer / run_scheduler); does nothing unless a
+Daily (the scheduler's vuln-refresh job); does nothing unless a
 deployment admin turned the feature on with update source ``server``.
 
     manage.py vuln_refresh

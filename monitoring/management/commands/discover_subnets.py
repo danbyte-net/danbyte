@@ -1,7 +1,7 @@
 """ICMP-sweep prefixes flagged for discovery and auto-create new responders.
 
 Opt-in: only runs for tenants with ``discovery_enabled`` and prefixes with
-``auto_discover``. Run periodically by danbyte-discover.timer.
+``auto_discover``. Run periodically by the scheduler's discover job.
 
     manage.py discover_subnets
 """

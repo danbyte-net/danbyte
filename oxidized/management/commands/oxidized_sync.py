@@ -1,7 +1,6 @@
 """Enqueue the Oxidized node syncs that are due (#385).
 
-Run every minute by danbyte-oxidized-sync.timer, or by ``run_scheduler`` in
-a container. Each connection syncs on its own interval when **Sync
+Run every minute by the scheduler's oxidized-sync job. Each connection syncs on its own interval when **Sync
 automatically** is on; see ``oxidized.schedule``.
 
     manage.py oxidized_sync

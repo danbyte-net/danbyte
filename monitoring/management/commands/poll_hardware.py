@@ -4,7 +4,7 @@ Runs the BMC (Redfish) collector and the custom SNMP sensors for every device
 that has them configured, reconciling drives/CPUs/RAM/PSUs/fans and flipping
 inventory-item statuses (OK→active, failed→failed). The button on the device
 page does the same for one device; this is the periodic beat (systemd timer
-``danbyte-hardware``), so a failed disk turns red without anyone clicking.
+``hardware`` job), so a failed disk turns red without anyone clicking.
 
 Scheduled scope, kept bounded:
   * every device with an enabled ``RedfishEndpoint``;

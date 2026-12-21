@@ -79,7 +79,7 @@ Its models subclass the abstract bases. Its change viewset mixes in
 | Matching | `CASCADE`: address → serial → name | `prtg.matching.CASCADE`: tag `danbyte-<uuid>` → address → DNS name → name; an address several Danbyte objects hold is an ambiguity |
 | Link, change, rule tables | `ZabbixHostLink`, `ZabbixChange`, `ZabbixAdoptionRule` | `PrtgDeviceLink`, `PrtgChange` (`link_device`, `adopt`, `ambiguous`), `PrtgAdoptionRule` |
 | Change queue | `ZabbixChangeViewSet` | `PrtgChangeViewSet`, same URL shape |
-| Beat | `register_beat("zabbix", …, own_timer=True)`, `danbyte-zabbix-sync.timer` | `register_beat("prtg", …)`, run by `extmon_sync`: status read, maintenance reconcile, inventory read |
+| Beat | `register_beat("zabbix", …, own_timer=True)`, the scheduler's `zabbix-sync` job | `register_beat("prtg", …)`, run by `extmon_sync`: status read, maintenance reconcile, inventory read |
 | Ack writer | `zabbix.hooks.write_back`: acknowledges the open problems (`event.acknowledge`), clears them too | `prtg.acks.write_back`: acknowledges the sensors behind the check that are down (`acknowledgealarm.htm`, note behind a `[Danbyte]` marker); PRTG cannot un-acknowledge |
 | Reverse acknowledgement | None | `prtg.acks.read_acks` on every status read and push re-read: `set_acknowledged(..., source="prtg")` when every sensor behind a firing alert is *Down (Acknowledged)* by a person |
 | Window listener | `zabbix.maintenance`: a maintenance period per window over `desired_for_links` | `prtg.maintenance`: pauses each linked device (`pauseobjectfor.htm`) for the union of the windows open on it, from `desired_windows` plus the window's VM impacts; resumes only its own pause |
@@ -89,10 +89,10 @@ Its models subclass the abstract bases. Its change viewset mixes in
 ## The beat
 
 `manage.py extmon_sync` runs every beat entry that has no timer of its own.
-Zabbix registers with `own_timer=True` and is still driven by
-`danbyte-zabbix-sync.timer` running `zabbix_sync`, so `extmon_sync` never runs
-it twice. `danbyte-extmon-sync.timer` runs `extmon_sync` every minute (in
-`core/schedule.py`, the Makefile's `TIMERS` and the Jobs page as *External
+Zabbix registers with `own_timer=True` and is still driven by its own
+scheduler job, `zabbix-sync`, running `zabbix_sync`, so `extmon_sync` never runs
+it twice. The scheduler's `extmon-sync` job runs `extmon_sync` every minute (in
+`core/schedule.py` and on the Jobs page as *External
 monitoring sync*); PRTG's status reads, maintenance reconciles and inventory
 reads are its first entries. A container
 install runs it through `run_scheduler` like every other row of the schedule.

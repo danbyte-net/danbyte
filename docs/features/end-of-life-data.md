@@ -50,7 +50,7 @@ every mapping at once. Nothing is fetched.
 
 ### Refresh schedule
 
-The `danbyte-eol-refresh` timer (`manage.py eol_refresh`, daily at 05:35) fetches
+The scheduler's `eol-refresh` job (`manage.py eol_refresh`, daily at 05:35) fetches
 each enabled source and updates every mapping from the catalog. While the
 feature is off it does nothing. It appears under **Jobs → Scheduled tasks**.
 

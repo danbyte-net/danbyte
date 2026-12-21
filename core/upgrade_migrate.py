@@ -277,7 +277,7 @@ def verify(alias: str = DEFAULT_DB_ALIAS) -> tuple[list[str], list[str]]:
 #: Units the bridge stops, in stop order after the timers. The same list as
 #: scripts/upgrade/lib.sh; never the upgrade's own units, the compose infra
 #: or the mockups.
-BRIDGE_WORK_UNITS = ("danbyte-workers", "danbyte-fastlane")
+BRIDGE_WORK_UNITS = ("danbyte-workers", "danbyte-fastlane", "danbyte-scheduler")
 BRIDGE_WEB_UNITS = ("danbyte-web", "danbyte-ws", "danbyte-backend", "danbyte-frontend-prod",
                     "danbyte-frontend", "danbyte-docs")
 BRIDGE_DEV_UNITS = ("danbyte-backend", "danbyte-frontend")
@@ -586,6 +586,20 @@ class LegacyBridge:
         except OSError:
             return []
         m = re.search(r"^TIMERS\s*:=\s*(.*)$", text, re.M)
+        return [f"{t}.timer" for t in (m.group(1).split() if m else [])] + self.retired_timers()
+
+    def retired_timers(self) -> list[str]:
+        """The timers this release took away (danbyte-scheduler runs their
+        jobs): stopped like the others, but never started again."""
+        import re
+
+        from django.conf import settings
+
+        try:
+            text = (settings.BASE_DIR / "Makefile").read_text()
+        except OSError:
+            return []
+        m = re.search(r"^RETIRED_TIMERS\s*:=\s*(.*)$", text, re.M)
         return [f"{t}.timer" for t in (m.group(1).split() if m else [])]
 
     def plan(self) -> tuple[list[str], list[str], list[str], list[str]]:
@@ -593,6 +607,7 @@ class LegacyBridge:
         and the ones to start again (enabled or active before), leaving out
         a unit this process runs inside - stopping it would stop us."""
         mine = self.own_cgroup()
+        retired = set(self.retired_timers())
         info = {u: self.unit_info(u) for u in (
             *self.timers(), *(f"{u}.service" for u in BRIDGE_WORK_UNITS + BRIDGE_WEB_UNITS))}
         prod = info.get("danbyte-web.service", {}).get("UnitFileState") == "enabled"
@@ -611,7 +626,7 @@ class LegacyBridge:
             groups[group].append(unit)
             before = props.get("UnitFileState") in ("enabled", "enabled-runtime") or \
                 props.get("ActiveState") in ("active", "activating", "reloading")
-            if before and not (prod and name in BRIDGE_DEV_UNITS):
+            if before and not (prod and name in BRIDGE_DEV_UNITS) and unit not in retired:
                 wanted.append(unit)
         return groups["timer"], groups["work"], groups["web"], wanted
 

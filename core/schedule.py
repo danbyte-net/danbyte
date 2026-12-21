@@ -1,12 +1,18 @@
 """What Danbyte runs periodically, and how often - for every install shape.
 
-Bare metal gets this as systemd timers under ``services/``; a container install
-gets it from ``manage.py run_scheduler``, which reads this table. Both answer to
-the list below, and ``core/tests_schedule.py`` fails if the units and the table
-disagree - the two ways of deploying cannot silently drift apart again.
+``manage.py run_scheduler`` reads this table and runs every task from one
+long-lived process: the ``danbyte-scheduler`` unit on bare metal, the
+``scheduler`` service in a container install. Each run is a fork of that
+process, so a job no longer pays for a Python and Django start-up of its own.
 
-Adding periodic work means: write the management command, add one row here, and
-add the matching ``.service``/``.timer`` pair.
+A few tasks keep their own systemd timer on bare metal (``own_timer``): the ones
+that write the app tree or certificates and so run under a different sandbox,
+the auto-upgrade that stops the scheduler while it works, and the backups.
+``core/tests_schedule.py`` holds those timers, the Makefile and this table to
+one another.
+
+Adding periodic work means: write the management command and add one row here
+(plus a ``.service``/``.timer`` pair only for an ``own_timer`` task).
 """
 from __future__ import annotations
 
@@ -32,6 +38,16 @@ class ScheduledTask:
     in_container: bool = True
     #: Why it exists, for the docs table and `run_scheduler --list`.
     label: str = ""
+    #: Bare metal runs it as its own systemd timer, not in the scheduler.
+    own_timer: bool = False
+    #: Unit of a task that, when both fall due together, should finish first
+    #: (briefly waited for - see ``core.beat.AFTER_WAIT``).
+    after: str | None = None
+
+    @property
+    def name(self) -> str:
+        """The short name logs, ``--run`` and ``DANBYTE_SCHEDULER_OFF`` use."""
+        return self.unit.removeprefix("danbyte-")
 
     def slot(self, now: datetime) -> str | None:
         """A key that changes exactly when this task next becomes due, or None
@@ -43,7 +59,10 @@ class ScheduledTask:
         ``Persistent=true`` gives the systemd timers.
         """
         if self.every:
-            return str(int(now.timestamp()) // self.every)
+            # Counted on the local clock, so *:0/N means :00, :N, ... here as
+            # it does in OnCalendar=, half-hour time zones included.
+            offset = now.utcoffset().total_seconds() if now.tzinfo else 0
+            return str(int(now.timestamp() + offset) // self.every)
         # Wall-clock: due once per calendar day per listed time, and only once
         # that time has passed. Before the first one, nothing is due.
         passed = [t for t in sorted(self.at) if now.strftime("%H:%M") >= t]
@@ -59,9 +78,10 @@ class ScheduledTask:
 
 MINUTE = 60
 
-#: Order matters within a tick: materialising the effective checks is what makes
-#: them dispatchable, so a fresh install measures something on its first pass
-#: instead of reporting "0 due" until the next materialise.
+#: Materialising the effective checks is what makes them dispatchable, so when
+#: both fall due together dispatch waits for materialise (``after``): a fresh
+#: install measures something on its first pass instead of reporting "0 due"
+#: until the next materialise.
 SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
         unit="danbyte-materialise",
@@ -91,6 +111,7 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         unit="danbyte-dispatch",
         commands=("dispatch_checks",),
         every=MINUTE,
+        after="danbyte-materialise",
         label="Check engine - enqueue every check that is due",
     ),
     ScheduledTask(
@@ -164,12 +185,16 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         commands=("auto_upgrade",),
         every=20 * MINUTE,
         in_container=False,
+        # The upgrade it starts stops the scheduler; it writes the app tree.
+        own_timer=True,
         label="Apply approved upgrades (bare metal only)",
     ),
     ScheduledTask(
         unit="danbyte-acme-renew",
         commands=("acme_renew",),
         at=("00:00", "04:00", "08:00", "12:00", "16:00", "20:00"),
+        # Writes certificates in the app tree: the code-writing sandbox.
+        own_timer=True,
         label="Renew ACME certificates due for renewal",
     ),
     ScheduledTask(
@@ -184,6 +209,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
             "prune_check_results", "prune_changelog", "prune_stored_configs", "housekeeping",
         ),
         at=("04:17",),
+        # housekeeping writes the app tree: its own sandbox paths.
+        own_timer=True,
         label="Retention - old check results, changelog rows, stored device configs "
               "and stale files",
     ),
@@ -191,6 +218,8 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         unit="danbyte-backups",
         commands=("run_backups",),
         every=5 * MINUTE,
+        # Kept apart, as the backup path has always been.
+        own_timer=True,
         label="Start backup schedules that are due",
     ),
     ScheduledTask(
@@ -259,3 +288,24 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
 
 def container_schedule() -> tuple[ScheduledTask, ...]:
     return tuple(t for t in SCHEDULE if t.in_container)
+
+
+def scheduler_tasks(bare_metal: bool) -> tuple[ScheduledTask, ...]:
+    """What ``run_scheduler`` runs: in a container every task a container
+    runs; on bare metal all but the ones with a timer of their own."""
+    if bare_metal:
+        return tuple(t for t in SCHEDULE if not t.own_timer)
+    return container_schedule()
+
+
+def timer_tasks() -> tuple[ScheduledTask, ...]:
+    """The tasks bare metal still runs as systemd timers."""
+    return tuple(t for t in SCHEDULE if t.own_timer)
+
+
+def find(name: str) -> ScheduledTask | None:
+    """A task by its short name (``dispatch``) or unit (``danbyte-dispatch``)."""
+    for task in SCHEDULE:
+        if name in (task.name, task.unit):
+            return task
+    return None

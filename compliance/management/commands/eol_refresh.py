@@ -1,5 +1,5 @@
-"""Refresh end-of-life data (#8). Daily (danbyte-eol-refresh.timer /
-run_scheduler); a no-op until a deployment admin turns the feature on.
+"""Refresh end-of-life data (#8). Daily (the scheduler's eol-refresh
+job); a no-op until a deployment admin turns the feature on.
 
     manage.py eol_refresh
 """

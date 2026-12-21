@@ -5,6 +5,7 @@
 #   unit-hardening.sh remove    take Danbyte's drop-ins away again
 #   unit-hardening.sh status    what each unit has now
 #   unit-hardening.sh paths SET the paths drop-in of SET (tree, logs, frontend, docs, data)
+#   unit-hardening.sh forget U… take Danbyte's drop-ins off units that are gone
 #
 # Run as the service user, from the app tree: `make link-units`,
 # `make install-services` and `make install-prod-services` call it after they
@@ -30,7 +31,7 @@ PROBE=danbyte-hardening-probe.service
 MARK="# Written by Danbyte's scripts/unit-hardening.sh"
 
 # Long-running app units; the timers' services come from the Makefile.
-SERVICES="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-docs danbyte-workers danbyte-fastlane"
+SERVICES="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-docs danbyte-workers danbyte-fastlane danbyte-scheduler"
 # They write the app tree itself, or start what does: the baseline only.
 CODE_UNITS="danbyte-auto-upgrade danbyte-acme-renew"
 
@@ -307,7 +308,8 @@ case "${1:-apply}" in
   apply) apply ;;
   remove) remove_all; systemctl --user daemon-reload >/dev/null 2>&1 || : ;;
   status) status ;;
+  forget) shift; for _u in "$@"; do remove_unit "$_u"; done ;;
   paths)  # paths <tree|logs|frontend|docs|data>: the paths drop-in this install would get
     EFFECT="not tried" paths_conf "${2:-data}" ;;
-  *) echo "usage: $0 [apply|remove|status|paths SET]" >&2; exit 2 ;;
+  *) echo "usage: $0 [apply|remove|status|paths SET|forget UNIT...]" >&2; exit 2 ;;
 esac

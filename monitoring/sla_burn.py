@@ -13,7 +13,7 @@ minutes after the outage ends instead of hours.
 1 h and 5 min, 6 over 6 h and 30 min - page on 2 % of a 30-day budget gone in
 an hour and ticket on 5 % in six hours.
 
-Run every minute by ``manage.py sla_burn`` (danbyte-sla-burn.timer). Each
+Run every minute by ``manage.py sla_burn`` (the scheduler's sla-burn job). Each
 rule notifies once as it starts firing and once as it resolves; a rule that
 flaps back within ``REFIRE_AFTER`` of its last message fires silently.
 """

@@ -1,6 +1,6 @@
 """Keep every active SLA's figures current.
 
-Run every 15 minutes by danbyte-sla.timer: recomputes each agreement's open
+Run every 15 minutes by the scheduler's sla job: recomputes each agreement's open
 period, closes the period that ended, recomputes closed periods while
 exclusions may still be added, and freezes them after the grace window.
 Then sends the scheduled reports that are due (monitoring.sla_schedule).

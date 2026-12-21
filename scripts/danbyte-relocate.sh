@@ -74,7 +74,7 @@ as_user() {
 
 # Whichever units this install actually has (dev: danbyte-backend; prod: web/ws
 # /frontend-prod). Timers follow their .service, so this list is enough.
-UNITS="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-workers danbyte-docs danbyte-backend"
+UNITS="danbyte-web danbyte-ws danbyte-frontend-prod danbyte-workers danbyte-scheduler danbyte-docs danbyte-backend"
 have_units() { for u in $UNITS; do as_user "$1" systemctl --user cat "$u" >/dev/null 2>&1 && printf '%s ' "$u"; done; }
 
 step "Stopping Danbyte services"

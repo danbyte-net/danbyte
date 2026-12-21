@@ -37,8 +37,8 @@ current `/opt` layout.
     running version and the environment come from a local, network-free
     check - so the page renders immediately even on an airgapped or offline
     box. The list of available versions never comes from the release repo
-    during a page load: the `danbyte-update-check` timer (`manage.py
-    update_check`, every 6 hours; `run_scheduler` in a container) fetches it
+    during a page load: the scheduler's `update-check` job (`manage.py
+    update_check`, every 6 hours) fetches it
     into Redis, and the page and the badge read that copy. Until the first
     fetch has run the Releases card says *Checking for releases…* and one
     background refresh is queued (it needs `danbyte-workers`). A slow or
@@ -392,7 +392,7 @@ release's `scripts/upgrade/stage.sh`, as the service user's
 | static | `bootstrap` (new seeds; never a superuser), `collectstatic`, static and frontend build files made readable for nginx (a 403 from nginx for one is a warning), checks left claimed by stopped workers released | maintenance page |
 | verify | the new code reads every table and a few list endpoints, before anything serves | maintenance page |
 | start | web, websockets, frontend, docs, workers - while the site still answers 503; `/api/health/` must say `ok` with the new version, the admin page must render, and nothing may keep restarting | 503 |
-| resume | the site opens; the timers that ran before start again (a unit or timer you turned off stays off, including one switched off in `danbyte-admin`); a release's new timers are turned on | up |
+| resume | the site opens; the scheduler and the timers that ran before start again (a unit or timer you turned off stays off, including one switched off in `danbyte-admin`); a release's new units and timers are turned on; the timers a release retired are taken away (see [From timers to the scheduler](#from-timers-to-the-scheduler)) | up |
 | done | the search index rebuilt in the background, housekeeping, the after-upgrade steps listed; the work folder, the folder an earlier failed run kept for its log, the recovery units and their lock removed, so nothing is left beside the app | up |
 
 **If a step before *resume* fails**, everything goes back as it was and
@@ -826,10 +826,37 @@ manage.py upgrade_notes              # print the pending steps (the upgrade scri
 manage.py upgrade_notes --ack all    # or --ack <id>
 ```
 
+## From timers to the scheduler
+
+Up to 0.21 every periodic job was a systemd timer of its own. From 0.22 one
+unit, `danbyte-scheduler`, runs all but four of them (see
+[Periodic jobs](installation.md#periodic-jobs)); `danbyte-backups`,
+`danbyte-prune`, `danbyte-acme-renew` and `danbyte-auto-upgrade` stay timers.
+The upgrade switches over by itself, and never leaves a job running from both:
+
+- *quiesce* stops the old timers with the rest, as before.
+- *swap* links the new units and takes the links of the retired timers away
+  (the Makefile lists them as `RETIRED_TIMERS`). A rollback from here links
+  them again, and they start as they ran.
+- *resume* starts `danbyte-scheduler` and enables it, then disables and
+  removes the retired timers, their enable links and their sandboxing
+  drop-ins. A timer you had switched off is added to `DANBYTE_SCHEDULER_OFF`
+  in `.env`, so its job stays off.
+
+`make install-services` and `make install-prod-services` (a source checkout,
+the installer, and upgraders from before 0.17) do the same through
+`make retire-timers`. To check the result:
+
+```bash
+systemctl --user list-timers 'danbyte-*'      # backups, prune, acme-renew, auto-upgrade
+systemctl --user status danbyte-scheduler
+.venv/bin/python manage.py run_scheduler --list --bare-metal
+```
+
 ## Search index
 
 Global search runs on an index table. An upgrade starts a rebuild in the
-background once the site is back (`danbyte-search-reindex.service`), and the
+background once the site is back (the scheduler's `search-reindex` job), and the
 container entrypoint rebuilds it after migrating; if you migrate by hand, run
 `manage.py rebuild_search_index` once afterwards (it also runs nightly).
 

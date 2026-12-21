@@ -193,7 +193,7 @@ per-interface sparklines, and to keep the learned MACs and the site map's
 **Poll devices every** (Settings → Monitoring → [MAC tracking](monitoring.md#mac-tracking))
 does it from the core: Off (the default on fresh installs and upgrades), 15
 minutes, 30 minutes or 1 hour, per tenant. Every five minutes the scheduler
-(`danbyte-snmp-poll`, `manage.py dispatch_snmp_polls`) queues a background
+(its `snmp-poll` job, `manage.py dispatch_snmp_polls`) queues a background
 poll for each device, and each [SNMP-target VM](#virtual-machines), that is
 due:
 
@@ -242,7 +242,7 @@ long time sheds its backlog on the first prune after the upgrade.
     as a 20-digit decimal so a large counter on a long-running, high-traffic
     interface can't overflow and crash the poll.
 
-**Hardware health runs itself.** The `danbyte-hardware` systemd timer polls
+**Hardware health runs itself.** The scheduler's `hardware` job polls
 every configured BMC ([Redfish](#redfish)) and [custom SNMP sensor](#sensors)
 **every 30 minutes**, reconciling inventory and flipping statuses - so a
 failing disk turns red on its own, no button press. Scheduled scope is bounded

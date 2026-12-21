@@ -3,7 +3,7 @@
     manage.py extmon_sync              # entries without a timer of their own
     manage.py extmon_sync --only NAME  # one entry, own timer or not
 
-Systems with a timer of their own (Zabbix: ``danbyte-zabbix-sync.timer``)
+Systems with a job of their own (Zabbix: the scheduler's ``zabbix-sync`` job)
 are skipped unless named, so this never doubles them.
 """
 from __future__ import annotations

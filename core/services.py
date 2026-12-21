@@ -37,6 +37,7 @@ DEFAULT_MANAGEABLE_SERVICES: dict[str, dict] = {
     "backend": {"unit": "danbyte-backend", "label": "Backend (dev runserver)", "core": True},
     "workers": {"unit": "danbyte-workers", "label": "Workers (RQ)", "core": True},
     "fastlane": {"unit": "danbyte-fastlane", "label": "Fast lane (sub-minute checks)", "core": False},
+    "scheduler": {"unit": "danbyte-scheduler", "label": "Scheduler (periodic jobs)", "core": True},
     "ws": {"unit": "danbyte-ws", "label": "WebSocket (presence)", "core": True},
     "frontend": {"unit": "danbyte-frontend-prod", "label": "Frontend (SSR)", "core": False},
     "frontend-dev": {"unit": "danbyte-frontend", "label": "Frontend (dev server)", "core": False},

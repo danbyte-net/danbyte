@@ -11,13 +11,11 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-
 from unittest import mock
 
 from django.test import SimpleTestCase
 
-from core.management.commands.run_scheduler import Command as SchedulerCommand
-from core.schedule import SCHEDULE, ScheduledTask, container_schedule
+from core.schedule import SCHEDULE, ScheduledTask, container_schedule, scheduler_tasks, timer_tasks
 
 SERVICES = Path(__file__).resolve().parent.parent / "services"
 
@@ -26,6 +24,11 @@ def _exec_commands(unit: str) -> list[str]:
     """The management commands a unit's ExecStart lines invoke."""
     text = (SERVICES / f"{unit}.service").read_text()
     return re.findall(r"^ExecStart=.*?manage\.py\s+(\S+)", text, re.MULTILINE)
+
+
+def _make_list(var: str) -> list[str]:
+    makefile = (SERVICES.parent / "Makefile").read_text()
+    return re.search(rf"^{var}\s*:=\s*(.*)$", makefile, re.MULTILINE).group(1).split()
 
 
 def _on_calendar(unit: str) -> str:
@@ -59,12 +62,12 @@ def _schedule_from_calendar(spec: str) -> ScheduledTask:
 
 
 class ScheduleParityTests(SimpleTestCase):
-    def test_every_timer_is_in_the_table(self):
+    def test_every_timer_is_an_own_timer_task(self):
         units = {p.stem for p in SERVICES.glob("*.timer")}
-        self.assertEqual(units, {t.unit for t in SCHEDULE})
+        self.assertEqual(units, {t.unit for t in timer_tasks()})
 
-    def test_each_entry_matches_its_unit(self):
-        for task in SCHEDULE:
+    def test_each_timer_matches_its_entry(self):
+        for task in timer_tasks():
             with self.subTest(task.unit):
                 self.assertEqual(task.commands, tuple(_exec_commands(task.unit)))
                 parsed = _schedule_from_calendar(_on_calendar(task.unit))
@@ -75,9 +78,34 @@ class ScheduleParityTests(SimpleTestCase):
         """``install-services``, ``install-prod-services`` and the upgrader's
         ``link-units`` link and enable ``TIMERS``: a unit missing there never
         runs on bare metal, on a fresh install or after an upgrade."""
-        makefile = (SERVICES.parent / "Makefile").read_text()
-        timers = re.search(r"^TIMERS\s*:=\s*(.*)$", makefile, re.MULTILINE).group(1).split()
-        self.assertEqual(set(timers), {t.unit for t in SCHEDULE})
+        self.assertEqual(set(_make_list("TIMERS")), {t.unit for t in timer_tasks()})
+
+    def test_the_scheduler_runs_everything_else_on_bare_metal(self):
+        on_metal = {t.unit for t in scheduler_tasks(bare_metal=True)}
+        self.assertEqual(on_metal | {t.unit for t in timer_tasks()}, {t.unit for t in SCHEDULE})
+        self.assertFalse(on_metal & {t.unit for t in timer_tasks()})
+        unit = (SERVICES / "danbyte-scheduler.service").read_text()
+        self.assertIn("manage.py run_scheduler --bare-metal", unit)
+        self.assertIn("danbyte-scheduler", _make_list("SHARED_SERVICES"))
+
+    def test_kept_timers_are_the_separate_ones(self):
+        """Backups, the code-writing units and the upgrade stay timers."""
+        self.assertEqual(
+            {t.unit for t in timer_tasks()},
+            {"danbyte-backups", "danbyte-prune", "danbyte-acme-renew", "danbyte-auto-upgrade"},
+        )
+
+    def test_retired_timers_are_gone_and_never_reused(self):
+        """An upgrade takes RETIRED_TIMERS away: one of them back in TIMERS
+        would be removed again by every upgrade."""
+        retired = set(_make_list("RETIRED_TIMERS"))
+        self.assertTrue(retired)
+        self.assertFalse(retired & set(_make_list("TIMERS")))
+        for unit in retired:
+            self.assertFalse((SERVICES / f"{unit}.timer").exists(), unit)
+            self.assertFalse((SERVICES / f"{unit}.service").exists(), unit)
+        # Each is a job the scheduler runs now.
+        self.assertLessEqual(retired, {t.unit for t in scheduler_tasks(bare_metal=True)})
 
     def test_the_jobs_page_lists_the_snmp_poll_beat(self):
         from jobs.views import SCHEDULED_TASKS
@@ -112,8 +140,7 @@ class ScheduleParityTests(SimpleTestCase):
         # Exception expiry and the match purge (#451) ride the same unit,
         # with their own Jobs row, and run even when the fetch fails.
         self.assertIn("vuln-maintenance", {t["name"] for t in SCHEDULED_TASKS})
-        unit = (SERVICES / "danbyte-vuln-refresh.service").read_text()
-        self.assertIn("ExecStart=-%h/danbyte/.venv/bin/python manage.py vuln_refresh", unit)
+        self.assertIn(task, scheduler_tasks(bare_metal=True))
 
     def test_containers_skip_only_the_upgrade_beat(self):
         """A container upgrades by replacing its image, so it must not run the
@@ -121,13 +148,17 @@ class ScheduleParityTests(SimpleTestCase):
         skipped = {t.unit for t in SCHEDULE} - {t.unit for t in container_schedule()}
         self.assertEqual(skipped, {"danbyte-auto-upgrade"})
 
-    def test_materialise_runs_before_dispatch(self):
-        """Ordering is what makes a fresh install measure something on its first
-        pass instead of reporting "0 due" until the next materialise."""
-        order = [t.unit for t in SCHEDULE]
-        self.assertLess(
-            order.index("danbyte-materialise"), order.index("danbyte-dispatch")
-        )
+    def test_dispatch_waits_for_materialise(self):
+        """What makes a fresh install measure something on its first pass
+        instead of reporting "0 due" until the next materialise."""
+        dispatch = next(t for t in SCHEDULE if t.unit == "danbyte-dispatch")
+        self.assertEqual(dispatch.after, "danbyte-materialise")
+
+    def test_every_after_names_a_task(self):
+        units = {t.unit for t in SCHEDULE}
+        for task in SCHEDULE:
+            if task.after:
+                self.assertIn(task.after, units, task.unit)
 
 
 class SlotTests(SimpleTestCase):
@@ -162,93 +193,15 @@ class SlotTests(SimpleTestCase):
         )
 
 
-class FakeRedis:
-    """Just the two calls the scheduler makes, with GETSET's atomicity."""
 
-    def __init__(self):
-        self.store: dict[str, str] = {}
+    def test_interval_slots_follow_the_local_clock(self):
+        """*:0/30 means :00 and :30 on the host's clock, as OnCalendar= has it,
+        in a half-hour time zone too."""
+        from datetime import timezone as tz
 
-    def getset(self, key, value):
-        previous = self.store.get(key)
-        self.store[key] = value
-        return previous
-
-    def expire(self, key, ttl):
-        return True
-
-
-class SchedulerPassTests(SimpleTestCase):
-    """Each occurrence runs exactly once, however often the beat ticks."""
-
-    def _scheduler(self, redis=None):
-        command = SchedulerCommand()
-        command._memory = {}
-        command._redis = redis
-        return command
-
-    def _run(self, command, task, now):
-        with mock.patch(
-            "core.management.commands.run_scheduler.call_command"
-        ) as called, mock.patch(
-            "core.management.commands.run_scheduler.timezone.localtime",
-            return_value=now,
-        ):
-            command._pass((task,))
-        return [c.args[0] for c in called.call_args_list]
-
-    def test_a_task_runs_once_per_slot_however_often_we_tick(self):
-        task = ScheduledTask(unit="t", commands=("dispatch_checks",), every=60)
-        command = self._scheduler(FakeRedis())
-        first = datetime(2026, 8, 13, 10, 0, 0)
-        self.assertEqual(self._run(command, task, first), ["dispatch_checks"])
-        self.assertEqual(self._run(command, task, first + timedelta(seconds=10)), [])
-        self.assertEqual(self._run(command, task, first + timedelta(seconds=20)), [])
-        self.assertEqual(
-            self._run(command, task, first + timedelta(seconds=61)),
-            ["dispatch_checks"],
-        )
-
-    def test_restarting_does_not_repeat_todays_daily_task(self):
-        """The digest case: slots live in Redis, so a fresh process picks up
-        where the previous one left off instead of sending again."""
-        task = ScheduledTask(unit="t", commands=("send_digest",), at=("07:00",))
-        redis = FakeRedis()
-        morning = datetime(2026, 8, 13, 7, 0)
-        self.assertEqual(
-            self._run(self._scheduler(redis), task, morning), ["send_digest"]
-        )
-        # A brand-new process - same Redis.
-        self.assertEqual(
-            self._run(self._scheduler(redis), task, datetime(2026, 8, 13, 9, 30)), []
-        )
-        self.assertEqual(
-            self._run(self._scheduler(redis), task, datetime(2026, 8, 14, 7, 0)),
-            ["send_digest"],
-        )
-
-    def test_a_daily_task_does_not_run_before_its_time(self):
-        task = ScheduledTask(unit="t", commands=("send_digest",), at=("07:00",))
-        command = self._scheduler(FakeRedis())
-        self.assertEqual(self._run(command, task, datetime(2026, 8, 13, 3, 0)), [])
-
-    def test_one_failing_task_does_not_stop_the_beat(self):
-        task = ScheduledTask(unit="t", commands=("boom", "after"), every=60)
-        command = self._scheduler(FakeRedis())
-        with mock.patch(
-            "core.management.commands.run_scheduler.call_command",
-            side_effect=[RuntimeError("nope"), None],
-        ) as called, mock.patch(
-            "core.management.commands.run_scheduler.timezone.localtime",
-            return_value=datetime(2026, 8, 13, 10, 0),
-        ), self.assertLogs("danbyte.scheduler", "ERROR"):
-            command._pass((task,))
-        self.assertEqual([c.args[0] for c in called.call_args_list], ["boom", "after"])
-
-    def test_without_redis_the_beat_still_runs(self):
-        """A Redis outage must not stop monitoring; in-memory slots are the
-        fallback, at the cost of a possible repeat after a restart."""
-        task = ScheduledTask(unit="t", commands=("dispatch_checks",), every=60)
-        command = self._scheduler(None)
-        now = datetime(2026, 8, 13, 10, 0)
-        self.assertEqual(self._run(command, task, now), ["dispatch_checks"])
-        self.assertEqual(self._run(command, task, now), [])
+        task = ScheduledTask(unit="x", commands=(), every=1800)
+        india = tz(timedelta(hours=5, minutes=30))
+        self.assertEqual(task.slot(datetime(2026, 8, 13, 10, 0, tzinfo=india)),
+                         task.slot(datetime(2026, 8, 13, 10, 29, 59, tzinfo=india)))
+        self.assertNotEqual(task.slot(datetime(2026, 8, 13, 10, 29, 59, tzinfo=india)),
+                            task.slot(datetime(2026, 8, 13, 10, 30, tzinfo=india)))

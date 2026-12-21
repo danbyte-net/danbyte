@@ -11,14 +11,15 @@ no arg to print all targets.
 
 | Target | What it does |
 |---|---|
-| `make install-services` | Symlink unit files in `services/` to `~/.config/systemd/user/`, then `daemon-reload` |
+| `make install-services` | Symlink unit files in `services/` to `~/.config/systemd/user/`, then `daemon-reload`; enable the four timers and start `danbyte-fastlane` and `danbyte-scheduler`; take away the timers older releases ran the scheduler's jobs from |
+| `make retire-timers` | Only that last step: stop, disable and unlink the timers in `RETIRED_TIMERS` (a job that was off joins `DANBYTE_SCHEDULER_OFF`) |
 | `make uninstall-services` | Remove the symlinks |
 | `make reload` | `systemctl --user daemon-reload` |
 | `make linger` | `sudo loginctl enable-linger $USER` so services survive logout |
 
 ## Per-service control
 
-For each of `mockups`, `infra`, `backend`, `workers`, `docs`:
+For each of `mockups`, `infra`, `backend`, `workers`, `fastlane`, `scheduler`, `docs`:
 
 ```bash
 make <service>-up        # start

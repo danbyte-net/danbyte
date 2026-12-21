@@ -1,6 +1,6 @@
 """Evaluate prefix utilization and fire alerts on threshold crossings.
 
-Run periodically by danbyte-utilization.timer.
+Run periodically by the scheduler's utilization job.
 
     manage.py check_utilization
 """

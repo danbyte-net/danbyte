@@ -2,7 +2,7 @@
 
 Heals the generated flows that writes skipping model signals left behind (a
 queryset ``update()`` that moved addresses, a host renamed in bulk). Run
-daily by danbyte-cleanup.timer, as the system.
+daily by the scheduler's cleanup job, as the system.
 
     manage.py reconcile_flow_requirements
 """
