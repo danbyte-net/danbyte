@@ -7281,7 +7281,7 @@ class FrontPortTemplateSerializer(_ComponentTemplateSerializer):
         ]
 
 
-class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
+class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write cable with A/B termination sets (1:1, breakout 1:N, M:N).
 
     Read: ``a_terminations`` / ``b_terminations`` (lists of
@@ -7583,7 +7583,7 @@ class CableSerializer(TableSerializerMixin, CustomFieldsSerializerMixin, StatusS
                   "length", "length_unit", "length_source", "color", "description",
                   "fiber_count", "strands", "is_fiber", "pve_vnet",
                   "a_terminations", "b_terminations", "a", "b",
-                  "auto_source", "auto_chassis", "ways",
+                  "auto_source", "auto_chassis", "ways", "permissions",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "is_fiber", "length_source",
                             "auto_source", "auto_chassis",

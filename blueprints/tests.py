@@ -710,20 +710,14 @@ class SiteEditorTests(Base):
                                                 actions=["deploy"])
         grant.users.add(self.editor)
         grant.tenants.add(self.tenant)
-        # Cables span sites, so a site role holds no grant on them; this
-        # editor is given one, as an administrator would.
-        cables = ObjectPermission.objects.create(name="cables", object_types=["cable"],
-                                                 actions=["view", "add"])
-        cables.users.add(self.editor)
-        cables.tenants.add(self.tenant)
         self.login(self.editor)
 
-    def test_a_site_role_alone_makes_no_cables(self):
-        ObjectPermission.objects.filter(name="cables").delete()
+    def test_a_site_role_alone_cables_at_its_site(self):
+        # The site role adds cables whose ends are all at its sites.
         p = self.ok(self.plan())
-        self.assertFalse(p["ok"])
-        self.assertEqual(p["objects"][4]["errors"],
-                         ["You don't have permission to add cables."])
+        self.assertTrue(p["ok"], p)
+        self.ok(self.deploy(p["token"]), 201)
+        self.assertEqual(Cable.objects.filter(tenant=self.tenant).count(), 1)
 
     def test_head_office_blueprint_at_own_site(self):
         p = self.ok(self.plan())

@@ -23,7 +23,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
 import { asRecord } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { FiberMap } from "@/components/fiber/fiber-map"
@@ -154,7 +154,7 @@ function Body({ cable: c }: { cable: Cable }) {
       }
       presence={{ type: "cable", id: c.id }}
       edit={
-        canDo("cable", "change") && (
+        objCan(c, "change", canDo("cable", "change")) && (
           <EditButton to="/cables/$id/edit" params={{ id: c.id }} />
         )
       }
@@ -171,7 +171,7 @@ function Body({ cable: c }: { cable: Cable }) {
       }
       exports={<PrintLabelMenuItem objectType="cable" ids={[c.id]} />}
       remove={
-        canDo("cable", "delete") && (
+        objCan(c, "delete", canDo("cable", "delete")) && (
           <DeleteButton onClick={() => setDeleting(c)} />
         )
       }

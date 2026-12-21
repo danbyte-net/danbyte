@@ -46,7 +46,7 @@ import { useSaveObject } from "@/lib/save-object"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 import { apiErrorToast } from "@/lib/api-toast"
 import { advanceEnd } from "@/lib/cable-runs"
-import { proposesCable } from "@/lib/cable-rights"
+import { mayProposeInstead, proposesCable } from "@/lib/cable-rights"
 import { useMe } from "@/lib/use-me"
 
 const LENGTH_UNITS = [
@@ -122,9 +122,11 @@ export function CableForm({
 }: CableFormProps) {
   const isEdit = !!cable
   const { canDo } = useMe()
-  // No cable rights, only planning: a site editor's cable to another site
-  // is proposed and waits for that site (planning.site_links).
-  const propose = !isEdit && proposesCable(canDo)
+  // No cable rights, only planning - or a create refused because an end is
+  // outside the caller's sites: the cable is proposed and waits for the
+  // other site (planning.site_links).
+  const [crossSite, setCrossSite] = useState(false)
+  const propose = !isEdit && (proposesCable(canDo) || crossSite)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const saveObject = useSaveObject()
@@ -152,6 +154,8 @@ export function CableForm({
   const [tagIds, setTagIds] = useState<number[]>(
     cable?.tags.map((t) => t.id) ?? []
   )
+  // Other ports may all be inside the caller's sites: try a create again.
+  useEffect(() => setCrossSite(false), [a, b])
   // "Many at once" (#454): two port lists, paired positionally.
   const [mode, setMode] = useState<"one" | "many">("one")
   const bulk = !isEdit && !propose && mode === "many"
@@ -255,6 +259,16 @@ export function CableForm({
       setB(nextB)
     },
     onError: (err) => {
+      if (
+        !isEdit &&
+        err instanceof ApiError &&
+        err.status === 403 &&
+        mayProposeInstead(canDo)
+      ) {
+        setCrossSite(true)
+        toast.info("An end is at another site. Propose the link.")
+        return
+      }
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

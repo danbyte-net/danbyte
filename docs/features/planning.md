@@ -366,14 +366,16 @@ dashed ghost of the device at its planned position and face.
 
 ## Links between sites
 
-A site editor changes only their own sites, so they can't make a cable whose
+A site editor cables inside their own sites, but can't make a cable whose
 far end is at another site. They **propose** it instead, and the other site
 **accepts** it.
 
 - **Propose**: **Propose link** on the Cables list, or **Connect cable** on a
   port, opens the cable form for anyone who may plan changes but not add
-  cables. Pick the ports at both sites and press **Propose link**. Nothing
-  is written: the cable waits, as a planned change, for the other site.
+  cables. A site editor, who adds cables at their sites, gets the same form
+  when **Create** is refused because an end is at another site. Pick the
+  ports at both sites and press **Propose link**. Nothing is written: the
+  cable waits, as a planned change, for the other site.
 - **Where it waits**: on the [Planned](#planned) list, the Planning tab of
   both sites and the **Planned at my sites** widget, with a **Waits for
   \<site\>** badge. The far site's local IT also gets a bell.

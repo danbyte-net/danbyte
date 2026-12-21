@@ -127,7 +127,8 @@ delivery is a row of both its sites, so people at either side see it.
 
 ## Links between sites
 
-A cable whose ends are at two sites needs both: a site editor
+A site editor adds, edits and deletes the cables whose ends are all at their
+sites. A cable whose ends are at two sites needs both: a site editor
 [proposes it](../features/planning.md#links-between-sites), and the other
 site's editor or head office accepts it. A proposal is a row of both sites,
 so people at either side see it.

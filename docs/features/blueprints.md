@@ -312,8 +312,8 @@ A local blueprint deploys only at its own site. Make it global with
 To let a site's local IT deploy the head office's blueprints at their own
 site, give their group a grant with *deploy* on **Blueprints**, limited to
 that site. Their site role already lets them add racks, devices, VLANs,
-prefixes and addresses there; cables are not in site roles, so add *add* on
-**Cables** for blueprints that cable.
+prefixes and cables there; a cable to a port at another site stays out of
+their reach.
 
 Site roles gain *view* on deployments at their sites, and site viewers and
 the catalog view of site editors gain *view* on blueprints (0.22).

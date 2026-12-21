@@ -5428,6 +5428,9 @@ export interface Cable {
   b_terminations: Termination[]
   /** Its ways through racks, in short (`/api/cable-ways/`). */
   ways?: CableWaySummary[]
+  /** May the caller change or delete THIS cable: a grant limited to sites
+   * reaches a cable only when every end is at its sites. */
+  permissions?: ObjectPerms
   tags: Tag[]
   custom_fields: Record<string, unknown>
   created_at: string
