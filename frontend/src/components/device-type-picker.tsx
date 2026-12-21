@@ -9,8 +9,14 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { TagList } from "@/components/cells/tag-list"
 
-export interface DeviceTypePickerProps extends Omit<ObjectPickerProps, "label"> {
+export interface DeviceTypePickerProps extends Omit<
+  ObjectPickerProps,
+  "label"
+> {
   label?: string
+  /** Only types that mount on a DIN rail of this profile - a station's
+   * "Add module" offers what its rail takes (#570). */
+  dinProfile?: string | null
 }
 
 /** The device-type preset of ObjectPicker.
@@ -25,13 +31,18 @@ export interface DeviceTypePickerProps extends Omit<ObjectPickerProps, "label"> 
  * these can I actually render" is a real question when picking one. */
 export function DeviceTypePicker({
   label = "Device type",
+  dinProfile,
   ...rest
 }: DeviceTypePickerProps) {
+  const din = dinProfile ? `din_profile=${encodeURIComponent(dinProfile)}` : ""
   const spec = useMemo<ObjectPickerSpec<DeviceType>>(
     () => ({
       noun: "device type",
-      pickerEndpoint: "/api/device-types/?picker=1",
-      pickerQueryKey: ["device-types-picker"],
+      pickerEndpoint: `/api/device-types/?picker=1${din ? `&${din}` : ""}`,
+      pickerQueryKey: [
+        "device-types-picker",
+        ...(dinProfile ? ["din", dinProfile] : []),
+      ],
       optionLabel: (t) =>
         // Two vendors ship a "2960"; the manufacturer is what tells them apart.
         (t as { manufacturer?: string }).manufacturer
@@ -41,7 +52,7 @@ export function DeviceTypePicker({
       detailQueryKey: (id) => ["device-type", id],
       detailLabel: (t) =>
         t.manufacturer ? `${t.manufacturer.name} ${t.name}` : t.name,
-      listEndpoint: "/api/device-types/",
+      listEndpoint: `/api/device-types/${din ? `?${din}` : ""}`,
       searchHint: "Search name, model, part number…",
       filters: [
         {
@@ -128,7 +139,7 @@ export function DeviceTypePicker({
         },
       ],
     }),
-    []
+    [din, dinProfile]
   )
   return <ObjectPicker<DeviceType> spec={spec} label={label} {...rest} />
 }

@@ -202,6 +202,8 @@ const ROWS: Row[] = [
   ["model-pack-library-devices", "Device library · Devices", "DCIM", null, sub],
   ["model-pack-parts", "3D model pack · Models", "DCIM", null, sub],
   ["virtual-chassis", "Virtual chassis", "DCIM", "/api/virtual-chassis/"],
+  ["stations", "Stations", "DCIM", "/api/stations/"],
+  ["station-slots", "Station slots", "DCIM", "/api/stations/", sub],
   ["racks", "Racks", "DCIM", "/api/racks/", { ioType: "rack" }],
   ["rack-types", "Rack types", "DCIM", "/api/rack-types/"],
   ["rack-roles", "Rack roles", "DCIM", "/api/rack-roles/", { ioType: "rackrole" }],

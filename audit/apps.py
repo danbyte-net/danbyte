@@ -48,6 +48,7 @@ AUDITED_MODELS = [
     "api.L2VPN",
     "api.L2VPNTermination",
     "api.VirtualChassis",
+    "api.Station",
     "api.TunnelTermination",
     "api.Region",
     "api.Location",

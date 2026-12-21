@@ -156,3 +156,17 @@ def _dashboard_figures_stale(sender, instance, **kwargs):
     from .dashboard_views import bump_summary
 
     bump_summary(getattr(instance, "tenant_id", None))
+
+
+@receiver(pre_delete, sender="api.Station", dispatch_uid="api.release_station_members")
+def release_station_members(sender, instance, **kwargs):
+    """Free a station's modules before the cascade nulls their station.
+
+    ``device_station_slot`` keeps a slot only with a station: the cascade's
+    own ``SET NULL`` would leave each member's slot behind and fail. So the
+    members are released here, slot and all, whichever way the station goes
+    (its own delete, a bulk delete, its tenant's). The station endpoints log
+    each release; a tenant's delete takes the devices with it."""
+    from .models import Device
+
+    Device.objects.filter(station=instance).update(station=None, station_slot=None)

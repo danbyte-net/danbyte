@@ -747,6 +747,14 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         validators=[MinValueValidator(0), MaxValueValidator(5000)],
         help_text="The rail's centreline below the body's top edge; empty = the middle.",
     )
+    # What a PLC module brings (#570): {di, dq, ai, aq, voltage}, drawn on
+    # a station's schematic as "16 DI 24 V DC". Null takes a pack's
+    # meta.io (pack_state), else shows nothing.
+    io = models.JSONField(
+        "I/O", null=True, blank=True, default=None,
+        help_text="Channels of a PLC module: digital and analog inputs and "
+                  "outputs, and their voltage.",
+    )
     # How it sits on a rack's rails (api.rack_mount, the export spec §8):
     # {ears, positions: {front|mid|rear: mm}, default, rails}. Null = not
     # recorded: ears in front, flush with the faceplate.
@@ -3072,6 +3080,18 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
         null=True, blank=True,
         help_text="Master-election priority within the stack.",
     )
+    # ── OT station (PLC) membership (#570) ───────────────────────────────
+    # A module in a PLC station: its slot, numbered as its vendor numbers
+    # them. Unlike a stack member it is no network device of its own.
+    station = models.ForeignKey(
+        "Station", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="members",
+        help_text="The PLC station this device is a module of.",
+    )
+    station_slot = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(999)],
+        help_text="Its slot in the station, unique per station.",
+    )
     # ── Intended-config rendering ────────────────────────────────────────
     config_template = models.ForeignKey(
         "ExportTemplate", on_delete=models.SET_NULL, null=True, blank=True,
@@ -3201,6 +3221,19 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
                 condition=models.Q(virtual_chassis__isnull=False,
                                    vc_position__isnull=False),
                 name="uniq_device_vc_position",
+            ),
+            models.UniqueConstraint(
+                fields=["station", "station_slot"],
+                condition=models.Q(station__isnull=False),
+                name="uniq_device_station_slot",
+            ),
+            # A slot is a place in a station: both or neither.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(station__isnull=True, station_slot__isnull=True)
+                    | models.Q(station__isnull=False, station_slot__isnull=False)
+                ),
+                name="device_station_slot",
             ),
             models.CheckConstraint(
                 condition=models.Q(rack__isnull=True) | models.Q(cabinet__isnull=True),
@@ -3562,6 +3595,48 @@ class VirtualChassis(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMi
         constraints = [
             models.UniqueConstraint(
                 fields=["tenant", "name"], name="uniq_virtualchassis_tenant_name"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Station(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """A PLC station (#570): one controller and the modules beside it in
+    slot order - power supply, CPU or interface module, I/O and
+    communication modules. Each module stays a Device of its own (serial,
+    firmware, placement) and points back here via ``Device.station`` +
+    ``station_slot``. Unlike a virtual chassis the modules are no network
+    devices: nothing here polls, cables or renames them.
+
+    The station is its controller's: it is at the controller's site, and
+    every member is at that site too. Deleting the station releases its
+    members; deleting the controller leaves the station without one."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="stations"
+    )
+    name = models.CharField(max_length=128)
+    controller = models.ForeignKey(
+        Device, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="controlled_stations",
+        help_text="The CPU or interface module the station is built round.",
+    )
+    FIRST_SLOT_CHOICES = [(0, "0"), (1, "1")]
+    first_slot = models.PositiveSmallIntegerField(
+        choices=FIRST_SLOT_CHOICES, default=0, db_default=0,
+        help_text="The number of the leftmost slot, as the vendor counts.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+    comments = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"], name="uniq_station_tenant_name"
             )
         ]
 

@@ -183,11 +183,47 @@ function DevicePanel({
           <span className="font-mono">{d.primary_ip}</span>
         </PanelRow>
       )}
+      {d.station && (
+        <PanelRow label="Station">
+          <Link
+            to="/stations/$id"
+            params={{ id: d.station.id }}
+            className="link"
+          >
+            {d.station.name}
+          </Link>
+          <span className="text-muted-foreground">
+            {" "}
+            ·{" "}
+            {d.station.is_controller ? "controller" : `slot ${d.station.slot}`}
+          </span>
+        </PanelRow>
+      )}
       <PanelRow label="Cabled">
         <span className="num">
           {d.ports?.length ?? 0} / {d.interface_count ?? 0}
         </span>
       </PanelRow>
+      {d.station?.modules && d.station.modules.length > 0 && (
+        <PanelSection label={`Modules (${d.station.modules.length})`}>
+          <ul className="grid gap-0.5 py-1 text-xs">
+            {d.station.modules.map((m) => (
+              <li key={m.device_id} className="flex items-baseline gap-2">
+                <span className="num w-5 shrink-0 text-right text-muted-foreground">
+                  {m.slot}
+                </span>
+                <Link
+                  to="/devices/$id"
+                  params={{ id: m.device_id }}
+                  className="link truncate"
+                >
+                  {m.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </PanelSection>
+      )}
       {line && <PanelSection label="Line">{line}</PanelSection>}
     </PanelShell>
   )

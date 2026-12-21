@@ -114,6 +114,7 @@ export const PLAN_CAPABLE: ReadonlySet<string> = new Set([
   "api.service",
   "api.servicetemplate",
   "api.site",
+  "api.station",
   "api.status",
   "api.tunnel",
   "api.tunnelgroup",

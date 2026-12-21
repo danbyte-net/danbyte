@@ -86,6 +86,11 @@ Fields:
   *G 32*, *S7-1500*, *S7-300*) and the rail's position: its centreline below the body's top edge,
   the middle when left empty. A type with a profile needs its width and
   height. See [mounting devices](cabinets.md#mounting-devices).
+- **I/O** - for a PLC module: its digital and analog input and output counts
+  (`io`: `di`, `dq`, `ai`, `aq`, 0 to 1024) and voltage, shown on
+  [stations](stations.md). Blank takes the model pack's `meta.io`. The form
+  shows it for DIN-rail types. `/api/device-types/?din_profile=ts35` lists
+  the types that mount on a rail profile.
 - **Icon** - a Lucide icon (`icon`, e.g. `router`, `network`, `shield`)
   that devices of the type draw with on floor plans when zoomed out. It wins
   over the role's icon; a device can set its own over it. Blank uses the

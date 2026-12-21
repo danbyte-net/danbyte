@@ -545,6 +545,15 @@ function Body({ device: d }: { device: Device }) {
                   </Link>
                 </Badge>
               )}
+              {d.station && (
+                <Badge variant="secondary" asChild>
+                  <Link to="/stations/$id" params={{ id: d.station.id }}>
+                    {d.station.is_controller
+                      ? `Controller of ${d.station.name}`
+                      : `Slot ${d.station.slot} of ${d.station.name}`}
+                  </Link>
+                </Badge>
+              )}
             </>
           }
           tags={
@@ -1333,6 +1342,43 @@ function DeviceOverview({
         ]
       : []),
   ]
+  // A station's module, or a DIN device that could head one (#570).
+  const stationRows: KvRow[] | null = d.station
+    ? [
+        {
+          label: "Station",
+          value: (
+            <Link
+              to="/stations/$id"
+              params={{ id: d.station.id }}
+              className="link"
+            >
+              {d.station.name}
+            </Link>
+          ),
+        },
+        { label: "Slot", value: <span className="num">{d.station.slot}</span> },
+        {
+          label: "Role",
+          value: d.station.is_controller ? "Controller" : "Module",
+        },
+      ]
+    : d.din_rail && canDo("station", "add")
+      ? [
+          {
+            label: "Station",
+            value: (
+              <Link
+                to="/stations/new"
+                search={{ controller: d.id }}
+                className="link"
+              >
+                New station
+              </Link>
+            ),
+          },
+        ]
+      : null
   const locationRows: KvRow[] = [
     {
       label: "Site",
@@ -1565,6 +1611,7 @@ function DeviceOverview({
       <DeviceProfilesCard host={{ kind: "device", id: d.id }} />
       {(d.cooling_count ?? 0) > 0 && <DeviceCoolingPathCard deviceId={d.id} />}
       <KvCard title="Location" rows={locationRows} />
+      {stationRows && <KvCard title="Station" rows={stationRows} />}
       <Model3DCard
         kind="devices"
         id={d.id}

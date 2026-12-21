@@ -88,6 +88,8 @@ export type DeviceColumnId =
   | "site"
   | "rack"
   | "cabinet"
+  | "station"
+  | "station_slot"
   | "serial"
   | "software_version"
   | "software_target"
@@ -124,6 +126,8 @@ const CANONICAL_ORDER: DeviceColumnId[] = [
   "site",
   "rack",
   "cabinet",
+  "station",
+  "station_slot",
   "serial",
   "software_version",
   "software_target",
@@ -449,6 +453,49 @@ export function buildDeviceColumns<T extends Device = Device>(
     rack: () => placement(rackColumn<T>({ get: (r) => r.rack }), "Rack"),
     cabinet: () =>
       placement(cabinetColumn<T>({ get: (r) => r.cabinet }), "Cabinet"),
+    // Its PLC station and slot (#570), offered hidden like the placement.
+    station: () => ({
+      id: "station",
+      accessorFn: (r) => r.station?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Station" />,
+      cell: ({ row }) =>
+        row.original.station ? (
+          <Link
+            to="/stations/$id"
+            params={{ id: row.original.station.id }}
+            className="link"
+          >
+            {row.original.station.name}
+          </Link>
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Station",
+        defaultHidden: true,
+        facet: {
+          kind: "enum",
+          label: "Station",
+          get: (r: T) => r.station?.id ?? "__none__",
+          formatValue: (_v, sample) => ({
+            label: sample.station?.name ?? "No station",
+          }),
+        },
+        export: { value: (r) => r.station?.name ?? "" },
+      },
+    }),
+    station_slot: () => ({
+      id: "station_slot",
+      accessorFn: (r) => r.station_slot ?? null,
+      header: ({ column }) => <SortHeader column={column} label="Slot" />,
+      cell: ({ row }) =>
+        row.original.station_slot != null ? (
+          <span className="num">{row.original.station_slot}</span>
+        ) : (
+          dash
+        ),
+      meta: { label: "Slot", defaultHidden: true },
+    }),
     serial: () => ({
       id: "serial",
       accessorKey: "serial_number",

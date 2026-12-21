@@ -67,6 +67,7 @@ from .models import (
     Device,
     FrontPort,
     RearPort,
+    Station,
     VirtualChassis,
     VirtualMachine,
 )
@@ -1759,6 +1760,161 @@ def _with_clusters(graph, user, tenant):
     return graph
 
 
+# ─── PLC stations (#570) ────────────────────────────────────────────────────
+#
+# A station's modules folded into its controller's card, so a plant's map
+# shows one card per PLC instead of a row of I/O modules. Like a chassis, a
+# station is its own RBAC type: its name reaches the map only for a caller
+# who may view it, and only the modules the caller may view as devices are
+# on the graph to fold - the count never says more than the map did.
+
+def _station_scope(user, tenant):
+    """The stations the caller may view in ``tenant``: a queryset, or None
+    when they may view none."""
+    st_q = rbac.row_filter(user, tenant, "station", "view")
+    if st_q is None:
+        return None
+    qs = Station.objects.filter(tenant=tenant)
+    return qs if st_q is True else qs.filter(st_q)
+
+
+def _with_stations(graph, user, tenant, collapse=True, keep=()):
+    """Put ``station: {id, name, slot, is_controller}`` on every device node
+    in a station the caller may view. With ``collapse``, fold each station's
+    modules into its controller's node: their cables and circuits end on the
+    controller (a cable between two of its own modules is dropped and
+    counted as ``inner``), their cabled ports join its ``ports`` as
+    ``<module>/<port>``, and the controller's ``station`` gains
+    ``module_count`` and ``modules`` ({device_id, name, slot}, by slot).
+
+    Left alone: a station whose controller is not on the map or is drawn in
+    a stack or cluster frame (``vc``, ``cluster``), and a module that is in
+    one itself or is in ``keep`` (the focus device, a hand-placed set)."""
+    stations = _station_scope(user, tenant)
+    by_dev = {
+        n["data"]["device_id"]: n for n in graph.get("nodes", ())
+        if n.get("type") == "device" and n["data"].get("device_id")
+    }
+    if stations is None or not by_dev:
+        return graph
+    rows = Device.objects.filter(
+        tenant=tenant, id__in=list(by_dev), station__in=stations
+    ).values_list("id", "station_slot", "station_id", "station__name",
+                  "station__controller_id")
+    groups = {}
+    for dev, slot, sid, name, ctrl in rows:
+        dev, sid = str(dev), str(sid)
+        is_ctrl = ctrl is not None and str(ctrl) == dev
+        node = by_dev[dev]
+        node["data"]["station"] = {
+            "id": sid, "name": name, "slot": slot, "is_controller": is_ctrl,
+        }
+        g = groups.setdefault(sid, {"controller": None, "modules": []})
+        if is_ctrl:
+            g["controller"] = node
+        else:
+            g["modules"].append(node)
+    if not collapse:
+        return graph
+
+    framed = ("vc", "cluster", "cluster_card")
+    merge = {}  # module node id → controller node id
+    renamed = {}  # module node id → {port name: merged name}
+    for g in groups.values():
+        ctrl = g["controller"]
+        if ctrl is None or any(k in ctrl["data"] for k in framed):
+            continue
+        folded = [
+            m for m in g["modules"]
+            if m["data"]["device_id"] not in keep
+            and not any(k in m["data"] for k in framed)
+        ]
+        if not folded:
+            continue
+        folded.sort(key=lambda m: (m["data"]["station"]["slot"], m["id"]))
+        data = ctrl["data"]
+        ports = list(data.get("ports") or [])
+        for m in folded:
+            merge[m["id"]] = ctrl["id"]
+            prefix = f"{m['data']['name']}/"
+            names = renamed[m["id"]] = {}
+            for port in m["data"].get("ports") or ():
+                port = dict(port)
+                names[port["name"]] = port["name"] = prefix + port["name"]
+                if port.get("pair"):
+                    names[port["pair"]] = port["pair"] = prefix + port["pair"]
+                ports.append(port)
+            data["interface_count"] = (
+                (data.get("interface_count") or 0)
+                + (m["data"].get("interface_count") or 0)
+            )
+        data["ports"] = ports
+        data["station"].update({
+            "module_count": len(folded),
+            "modules": [
+                {"device_id": m["data"]["device_id"], "name": m["data"]["name"],
+                 "slot": m["data"]["station"]["slot"]}
+                for m in folded
+            ],
+            "inner": 0,
+        })
+    if not merge:
+        return graph
+
+    node_of = {n["id"]: n for n in graph["nodes"]}
+    edges = []
+    inside = {}  # controller node id → port names only inner cables used
+    for e in graph.get("edges", ()):
+        src, dst = e["source"], e["target"]
+        a, b = merge.get(src, src), merge.get(dst, dst)
+        if a == b:
+            # A cable between two parts of one station: inside its card,
+            # and its ports with it - no nub for a cable not drawn.
+            node_of[a]["data"]["station"]["inner"] += 1
+            ra, rb = renamed.get(src, {}), renamed.get(dst, {})
+            gone = inside.setdefault(a, set())
+            for p in (e.get("data") or {}).get("pairs") or ():
+                gone.add(ra.get(p.get("a_port"), p.get("a_port")))
+                gone.add(rb.get(p.get("b_port"), p.get("b_port")))
+            continue
+        if a != src or b != dst:
+            e = {**e, "source": a, "target": b}
+            data = e.get("data")
+            if data and data.get("pairs"):
+                ra, rb = renamed.get(src, {}), renamed.get(dst, {})
+                e["data"] = {**data, "pairs": [
+                    {**p, "a_port": ra.get(p.get("a_port"), p.get("a_port")),
+                     "b_port": rb.get(p.get("b_port"), p.get("b_port"))}
+                    for p in data["pairs"]
+                ]}
+        edges.append(e)
+    graph["edges"] = edges
+    # A port an outside cable still uses keeps its nub.
+    for e in edges:
+        for p in (e.get("data") or {}).get("pairs") or ():
+            for side, key in (("source", "a_port"), ("target", "b_port")):
+                if e[side] in inside:
+                    inside[e[side]].discard(p.get(key))
+    for nid, gone in inside.items():
+        data = node_of[nid]["data"]
+        data["ports"] = [
+            p for p in data.get("ports") or ()
+            if p["name"] not in gone and p.get("pair") not in gone
+        ]
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in merge]
+    # A cluster's links name the far node: a folded module is now its
+    # controller (clusters' own members are never folded).
+    for c in graph.get("clusters", ()):
+        rows = {}
+        for row in c.get("links", ()):
+            far = merge.get(row["node"], row["node"])
+            hit = rows.setdefault(far, {"node": far, "cable_count": 0, "edges": []})
+            hit["cable_count"] += row["cable_count"]
+            hit["edges"] += row["edges"]
+        c["links"] = list(rows.values())
+    return graph
+
+
 def _placed_chassis_q(user, tenant, chassis_ids):
     """The devices of the placed chassis (``chassis=``) the caller may view,
     as a filter: members as they are now, so a member added since the map
@@ -1907,6 +2063,18 @@ _GRAPH_400 = OpenApiResponse(
             ),
         ),
         OpenApiParameter(
+            name="collapse_stations",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            description=(
+                "'0': draw a PLC station's modules as cards of their own. "
+                "Default on: each station the caller may view is folded into "
+                "its controller's card (`station.module_count`, `modules`); "
+                "every device node in such a station carries `station`. Not "
+                "with `devices`."
+            ),
+        ),
+        OpenApiParameter(
             name="include",
             type=OpenApiTypes.STR,
             location=OpenApiParameter.QUERY,
@@ -1954,6 +2122,7 @@ _GRAPH_400 = OpenApiResponse(
             "tag": serializers.CharField(required=False),
             "collapse_panels": serializers.BooleanField(required=False),
             "group_clusters": serializers.BooleanField(required=False),
+            "collapse_stations": serializers.BooleanField(required=False),
             "group_by": serializers.ChoiceField(
                 choices=["site", "location"], required=False
             ),
@@ -1988,6 +2157,7 @@ def topology_view(request):
     p = _query_params(request)
     collapse = _flag_param(p, "collapse_panels")
     group_clusters = _flag_param(p, "group_clusters", default=False)
+    collapse_stations = _flag_param(p, "collapse_stations")
     # Every id is parsed before any query: a malformed one is a 400, even in
     # a mode that ignores it.
     focus = _uuid_param(p, "device")
@@ -2064,6 +2234,14 @@ def topology_view(request):
     # enrichers, which speak device cards and cables only.
     topology_provider.add_to_device_graph(
         graph, request.user, tenant, scope_q=scope_q, collapse=collapse
+    )
+    # PLC stations (#570): last, so a module's cables and circuits alike
+    # move to its controller. A hand-built map shows what was placed, and
+    # the focus device stays a card of its own.
+    _with_stations(
+        graph, request.user, tenant,
+        collapse=collapse_stations and not custom_set,
+        keep={str(focus)} if focus else (),
     )
     return Response(graph)
 

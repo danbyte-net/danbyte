@@ -28,6 +28,7 @@ import {
   useArrangement,
 } from "@/components/cabinet-arrange"
 import { CabinetDeviceBodies } from "@/components/cabinet-devices"
+import { CabinetStationOutlines } from "@/components/cabinet-station-outlines"
 import { CabinetElevation, plateView } from "@/components/cabinet-elevation"
 import { CabinetExportMenu } from "@/components/cabinet-export-menu"
 import { CabinetFaceplates } from "@/components/cabinet-faceplates"
@@ -181,6 +182,9 @@ export function CabinetPlateSection({
           names={view.labels}
           railTags={railTags}
         />
+      )}
+      {devices && devices.length > 0 && (
+        <CabinetStationOutlines rails={rails} devices={devices} />
       )}
     </CabinetElevation>
   )

@@ -652,6 +652,26 @@ between members.
   stood on average. Layer bands sort and carry a stack as one card, by its
   master's role.
 
+### PLC stations {#plc-stations}
+
+A [station](../dcim/stations.md) - a PLC and its modules - is drawn as one
+card: its controller's, with a **Station** line (*Line-2-PLC · 6 modules*).
+The modules' cables end on that card, their ports named
+`<module>/<port>`, and a cable between two of the station's own parts is
+inside it. Click the card for its panel: the station and the modules, by
+slot, each linking to its device.
+
+**Display ▸ Station modules** draws the modules as cards of their own
+again. It is off by default, saved with the view and in the link
+(`modules=on`), and offered where the map has a station.
+
+- A station is folded only for a user who may view it, and only the
+  modules they may view as devices are on the map or in the count.
+- A station whose controller is not on the map, or is drawn in a stack or
+  cluster frame, is not folded.
+- A focused module keeps its own card, and a hand-picked map shows what was
+  placed.
+
 ### Grouped clusters {#grouped-clusters}
 
 **Display ▸ Group clusters** draws the hosts of each
@@ -2314,6 +2334,20 @@ map; two clusters list each other's hosts). Only cable edges count; the
 provider network lines are added after. It costs two queries, whatever the
 map's size. Without view on clusters `clusters` is empty.
 
+**Stations.** Every device node in a PLC station the caller may view
+(`station.view`) carries `station: {id, name, slot, is_controller}`. By
+default (`collapse_stations=0` to turn it off; ignored with `devices`) each
+such station is folded into its controller's node, last, after the provider
+networks: the modules' nodes go, their cable and circuit edges end on the
+controller (pairs' `a_port`/`b_port` become `<module>/<port>`, as the merged
+`ports` are named), an edge between two parts of the station is dropped,
+and the controller's `station` gains `module_count`, `modules`
+(`{device_id, name, slot}`, by slot) and `inner` (the edges dropped). Only
+the modules on the map - those the caller may view as devices - are folded
+or counted. Not folded: a station whose controller is not on the map or
+carries `vc` or `cluster`, a module that does, and the focus device. One
+query, whatever the map's size.
+
 **Provider networks.** A circuit with one end on a site and the other on a
 [provider network](circuits.md#provider-networks) adds a node of its own and
 a line to it (see [Provider networks](#provider-networks)) - on the device
@@ -2813,6 +2847,7 @@ earlier versions load and save unchanged.
 | `filters.chassis` | the virtual chassis placed on a hand-picked map: at most 1,000 ids, each kept once. Their members are on the map as they are when it loads. |
 | `chassis` | per virtual chassis or cluster id, at most 10,000: `{orient: v\|h, off: bool, side: T\|B\|L\|R, open: bool}`, each optional - that chassis stacked top to bottom or left to right, or drawn apart (`off: true`), the side its name strip runs along (absent: left of a top-to-bottom stack, top of a left-to-right one), and for a cluster `open: true` to draw its hosts in a frame instead of one card ([Grouped clusters](#grouped-clusters)) |
 | `filters.clusters` | `on` or `off`: Display ▸ Group clusters |
+| `filters.modules` | `on` or `off`: Display ▸ Station modules ([PLC stations](#plc-stations)) |
 | `links` | per-link overrides keyed by the sorted device pair `"<id>\|<id>"` (lower-case ids): `{line, flip: 1\|-1}`, at most 20,000. `flip` is the side a Cyclical arc bulges to: `-1` above (or left of) the cards, `1` below (or right). |
 | `nodes` | per-card overrides keyed by device id: `{face: card\|photo, anchor: ports\|edge, line: straight\|elbow\|bendy\|cyclical}`, each optional, at most 10,000. `line` is the [line](#line-types) the device's cables take; absent is Default. |
 | `notes` | at most 500 `{id, kind: text\|icon, x, y, text, icon: cloud\|globe\|building, size: s\|m\|l, outline: bool}`; `x, y` is the note's centre, `id` is unique, `text` at most 200 characters, `size` absent = `m` |

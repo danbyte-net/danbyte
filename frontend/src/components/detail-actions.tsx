@@ -24,6 +24,7 @@ const SEGMENT_SLUG: Record<string, string> = {
   "area-types": "areatype",
   "sensitivity-labels": "sensitivitylabel",
   cabinets: "cabinet",
+  stations: "station",
   "cabinet-roles": "cabinetrole",
   interfaces: "interface",
   cables: "cable",

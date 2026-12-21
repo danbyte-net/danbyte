@@ -11,6 +11,7 @@ const ROUTE_TYPES: Record<string, string> = {
   rooms: "room",
   racks: "rack",
   cabinets: "cabinet",
+  stations: "station",
   prefixes: "prefix",
   ips: "IP address",
   "ip-ranges": "IP range",

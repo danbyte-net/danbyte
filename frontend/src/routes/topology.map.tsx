@@ -413,6 +413,9 @@ export interface TopologySearch {
   /** Diagram tab: each cluster's hosts as one card (#517, "off" by
    * default). */
   clusters?: "on" | "off"
+  /** PLC stations' modules as cards of their own (#570, "off" by default:
+   * each station is folded into its controller's card). */
+  modules?: "on" | "off"
   /** Levels organiser, encoded by `levels-param.ts`. */
   levels?: string
   /** Focused device + how many hops around it. */
@@ -492,6 +495,8 @@ export const Route = createFileRoute("/topology/map")({
     if (deps) out.deps = deps
     const clusters = oneOf(s.clusters, CLUSTER_MODES)
     if (clusters) out.clusters = clusters
+    const modules = oneOf(s.modules, MODULE_MODES)
+    if (modules) out.modules = modules
     const cables = oneOf(s.cables, ROUTINGS)
     if (cables) out.cables = cables
     const mode = oneOf(s.mode, DIAGRAM_MODES)
@@ -698,6 +703,7 @@ const ROUTINGS = ["routed", "straight", "curved"] as const
 const LAG_MODES = ["on", "off"] as const
 const DEP_MODES = ["on", "off"] as const
 const CLUSTER_MODES = ["on", "off"] as const
+const MODULE_MODES = ["on", "off"] as const
 const GROUPS = ["none", "site", "location"] as const
 /** The Diagram tab's switches: the card mode, the line type and the labels
  * the links carry. */
@@ -750,6 +756,8 @@ type ViewFilters = Partial<
     deps: "on" | "off"
     /** Group clusters (#517). */
     clusters: "on" | "off"
+    /** PLC station modules drawn, not folded into the controller (#570). */
+    modules: "on" | "off"
     /** What a port prints by (#541); absent is its name. */
     portName: PortNameMode
     devices: string[]
@@ -1044,6 +1052,13 @@ function TopologyPage() {
     "clusters",
     oneOf(vf.clusters, CLUSTER_MODES) ?? "off",
     CLUSTER_MODES
+  )
+  // PLC stations (#570): folded into their controllers' cards unless the
+  // modules are asked for.
+  const [modulesMode, setModulesMode] = useUrlEnum(
+    "modules",
+    oneOf(vf.modules, MODULE_MODES) ?? "off",
+    MODULE_MODES
   )
   const [diagramMode, setDiagramMode] = useUrlEnum<DiagramModeParam>(
     "mode",
@@ -1808,8 +1823,10 @@ function TopologyPage() {
         }
       : {}
     // Group clusters (#517): the hosts say which cluster they are in.
-    const withClusters =
-      clustersMode === "on" && !grouped ? { group_clusters: true } : {}
+    const withClusters = {
+      ...(clustersMode === "on" && !grouped ? { group_clusters: true } : {}),
+      ...(modulesMode === "on" && !grouped ? { collapse_stations: false } : {}),
+    }
     // Builder mode: exactly this set and the placed chassis' members,
     // nothing else.
     if (custom !== null)
@@ -1851,6 +1868,7 @@ function TopologyPage() {
     linkIps,
     photos,
     clustersMode,
+    modulesMode,
   ])
   /** Changes exactly when the map does - the canvas refits on a new one.
    * What the cards and links carry (`include`, the card lines) is not a
@@ -2396,6 +2414,7 @@ function TopologyPage() {
         lag: lagMode,
         deps: depsMode,
         clusters: clustersMode,
+        modules: modulesMode,
         portName,
         ...(withDiagram ? { diagram: diagramDisplay } : {}),
         // The Routing tab's table, the URL's.
@@ -2568,6 +2587,11 @@ function TopologyPage() {
   const [paletteKind, setPaletteKind] = useState<PaletteKind>("devices")
   const canSeeChassis = canDo("virtualchassis", "view")
   const canSeeClusters = canDo("cluster", "view")
+  // The Station modules switch only where the map has a station (#570).
+  const hasStations = useMemo(
+    () => (fullGraph?.nodes ?? []).some((n) => n.data.station),
+    [fullGraph]
+  )
   const pendingCards = useMemo(() => {
     if (!pending.size) return []
     const present = new Set((q.data?.nodes ?? []).map((n) => n.id))
@@ -3053,6 +3077,7 @@ function TopologyPage() {
         lag: lagMode,
         deps: depsMode,
         clusters: clustersMode,
+        modules: modulesMode,
         portName,
         diagram: diagramDisplay,
       },
@@ -3750,6 +3775,14 @@ function TopologyPage() {
                         label="Group clusters"
                         checked={clustersMode === "on"}
                         onChange={(v) => setClustersMode(v ? "on" : "off")}
+                        className="items-center pt-1"
+                      />
+                    )}
+                    {!grouped && (hasStations || modulesMode === "on") && (
+                      <FormCheckbox
+                        label="Station modules"
+                        checked={modulesMode === "on"}
+                        onChange={(v) => setModulesMode(v ? "on" : "off")}
                         className="items-center pt-1"
                       />
                     )}

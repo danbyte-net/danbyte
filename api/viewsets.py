@@ -137,7 +137,7 @@ from .models import (
     DeviceRole, Platform, PlatformGroup, Rack, RackRole, RackType, RackTypeAccessory, RIR, RouteTarget, Service, ServiceTemplate, Site, VirtualDisk, VirtualMachine, VirtualSwitch, VMInterface, VLAN, VLANGroup, VRF, Zone,
     WirelessLAN, WirelessLANGroup,
     Tunnel, TunnelGroup, TunnelTermination, IPSecProfile,
-    L2VPN, L2VPNTermination, VirtualChassis,
+    L2VPN, L2VPNTermination, Station, VirtualChassis,
     Region, Location, LocationType, Room, ConfigBundle, ConfigContext, ExportTemplate,
     LabelTemplate,
     Document, DocumentCategory,
@@ -169,6 +169,7 @@ from .serializers import (
     L2VPNTerminationSerializer,
     TenantGroupSerializer,
     VirtualChassisSerializer,
+    StationSerializer,
     ProviderSerializer,
     ProviderMiniSerializer,
     ProviderNetworkSerializer,
@@ -3843,6 +3844,15 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
             elif imagery == "faceplate":
                 # A drawn faceplate, not a photo - what the port map renders.
                 qs = qs.exclude(faceplate=None).exclude(faceplate={})
+            # Types that mount on a DIN rail of this profile: a station's
+            # "Add module" offers the ones its rail takes (#570).
+            profile = self.request.query_params.get("din_profile")
+            if profile:
+                from .model_pack import DIN_PROFILES
+
+                if profile not in DIN_PROFILES:
+                    raise ValidationError({"din_profile": f"One of {', '.join(DIN_PROFILES)}."})
+                qs = qs.filter(din_profiles__contains=[profile])
         return qs.annotate(device_count_annotated=_visible_n(self, "device"))
 
     def perform_create(self, serializer):
@@ -4226,7 +4236,7 @@ def _device_rows(*, one: bool = False, counts: bool = False):
         # without their bodies - a page is up to 10,000 rows and the row only
         # shows the name.
         .prefetch_related(
-            TAGS, "secondary_ip", "oob_ip", "cabinet", "din_rail", "room",
+            TAGS, "secondary_ip", "oob_ip", "cabinet", "din_rail", "room", "station",
             # Device profiles, in order, for the Profiles column and card -
             # a plain list on a list page (#483), a manager on one device
             # (its write responses must read it fresh).
@@ -5370,7 +5380,7 @@ class DeviceViewSet(
                 else:
                     qs = qs.filter(rack_id__in=racks)
             for key, field in (("cabinet", "cabinet_id"), ("din_rail", "din_rail_id"),
-                               ("room", "room_id")):
+                               ("room", "room_id"), ("station", "station_id")):
                 v = _uuid_param(self.request.query_params, key)
                 if v:
                     qs = qs.filter(**{field: v})
@@ -11407,6 +11417,235 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         # As perform_destroy, for every stack's members in one update.
         released = {"virtual_chassis_id": None, "vc_position": None, "vc_priority": None}
         members = Device.objects.filter(virtual_chassis__in=rows)
+        log_bulk_update(list(members), released)
+        members.update(**released)
+        self.delete_together(rows)
+
+
+# ─── PLC stations (#570) ─────────────────────────────────────────────────────
+class StationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
+    """PLC stations: a controller and its modules in slot order.
+
+    Membership is the Device rows' (``station_id`` + ``station_slot`` on a
+    device write). The actions here move several members at once - renumber,
+    match the rail, rearrange the rail, add a new module - and need change on
+    the station and on every device they touch (add, for a new module)."""
+
+    rbac_action_map = {
+        "bulk_delete": "delete",
+        "reorder": "change", "match_rail": "change", "rearrange_rail": "change",
+        "add_module": "change",
+    }
+    queryset = (
+        Station.objects
+        .select_related("controller", "controller__site")
+        .prefetch_related(TAGS)
+        .order_by(NATURAL_NAME)
+    )
+    serializer_class = StationSerializer
+    pagination_class = StandardPagination
+
+    def get_queryset(self):
+        from .topology_views import _uuid_param
+
+        qs = super().get_queryset().annotate(
+            member_n=Count("members", distinct=True))
+        if self.action != "list":
+            qs = qs.prefetch_related(Prefetch(
+                "members",
+                queryset=Device.objects.select_related(
+                    "device_type", "role", "status", "din_rail", "cabinet", "site",
+                ).order_by("station_slot", "name"),
+            ))
+        if self.request:
+            params = self.request.query_params
+            search = params.get("search", "").strip()
+            if search:
+                qs = qs.filter(
+                    Q(name__icontains=search) | Q(description__icontains=search)
+                    | Q(controller__name__icontains=search) | cf_text_q(qs.model, search)
+                )
+            for param, field in (("site", "controller__site_id"),
+                                 ("controller", "controller_id")):
+                value = _uuid_param(params, param)
+                if value:
+                    qs = qs.filter(**{field: value})
+        return qs
+
+    # ── who may move the devices ────────────────────────────────────────
+    def _devices_editable(self, devices, action="change"):
+        """Refuse unless the caller may ``action`` every one of ``devices``."""
+        from auth_api import rbac
+
+        user = self.request.user
+        if user.is_superuser:
+            return
+        tenant = _get_active_tenant(self.request)
+        ids = {d.pk for d in devices}
+        if not ids:
+            return
+        allowed = rbac.restrict_queryset(
+            Device.objects.filter(tenant=tenant, pk__in=ids), user, tenant, "device", action)
+        if allowed.count() != len(ids):
+            raise PermissionDenied(f"device.{action} required on every module it moves.")
+
+    def perform_create(self, serializer):
+        controller = serializer.validated_data.get("controller")
+        if controller is not None:
+            self._devices_editable([controller])
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        controller = serializer.validated_data.get("controller")
+        if controller is not None and controller.pk != serializer.instance.controller_id:
+            self._devices_editable([controller])
+        elif "controller_slot" in serializer.validated_data and serializer.instance.controller:
+            self._devices_editable([serializer.instance.controller])
+        super().perform_update(serializer)
+
+    def _fresh(self, station):
+        return Response(self.get_serializer(self.get_queryset().get(pk=station.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="reorder")
+    def reorder(self, request, pk=None):
+        """``{"order": [device ids]}``: the members left to right. They keep
+        the station's slot numbers, gaps included, handed out in this order."""
+        from . import stations
+
+        station = self.get_object()
+        if not isinstance(request.data, dict):
+            raise ValidationError({"order": "List every member of the station once."})
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            stations.reorder(station, request.data.get("order"))
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="match-rail")
+    def match_rail(self, request, pk=None):
+        """Renumber the slots from the members' order on their rail."""
+        from . import stations
+
+        station = self.get_object()
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            stations.match_rail(station)
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="rearrange-rail")
+    def rearrange_rail(self, request, pk=None):
+        """Move the members along their rail into slot order, side by side
+        from where the leftmost sits; checked against the rest of the rail
+        as the cabinet's Arrange checks it."""
+        from . import din, stations
+
+        station = self.get_object()
+        with transaction.atomic():
+            rows = stations.members(Station.objects.select_for_update().get(pk=station.pk))
+            self._devices_editable(rows)
+            cabinet, placements = stations.rail_placements(station)
+            try:
+                din.arrange(cabinet, placements)
+            except ValidationError as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                first = next((m for row in detail.get("placements") or []
+                              if isinstance(row, dict)
+                              for msgs in row.values() for m in msgs), None)
+                raise ValidationError({"detail": (
+                    f"The modules don't fit in slot order: {first}" if first
+                    else "The modules don't fit in slot order.")}) from exc
+        return self._fresh(station)
+
+    @action(detail=True, methods=["post"], url_path="add-module")
+    def add_module(self, request, pk=None):
+        """Create a device in the next free slot (or ``slot``): ``{device_type_id,
+        name, role_id?, status_id?, slot?}``. It takes the controller's site,
+        location and cabinet, and when the members hang on one rail it goes
+        on it, right of the last module. Answers ``{device, placed, note}``."""
+        from auth_api import rbac
+
+        from . import stations
+
+        station = self.get_object()
+        tenant = _get_active_tenant(request)
+        if not request.user.is_superuser and not rbac.has_action(
+                request.user, tenant, "device", "add"):
+            raise PermissionDenied("device.add required.")
+        data = request.data if isinstance(request.data, dict) else {}
+        controller = station.controller
+        if controller is None:
+            raise ValidationError({"detail": "Give the station a controller first."})
+        with transaction.atomic():
+            locked = Station.objects.select_for_update().get(pk=station.pk)
+            rows = stations.members(locked)
+            name = data.get("name")
+            if isinstance(name, str) and Device.objects.filter(
+                    tenant=tenant, name=name.strip()).exists():
+                raise ValidationError({"name": [f"A device is called {name.strip()} already."]})
+            payload = {
+                "name": name,
+                "device_type_id": data.get("device_type_id"),
+                "role_id": data.get("role_id"),
+                "station_id": str(station.pk),
+                "station_slot": data.get("slot"),
+                "site_id": str(controller.site_id) if controller.site_id else None,
+                "location_id": str(controller.location_id) if controller.location_id else None,
+            }
+            if data.get("status_id"):
+                payload["status_id"] = data["status_id"]
+            payload = {k: v for k, v in payload.items()
+                       if v is not None or k in ("site_id",)}
+            state = stations.layout(rows)
+            note = ""
+            rail = None
+            if state["rail"] is not None:
+                rail = next(d.din_rail for d in rows if d.din_rail_id)
+                end = max(d.din_offset_mm + ((d.device_type.width_mm if d.device_type else None)
+                                             or 0) for d in rows if d.din_rail_id)
+                payload.update({"cabinet_id": str(rail.cabinet_id),
+                                "din_rail_id": str(rail.pk), "din_offset_mm": str(end)})
+            ser = DeviceSerializer(data=payload, context=self.get_serializer_context())
+            ser.is_valid(raise_exception=False)
+            if ser.errors and rail is not None and set(ser.errors) & {
+                    "din_offset_mm", "din_rail_id"}:
+                # No room right of the last module: made in its slot, off
+                # the rail, and the answer says so.
+                note = next(iter(ser.errors.get("din_offset_mm")
+                                 or ser.errors.get("din_rail_id")))
+                for k in ("din_rail_id", "din_offset_mm"):
+                    payload.pop(k, None)
+                ser = DeviceSerializer(data=payload, context=self.get_serializer_context())
+                ser.is_valid(raise_exception=False)
+            if ser.errors:
+                raise ValidationError(ser.errors)
+            device = ser.save(tenant=tenant)
+            if not request.user.is_superuser and not rbac.restrict_queryset(
+                    Device.objects.filter(pk=device.pk), request.user, tenant,
+                    "device", "add").exists():
+                raise PermissionDenied("You may not add devices at this site.")
+        return Response(
+            {"device": {"id": str(device.pk), "name": device.name,
+                        "slot": device.station_slot},
+             "placed": device.din_rail_id is not None, "note": note},
+            status=drf_status.HTTP_201_CREATED,
+        )
+
+    def bulk_released(self, obj):
+        n = obj.members.count()
+        return {"module devices": n} if n else {}
+
+    def perform_destroy(self, instance):
+        # Deleting a station releases its modules: they carry on as plain
+        # devices, slot cleared, each release in that device's change log.
+        released = {"station_id": None, "station_slot": None}
+        log_bulk_update(list(instance.members.all()), released)
+        instance.members.update(**released)
+        super().perform_destroy(instance)
+
+    def bulk_destroy(self, rows):
+        released = {"station_id": None, "station_slot": None}
+        members = Device.objects.filter(station__in=rows)
         log_bulk_update(list(members), released)
         members.update(**released)
         self.delete_together(rows)

@@ -284,7 +284,8 @@ def _device_prefetches():
     from core.tags import TAGS
     from profiles.models import DeviceProfileAssignment
 
-    return (TAGS, "secondary_ip", "oob_ip", "cabinet", _profiles_prefetch(DeviceProfileAssignment))
+    return (TAGS, "secondary_ip", "oob_ip", "cabinet", "station",
+            _profiles_prefetch(DeviceProfileAssignment))
 
 
 def _profiles_prefetch(model):
@@ -325,6 +326,7 @@ DEVICE_TABLE = TableSpec(
         "manufacturer": value("device_type__manufacturer__name"),
         "cooling": value("cooling_effective", prepare=_cooling_prepare),
         "site": fk("site", none_label="No site"),
+        "station": fk("station", none_label="No station"),
         "software_version": value("software_version"),
         "software_target": Facet(kind="buckets", prepare=_software_target_prepare,
                                  buckets=_software_target_buckets),
@@ -347,6 +349,8 @@ DEVICE_TABLE = TableSpec(
         "site": nat("site__name"),
         "rack": nat("rack__name"),
         "cabinet": nat("cabinet__name"),
+        "station": nat("station__name"),
+        "station_slot": by("station_slot"),
         "software_version": nat("software_version"),
         "software_target": Sort(("_software_target",), _software_target_prepare),
         "device_profiles": _profiles_sort("device"),
@@ -360,7 +364,7 @@ DEVICE_TABLE = TableSpec(
         "id", "numid", "name", "permissions", "status", "role", "platform",
         "effective_platform", "coverage", "lifecycle_next", "device_type",
         "cooling_method", "effective_cooling_method", "site", "rack", "cabinet",
-        "serial_number", "software_version", "ip_count", "primary_ip",
+        "station", "station_slot", "serial_number", "software_version", "ip_count", "primary_ip",
         "secondary_ip", "oob_ip", "description", "device_profiles", "tags",
         "custom_fields", "created_at", "updated_at", "vulnerabilities",
         "vulnerability_summary", "expected_on", "arrival",

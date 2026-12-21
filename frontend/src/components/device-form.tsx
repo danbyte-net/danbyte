@@ -340,6 +340,13 @@ export function DeviceForm({
   const [vcPriority, setVcPriority] = useState(
     device?.vc_priority != null ? String(device.vc_priority) : ""
   )
+  // ─── PLC station membership (#570) ───────────────────────────────────────
+  const [stationId, setStationId] = useState<string | null>(
+    device?.station?.id ?? null
+  )
+  const [stationSlot, setStationSlot] = useState(
+    device?.station_slot != null ? String(device.station_slot) : ""
+  )
   // The device's own topology card lines; null inherits (view, role, All
   // devices), [] is name only.
   const [topologyCard, setTopologyCard] = useState<string[] | null>(
@@ -404,6 +411,10 @@ export function DeviceForm({
     setVcId(device.virtual_chassis?.id ?? null)
     setVcPosition(device.vc_position != null ? String(device.vc_position) : "")
     setVcPriority(device.vc_priority != null ? String(device.vc_priority) : "")
+    setStationId(device.station?.id ?? null)
+    setStationSlot(
+      device.station_slot != null ? String(device.station_slot) : ""
+    )
     setTopologyCard(device.topology_card ?? null)
     setPhotoSize(photoSizeOf(device.topology_photo_size))
     setPortName(portNameOf(device.topology_port_name))
@@ -495,6 +506,16 @@ export function DeviceForm({
     queryKey: ["clusters-picker"],
     queryFn: () => apiAll<ClusterOption>("/api/clusters/?picker=1"),
     staleTime: 10 * 60_000,
+  })
+  // The site's stations - the section shows only where there are some.
+  const stations = useQuery({
+    queryKey: ["stations-picker", siteId],
+    queryFn: () =>
+      apiAll<{ id: string; name: string; controller: { id: string } | null }>(
+        `/api/stations/?site=${siteId}`
+      ),
+    enabled: !!siteId,
+    staleTime: 60_000,
   })
   const virtualChassis = useQuery({
     queryKey: ["virtual-chassis-picker"],
@@ -723,6 +744,10 @@ export function DeviceForm({
           vcId && vcPosition.trim() !== "" ? Number(vcPosition) : null,
         vc_priority:
           vcId && vcPriority.trim() !== "" ? Number(vcPriority) : null,
+        // Blank slot: the server picks the station's next free one.
+        station_id: stationId,
+        station_slot:
+          stationId && stationSlot.trim() !== "" ? Number(stationSlot) : null,
         topology_card: topologyCard,
         topology_photo_size: photoSize ?? "",
         topology_port_name: portName ?? "",
@@ -1450,6 +1475,55 @@ export function DeviceForm({
               />
             </div>
           </FormSection>
+
+          {(stationId || (stations.data?.results.length ?? 0) > 0) && (
+            <FormSection title="Station" card>
+              <div className="grid gap-3 @md:grid-cols-[minmax(0,1fr)_8rem]">
+                <FormCombobox
+                  label="Station"
+                  hint="optional"
+                  value={stationId}
+                  onChange={(v) => {
+                    setStationId(v)
+                    if (v !== device?.station?.id) setStationSlot("")
+                  }}
+                  options={[
+                    ...(device?.station &&
+                    !stations.data?.results.some(
+                      (s) => s.id === device.station!.id
+                    )
+                      ? [
+                          {
+                            value: device.station.id,
+                            label: device.station.name,
+                          },
+                        ]
+                      : []),
+                    ...(stations.data?.results ?? []).map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                    })),
+                  ]}
+                  noneLabel="No station"
+                  placeholder="Select a station…"
+                  searchPlaceholder="Search stations…"
+                  emptyText="No stations at this site."
+                  disabled={!!device?.station?.is_controller}
+                  error={fieldErrors.station_id}
+                />
+                <FormText
+                  label="Slot"
+                  type="number"
+                  inputMode="numeric"
+                  value={stationSlot}
+                  onChange={setStationSlot}
+                  placeholder={stationId ? "Next free" : ""}
+                  disabled={!stationId}
+                  error={fieldErrors.station_slot}
+                />
+              </div>
+            </FormSection>
+          )}
 
           {prtgOn && (
             <FormSection title="PRTG" card>

@@ -61,7 +61,7 @@ SPECS: dict[str, IndexSpec] = {
     "device": IndexSpec("api.Device", "/devices/{id}", weight=10, subtitle="device_type.model",
                         body=("device_type.model", "device_type.manufacturer.name",
                               "primary_ip.ip_address", "platform.name", "rack.name",
-                              "cabinet.name", "role.name"),
+                              "cabinet.name", "station.name", "role.name"),
                         facets=("role", "status", "platform", "device_type", "cluster", "rack",
                                 "cabinet")),
     "prefix": IndexSpec("api.Prefix", "/prefixes/{id}", weight=10, title="cidr",
@@ -224,6 +224,9 @@ SPECS: dict[str, IndexSpec] = {
                        facets=("status",)),
     "virtualchassis": IndexSpec("api.VirtualChassis", "/virtual-chassis/{id}", weight=8,
                                 site="master.site", subtitle="master.name", body=("domain",)),
+    "station": IndexSpec("api.Station", "/stations/{id}", weight=8,
+                         site="controller.site", subtitle="controller.name",
+                         body=("description",)),
     "floorplanstack": IndexSpec("api.FloorPlanStack", "/floorplans/stacks/{id}", weight=6,
                                 site="site", subtitle="location.name",
                                 body=("description", "site.name")),
@@ -420,7 +423,8 @@ def _facets(obj, spec: IndexSpec) -> dict:
 # object's display name; status carries its colour so it renders as a pill.
 _CONTEXT_RELATIONS = (
     ("status", "status"), ("site", "site"), ("location", "location"),
-    ("region", "region"), ("rack", "rack"), ("cabinet", "cabinet"), ("role", "role"),
+    ("region", "region"), ("rack", "rack"), ("cabinet", "cabinet"), ("station", "station"),
+    ("role", "role"),
     ("device", "device"),
     ("vm", "vm"), ("device_type", "type"), ("platform", "platform"),
     ("cluster", "cluster"), ("vrf", "vrf"), ("vlan", "vlan"), ("provider", "provider"),
@@ -464,6 +468,10 @@ def _context(obj, spec: IndexSpec) -> dict:
         if key == "rack":
             pos = getattr(obj, "position", None)
             out["rack"] = f"{rel.name} · U{pos}" if pos else rel.name
+            continue
+        if key == "station":
+            slot = getattr(obj, "station_slot", None)
+            out["station"] = f"{rel.name} · slot {slot}" if slot is not None else rel.name
             continue
         if key == "cabinet":
             from .din import mm

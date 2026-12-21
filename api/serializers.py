@@ -80,7 +80,7 @@ from .models import (
     VRF, Zone,
     WirelessLAN, WirelessLANGroup,
     Tunnel, TunnelGroup, TunnelTermination, IPSecProfile,
-    L2VPN, L2VPNTermination, VirtualChassis,
+    L2VPN, L2VPNTermination, Station, VirtualChassis,
     materialize_device_components,
 )
 from .capacity import (
@@ -3024,6 +3024,18 @@ class DeviceTypeTableSerializer(NumIdModelSerializer):
 
 class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     cf_model = "devicetype"
+    # A PLC module's channels (#570): its own, written as {di, dq, ai, aq,
+    # voltage}; io_effective adds the model pack's meta.io where it has none.
+    io = serializers.JSONField(required=False, allow_null=True)
+    io_effective = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_io_effective(self, obj):
+        from .stations import io_of, io_summary
+
+        io = io_of(obj)
+        return {**io, "summary": io_summary(io)} if io else None
+
     # The 3D model's placement settings are render plumbing, not columns.
     list_columns_exclude = ("model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                             "model_ports", "model_3d_far", "model_3d_scan",
@@ -3371,6 +3383,13 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
 
         attrs = super().validate(attrs)
         from .model_ports import follow_frame_change
+        from .stations import clean_io
+
+        if "io" in attrs:
+            try:
+                attrs["io"] = clean_io(attrs["io"])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({"io": exc.detail}) from exc
 
         follow_frame_change(self.instance, attrs)
 
@@ -3427,7 +3446,7 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
                   "weight", "weight_unit",
                   "subdevice_role", "exclude_from_utilization",
                   "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-                  "rack_mount",
+                  "rack_mount", "io", "io_effective",
                   "model_3d", "model_3d_fit", "model_3d_up", "model_3d_front",
                   "model_ports", "model_3d_far", "model_3d_scan", "model_3d_generated",
                   "model_3d_generate",
@@ -3870,6 +3889,16 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         source="virtual_chassis", queryset=VirtualChassis.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+    # The PLC station it is a module of (#570): {id, name, slot,
+    # is_controller}; the slot rides beside it as station_slot.
+    station = serializers.SerializerMethodField()
+    station_id = TenantScopedPrimaryKeyRelatedField(
+        source="station", queryset=Station.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    station_slot = serializers.IntegerField(
+        min_value=0, max_value=999, required=False, allow_null=True,
+    )
     config_template = serializers.SerializerMethodField()
     config_template_id = TenantScopedPrimaryKeyRelatedField(
         source="config_template", queryset=ExportTemplate.objects.all(),
@@ -4010,6 +4039,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         return [
             v for v in super().get_unique_together_validators()
             if "vc_position" not in getattr(v, "fields", ())
+            and "station_slot" not in getattr(v, "fields", ())
         ]
 
     prtg_plan = serializers.SerializerMethodField()
@@ -4053,6 +4083,14 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             "is_master": vc.master_id == obj.pk,
             "member_count": members if members is not None else vc.members.count(),
         }
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_station(self, obj):
+        st = obj.station
+        if st is None:
+            return None
+        return {"id": str(st.id), "name": st.name, "slot": obj.station_slot,
+                "is_controller": st.controller_id == obj.pk}
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_config_template(self, obj):
@@ -4158,6 +4196,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             rack = rack_units.lock_rack(rack)
         if site_changed:
             self._validate_site(attrs, rack)
+        self._validate_station(attrs)
         if rack is not None and changed("rack", "device_type", "cooling_method"):
             # The rack's cooling takes the device (#434). Judged when the
             # placement, the type or the device's own method changes, so a
@@ -4388,6 +4427,72 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                 {"mount_pathway_key": "Not a 0U channel of this rack."})
         return pin(rack, key, tenant=rack.tenant)
 
+    def _validate_station(self, attrs) -> None:
+        """A module of a PLC station (#570): in one slot of it, unique there,
+        at the station controller's site. Leaving the station clears the
+        slot; joining without one takes the next free slot. The controller
+        stays in its station, and moves site only on its own."""
+        from . import stations
+
+        inst = self.instance
+
+        def get(f):
+            return attrs.get(f, getattr(inst, f, None))
+
+        if "station" not in attrs and "station_slot" not in attrs and not _changes(
+                inst, attrs, "site"):
+            return
+        station = get("station")
+        if inst is not None and inst.station_id and (
+                station is None or station.pk != inst.station_id):
+            old = inst.station
+            if old.controller_id == inst.pk:
+                raise serializers.ValidationError({"station_id": (
+                    f"{inst.name} is {old.name}'s controller: give the station "
+                    "another controller first.")})
+        if station is None:
+            if get("station_slot") is not None:
+                if "station_slot" in attrs and "station" not in attrs:
+                    raise serializers.ValidationError(
+                        {"station_slot": "A slot needs a station."})
+            attrs["station_slot"] = None
+            return
+        slot = get("station_slot")
+        joining = inst is None or inst.station_id != station.pk
+        if slot is None or (joining and "station_slot" not in attrs):
+            slot = attrs["station_slot"] = stations.next_slot(
+                station, exclude=getattr(inst, "pk", None))
+        if slot < station.first_slot:
+            raise serializers.ValidationError(
+                {"station_slot": f"{station.name}'s slots start at {station.first_slot}."})
+        if slot > stations.MAX_SLOT:
+            raise serializers.ValidationError(
+                {"station_slot": f"At most {stations.MAX_SLOT}."})
+        clash = station.members.filter(station_slot=slot).exclude(
+            pk=getattr(inst, "pk", None)).first()
+        if clash is not None:
+            raise serializers.ValidationError({"station_slot": (
+                f"Slot {slot} is taken by {clash.name}; the next free one is "
+                f"{stations.next_slot(station)}.")})
+        controller = station.controller
+        site = get("site")
+        if controller is not None and inst is not None and controller.pk == inst.pk:
+            others = station.members.exclude(pk=inst.pk)
+            site_id = site.pk if site else None
+            if others.exclude(site_id=site_id).exists():
+                raise serializers.ValidationError({"site_id": (
+                    f"{inst.name} is {station.name}'s controller and its modules "
+                    "stay at their site: move them with it, or take them out first.")})
+        elif controller is not None and (site.pk if site else None) != controller.site_id:
+            if site is None and controller.site is not None and "site" not in attrs:
+                attrs["site"] = controller.site
+            else:
+                where = controller.site.name if controller.site else "no site"
+                field = "site_id" if "site" in attrs and "station" not in attrs \
+                    else "station_id"
+                raise serializers.ValidationError({field: (
+                    f"{station.name} is at {where}; its modules must be too.")})
+
     def _validate_cabinet(self, attrs) -> None:
         """A device in a DIN-rail cabinet (#277): never in a rack as well, at
         the cabinet's site, and on one of its rails at an offset where its
@@ -4590,6 +4695,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
                   "location", "location_id", "room", "room_id", "cluster", "cluster_id",
                   "virtual_chassis", "virtual_chassis_id",
                   "vc_position", "vc_priority", "vc_renamed_interfaces",
+                  "station", "station_id", "station_slot",
                   "image_ports",
                   "config_template", "config_template_id", "local_context_data",
                   "status", "status_id",  "serial_number", "asset_tag",
@@ -12142,6 +12248,201 @@ class VirtualChassisSerializer(
                   "tags", "tag_ids", "custom_fields",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "members", "member_count",
+                            "created_at", "updated_at"]
+
+
+# ─── PLC stations (#570) ─────────────────────────────────────────────────────
+class StationMiniSerializer(NumIdModelSerializer):
+    class Meta:
+        model = Station
+        fields = ["id", "name"]
+
+
+class StationSerializer(
+    CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer
+):
+    """A PLC station: its controller, its slots and how they hang. The
+    members are Device rows; this lists them by slot with what the station
+    page draws beside the device itself - its I/O summary and order number.
+
+    ``controller_id`` is required on create: the controller joins the
+    station in ``controller_slot`` (its first slot plus one, the slot after
+    a power supply, unless given). A new controller on update joins in the
+    next free slot unless it is a member already; the old one stays a
+    module."""
+
+    cf_model = "station"
+    controller = serializers.SerializerMethodField()
+    controller_id = TenantScopedPrimaryKeyRelatedField(
+        source="controller", queryset=Device.objects.all(),
+        write_only=True, required=False, allow_null=False,
+    )
+    controller_slot = serializers.IntegerField(
+        write_only=True, required=False, min_value=0, max_value=999,
+    )
+    site = serializers.SerializerMethodField()
+    members = serializers.SerializerMethodField()
+    member_count = serializers.SerializerMethodField()
+    layout = serializers.SerializerMethodField()
+    tags = TagSerializer(many=True, read_only=True)
+    tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="tags", queryset=Tag.objects.all(),
+        write_only=True, required=False, many=True,
+    )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_controller(self, obj):
+        c = obj.controller
+        return {"id": str(c.id), "name": c.name, "slot": c.station_slot} if c else None
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_site(self, obj):
+        c = obj.controller
+        site = c.site if c is not None else None
+        return {"id": str(site.id), "name": site.name} if site else None
+
+    @staticmethod
+    def _members(obj):
+        if "members" in getattr(obj, "_prefetched_objects_cache", {}):
+            return list(obj.members.all())
+        from .stations import members
+
+        return members(obj)
+
+    def get_member_count(self, obj) -> int:
+        n = getattr(obj, "member_n", None)
+        if n is not None:
+            return n
+        return len(self._members(obj))
+
+    @extend_schema_field(serializers.ListField())
+    @detail_only(None)
+    def get_members(self, obj):
+        from .stations import io_of, io_summary
+
+        return [
+            {
+                "id": str(d.id), "name": d.name, "slot": d.station_slot,
+                "is_controller": obj.controller_id == d.pk,
+                "device_type": (
+                    {"id": str(d.device_type_id), "name": d.device_type.name,
+                     "part_number": d.device_type.part_number,
+                     "width_mm": d.device_type.width_mm,
+                     "io": io_of(d.device_type),
+                     "io_summary": io_summary(io_of(d.device_type))}
+                    if d.device_type_id else None
+                ),
+                "role": (
+                    {"id": str(d.role_id), "name": d.role.name, "color": d.role.color}
+                    if d.role_id else None
+                ),
+                "status": (
+                    {"id": str(d.status_id), "name": d.status.name,
+                     "color": d.status.color, "text_color": d.status.text_color}
+                    if d.status_id else None
+                ),
+                "serial_number": d.serial_number,
+                "software_version": d.software_version,
+                "cabinet": ({"id": str(d.cabinet_id), "name": d.cabinet.name}
+                            if d.cabinet_id else None),
+                "din_rail": ({"id": str(d.din_rail_id), "label": d.din_rail.label}
+                             if d.din_rail_id else None),
+                "din_offset_mm": d.din_offset_mm,
+            }
+            for d in self._members(obj)
+        ]
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    @detail_only(None)
+    def get_layout(self, obj):
+        from .stations import layout
+
+        return layout(self._members(obj))
+
+    def validate_controller_id(self, value):
+        if value.station_id and (self.instance is None or value.station_id != self.instance.pk):
+            raise serializers.ValidationError(
+                f"{value.name} is in {value.station.name} already: take it out there first.")
+        if self.instance is not None and value.station_id != self.instance.pk:
+            others = self.instance.members.exclude(site_id=value.site_id)
+            if others.exists():
+                raise serializers.ValidationError(
+                    f"{value.name} is at another site than the station's modules.")
+        return value
+
+    def validate_name(self, value):
+        from .views import _get_active_tenant
+
+        request = self.context.get("request")
+        tenant = _get_active_tenant(request) if request else None
+        taken = Station.objects.filter(tenant=tenant, name=value).exclude(
+            pk=getattr(self.instance, "pk", None))
+        if tenant is not None and taken.exists():
+            raise serializers.ValidationError(f"{value} is taken.")
+        return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        inst = self.instance
+        if inst is None and attrs.get("controller") is None:
+            raise serializers.ValidationError({"controller_id": "Pick the controller."})
+        first = attrs.get("first_slot", getattr(inst, "first_slot", 0))
+        if inst is not None and "first_slot" in attrs:
+            low = inst.members.filter(station_slot__lt=first).order_by("station_slot").first()
+            if low is not None:
+                raise serializers.ValidationError({"first_slot": (
+                    f"{low.name} is in slot {low.station_slot}: renumber it first.")})
+        slot = attrs.get("controller_slot")
+        if slot is not None and slot < first:
+            raise serializers.ValidationError(
+                {"controller_slot": f"The slots start at {first}."})
+        if slot is not None and inst is not None:
+            controller = attrs.get("controller", inst.controller)
+            clash = inst.members.filter(station_slot=slot).exclude(
+                pk=getattr(controller, "pk", None)).first()
+            if clash is not None:
+                raise serializers.ValidationError(
+                    {"controller_slot": f"Slot {slot} is taken by {clash.name}."})
+        return attrs
+
+    def _seat_controller(self, station, slot):
+        """The controller joins its station - a Device save, so its change
+        log has the entry."""
+        from .stations import next_slot
+
+        c = station.controller
+        if c is None:
+            return
+        if c.station_id == station.pk:
+            if slot is None or slot == c.station_slot:
+                return
+        elif slot is None:
+            slot = next_slot(station)
+        c.station, c.station_slot = station, slot
+        c.save(update_fields=["station", "station_slot", "updated_at"])
+
+    def create(self, validated_data):
+        slot = validated_data.pop("controller_slot", None)
+        station = super().create(validated_data)
+        if slot is None:
+            # A controller sits after the power supply: S7-1500 CPU in 1.
+            slot = station.first_slot + 1
+        self._seat_controller(station, slot)
+        return station
+
+    def update(self, instance, validated_data):
+        slot = validated_data.pop("controller_slot", None)
+        station = super().update(instance, validated_data)
+        self._seat_controller(station, slot)
+        return station
+
+    class Meta:
+        model = Station
+        fields = ["id", "numid", "name", "controller", "controller_id", "controller_slot",
+                  "first_slot", "site", "members", "member_count", "layout",
+                  "description", "comments", "tags", "tag_ids", "custom_fields",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "members", "member_count", "layout",
                             "created_at", "updated_at"]
 
 

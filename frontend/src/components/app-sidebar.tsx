@@ -21,6 +21,7 @@ import {
   Cloud,
   Contact,
   Container,
+  CircuitBoard,
   Cpu,
   DoorClosed,
   Plug,
@@ -699,6 +700,12 @@ export const sections: NavSection[] = [
             url: "/virtual-chassis",
             icon: Layers,
             objectType: "virtualchassis",
+          },
+          {
+            title: "Stations",
+            url: "/stations",
+            icon: CircuitBoard,
+            objectType: "station",
           },
           {
             title: "Device roles",

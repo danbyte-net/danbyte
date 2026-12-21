@@ -30,7 +30,7 @@ from customization.models import CustomField
 from profiles.models import DeviceProfile, DeviceProfileAssignment
 
 LOCAL = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
-LATEST = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
+LATEST = importlib.import_module("auth_api.migrations.0069_site_roles_stations")
 PREVIOUS = importlib.import_module("auth_api.migrations.0064_site_roles_planned_changes")
 
 

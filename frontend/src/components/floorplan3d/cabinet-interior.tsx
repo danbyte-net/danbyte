@@ -58,6 +58,7 @@ import {
 import type { ModelSlot, RackModelDraw } from "./rack-model-draw"
 import { rackToWorld } from "./rack-models"
 import type { ModelBudget } from "./rack-models"
+import { StationOutlines3D } from "./station-outlines-3d"
 import { mm } from "./world"
 import type { SceneModel } from "./world"
 import type { PointerMenuAt } from "@/components/pointer-menu"
@@ -206,9 +207,12 @@ export function CabinetInterior({
   onPortMenu,
   onDeviceMenu,
   onLegend,
+  only,
 }: {
   cabinetId: string
   box: CabinetBoxM
+  /** Draw only these devices - a PLC station's modules (#570). */
+  only?: ReadonlySet<string>
   /** Its share of the room's model budget: its tile id (default: the
    * cabinet's id). */
   owner?: string
@@ -254,7 +258,11 @@ export function CabinetInterior({
     queryFn: () => api<Cabinet>(`/api/cabinets/${cabinetId}/`),
   })
   const devices = useCabinetDevices(cabinetId)
-  const rows = devices.data?.results
+  const all = devices.data?.results
+  const rows = useMemo(
+    () => (only && all ? all.filter((d) => only.has(d.id)) : all),
+    [all, only]
+  )
   const typeIds = useMemo(
     () =>
       [
@@ -394,6 +402,7 @@ export function CabinetInterior({
         />
       ))}
       <RackModelInstances draws={draws} leds={leds} />
+      <StationOutlines3D placed={placed} />
     </group>
   )
 }
