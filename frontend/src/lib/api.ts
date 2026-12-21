@@ -12644,6 +12644,7 @@ export interface PlanningAssignableUser {
   username: string
   display_name: string
   email: string
+  avatar?: UserAvatarInfo
 }
 
 /** `/api/planning/assignable-groups/` - teams a task can be queued on. */

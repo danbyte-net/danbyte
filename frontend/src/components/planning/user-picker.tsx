@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Field } from "@/components/forms"
+import { UserAvatar } from "@/components/user-avatar"
 
 /** Multi-select assignee picker. Value is user ids.
  *
@@ -178,6 +179,12 @@ export function UserPicker({
                 <Checkbox
                   checked={selected.has(u.id)}
                   onCheckedChange={() => toggle(u.id)}
+                />
+                <UserAvatar
+                  name={u.display_name}
+                  avatar={u.avatar}
+                  id={u.id}
+                  size="xs"
                 />
                 <span className="truncate">{u.display_name}</span>
                 {u.email && (

@@ -221,6 +221,14 @@ class AssignableUsersTests(Base):
         names = {u["username"] for u in r.json()["results"]}
         self.assertIn("noc1", names)
 
+    def test_assignees_carry_their_avatar(self):
+        noc = self._tenant_member("noc3")
+        self._as(noc)
+        rows = self.client.get("/api/planning/assignable-users/").json()["results"]
+        me = next(u for u in rows if u["username"] == "noc3")
+        self.assertIn("color", me["avatar"])
+        self.assertIsNone(me["avatar"]["url"])
+
     def test_email_withheld_without_user_view(self):
         noc = self._tenant_member("noc2")
         self._as(noc)

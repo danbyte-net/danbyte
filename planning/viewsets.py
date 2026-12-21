@@ -922,15 +922,18 @@ def assignable_users(request):
             | Q(first_name__icontains=search)
             | Q(last_name__icontains=search)
         )
+    from auth_api.avatars import avatar_for
+
     with_email = rbac.has_action(request.user, tenant, "user", "view")
     rows = []
-    for u in qs.order_by("username")[:200]:
+    for u in qs.select_related("profile").order_by("username")[:200]:
         full = f"{u.first_name} {u.last_name}".strip()
         rows.append({
             "id": u.id,
             "username": u.username,
             "display_name": full or u.username,
             "email": u.email if with_email else "",
+            "avatar": avatar_for(u),
         })
     return Response({"results": rows})
 
