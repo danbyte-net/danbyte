@@ -205,7 +205,7 @@ an Outpost is for ([Settings](../reference/settings.md#check-engine-targets-cent
 
 ## Schedules and limits
 
-The `danbyte-inventory` timer runs every 15 minutes. It queues each enabled,
+The scheduler's `inventory` job runs every 15 minutes. It queues each enabled,
 authorised profile with **Every** above 0 whose last run started at least
 that many hours ago and whose window is open, skips a profile with a run
 still open, gives up runs that did not finish within six hours, expires

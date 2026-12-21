@@ -1,6 +1,6 @@
 """Rebuild the global search index from the source tables.
 
-Runs nightly (danbyte-search-reindex.timer) to catch bulk paths that bypass
+Runs nightly (the scheduler's search-reindex job) to catch bulk paths that bypass
 the save signals, and after every upgrade.
 
     manage.py rebuild_search_index [--type device --type prefix]

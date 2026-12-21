@@ -1,7 +1,7 @@
 """Periodic alert maintenance (A5) - renotify, escalate, flap-dampen.
 
 The check engine opens/resolves alerts *reactively* (per scan batch). This
-module runs *on a timer* (``danbyte-alert-maintenance``) over the alerts that
+module runs *on a schedule* (the ``alert-maintenance`` job) over the alerts that
 are already firing and applies the time-based policies a per-batch pass can't:
 
 * **Flap dampening** - an alert whose condition has opened many times in a short

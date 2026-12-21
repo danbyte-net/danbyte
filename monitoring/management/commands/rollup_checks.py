@@ -1,6 +1,6 @@
 """Fold check history into the hourly and daily rollups.
 
-Run every 5 minutes by danbyte-rollups.timer: it rewrites the open hour and
+Run every 5 minutes by the scheduler's rollups job: it rewrites the open hour and
 day and closes the ones that just ended. ``--backfill N`` rebuilds N days
 from the history still on disk - daily from transitions (kept a year),
 latency only as far back as raw results (kept 30 days).

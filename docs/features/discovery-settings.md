@@ -64,7 +64,7 @@ On an Outpost, `OUTPOST_NMAP_BINARY` (or `--nmap`) names the agent's own nmap
 | Piece | What it does |
 |---|---|
 | RQ queue `discovery` | Every run. Kept off `low` so a long run never holds up vulnerability recomputes; a job may take up to 6 hours. The shipped `danbyte-workers` unit (`rqworker-pool default high low discovery`) and the compose worker listen on it. |
-| `danbyte-inventory.timer` → `manage.py inventory_dispatch` | Every 15 minutes (`run_scheduler` in a container). Queues the profiles that are due and inside their window, gives up runs whose worker died (older than 6 hours), expires Outpost work nobody picked up within 30 minutes or did not report in time, and deletes packages removed more than 30 days ago. It queues nothing while the deployment switch is off, but still purges and gives up. Its last run is the *Package inventory* row under **Jobs → Scheduled tasks**. |
+| The scheduler's `inventory` job → `manage.py inventory_dispatch` | Every 15 minutes. Queues the profiles that are due and inside their window, gives up runs whose worker died (older than 6 hours), expires Outpost work nobody picked up within 30 minutes or did not report in time, and deletes packages removed more than 30 days ago. It queues nothing while the deployment switch is off, but still purges and gives up. Its last run is the *Package inventory* row under **Jobs → Scheduled tasks**. |
 | RQ queue `low` | What a read feeds into vulnerability data: re-matching the hosts whose packages or OS facts changed, the advisory fetch for new packages (server mode), the install sync after an application's package names change. |
 
 When Redis is down, **Run now** still creates the run and marks it failed
@@ -77,9 +77,9 @@ Discovery arrived in 0.20.
 - **Workers.** The shipped worker unit and compose file listen on
   `discovery`. A worker drop-in or compose override that replaces the worker
   command must add `discovery` to its queue list, or runs stay *Queued*.
-- **Timer.** `danbyte-inventory` is a new timer. The upgrader turns on a
-  release's new timers; an install that manages its units by hand must
-  enable it (`make install-services` links and enables every timer) for
+- **Scheduler.** The `inventory` job runs in `danbyte-scheduler` (from 0.22;
+  a timer of its own before). An install that manages its units by hand must
+  run the scheduler (`make install-services` links and starts it) for
   scheduled runs.
   **Run now** works without it, but then unclaimed Outpost work never
   expires and removed packages are never purged.

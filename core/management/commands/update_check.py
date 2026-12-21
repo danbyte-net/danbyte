@@ -1,7 +1,6 @@
 """Refresh the cached release list the update check reads (#478).
 
-Run every six hours by ``danbyte-update-check.timer`` (``run_scheduler`` in a
-container). ``GET /api/system/updates/`` only reads the cache this fills, so a
+Run every six hours by the scheduler's ``update-check`` job. ``GET /api/system/updates/`` only reads the cache this fills, so a
 slow or unreachable release repo never holds a web worker. Does nothing when
 the update check is disabled (airgapped).
 

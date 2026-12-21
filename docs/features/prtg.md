@@ -97,7 +97,7 @@ answers 188 rows.
 
 Every **Read every** interval (1 minute to 1 hour, 2 minutes by default) the
 shared external-monitoring beat (`manage.py extmon_sync`, run each minute by
-`danbyte-extmon-sync.timer`) queues a read of each enabled connection that is
+the scheduler's `extmon-sync` job) queues a read of each enabled connection that is
 due. **Read now** on the PRTG page runs the same read straight away. One read
 is two calls: the devices table and the sensors table. Then Danbyte:
 

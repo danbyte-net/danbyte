@@ -100,6 +100,15 @@ INSTALLED_APPS = [
 PLUGINS = [p for p in os.getenv("PLUGINS", "").split(",") if p.strip()]
 PLUGINS_CONFIG: dict = {}
 
+# Periodic jobs the scheduler (manage.py run_scheduler) leaves alone, by short
+# name ("dispatch", "digest") - the switch a job's own systemd timer used to be.
+# An upgrade that retires a timer an admin had switched off adds it here.
+SCHEDULER_OFF = frozenset(
+    n.strip().removeprefix("danbyte-")
+    for n in os.getenv("DANBYTE_SCHEDULER_OFF", "").replace(",", " ").split()
+    if n.strip()
+)
+
 # Offline / airgapped installs: uploaded plugin archives are extracted here (a
 # writable dir on the import path), and their module names recorded in
 # `<dir>/installed.json`. Keep it OUTSIDE the app tree in production so an

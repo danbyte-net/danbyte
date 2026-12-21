@@ -1,6 +1,6 @@
 """Port-utilization alerts - warn when a device's port fill crosses a rule.
 
-Evaluated by the same danbyte-utilization.timer sweep as prefix utilization,
+Evaluated by the scheduler's utilization job, the same sweep as prefix utilization,
 and fired the same way: ``notify_event`` to the tenant's channels with cache
 hysteresis, so a rule doesn't re-page every tick. A device re-arms when its
 condition stops holding (or the rule/device disappears - the cache flag

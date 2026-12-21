@@ -293,10 +293,10 @@ lists them, and what did arrive is stored.
   resumes) a run on the `low` queue and answers it (`202`). `409` while the
   feature is off, outside server mode, or with a run already going. Poll
   `GET /api/vulnerabilities/sync/<run id>/`.
-- The `danbyte-vuln-refresh` timer (`manage.py vuln_refresh`, daily at
-  05:50; `run_scheduler` in a container) does the same and appears under
+- The scheduler's `vuln-refresh` job (`manage.py vuln_refresh`, daily at
+  05:50) does the same and appears under
   **Jobs → Scheduled tasks**. In any mode but server it records a skip and
-  contacts nothing. The same unit then runs `manage.py vuln_maintenance`
+  contacts nothing. The same job then runs `manage.py vuln_maintenance`
   ([exception expiry](#expiry) and the [match purge](#match-history)), even
   when the fetch failed; it has its own row, **Vulnerability upkeep**.
 - Mapping a new product - or enabling a mapping, or pointing one at

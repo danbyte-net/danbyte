@@ -55,7 +55,7 @@ from pathlib import Path
 # hand-written copies and locals that the repo's services/ directory does not.
 UNIT_ORDER = [
     "danbyte-web", "danbyte-backend", "danbyte-ws", "danbyte-frontend-prod",
-    "danbyte-frontend", "danbyte-workers", "danbyte-fastlane", "danbyte-docs",
+    "danbyte-frontend", "danbyte-workers", "danbyte-fastlane", "danbyte-scheduler", "danbyte-docs",
     "danbyte-infra",
     "danbyte-mockups",
 ]
@@ -5010,8 +5010,8 @@ class Users(Screen):
 
 # -- maintenance and diagnostics ------------------------------------------------
 
-JOB_TIMERS = {"reindex": "danbyte-search-reindex", "prune": "danbyte-prune",
-              "prune-changelog": "danbyte-prune"}
+# The reindex has no timer of its own: danbyte-scheduler runs it nightly.
+JOB_TIMERS = {"prune": "danbyte-prune", "prune-changelog": "danbyte-prune"}
 #: What the tab lists: the rebuild first, then the scheduled jobs on demand.
 CONSOLE_JOBS = {"rebuild": "deps, migrate, frontend build, restart what runs",
                 **{k: v[1] for k, v in MAINTENANCE_JOBS.items()}}

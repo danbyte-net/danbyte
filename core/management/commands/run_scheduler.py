@@ -1,19 +1,22 @@
-"""The periodic beat, for installs with no systemd.
+"""Danbyte's periodic jobs, from one long-lived process.
 
-Bare metal runs each entry in ``core.schedule.SCHEDULE`` as its own systemd
-timer. A container install has no init to do that, so it runs one long-lived
-process - the ``scheduler`` service in docker-compose - which reads the same
-table and calls the same management commands::
+Reads ``core.schedule.SCHEDULE`` and forks a child for each run (``core.beat``),
+so a job costs a fork instead of a Python and Django start-up of its own::
 
-    manage.py run_scheduler            # the beat
-    manage.py run_scheduler --list     # what it would run, and how often
-    manage.py run_scheduler --once     # one pass, for a cron-driven install
+    manage.py run_scheduler                  # the beat (container: every task)
+    manage.py run_scheduler --bare-metal     # the beat, as danbyte-scheduler.service
+    manage.py run_scheduler --list           # what it runs, how often, and where
+    manage.py run_scheduler --run dispatch   # one job now, here, in the foreground
+    manage.py run_scheduler --request search-reindex   # ask the running beat
+    manage.py run_scheduler --once           # one pass, for a cron-driven install
 
 Due-ness is a *slot* comparison, not a timer: each task's slot changes exactly
 when it next becomes due, so a scheduler that restarted, or was a few seconds
-late, still runs each occurrence once and never twice. Slots live in Redis, so
-restarting the container does not re-send this morning's digest, and running two
-replicas does not send it twice - the claim is a single atomic GETSET.
+late, still runs each occurrence once and never twice. Slots live in Redis, so a
+restart does not re-send this morning's digest, and two replicas do not send it
+twice - the claim is a single atomic GETSET.
+
+``DANBYTE_SCHEDULER_OFF`` (``.env``) names jobs the beat leaves alone.
 """
 from __future__ import annotations
 
@@ -21,118 +24,141 @@ import logging
 import signal
 import time
 
-from django.core.management import call_command
-from django.core.management.base import BaseCommand
-from django.utils import timezone
+from django.conf import settings
+from django.core.management import get_commands, load_command_class
+from django.core.management.base import BaseCommand, CommandError
 
-from core.schedule import SCHEDULE, ScheduledTask, container_schedule
+from core.beat import REQUESTS_KEY, Beat, run_commands
+from core.schedule import SCHEDULE, find, scheduler_tasks
 
 log = logging.getLogger("danbyte.scheduler")
 
-#: How often to look for due work. Finer than the shortest interval (a minute),
-#: so a minute-resolution task fires within a few seconds of its boundary.
-TICK_SECONDS = 10
-
-#: Slot keys outlive a daily task's gap, but not so long that a removed task
-#: leaves rubbish in Redis for ever.
-_SLOT_TTL = 14 * 24 * 3600
+#: How often the beat looks for due work.
+TICK_SECONDS = 1
+#: How often it looks for finished runs while some are running, so the
+#: durations it logs are close to the truth.
+REAP_SECONDS = 0.1
 
 
 class Command(BaseCommand):
-    help = "Run Danbyte's periodic tasks (the container equivalent of the timers)."
+    help = "Run Danbyte's periodic jobs from one process."
+    # Started once and kept: the system checks belong to the web and migrate.
+    requires_system_checks: list = []
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--once",
+            "--bare-metal",
             action="store_true",
-            help="Run one pass over the schedule and exit.",
+            help="Leave the tasks that keep their own systemd timer to it.",
         )
-        parser.add_argument(
-            "--list",
-            action="store_true",
-            help="Print the schedule and exit, without running anything.",
-        )
+        parser.add_argument("--list", action="store_true",
+                            help="Print the schedule and exit.")
+        parser.add_argument("--once", action="store_true",
+                            help="Run one pass over the schedule, wait for it, and exit.")
+        parser.add_argument("--run", metavar="NAME",
+                            help="Run one job now in this process, and exit with its result.")
+        parser.add_argument("--request", metavar="NAME",
+                            help="Ask the running scheduler to start a job now.")
 
     def handle(self, *args, **opts):
+        tasks = scheduler_tasks(opts["bare_metal"])
         if opts["list"]:
-            for task in SCHEDULE:
-                where = "" if task.in_container else "   (bare metal only)"
-                self.stdout.write(
-                    f"{task.unit:<28} {task.cadence:<22} "
-                    f"{', '.join(task.commands)}{where}"
-                )
-            return
+            return self._list(opts["bare_metal"])
+        if opts["run"]:
+            return self._run_by_hand(opts["run"])
+        if opts["request"]:
+            return self._request(opts["request"], tasks)
 
-        tasks = container_schedule()
-        # In-memory fallback: a Redis outage must not stop the beat, and running
-        # an idempotent command twice is far cheaper than not running it at all.
-        self._memory: dict[str, str] = {}
-        self._redis = _redis_or_none()
-        if self._redis is None:
-            log.warning(
-                "scheduler: no Redis - slots kept in memory, so a restart may "
-                "repeat a daily task"
-            )
+        off = frozenset(settings.SCHEDULER_OFF)
+        redis = _redis_or_none()
+        if redis is None:
+            log.warning("scheduler: no Redis - slots kept in memory, so a restart may "
+                        "repeat a daily task")
+        beat = Beat(tasks, redis=redis, off=off)
+        _preload(tasks)
 
         if opts["once"]:
-            self._pass(tasks)
+            beat.tick()
+            beat.drain(lambda: False)
             return
 
-        self._stop = False
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, self._request_stop)
+        self._signals = 0
 
-        self.stdout.write(
-            self.style.SUCCESS(f"scheduler: {len(tasks)} task(s), tick {TICK_SECONDS}s")
-        )
-        while not self._stop:
-            self._pass(tasks)
-            # Sleep in short steps so SIGTERM stops the container promptly.
-            for _ in range(TICK_SECONDS):
-                if self._stop:
-                    break
-                time.sleep(1)
+        def on_signal(*_):
+            self._signals += 1
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, on_signal)
+
+        skipped = sorted(t.name for t in tasks if t.name in off)
+        self.stdout.write(self.style.SUCCESS(
+            f"scheduler: {len(tasks)} task(s)"
+            + (f"; off by DANBYTE_SCHEDULER_OFF: {', '.join(skipped)}" if skipped else "")
+        ))
+        next_tick = 0.0
+        while not self._signals:
+            if time.monotonic() >= next_tick:
+                beat.tick()
+                next_tick = time.monotonic() + TICK_SECONDS
+            elif beat.running:
+                beat.reap()
+            time.sleep(REAP_SECONDS if beat.running else TICK_SECONDS)
+        # A first signal lets running jobs finish (systemd's stop timeout and
+        # docker's grace period are the cap); a second one ends them.
+        beat.drain(lambda: self._signals > 1)
         self.stdout.write("scheduler: stopped")
 
-    def _request_stop(self, *_args):
-        self._stop = True
+    def _list(self, bare_metal: bool) -> None:
+        for task in SCHEDULE:
+            if not task.in_container and not bare_metal:
+                where = "bare metal only, own timer"
+            elif task.own_timer:
+                where = "own timer on bare metal"
+            else:
+                where = "scheduler"
+            off = "  (off)" if task.name in settings.SCHEDULER_OFF else ""
+            self.stdout.write(
+                f"{task.name:<22} {task.cadence:<26} {where:<26} "
+                f"{', '.join(task.commands)}{off}"
+            )
 
-    def _pass(self, tasks: tuple[ScheduledTask, ...]) -> None:
-        now = timezone.localtime()
-        for task in tasks:
-            slot = task.slot(now)
-            if slot is None or not self._claim(task, slot):
-                continue
-            for command in task.commands:
-                try:
-                    call_command(command)
-                except Exception:  # noqa: BLE001
-                    # One failing task must not take the whole beat down with
-                    # it; the command's own run-log row records the failure.
-                    log.exception("scheduler: %s failed", command)
-
-    def _claim(self, task: ScheduledTask, slot: str) -> bool:
-        """True when *this* process is the one to run this occurrence."""
-        key = f"danbyte:schedule:{task.unit}"
-        if self._redis is None:
-            if self._memory.get(key) == slot:
-                return False
-            self._memory[key] = slot
-            return True
+    def _run_by_hand(self, name: str) -> None:
+        """The job's commands in this process, holding the same lock as the
+        beat, so a hand run and a scheduled one never overlap."""
+        task = find(name)
+        if task is None:
+            raise CommandError(f"no job {name!r}; see run_scheduler --list")
+        beat = Beat((task,), redis=_redis_or_none())
+        lock = beat._lock(task)
+        if lock is False:
+            raise CommandError(f"{task.name} is running now; try again when it is done")
         try:
-            previous = self._redis.getset(key, slot)
-            self._redis.expire(key, _SLOT_TTL)
-        except Exception:  # noqa: BLE001
-            log.exception("scheduler: Redis unavailable, falling back to memory")
-            self._redis = None
-            return self._claim(task, slot)
-        return _decode(previous) != slot
+            code = run_commands(task, tag=False)
+        finally:
+            beat._unlock(lock)
+        if code:
+            raise CommandError(f"{task.name} failed")
+
+    def _request(self, name: str, tasks) -> None:
+        task = find(name)
+        if task is None or task not in tasks:
+            raise CommandError(f"the scheduler does not run {name!r}; see run_scheduler --list")
+        redis = _redis_or_none()
+        if redis is None:
+            raise CommandError(f"no Redis to reach the scheduler; run it here with --run {name}")
+        redis.sadd(REQUESTS_KEY, task.name)
+        self.stdout.write(f"asked the scheduler to run {task.name}")
 
 
-def _decode(value) -> str | None:
-    if isinstance(value, bytes):
-        return value.decode()
-    return value
+def _preload(tasks) -> None:
+    """Import every command module once, here, so each fork starts with it."""
+    commands = get_commands()
+    for task in tasks:
+        for name in task.commands:
+            try:
+                load_command_class(commands[name], name)
+            except Exception:  # noqa: BLE001 - the run itself reports it
+                log.warning("scheduler: %s: command %s does not load", task.name, name)
 
 
 def _redis_or_none():

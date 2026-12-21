@@ -269,7 +269,7 @@ Two paths, both needed:
 - **On every observation.** A `tls_cert` check that lands re-evaluates the
   endpoint it just read, so a renewal resolves its alert in the same pass rather
   than waiting for the night.
-- **Daily, on a timer** (`danbyte-certificate-expiry` →
+- **Daily, on a schedule** (the scheduler's `certificate-expiry` job →
   `manage.py certificate_expiry`). A certificate crosses the 30-day line whether
   or not anything scanned it that day, so time passing has to be enough on its
   own. The same sweep covers declared (uploaded, assigned) certificates, so an

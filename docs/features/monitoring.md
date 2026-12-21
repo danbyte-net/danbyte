@@ -725,7 +725,7 @@ series alongside the rows, so one call feeds a rail, a chart and a table:
 
 ### Rollups {#rollups}
 
-Every five minutes the `danbyte-rollups` timer (`manage.py rollup_checks`)
+Every five minutes the scheduler's `rollups` job (`manage.py rollup_checks`)
 writes one hourly record per check, and once a day has ended, one daily record.
 Each record holds:
 
@@ -1622,8 +1622,8 @@ immediately for the active tenant.
 
 Delivery uses the same effective SMTP cascade as every other email
 (tenant/site override → deployment relay), and the message is sent as a branded
-HTML email with a plain-text fallback. Sending is driven by a daily systemd
-timer (`danbyte-digest`) → `manage.py send_digest`, which gates each tenant on
+HTML email with a plain-text fallback. Sending is driven by the scheduler's
+daily `digest` job → `manage.py send_digest`, which gates each tenant on
 its frequency, weekday, and last-sent date; nothing is sent twice in a day. Send
 one by hand with:
 
@@ -1655,8 +1655,8 @@ Each certificate digest covers, per tenant:
 - **Recent changes** - endpoints now serving a different certificate than before.
 
 Enable it under **Settings → Monitoring → Email digest → Certificate
-digest**. It runs on the same cadence as the monitoring digest (the daily
-`danbyte-digest` timer) but is gated by its own flag and tracked separately, so a
+digest**. It runs on the same cadence as the monitoring digest (the scheduler's daily
+`digest` job) but is gated by its own flag and tracked separately, so a
 tenant can run one, both, or neither. Recipients default to the digest
 recipients; set **Certificate-digest recipients** to send it elsewhere (e.g. a
 security team). A scheduled certificate digest with nothing to report is skipped;

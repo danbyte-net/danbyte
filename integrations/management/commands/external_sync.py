@@ -1,6 +1,6 @@
 """Enqueue due external syncs (Windows DHCP/DNS, hypervisors, ServiceNow).
 
-Run on a timer by danbyte-external-sync.timer.
+Run every minute by the scheduler's external-sync job.
 
     manage.py external_sync
 """

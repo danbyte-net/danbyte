@@ -279,7 +279,7 @@ unit hardening: service workers base; filesystem confinement: not available, sys
 | Group | Units | Drop-in |
 |---|---|---|
 | web, websockets, frontend, docs | `danbyte-web`, `danbyte-ws`, `danbyte-frontend-prod`, `danbyte-docs` | `service.conf` |
-| fast lane, periodic jobs | `danbyte-fastlane` and every timer's service except the two below | `service.conf` |
+| fast lane, periodic jobs | `danbyte-fastlane`, `danbyte-scheduler`, `danbyte-backups` and `danbyte-prune` | `service.conf` |
 | workers | `danbyte-workers` | `workers.conf` |
 | code-writing | `danbyte-auto-upgrade`, `danbyte-acme-renew` | `base.conf` |
 | development | `danbyte-backend`, `danbyte-frontend`, `danbyte-mockups`, `danbyte-infra` | none |
@@ -410,7 +410,7 @@ folder before it links the new units. A rollback puts those folders back
 exactly, and an upgrade from a release without drop-ins comes back without
 any. A unit that cannot start under its drop-in fails the *start* step in
 the usual way: the web health check, or a unit that keeps restarting. That
-triggers the rollback. A timer's job that fails is not caught there; the
+triggers the rollback. A periodic job that fails is not caught there; the
 throwaway unit run before linking is what guards those.
 
 ### Unit inventory
@@ -423,7 +423,8 @@ throwaway unit run before linking is what guards those.
 | `danbyte-docs` | `zensical serve` | `site/`, `.cache/` | nothing |
 | `danbyte-workers` | the RQ worker pool | media, backups, plugins, logs, temporary files | everything checks reach: ICMP, SNMP, SSH, WinRM, HTTP(S), nmap (`--unprivileged`), backup targets (SFTP, S3); runs bubblewrap |
 | `danbyte-fastlane` | sub-minute checks | logs | ICMP, TCP, HTTP |
-| periodic jobs (31 timers) | `manage.py <job>` oneshots | media, backups, logs; `danbyte-prune` also the wheelhouse and old upgrade folders | Postgres, Redis, the integrations they sync |
+| `danbyte-scheduler` | the periodic jobs, a fork per run | media, backups, logs | Postgres, Redis, the integrations they sync, ICMP (subnet discovery) |
+| `danbyte-backups`, `danbyte-prune` | `manage.py <job>` oneshots | media, backups, logs; `danbyte-prune` also the wheelhouse and old upgrade folders | Postgres, Redis |
 | `danbyte-auto-upgrade` | starts `danbyte-upgrade.service` | the app directory | GitHub releases, the user bus |
 | `danbyte-acme-renew` | ACME renewal | the certificate drop folder | the ACME server |
 

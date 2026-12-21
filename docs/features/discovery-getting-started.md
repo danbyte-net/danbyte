@@ -24,7 +24,7 @@ What each field means in full is in [Scope and safety](discovery-safety.md#profi
 - The background workers (`danbyte-workers`) run and listen on the
   `discovery` queue. The shipped unit and compose file do; a custom worker
   command must add it ([Settings](discovery-settings.md#queue-and-timer)).
-- The timer `danbyte-inventory` runs, for scheduled runs. **Run now** works
+- The scheduler (`danbyte-scheduler`) runs, for scheduled runs. **Run now** works
   without it.
 - You know who may authorise reading or scanning the hosts. A profile does
   not run without that statement.

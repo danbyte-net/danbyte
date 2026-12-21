@@ -137,7 +137,7 @@ attempt did not get through. A failed attempt keeps the links and counts of
 the last good sync and is retried one interval later, not every minute.
 **Sync nodes** still syncs at once, and the next automatic sync counts from it.
 
-The `danbyte-oxidized-sync` timer (`manage.py oxidized_sync`) runs every
+The scheduler's `oxidized-sync` job (`manage.py oxidized_sync`) runs every
 minute and queues one background job per connection that is due; it shows on
 [Jobs](jobs.md) as *Oxidized node sync*. The job checks again that the
 connection exists, is enabled and still syncs automatically, that its tenant

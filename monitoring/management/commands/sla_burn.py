@@ -1,6 +1,6 @@
 """Check every SLA agreement's burn-rate alerts.
 
-Run every minute by danbyte-sla-burn.timer: computes each rule's long and
+Run every minute by the scheduler's sla-burn job: computes each rule's long and
 short window, and notifies as a rule starts or stops firing.
 
     manage.py sla_burn

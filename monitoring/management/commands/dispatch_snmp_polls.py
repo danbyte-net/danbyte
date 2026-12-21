@@ -1,7 +1,6 @@
 """Enqueue the scheduled SNMP polls that are due (#284 P4b).
 
-Run every five minutes by danbyte-snmp-poll.timer, or by ``run_scheduler`` in
-a container. Tenants opt in with **Poll devices every**; with it off
+Run every five minutes by the scheduler's snmp-poll job. Tenants opt in with **Poll devices every**; with it off
 everywhere the run is a skip. See ``monitoring.snmp_schedule``.
 
     manage.py dispatch_snmp_polls

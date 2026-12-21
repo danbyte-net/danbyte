@@ -166,7 +166,7 @@ deploy.
 
 ### Timeouts
 
-A waiting step stores its deadline. The `danbyte-scripts` timer runs
+A waiting step stores its deadline. The scheduler's `scripts` job runs
 `manage.py sweep_deploy_pipelines` every minute, which fails each step past
 its deadline ("No result was reported within N minutes.") and moves its run
 on. A result posted later answers `409`.

@@ -171,7 +171,7 @@ There is no **Set platform** row when:
 
 Check, in order: **Enabled**; **Authorisation** recorded (*Not authorised*
 shows on the page); **Every** above 0; the window; Discovery on for both
-switches; the `danbyte-inventory` timer's last run under **Jobs → Scheduled
+switches; the scheduler's `inventory` job's last run under **Jobs → Scheduled
 tasks**; a previous run still open (one run per profile at a time).
 
 ### A switch is greyed out

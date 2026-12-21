@@ -3,7 +3,7 @@
 ``GET /api/system/updates/`` used to fetch the release repo inside the request:
 every admin page load paid the GitHub round trip, and a stalled outbound
 connection held a gunicorn worker for 20 s. The list is now fetched in the
-background - the ``danbyte-update-check`` timer every six hours, and one RQ job
+background - the scheduler's ``update-check`` job every six hours, and one RQ job
 when a request finds the cache cold - and the endpoint only reads the cache.
 A slow or unreachable repo makes the cached answer stale, never a request slow.
 """

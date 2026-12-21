@@ -1,6 +1,6 @@
 """Sweep certificate bindings and reconcile their expiry alerts.
 
-Run daily by ``danbyte-certificate-expiry.timer``. The reactive path (every
+Run daily by the scheduler's ``certificate-expiry`` job. The reactive path (every
 ``tls_cert`` observation) already opens and resolves alerts for the endpoints it
 just saw; this sweep is what makes *time passing* enough - a certificate crosses
 the 30-day line whether or not anything scanned it today.

@@ -1,6 +1,6 @@
 """Enqueue due Zabbix syncs.
 
-Run on a timer by danbyte-zabbix-sync.timer.
+Run every minute by the scheduler's zabbix-sync job.
 
     manage.py zabbix_sync
 """

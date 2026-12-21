@@ -128,7 +128,7 @@ Small changes resolve at once. A large one (more than about 250 pairs to
 touch, such as editing a requirement across a fleet) runs as a background
 job on the [Jobs](jobs.md) page; the job reads everything again by id, so a
 requirement or tenant gone by then is skipped. A nightly sweep (the
-`danbyte-cleanup` timer, `reconcile_flow_requirements`) resolves every
+scheduler's `cleanup` job, `reconcile_flow_requirements`) resolves every
 requirement again, healing writes made without the usual save.
 
 ### Generated flows

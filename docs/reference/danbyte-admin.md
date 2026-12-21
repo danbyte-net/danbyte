@@ -64,7 +64,11 @@ to be opened. Django is asked once at start and on `R`.
 Move with the arrows or `j`/`k`, `tab` between services and timers.
 `enter` opens the logs filtered to the selected unit; `r` restarts, `x`
 stops, `s` starts, `e` switches the unit on or off. On a timer, `s` runs its job
-now. `a` restarts every unit that is running (never starting a stopped
+now. From 0.22 most periodic jobs run in `danbyte-scheduler`, which shows as a
+service; only backups, prune, ACME renewal and auto-upgrade are timers. Its
+jobs are switched off with `DANBYTE_SCHEDULER_OFF` and run by hand with
+`manage.py run_scheduler --run <job>` (see
+[Periodic jobs](../getting-started/installation.md#periodic-jobs)). `a` restarts every unit that is running (never starting a stopped
 one) and `B` starts a [rebuild](#rebuild) on the maintenance tab, where its
 steps stream. A key that needs shift is drawn with the shift arrow on its
 cap (`⇧B`).

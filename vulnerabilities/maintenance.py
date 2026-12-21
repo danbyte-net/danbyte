@@ -1,6 +1,6 @@
 """Daily upkeep of the tenant side (#451): exception expiry and match
 history retention. Run by ``manage.py vuln_maintenance`` (the second command
-of the ``danbyte-vuln-refresh`` unit).
+of the scheduler's ``vuln-refresh`` job).
 
 * :func:`expire_exceptions` - an exception applies through ``expires_on``.
   The day after, its matches are reopened (``excepted`` re-resolved: another

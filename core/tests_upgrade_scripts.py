@@ -38,6 +38,9 @@ REPO = Path(settings.BASE_DIR)
 STAGE_FILES = ("lib.sh", "stage.sh", "recover.sh", "dbtool.py", "STAGE_API", "legacy-resume.sh")
 PROD_UNITS = ("danbyte-web", "danbyte-ws", "danbyte-frontend-prod", "danbyte-docs",
               "danbyte-workers", "danbyte-fastlane")
+#: Timers the running release (dev1 here) still has, which the target retired
+#: for danbyte-scheduler: two of RETIRED_TIMERS stand for all of them.
+LEGACY_TIMERS = ("danbyte-dispatch", "danbyte-digest")
 
 SYSTEMCTL = r"""#!/bin/sh
 D="$FAKE_SD"
@@ -339,13 +342,30 @@ class Host:
         (dest / "frontend" / "package.json").write_text("{}\n")
         makefile = (REPO / "Makefile").read_text()
         shutil.copytree(REPO / "services", dest / "services", dirs_exist_ok=True)
+        if not v2:
+            # A release from before the scheduler: a timer per job, no
+            # danbyte-scheduler unit, nothing retired.
+            makefile = re.sub(r"^(TIMERS\s*:=.*)$", r"\1 " + " ".join(LEGACY_TIMERS), makefile,
+                              count=1, flags=re.M)
+            makefile = re.sub(r"^RETIRED_TIMERS\s*:=.*\n", "", makefile, count=1, flags=re.M)
+            makefile = makefile.replace(" danbyte-scheduler ", " ")
+            (dest / "services" / "danbyte-scheduler.service").unlink()
+            for t in LEGACY_TIMERS:
+                (dest / "services" / f"{t}.service").write_text(
+                    f"[Service]\nType=oneshot\nExecStart=/bin/true {t}\n")
+                (dest / "services" / f"{t}.timer").write_text("[Timer]\nOnCalendar=*:0/1\n")
+        else:
+            for t in LEGACY_TIMERS:
+                for suffix in (".service", ".timer"):
+                    (dest / "services" / f"{t}{suffix}").unlink(missing_ok=True)
         if v2:
             makefile = re.sub(r"^(TIMERS\s*:=.*)$", r"\1 danbyte-newtimer", makefile, count=1, flags=re.M)
             (dest / "services" / "danbyte-newtimer.service").write_text("[Service]\nType=oneshot\n")
             (dest / "services" / "danbyte-newtimer.timer").write_text("[Timer]\nOnCalendar=daily\n")
         (dest / "Makefile").write_text(makefile)
         (dest / "scripts" / "upgrade").mkdir(parents=True, exist_ok=True)
-        for name in ("danbyte-upgrade.sh", "danbyte-upgrade-bundle.sh", "unit-hardening.sh"):
+        for name in ("danbyte-upgrade.sh", "danbyte-upgrade-bundle.sh", "unit-hardening.sh",
+                     "retire-timers.sh"):
             shutil.copy2(REPO / "scripts" / name, dest / "scripts" / name)
         for name in STAGE_FILES:
             shutil.copy2(REPO / "scripts" / "upgrade" / name, dest / "scripts" / "upgrade" / name)
@@ -402,7 +422,7 @@ class Host:
             (self.app / d / ".marker").write_text("old\n")
         for unit in PROD_UNITS:
             self.link(f"{unit}.service", enabled=True, active=True)
-        for t in self.timers:
+        for t in self.timers + list(LEGACY_TIMERS):
             self.link(f"{t}.service", enabled=False, active=False)
             self.link(f"{t}.timer", enabled=True, active=True)
         # An admin switched the digest off; the upgrade must leave it off.
@@ -556,9 +576,13 @@ class StageTestCase(SimpleTestCase):
         self.assertLinked(h)
 
     def assertLinked(self, h: Host) -> None:
-        """Every unit the install linked is still a link to its file."""
+        """Every unit the install linked is still a link to its file - the
+        timers the target retired too, when the previous release is back."""
         units = [f"{u}.service" for u in PROD_UNITS]
-        for t in h.timers:
+        timers = list(h.timers)
+        if "0.17.0-dev2" not in (h.app / "danbyte" / "__init__.py").read_text():
+            timers += LEGACY_TIMERS
+        for t in timers:
             units += [f"{t}.service", f"{t}.timer"]
         for unit in units:
             self.assertTrue((h.units / unit).is_symlink(), f"{unit} is no longer linked")
@@ -598,7 +622,8 @@ class BundleStageTests(StageTestCase):
             r"^curl .*:8000/api/health/",
             r"^systemctl --user start .*danbyte-workers\.service",
             r"^py manage.py upgrade_maintenance off",
-            r"^systemctl --user start .*danbyte-dispatch\.timer",
+            r"^systemctl --user start .*danbyte-backups\.timer",
+            r"^systemctl --user enable --now danbyte-scheduler\.service",
         )
         # The target's tree is in place, the old one's leftovers are not.
         self.assertEqual((h.app / "app" / "a.py").read_text(), "VERSION = '0.17.0-dev2'\n")
@@ -624,6 +649,14 @@ class BundleStageTests(StageTestCase):
             self.assertEqual(h.state(f"{unit}.service"), ("enabled", "active"), unit)
         self.assertEqual(h.state("danbyte-digest.timer"), ("disabled", "inactive"))
         self.assertEqual(h.state("danbyte-newtimer.timer"), ("enabled", "active"))
+        # The scheduler took over the jobs of the timers this release retired:
+        # it runs, they are gone, and the one switched off stays off.
+        self.assertEqual(h.state("danbyte-scheduler.service"), ("enabled", "active"))
+        for t in LEGACY_TIMERS:
+            for suffix in (".service", ".timer"):
+                self.assertFalse((h.units / f"{t}{suffix}").is_symlink(), t + suffix)
+        self.assertFalse(h.called(r"^systemctl --user start .*danbyte-dispatch\.timer"))
+        self.assertIn("DANBYTE_SCHEDULER_OFF=digest\n", (h.app / ".env").read_text())
         self.assertFalse(h.called(r"stop .*danbyte-infra"))
         self.assertFalse(h.called(r"stop .*danbyte-upgrade\.service"))
         # New seeds, never a superuser.
@@ -1160,14 +1193,17 @@ class AdminUnitSwitchTests(StageTestCase):
             self.assertFalse(h.called(rf"^systemctl --user (enable|start) .*{re.escape(unit)}"),
                              unit)
         self.assertLinked(h)
+        # A retired timer that was off: its job stays off in the scheduler.
+        env = (h.app / ".env").read_text()
+        self.assertRegex(env, r"(?m)^DANBYTE_SCHEDULER_OFF=(digest dispatch|dispatch digest)$")
 
     def test_an_upgrade_does_not_enable_a_switched_off_unit_it_links_again(self):
         h = self.host()
-        self.assertTrue(self.switch(h, "danbyte-dispatch.timer", False).ok)
-        (h.units / "danbyte-dispatch.timer").unlink()  # lost by hand, or by an older console
+        self.assertTrue(self.switch(h, "danbyte-backups.timer", False).ok)
+        (h.units / "danbyte-backups.timer").unlink()  # lost by hand, or by an older console
         r = h.upgrade()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(h.state("danbyte-dispatch.timer"), ("disabled", "inactive"))
+        self.assertEqual(h.state("danbyte-backups.timer"), ("disabled", "inactive"))
         self.assertLinked(h)
         # A release's new timer is still switched on.
         self.assertEqual(h.state("danbyte-newtimer.timer"), ("enabled", "active"))
@@ -1518,7 +1554,7 @@ class LegacyUpgraderTests(StageTestCase):
         self.assertTrue(units.exists(), r.stdout + r.stderr)
         # a timer that fired between the old upgrader's overlay and the
         # bridge ran the new code on the old schema
-        (h.sd / "danbyte-drift-dispatch.service.active").write_text("failed\n")
+        (h.sd / "danbyte-dispatch.service.active").write_text("failed\n")
         # the upgrader has exited: its pid is gone
         resume = subprocess.run(["/bin/sh", str(root / "legacy-resume-T.sh"), str(h.app), str(units),
                                  "999999999", ""], env=h.env, capture_output=True, text=True,
@@ -1562,7 +1598,7 @@ class LegacyUpgraderTests(StageTestCase):
             if t != "danbyte-digest":
                 self.assertEqual(h.state(f"{t}.timer")[1], "active", t)
         self.assertEqual(h.state("danbyte-digest.timer"), ("disabled", "inactive"))
-        self.assertEqual(h.state("danbyte-drift-dispatch.service")[1], "inactive")
+        self.assertEqual(h.state("danbyte-dispatch.service")[1], "inactive")
         # 0.16's auto-upgrade sees the failed release by its tag, not "uploaded";
         # the restored release reports nothing
         self.assertEqual(h.status()["version_to"], "v0.17.0-dev2")
@@ -1605,9 +1641,105 @@ class LegacyUpgraderTests(StageTestCase):
         # its install-services reloads the units: the new unit files apply
         self.assertOrder(h, r"^make -C .* install-services", r"^systemctl --user daemon-reload")
         self.assertEqual(resume.returncode, 0, resume.stdout + resume.stderr)
-        self.assertEqual(h.state("danbyte-dispatch.timer")[1], "active")
+        self.assertEqual(h.state("danbyte-backups.timer")[1], "active")
+        # install-services took the retired timers away and started the scheduler.
+        self.assertEqual(h.state("danbyte-scheduler.service"), ("enabled", "active"))
+        self.assertFalse((h.units / "danbyte-dispatch.timer").is_symlink())
         # recorded for its report before anything the migrate stopped starts
         self.assertTrue(h.called(r"^py manage.py upgrade_report --merge-legacy "
                                  r".*/legacy-resume-T\.units\.report\.json$"))
         self.assertLess(resume.stdout.index("recorded the upgrade"), resume.stdout.index("starting:"))
         self.assertFalse((h.home / ".danbyte-upgrade").exists())
+
+
+class RetireTimersTests(SimpleTestCase):
+    """scripts/retire-timers.sh - what install-services, install-prod-services
+    and the upgrade's resume run, so no job runs from a timer and the
+    scheduler both."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="dbretire-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.app = self.root / "home" / "danbyte"
+        self.units = self.root / "home" / ".config" / "systemd" / "user"
+        self.sd = self.root / "sd"
+        self.bin = self.root / "bin"
+        for d in (self.app / "scripts", self.app / "services" / "hardening", self.units,
+                  self.units / "timers.target.wants", self.sd, self.bin):
+            d.mkdir(parents=True, exist_ok=True)
+        for name in ("retire-timers.sh", "unit-hardening.sh"):
+            shutil.copy2(REPO / "scripts" / name, self.app / "scripts" / name)
+        (self.app / "services" / "hardening" / "service.conf").write_text("[Service]\n")
+        (self.app / "Makefile").write_text(
+            "TIMERS := danbyte-backups\nRETIRED_TIMERS := danbyte-dispatch danbyte-digest "
+            "danbyte-discover\n")
+        (self.app / ".env").write_text("DJANGO_SECRET_KEY=x\n")
+        Host._exe(self.bin / "systemctl", SYSTEMCTL)
+        self.calls = self.root / "calls.log"
+        self.env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                    "HOME": str(self.root / "home"), "FAKE_SD": str(self.sd),
+                    "FAKE_CALLS": str(self.calls)}
+        # An install from before the scheduler: dispatch on, digest switched
+        # off, discover never linked; backups is a timer that stays.
+        for t, on in (("danbyte-dispatch", True), ("danbyte-digest", False),
+                      ("danbyte-backups", True)):
+            for suffix in (".service", ".timer"):
+                target = self.root / "oldtree" / f"{t}{suffix}"
+                target.parent.mkdir(exist_ok=True)
+                target.write_text("[Unit]\n")
+                (self.units / f"{t}{suffix}").symlink_to(target)
+            (self.sd / f"{t}.timer.enabled").write_text("enabled\n" if on else "disabled\n")
+            (self.sd / f"{t}.timer.active").write_text("active\n" if on else "inactive\n")
+            if on:
+                (self.units / "timers.target.wants" / f"{t}.timer").symlink_to(
+                    self.units / f"{t}.timer")
+        dropins = self.units / "danbyte-dispatch.service.d"
+        dropins.mkdir()
+        (dropins / "10-hardening.conf").symlink_to(
+            self.app / "services" / "hardening" / "service.conf")
+        (dropins / "50-local.conf").write_text("[Service]\nNice=5\n")
+
+    def run_script(self, *args):
+        return subprocess.run(["/bin/sh", str(self.app / "scripts" / "retire-timers.sh"), *args],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+
+    def test_retires_the_old_timers_and_keeps_an_admins_choice(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for t in ("danbyte-dispatch", "danbyte-digest"):
+            for suffix in (".service", ".timer"):
+                self.assertFalse((self.units / f"{t}{suffix}").is_symlink(), t + suffix)
+            self.assertFalse((self.units / "timers.target.wants" / f"{t}.timer").is_symlink())
+            self.assertEqual((self.sd / f"{t}.timer.active").read_text().strip(), "inactive")
+        # The timer that stays is left alone.
+        self.assertTrue((self.units / "danbyte-backups.timer").is_symlink())
+        self.assertEqual((self.sd / "danbyte-backups.timer.active").read_text().strip(), "active")
+        # The digest was off as a timer, so it is off as a scheduler job.
+        self.assertIn("DANBYTE_SCHEDULER_OFF=digest\n", (self.app / ".env").read_text())
+        # Danbyte's drop-in goes, the admin's own stays.
+        dropins = self.units / "danbyte-dispatch.service.d"
+        self.assertFalse((dropins / "10-hardening.conf").exists())
+        self.assertTrue((dropins / "50-local.conf").exists())
+        self.assertIn("danbyte-dispatch danbyte-digest", r.stdout)
+
+    def test_running_again_changes_nothing(self):
+        self.run_script()
+        env = (self.app / ".env").read_text()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual((self.app / ".env").read_text(), env)
+
+    def test_links_only_leaves_the_enablement_for_a_rollback(self):
+        r = self.run_script("links")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.units / "danbyte-dispatch.timer").is_symlink())
+        self.assertTrue((self.units / "timers.target.wants" / "danbyte-dispatch.timer").is_symlink())
+        self.assertEqual((self.sd / "danbyte-dispatch.timer.enabled").read_text().strip(), "enabled")
+        self.assertNotIn("DANBYTE_SCHEDULER_OFF", (self.app / ".env").read_text())
+
+    def test_off_adds_to_an_existing_list(self):
+        (self.app / ".env").write_text("A=1\nDANBYTE_SCHEDULER_OFF=discover\nB=2\n")
+        self.run_script("off", "danbyte-digest", "discover")
+        self.assertEqual((self.app / ".env").read_text(),
+                         "A=1\nDANBYTE_SCHEDULER_OFF=discover digest\nB=2\n")

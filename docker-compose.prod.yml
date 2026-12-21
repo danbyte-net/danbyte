@@ -182,9 +182,9 @@ services:
       backend:
         condition: service_healthy
 
-  # The beat. Bare metal runs each entry in core/schedule.py as its own systemd
-  # timer; a container has no init to do that, so one process reads the same
-  # table and calls the same commands. Without it nothing is ever *triggered*:
+  # The beat: one process reads core/schedule.py and forks a child for each
+  # run - bare metal runs the same command as danbyte-scheduler.service, with
+  # four jobs left to timers of their own. Without it nothing is ever *triggered*:
   # checks stay unmaterialised and never dispatch, digests never send, retention
   # never runs - an install that looks configured but measures nothing.
   # Keep it to one replica per deployment (it claims each occurrence in Redis,
@@ -193,6 +193,8 @@ services:
     <<: *app-build
     environment: *app-env
     command: ["python", "manage.py", "run_scheduler"]
+    # A stop lets running jobs finish first.
+    stop_grace_period: 2m
     depends_on:
       postgres:
         condition: service_healthy

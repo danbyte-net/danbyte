@@ -65,7 +65,7 @@ the work. It gets a row that says why, and the run moves on:
 
 A run where no host could be handed to an Outpost, and nothing else went
 wrong, ends **Skipped**. Unclaimed work is given up by the
-`danbyte-inventory` timer, so allow up to 45 minutes before an offline
+scheduler's `inventory` job, so allow up to 45 minutes before an offline
 Outpost's hosts show.
 
 ### Why there is no fallback

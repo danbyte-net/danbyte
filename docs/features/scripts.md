@@ -125,7 +125,7 @@ The **Schedule** tab runs a script hourly, daily, weekly or monthly. A
 scheduled run belongs to the owner and uses the owner's access, so turning
 a schedule on, changing what a scheduled script executes and widening its
 API access follow the same rule as running as the owner: the owner or someone with `trust`. The
-`danbyte-scripts` timer checks every minute, and a schedule fires once per
+scheduler's `scripts` job checks every minute, and a schedule fires once per
 occurrence even if the machine was asleep.
 
 **Keep runs** prunes finished runs and their files after each scheduled

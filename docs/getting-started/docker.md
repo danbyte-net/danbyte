@@ -71,7 +71,7 @@ matching lines in the compose file to have `bootstrap` do it):
 | `backend`  | app (`runtime`)      | gunicorn WSGI + one-time migrate/bootstrap/static |
 | `ws`       | app (`runtime`)      | daphne ASGI - WebSockets only                    |
 | `workers`  | app (`runtime`)      | `rqworker-pool` (`RQ_WORKERS` processes; ICMP-capable) |
-| `scheduler`| app (`runtime`)      | the periodic beat - the container's systemd timers |
+| `scheduler`| app (`runtime`)      | the periodic jobs (`manage.py run_scheduler`) |
 | `frontend` | node (`frontend`)    | the SPA server (`vite preview`) - SSR build      |
 | `web`      | nginx (`web`)        | proxies the SPA + `/api` `/ws`, serves `/assets` `/static` `/media`; HTTP :80 + HTTPS :443 |
 
@@ -88,14 +88,15 @@ live on shared volumes the backend writes and nginx serves.
 ### The scheduler
 
 Nothing in Danbyte polls on its own: the checks, digests, discovery and
-retention all have to be *triggered*. A bare-metal install gets that from
-systemd timers; a container has no init, so the `scheduler` service runs one
-process that reads the same table (`core/schedule.py`) and calls the same
-management commands. **Without it the stack looks configured and measures
-nothing** - assignments never expand into checks, so nothing ever dispatches and
-every check sits there having never reported.
+retention all have to be *triggered*. The `scheduler` service runs one process
+that reads the schedule (`core/schedule.py`) and forks a child for each run -
+the same command a bare-metal install runs as `danbyte-scheduler` (see
+[Periodic jobs](installation.md#periodic-jobs) for the rules it keeps). **Without
+it the stack looks configured and measures nothing** - assignments never expand
+into checks, so nothing ever dispatches and every check sits there having never
+reported.
 
-What it runs, at the same cadence as the timers:
+What it runs:
 
 | Cadence | Work |
 | --- | --- |
@@ -104,17 +105,21 @@ What it runs, at the same cadence as the timers:
 | every 15/30 min | prefix utilisation, hardware health |
 | daily | ACME renewal, retention, stale-IP cleanup, flow requirement sweep, link check, certificate expiry, digest |
 
-`manage.py run_scheduler --list` prints the table. Auto-upgrade is the one timer
-a container does **not** run: the image is the unit of upgrade, so you deploy a
-new tag instead.
+`manage.py run_scheduler --list` prints the table. In a container the
+scheduler also runs the backups, retention and ACME renewal, which keep timers
+of their own on bare metal. Auto-upgrade is the one job a container does
+**not** run: the image is the unit of upgrade, so you deploy a new tag instead.
 
 Occurrences are claimed in Redis, so restarting the container will not re-send
-this morning's digest and a second replica cannot double-send it. Keep it to one
-replica anyway - it buys nothing.
+this morning's digest and a second replica cannot double-send it; a Redis lock
+keeps two replicas from running the same job at once. Keep it to one replica
+anyway - it buys nothing. A stop lets running jobs finish (`stop_grace_period`
+is two minutes).
 
-To run one pass by hand (a cron-driven install, or when debugging):
+One job by hand, or one pass over the schedule (a cron-driven install):
 
 ```bash
+docker compose -f docker-compose.prod.yml exec scheduler python manage.py run_scheduler --run dispatch
 docker compose -f docker-compose.prod.yml exec scheduler python manage.py run_scheduler --once
 ```
 

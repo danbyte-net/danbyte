@@ -1,5 +1,5 @@
 """Enqueue all due checks. Run every minute by a systemd timer (the
-minute-resolution beat) - see services/danbyte-dispatch.timer.
+minute-resolution beat) - the scheduler's ``dispatch`` job.
 
     manage.py dispatch_checks            # enqueue onto RQ
     manage.py dispatch_checks --sync     # run inline (no worker needed)
