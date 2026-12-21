@@ -1,10 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { Trash2 } from "lucide-react"
+import { ArrowUpCircle, Trash2 } from "lucide-react"
 
 import { api } from "@/lib/api"
-import type { BlueprintDeployment, BlueprintDeploymentObject } from "@/lib/api"
+import type {
+  BlueprintDeployment,
+  BlueprintDeploymentObject,
+  BlueprintDeploymentRevision,
+} from "@/lib/api"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -26,6 +30,7 @@ import { DeploymentComparePanel } from "@/components/blueprints/compare-panel"
 import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
 import { PartsCard } from "@/components/blueprints/parts-card"
 import { RemoveDeploymentDialog } from "@/components/blueprints/remove-deployment-dialog"
+import { UpgradeDeploymentWizard } from "@/components/blueprints/upgrade-wizard"
 
 export const Route = createFileRoute("/blueprint-deployments/$id")({
   component: DeploymentPage,
@@ -93,12 +98,55 @@ const OBJECT_COLUMNS: SimpleColumn<BlueprintDeploymentObject>[] = [
   },
 ]
 
+const REVISION_COLUMNS: SimpleColumn<BlueprintDeploymentRevision>[] = [
+  {
+    id: "when",
+    header: "When",
+    cell: (r) => <TimeCell iso={r.created_at} />,
+  },
+  {
+    id: "version",
+    header: "Version",
+    cell: (r) => (
+      <span className="whitespace-nowrap">
+        v{r.from_version} → v{r.to_version}
+      </span>
+    ),
+  },
+  {
+    id: "changes",
+    header: "Changes",
+    cell: (r) => (
+      <span className="whitespace-nowrap text-muted-foreground">
+        {revisionText(r) || dash}
+      </span>
+    ),
+  },
+  { id: "by", header: "By", cell: (r) => r.created_by?.name ?? dash },
+]
+
+/** "1 made · 2 changed · 1 removed". */
+function revisionText(r: BlueprintDeploymentRevision): string {
+  const c = r.changes
+  return [
+    c.made ? `${c.made} made` : "",
+    c.changed ? `${c.changed} changed` : "",
+    c.removed ? `${c.removed} removed` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
 function Body({ d }: { d: BlueprintDeployment }) {
   const [tab, setTab] = useUrlTab<
     "overview" | "compare" | "yaml" | "journal" | "history"
   >("overview")
   const [removing, setRemoving] = useState(false)
+  const [upgrading, setUpgrading] = useState(false)
   const objects = d.objects ?? []
+  const revisions = d.revisions ?? []
+  const up = d.upgrade
+  const planned = d.planned_upgrade
   const values = Object.entries(d.values)
   const pc = d.planned_change
   return (
@@ -106,6 +154,20 @@ function Body({ d }: { d: BlueprintDeployment }) {
       backTo="/blueprint-deployments"
       backLabel="Blueprint deployments"
       title={`${d.blueprint_name} at ${d.site.name}`}
+      actions={
+        up &&
+        d.can_upgrade &&
+        !planned && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setUpgrading(true)}
+          >
+            <ArrowUpCircle className="h-3.5 w-3.5" />
+            {up.to > d.blueprint_version ? `Upgrade to v${up.to}` : "Upgrade"}
+          </Button>
+        )
+      }
       remove={
         d.can_remove && (
           <Button
@@ -141,6 +203,12 @@ function Body({ d }: { d: BlueprintDeployment }) {
         deployment={d}
         open={removing}
         onOpenChange={setRemoving}
+      />
+      <UpgradeDeploymentWizard
+        deploymentId={d.id}
+        label={`${d.blueprint_name} at ${d.site.name}`}
+        open={upgrading}
+        onOpenChange={setUpgrading}
       />
       <DetailTab value="overview">
         <div className="grid gap-4">
@@ -237,6 +305,30 @@ function Body({ d }: { d: BlueprintDeployment }) {
                     },
                   ]
                 : []),
+              ...(planned
+                ? [
+                    {
+                      label: "Planned upgrade",
+                      value:
+                        planned.task && planned.board ? (
+                          <Link
+                            to="/planning/$boardId/tasks/$taskId"
+                            params={{
+                              boardId: planned.board,
+                              taskId: planned.task,
+                            }}
+                            className="link"
+                          >
+                            {planned.title}
+                          </Link>
+                        ) : (
+                          <Link to="/planning" className="link">
+                            {planned.title}
+                          </Link>
+                        ),
+                    },
+                  ]
+                : []),
               { label: "Change log", value: d.cause || dash },
             ]}
           />
@@ -257,6 +349,15 @@ function Body({ d }: { d: BlueprintDeployment }) {
             parts={d.parts}
             filename={`deployment-${d.numid ?? d.id}-parts`}
           />
+          {revisions.length > 0 && (
+            <OverviewTable
+              title="Upgrades"
+              count={revisions.length}
+              columns={REVISION_COLUMNS}
+              data={revisions}
+              getRowKey={(r) => r.id}
+            />
+          )}
           {objects.length === 0 ? (
             <EmptyState
               title={

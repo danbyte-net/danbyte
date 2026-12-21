@@ -7,6 +7,7 @@ import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { dash } from "@/components/cells/dash"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { numidColumn } from "@/components/cells/numid"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { LocalityBadge } from "@/components/locality-badge"
@@ -136,11 +137,52 @@ export function buildBlueprintColumns(
 }
 
 export type BlueprintDeploymentColumnId =
-  "numid" | "blueprint" | "site" | "state" | "contents" | "by" | "created"
+  | "numid"
+  | "blueprint"
+  | "version"
+  | "site"
+  | "state"
+  | "contents"
+  | "by"
+  | "created"
 
 export interface BlueprintDeploymentColumnOpts {
   omit?: BlueprintDeploymentColumnId[]
   humanIds?: boolean
+  /** An Upgrade link beside "vN available" on applied deployments. */
+  onUpgrade?: (d: BlueprintDeployment) => void
+}
+
+/** Whether a newer version of its blueprint is there to upgrade to. */
+function behind(d: BlueprintDeployment): boolean {
+  return !!d.blueprint && d.blueprint.version > d.blueprint_version
+}
+
+function Available({
+  d,
+  onUpgrade,
+}: {
+  d: BlueprintDeployment
+  onUpgrade?: (d: BlueprintDeployment) => void
+}) {
+  if (!behind(d)) return null
+  return (
+    <>
+      <Badge variant="warning" className="ml-2">
+        v{d.blueprint!.version} available
+      </Badge>
+      {onUpgrade && d.state === "applied" && (
+        <Button
+          variant="link"
+          size="xs"
+          className="ml-1 h-auto p-0"
+          onClick={() => onUpgrade(d)}
+        >
+          Upgrade
+        </Button>
+      )}
+    </>
+  )
 }
 
 export function buildBlueprintDeploymentColumns(
@@ -148,6 +190,9 @@ export function buildBlueprintDeploymentColumns(
 ): ColumnDef<BlueprintDeployment, unknown>[] {
   const omit = new Set(opts.omit ?? [])
   if (!opts.humanIds) omit.add("numid")
+  // The blueprint column names the version; Version stands in for it only
+  // where that column is left out (a blueprint's own Deployments tab).
+  if (!omit.has("blueprint")) omit.add("version")
   const all: Record<
     BlueprintDeploymentColumnId,
     ColumnDef<BlueprintDeployment, unknown>
@@ -160,22 +205,36 @@ export function buildBlueprintDeploymentColumns(
       accessorFn: (r) => r.blueprint_name,
       header: ({ column }) => <SortHeader column={column} label="Blueprint" />,
       cell: ({ row }) => (
-        <Link
-          to="/blueprint-deployments/$id"
-          params={{ id: row.original.id }}
-          className="link font-medium whitespace-nowrap"
-        >
-          {row.original.blueprint_name}{" "}
-          <span className="text-muted-foreground">
+        <span className="whitespace-nowrap">
+          <Link
+            to="/blueprint-deployments/$id"
+            params={{ id: row.original.id }}
+            className="link font-medium"
+          >
+            {row.original.blueprint_name}{" "}
+            <span className="text-muted-foreground">
+              v{row.original.blueprint_version}
+            </span>
+          </Link>
+          <Available d={row.original} onUpgrade={opts.onUpgrade} />
+        </span>
+      ),
+    },
+    version: {
+      id: "version",
+      accessorFn: (r) => r.blueprint_version,
+      header: ({ column }) => <SortHeader column={column} label="Version" />,
+      cell: ({ row }) => (
+        <span className="whitespace-nowrap">
+          <Link
+            to="/blueprint-deployments/$id"
+            params={{ id: row.original.id }}
+            className="link"
+          >
             v{row.original.blueprint_version}
-          </span>
-          {row.original.blueprint &&
-            row.original.blueprint.version > row.original.blueprint_version && (
-              <Badge variant="warning" className="ml-2">
-                v{row.original.blueprint.version} available
-              </Badge>
-            )}
-        </Link>
+          </Link>
+          <Available d={row.original} onUpgrade={opts.onUpgrade} />
+        </span>
       ),
     },
     site: {
@@ -256,6 +315,7 @@ export function buildBlueprintDeploymentColumns(
   const order: BlueprintDeploymentColumnId[] = [
     "numid",
     "blueprint",
+    "version",
     "site",
     "state",
     "by",

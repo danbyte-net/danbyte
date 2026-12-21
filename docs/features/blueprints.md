@@ -750,6 +750,77 @@ blueprint version alone does not make it differ. Values the blueprint picked
 (`from`, a prefix's `length`) are not compared. It reads only. A blueprint's **Deployments** tab says how many of its applied
 deployments differ, worked out when the tab opens.
 
+### Upgrading a deployment
+
+When the blueprint has a newer version than an applied deployment - or a
+blueprint it [includes](#includes) without a pinned `version` does - the
+deployment's page shows **Upgrade to vN** (or **Upgrade** when only an
+included one changed), and the blueprint's **Deployments** tab shows an
+**Upgrade** link beside **vN available**. Both need the rights of Deploy.
+The wizard:
+
+1. **Settings** - only the parameters the new version adds, filled in with
+   their defaults. The deployment's other settings are kept as they are.
+   Skipped when there are none.
+2. **Review** - every object of the new version, matched to what the
+   deployment has, in groups:
+    - **New** - made as Deploy makes it, with values picked for you and the
+      **Adopt** offer.
+    - **Changed** - the fields the new version sets differently, each
+      *from → to*. They are written as an edit by hand would be: *change* on
+      that object, its form's rules.
+    - **Conflicts** - a field the new version changes that was also edited
+      by hand since the deployment was applied. The hand edit is **kept**;
+      tick **Overwrite the hand edit** to write the new value.
+    - **Gone from the blueprint** - objects the new version no longer makes.
+      They are **kept**; tick **Delete it** to delete one. Only what Remove
+      would delete can be ticked: made by the deployment, unchanged, and
+      holding nothing that stays.
+    - **Same** - folded away.
+
+   **Checks** and **Parts** come with it, for what the upgrade makes.
+
+An object is matched by its `ref` first (with its include, `closet1.sw1`),
+then by its kind and name, and by its position in the blueprint only as a
+last resort. A row matched by name or position says so. A field that can't
+be changed in place - a cable's ends, the device of an interface, a picked
+value - is named on its row and left as it is.
+
+**Apply** does everything in one go, or nothing: it asks once when it
+deletes something or the racks have warnings. If anything changed since the
+review, nothing is changed and the fresh review is shown, as for Deploy.
+Every change log entry reads *Upgraded deployment #12 to v5*. The
+deployment moves to the new version, YAML, settings and included versions;
+its page lists each upgrade under **Upgrades** (when, from and to, what it
+made, changed and removed, and who), and keeps the old YAML and settings.
+After an upgrade, "edited since the deployment" counts from the upgrade,
+unless an object had been edited by hand before it: then it still counts
+from the earlier apply, so Remove and the next upgrade see that edit.
+
+**Stage as planned** records the upgrade as one [planned
+change](planning.md#planned-changes) instead. Applying it later upgrades
+with the version, settings and ticks that were reviewed, through every
+check of Apply for the person applying. It is refused when the deployment
+was upgraded in the meantime. A deployment has one planned upgrade at a
+time.
+
+For example, *Branch at Amsterdam* was deployed from v1 with `code: AMS`.
+Since then someone set rack AMS-R1's height to 45 by hand. Version 2
+renames the rack to `{{ code }}-RACK1`, makes it 48 U, drops the gateway
+address, and adds a `floor` setting (default `1`) and a second rack
+`{{ code }}-R2-F{{ floor }}`. Settings asks only for *floor*; the review
+reads:
+
+| Group | Object | |
+|---|---|---|
+| New | Rack AMS-R2-F1 | |
+| Conflicts | Rack AMS-R1 | Name AMS-R1 → AMS-RACK1; Height edited by hand to 45, was 42, now 48 |
+| Gone from the blueprint | IP address 10.9.0.10/24 | Kept unless ticked |
+| Same | 2 devices, 1 interface, 1 cable, 1 VLAN, 1 prefix | |
+
+Applied as it is, the rack is renamed but keeps its 45 U, the address
+stays, and the second rack is made.
+
 ## Permissions
 
 | To | Needs |
@@ -765,6 +836,8 @@ deployments differ, worked out when the tab opens.
 | Stage as planned | what Deploy needs, and *add* on **Planned changes** at the site |
 | Apply a staged deployment | *change* on **Planned changes** at the site, and what Deploy needs, at that moment |
 | Remove a deployment | a *deploy* grant on **Blueprints** that fits its blueprint and reaches its site, and *delete* on every object it deletes |
+| Upgrade a deployment | what Deploy needs, *change* on every object it changes, and *delete* on every object it deletes |
+| Stage an upgrade, apply it | as for staging and applying a deployment |
 
 **Deploy** is its own verb: *change* does not imply it. The built-in
 **Administrator** group holds it (an administrator could grant it to
@@ -814,10 +887,13 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
 | `GET /api/blueprints/<id>/used-by/` | `{results, truncated}`: the blueprints you may view that include it (`id`, `name`, `slug`, `version`), at most 50 |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
-| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove` and `parts` |
+| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove`, `parts`, `upgrade`, `can_upgrade`, `planned_upgrade` and `revisions` |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |
 | `POST /api/blueprint-deployments/<id>/remove/` | `{token, include}` → what was deleted and kept; `409` with a fresh `review` when anything changed |
 | `GET /api/blueprint-deployments/<id>/compare/` | Each object `unchanged`, `changed` (with `changes`), `missing` or `hidden`; `not_made`; `counts`; `differs` |
+| `POST /api/blueprint-deployments/<id>/upgrade-plan/` | `{version?, values, overrides, adopt, overwrite, remove}` → the upgrade review and its `token` |
+| `POST /api/blueprint-deployments/<id>/upgrade/` | The same plus `token` → the result and the `deployment`; `409` with `reason` and the fresh `plan` |
+| `POST /api/blueprint-deployments/<id>/stage-upgrade/` | The upgrade body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the `planned_change`; `409` like upgrade |
 | `GET /api/blueprint-deployments/for-object/?object_type=&object_id=` | The deployments that made or adopted one object |
 
 `overrides` is `{<where>: <value>}`, values typed over the review's picks;
@@ -838,8 +914,15 @@ It is empty while the review has problems. `checks` is a list of `{rack:
 U, watts or kg, and null on an info line. A rack the review makes has no
 `id` (it was undone); one you can't view has neither `id` nor `kind`.
 
-## What comes later
-
-Later stages are planned to add:
-
-- upgrading a deployment to a newer version of its blueprint.
+An upgrade review has `from_version`, `to_version`, `parameters` (the
+settings to ask for) and `values` (the ones it uses), `rows`, `others`
+(existing objects the new rows use or change), `counts`, `summary`,
+`parts`, `checks`, `includes` and `problem`. `version` defaults to the
+blueprint's current version; an older one than the deployment's is refused.
+Each row has `key` (what `overwrite` and `remove` name), `state` (`new`,
+`changed`, `conflict`, `gone`, `same`), `match` (`name` or `position`, ""
+by ref), `fields` and `conflicts` (`{field, label, from, to, was}`: `from`
+is what is there, `to` what the new version says, `was` what the old one
+said), and on a gone row `removable`, `remove` and `reasons`. `upgrade` on
+a deployment is `{to, behind, includes}` or null; `revisions` lists
+`{from_version, to_version, created_at, created_by, changes, cause}`.

@@ -85,11 +85,15 @@ def stage(request, tenant, blueprint, site, location, values, token, meta: dict,
     return dep, pc
 
 
+def _is_upgrade(pc) -> bool:
+    return getattr(pc, "kind", "") == "upgrade"
+
+
 def planned_change_of(deployment):
     from planning.models import PlannedChange
 
     return (PlannedChange.objects.filter(object_type=OBJECT_TYPE, object_id=deployment.pk)
-            .order_by("-created_at").first())
+            .exclude(kind="upgrade").order_by("-created_at").first())
 
 
 def _blueprint_as_planned(dep):
@@ -109,6 +113,10 @@ def apply_problem(pc, request) -> str:
     from api.views import _get_active_tenant
     from planning.models import PlannedChangeState
 
+    if _is_upgrade(pc):
+        from . import upgrade
+
+        return upgrade.apply_problem(pc, request)
     if pc.state != PlannedChangeState.PLANNED:
         return "No longer open."
     dep = BlueprintDeployment.objects.filter(pk=pc.object_id, tenant_id=pc.tenant_id).first()
@@ -136,6 +144,11 @@ def apply_staged(pc, request):
     from planning.models import PlannedChangeState, TaskLink
     from planning.planned_changes import _journal
 
+    if _is_upgrade(pc):
+        # A staged upgrade of an applied deployment (blueprints.upgrade).
+        from . import upgrade
+
+        return upgrade.apply_staged(pc, request)
     tenant = _get_active_tenant(request)
     if tenant is None or pc.tenant_id != tenant.pk:
         raise PermissionDenied("This change is not in the active tenant.")

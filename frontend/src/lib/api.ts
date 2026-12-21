@@ -12500,7 +12500,7 @@ export interface PlanningTaskLink {
 }
 
 export type PlanningPlannedChangeState = "planned" | "applied" | "cancelled"
-export type PlanningPlannedChangeKind = "update" | "create"
+export type PlanningPlannedChangeKind = "update" | "create" | "upgrade"
 
 /** One rendered line of a planned change's diff, computed server-side at plan
  *  time so it still reads correctly after a referenced row is renamed. */
@@ -21856,6 +21856,106 @@ export interface BlueprintDeployment {
   version: { id: string; version: number } | null
   /** The blueprints it included, as deployed. */
   includes?: BlueprintIncludeGroup[]
+  /** On one deployment: a newer version of its blueprint, or of a
+   * blueprint it includes; null when it is up to date. */
+  upgrade?: BlueprintUpgradeAvailable | null
+  /** On one deployment: whether the caller may upgrade it. */
+  can_upgrade?: boolean
+  /** On one deployment: its open planned upgrade. */
+  planned_upgrade?: {
+    id: string
+    title: string
+    state: string
+    version: number | null
+    task: string | null
+    board: string | null
+  } | null
+  /** On one deployment: its upgrades, newest first. */
+  revisions?: BlueprintDeploymentRevision[] | null
+}
+
+export interface BlueprintUpgradeAvailable {
+  /** The blueprint's current version. */
+  to: number
+  /** How many versions the deployment is behind. */
+  behind: number
+  /** Included blueprints with a newer version. */
+  includes: { slug: string; name: string; from: number; to: number }[]
+}
+
+export interface BlueprintDeploymentRevision {
+  id: string
+  from_version: number
+  to_version: number
+  created_at: string
+  created_by: { id: number; username: string; name: string } | null
+  changes: { made?: number; changed?: number; removed?: number }
+  cause: string
+}
+
+export type BlueprintUpgradeState =
+  | "new"
+  | "changed"
+  | "conflict"
+  | "gone"
+  | "same"
+
+/** One field an upgrade writes: what is there and what the new version
+ * says; `was` is what the old version said (a conflict only). */
+export interface BlueprintUpgradeField {
+  field: string
+  label: string
+  from: string
+  to: string
+  was?: string
+}
+
+/** One row of the upgrade review. */
+export interface BlueprintUpgradeRow extends BlueprintPlanObject {
+  /** The recorded object (matched or gone), or the step's `where` (new). */
+  key: string
+  state: BlueprintUpgradeState
+  /** How it was matched when not by ref: `name` or `position`. */
+  match: "" | "name" | "position"
+  fields: BlueprintUpgradeField[]
+  conflicts: BlueprintUpgradeField[]
+  /** A conflict ticked to overwrite the hand edit. */
+  overwrite?: boolean
+  /** Gone: whether it may be deleted, whether it is ticked, and why not. */
+  removable?: boolean
+  remove?: boolean
+  reasons?: string[]
+  deleted?: boolean
+}
+
+export interface BlueprintUpgradePlan {
+  ok: boolean
+  token: string
+  /** Why there is nothing to apply, when no row says. */
+  problem: string
+  errors: BlueprintError[]
+  value_errors: Record<string, string>
+  from_version: number
+  to_version: number
+  /** The settings to ask for: new ones, and ones the new version refuses. */
+  parameters: BlueprintParameter[]
+  /** The settings it will use: the kept ones and any given. */
+  values: Record<string, unknown>
+  rows: BlueprintUpgradeRow[]
+  /** Existing objects the new rows use or change. */
+  others: BlueprintPlanObject[]
+  counts: Partial<Record<BlueprintUpgradeState, number>>
+  summary: BlueprintSummary
+  summary_text: string
+  parts: BlueprintParts
+  checks: BlueprintRackCheck[]
+  includes?: BlueprintIncludeGroup[]
+}
+
+export interface BlueprintUpgradeConflict {
+  detail: string
+  reason: string
+  plan: BlueprintUpgradePlan
 }
 
 /** One object in the removal review. */

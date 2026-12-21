@@ -582,6 +582,9 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             raise ValidationError({"payload": "Provide the form's field values."})
 
         kind = data.get("kind") or PlannedChangeKind.UPDATE
+        if kind == PlannedChangeKind.UPGRADE:
+            # Staged only through POST /api/blueprint-deployments/<id>/stage-upgrade/.
+            raise ValidationError({"kind": "Stage an upgrade from the deployment."})
         if kind == PlannedChangeKind.CREATE:
             validate_payload(model, payload, request=self.request)
             site_id = access.site_of_new(model, payload, self.request, tenant)

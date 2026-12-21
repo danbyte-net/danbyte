@@ -31,6 +31,7 @@ import {
   PromoteToGlobalButton,
 } from "@/components/locality-badge"
 import { buildBlueprintDeploymentColumns } from "@/components/columns/blueprint-columns"
+import { UpgradeDeploymentWizard } from "@/components/blueprints/upgrade-wizard"
 import { BlueprintDeleteDialog } from "@/components/blueprints/blueprint-delete-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { BlueprintVersionsPanel } from "@/components/blueprints/versions-panel"
@@ -245,7 +246,11 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
         <BlueprintVersionsPanel blueprint={b} />
       </DetailTab>
       <DetailTab value="deployments">
-        <Deployments blueprintId={b.id} humanIds={humanIds} />
+        <Deployments
+          blueprintId={b.id}
+          humanIds={humanIds}
+          canUpgrade={b.can_deploy}
+        />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="blueprints.blueprint" objectId={b.id} />
@@ -265,10 +270,15 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
 function Deployments({
   blueprintId,
   humanIds,
+  canUpgrade,
 }: {
   blueprintId: string
   humanIds: boolean
+  /** Deploy rights on blueprints: upgrading needs them (the site and each
+   * object are checked by the review). */
+  canUpgrade: boolean
 }) {
+  const [upgrading, setUpgrading] = useState<BlueprintDeployment | null>(null)
   const q = useQuery({
     queryKey: ["blueprint-deployments", "blueprint", blueprintId],
     queryFn: () =>
@@ -277,8 +287,13 @@ function Deployments({
       ),
   })
   const columns = useMemo(
-    () => buildBlueprintDeploymentColumns({ humanIds, omit: ["blueprint"] }),
-    [humanIds]
+    () =>
+      buildBlueprintDeploymentColumns({
+        humanIds,
+        omit: ["blueprint"],
+        onUpgrade: canUpgrade ? setUpgrading : undefined,
+      }),
+    [humanIds, canUpgrade]
   )
   const rows = q.data?.results ?? []
   const applied = rows.some((r) => r.state === "applied")
@@ -311,6 +326,14 @@ function Deployments({
         tableId="blueprint-deployments-of-blueprint"
         embedded
       />
+      {upgrading && (
+        <UpgradeDeploymentWizard
+          deploymentId={upgrading.id}
+          label={`${upgrading.blueprint_name} at ${upgrading.site.name}`}
+          open
+          onOpenChange={(o) => !o && setUpgrading(null)}
+        />
+      )}
     </div>
   )
 }

@@ -243,6 +243,7 @@ AUDITED_MODELS = [
     "deliveries.Delivery",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",
+    "blueprints.BlueprintDeploymentRevision",
     "monitoring.MonitoringEngine",
     "monitoring.MonitoringEngineBinding",
     "monitoring.OutpostRelease",
