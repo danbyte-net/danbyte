@@ -874,7 +874,9 @@ class EveryCatalogTests(_Case):
             if not any(a.endswith("device__site") for a in path.split("|")):
                 continue
             names = {f.name for f in model._meta.get_fields()}
-            refs = ("tags" in names or "custom_fields" in names
+            # A plain ``tags`` column (ServiceNowLink records tag names) is no tag.
+            tagged = any(f.name == "tags" and f.is_relation for f in model._meta.get_fields())
+            refs = (tagged or "custom_fields" in names
                     or any(getattr(f, "related_model", None) in local_fk
                            for f in model._meta.get_fields() if f.many_to_one))
             if refs:
