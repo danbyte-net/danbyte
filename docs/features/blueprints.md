@@ -300,9 +300,11 @@ Branch v3 (deployment #12)*.
 | Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site |
 | See deployments | *view* on **Blueprint deployments** (limited to their sites) |
 
-**Deploy** is its own verb: *change* does not imply it, and no built-in
-group holds it. A *deploy* grant limited to sites deploys only there,
-whether or not [site separation](../access/site-separation.md) is on.
+**Deploy** is its own verb: *change* does not imply it. The built-in
+**Administrator** group holds it (an administrator could grant it to
+themselves anyway); Operator and Read-only do not. A *deploy* grant limited
+to sites deploys only there, whether or not
+[site separation](../access/site-separation.md) is on.
 
 A local blueprint deploys only at its own site. Make it global with
 **Promote to global** to use it elsewhere.

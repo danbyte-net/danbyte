@@ -98,7 +98,7 @@ class BuiltinGroupEngineTests(TestCase):
     def test_everything_else_is_unchanged(self):
         acts = {g: rbac.effective_actions(u, self.tenant) for g, u in self.users.items()}
         self.assertEqual(
-            acts["Administrator"]["prefix"], {*CRUD, "view_credits", "view_cost"})
+            acts["Administrator"]["prefix"], {*CRUD, "view_credits", "view_cost", "deploy"})
         self.assertEqual(acts["Operator"]["prefix"], {"view", "add", "change"})
         self.assertEqual(acts["Read-only"]["prefix"], {"view"})
         self.assertEqual(acts["Operator"]["script"], {"view", "add", "change"})

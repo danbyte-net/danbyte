@@ -23,10 +23,15 @@ from .object_types import ACCESS_TYPES
 # Contract cost and SLA service credits. Migration 0031 keeps a frozen copy.
 MONEY_VERBS: tuple[str, ...] = ("view_credits", "view_cost")
 
+# Deploying blueprints. Migration 0070 keeps a frozen copy. An administrator
+# could grant it to themselves, so leaving it out protected nothing.
+ADMIN_DEPLOY_VERBS: tuple[str, ...] = ("deploy",)
+
 # (group, description, actions, object types)
 BUILTINS = [
     ("Administrator", "Full access to everything.",
-     ["view", "add", "change", "delete", *MONEY_VERBS], ["*", *ACCESS_TYPES]),
+     ["view", "add", "change", "delete", *MONEY_VERBS, *ADMIN_DEPLOY_VERBS],
+     ["*", *ACCESS_TYPES]),
     ("Operator",
      "Create and edit, but not delete. No access to users, groups or permissions.",
      ["view", "add", "change"], ["*"]),
