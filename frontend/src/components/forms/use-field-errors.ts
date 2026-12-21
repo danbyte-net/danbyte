@@ -57,8 +57,12 @@ export function useFieldErrors() {
           })
         })
       }
-      if (Object.keys(errs).length > 0) {
-        return general ?? "Couldn't save - check the highlighted fields."
+      const first = Object.entries(errs)[0]
+      if (first) {
+        // Name the field and the reason: the field may not be on this form
+        // (or folded away), and "check the highlighted fields" then points
+        // at nothing.
+        return general ?? `Couldn't save - ${fieldLabel(first[0])}: ${first[1]}`
       }
       return general ?? "Couldn't save."
     }
@@ -66,4 +70,15 @@ export function useFieldErrors() {
   }, [])
 
   return { fieldErrors, handleApiError, reset }
+}
+
+/** `topology_card` / `site_id` / `custom_fields.owner` -> "Topology card" /
+ * "Site" / "Owner": a readable name for a server error key. */
+export function fieldLabel(key: string): string {
+  const last = key.split(".").pop() ?? key
+  const words = last
+    .replace(/_ids?$/, "")
+    .replace(/_/g, " ")
+    .trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : key
 }

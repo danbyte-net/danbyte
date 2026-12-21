@@ -69,7 +69,9 @@ describe("useFieldErrors with nested list errors", () => {
         new ApiError(400, { steps: DICT, name: ["Taken."] }, "/api/x/ → 400")
       )
     })
-    expect(msg).toBe("Couldn't save - check the highlighted fields.")
+    expect(msg).toBe(
+      "Couldn't save - Steps: row 2, timeout_minutes: Ensure this value is ≥ 1."
+    )
     expect(result.current.fieldErrors.steps).toBe(
       "row 2, timeout_minutes: Ensure this value is ≥ 1."
     )
