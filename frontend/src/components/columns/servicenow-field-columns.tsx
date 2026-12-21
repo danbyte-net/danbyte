@@ -224,9 +224,20 @@ export function buildServiceNowFieldMapColumns(opts: {
               label={`Type of ${row.original.label}`}
               labelHidden
               value={p.type}
-              options={types}
+              options={
+                // A choice field needs choices: offer it only where the
+                // column has values to start from.
+                p.choices.length > 0 || row.original.samples.length > 0
+                  ? types
+                  : types.filter((t) => t.value !== "select")
+              }
               onChange={(v) =>
-                onChange(row.original.name, { type: v ?? "text" })
+                onChange(
+                  row.original.name,
+                  v === "select" && p.choices.length === 0
+                    ? { type: v, choices: row.original.samples }
+                    : { type: v ?? "text" }
+                )
               }
             />
           </div>
