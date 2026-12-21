@@ -29,6 +29,7 @@ describe("app sidebar sections", () => {
         [
           "/devices",
           "/virtual-chassis",
+          "/stations",
           "/device-roles",
           "/dependency-media",
           "/device-profiles",
