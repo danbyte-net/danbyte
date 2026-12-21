@@ -126,6 +126,24 @@ function Body({ d }: { d: BlueprintDeployment }) {
                 ),
               },
               {
+                label: "Version",
+                value:
+                  d.version && d.blueprint ? (
+                    <Link
+                      to="/blueprints/$id"
+                      params={{ id: d.blueprint.id }}
+                      search={{ tab: "versions" }}
+                      className="link"
+                    >
+                      v{d.version.version}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      Not a saved version
+                    </span>
+                  ),
+              },
+              {
                 label: "Site",
                 value: (
                   <Link

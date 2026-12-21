@@ -4,7 +4,7 @@ import { CustomFieldValues } from "@/components/custom-field-display"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { Download, Network, Plus } from "lucide-react"
+import { Download, DraftingCompass, Network, Plus } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 
 import {
@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { CaptureBlueprintDialog } from "@/components/blueprints/capture-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
@@ -116,6 +117,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
     canDo("device", "view") || canDo("inventoryitem", "view")
   const showFloorPlans = canDo("floorplan", "view")
   const [deleting, setDeleting] = useState<Site | null>(null)
+  const [capturing, setCapturing] = useState(false)
   const openDelete = useCallback(() => setDeleting(s), [s])
   const closeDelete = useCallback((o: boolean) => {
     if (!o) setDeleting(null)
@@ -154,6 +156,13 @@ function SiteDetailBody({ site: s }: { site: Site }) {
             <a href={sbomUrl({ site: [s.id] })} download>
               <Download className="h-3.5 w-3.5" /> SBOM
             </a>
+          </DropdownMenuItem>
+        )
+      }
+      more={
+        canDo("blueprint", "add") && (
+          <DropdownMenuItem onSelect={() => setCapturing(true)}>
+            <DraftingCompass className="h-3.5 w-3.5" /> Save as blueprint
           </DropdownMenuItem>
         )
       }
@@ -291,6 +300,11 @@ function SiteDetailBody({ site: s }: { site: Site }) {
         <ChangeLogPanel objectType="api.site" objectId={s.id} />
       </DetailTab>
 
+      <CaptureBlueprintDialog
+        open={capturing}
+        onOpenChange={setCapturing}
+        siteId={s.id}
+      />
       <SiteDeleteDialog
         site={deleting}
         onOpenChange={closeDelete}

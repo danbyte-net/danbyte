@@ -22,14 +22,17 @@ global to the tenant, or local to one site, like other
 
 ## Writing a blueprint
 
-**Add blueprint** opens a form with a name, a description and the YAML body.
-The body is checked as you type: a problem is underlined on its line, and
+**Add blueprint** opens a form with a name, a description and the body,
+written in the [Builder](#builder-and-yaml) or as YAML. The body is checked
+as you type: a problem is underlined on its line, and
 under the editor the form says what the blueprint makes (*Makes 1 rack ·
 2 devices · asks 3 settings*). Saving runs the same check.
 
-Every save that changes the body raises the version (*v1*, *v2*, …). Each
-deployment keeps a copy of the body it used, so changing or deleting a
-blueprint never changes what a deployment says it did.
+Every save that changes the body raises the version (*v1*, *v2*, …) and
+keeps that body in the blueprint's [versions](#versions). When editing,
+**Version note** says what changed. Each deployment keeps a copy of the
+body it used, so changing or deleting a blueprint never changes what a
+deployment says it did.
 
 The body has two parts: `parameters`, the settings the person deploying
 fills in, and `objects`, what to make, in order.
@@ -150,6 +153,101 @@ number. Nothing else is evaluated: there are no expressions, filters or
 loops, and an unknown name is an error.
 
 The YAML is read safely: anchors, aliases and tagged values are refused.
+
+### Builder and YAML
+
+The **Contents** of the form switch between **Builder** and **YAML**. Both
+edit the same body; the form remembers which one you used last.
+
+- **Settings** lists the parameters: name, type, label, default, required,
+  help, and the keys only that type takes (pattern, min and max, choices, the
+  object it picks). **Add setting** adds a text setting.
+- **Objects** lists the entries in order, each with its kind's fields.
+  **Add object** adds one of a kind, already pointing at the entries before
+  it: a new device sits in the last rack, a new prefix on the last VLAN.
+  Reference fields offer the refs of earlier entries, catalog fields the
+  settings that pick that kind of object, and **When** the yes/no settings.
+  Move entries up and down; order matters, since an entry can only point at
+  earlier ones.
+- The server's check runs as you edit, and its problems show on the entry or
+  setting they belong to.
+
+The fields come from the same key lists as the check, so a field the schema
+knows always has a box. An entry the Builder can't show as a form (an
+unknown kind or field, a list where a value goes) is kept as it is, marked
+**Edit in YAML**, and saved unchanged.
+
+The Builder writes the YAML itself, so comments in the YAML are dropped
+once you change something in the Builder. If the YAML doesn't read at all,
+the Builder says where and sends you back to fix it.
+
+## Versions
+
+The **Versions** tab on a blueprint lists every saved version, newest first:
+the number, when and by whom, the note, and how many deployments used it.
+
+- **View** shows a version's YAML.
+- **Compare** shows the line differences between two versions;
+  **Compare to latest** on a row starts there.
+- **Restore** saves that version's YAML as a new version (*Restored v2*).
+  Nothing is lost: the version it replaces stays in the list. Restoring
+  needs *change* on the blueprint, and the body goes through the same check
+  as a save, with the change log entry reading *Restored v2*.
+
+A deployment's page names the saved version its body is. When the body it
+used matches no saved version (a blueprint changed before versions were
+kept), it says *Not a saved version*; its own copy of the YAML is still on
+its YAML tab. Upgrading to 0.22 keeps each blueprint's current body as its
+current version, and the body of each older version a deployment used.
+
+## Save as blueprint
+
+**Save as blueprint** in a site's **More** menu (or **Save a site** on the
+Blueprints list, which asks for the site) turns what is at a site into a
+blueprint body. Tick what to take along:
+
+| Kind | Taken |
+|---|---|
+| Racks | Name, role, rack type, status, height, facility ID |
+| Devices | Name, type, role, platform, status, rack, position and face |
+| Interfaces | Only those added beyond the device type's templates |
+| Cables | Between two captured devices, one port at each end |
+| VLANs and prefixes | Those of the site; a prefix keeps its VRF and VLAN |
+| IP addresses | On a captured interface, or the prefix's gateway |
+
+Names that start with the site's short name, or its name, become
+placeholders: at a site with the short name *KBH*, `KBH-SW01` is saved as
+`{{ site.short_name }}-SW01`, and deploying it at *AAR* makes `AAR-SW01`.
+Device types are named by model and roles by slug; tick **Ask for device
+types and roles when deploying** to turn each into an `object` setting
+instead, for sites whose catalog differs.
+
+**Open in editor** opens the body in **Add blueprint** to review and name;
+nothing is saved until **Create**. Only what you may view is read. A site
+with more than 500 objects to take is refused: untick some kinds. What
+can't be captured (a cable to another site, a port the device type doesn't
+have) is left out, and the editor says so.
+
+## Import and export
+
+**Export → YAML file** on a blueprint downloads it as `<slug>.yaml`: the
+body with a short header of comment lines, so the file also pastes into the
+editor as it is.
+
+```text
+# Danbyte blueprint
+# name: Branch office
+# version: 3
+# description: One rack, a router and a switch.
+```
+
+**Import** on the Blueprints list adds a blueprint from such a file. The
+name comes from the header (or the file name) and can be changed first.
+The body goes through the same check as **Add blueprint**; when it fails,
+**Fix in editor** opens it there. The file is read as YAML with the same
+safe loader as every body, and nothing in it is run. Files are at most
+68 KB. Importing needs *add* on blueprints, and the new blueprint's first
+version notes *Imported from a file*.
 
 ## Examples
 
@@ -315,6 +413,8 @@ Branch v3 (deployment #12)*.
 |---|---|
 | See blueprints | *view* on **Blueprints** |
 | Add, edit, delete | *add*, *change*, *delete* on **Blueprints** |
+| Import, save a site as a blueprint | *add* on **Blueprints**, and *view* on what is read |
+| Restore a version | *change* on **Blueprints** |
 | Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site |
 | See deployments | *view* on **Blueprint deployments** (limited to their sites) |
 
@@ -343,6 +443,17 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `GET/POST /api/blueprints/` | List (`?search=`, `?site=` for the ones usable there) and add |
 | `GET/PATCH/DELETE /api/blueprints/<id>/` | One blueprint |
 | `POST /api/blueprints/check/` | `{body}` → parameters, summary and problems, without saving |
+| `GET /api/blueprints/kinds/` | Each kind's fields and each parameter type's keys, from the schema |
+| `POST /api/blueprints/parse/` | `{body}` → `{document, error}`: the body as plain values |
+| `POST /api/blueprints/dump/` | `{document}` → the body as YAML, with the same check as `check/` |
+| `GET /api/blueprints/<id>/versions/` | Saved versions, newest first |
+| `GET /api/blueprints/<id>/versions/<n>/` | One version with its `body` |
+| `GET /api/blueprints/<id>/versions/diff/?from=&to=` | Unified diff of two versions |
+| `POST /api/blueprints/<id>/versions/<n>/restore/` | Save that body as a new version (*change*) |
+| `GET /api/blueprints/<id>/export/` | The `.yaml` file |
+| `POST /api/blueprints/import/` | `{text, name?}` → `201` with the blueprint (*add*) |
+| `GET /api/blueprints/capture/?site=` | What a site has to save, per kind |
+| `POST /api/blueprints/capture/` | `{site_id, include, as_parameters}` → `{name, body, counts, notes}`; nothing is saved |
 | `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values}` → the review and its `token` |
 | `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
 | `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?search=`); read only |
@@ -355,5 +466,4 @@ Stage 1 makes new objects at one site. Later stages are planned to add:
 - using existing objects (a core switch to cable to, a site's VRF);
 - removing what a deployment made, and adopting existing objects;
 - staging a deployment as a planned change;
-- a visual builder, saving a site as a blueprint, version history;
 - comparing a site with the blueprint it was built from.

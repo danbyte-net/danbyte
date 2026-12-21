@@ -1,13 +1,17 @@
-import { useEffect, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
   Blueprint,
   BlueprintCheck,
+  BlueprintDocument,
+  BlueprintDump,
+  BlueprintKinds,
   BlueprintWritePayload,
 } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
 import {
   Field,
   FormFooter,
@@ -16,7 +20,13 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { Button } from "@/components/ui/button"
 import { CodeEditor } from "@/components/code-editor"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { BlueprintBuilder } from "@/components/blueprints/builder"
+import type { BlueprintDraft } from "@/components/blueprints/draft"
 
 // Add / edit a blueprint: its name and the YAML body. The body is checked as
 // you type; saving runs the same check (docs/features/blueprints.md).
@@ -24,17 +34,13 @@ import { CodeEditor } from "@/components/code-editor"
 /** What a new blueprint starts with: one of each common piece, so the
  * shape is on screen instead of in the docs. */
 export const STARTER_BODY = `parameters:
-  code:
-    type: text
-    label: Site code
-    default: A
   mgmt:
     type: prefix
     label: Management prefix
     default: 10.0.0.0/24
 
 objects:
-  - rack: {ref: r1, name: "{{ code }}-R1", u_height: 42}
+  - rack: {ref: r1, name: "{{ site.short_name }}-R1", u_height: 42}
   - prefix: {ref: mgmt, prefix: "{{ mgmt }}", description: Management}
 `
 
@@ -48,34 +54,59 @@ function slugify(s: string): string {
     .slice(0, 128)
 }
 
+type Mode = "builder" | "yaml"
+const MODE_KEY = "danbyte.blueprintEditor"
+
+function storedMode(): Mode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "yaml" ? "yaml" : "builder"
+  } catch {
+    return "builder"
+  }
+}
+
 export interface BlueprintFormProps {
   blueprint?: Blueprint
+  /** A body to review before it is created: Save as blueprint, import. */
+  draft?: BlueprintDraft | null
   onSaved: (b: Blueprint) => void
   onCancel: () => void
 }
 
 export function BlueprintForm({
   blueprint,
+  draft,
   onSaved,
   onCancel,
 }: BlueprintFormProps) {
   const isEdit = !!blueprint
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
-  const [name, setName] = useState(blueprint?.name ?? "")
-  const [slug, setSlug] = useState(blueprint?.slug ?? "")
+  const [name, setName] = useState(blueprint?.name ?? draft?.name ?? "")
+  const [slug, setSlug] = useState(
+    blueprint?.slug ?? (draft ? slugify(draft.name) : "")
+  )
   const [slugDirty, setSlugDirty] = useState(isEdit)
-  const [description, setDescription] = useState(blueprint?.description ?? "")
-  const [body, setBody] = useState(blueprint?.body ?? STARTER_BODY)
+  const [description, setDescription] = useState(
+    blueprint?.description ?? draft?.description ?? ""
+  )
+  const [body, setBody] = useState(
+    blueprint?.body ?? draft?.body ?? STARTER_BODY
+  )
+  const [note, setNote] = useState("")
   const contents = useBodySummary(body)
+  const editor = useEditorMode(body, setBody)
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      // The builder's last change is written to YAML before saving.
+      const current = await editor.flush()
       const payload: BlueprintWritePayload = {
         name,
         slug: slug || undefined,
         description,
-        body,
+        body: current ?? body,
+        ...(isEdit && note.trim() ? { version_note: note.trim() } : {}),
       }
       return api<Blueprint>(
         isEdit ? `/api/blueprints/${blueprint.id}/` : "/api/blueprints/",
@@ -143,21 +174,49 @@ export function BlueprintForm({
           onChange={setDescription}
           error={fieldErrors.description}
         />
+        {isEdit && (
+          <FormText
+            label="Version note"
+            value={note}
+            onChange={setNote}
+            placeholder="What changed"
+            info="Kept with the new version when the contents change."
+            error={fieldErrors.version_note}
+          />
+        )}
       </FormSection>
       <FormSection title="Contents" card>
-        <Field
-          label="YAML"
-          error={fieldErrors.body}
-          info="Parameters, then the objects to make. {{ name }} fills in a parameter."
-        >
-          <CodeEditor
-            value={body}
-            onChange={setBody}
-            language="yaml"
-            height="26rem"
-            check={{ url: CHECK_URL, field: "body" }}
+        <SegmentedTabs
+          label="Editor"
+          items={[
+            { value: "builder", label: "Builder" },
+            { value: "yaml", label: "YAML" },
+          ]}
+          value={editor.mode}
+          onValueChange={(m) => void editor.switchTo(m)}
+        />
+        {editor.mode === "yaml" ? (
+          <Field
+            label="YAML"
+            error={fieldErrors.body}
+            info="Parameters, then the objects to make. {{ name }} fills in a parameter."
+          >
+            <CodeEditor
+              value={body}
+              onChange={setBody}
+              language="yaml"
+              height="26rem"
+              check={{ url: CHECK_URL, field: "body" }}
+            />
+          </Field>
+        ) : (
+          <BuilderPane
+            editor={editor}
+            errors={contents?.errors ?? []}
+            bodyError={fieldErrors.body}
+            hasComments={/^\s*#/m.test(body)}
           />
-        </Field>
+        )}
         <p className="text-[12px] text-muted-foreground">
           {contents === null
             ? "Checking…"
@@ -179,6 +238,169 @@ export function BlueprintForm({
         submitLabel={isEdit ? "Save changes" : "Create"}
       />
     </form>
+  )
+}
+
+interface Editor {
+  mode: Mode
+  switchTo: (m: Mode) => Promise<void>
+  doc: BlueprintDocument | null
+  parseError: string | null
+  edit: (doc: BlueprintDocument) => void
+  /** Writes a pending builder change; the body it wrote, if any. */
+  flush: () => Promise<string | null>
+}
+
+/** Builder or YAML over one body. The builder reads the body through the
+ * server's parse/ and writes it back through dump/, a moment after the last
+ * change, so the YAML stays the one source. */
+function useEditorMode(body: string, setBody: (b: string) => void): Editor {
+  const [mode, setMode] = useState<Mode>(storedMode)
+  const [doc, setDoc] = useState<BlueprintDocument | null>(null)
+  const [parseError, setParseError] = useState<string | null>(null)
+  const pending = useRef<{ doc: BlueprintDocument; t: number } | null>(null)
+
+  const parse = useCallback(async (text: string) => {
+    try {
+      const r = await api<{
+        document: BlueprintDocument | null
+        error: string | null
+      }>("/api/blueprints/parse/", {
+        method: "POST",
+        body: JSON.stringify({ body: text }),
+      })
+      setDoc(r.document)
+      setParseError(r.error)
+    } catch (err) {
+      setDoc(null)
+      setParseError(apiErrorToast(err))
+    }
+  }, [])
+
+  // Parse once when the form opens on the builder.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    if (mode === "builder") void parse(body)
+  }, [mode, body, parse])
+
+  const write = useCallback(
+    async (d: BlueprintDocument): Promise<string | null> => {
+      try {
+        const r = await api<BlueprintDump>("/api/blueprints/dump/", {
+          method: "POST",
+          body: JSON.stringify({ document: d }),
+        })
+        setBody(r.body)
+        return r.body
+      } catch (err) {
+        apiErrorToast(err)
+        return null
+      }
+    },
+    [setBody]
+  )
+
+  const flush = useCallback(async () => {
+    const p = pending.current
+    if (!p) return null
+    clearTimeout(p.t)
+    pending.current = null
+    return write(p.doc)
+  }, [write])
+
+  const edit = useCallback(
+    (d: BlueprintDocument) => {
+      setDoc(d)
+      if (pending.current) clearTimeout(pending.current.t)
+      const t = window.setTimeout(() => {
+        pending.current = null
+        void write(d)
+      }, 400)
+      pending.current = { doc: d, t }
+    },
+    [write]
+  )
+
+  const switchTo = useCallback(
+    async (m: Mode) => {
+      if (m === mode) return
+      try {
+        localStorage.setItem(MODE_KEY, m)
+      } catch {
+        /* the choice is not remembered */
+      }
+      if (m === "yaml") {
+        await flush()
+      } else {
+        await parse(body)
+      }
+      setMode(m)
+    },
+    [mode, flush, parse, body]
+  )
+
+  useEffect(
+    () => () => {
+      if (pending.current) clearTimeout(pending.current.t)
+    },
+    []
+  )
+
+  return { mode, switchTo, doc, parseError, edit, flush }
+}
+
+function BuilderPane({
+  editor,
+  errors,
+  bodyError,
+  hasComments,
+}: {
+  editor: Editor
+  errors: BlueprintCheck["errors"]
+  bodyError?: string
+  hasComments: boolean
+}) {
+  const kinds = useQuery({
+    queryKey: ["blueprint-kinds"],
+    queryFn: () => api<BlueprintKinds>("/api/blueprints/kinds/"),
+    staleTime: Infinity,
+  })
+  if (editor.parseError)
+    return (
+      <div className="grid justify-items-start gap-2 text-[12px]">
+        <p className="text-destructive">{editor.parseError}</p>
+        <p className="text-muted-foreground">
+          The Builder opens once the YAML reads.
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void editor.switchTo("yaml")}
+        >
+          Fix in YAML
+        </Button>
+      </div>
+    )
+  if (kinds.isError) return <QueryError error={kinds.error} />
+  if (!kinds.data || !editor.doc) return <Loading />
+  return (
+    <div className="grid gap-3">
+      {hasComments && (
+        <p className="text-[12px] text-muted-foreground">
+          Changes here rewrite the YAML; its comments are dropped.
+        </p>
+      )}
+      {bodyError && <p className="text-[12px] text-destructive">{bodyError}</p>}
+      <BlueprintBuilder
+        doc={editor.doc}
+        onChange={editor.edit}
+        kinds={kinds.data}
+        errors={errors}
+      />
+    </div>
   )
 }
 

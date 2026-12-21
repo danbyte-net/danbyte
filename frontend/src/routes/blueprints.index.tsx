@@ -14,6 +14,8 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { buildBlueprintColumns } from "@/components/columns/blueprint-columns"
 import { BlueprintDeleteDialog } from "@/components/blueprints/blueprint-delete-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
+import { ImportBlueprintButton } from "@/components/blueprints/import-dialog"
+import { CaptureBlueprintDialog } from "@/components/blueprints/capture-dialog"
 
 // Blueprints (#542): a site's worth of racks, devices, cabling and
 // addressing, described once and deployed at a site.
@@ -26,6 +28,7 @@ export function BlueprintsPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Blueprint | null>(null)
   const [selected, setSelected] = useState<Blueprint[]>([])
+  const [capturing, setCapturing] = useState(false)
   const { canDo, humanIds } = useMe()
   const canAdd = canDo("blueprint", "add")
   const canEdit = canDo("blueprint", "change")
@@ -84,6 +87,16 @@ export function BlueprintsPage() {
             <Link to="/blueprint-deployments">Deployments</Link>
           </Button>
           <DeployBlueprintButton variant="outline" />
+          {canAdd && <ImportBlueprintButton />}
+          {canAdd && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCapturing(true)}
+            >
+              Save a site
+            </Button>
+          )}
         </>
       }
       add={
@@ -107,6 +120,7 @@ export function BlueprintsPage() {
         blueprint={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
       />
+      <CaptureBlueprintDialog open={capturing} onOpenChange={setCapturing} />
       <SafeBulkDeleteBar
         selected={selected}
         endpoint="/api/blueprints/"
