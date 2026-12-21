@@ -21723,6 +21723,43 @@ export interface BlueprintPlan {
   summary_text: string
   /** How many objects it adopts, changes, or only uses. */
   counts: Partial<Record<"adopted" | "changed" | "existing", number>>
+  /** What it makes, counted; empty while the review has errors. */
+  parts: BlueprintParts
+  /** Space, power, cooling and weight of the racks it fills. */
+  checks: BlueprintRackCheck[]
+}
+
+/** What a deploy makes, counted: nothing it adopts or only uses. */
+export interface BlueprintParts {
+  devices: {
+    manufacturer: string
+    model: string
+    count: number
+    u_each: number
+    u_total: number
+  }[]
+  /** By rack type; `type` is empty for a rack without one. */
+  racks: {
+    manufacturer: string
+    type: string
+    u_height: number
+    count: number
+  }[]
+  cables: { type: string; length: string; length_unit: string; count: number }[]
+}
+
+export type BlueprintCheckKind = "space" | "power" | "cooling" | "weight"
+
+/** One physical check of a rack: a warning (apply still allowed) or a
+ * note that figures are missing. A rack the caller can't view has no id,
+ * no kind and no figures. */
+export interface BlueprintRackCheck {
+  rack: { id: string | null; name: string }
+  kind: BlueprintCheckKind | null
+  level: "warning" | "info"
+  text: string
+  used: number | null
+  limit: number | null
 }
 
 export interface BlueprintDeployResult extends BlueprintPlan {
@@ -21781,6 +21818,8 @@ export interface BlueprintDeployment {
   object_count: number
   /** On one deployment only. */
   objects: BlueprintDeploymentObject[] | null
+  /** On one deployment only: what it made, counted. */
+  parts: BlueprintParts | null
   body: string
   /** The saved version this body is; on one deployment only. */
   version: { id: string; version: number } | null

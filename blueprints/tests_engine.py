@@ -166,7 +166,8 @@ class AllocationTests(EngineBase):
         self.assertTrue(IPAddress.objects.filter(ip_address="10.50.1.2",
                                                  description="printer").exists())
         dep = BlueprintDeployment.objects.get()
-        self.assertEqual(dep.summary, {"vlan": 1, "prefix": 2, "ip": 1})
+        self.assertEqual({k: v for k, v in dep.summary.items() if k != "parts"},
+                         {"vlan": 1, "prefix": 2, "ip": 1})
         # Using the parent is not a change: it is not on the record.
         self.assertFalse(dep.items.exclude(role="created").exists())
 

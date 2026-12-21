@@ -29,6 +29,7 @@ from rest_framework.response import Response
 from . import adopt as adopting
 from . import allocate, schema
 from . import lookup as existing
+from . import parts as partlist
 from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
 
@@ -56,6 +57,12 @@ class PlanResult:
     deployment: BlueprintDeployment | None = None
     #: How many objects it adopts, changes and only uses.
     counts: dict = field(default_factory=dict)
+    #: What it makes, counted (:mod:`blueprints.parts`), and the physical
+    #: checks of the racks it fills. Neither is in the token.
+    parts: dict = field(default_factory=lambda: {k: [] for k in partlist.EMPTY})
+    checks: list = field(default_factory=list)
+    #: The objects the run made, for the checks; never sent.
+    made: list = field(default_factory=list, repr=False)
 
     def as_dict(self) -> dict:
         return {
@@ -67,6 +74,8 @@ class PlanResult:
             "summary": self.summary,
             "summary_text": schema.summary_text(self.summary),
             "counts": self.counts,
+            "parts": self.parts,
+            "checks": self.checks,
         }
 
 
@@ -837,6 +846,9 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
             _execute(request, tenant, blueprint, site, location, values, steps, result,
                      lookup, state, deployment if commit else None)
             if result.ok:
+                # Before the rollback: the figures of the racks it fills.
+                result.checks = partlist.rack_checks(request, tenant, result.made,
+                                                  show_new_ids=commit)
                 result.token = fresh + _outcome(state)
                 moved = commit and result.token != token
             if not result.ok or not commit or moved:
@@ -861,6 +873,7 @@ def _strip(result: PlanResult) -> PlanResult:
         if o.get("role", "created") == "created":
             o["id"] = None
     result.deployment = None
+    result.made = []
     if not result.ok:
         result.token = ""
     return result
@@ -976,8 +989,11 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                       if (n := sum(1 for o in made_rows if o["kind"] == k))}
     result.counts = {r: n for r in ("adopted", "changed", "existing")
                      if (n := sum(1 for o in result.objects if o.get("role") == r))}
+    result.made = [o for o in made.values() if o.pk in state.created]
+    if result.ok:
+        result.parts = partlist.parts_of(result.made)
     # After the last write: what changes later is "changed since" (teardown).
-    deployment.summary = result.summary
+    deployment.summary = {**result.summary, "parts": result.parts}
     deployment.applied_at = timezone.now()
     deployment.save(update_fields=["summary", "applied_at", "updated_at"])
 

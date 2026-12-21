@@ -510,10 +510,11 @@ step with nothing to ask:
    an object that could be adopted has an **Adopt** button. Values picked
    for you are listed first under **Picked for you**: type a free value of
    your own over any of them (a prefix of the entry's `length`), or
-   **Pick for me** to go back. Nothing has
-   been made yet.
+   **Pick for me** to go back. **Checks** and **Parts** come with it:
+   see [Parts and checks](#parts-and-checks). Nothing has been made yet.
 
-**Apply** makes everything. The last screen links to each object made and
+**Apply** makes everything. When the review has rack warnings, Apply asks
+once, naming them; they never stop it. The last screen links to each object made and
 to the deployment. **Stage as planned**, beside it, makes nothing yet: see
 [Staging a deployment](#staging-a-deployment).
 
@@ -521,6 +522,51 @@ The review is a real dry run: each object goes through the same checks as
 adding it by hand - your rights on that kind of object at that site, its
 form's rules, unique names, rack space - and then everything is undone.
 Apply runs the same steps again and keeps them.
+
+### Parts and checks
+
+The review counts what the blueprint makes and checks the racks it fills.
+
+**Parts** lists the device types (manufacturer, model, how many, U each and
+in total), the racks by rack type (or height when a rack has none), and the
+cables by type and length. Only objects the blueprint makes are counted: an
+adopted or existing object needs nothing bought. **Copy CSV** and
+**Download CSV** take the list as it is shown. There are no prices. A
+deployment's page shows the same list, as it was when it was applied (or
+staged).
+
+**Checks** reads, inside the dry run, the same figures a rack's page shows:
+for every rack the blueprint makes, and every existing rack it puts a
+device in, so the review says what the rack page will say after apply. One
+row per rack, a badge per check:
+
+| Check | Warning when |
+|---|---|
+| Space | No free U is left in the rack |
+| Power | The draw is over the rack's power budget, or else its feeds or PDUs |
+| Cooling | The heat is over the rack's cooling capacity, or else its cooling feeds |
+| Weight | The device types' weight is over the rack's max weight |
+
+Where a figure is missing, an info line says so, once per check: *No power
+budget or supply; no power figures for 3 device types*. It never shows as
+fine. A rack you can't view gets no figures, only *a rack you can't see*.
+A clash in position, or a device off the end of the rack, is still a
+problem on the device's own row and holds Apply back. Warnings do not:
+Apply asks once and goes ahead. Apply works the checks out again and
+returns them, but they are not part of the conflict check.
+
+For example, an access closet that puts two switches of 3.6 kW each into
+the existing rack R1, which has a 6 kW power budget and no max weight:
+
+| Rack | | |
+|---|---|---|
+| R1 | Power (warning) | Power 7.2 kW of 6.0 kW |
+| | Weight (info) | No max weight |
+
+| Kind | Part | Size | Count | Total U |
+|---|---|---|---|---|
+| Device | Cisco C9300 | 1 U | 2 | 2 |
+| Cable | CAT6 | 2 m | 2 | |
 
 ### When something changed
 
@@ -540,7 +586,7 @@ Deployments tab) lists each deployment: the blueprint and version, the site,
 what it made, who and when. A deployment made from an older version than the
 blueprint's current one shows a **vN available** badge. A deployment's page shows its settings, links to
 every object it made, adopted or changed (an object since deleted is marked
-so; one you may not view is not named), and the YAML it used.
+so; one you may not view is not named), its parts list, and the YAML it used.
 
 Every change log entry written by a deployment reads *Deployed from blueprint
 Branch v3 (deployment #12)*.
@@ -681,11 +727,11 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/import/` | `{text, name?, owning_site_id?}` → `201` with the blueprint (*add*) |
 | `GET /api/blueprints/capture/?site=` | What a site has to save, per kind |
 | `POST /api/blueprints/capture/` | `{site_id, include, as_parameters}` → `{name, body, counts, notes}`; nothing is saved |
-| `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token` |
-| `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
+| `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token`, with `parts` and `checks` |
+| `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects, `parts`, `checks` and `deployment`; `409` with `reason` and the fresh `plan` |
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
-| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change` and `can_remove` |
+| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove` and `parts` |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |
 | `POST /api/blueprint-deployments/<id>/remove/` | `{token, include}` → what was deleted and kept; `409` with a fresh `review` when anything changed |
 | `GET /api/blueprint-deployments/<id>/compare/` | Each object `unchanged`, `changed` (with `changes`), `missing` or `hidden`; `not_made`; `counts`; `differs` |
@@ -697,10 +743,18 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 (`{value, within, override}`) or `adoptable` when they apply; `counts` says
 how many it adopts, changes and uses.
 
+`parts` is `{devices, racks, cables}`: devices `{manufacturer, model, count,
+u_each, u_total}`, racks `{manufacturer, type, u_height, count}` (`type`
+empty without a rack type), cables `{type, length, length_unit, count}`.
+It is empty while the review has problems. `checks` is a list of `{rack:
+{id, name}, kind, level, text, used, limit}`: `kind` is `space`, `power`,
+`cooling` or `weight`, `level` `warning` or `info`; `used` and `limit` are
+U, watts or kg, and null on an info line. A rack the review makes has no
+`id` (it was undone); one you can't view has neither `id` nor `kind`.
+
 ## What comes later
 
 Later stages are planned to add:
 
 - blueprints that include other blueprints, and upgrading a deployment to a
-  newer version of its blueprint;
-- a bill of materials and physical checks (rack space, power) in the review.
+  newer version of its blueprint.
