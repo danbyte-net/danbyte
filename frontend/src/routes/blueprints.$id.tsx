@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useMemo, useState } from "react"
+import { Download } from "lucide-react"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -31,6 +32,8 @@ import {
 import { buildBlueprintDeploymentColumns } from "@/components/columns/blueprint-columns"
 import { BlueprintDeleteDialog } from "@/components/blueprints/blueprint-delete-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
+import { BlueprintVersionsPanel } from "@/components/blueprints/versions-panel"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 export const Route = createFileRoute("/blueprints/$id")({
   component: BlueprintDetail,
@@ -105,7 +108,7 @@ const PARAM_COLUMNS: SimpleColumn<BlueprintParameter>[] = [
 
 function Body({ blueprint: b }: { blueprint: Blueprint }) {
   const [tab, setTab] = useUrlTab<
-    "overview" | "yaml" | "deployments" | "journal" | "history"
+    "overview" | "yaml" | "versions" | "deployments" | "journal" | "history"
   >("overview")
   const nav = useNavigate()
   const { canDo, editableSites, humanIds } = useMe()
@@ -126,6 +129,13 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
         )
       }
       add={<DeployBlueprintButton blueprintId={b.id} />}
+      exports={
+        <DropdownMenuItem asChild>
+          <a href={`/api/blueprints/${b.id}/export/`} download>
+            <Download className="h-3.5 w-3.5" /> YAML file
+          </a>
+        </DropdownMenuItem>
+      }
       remove={
         canDo("blueprint", "delete") && (
           <DeleteButton onClick={() => setDeleting(b)} />
@@ -153,6 +163,7 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
       tabs={[
         { value: "overview", label: "Overview" },
         { value: "yaml", label: "YAML" },
+        { value: "versions", label: "Versions" },
         {
           value: "deployments",
           label: "Deployments",
@@ -199,6 +210,9 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
           height="32rem"
           aria-label="Blueprint YAML"
         />
+      </DetailTab>
+      <DetailTab value="versions">
+        <BlueprintVersionsPanel blueprint={b} />
       </DetailTab>
       <DetailTab value="deployments">
         <Deployments blueprintId={b.id} humanIds={humanIds} />

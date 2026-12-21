@@ -30,7 +30,11 @@
 """
 from __future__ import annotations
 
+import uuid
+
+from django.db import transaction
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.utils.text import slugify
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -57,8 +61,14 @@ from api.viewsets import (
     TenantScopedViewSet,
 )
 
-from . import drift, engine, schema, staging, teardown
-from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
+from . import capture as capture_mod
+from . import drift, engine, files, schema, staging, teardown, versions
+from .models import (
+    Blueprint,
+    BlueprintDeployment,
+    BlueprintDeploymentObject,
+    BlueprintVersion,
+)
 
 
 def _user_ref(user):
@@ -71,6 +81,9 @@ def _user_ref(user):
 class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
     slug = serializers.SlugField(required=False, allow_blank=True, max_length=128)
     body = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    #: Kept on the version this save writes, when it changes the body.
+    version_note = serializers.CharField(required=False, allow_blank=True, write_only=True,
+                                         max_length=versions.MAX_NOTE)
     summary_text = serializers.SerializerMethodField()
     deployment_count = serializers.SerializerMethodField()
     can_deploy = serializers.SerializerMethodField()
@@ -80,7 +93,7 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
         fields = [
             "id", "numid", "name", "slug", "description", "body", "version",
             "parameters", "summary", "summary_text", "owning_site", "owning_site_id",
-            "deployment_count", "can_deploy", "created_at", "updated_at",
+            "deployment_count", "can_deploy", "created_at", "updated_at", "version_note",
         ]
         read_only_fields = ["id", "numid", "version", "parameters", "summary",
                             "created_at", "updated_at"]
@@ -129,13 +142,20 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
         if self.instance is not None and validated["body"] != self.instance.body:
             validated["version"] = self.instance.version + 1
 
+    def _saving(self, validated_data):
+        request = self.context.get("request")
+        note = validated_data.pop("version_note", "")
+        return versions.saving(getattr(request, "user", None), note)
+
     def create(self, validated_data):
         self._apply_body(validated_data)
-        return super().create(validated_data)
+        with self._saving(validated_data):
+            return super().create(validated_data)
 
     def update(self, instance, validated_data):
         self._apply_body(validated_data)
-        return super().update(instance, validated_data)
+        with self._saving(validated_data):
+            return super().update(instance, validated_data)
 
 
 class BlueprintMiniSerializer(NumIdModelSerializer):
@@ -187,8 +207,13 @@ class _StageSerializer(_TargetSerializer):
 class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     # Review, deploy and check read the blueprint; deploy checks its own verb
     # and every object's add (blueprints.engine.check_gate).
-    rbac_action_map = {"plan": "view", "deploy": "view", "check": "view", "stage": "view",
-                       "drift": "view"}
+    rbac_action_map = {
+        "plan": "view", "deploy": "view", "check": "view", "stage": "view", "drift": "view",
+        "kinds": "view", "parse": "view", "dump": "view",
+        "versions": "view", "version": "view", "version_diff": "view", "export": "view",
+        "restore_version": "change",
+        "import_file": "add", "capture": "add",
+    }
     queryset = Blueprint.objects.order_by(natural("name"))
     serializer_class = BlueprintSerializer
     pagination_class = StandardPagination
@@ -369,6 +394,254 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         differ = drift.differing(request, tenant, deps)
         return Response({"checked": len(deps), "differ": len(differ), "ids": differ})
 
+    # ── The builder: the schema's key lists, and YAML <-> plain document ──
+
+    @extend_schema(summary="What a body may hold, for the builder",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["get"], url_path="kinds")
+    def kinds(self, request):
+        """Each kind's fields and their kinds, the required ones, and each
+        parameter type's own keys - straight from :mod:`blueprints.schema`,
+        so a new key shows up in the builder as a plain field."""
+        return Response({
+            "kinds": {k: {"fields": dict(fields), "required": list(schema.REQUIRED[k]),
+                          "label": schema.KIND_LABELS.get(k, (k, k))[0]}
+                      for k, fields in schema.KINDS.items()},
+            "entry_keys": ["ref", "count", "when"],
+            "parameter_types": list(schema.PARAM_TYPES),
+            "parameter_keys": {t: sorted(schema._PARAM_KEYS.get(t, set()))
+                               for t in schema.PARAM_TYPES},
+            "parameter_common": sorted(schema._PARAM_KEYS["common"]),
+            "object_types": schema.OBJECT_TYPES,
+            "port_kinds": list(schema.PORT_KINDS),
+            "max_objects": schema.MAX_OBJECTS,
+            "max_parameters": schema.MAX_PARAMETERS,
+        })
+
+    @extend_schema(
+        summary="A body as a plain document, for the builder",
+        request=inline_serializer(name="BlueprintParseRequest", fields={
+            "body": serializers.CharField(allow_blank=True)}),
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=False, methods=["post"], url_path="parse")
+    def parse(self, request):
+        """``{document: {parameters, objects}, error}``: the body read with
+        the schema's safe loader; ``document`` is null when it can't be read."""
+        body = (request.data or {}).get("body", "")
+        if not isinstance(body, str):
+            raise ValidationError({"body": "Text."})
+        try:
+            doc = schema.load(body)
+        except schema.BlueprintError as exc:
+            return Response({"document": None, "error": str(exc)})
+        return Response({"document": doc, "error": None})
+
+    @extend_schema(
+        summary="A plain document as a body, checked",
+        request=inline_serializer(name="BlueprintDumpRequest", fields={
+            "document": serializers.DictField()}),
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=False, methods=["post"], url_path="dump")
+    def dump(self, request):
+        """The builder's document written as YAML, with the same check as
+        ``check/``: ``{body, parameters, summary, summary_text, errors}``."""
+        doc = (request.data or {}).get("document")
+        if not isinstance(doc, dict) or set(doc) - {"parameters", "objects"}:
+            raise ValidationError({"document": "A mapping with parameters and objects."})
+        try:
+            doc = schema._plain(doc)
+        except schema.BlueprintError as exc:
+            raise ValidationError({"document": str(exc)}) from None
+        body = files.dump(doc)
+        if len(body) > schema.MAX_BODY:
+            raise ValidationError({"document": (
+                f"The body would be longer than {schema.MAX_BODY // 1024} KB.")})
+        found = schema.analyse(body)
+        found["summary_text"] = schema.summary_text(found["summary"])
+        found["body"] = body
+        return Response(found)
+
+    # ── Versions ──
+
+    def _version(self, blueprint, number) -> BlueprintVersion:
+        v = blueprint.versions.filter(version=number).select_related("created_by").first()
+        if v is None:
+            from rest_framework.exceptions import NotFound
+
+            raise NotFound("No such version.")
+        return v
+
+    def _version_row(self, v, blueprint, counts):
+        return {
+            "id": str(v.pk), "version": v.version, "note": v.note,
+            "created_by": _user_ref(v.created_by), "created_at": v.created_at,
+            "deployments": counts.get(v.version, 0),
+            "current": v.version == blueprint.version and v.body == blueprint.body,
+        }
+
+    @extend_schema(summary="A blueprint's saved versions",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="versions")
+    def versions(self, request, pk=None):
+        """Newest first, without bodies; ``deployments`` counts those whose
+        body is that version's."""
+        blueprint = self.get_object()
+        counts = versions.deployment_counts(blueprint)
+        rows = blueprint.versions.select_related("created_by").defer("body")
+        return Response([self._version_row(v, blueprint, counts) for v in rows])
+
+    @extend_schema(summary="One saved version, with its body",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path=r"versions/(?P<number>\d+)")
+    def version(self, request, pk=None, number=None):
+        blueprint = self.get_object()
+        v = self._version(blueprint, int(number))
+        row = self._version_row(v, blueprint, versions.deployment_counts(blueprint))
+        row["body"] = v.body
+        return Response(row)
+
+    @extend_schema(
+        summary="Line diff of two saved versions",
+        parameters=[OpenApiParameter("from", OpenApiTypes.INT, OpenApiParameter.QUERY),
+                    OpenApiParameter("to", OpenApiTypes.INT, OpenApiParameter.QUERY)],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["get"], url_path="versions/diff")
+    def version_diff(self, request, pk=None):
+        """``{from, to, diff, too_large, added, removed}`` - the unified diff
+        the stored device configs show."""
+        from oxidized.configs import unified_diff
+
+        blueprint = self.get_object()
+        numbers = {}
+        for key in ("from", "to"):
+            raw = request.query_params.get(key, "")
+            if not raw.isdigit():
+                raise ValidationError({key: "A version number."})
+            numbers[key] = int(raw)
+        old = self._version(blueprint, numbers["from"])
+        new = self._version(blueprint, numbers["to"])
+        diff = unified_diff(old.body, new.body, f"v{old.version}", f"v{new.version}")
+        return Response({"from": old.version, "to": new.version, **diff})
+
+    @extend_schema(summary="Save a saved version's body as a new version",
+                   request=None, responses={200: BlueprintSerializer})
+    @action(detail=True, methods=["post"], url_path=r"versions/(?P<number>\d+)/restore")
+    def restore_version(self, request, pk=None, number=None):
+        """The body goes through the serializer as an edit would: the same
+        check, ``change`` on this blueprint, a change-log entry with the
+        cause *Restored v<n>*. The history is kept; this is a new version."""
+        from audit.context import cause
+
+        blueprint = self.get_object()
+        v = self._version(blueprint, int(number))
+        if v.body == blueprint.body:
+            raise ValidationError({"detail": "That is the body the blueprint has now."})
+        ser = self.get_serializer(
+            blueprint, data={"body": v.body, "version_note": f"Restored v{v.version}"},
+            partial=True)
+        ser.is_valid(raise_exception=True)
+        with transaction.atomic(), cause(f"Restored v{v.version}"):
+            self.perform_update(ser)
+            self._assert_write_in_site_scope(Response(ser.data), "change")
+        return Response(ser.data)
+
+    # ── Files ──
+
+    @extend_schema(summary="The blueprint as a .yaml file",
+                   responses={(200, "application/yaml"): OpenApiTypes.STR})
+    @action(detail=True, methods=["get"], url_path="export")
+    def export(self, request, pk=None):
+        blueprint = self.get_object()
+        resp = HttpResponse(files.export_text(blueprint),
+                            content_type="application/yaml; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="{files.filename(blueprint)}"'
+        return resp
+
+    @extend_schema(
+        summary="Add a blueprint from a .yaml file",
+        request=inline_serializer(name="BlueprintImportRequest", fields={
+            "text": serializers.CharField(allow_blank=True),
+            "name": serializers.CharField(required=False, allow_blank=True),
+            "description": serializers.CharField(required=False, allow_blank=True),
+        }),
+        responses={201: BlueprintSerializer},
+    )
+    @action(detail=False, methods=["post"], url_path="import")
+    def import_file(self, request):
+        """The file's header gives the name and description (a ``name`` or
+        ``description`` sent along wins); the body goes through the same
+        serializer as Add blueprint."""
+        from audit.context import cause
+
+        data = request.data or {}
+        try:
+            found = files.read(data.get("text"))
+        except files.FileError as exc:
+            raise ValidationError({"text": str(exc)}) from None
+        name = data.get("name") if isinstance(data.get("name"), str) else ""
+        description = data.get("description")
+        payload = {
+            "name": (name or found["name"] or "").strip(),
+            "description": description if isinstance(description, str)
+            else found["description"],
+            "body": found["body"],
+            "version_note": (f"Imported from a file (v{found['version']})"
+                             if found["version"] else "Imported from a file"),
+        }
+        if not payload["name"]:
+            raise ValidationError({"name": "The file has no name; give it one."})
+        ser = self.get_serializer(data=payload)
+        ser.is_valid(raise_exception=True)
+        with transaction.atomic(), cause("Imported from a file"):
+            self.perform_create(ser)
+            self._assert_write_in_site_scope(Response(ser.data), "add")
+        return Response(ser.data, status=drf_status.HTTP_201_CREATED)
+
+    # ── Save a site as a blueprint ──
+
+    @extend_schema(
+        summary="Save a site as a blueprint body",
+        parameters=[OpenApiParameter("site", OpenApiTypes.UUID, OpenApiParameter.QUERY)],
+        request=inline_serializer(name="BlueprintCaptureRequest", fields={
+            "site_id": serializers.UUIDField(),
+            "include": serializers.ListField(child=serializers.CharField()),
+            "as_parameters": serializers.BooleanField(required=False),
+        }),
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=False, methods=["get", "post"], url_path="capture")
+    def capture(self, request):
+        """GET ``?site=``: what the site has to capture, per kind. POST: the
+        body for the kinds in ``include``; nothing is saved. Only rows the
+        caller may view are read."""
+        tenant = self._tenant_or_403()
+        raw = request.query_params.get("site") if request.method == "GET" else (
+            (request.data or {}).get("site_id"))
+        try:
+            site_id = uuid.UUID(str(raw))
+        except ValueError:
+            raise ValidationError({"site_id": "Pick a site."}) from None
+        site = capture_mod.visible_site(request, tenant, site_id)
+        if site is None:
+            raise ValidationError({"site_id": "Pick a site of this tenant you can see."})
+        if request.method == "GET":
+            return Response(capture_mod.available(request, tenant, site))
+        include = (request.data or {}).get("include")
+        if not isinstance(include, list) or not include or \
+                not set(include) <= set(capture_mod.KINDS):
+            raise ValidationError({"include": (
+                f"Tick at least one of {', '.join(capture_mod.KINDS)}.")})
+        try:
+            out = capture_mod.capture(
+                request, tenant, site, set(include),
+                as_parameters=bool((request.data or {}).get("as_parameters")))
+        except capture_mod.CaptureError as exc:
+            raise ValidationError({"include": str(exc)}) from None
+        return Response(out)
+
 
 
 class BlueprintDeploymentSerializer(NumIdModelSerializer):
@@ -382,6 +655,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     removed_by = serializers.SerializerMethodField()
     planned_change = serializers.SerializerMethodField()
     can_remove = serializers.SerializerMethodField()
+    version = serializers.SerializerMethodField()
 
     class Meta:
         model = BlueprintDeployment
@@ -389,9 +663,19 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             "id", "numid", "blueprint", "blueprint_name", "blueprint_version", "site", "location",
             "values", "summary", "summary_text", "cause", "created_by", "created_at",
             "state", "applied_at", "removed_at", "removed_by", "planned_change", "can_remove",
-            "object_count", "objects", "body",
+            "object_count", "objects", "body", "version",
         ]
         read_only_fields = fields
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_version(self, obj):
+        """The saved version this deployment's body is, on one deployment
+        only; null when the blueprint has no such version any more."""
+        view = self.context.get("view")
+        if getattr(view, "action", None) not in ("retrieve", "deploy"):
+            return None
+        v = versions.version_of(obj)
+        return {"id": str(v.pk), "version": v.version} if v else None
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_blueprint(self, obj):

@@ -21520,6 +21520,75 @@ export interface BlueprintWritePayload {
   slug?: string
   description?: string
   body?: string
+  /** Kept on the version this save writes, when it changes the body. */
+  version_note?: string
+}
+
+/** One saved body of a blueprint; `body` only on the one-version read. */
+export interface BlueprintVersion {
+  id: string
+  version: number
+  note: string
+  created_by: { id: number; username: string; name: string } | null
+  created_at: string
+  /** Deployments whose body is this version's. */
+  deployments: number
+  current: boolean
+  body?: string
+}
+
+export interface BlueprintVersionDiff {
+  from: number
+  to: number
+  diff: string
+  too_large: boolean
+  added: number
+  removed: number
+}
+
+/** What a body may hold, from blueprints/schema.py (GET kinds/). Field kinds:
+ * `str`, `int`, `num`, `bool`, `catalog:<slug>`, `ref:<kind>`, `end`, `iface`. */
+export interface BlueprintKinds {
+  kinds: Record<
+    string,
+    { fields: Record<string, string>; required: string[]; label: string }
+  >
+  entry_keys: string[]
+  parameter_types: string[]
+  parameter_keys: Record<string, string[]>
+  parameter_common: string[]
+  object_types: Record<string, string>
+  port_kinds: string[]
+  max_objects: number
+  max_parameters: number
+}
+
+/** A body as plain values: what the builder edits. */
+export interface BlueprintDocument {
+  parameters: Record<string, unknown>
+  objects: unknown[]
+}
+
+export interface BlueprintDump extends BlueprintCheck {
+  body: string
+}
+
+export type BlueprintCaptureKind =
+  "rack" | "device" | "interface" | "cable" | "vlan" | "prefix" | "ip"
+
+export interface BlueprintCaptureAvailable {
+  /** Null when the site is too large to count it. */
+  counts: Record<BlueprintCaptureKind, number | null>
+  max_objects: number
+}
+
+export interface BlueprintCapture {
+  name: string
+  description: string
+  body: string
+  counts: Partial<Record<BlueprintCaptureKind, number>>
+  notes: string[]
+  errors: BlueprintError[]
 }
 
 export interface BlueprintError {
@@ -21628,6 +21697,8 @@ export interface BlueprintDeployment {
   /** On one deployment only. */
   objects: BlueprintDeploymentObject[] | null
   body: string
+  /** The saved version this body is; on one deployment only. */
+  version: { id: string; version: number } | null
 }
 
 /** One object in the removal review. */

@@ -15,6 +15,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from api.models import NumIdMixin
 from core.models import Tenant, TimestampedModel
@@ -164,3 +165,35 @@ class BlueprintDeploymentObject(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.name}"
+
+
+class BlueprintVersion(models.Model):
+    """One saved body of a blueprint (docs/features/blueprints.md, Versions).
+
+    Written whenever a save raises ``Blueprint.version``; never edited.
+    Restoring one saves its body as a new version.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    blueprint = models.ForeignKey(
+        Blueprint, on_delete=models.CASCADE, related_name="versions",
+    )
+    version = models.PositiveIntegerField()
+    body = models.TextField(blank=True, default="", db_default="")
+    note = models.CharField(max_length=200, blank=True, default="", db_default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [
+            models.UniqueConstraint(fields=["blueprint", "version"],
+                                    name="uniq_blueprintversion_number"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.blueprint_id} v{self.version}"

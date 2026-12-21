@@ -7,6 +7,7 @@ class BlueprintsConfig(AppConfig):
     verbose_name = "Blueprints"
 
     def ready(self):
-        from . import staging
+        from . import staging, versions
 
         staging.connect()
+        versions.connect()
