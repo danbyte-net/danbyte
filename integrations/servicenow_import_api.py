@@ -537,6 +537,9 @@ class ServiceNowImportActions:
         }.get(skip_reason(conn), "")
         if why:
             return Response({"detail": why}, status=400)
+        # A run asked for by hand does not wait: clearing the wait also lets a
+        # scheduled job already in the queue run instead of skipping.
+        ServiceNowConnection.objects.filter(pk=conn.pk).update(retry_at=None)
         return Response({"queued": enqueue(conn.pk, full=True)}, status=202)
 
     @extend_schema(responses=OpenApiTypes.OBJECT)

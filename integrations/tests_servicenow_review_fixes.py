@@ -119,6 +119,17 @@ class ApiTests(APITestCase):
     call, draft = imp.ImportApiTests.call, imp.ImportApiTests.draft
     device, fake, run_sync = imp.Base.device, imp.Base.fake, imp.Base.run_sync
 
+    def test_sync_now_lets_a_queued_scheduled_job_run(self):
+        ServiceNowConnection.objects.filter(pk=self.conn.pk).update(
+            retry_at=timezone.now() + timedelta(hours=1), queued_at=timezone.now())
+        r = self.client.post(f"/api/servicenow-connections/{self.conn.pk}/sync/")
+        self.assertEqual(r.status_code, 202, r.content)
+        self.conn.refresh_from_db()
+        self.assertIsNone(self.conn.retry_at)
+        self.run_sync(ci(1, "a"), full=False)
+        self.assertEqual(ServiceNowRun.objects.get().state, "ok")
+
+
     def test_save_stores_whether_it_asked_for_a_run(self):
         self.call(self.fake(), "put", "setup/", {**self.draft(), "sync": False})
         self.conn.refresh_from_db()
