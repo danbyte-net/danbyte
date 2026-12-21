@@ -873,7 +873,7 @@ function ReviewStep({
                   <span className="font-medium whitespace-nowrap">
                     {o.name}
                   </span>
-                  <span className="min-w-0 truncate text-muted-foreground">
+                  <span className="min-w-0 break-words text-muted-foreground">
                     {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
                   </span>
                 </div>
