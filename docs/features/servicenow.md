@@ -115,6 +115,15 @@ reclaimed after a period without activity. Sign in to it now and then.
 | **Sign-in** | *OAuth client credentials*, or *Username and password* for an instance without that grant. |
 | **Client ID / Client secret** | From step 4. Encrypted at rest and never shown again. |
 | **Verify TLS certificate** | On by default. |
+
+Adding asks only for the sign-in. Saving opens the new connection and runs
+[Test connection](#test-connection) by itself. When and how the import runs is
+set in the last step of the [import setup](#importing-devices-and-sites).
+
+Editing a connection also shows its **Schedule**:
+
+| Field | Meaning |
+| --- | --- |
 | **Mode** | *Review* (default), *Automatic* or *Manual*. See [Modes](#modes). |
 | **Interval in minutes** | Time between runs, 60 by default. |
 | **Missing after days** | Days a record may be gone before it is reported, 7 by default. |
@@ -123,6 +132,22 @@ reclaimed after a period without activity. Sign in to it now and then.
 Leave the login blank on an edit to keep the stored one. Changing the instance
 address or the sign-in asks for the secret again, so a stored secret is never
 sent to a new address.
+
+## The connection's Overview
+
+The Overview starts with three rows, each with its own button:
+
+| Row | Done when | Button |
+| --- | --- | --- |
+| **Connected** | The last test signed in. | **Test connection** |
+| **Import set up** | The [import setup](#importing-devices-and-sites) was saved. | **Set up import** / **Change setup** |
+| **First sync** | A run has finished. The row is then **Last run**: its state, time and counts. | **Sync now** |
+
+Until the import is set up, **Review**, **Linked**, **Runs** and **Unmatched
+models** say *Set up import first*, with the button.
+
+The ServiceNow list shows, per connection, the last test, the import (its
+mode, or *Not set up*), the last sync and the number of open review rows.
 
 ## Test connection
 
@@ -178,8 +203,10 @@ and up to three sample values.
 
 ## Importing devices and sites
 
-**Import setup** on the connection's page has four steps. Nothing is saved
-before the last one.
+**Import setup** on the connection's page has five steps, listed on the left;
+a step already done can be gone back to there. The footer stays in view and its
+button names the next step (*Continue to Sites*). Nothing is saved before the
+last one.
 
 1. **Equipment**: network gear and servers. Each can have a role for its new
    devices. **Planned and stock equipment** is one switch for the
@@ -195,7 +222,10 @@ before the last one.
 4. **Preview**: a dry run that changes nothing. It shows each record as new,
    matched, changed or skipped, with the reason, the custom-field values a new
    device gets, and what saving does to custom fields. Records that match no
-   single device are listed apart under **Could not match**.
+   single device are listed apart under **Could not match**. When new devices
+   would have no site, it says how many, with **Fix in Sites**.
+5. **Schedule**: mode, interval, missing-after days, address VRF and what to do
+   with an address outside it, filled in with the connection's current values.
 
 On a first setup the Sites step starts filled in: a location with the name or
 the short name (code) of a site you may see is that site, case ignored, and
@@ -205,13 +235,12 @@ the locations without a site, and **Create sites for the rest**. The counts
 read only the location column of the chosen tables, up to 50,000 records per
 table; **Counted in part** says when they stopped early.
 
-When new devices would have no site, the preview says how many, with **Fix in
-Sites**, and saving asks first: such devices wait in the review, and accepting
-many at once skips them.
-
-**Save and import** stores the setup and starts a first run. Changing the setup
-later starts over the same way: open proposals are made again, ignored ones and
-links stay.
+**Save** stores the setup and the schedule and runs nothing: the first run
+comes one interval later (never, in *Manual*), or on **Sync now**. **Save and
+sync now** also starts a first run at once. While new devices would have no
+site, both buttons ask first: such devices wait in the review, and accepting
+many at once skips them. Changing the setup later starts over the same way:
+open proposals are made again, ignored ones and links stay.
 
 ### Who is right
 
@@ -247,7 +276,7 @@ all** lists every column, also empty ones.
 | **Choices** | The choices a selection field gets, or gains. |
 | **When both differ** | Keep Danbyte, Use ServiceNow or Merge, as for device fields. |
 
-**Save and import** creates the new fields for devices, with the column named
+Saving the setup creates the new fields for devices, with the column named
 in their description. An existing field can gain choices, and devices when it
 applied only to other objects. Nothing is removed from a field, and unticking a
 column leaves its field and values alone. The preview lists each field as
@@ -435,7 +464,7 @@ under **Hidden by ServiceNow**.
 ## Runs
 
 Every run leaves a short record on the connection's **Runs** tab, and the
-newest is the **Last run** line on the Overview:
+newest is the **Last run** row of the Overview's setup list:
 
 | Column | Meaning |
 | --- | --- |
@@ -511,7 +540,13 @@ entry.
 - `GET` and `PUT /api/servicenow-connections/<id>/setup/`: `tables`,
   `assets`, `locations`, `rules` (`danbyte`, `servicenow` or `merge` per
   field) and `columns`. `PUT` replaces all of it and starts a run. An `assets`
-  entry is a model category: `sys_id`, `name` and `ci_class`.
+  entry is a model category: `sys_id`, `name` and `ci_class`. `PUT` also
+  takes `sync` (default `true`; `false` stores without starting a run, and the
+  timer waits one interval) and `schedule`, an object of the sync settings
+  above, stored in the same request. The answer's `queued` says whether a run
+  was started.
+- The list and a single connection carry `open_review`: the open review rows
+  the reader may see, or `null` without the right to see the review.
 - `GET …/<id>/asset-categories/?table=cmdb_ci_netgear&table=…` lists the model
   categories with `suggested` for those of the given tables, and `readable`.
 - A `columns` entry has `column`, `label`, `rule`, `choices` (labels), and

@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -272,6 +274,17 @@ const NO_PINS: string[] = []
 // Headless data table for every list page in Danbyte. Hands the column
 // definitions in - TanStack Table handles sort + filter + group +
 // selection + visibility. The shadcn primitives provide the visual layer.
+export interface PagerWordsValue {
+  back: string
+  forward: string
+}
+/** The page buttons' words. A wizard whose own footer says Back and
+ * Continue renames them so the two never read alike. */
+export const PagerWords = createContext<PagerWordsValue>({
+  back: "Prev",
+  forward: "Next",
+})
+
 export function DataTable<T>({
   columns: ownColumns,
   data,
@@ -307,6 +320,7 @@ export function DataTable<T>({
   autoColumns,
   pinnable = true,
 }: DataTableProps<T>) {
+  const pagerWords = useContext(PagerWords)
   const [localSorting, setLocalSorting] = useState<SortingState>([])
   const sorting = serverSorting ? serverSorting.sorting : localSorting
   const setSorting = (updater: Updater<SortingState>) => {
@@ -1512,7 +1526,7 @@ export function DataTable<T>({
                       : !table.getCanPreviousPage()
                   }
                 >
-                  Prev
+                  {pagerWords.back}
                 </Button>
               )}
               {pageTotal > 1 && (
@@ -1531,7 +1545,7 @@ export function DataTable<T>({
                       : !table.getCanNextPage()
                   }
                 >
-                  Next
+                  {pagerWords.forward}
                 </Button>
               )}
             </div>

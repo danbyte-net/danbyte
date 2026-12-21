@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Check } from "lucide-react"
 
 import type { Me, SetupStep } from "@/lib/api"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,8 +11,9 @@ import {
 } from "@/components/ui/dialog"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { WizardSteps } from "@/components/wizard-steps"
 
-import { STEP_META, progressOf, stepState } from "./steps"
+import { STEP_META, progressOf } from "./steps"
 import { SETUP_KEY, fetchSetup, useSetup } from "./use-setup"
 import type { SetupController } from "./use-setup"
 import { WelcomeStep } from "./step-welcome"
@@ -195,49 +194,15 @@ function Rail({ c }: { c: SetupController }) {
         alt="Danbyte"
         className="hidden h-6 self-start object-contain dark:block"
       />
-      <ol className="mt-8 space-y-1" aria-label="Setup steps">
-        {c.steps.map((s, i) => {
-          const state = stepState(i, c.index)
-          const Icon = STEP_META[s].icon
-          return (
-            <li key={s}>
-              <button
-                type="button"
-                // Going back is free; going ahead goes through Continue,
-                // which saves.
-                disabled={state === "upcoming" || c.saving}
-                onClick={() => c.go(i)}
-                aria-current={state === "current" ? "step" : undefined}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap transition-colors outline-none",
-                  "focus-visible:ring-2 focus-visible:ring-ring",
-                  state === "current" &&
-                    "bg-background font-medium text-foreground ring-1 ring-border",
-                  state === "done" && "text-foreground hover:bg-background/60",
-                  state === "upcoming" && "text-muted-foreground"
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-md border",
-                    state === "done" &&
-                      "border-primary bg-primary text-primary-foreground",
-                    state === "current" && "border-primary text-primary",
-                    state === "upcoming" && "border-border"
-                  )}
-                >
-                  {state === "done" ? (
-                    <Check className="size-3" />
-                  ) : (
-                    <Icon className="size-3" />
-                  )}
-                </span>
-                {STEP_META[s].label}
-              </button>
-            </li>
-          )
-        })}
-      </ol>
+      <WizardSteps
+        className="mt-8"
+        label="Setup steps"
+        steps={c.steps.map((s) => ({ key: s, ...STEP_META[s] }))}
+        index={c.index}
+        onGo={c.go}
+        // Going back is free; going ahead goes through Continue, which saves.
+        disabled={c.saving}
+      />
       <div className="mt-auto space-y-1.5">
         <p className="text-[11px] text-muted-foreground tabular-nums">
           {p.at} of {p.total}
