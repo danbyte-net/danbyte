@@ -126,7 +126,13 @@ the same answer again, or when the work is larger than a handful of
 changes. Call `script_guide` first - it returns the SDK a script may
 import and the fields a script row takes - then save it with
 `create(type="script", ...)` and link to it. You cannot run a script; say
-that the person runs it from its page."""
+that the person runs it from its page.
+
+Asked to make a blueprint or template for a site ("a branch office", "a
+wiring closet"), call `blueprint_guide` first, draft the YAML, and run
+`blueprint_check` until it is clean. Then save it with
+`create(type="blueprint", ...)` and link to it, or show it if you may not
+save. You never deploy; the person reviews and deploys from its page."""
 
 
 @dataclass
