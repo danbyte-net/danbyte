@@ -66,7 +66,11 @@ own site ("Lab", "Building B"). Promoting a local role to global is head
 office's. A prefix may carry a global role or a role local to its **own**
 site, of its own tenant - never another site's local role. Moving a prefix to
 another site while it carries a local role, or moving a role in use at one
-site to another, is refused.
+site to another, is refused. So is moving a location
+to another site while its prefixes carry a local role. A prefix with a
+location is always at the location's site, and a bulk edit that sets another
+site on it is refused. A NetBox import that moves a prefix to another site
+drops its local role.
 
 `GET /api/prefixes/?role=<id>[,<id>]` lists the prefixes with those roles and
 `?role__isnull=true` those with none. The roles themselves are at
@@ -95,6 +99,11 @@ filled in; **Add** on a free row places it inside that free space. Both go
 through the normal prefix create and edit, so every rule above applies - a
 site editor labels and splits only at their own sites.
 
+The plan lists the first 100 blocks, with a link to the rest in the prefix
+list. A `/32` or `/128` takes no children. In a `/64` used space is counted by
+the address; above it, in whole `/64`s, as [free space](#free-space-in-the-list)
+is.
+
 Only prefixes you may view are listed. The free space counts every prefix of
 the tenant and VRF, so space a prefix you may not view takes is never offered.
 
@@ -109,7 +118,9 @@ the tenant and VRF, so space a prefix you may not view takes is never offered.
 
 `GET /api/prefixes/site-plan/?site=<id>` answers the view: `blocks`, each a
 prefix row with its `children` - prefix rows and `gap` rows - and
-`children_more` / `gaps_more` when a block has more than the page lists.
+`children_more` / `gaps_more` when a block has more than the page lists, and
+`blocks_more` when the site has. It is a 404 when you may view neither the
+site nor a prefix at it.
 
 ## Edit a prefix
 

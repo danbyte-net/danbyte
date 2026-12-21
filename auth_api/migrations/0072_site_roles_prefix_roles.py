@@ -1,8 +1,9 @@
 """Site roles read prefix roles, and site editors write their sites' local ones.
 
 A prefix role (IT, OT, ...) labels a site's address blocks and is global or
-local to a site, as IP roles are. A site viewer and a silo editor's
-``- catalog view`` read the catalog the prefixes point at. A site editor
+local to a site, as IP roles are. A site viewer that reads IP roles reads
+prefix roles too, and a silo editor's ``- catalog view`` reads the catalog the
+prefixes point at; a viewer whose IP roles were taken out stays without. A site editor
 writes local entries of the catalogs only when the role was made while
 separation was on: its grant then names the local catalogs. An editor grant
 that names ``iprole`` was made so, and gains ``prefixrole`` beside it - it
@@ -54,7 +55,7 @@ def _looks_like_catalog_view(perm) -> bool:
 def forwards(apps, schema_editor):
     ObjectPermission = apps.get_model("auth_api", "ObjectPermission")
     for perm in ObjectPermission.objects.filter(name__endswith=_0028.VIEW_SUFFIX):
-        if _looks_like_role(perm, _0028.VIEW_SUFFIX, {"view"}):
+        if _looks_like_role(perm, _0028.VIEW_SUFFIX, {"view"}) and "iprole" in perm.object_types:
             _0028._add_types(perm, NEW_CATALOGS)
     for perm in ObjectPermission.objects.filter(name__endswith=_0028.EDIT_SUFFIX):
         if _looks_like_role(perm, _0028.EDIT_SUFFIX, _0028.CRUD) and "iprole" in perm.object_types:

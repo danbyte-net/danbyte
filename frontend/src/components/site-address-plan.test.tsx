@@ -17,11 +17,12 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest"
 
 import type { SitePlan, SitePlanPrefixRow } from "@/lib/api"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { SiteAddressPlan } from "./site-address-plan"
+import { SiteAddressPlan, childLengths } from "./site-address-plan"
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 }))
+vi.mock("@/lib/api-all", () => ({ apiAll: (path: string) => apiMock(path) }))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   api: apiMock,
@@ -40,6 +41,7 @@ const row = (
   prefixlen: Number(cidr.split("/")[1]),
   vrf: null,
   site: null,
+  site_id: "s1",
   role: null,
   status: null,
   vlan: null,
@@ -54,10 +56,15 @@ const row = (
 const plan = (may: boolean): SitePlan => ({
   site: { id: "s1", name: "Aarhus" },
   unlabelled: true,
+  blocks_more: more,
   blocks: [
     {
       ...row("p1", "10.20.0.0/18", may),
       children: [
+        row("p4", "10.20.48.0/24", may, {
+          site: { id: "s2", name: "Odense" },
+          site_id: "s2",
+        }),
         row("p2", "10.20.0.0/19", may, {
           role: { id: "r1", name: "IT", slug: "it", color: "#2563eb" } as never,
           description: "Offices",
@@ -77,6 +84,8 @@ const plan = (may: boolean): SitePlan => ({
 })
 
 let may = true
+let more = 0
+let picker: () => Promise<unknown> = () => Promise.resolve({ results: [] })
 
 function show() {
   const root = createRootRoute({
@@ -117,12 +126,15 @@ beforeAll(() => {
 })
 beforeEach(() => {
   may = true
+  more = 0
+  picker = () => Promise.resolve({ results: [] })
   apiMock.mockReset()
   apiMock.mockImplementation((path, init) => {
     if (init?.method) return Promise.resolve(row("p3", "10.20.32.0/19", true))
     if (path.includes("/site-plan/")) return Promise.resolve(plan(may))
     if (path.includes("/available/"))
       return Promise.resolve([{ cidr: "10.20.32.0/19" }])
+    if (path.includes("/prefix-roles/")) return picker()
     return Promise.resolve([])
   })
 })
@@ -151,7 +163,7 @@ it("saves a description once on Enter, and not on Escape", async () => {
   await screen.findByText("Offices")
   const edit = () =>
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Edit description" })[1]
+      screen.getAllByRole("button", { name: "Edit description" })[2]
     )
   edit()
   let input = screen.getByDisplayValue("Offices")
@@ -190,4 +202,46 @@ it("adds a child in the free space at this site", async () => {
       description: "",
     },
   ])
+})
+
+it("shows a row's role while the options load, and when they can't be read", async () => {
+  picker = () => new Promise(() => {})
+  show()
+  const cell = await screen.findByRole("combobox", {
+    name: /^Role of 10\.20\.0\.0\/19/,
+  })
+  expect(cell.textContent).toContain("IT")
+  cleanup()
+  picker = () => Promise.reject(new Error("403"))
+  show()
+  const again = await screen.findByRole("combobox", {
+    name: /^Role of 10\.20\.0\.0\/19/,
+  })
+  await waitFor(() => expect(again.textContent).toContain("IT"))
+})
+
+it("offers a child at another site that site's roles", async () => {
+  show()
+  await screen.findByText("Odense")
+  const asked = apiMock.mock.calls
+    .map(([p]) => p)
+    .filter((p) => p.includes("/prefix-roles/"))
+  expect(asked.some((p) => p.includes("usable_at=s1"))).toBe(true)
+  expect(asked.some((p) => p.includes("usable_at=s2"))).toBe(true)
+})
+
+it("links to the prefix list for the blocks past the cap", async () => {
+  more = 4900
+  show()
+  const link = await screen.findByRole("link", { name: /4.?900 more/ })
+  expect(link.getAttribute("href")).toBe("/prefixes?site=s1")
+})
+
+it("offers sizes inside a gap far smaller than its block", () => {
+  expect(childLengths({ family: 4, prefixlen: 8 }, 28)).toEqual([
+    28, 29, 30, 31, 32,
+  ])
+  expect(childLengths({ family: 4, prefixlen: 18 }, 18)[0]).toBe(19)
+  expect(childLengths({ family: 6, prefixlen: 32 }, 64)[0]).toBe(64)
+  expect(childLengths({ family: 4, prefixlen: 32 }, null)).toEqual([])
 })

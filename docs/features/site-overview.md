@@ -17,7 +17,7 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 | **Devices**, **Racks** | Those installed. |
 | **Capacity** | Rack units used of all units in its installed racks. |
 | **Arriving** | Planned devices and parts, with the late ones marked. |
-| **Address space** | Its top-level prefix blocks - the first, then **+N** - how much of them is split into smaller prefixes, and each [prefix role](prefix-crud.md#prefix-roles)'s share as a pill (*IT /19*, *OT /19*). Opens the site's [address plan](prefix-crud.md#address-plan). |
+| **Address space** | Its top-level prefix blocks - the first, then **+N** - how much of them is split into smaller prefixes, and each [prefix role](prefix-crud.md#prefix-roles)'s share as a pill (*IT /19*, *OT /19*). An address counts for its most specific labelled prefix, and each VRF is its own space. Opens the site's [address plan](prefix-crud.md#address-plan). |
 | **In stock** | Parts in the [stock pool](../dcim/stock.md). |
 | **Open alerts** | Firing alerts, less those [explained](monitoring.md) by a device that is down upstream. |
 | **Ending soon** | Support, warranty, hardware and OS dates within 90 days, as the [Lifecycle overview](lifecycle-overview.md) counts them. |
@@ -27,7 +27,8 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 Columns sort, hide and download as on other lists; **Region**, **Risk** and
 **Address space** filter. The address-space filter finds sites with **No
 address space** and those with **Unlabelled space**: block space no prefix
-role covers. A link from a dashboard limited to some sites also filters on
+role covers, IPv4 or IPv6. **Prefix role** finds the sites with space for a
+role. A link from a dashboard limited to some sites also filters on
 **Site**; untick it there to see the rest. Sites come sorted by risk, then by how many Fix first CVEs they have.
 
 A number is a link when the list it opens shows the same number. Where the

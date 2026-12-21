@@ -900,6 +900,26 @@ class PrefixIOHandler(ModelIOHandler):
     takes the allocation lock (prefix_space_views.lock_holders) before it
     is validated, as the API's create and edit do."""
 
+    def _resolve_fks(self, row, tenant, user=None, existing=None, only=None) -> dict:
+        """A role local to a site the importer does not edit is refused like
+        one that does not exist, as the API's ``role_id`` refuses it."""
+        out = super()._resolve_fks(row, tenant, user, existing, only)
+        role = out.get("role")
+        if (
+            role is not None and role.owning_site_id is not None
+            and user is not None and not user.is_superuser
+            and (existing is None or existing.role_id != role.pk)
+        ):
+            from auth_api import rbac
+            from core.effective_settings import separation_enabled
+
+            editable = rbac.editable_sites(user, tenant) if separation_enabled(tenant) else None
+            if editable is not None and role.owning_site_id not in {
+                getattr(s, "pk", s) for s in editable
+            }:
+                raise ValidationError(f"role: no prefix role matching '{row.get('role')}'.")
+        return out
+
     def lock_for_write(self, obj, old, tenant) -> None:
         from .prefix_space_views import lock_holders, parse_cidr
 

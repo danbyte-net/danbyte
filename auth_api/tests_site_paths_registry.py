@@ -1216,6 +1216,17 @@ class SiteRolePrefixRoleUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         self.assertEqual("iprole" in edit.object_types, "prefixrole" in edit.object_types)
         self.assertEqual(custom.object_types, ["device", "prefix"])
 
+    def test_viewer_without_ip_roles_gains_nothing(self):
+        view = self._role("A - site view", ["view"])
+        self._chain()
+        view.refresh_from_db()
+        self.assertIn("iprole", view.object_types)
+        view.object_types = [t for t in view.object_types if t != "iprole"]
+        view.save()
+        PREFIX_ROLES.forwards(django_apps, None)
+        view.refresh_from_db()
+        self.assertNotIn("prefixrole", view.object_types)
+
     def test_editor_that_writes_ip_roles_writes_prefix_roles(self):
         edit = self._role("B - site edit", ["view", "add", "change", "delete"])
         edit.object_types = sorted({*edit.object_types, "iprole", "status"})

@@ -83,6 +83,7 @@ const EMPTY_MON: Record<string, BulkStatusEntry> = {}
 const PREFIX_FACETS = [
   "family",
   "status",
+  "role",
   "dhcp",
   "vlan",
   "zone",

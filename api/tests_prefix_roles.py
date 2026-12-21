@@ -1,4 +1,4 @@
-"""Prefix roles and the site address plan (docs/ipam/prefixes.md#address-plan).
+"""Prefix roles and the site address plan (docs/features/prefix-crud.md#address-plan).
 
 A prefix role is global or local to a site; a prefix carries a global role or
 one of its own site's, in its own tenant. A site editor writes local roles at
@@ -8,6 +8,8 @@ overview names each site's blocks and role split from one query.
 """
 from __future__ import annotations
 
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -15,8 +17,9 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
+from api import address_plan
 from api.address_plan import nest, size_label
-from api.models import IPAddress, Prefix, PrefixRole, Site
+from api.models import VRF, IPAddress, Location, Prefix, PrefixRole, Site
 from auth_api.api import assemble_site_role
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import DeploymentSettings, Organization, Tenant
@@ -174,6 +177,116 @@ class RoleLocalityTests(_Base):
         self.assertEqual(rows["IT"]["usage_count"], 1)
 
 
+class LocationSiteTests(_Base):
+    """A location decides its prefix's site, so it decides which local roles
+    the prefix may carry."""
+
+    def setUp(self):
+        super().setUp()
+        self.la = Location.objects.create(tenant=self.tenant, site=self.a, name="LA", slug="la")
+        self.lb = Location.objects.create(tenant=self.tenant, site=self.b, name="LB", slug="lb")
+        self.p = self.prefix("10.20.0.0/18", self.a, location=self.la)
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/prefixes/{self.p.pk}/", body, format="json")
+
+    def bulk(self, **fields):
+        return self.client.post("/api/prefixes/bulk-update/", {
+            "ids": [str(self.p.pk)], "fields": fields}, format="json")
+
+    def test_single_edit_reads_the_existing_location(self):
+        res = self.patch(site_id=str(self.b.pk), role_id=str(self.lab_b.pk))
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("role_id", res.json())
+        # Moving to a location at the role's site is fine, and so is dropping
+        # the location with it.
+        res = self.patch(location_id=str(self.lb.pk), role_id=str(self.lab_b.pk))
+        self.assertEqual(res.status_code, 200, res.content)
+        res = self.patch(location_id=str(self.la.pk))
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("location_id", res.json())
+        res = self.patch(location_id=None, site_id=str(self.a.pk), role_id=str(self.lab_a.pk))
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def test_bulk_edit_reads_the_existing_location(self):
+        res = self.bulk(site_id=str(self.b.pk), role_id=str(self.lab_b.pk))
+        self.assertEqual(res.status_code, 400, res.content)
+        res = self.bulk(site_id=str(self.b.pk))
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("location", str(res.json()["site_id"]))
+        self.assertEqual(self.bulk(role_id=str(self.lab_b.pk)).status_code, 400)
+        res = self.bulk(site_id=str(self.a.pk), role_id=str(self.lab_a.pk))
+        self.assertEqual(res.status_code, 200, res.content)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.site, self.p.role), (self.a, self.lab_a))
+
+    def test_a_location_with_locally_labelled_prefixes_stays(self):
+        Prefix.objects.filter(pk=self.p.pk).update(role=self.lab_a)
+        url = f"/api/locations/{self.la.pk}/"
+        res = self.client.patch(url, {"site_id": str(self.b.pk)}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("site_id", res.json())
+        self.la.site = self.b
+        with self.assertRaises(ValidationError):
+            self.la.full_clean()
+        # Other edits, and the move once the label is global, go through.
+        self.assertEqual(self.client.patch(url, {"description": "x"}, format="json").status_code,
+                         200)
+        Prefix.objects.filter(pk=self.p.pk).update(role=self.it)
+        res = self.client.patch(url, {"site_id": str(self.b.pk)}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def test_an_unchecked_save_drops_the_other_sites_role(self):
+        Prefix.objects.filter(pk=self.p.pk).update(role=self.lab_a)
+        Location.objects.filter(pk=self.la.pk).update(site=self.b)
+        self.p.refresh_from_db()
+        self.assertEqual(self.bulk(role_id=str(self.lab_b.pk)).status_code, 400)
+        res = self.patch(description="x")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.site, self.p.role), (self.b, None))
+
+    def test_netbox_update_existing_drops_the_other_sites_role(self):
+        from integrations.tests_netbox_import import run_import
+
+        Prefix.objects.filter(pk=self.p.pk).update(role=self.lab_a, location=None)
+        kept = self.prefix("10.30.0.0/18", self.a, self.it)
+        graph = {
+            "dcim/sites": [{"id": 1, "name": "B"}],
+            "ipam/prefixes": [
+                {"id": 1, "prefix": "10.20.0.0/18", "site": {"id": 1}},
+                {"id": 2, "prefix": "10.30.0.0/18", "site": {"id": 1}},
+            ],
+        }
+        run_import(self.tenant, graph, update_existing=True)
+        self.p.refresh_from_db()
+        kept.refresh_from_db()
+        self.assertEqual((self.p.site, self.p.role), (self.b, None))
+        self.assertEqual((kept.site, kept.role), (self.b, self.it))
+
+
+class CsvRoleTests(_Base):
+    def apply(self, slug, user, site="A", cidr="10.77.0.0/24"):
+        from api.io import io_for
+
+        return io_for("prefix").apply(
+            None, {"cidr": cidr, "site": site, "role": slug}, self.tenant, user)[0]
+
+    def test_another_sites_role_reads_as_missing(self):
+        with self.assertRaises(ValidationError) as hidden:
+            self.apply("hall", self.editor)
+        with self.assertRaises(ValidationError) as missing:
+            self.apply("nope", self.editor)
+        self.assertEqual(str(hidden.exception).replace("hall", "nope"),
+                         str(missing.exception))
+        self.assertNotIn("Hall", str(hidden.exception))
+
+    def test_own_and_global_roles_import(self):
+        self.assertEqual(self.apply("lab", self.editor).role, self.lab_a)
+        self.assertEqual(self.apply("it", self.editor).role, self.it)
+        self.assertEqual(self.apply("hall", self.admin, site="B").role, self.lab_b)
+
+
 class SiteEditorTests(_Base):
     def test_editor_writes_local_roles_at_their_site_only(self):
         self.login(self.editor)
@@ -272,6 +385,13 @@ class SitePlanTests(_Base):
         grant.tenants.set([self.tenant])
         grant.sites.set([self.b])
         self.login(viewer)
+        # Neither the site nor a prefix at it: not even its name.
+        res = self.client.get(PLAN, {"site": str(self.a.pk)})
+        self.assertEqual(res.status_code, 404, res.content)
+        site_view = ObjectPermission.objects.create(name="s", object_types=["site"],
+                                                    actions=["view"])
+        site_view.users.add(viewer)
+        site_view.tenants.set([self.tenant])
         self.assertEqual(self.plan()["blocks"], [])
         res = self.client.get(PLAN, {"site": str(self.b.pk)})
         self.assertEqual([b["cidr"] for b in res.json()["blocks"]], ["10.30.0.0/18"])
@@ -292,6 +412,54 @@ class SitePlanTests(_Base):
         self.assertEqual(self.client.get(PLAN, {"site": "nope"}).status_code, 404)
         far = Site.objects.create(tenant=self.other, name="Far")
         self.assertEqual(self.client.get(PLAN, {"site": str(far.pk)}).status_code, 404)
+
+    def test_caps_blocks_and_rows_before_the_costly_reads(self):
+        for i in range(6):
+            self.prefix(f"10.40.{i}.0/24", self.a)
+        with (
+            mock.patch.object(address_plan, "MAX_BLOCKS", 3),
+            mock.patch.object(address_plan, "MAX_ROWS", 1),
+            mock.patch.object(address_plan.fs, "load_spaces",
+                              wraps=address_plan.fs.load_spaces) as load,
+        ):
+            data = self.plan()
+        self.assertEqual([b["cidr"] for b in data["blocks"]],
+                         ["10.20.0.0/18", "10.21.0.0/22", "10.40.0.0/24"])
+        self.assertEqual(data["blocks_more"], 5)
+        self.assertEqual(data["blocks"][0]["children_more"], 1)
+        # Three blocks and one child.
+        self.assertEqual(len(load.call_args.args[1]), 4)
+        self.assertEqual(self.plan()["blocks_more"], 0)
+
+    def test_a_64_holding_one_link_is_not_full(self):
+        self.prefix("2001:db8::/64", self.a)
+        self.prefix("2001:db8::/127", self.a)
+        self.prefix("2001:db8:1::/48", self.a)
+        self.prefix("2001:db8:1::/127", self.a)
+        rows = {b["cidr"]: b for b in self.plan()["blocks"]}
+        got = rows["2001:db8::/64"]
+        self.assertEqual((got["used_pct"], got["largest_free"]), (0.0, "/65"))
+        self.assertTrue(any(c["kind"] == "gap" for c in got["children"]))
+        # Above a /64 used space still rounds out, as on the prefix pages.
+        self.assertEqual(rows["2001:db8:1::/48"]["children"][1]["cidr"], "2001:db8:1:1::/64")
+
+    def test_a_host_prefix_takes_no_child(self):
+        for cidr in ("192.0.2.9/32", "2001:db8:a::1/128", "192.0.2.0/31"):
+            self.prefix(cidr, self.a)
+        rows = {b["cidr"]: b for b in self.plan()["blocks"]}
+        for cidr in ("192.0.2.9/32", "2001:db8:a::1/128"):
+            self.assertFalse(rows[cidr]["permissions"]["add_child"], cidr)
+            self.assertTrue(rows[cidr]["permissions"]["change"], cidr)
+            self.assertEqual(rows[cidr]["children"], [], cidr)
+        self.assertTrue(rows["192.0.2.0/31"]["permissions"]["add_child"])
+
+    def test_a_child_names_its_own_site(self):
+        self.prefix("10.21.0.0/24", self.b)
+        self.prefix("10.21.1.0/24")
+        kids = {c["cidr"]: c for c in self.plan()["blocks"][1]["children"]}
+        self.assertEqual(kids["10.21.0.0/24"]["site_id"], str(self.b.pk))
+        self.assertEqual(kids["10.21.0.0/24"]["site"]["name"], "B")
+        self.assertIsNone(kids["10.21.1.0/24"]["site_id"])
 
     def test_needs_prefix_view(self):
         nobody = self.user("n")
@@ -327,6 +495,43 @@ class OverviewColumnTests(_Base):
         self.prefix("10.20.0.0/19", self.a, self.it)
         self.prefix("10.20.32.0/19", self.a, self.ot)
         self.assertFalse(self.rows()["A"]["address_space"]["unlabelled"])
+
+    def space(self):
+        cache.clear()
+        return self.rows()["A"]["address_space"]
+
+    def sizes(self):
+        return [(r["name"], r["size"]) for r in self.space()["roles"]]
+
+    def test_each_vrf_is_its_own_space(self):
+        v = VRF.objects.create(tenant=self.tenant, name="V")
+        self.prefix("10.0.0.0/18", self.a, self.it)
+        other = self.prefix("10.0.0.0/18", self.a, vrf=v)
+        self.assertTrue(self.space()["unlabelled"])
+        Prefix.objects.filter(pk=other.pk).update(role=self.it)
+        got = self.space()
+        self.assertFalse(got["unlabelled"])
+        self.assertEqual((got["blocks"], got["used_pct"]), (2, 0.0))
+        self.assertEqual([r["size"] for r in got["roles"]], ["/17"])
+        self.prefix("10.0.0.0/19", self.a, self.it)
+        self.prefix("10.0.0.0/19", self.a, self.it, vrf=v)
+        self.assertEqual(self.space()["used_pct"], 50.0)
+
+    def test_an_address_counts_for_its_most_specific_role(self):
+        self.prefix("10.0.0.0/18", self.a, self.it)
+        self.prefix("10.0.0.0/19", self.a, self.ot)
+        self.assertEqual(self.sizes(), [("IT", "/19"), ("OT", "/19")])
+        self.prefix("10.0.32.0/19", self.a, self.ot)
+        self.assertEqual(self.sizes(), [("OT", "/18")])
+        self.assertFalse(self.space()["unlabelled"])
+
+    def test_unlabelled_ipv6_shows_beside_labelled_ipv4(self):
+        self.prefix("10.0.0.0/18", self.a, self.it)
+        six = self.prefix("2001:db8::/48", self.a)
+        self.assertTrue(self.space()["unlabelled"])
+        Prefix.objects.filter(pk=six.pk).update(role=self.ot)
+        self.assertFalse(self.space()["unlabelled"])
+        self.assertEqual(self.sizes(), [("IT", "/18"), ("OT", "/48")])
 
     def test_counts_follow_the_grants(self):
         self.prefix("10.20.0.0/18", self.a, self.it)

@@ -1954,18 +1954,18 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
     def _check_role(self, attrs):
         """A role is global or local to the prefix's own site (the site the
         write leaves it at: a location brings its site)."""
-        from .models import prefix_role_error
+        from .models import final_prefix_site, prefix_role_error
 
+        if not {"role", "site", "location"} & set(attrs):
+            return
         inst = self.instance
         role = attrs["role"] if "role" in attrs else getattr(inst, "role", None)
         if role is None:
             return
-        if "location" in attrs and attrs["location"] is not None and attrs["location"].site_id:
-            site_id = attrs["location"].site_id
-        elif "site" in attrs:
-            site_id = attrs["site"].pk if attrs["site"] is not None else None
-        else:
-            site_id = getattr(inst, "site_id", None)
+        site = attrs["site"] if "site" in attrs else getattr(inst, "site", None)
+        location = (attrs["location"] if "location" in attrs
+                    else getattr(inst, "location", None))
+        site_id = final_prefix_site(location, site.pk if site is not None else None)
         tenant_id = role.tenant_id
         if inst is not None:
             tenant_id = inst.tenant_id
@@ -1978,7 +1978,8 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
                 tenant_id = tenant.pk if tenant is not None else None
         err = prefix_role_error(role, tenant_id, site_id)
         if err:
-            key = "role_id" if "role" in attrs else "site_id"
+            key = ("role_id" if "role" in attrs
+                   else "site_id" if "site" in attrs else "location_id")
             raise serializers.ValidationError({key: err})
 
     def _refuse_stranding(self, cidr):
@@ -11819,6 +11820,12 @@ class LocationSerializer(StatusSerializerMixin, NumIdModelSerializer):
                 raise serializers.ValidationError(
                     {"parent_id": "Parent location must be in the same site."}
                 )
+        if self.instance is not None and site is not None:
+            from .models import location_move_error
+
+            err = location_move_error(self.instance, site.pk)
+            if err:
+                raise serializers.ValidationError({"site_id": err})
         # Short names are unique among siblings - the same site and parent -
         # on write only: two buildings may each have an "F1", and existing
         # data may already repeat one.

@@ -24,6 +24,7 @@ import {
   PREFIX_ROLE_KEYS,
   PrefixRoleSelect,
   usePrefixRoleOptions,
+  withCurrentRole,
 } from "@/components/prefix-role-select"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
@@ -72,6 +73,7 @@ export function SiteAddressPlan({ siteId }: { siteId: string }) {
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
   const blocks = q.data?.blocks ?? []
+  const more = q.data?.blocks_more ?? 0
   if (!blocks.length)
     return (
       <EmptyState title="No address blocks yet.">
@@ -83,6 +85,18 @@ export function SiteAddressPlan({ siteId }: { siteId: string }) {
       {blocks.map((b) => (
         <BlockTable key={b.id} block={b} siteId={siteId} onAdd={setAdding} />
       ))}
+      {more > 0 && (
+        <p className="text-sm text-muted-foreground">
+          and{" "}
+          <Link
+            to="/prefixes"
+            search={{ site: siteId } as never}
+            className="link"
+          >
+            {more.toLocaleString()} more
+          </Link>
+        </p>
+      )}
       {adding && (
         <AddChildDialog
           target={adding}
@@ -289,7 +303,6 @@ function usePatchPrefix(siteId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["site-plan", siteId] })
       qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
-      qc.invalidateQueries({ queryKey: ["sites", "overview"] })
       for (const queryKey of PREFIX_ROLE_KEYS)
         qc.invalidateQueries({ queryKey: [...queryKey] })
     },
@@ -302,7 +315,8 @@ function usePatchPrefix(siteId: string) {
 
 function RoleCell({ row, siteId }: { row: SitePlanPrefixRow; siteId: string }) {
   const editable = row.permissions.change
-  const roles = usePrefixRoleOptions(editable ? siteId : null)
+  // The row's own site: a child here can belong to another one.
+  const roles = usePrefixRoleOptions(row.site_id, editable)
   const patch = usePatchPrefix(siteId)
   if (!editable)
     return row.role ? (
@@ -314,7 +328,7 @@ function RoleCell({ row, siteId }: { row: SitePlanPrefixRow; siteId: string }) {
     <Combobox
       value={row.role?.id ?? null}
       onChange={(v) => patch.mutate({ id: row.id, body: { role_id: v } })}
-      options={(roles.data ?? []).map((r) => ({
+      options={withCurrentRole(roles.data, row.role).map((r) => ({
         value: r.id,
         label: r.name,
         color: r.color,
@@ -403,14 +417,19 @@ function DescriptionCell({
   )
 }
 
-/** Prefix lengths a child of `parent` may take: one to sixteen bits longer,
- * up to the family's width. */
-function childLengths(parent: SitePlanPrefixRow): number[] {
+/** Prefix lengths a child of `parent` may take, inside a gap of `gapLen` when
+ * one was picked: sixteen sizes from the largest that fits. */
+export function childLengths(
+  parent: Pick<SitePlanPrefixRow, "family" | "prefixlen">,
+  gapLen: number | null
+): number[] {
   const width = parent.family === 4 ? 32 : 128
-  const out: number[] = []
-  const last = Math.min(width, parent.prefixlen + 16)
-  for (let n = parent.prefixlen + 1; n <= last; n++) out.push(n)
-  return out
+  const first = Math.max(parent.prefixlen + 1, gapLen ?? 0)
+  const last = Math.min(width, first + 15)
+  return Array.from(
+    { length: Math.max(0, last - first + 1) },
+    (_, i) => first + i
+  )
 }
 
 function AddChildDialog({
@@ -427,12 +446,8 @@ function AddChildDialog({
   const saveObject = useSaveObject({ stay: true })
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const gapLen = gap ? Number(gap.split("/")[1]) : null
-  const lengths = childLengths(parent).filter(
-    (n) => gapLen === null || n >= gapLen
-  )
-  const [length, setLength] = useState<number>(
-    gapLen ?? (lengths.length ? lengths[0] : parent.prefixlen + 1)
-  )
+  const lengths = childLengths(parent, gapLen)
+  const [length, setLength] = useState<number>(lengths[0])
   const [roleId, setRoleId] = useState<string | null>(null)
   const [description, setDescription] = useState("")
   const [cidr, setCidr] = useState<string | null>(null)
@@ -471,8 +486,9 @@ function AddChildDialog({
       toast.success(`Created ${p.cidr}`)
       qc.invalidateQueries({ queryKey: ["site-plan", siteId] })
       qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["sites", "overview"] })
+      qc.invalidateQueries({ queryKey: ["prefix-next-free"] })
+      for (const queryKey of PREFIX_ROLE_KEYS)
+        qc.invalidateQueries({ queryKey: [...queryKey] })
       onClose()
     },
     onError: (err) => {
