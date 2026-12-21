@@ -531,7 +531,7 @@ service (see [Docker](docker.md#the-scheduler)). The schedule itself is
 
 The scheduler loads Django once and forks a child for each run. Before 0.22
 each job was a systemd timer that started its own Python and Django - about
-1.5 s of CPU per run before the job did anything, and around 500 start-ups an
+1.5 s of CPU per run before the job did anything, and close to 800 start-ups an
 hour on a full install, all landing on the same minute boundaries. A fork costs a
 few milliseconds.
 
