@@ -395,6 +395,8 @@ const ROWS: Row[] = [
   ["servicenow-columns", "ServiceNow · Columns", "Integrations", null, sub],
   ["servicenow-changes", "ServiceNow · Review", "Integrations", null, sub],
   ["servicenow-links", "ServiceNow · Linked records", "Integrations", null, sub],
+  ["servicenow-field-map", "ServiceNow · Field map", "Integrations", null, sub],
+  ["servicenow-field-plan", "ServiceNow · Custom fields", "Integrations", null, sub],
   ["servicenow-models", "ServiceNow · Unmatched models", "Integrations", null, sub],
   ["servicenow-locations", "ServiceNow setup · Sites", "Integrations", null, sub],
   ["servicenow-preview", "ServiceNow setup · Preview", "Integrations", null, sub],
