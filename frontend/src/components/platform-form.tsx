@@ -26,6 +26,7 @@ import {
   lifecyclePayload,
 } from "@/components/lifecycle-fields"
 import { useSaveObject } from "@/lib/save-object"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 
 export interface PlatformFormProps {
   platform?: Platform
@@ -75,6 +76,7 @@ export function PlatformForm({
   )
   const [cpeTemplate, setCpeTemplate] = useState(platform?.cpe_template ?? "")
   const [description, setDescription] = useState(platform?.description ?? "")
+  const scope = useScopeState(isEdit)
   const [lifecycle, setLifecycle] = useState(lifecycleFormValue(platform))
   const [tagIds, setTagIds] = useState<number[]>(
     platform?.tags?.map((t) => t.id) ?? []
@@ -138,6 +140,7 @@ export function PlatformForm({
         description: description.trim(),
         tag_ids: tagIds,
         ...lifecyclePayload(lifecycle),
+        ...scope.payload,
       }
       return saveObject<Platform>({
         objectType: "api.platform",
@@ -191,6 +194,13 @@ export function PlatformForm({
             error={fieldErrors.slug}
           />
         </div>
+        {scope.show && (
+          <ScopeField
+            value={scope.scope}
+            onChange={scope.setScope}
+            error={fieldErrors.owning_site_id}
+          />
+        )}
         <div className="grid gap-3 @md:grid-cols-2">
           <FormCombobox
             label="Group"

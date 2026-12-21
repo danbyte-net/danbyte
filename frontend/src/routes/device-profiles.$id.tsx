@@ -15,6 +15,11 @@ import type {
 import { apiErrorToast } from "@/lib/api-toast"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
+import {
+  LocalCopyButton,
+  ScopeBadges,
+  useCatalogScope,
+} from "@/components/local-catalog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { QueryError } from "@/components/query-error"
@@ -75,7 +80,7 @@ function Body({ profile: p }: { profile: DeviceProfile }) {
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<DeviceProfile | null>(null)
   const goBack = useCallback(() => nav({ to: "/device-profiles" }), [nav])
-  const { canDo } = useMe()
+  const scope = useCatalogScope(p, "deviceprofile")
   const { canAssign, canAddDevice } = useProfileAddRights(p)
   const [assigning, setAssigning] = useState(false)
   const openAssign = useCallback(() => setAssigning(true), [])
@@ -87,27 +92,44 @@ function Body({ profile: p }: { profile: DeviceProfile }) {
       title={p.name}
       presence={{ type: "deviceprofile", id: p.id }}
       edit={
-        canDo("deviceprofile", "change") && (
+        scope.canChange && (
           <EditButton to="/device-profiles/$id/edit" params={{ id: p.id }} />
         )
       }
       add={canAddDevice && <AddDeviceButton profileId={p.id} />}
       actions={
-        canAssign && (
-          <Button variant="outline" size="sm" onClick={openAssign}>
-            <Plus className="h-3.5 w-3.5" />{" "}
-            {p.applies_to_devices ? "Assign devices" : "Assign VMs"}
-          </Button>
-        )
+        <>
+          {/* A global profile a site editor can't change: their copy. */}
+          {scope.canCopy && (
+            <LocalCopyButton
+              endpoint={PROFILES_ENDPOINT}
+              entry={p}
+              detailTo="/device-profiles/$id"
+              invalidate={[["device-profiles"], ["device-profiles-picker"]]}
+            />
+          )}
+          {canAssign && (
+            <Button variant="outline" size="sm" onClick={openAssign}>
+              <Plus className="h-3.5 w-3.5" />{" "}
+              {p.applies_to_devices ? "Assign devices" : "Assign VMs"}
+            </Button>
+          )}
+        </>
       }
       remove={
-        canDo("deviceprofile", "delete") && (
-          <DeleteButton onClick={() => setDeleting(p)} />
-        )
+        scope.canRemove && <DeleteButton onClick={() => setDeleting(p)} />
       }
       hero={
         <DetailHero
           title={p.name}
+          badges={
+            <ScopeBadges
+              row={p}
+              slug="deviceprofile"
+              promoteUrl={`${PROFILES_ENDPOINT}${p.id}/promote/`}
+              invalidate={[["device-profiles"], ["device-profile", p.id]]}
+            />
+          }
           subtitle={<span className="font-mono">{p.slug}</span>}
           description={p.description}
         />
@@ -543,15 +565,19 @@ export function AssignedObjects({
 
 /** The profiles that inherit from this one. */
 function Children({ profileId }: { profileId: string }) {
-  const { humanIds } = useMe()
+  const { humanIds, siteSeparation } = useMe()
   const q = useQuery({
     queryKey: ["device-profiles", "children", profileId],
     queryFn: () =>
       apiAll<DeviceProfile>(`${PROFILES_ENDPOINT}?parent=${profileId}`),
   })
   const columns = useMemo(
-    () => buildDeviceProfileColumns<DeviceProfile>({ humanIds }),
-    [humanIds]
+    () =>
+      buildDeviceProfileColumns<DeviceProfile>({
+        humanIds,
+        scope: siteSeparation,
+      }),
+    [humanIds, siteSeparation]
   )
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />

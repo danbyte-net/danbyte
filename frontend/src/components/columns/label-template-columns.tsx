@@ -6,16 +6,18 @@ import { SortHeader, selectionColumn } from "@/components/data-table"
 import { TimeCell } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { scopeColumn } from "@/components/local-catalog"
 
 // The one source of truth for "a table of label templates" -
 // /label-templates builds here. Templates edit in a dialog, so the name
 // opens it through `onOpen` rather than a link.
 
 export type LabelTemplateColumnId =
-  "name" | "object_type" | "size" | "qr" | "default" | "updated"
+  "name" | "scope" | "object_type" | "size" | "qr" | "default" | "updated"
 
 const CANONICAL_ORDER: LabelTemplateColumnId[] = [
   "name",
+  "scope",
   "object_type",
   "size",
   "qr",
@@ -29,8 +31,12 @@ export interface LabelTemplateColumnOpts<
   omit?: LabelTemplateColumnId[]
   /** Leading checkbox column for bulk selection. */
   selection?: boolean
+  /** Global / Local column - gate on `useMe().siteSeparation`. */
+  scope?: boolean
   /** The name opens the template's editor. */
   onOpen?: (row: T) => void
+  /** Rows whose name opens the editor (default: all). */
+  canOpen?: (row: T) => boolean
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -39,7 +45,9 @@ export function buildLabelTemplateColumns<
   T extends LabelTemplate = LabelTemplate,
 >(opts: LabelTemplateColumnOpts<T> = {}): ColumnDef<T, unknown>[] {
   const omit = new Set(opts.omit ?? [])
+  if (!opts.scope) omit.add("scope")
   const onOpen = opts.onOpen
+  const canOpen = opts.canOpen ?? (() => true)
 
   const byId: Record<LabelTemplateColumnId, () => ColumnDef<T, unknown>> = {
     name: () => ({
@@ -47,7 +55,7 @@ export function buildLabelTemplateColumns<
       accessorFn: (r) => r.name,
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) =>
-        onOpen ? (
+        onOpen && canOpen(row.original) ? (
           <button
             type="button"
             className="link font-medium"
@@ -59,6 +67,7 @@ export function buildLabelTemplateColumns<
           <span className="font-medium">{row.original.name}</span>
         ),
     }),
+    scope: () => scopeColumn<T>(),
     object_type: () => ({
       id: "object_type",
       header: "Object type",

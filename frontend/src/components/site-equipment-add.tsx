@@ -10,6 +10,8 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { expandNameRange, withNameCount } from "@/lib/name-range"
+import { scopedOptions } from "@/lib/locality"
+import { useMe } from "@/lib/use-me"
 import {
   useEquipmentChanged,
   useSiteRacks,
@@ -59,6 +61,7 @@ export function AddPlannedDialog({
   const [name, setName] = useState("")
   const [count, setCount] = useState("1")
   const [roleId, setRoleId] = useState<string | null>(null)
+  const { siteSeparation } = useMe()
   const [statusPick, setStatusPick] = useState<string | null | undefined>()
   const [expectedOn, setExpectedOn] = useState("")
   const [orderRef, setOrderRef] = useState("")
@@ -244,12 +247,12 @@ export function AddPlannedDialog({
                 hint="optional"
                 value={roleId}
                 onChange={setRoleId}
-                options={(roles.data?.results ?? []).map((r) => ({
-                  value: r.id,
-                  label: r.name,
-                  color: r.color,
-                  badge: true,
-                }))}
+                options={scopedOptions(
+                  roles.data?.results ?? [],
+                  siteId,
+                  siteSeparation,
+                  (r) => ({ color: r.color, badge: true })
+                )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"

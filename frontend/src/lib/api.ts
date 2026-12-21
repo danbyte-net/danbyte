@@ -2619,11 +2619,15 @@ export interface DeviceRole {
   tags: Tag[]
   device_count: number
   vm_count: number
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }
 
 export interface DeviceRoleWritePayload {
+  owning_site_id?: string | null
   is_patch_panel?: boolean
   has_fov?: boolean
   topology_photo_size?: "" | TopologyPhotoSize
@@ -2642,6 +2646,8 @@ export interface DeviceRoleOption {
   name: string
   slug: string
   color: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 // ─── DCIM: platforms ────────────────────────────────────────────────────────
@@ -2698,6 +2704,9 @@ export interface Platform extends LifecycleInfo, EffectiveOsDates {
   device_count: number
   /** Virtual machines running this platform. */
   vm_count: number
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }
@@ -2923,6 +2932,8 @@ export interface DeviceProfileMini {
   color: string
   /** Names from the root, " / " between them. */
   path: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 export type DeviceProfileSectionKind =
@@ -2953,6 +2964,7 @@ export interface DeviceProfile extends DeviceProfileMini {
   /** Devices and VMs the reader may view. */
   assignment_count: number
   child_count: number
+  permissions?: ObjectPerms
   /** Detail only: the sections with the parents applied. */
   effective: Record<
     DeviceProfileSectionKind,
@@ -3280,6 +3292,7 @@ export interface EolSuggestion {
 }
 
 export interface PlatformWritePayload {
+  owning_site_id?: string | null
   name: string
   slug?: string
   group_id?: string | null
@@ -3304,6 +3317,8 @@ export interface PlatformOption {
   id: string
   name: string
   slug: string
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
 }
 
 // ─── DCIM: rack roles / racks ───────────────────────────────────────────────
@@ -10702,6 +10717,9 @@ export interface LabelTemplate {
   role_ids: string[]
   device_types_detail: { id: string; name: string }[]
   roles_detail: { id: string; name: string }[]
+  /** Local to this site under enhanced site separation; null = global. */
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
   created_at: string
   updated_at: string
 }

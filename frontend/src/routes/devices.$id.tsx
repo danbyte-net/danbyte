@@ -473,6 +473,7 @@ function Body({ device: d }: { device: Device }) {
             ids={[d.id]}
             deviceTypeId={d.device_type?.id}
             roleId={d.role?.id}
+            siteId={d.site?.id}
           />
         </>
       }

@@ -149,7 +149,9 @@ templates for their own site and changes only those; a global template offers
 targets only global device types and roles or its own site's.
 
 **Default** is per scope: a site's local default and the global default can
-both exist, and a site's own default is listed first. Promoting or re-homing a
+both exist, and a site's own default is listed first. A device's or rack's
+**Print label** menu offers global templates and its site's own, each local
+one with its badge. Promoting or re-homing a
 template clears its default flag, so it never replaces another scope's default
 by itself.
 

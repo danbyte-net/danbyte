@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  defaultScope,
+  quickAddScope,
+  scopedOptions,
+  usableAt,
+  usableByScope,
+} from "@/lib/locality"
+
+const A = { id: "a", name: "Aarhus" }
+const B = { id: "b", name: "Berlin" }
+const rows = [
+  { id: "g", name: "Core", owning_site: null },
+  { id: "la", name: "Core (Aarhus)", owning_site: A },
+  { id: "lb", name: "Core (Berlin)", owning_site: B },
+]
+
+describe("locality", () => {
+  it("offers global rows plus the object's site under separation", () => {
+    expect(usableAt(rows, "a", true).map((r) => r.id)).toEqual(["g", "la"])
+    expect(usableAt(rows, "a", false)).toHaveLength(3)
+    expect(usableAt(rows, null, true)).toHaveLength(3)
+  })
+
+  it("lets a global entry name only global ones", () => {
+    expect(usableByScope(rows, null, true).map((r) => r.id)).toEqual(["g"])
+    expect(usableByScope(rows, "b", true).map((r) => r.id)).toEqual(["g", "lb"])
+    expect(usableByScope(rows, null, false)).toHaveLength(3)
+  })
+
+  it("groups local options first under their site", () => {
+    const opts = scopedOptions(rows, "a", true)
+    expect(opts.map((o) => [o.value, o.group])).toEqual([
+      ["la", "Local - Aarhus"],
+      ["g", "Global"],
+    ])
+    // No headings while every option is global.
+    expect(scopedOptions(rows, "x", true)).toEqual([
+      { value: "g", label: "Core", group: undefined },
+    ])
+  })
+
+  it("lands a site editor's quick-add at the object's site", () => {
+    expect(quickAddScope("a", true, ["a"])).toEqual({ owning_site_id: "a" })
+    expect(quickAddScope("a", true, "all")).toEqual({})
+    expect(quickAddScope("a", false, ["a"])).toEqual({})
+    expect(quickAddScope("b", true, ["a"])).toEqual({})
+  })
+
+  it("starts a site editor's new entry at their site", () => {
+    expect(defaultScope(true, ["a", "b"])).toBe("a")
+    expect(defaultScope(true, "all")).toBeNull()
+    expect(defaultScope(false, ["a"])).toBeNull()
+  })
+})

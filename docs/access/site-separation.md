@@ -239,9 +239,12 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
   sites offered from `GET …/copy-sites/`).
 - **Forms**: an add form shows **Scope** - the user's own site preselected
   for a site editor (locked when they have one), **Global** first for head
-  office. Lists show the **Scope** column, and the role and platform pickers
-  in device and VM forms offer only global entries and the device's site's
-  own (`?usable_at=<site id>`).
+  office. Lists show the **Scope** column; a global entry a site editor
+  can't change reads **Read only** on its page and offers **Make a local
+  copy** where Edit would be. The role and platform pickers in device and VM
+  forms offer global entries and the device's site's own, its own listed
+  first under **Local - \<site\>**; the API takes `?usable_at=<site id>` for
+  the same filter on these catalogs and the other local ones.
 - VLANs use their existing *site* field as locality: HQ pushes site-less
   (shared) VLANs everyone can read; sites create their own.
 

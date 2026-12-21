@@ -11,7 +11,8 @@ import { SafeBulkDeleteBar } from "@/components/safe-bulk-delete-bar"
 import { useUrlTableFilters } from "@/components/table-filters"
 import { DeviceProfileDeleteDialog } from "@/components/device-profile-delete-dialog"
 import { buildDeviceProfileColumns } from "@/components/columns/device-profile-columns"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
+import { copyable, LocalCopyRowButton } from "@/components/local-catalog"
 import { useUrlSearch } from "@/lib/url-filters"
 
 // Device profiles: a use case described once and given to devices and VMs.
@@ -24,10 +25,11 @@ export function DeviceProfilesPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<DeviceProfile | null>(null)
   const [selected, setSelected] = useState<DeviceProfile[]>([])
-  const { canDo, humanIds } = useMe()
+  const { canDo, humanIds, siteSeparation } = useMe()
   const canAdd = canDo("deviceprofile", "add")
   const canEdit = canDo("deviceprofile", "change")
   const canDelete = canDo("deviceprofile", "delete")
+  const canAddLocal = siteSeparation && canAdd
 
   const query = useQuery({
     queryKey: ["device-profiles", q],
@@ -43,15 +45,26 @@ export function DeviceProfilesPage() {
       buildDeviceProfileColumns<DeviceProfile>({
         selection: canDelete,
         humanIds,
+        scope: siteSeparation,
         actions: {
           editTo: "/device-profiles/$id/edit",
           editParams: (p) => ({ id: p.id }),
-          canEdit: () => canEdit,
+          canEdit: (p) => objCan(p, "change", canEdit),
           onDelete,
-          canDelete: () => canDelete,
+          canDelete: (p) => objCan(p, "delete", canDelete),
+          // A global profile a site editor can't change: copy it instead.
+          extra: (p) =>
+            copyable(p, objCan(p, "change", canEdit), canAddLocal) ? (
+              <LocalCopyRowButton
+                endpoint="/api/device-profiles/"
+                entry={p}
+                detailTo="/device-profiles/$id"
+                invalidate={[["device-profiles"], ["device-profiles-picker"]]}
+              />
+            ) : null,
         },
       }),
-    [onDelete, canEdit, canDelete, humanIds]
+    [onDelete, canEdit, canDelete, humanIds, siteSeparation, canAddLocal]
   )
   const {
     rail,

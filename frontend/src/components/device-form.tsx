@@ -102,6 +102,7 @@ import {
 } from "@/components/topology/diagram/card-lines-dialog"
 import { inheritedCardLines } from "@/components/topology/diagram/card-lines"
 import { useMe } from "@/lib/use-me"
+import { quickAddScope, scopedOptions } from "@/lib/locality"
 import {
   ScanExemptField,
   useScanExemptDraft,
@@ -168,7 +169,7 @@ export function DeviceForm({
   onSavedMany,
   onCancel,
 }: DeviceFormProps) {
-  const { canDo } = useMe()
+  const { canDo, siteSeparation, editableSites } = useMe()
   const isEdit = !!device
   // Read cloneable field values from the edit object or the clone seed; identity
   // and placement fields deliberately read from `device` only, so a clone starts
@@ -864,11 +865,12 @@ export function DeviceForm({
                 hint="optional"
                 value={roleId}
                 onChange={setRoleId}
-                options={(roles.data?.results ?? []).map((r) => ({
-                  value: r.id,
-                  label: r.name,
-                  color: r.color,
-                }))}
+                options={scopedOptions(
+                  roles.data?.results ?? [],
+                  siteId,
+                  siteSeparation,
+                  (r) => ({ color: r.color })
+                )}
                 noneLabel="No role"
                 placeholder="Select a role…"
                 searchPlaceholder="Search roles…"
@@ -878,6 +880,7 @@ export function DeviceForm({
                   <QuickAddDialog
                     title="New device role"
                     endpoint="/api/device-roles/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[
                       { name: "name", label: "Name", required: true },
                       {
@@ -900,10 +903,11 @@ export function DeviceForm({
                 hint="optional"
                 value={platformId}
                 onChange={setPlatformId}
-                options={(platforms.data?.results ?? []).map((p) => ({
-                  value: p.id,
-                  label: p.name,
-                }))}
+                options={scopedOptions(
+                  platforms.data?.results ?? [],
+                  siteId,
+                  siteSeparation
+                )}
                 noneLabel="No platform"
                 placeholder="Select a platform…"
                 searchPlaceholder="Search platforms…"
@@ -913,6 +917,7 @@ export function DeviceForm({
                   <QuickAddDialog
                     title="New platform"
                     endpoint="/api/platforms/"
+                    fixed={quickAddScope(siteId, siteSeparation, editableSites)}
                     fields={[{ name: "name", label: "Name", required: true }]}
                     onCreated={(p) => {
                       qc.invalidateQueries({ queryKey: ["platforms-picker"] })

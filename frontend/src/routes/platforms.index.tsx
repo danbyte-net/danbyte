@@ -13,7 +13,8 @@ import { useUrlTableFilters } from "@/components/table-filters"
 import { ListPageShell } from "@/components/list-page-shell"
 import { PlatformDeleteDialog } from "@/components/platform-delete-dialog"
 import { SafeBulkEditBar } from "@/components/safe-bulk-edit-bar"
-import { useMe } from "@/lib/use-me"
+import { objCan, useMe } from "@/lib/use-me"
+import { copyable, LocalCopyRowButton } from "@/components/local-catalog"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/platforms/")({
@@ -24,11 +25,12 @@ function PlatformsPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<Platform | null>(null)
   const [selected, setSelected] = useState<Platform[]>([])
-  const { canDo, humanIds } = useMe()
+  const { canDo, humanIds, siteSeparation } = useMe()
   const canAdd = canDo("platform", "add")
   const canEdit = canDo("platform", "change")
   const canDelete = canDo("platform", "delete")
   const selectable = canEdit || canDelete
+  const canAddLocal = siteSeparation && canAdd
 
   const query = useQuery({
     queryKey: ["platforms", q],
@@ -47,15 +49,35 @@ function PlatformsPage() {
         selection: selectable,
         humanIds,
         eol: eolOn,
+        scope: siteSeparation,
         actions: {
           editTo: "/platforms/$id/edit",
           editParams: (p) => ({ id: p.id }),
-          canEdit: () => canEdit,
+          canEdit: (p) => objCan(p, "change", canEdit),
           onDelete: handleDelete,
-          canDelete: () => canDelete,
+          canDelete: (p) => objCan(p, "delete", canDelete),
+          // A global platform a site editor can't change: copy it instead.
+          extra: (p) =>
+            copyable(p, objCan(p, "change", canEdit), canAddLocal) ? (
+              <LocalCopyRowButton
+                endpoint="/api/platforms/"
+                entry={p}
+                detailTo="/platforms/$id"
+                invalidate={[["platforms"], ["platforms-picker"]]}
+              />
+            ) : null,
         },
       }),
-    [handleDelete, canEdit, canDelete, selectable, humanIds, eolOn]
+    [
+      handleDelete,
+      canEdit,
+      canDelete,
+      selectable,
+      humanIds,
+      eolOn,
+      siteSeparation,
+      canAddLocal,
+    ]
   )
   const {
     rail,

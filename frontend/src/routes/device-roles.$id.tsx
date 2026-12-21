@@ -12,6 +12,7 @@ import { TimeCell } from "@/components/cells/time-ago"
 import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
+import { Loading } from "@/components/loading"
 import { DeviceRoleDeleteDialog } from "@/components/device-role-delete-dialog"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -21,6 +22,11 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { SnmpBindingControl } from "@/components/snmp-binding-control"
 import { useMe } from "@/lib/use-me"
+import {
+  LocalCopyButton,
+  ScopeBadges,
+  useCatalogScope,
+} from "@/components/local-catalog"
 
 export const Route = createFileRoute("/device-roles/$id")({
   component: DeviceRoleDetail,
@@ -32,8 +38,7 @@ function DeviceRoleDetail() {
     queryKey: ["device-role", id],
     queryFn: () => api<DeviceRole>(`/api/device-roles/${id}/`),
   })
-  if (q.isLoading)
-    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+  if (q.isLoading) return <Loading />
   if (q.isError)
     return (
       <div className="p-6">
@@ -51,7 +56,8 @@ function Body({ role: r }: { role: DeviceRole }) {
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<DeviceRole | null>(null)
   const goBack = useCallback(() => nav({ to: "/device-roles" }), [nav])
-  const { canDo } = useMe()
+  const scope = useCatalogScope(r, "devicerole")
+  const invalidate = [["device-roles"], ["device-role", r.id]] as const
 
   return (
     <DetailShell
@@ -60,14 +66,23 @@ function Body({ role: r }: { role: DeviceRole }) {
       title={r.name}
       presence={{ type: "devicerole", id: r.id }}
       edit={
-        canDo("devicerole", "change") && (
+        scope.canChange && (
           <EditButton to="/device-roles/$id/edit" params={{ id: r.id }} />
         )
       }
-      remove={
-        canDo("devicerole", "delete") && (
-          <DeleteButton onClick={() => setDeleting(r)} />
+      actions={
+        // A global role a site editor can't change: their site's own copy.
+        scope.canCopy && (
+          <LocalCopyButton
+            endpoint="/api/device-roles/"
+            entry={r}
+            detailTo="/device-roles/$id"
+            invalidate={[["device-roles"], ["device-roles-picker"]]}
+          />
         )
+      }
+      remove={
+        scope.canRemove && <DeleteButton onClick={() => setDeleting(r)} />
       }
       hero={
         <>
@@ -79,6 +94,14 @@ function Body({ role: r }: { role: DeviceRole }) {
                 icon={<NamedIcon name={r.icon} />}
               />
             }
+            badges={
+              <ScopeBadges
+                row={r}
+                slug="devicerole"
+                promoteUrl={`/api/device-roles/${r.id}/promote/`}
+                invalidate={invalidate}
+              />
+            }
             description={r.description}
           />
 
@@ -88,7 +111,7 @@ function Body({ role: r }: { role: DeviceRole }) {
               <SnmpBindingControl
                 scope="device_role"
                 objectId={r.id}
-                canEdit={canDo("devicerole", "change")}
+                canEdit={scope.canChange}
               />
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground">

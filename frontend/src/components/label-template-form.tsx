@@ -11,6 +11,9 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { labelDocument } from "@/lib/label-render"
+import { usableByScope } from "@/lib/locality"
+import { useMe } from "@/lib/use-me"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 import { IdMultiSelect } from "@/components/cells/id-multi-select"
 import { Button } from "@/components/ui/button"
 import {
@@ -110,7 +113,12 @@ const MM_PX = 96 / 25.4
 
 type Draft = Omit<
   LabelTemplate,
-  "id" | "object_type_label" | "created_at" | "updated_at"
+  | "id"
+  | "object_type_label"
+  | "created_at"
+  | "updated_at"
+  | "owning_site"
+  | "permissions"
 >
 
 const BLANK: Draft = {
@@ -166,24 +174,35 @@ export function LabelTemplateFormDialog({
         ]
   )
   const [fieldSearch, setFieldSearch] = useState("")
+  const { siteSeparation } = useMe()
+  const scope = useScopeState(!!template)
+  // The site this template is local to (null: global) - which device types
+  // and roles it may target.
+  const home = template ? (template.owning_site?.id ?? null) : scope.scope
 
   // Optional device/VM targeting is only meaningful for those types.
   const canTarget =
     d.object_type === "device" || d.object_type === "virtualmachine"
+  const dtUsableAt = siteSeparation && home ? `&usable_at=${home}` : ""
   const dtOptQ = useQuery({
-    queryKey: ["device-types-picker"],
+    queryKey: ["device-types-picker", dtUsableAt],
     queryFn: () =>
       api<Paginated<{ id: string; name: string; model?: string }>>(
-        "/api/device-types/?picker=1&page_size=500"
+        `/api/device-types/?picker=1&page_size=500${dtUsableAt}`
       ),
     enabled: open && canTarget && d.object_type === "device",
   })
   const roleOptQ = useQuery({
     queryKey: ["device-roles-picker"],
     queryFn: () =>
-      api<Paginated<{ id: string; name: string; color?: string }>>(
-        "/api/device-roles/?picker=1&page_size=500"
-      ),
+      api<
+        Paginated<{
+          id: string
+          name: string
+          color?: string
+          owning_site?: { id: string; name: string } | null
+        }>
+      >("/api/device-roles/?picker=1&page_size=500"),
     enabled: open && canTarget,
   })
   const dtOptions = (dtOptQ.data?.results ?? []).map((o) => ({
@@ -191,7 +210,11 @@ export function LabelTemplateFormDialog({
     // The picker list carries the type's name; `model` is a part number.
     name: o.name || o.model || "",
   }))
-  const roleOptions = (roleOptQ.data?.results ?? []).map((o) => ({
+  const roleOptions = usableByScope(
+    roleOptQ.data?.results ?? [],
+    home,
+    siteSeparation
+  ).map((o) => ({
     id: o.id,
     name: o.name,
     color: o.color ?? null,
@@ -285,7 +308,7 @@ export function LabelTemplateFormDialog({
           })
         : api("/api/label-templates/", {
             method: "POST",
-            body: JSON.stringify(d),
+            body: JSON.stringify({ ...d, ...scope.payload }),
           }),
     onSuccess: () => {
       toast.success(
@@ -333,6 +356,20 @@ export function LabelTemplateFormDialog({
                     onChange={(v) => set("name", v)}
                     required
                   />
+                  {scope.show && (
+                    <ScopeField
+                      value={scope.scope}
+                      onChange={(v) => {
+                        scope.setScope(v)
+                        // Targets chosen for another scope may not apply here.
+                        setD((prev) => ({
+                          ...prev,
+                          device_type_ids: [],
+                          role_ids: [],
+                        }))
+                      }}
+                    />
+                  )}
                   <FormSelect
                     label="Object type"
                     value={d.object_type}
