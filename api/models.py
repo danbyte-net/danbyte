@@ -7741,6 +7741,14 @@ class DeviceRole(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin)
         related_name="+",
         help_text="Default config template for devices with this role.",
     )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
     description = models.TextField(blank=True)
 
     class Meta:
@@ -7837,6 +7845,14 @@ class Platform(NumIdMixin, TimestampedModel, LifecycleMixin, TaggableMixin):
     )
     cpe_template = models.CharField(
         max_length=255, blank=True, default="", db_default="", validators=[validate_cpe],
+    )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
     )
     description = models.TextField(blank=True)
 
@@ -10964,6 +10980,14 @@ class LabelTemplate(NumIdMixin, TimestampedModel):
     roles = models.ManyToManyField(
         "DeviceRole", blank=True, related_name="label_templates"
     )
+    # Local to a site or global under enhanced site separation
+    # (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
     created_by = models.ForeignKey(
         "auth.User", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
@@ -10998,11 +11022,14 @@ class LabelTemplate(NumIdMixin, TimestampedModel):
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
-        # One default per (tenant, object_type): marking this default demotes any
-        # sibling, so print never has to choose between two "Default" templates.
+        # One default per (tenant, object_type) and scope: marking this default
+        # demotes a sibling of the same scope - a global template demotes the
+        # global default, a site's local one that site's local default - so a
+        # site never changes a global row or another site's by this.
         if self.is_default:
             LabelTemplate.objects.filter(
-                tenant=self.tenant, object_type=self.object_type, is_default=True
+                tenant=self.tenant, object_type=self.object_type, is_default=True,
+                owning_site_id=self.owning_site_id,
             ).exclude(pk=self.pk).update(is_default=False)
 
 

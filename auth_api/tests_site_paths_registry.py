@@ -247,6 +247,7 @@ MODULE_TYPE_LOCALITY = importlib.import_module(
     "auth_api.migrations.0060_site_roles_module_type_locality"
 )
 DELIVERIES = importlib.import_module("auth_api.migrations.0063_site_roles_deliveries")
+LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0066_site_roles_local_catalogs")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -370,7 +371,7 @@ class SiteRoleUpgradeTests(TestCase):
         )
         self.assertEqual(
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
-            | MODULE_TYPE_LOCALITY.CATALOG_TYPES,
+            | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 

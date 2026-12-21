@@ -103,11 +103,19 @@ DEVICE_ROWS = (
     ("routing.EIGRPInstance", "device", "EIGRP {}", "asn"),
     ("routing.LDPInstance", "device", "LDP", None),
     ("routing.VTEP", "device", "VTEP", None),
+    # A marker linked to a moving device follows it; its role may be local.
+    ("api.SiteMarker", "device", "site marker {}", "label"),
+    # A device profile on a moving device; a site's local profile stays there.
+    ("profiles.DeviceProfileAssignment", "device", "profile {}", "profile__name"),
+    # A device's exception names no platform (its check constraint); listed
+    # so a new catalog key on it can't go unchecked.
+    ("vulnerabilities.VulnerabilityException", "device", "exception {}", "cve__vuln_id"),
 )
 # How a catalog is called in a reason; any other uses its verbose name.
 CATALOG_NOUNS = {
     "devicetype": "device type", "moduletype": "module type", "status": "status", "vrf": "VRF", "iprole": "IP role",
     "manufacturer": "manufacturer", "zone": "zone", "routetarget": "route target",
+    "devicerole": "device role", "platform": "platform",
 }
 # A long list of one kind stops here and says how many more.
 PER_KIND = 25

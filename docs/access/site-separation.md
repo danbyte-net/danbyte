@@ -201,8 +201,10 @@ global plan.
 ## Local vs global catalog entries
 
 Catalogs - tags, device types, module types, manufacturers, statuses, IP
-roles, VRFs, route targets, custom fields, [zones](../models/zone.md) - are
-shared per tenant. Component templates take the locality of their device or
+roles, VRFs, route targets, custom fields, [zones](../models/zone.md), device
+roles, platforms, [device profiles](../features/device-profiles.md#local-and-global-profiles)
+and [label templates](../features/label-templates.md#local-and-global-templates) -
+are shared per tenant. Component templates take the locality of their device or
 module type.
 With separation **on**, they gain a locality dimension so a site can't "fix"
 (break) what every other site relies on:
@@ -227,6 +229,19 @@ With separation **on**, they gain a locality dimension so a site can't "fix"
   it to the site and changes the copy. Head office sees what the copy
   changed and can promote it or merge it back
   ([local copies](../dcim/device-catalog.md#local-copies)).
+- **Make a local copy**: a global device role, platform, device profile or
+  label template a site can't change offers **Make a local copy** on its
+  page: a copy local to the site, named "\<name\> (\<site\>)" until renamed,
+  with the original's settings, tags and custom fields. A reference the site
+  can't use - another site's local manufacturer, tag or role - is left empty
+  on the copy. The site's people pick the copy from then on; head office can
+  promote it later (`POST /api/<catalog>/{id}/copy/ {site_id, name?}`, the
+  sites offered from `GET …/copy-sites/`).
+- **Forms**: an add form shows **Scope** - the user's own site preselected
+  for a site editor (locked when they have one), **Global** first for head
+  office. Lists show the **Scope** column, and the role and platform pickers
+  in device and VM forms offer only global entries and the device's site's
+  own (`?usable_at=<site id>`).
 - VLANs use their existing *site* field as locality: HQ pushes site-less
   (shared) VLANs everyone can read; sites create their own.
 
@@ -236,8 +251,23 @@ catalogs behave tenant-wide exactly as before.
 The [site roles](../features/permissions.md#site-roles-local-it-in-one-click)
 read the catalogs their objects use, a silo editor and a viewer included: with
 separation on, global entries and their own sites' local ones; with it off,
-the tenant's whole catalog. Catalogs without locality - device roles,
-platforms, rack and cabinet types, and the like - read tenant-wide either way.
+the tenant's whole catalog. Catalogs without locality - rack and cabinet
+types, platform groups, applications and the like - read tenant-wide either
+way.
+
+A device profile local to a site goes only on that site's devices and VMs,
+and names only global rows or its site's own (parent, platform, tags, custom
+fields); a global profile names only global ones. A label template's device
+types and roles follow the same rule, and its **default** flag is per scope:
+a site's local default comes first in that site's print menu, the global one
+stays head office's.
+
+Export templates stay tenant-wide and read-only to site-limited users. A
+template is code that renders with the rights of whoever runs it - head
+office, or an automation runner's token - and its output goes back to the
+site as a pushed config, the drift view's intended config or a stored config
+version. A template a site could write would read other sites' data through
+someone else's render, so export (config) templates are not local.
 
 !!! warning "Tags are tenant-scoped now (independent of this mode)"
     Tags used to live in one global table - every tenant saw every other

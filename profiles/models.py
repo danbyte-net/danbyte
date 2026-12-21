@@ -27,8 +27,7 @@ MAX_DEPTH = 4
 
 class DeviceProfile(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """A named use case - "RDS-Server-HR" - for devices and VMs. A tenant
-    catalog like application groups: site roles read it, tenant-wide editors
-    change it."""
+    catalog: global, or local to one site under enhanced site separation."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -44,6 +43,14 @@ class DeviceProfile(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMix
     )
     applies_to_devices = models.BooleanField(default=True, db_default=True)
     applies_to_vms = models.BooleanField(default=True, db_default=True)
+    #: Local to a site or global under enhanced site separation
+    #: (docs/access/site-separation.md#local-vs-global-catalog-entries).
+    owning_site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+        help_text="Set = local to that site (enhanced site separation); "
+        "empty = global to the tenant.",
+    )
     #: Section: the platform an object gets while it has none.
     platform = models.ForeignKey(
         "api.Platform", on_delete=models.PROTECT, null=True, blank=True,

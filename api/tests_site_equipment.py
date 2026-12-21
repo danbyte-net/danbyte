@@ -196,6 +196,19 @@ class AddTests(_Base):
         return {"name": "SW-[01-03]", "device_type_id": str(self.dt.pk),
                 "status_id": str(self.on_order.pk), **kw}
 
+    def test_a_role_local_to_another_site_is_refused_under_separation(self):
+        from core.models import DeploymentSettings
+
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = True
+        dep.save()
+        role_b = DeviceRole.objects.create(tenant=self.tenant, name="B-role", slug="b-role",
+                                           owning_site=self.b)
+        r = self.post("add/", self.body(role_id=str(role_b.pk)))
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn("role_id", r.json())
+        self.assertFalse(Device.objects.exists())
+
     def test_adds_a_range(self):
         r = self.post("add/", self.body(
             role_id=str(self.role.pk), expected_on="2027-01-15", order_ref="PO-7",

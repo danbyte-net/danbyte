@@ -339,6 +339,13 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "modulepowerporttemplate": "module_type__owning_site",
     "modulerearporttemplate": "module_type__owning_site",
     "modulefrontporttemplate": "module_type__owning_site",
+    # 0.22: device roles, platforms, device profiles and label templates are
+    # local or global too (auth_api 0066). A profile's sections are written
+    # with the profile; a label template only renders as its reader.
+    "devicerole": "owning_site",
+    "platform": "owning_site",
+    "deviceprofile": "owning_site",
+    "labeltemplate": "owning_site",
 }
 
 

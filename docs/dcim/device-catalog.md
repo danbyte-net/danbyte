@@ -1563,6 +1563,16 @@ fallback for a device whose type and own record name none (see
 Roles also accept [custom fields](../features/tags-and-custom-fields.md) (target
 **Device roles**) - for example a service tier or an escalation team.
 
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a role is **Global** or **Local - \<site\>** (`owning_site` in the API,
+the **Scope** column and the badge on its page). A site editor sees global
+roles and their own site's, creates local ones (their site is preselected
+in the form), and changes only their own. A global role they can't change
+offers **Make a local copy** instead. Head office promotes a local one with
+**Promote to global** or re-homes it (`POST …/{id}/promote/`,
+`POST …/{id}/assign-site/ {site_id}`). With separation off, roles
+stay tenant-wide.
+
 ## Platforms
 
 A **platform** is the operating system / NOS a device or virtual machine
@@ -1584,6 +1594,17 @@ A platform's page has a **Devices** tab and a **Virtual machines** tab, each
 listing what runs it; the API gives both counts (`device_count`, `vm_count`).
 Like every catalog count, they count only the devices and virtual machines
 you may view, so a site-limited user's tab number matches the table under it.
+
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a platform is **Global** or **Local - \<site\>** (`owning_site` in the API,
+the **Scope** column and the badge on its page). A site editor sees global
+platforms and their own site's, creates local ones (their site is preselected
+in the form), and changes only their own. A global platform they can't change
+offers **Make a local copy** instead. Head office promotes a local one with
+**Promote to global** or re-homes it (`POST …/{id}/promote/`,
+`POST …/{id}/assign-site/ {site_id}`). With separation off, platforms
+stay tenant-wide.
+A local platform's copy leaves out another site's local manufacturer.
 
 ### Editing and deleting platforms in bulk {#platforms-bulk}
 

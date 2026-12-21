@@ -139,6 +139,23 @@ several templates can match one device, a single device can carry **more than
 one label** - the **Print label** menu lists every applicable template. The
 device page filters the menu to exactly the labels that apply to that device.
 
+## Local and global templates
+
+With [enhanced site separation](../access/site-separation.md#local-vs-global-catalog-entries)
+on, a template is **Global** or **Local - \<site\>**, shown in the list's
+**Scope** column and in the **Print label** menu. A site editor creates
+templates for their own site and changes only those; a global template offers
+**Make a local copy** in its row menu instead of **Edit**. A local template
+targets only global device types and roles or its own site's.
+
+**Default** is per scope: a site's local default and the global default can
+both exist, and a site's own default is listed first. Promoting or re-homing a
+template clears its default flag, so it never replaces another scope's default
+by itself.
+
+A template renders as the person printing it: a site's template never reads
+more than its reader may view.
+
 ## Copy text and Excel export
 
 For an external label printer's own software (Phoenix Contact, Weidmüller, DYMO,
