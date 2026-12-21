@@ -101,6 +101,10 @@ def _compare(step, obj, made, lookup, viewable) -> list[dict]:
     changes = []
     catalogs = engine._catalogs()
     for fname, ftype in schema.KINDS[kind].items():
+        # `from` (and a prefix's `length`) steer what is picked; they are not
+        # fields on the object, so there is nothing to compare.
+        if ftype.startswith("from:") or (kind == "prefix" and fname == "length"):
+            continue
         want = step.fields.get(fname)
         if want is None:
             continue

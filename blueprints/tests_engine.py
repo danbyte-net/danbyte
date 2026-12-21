@@ -170,6 +170,14 @@ class AllocationTests(EngineBase):
         # Using the parent is not a change: it is not on the record.
         self.assertFalse(dep.items.exclude(role="created").exists())
 
+    def test_picked_values_compare_as_unchanged(self):
+        bp = self.bp(ALLOC)
+        p, target = self.go(bp, {"sup": str(self.supernet.pk)})
+        self.ok(self.apply(bp, p, target), 201)
+        dep = BlueprintDeployment.objects.get()
+        c = self.ok(self.client.get(f"/api/blueprint-deployments/{dep.pk}/compare/"))
+        self.assertFalse(c["differs"], c)
+
     def test_a_pick_taken_since_the_review_is_a_conflict(self):
         bp = self.bp(ALLOC)
         p, target = self.go(bp, {"sup": str(self.supernet.pk)})
