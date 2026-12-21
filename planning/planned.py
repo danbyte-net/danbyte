@@ -153,7 +153,8 @@ def _changes(request, tenant, ask):
     qs = scope_generic_links(request, qs, keep_unlinked=True)
     site = ask.site or (ask.working.pk if ask.working else None)
     if site is not None:
-        q = Q(object_site_id=site)
+        # A link between sites is a row of both: the far site accepts it.
+        q = Q(object_site_id=site) | Q(far_site_id=site)
         if ask.working is not None:
             q |= Q(object_site_id__isnull=True)
         qs = qs.filter(q)
@@ -367,7 +368,9 @@ def _object_names(changes) -> dict:
     return out
 
 
-def _change_rows(ids, base):
+def _change_rows(ids, base, user=None):
+    from .site_links import link_info
+
     rows = {}
     changes = list(
         PlannedChange.objects.filter(pk__in=ids).select_related(
@@ -393,6 +396,7 @@ def _change_rows(ids, base):
                 "task_title": pc.task.title if pc.task_id else "",
                 "board": str(pc.task.board_id) if pc.task_id else None,
                 "note": pc.note,
+                "link": link_info(pc, user) if user is not None else None,
             },
         }
     return rows
@@ -527,7 +531,10 @@ def planned_rows(request, tenant, ask) -> dict:
         }
     built: dict[tuple, dict] = {}
     for kind, base in by_kind.items():
-        for pid, row in HYDRATE[kind](list(base), base).items():
+        hydrate = HYDRATE[kind]
+        rows = (_change_rows(list(base), base, request.user) if kind == "change"
+                else hydrate(list(base), base))
+        for pid, row in rows.items():
             built[(kind, pid)] = row
     results = [built[(r["p_kind"], r["p_id"])] for r in page if (r["p_kind"], r["p_id"]) in built]
     return {

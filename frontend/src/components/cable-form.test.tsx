@@ -12,9 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type * as Api from "@/lib/api"
 import { CableForm } from "./cable-form"
 
-const { apiMock, saveMock } = vi.hoisted(() => ({
+const { apiMock, saveMock, rights } = vi.hoisted(() => ({
   apiMock: vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
   saveMock: vi.fn(),
+  // What the signed-in person may do: "type:action" keys.
+  rights: { held: new Set<string>(["cable:add", "plannedchange:add"]) },
+}))
+vi.mock("@/lib/use-me", () => ({
+  useMe: () => ({
+    canDo: (type: string, action: string) =>
+      rights.held.has(`${type}:${action}`),
+  }),
 }))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof Api>()),
@@ -62,7 +70,7 @@ function cable(id: string, a: string, b: string) {
   }
 }
 
-function renderForm(onSaved = vi.fn()) {
+function renderForm(onSaved = vi.fn(), onProposed?: () => void) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -70,6 +78,7 @@ function renderForm(onSaved = vi.fn()) {
         initialA={[{ kind: "interface", id: "g1" }]}
         initialB={[{ kind: "interface", id: "e1" }]}
         onSaved={onSaved}
+        onProposed={onProposed}
         onCancel={vi.fn()}
       />
     </QueryClientProvider>
@@ -79,6 +88,7 @@ function renderForm(onSaved = vi.fn()) {
 
 describe("CableForm - save and add another (#454)", () => {
   beforeEach(() => {
+    rights.held = new Set(["cable:add", "plannedchange:add"])
     apiMock.mockReset()
     saveMock.mockReset()
     apiMock.mockImplementation((path: string) => {
@@ -161,5 +171,43 @@ describe("CableForm - save and add another (#454)", () => {
       })
     )
     await waitFor(() => expect(screen.queryByText("1 cable added")).toBeNull())
+  })
+})
+
+describe("CableForm - a link to another site", () => {
+  beforeEach(() => {
+    rights.held = new Set(["plannedchange:add"])
+    apiMock.mockReset()
+    saveMock.mockReset()
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/api/planning/planned-changes/link/")
+        return Promise.resolve({
+          id: "p1",
+          link: { far_site: { id: "s2", name: "Site B" } },
+        })
+      if (path.startsWith("/api/")) return Promise.resolve(page([]))
+      return new Promise(() => {})
+    })
+  })
+
+  it("proposes instead of creating when there is no cable right", async () => {
+    const onProposed = vi.fn()
+    renderForm(vi.fn(), onProposed)
+    expect(
+      screen.queryByRole("button", { name: "Save and add another" })
+    ).toBeNull()
+    expect(screen.queryByText("Many at once")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Propose link" }))
+
+    await waitFor(() => expect(onProposed).toHaveBeenCalledTimes(1))
+    const call = apiMock.mock.calls.find(
+      ([p]) => p === "/api/planning/planned-changes/link/"
+    )!
+    expect(JSON.parse(String(call[1]!.body))).toMatchObject({
+      a: [{ kind: "interface", id: "g1" }],
+      b: [{ kind: "interface", id: "e1" }],
+    })
+    expect(saveMock).not.toHaveBeenCalled()
   })
 })

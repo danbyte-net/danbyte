@@ -462,6 +462,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
     serializer_class = PlannedChangeSerializer
     rbac_action_map = {
         "apply": "change", "cancel": "change", "map": "view", "apply_many": "change",
+        "link": "add", "accept": "change", "reject": "change",
     }
 
     def get_queryset(self):
@@ -647,10 +648,71 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         instance.delete()
 
     def _apply_one(self, pc, force):
+        from . import site_links
         from .planned_changes import apply_change
 
+        if site_links.is_link(pc):
+            # Applying a link between sites is accepting it: the far site's
+            # checks, not the near site's.
+            site_links.accept(pc, self.request)
+            return
         self._check_site(pc, "change")
         apply_change(pc, self.request, force=force)
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT,
+        responses=PlannedChangeSerializer,
+        description="Propose a cable to another site: the cable's write fields "
+        "(``a``, ``b``, ``label``, ``type``, ``status_id``, ``length``, "
+        "``length_unit``, ``color``, ``description``, ``tag_ids``, "
+        "``custom_fields``) plus optional ``title``, ``planned_for``, "
+        "``note``, ``responsible`` and ``task``. Nothing is written until "
+        "the other site accepts.",
+    )
+    @action(detail=False, methods=["post"], url_path="link")
+    def link(self, request):
+        from . import site_links
+        from .site_links import PAYLOAD_KEYS
+
+        tenant = self._tenant_or_403()
+        body = request.data if isinstance(request.data, dict) else {}
+        meta = PlannedChangeSerializer(
+            data={
+                "object_type": site_links.LINK_TYPE,
+                "kind": PlannedChangeKind.CREATE,
+                "payload": {"a": body.get("a")},
+                **{k: body[k] for k in ("task", "title", "planned_for", "note",
+                                        "responsible") if k in body},
+            },
+            context=self.get_serializer_context(),
+        )
+        meta.is_valid(raise_exception=True)
+        data = {k: body[k] for k in PAYLOAD_KEYS if k in body}
+        data.update({k: meta.validated_data.get(k) for k in (
+            "task", "title", "planned_for", "note", "responsible")})
+        self._check_task(data.get("task"), tenant)
+        pc = site_links.propose(request, tenant, data)
+        site_links._tell(site_links.told_proposed, pc, request.user)
+        self._tell_responsible(pc)
+        return Response(self.get_serializer(pc).data, status=drf_status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="accept")
+    def accept(self, request, pk=None):
+        """Accept a link between sites: the cable is written now."""
+        from . import site_links
+
+        pc = site_links.accept(self.get_object(), request)
+        return Response(self.get_serializer(pc).data)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=PlannedChangeSerializer)
+    @action(detail=True, methods=["post"], url_path="reject")
+    def reject(self, request, pk=None):
+        """Reject a link between sites. ``{reason}`` is required."""
+        from . import site_links
+
+        reason = (request.data or {}).get("reason") if isinstance(request.data, dict) else ""
+        pc = site_links.reject(self.get_object(), request, str(reason or ""))
+        return Response(self.get_serializer(pc).data)
 
     @action(detail=True, methods=["post"], url_path="apply")
     def apply(self, request, pk=None):
@@ -712,8 +774,12 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                    "object_id": str(pc.object_id) if pc.object_id else None,
                    "display": pc.display}
             if preview:
+                from . import site_links
+
                 problem = ""
-                if pc.state != PlannedChangeState.PLANNED:
+                if site_links.is_link(pc):
+                    problem = site_links.accept_problem(pc, request)
+                elif pc.state != PlannedChangeState.PLANNED:
                     problem = "No longer open."
                 elif pc.kind == PlannedChangeKind.UPDATE and not _can_act_on_object(
                     request, pc.object_type, str(pc.object_id), "change"

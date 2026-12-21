@@ -287,7 +287,8 @@ sync and no "which fields are plannable" question.
 IPAM, DCIM, connectivity, organization and customization form goes through the one
 save path, so its type is plan-capable. The exceptions are deliberate - a **cable
 connection**, whose form is a pair of termination pickers rather than a set of
-fields; the multi-step **wizards** (first-time setup, automation target), which build
+fields (a cable to another site is proposed instead, see
+[Links between sites](#links-between-sites)); the multi-step **wizards** (first-time setup, automation target), which build
 several objects in sequence; **tags**, which a planned change can't point at
 because their primary keys aren't UUIDs; and **users, groups and
 permissions**, which are changed directly: the server refuses to stage or
@@ -364,6 +365,44 @@ interface (including its row on the device's Interfaces tab), not the device
 itself. A planned **rack move** goes one further: the rack elevation draws a
 dashed ghost of the device at its planned position and face.
 
+## Links between sites
+
+A site editor changes only their own sites, so they can't make a cable whose
+far end is at another site. They **propose** it instead, and the other site
+**accepts** it.
+
+- **Propose**: **Propose link** on the Cables list, or **Connect cable** on a
+  port, opens the cable form for anyone who may plan changes but not add
+  cables. Pick the ports at both sites and press **Propose link**. Nothing
+  is written: the cable waits, as a planned change, for the other site.
+- **Where it waits**: on the [Planned](#planned) list, the Planning tab of
+  both sites and the **Planned at my sites** widget, with a **Waits for
+  \<site\>** badge. The far site's local IT also gets a bell.
+- **Accept** writes the cable. **Reject** asks for a reason, which the
+  proposer gets with the bell. The proposing site can **Withdraw** it while
+  it waits.
+
+Who may do what:
+
+| To | You need |
+| --- | --- |
+| Propose | **change** on every port of one end, and **add** on planned changes at that end's site |
+| Accept, reject | **change** on planned changes at the far site, and **change** on every port of the far end |
+| Withdraw, edit the title or date | the proposing site, as for any planned change |
+
+Both ends are checked again when the link is accepted: the ports are still
+free, still at the two sites and still fit each other, the accepter still has
+their rights, and the proposer still has theirs (head office, which can
+change both ends, accepts either way). Neither site can write the other's
+end alone; the proposer can't accept their own link unless they edit both
+sites. Each end must be at one site, and the two sites must differ.
+
+Accepting leaves the cable's normal change-log entry and a journal note on
+it; proposing, accepting and rejecting are logged on the planned change.
+This covers cables between ports, panels, power and circuit ends. A circuit
+needs no proposal: each termination is at its own site and each site writes
+its own.
+
 ## API
 
 Everything lives under `/api/planning/`: `boards/`, `statuses/`, `labels/`,
@@ -386,9 +425,15 @@ an object), `assignable-users/`, and `planned-changes/`:
 | `POST planned-changes/apply-many/` | `{ids, preview?, force?}`: with `preview` nothing is written and each row says whether it would apply; otherwise each is applied through the checks of one apply, and each result is reported |
 | `POST planned-changes/{id}/apply/` | Write it. `409` when the live value moved; repeat with `{"force": true}` to overwrite |
 | `POST planned-changes/{id}/cancel/` | Decide against it; writes nothing to the target |
+| `POST planned-changes/link/` | Propose a cable to another site: the cable's fields (`a`, `b`, `label`, `type`, `status_id`, `length`, `length_unit`, `color`, `description`, `tag_ids`, `custom_fields`), optional `title`, `planned_for`, `note`, `responsible`, `task` |
+| `POST planned-changes/{id}/accept/` | Accept a link: the cable is written. `apply` does the same on a link |
+| `POST planned-changes/{id}/reject/` | `{reason}`: reject a link |
 
 `payload` is reduced to the changed keys server-side, and `before`/`display` are
-computed there too - a client cannot assert what the old values were. `stale` is
+computed there too - a client cannot assert what the old values were. A link
+carries `far_site_id` and `link`: both sites, `can_accept`, `can_withdraw`,
+`rejected_by` and `reject_reason` (null on other changes; the Planned list's
+`change.link` is the same). `stale` is
 computed per read rather than stored. Target, kind and payload are immutable once
 planned (re-plan instead); its task, title, date, responsible person and note
 may change while it is open. Applied and cancelled rows are history and can be

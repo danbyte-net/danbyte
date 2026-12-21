@@ -219,6 +219,7 @@ import { AssignIpDialog } from "@/components/assign-ip-dialog"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import type { AssignIpTarget } from "@/components/assign-ip-dialog"
 import { useMe, objCan } from "@/lib/use-me"
+import { canStartCable } from "@/lib/cable-rights"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import { Switch } from "@/components/ui/switch"
 import { HostConnectMenu } from "@/components/host-connect-menu"
@@ -2079,7 +2080,7 @@ function DeviceInterfacesPane({
 }) {
   const qc = useQueryClient()
   const { canDo } = useMe()
-  const canConnect = canDo("cable", "add")
+  const canConnect = canStartCable(canDo)
   const canChangeCable = canDo("cable", "change")
   const canDeleteCable = canDo("cable", "delete")
   const canReserve = canDo("portreservation", "add")

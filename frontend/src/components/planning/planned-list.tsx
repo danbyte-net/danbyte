@@ -24,6 +24,7 @@ import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { FormTextarea } from "@/components/forms"
 import {
   Dialog,
   DialogContent,
@@ -112,13 +113,84 @@ export function useChangeActions(onStale: (id: string) => void) {
     onError: (e) => apiErrorToast(e, "Could not cancel"),
     onSettled: () => setBusy(null),
   })
+  const accept = useMutation({
+    mutationFn: (id: string) =>
+      api(`/api/planning/planned-changes/${id}/accept/`, { method: "POST" }),
+    onMutate: (id) => setBusy(id),
+    onSuccess: () => {
+      toast.success("Accepted. The cable is made.")
+      invalidate()
+    },
+    onError: (e) => apiErrorToast(e, "Could not accept"),
+    onSettled: () => setBusy(null),
+  })
   const applyMutate = apply.mutate
   const cancelMutate = cancel.mutate
+  const acceptMutate = accept.mutate
   return {
     busy,
     apply: useCallback((r: PlannedRow) => applyMutate(r.id), [applyMutate]),
     cancel: useCallback((r: PlannedRow) => cancelMutate(r.id), [cancelMutate]),
+    accept: useCallback((r: PlannedRow) => acceptMutate(r.id), [acceptMutate]),
   }
+}
+
+/** Reject a link between sites, with the reason the proposer will read. */
+export function RejectLinkDialog({
+  row,
+  onClose,
+}: {
+  row: PlannedRow | null
+  onClose: () => void
+}) {
+  const invalidate = useInvalidatePlanned()
+  const [reason, setReason] = useState("")
+  const reject = useMutation({
+    mutationFn: () =>
+      api(`/api/planning/planned-changes/${row!.id}/reject/`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reason.trim() }),
+      }),
+    onSuccess: () => {
+      toast.success("Rejected")
+      invalidate()
+      setReason("")
+      onClose()
+    },
+    onError: (e) => apiErrorToast(e, "Could not reject"),
+  })
+  const near = row?.change?.link?.near_site.name
+  return (
+    <Dialog open={!!row} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Reject link{near ? ` from ${near}` : ""}</DialogTitle>
+        </DialogHeader>
+        <form
+          id="reject-link"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (reason.trim() && !reject.isPending) reject.mutate()
+          }}
+        >
+          <FormTextarea label="Reason" value={reason} onChange={setReason} />
+        </form>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="reject-link"
+            variant="destructive"
+            disabled={!reason.trim() || reject.isPending}
+          >
+            {reject.isPending ? "Rejecting…" : "Reject"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 /** Apply several changes: a preview of each, then each through its normal
@@ -262,6 +334,7 @@ export function PlannedTable({
   const [pageSize, setPageSize] = useState(50)
   const [picked, setPicked] = useState<PlannedRow[]>([])
   const [applying, setApplying] = useState<string[] | null>(null)
+  const [rejecting, setRejecting] = useState<PlannedRow | null>(null)
   const sig = JSON.stringify(params)
   const [lastSig, setLastSig] = useState(sig)
   if (sig !== lastSig) {
@@ -282,10 +355,13 @@ export function PlannedTable({
         formatDate,
         onApply: actions.apply,
         onCancel: actions.cancel,
+        onAccept: actions.accept,
+        onReject: setRejecting,
         canApply,
         busyId: actions.busy,
       }),
     [
+      actions.accept,
       omit,
       selection,
       canApply,
@@ -343,6 +419,7 @@ export function PlannedTable({
       {applying && (
         <ApplyChangesDialog ids={applying} onClose={() => setApplying(null)} />
       )}
+      <RejectLinkDialog row={rejecting} onClose={() => setRejecting(null)} />
     </div>
   )
 }

@@ -18,6 +18,7 @@ import { cableTint } from "@/components/cable-status-control"
 import type { CableTraceTarget } from "@/components/cable-trace-dialog"
 import { RowActions } from "@/components/row-actions"
 import { useMe } from "@/lib/use-me"
+import { canStartCable, proposesCable } from "@/lib/cable-rights"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/cables/")({
@@ -41,7 +42,8 @@ function CablesPage() {
   const [tracing, setTracing] = useState<CableTraceTarget | null>(null)
 
   const { canDo, humanIds } = useMe()
-  const canAdd = canDo("cable", "add")
+  const canAdd = canStartCable(canDo)
+  const proposes = proposesCable(canDo)
   const canEdit = canDo("cable", "change")
   const canDelete = canDo("cable", "delete")
 
@@ -130,7 +132,9 @@ function CablesPage() {
       add={
         canAdd && (
           <Button size="sm" asChild>
-            <Link to="/cables/new">Add cable</Link>
+            <Link to="/cables/new">
+              {proposes ? "Propose link" : "Add cable"}
+            </Link>
           </Button>
         )
       }

@@ -10,6 +10,10 @@ changes whose object is at one of those sites: ``object_site_id``, which a
 planned create takes from the object it will make. A change with no site
 (a catalog entry, a planned create without one) is out of reach of a
 site-limited grant.
+
+A link between two sites (``planning.site_links``) is also a row of its far
+site (``far_site_id``), so the site asked to accept it sees it. Writing it
+stays with the near site; accepting is checked by ``site_links``.
 """
 
 from __future__ import annotations
@@ -44,7 +48,10 @@ def fence(qs, user, tenant, action: str = "view"):
     scope = plan_scope(user, tenant, action)
     if scope is None:
         return qs
-    return qs.filter(object_site_id__in=list(scope))
+    q = Q(object_site_id__in=list(scope))
+    if action == "view":
+        q |= Q(far_site_id__in=list(scope))
+    return qs.filter(q)
 
 
 def check_site(user, tenant, site_id, action: str) -> None:
