@@ -141,6 +141,8 @@ const plan = (over: Partial<BlueprintPlan> = {}): BlueprintPlan => ({
   summary: { rack: 1, device: 1 },
   summary_text: "1 rack · 1 device",
   counts: {},
+  parts: { devices: [], racks: [], cables: [] },
+  checks: [],
   ...over,
 })
 
@@ -306,6 +308,72 @@ describe("DeployBlueprintWizard", () => {
     expect(
       screen.getByText("Open deployment").closest("a")?.getAttribute("href")
     ).toBe("/blueprint-deployments/dep1")
+  })
+
+  it("names the rack warnings once before it applies", async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/api/blueprints/b1/") return blueprint
+      if (path === "/api/blueprints/b1/plan/")
+        return plan({
+          checks: [
+            {
+              rack: { id: null, name: "AMS-R1" },
+              kind: "power",
+              level: "warning",
+              text: "Power 7.2 kW of 6.0 kW",
+              used: 7200,
+              limit: 6000,
+            },
+            {
+              rack: { id: null, name: "AMS-R1" },
+              kind: "weight",
+              level: "info",
+              text: "No max weight",
+              used: null,
+              limit: null,
+            },
+          ],
+          parts: {
+            devices: [
+              {
+                manufacturer: "Cisco",
+                model: "C9300",
+                count: 1,
+                u_each: 1,
+                u_total: 1,
+              },
+            ],
+            racks: [],
+            cables: [],
+          },
+        })
+      if (path === "/api/blueprints/b1/deploy/")
+        return {
+          ...plan(),
+          deployment: {
+            id: "dep1",
+            blueprint_name: "Branch",
+            site: { id: "s1", name: "Amsterdam" },
+          },
+        }
+      throw new Error(`unexpected ${path}`)
+    })
+    renderWizard()
+    await press("Continue")
+    await press("Review")
+    // The checks and the parts are on the review.
+    expect(await screen.findByText("Power 7.2 kW of 6.0 kW")).toBeTruthy()
+    expect(screen.getByText("No max weight")).toBeTruthy()
+    expect(screen.getByText("Cisco C9300")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }))
+    expect(await screen.findByText("Apply with warnings?")).toBeTruthy()
+    expect(screen.getByText("AMS-R1: Power 7.2 kW of 6.0 kW")).toBeTruthy()
+    expect(screen.queryByText("AMS-R1: No max weight")).toBeNull()
+    expect(apiMock.mock.calls.some(([p]) => p.endsWith("/deploy/"))).toBe(false)
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Apply" }).at(-1)!)
+    expect(await screen.findByText("Deployed")).toBeTruthy()
   })
 
   it("stages the reviewed deploy as a planned change", async () => {

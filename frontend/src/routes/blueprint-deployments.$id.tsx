@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { KIND_ONE } from "@/components/blueprints/kinds"
 import { DeploymentComparePanel } from "@/components/blueprints/compare-panel"
 import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
+import { PartsCard } from "@/components/blueprints/parts-card"
 import { RemoveDeploymentDialog } from "@/components/blueprints/remove-deployment-dialog"
 
 export const Route = createFileRoute("/blueprint-deployments/$id")({
@@ -252,6 +253,10 @@ function Body({ d }: { d: BlueprintDeployment }) {
               }))}
             />
           )}
+          <PartsCard
+            parts={d.parts}
+            filename={`deployment-${d.numid ?? d.id}-parts`}
+          />
           {objects.length === 0 ? (
             <EmptyState
               title={

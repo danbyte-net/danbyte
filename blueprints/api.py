@@ -62,7 +62,7 @@ from api.viewsets import (
 )
 
 from . import capture as capture_mod
-from . import drift, engine, files, schema, staging, teardown, versions
+from . import drift, engine, files, parts, schema, staging, teardown, versions
 from .models import (
     Blueprint,
     BlueprintDeployment,
@@ -659,7 +659,9 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     site = serializers.SerializerMethodField()
     location = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
+    summary = serializers.SerializerMethodField()
     summary_text = serializers.SerializerMethodField()
+    parts = serializers.SerializerMethodField()
     objects = serializers.SerializerMethodField()
     object_count = serializers.SerializerMethodField()
     removed_by = serializers.SerializerMethodField()
@@ -673,7 +675,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             "id", "numid", "blueprint", "blueprint_name", "blueprint_version", "site", "location",
             "values", "summary", "summary_text", "cause", "created_by", "created_at",
             "state", "applied_at", "removed_at", "removed_by", "planned_change", "can_remove",
-            "object_count", "objects", "body", "version",
+            "object_count", "objects", "parts", "body", "version",
         ]
         read_only_fields = fields
 
@@ -707,8 +709,21 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     def get_created_by(self, obj):
         return _user_ref(obj.created_by)
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_summary(self, obj):
+        """How many of each kind it made; the parts list is ``parts``."""
+        return {k: v for k, v in (obj.summary or {}).items() if k != "parts"}
+
     def get_summary_text(self, obj) -> str:
         return schema.summary_text(obj.summary or {})
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_parts(self, obj):
+        """On one deployment only: what it made, counted
+        (:mod:`blueprints.parts`)."""
+        if getattr(self.context.get("view"), "action", None) not in ("retrieve", "deploy"):
+            return None
+        return parts.deployment_parts(obj)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_removed_by(self, obj):
