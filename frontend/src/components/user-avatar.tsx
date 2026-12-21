@@ -40,7 +40,10 @@ export function UserAvatar({
     ? avatar.color
     : defaultAvatarColor(id)
   return (
+    // Keyed on the picture: Radix keeps a loaded image's state after the
+    // image goes, which would hide the initials once a picture is removed.
     <Avatar
+      key={avatar?.url ?? "initials"}
       data-avatar-color={color}
       className={cn(SIZES[size], "shrink-0", className)}
     >
