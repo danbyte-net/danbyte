@@ -181,8 +181,8 @@ class _ColumnSerializer(serializers.Serializer):
         if made and made["type"] == "select" and not any(
             c.strip() for c in attrs.get("choices") or []
         ):
-            raise serializers.ValidationError(
-                {"choices": "A choice field needs at least one choice."})
+            raise serializers.ValidationError({"choices": (
+                f"{made['label'] or attrs['column']}: a choice field needs at least one choice.")})
         return attrs
 
 

@@ -48,12 +48,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { LocalityBadge } from "@/components/locality-badge"
 import { QueryError } from "@/components/query-error"
 import { KIND_ONE, KIND_TITLE } from "@/components/blueprints/kinds"
 import { IncludeGroups } from "@/components/blueprints/include-groups"
+import {
+  ChecksCard,
+  PartsCard,
+  partRows,
+  warningLines,
+} from "@/components/blueprints/parts-card"
 import {
   DeployRoleBadge,
   countsText,
@@ -260,6 +267,8 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
   const [choices, setChoices] = useState<DeployChoices>(NO_CHOICES)
   const [conflict, setConflict] = useState<string | null>(null)
   const [done, setDone] = useState<BlueprintDeployResult | null>(null)
+  // The rack warnings of the review, confirmed once before apply.
+  const [confirming, setConfirming] = useState(false)
 
   const blueprint = useQuery({
     queryKey: ["blueprint", pick],
@@ -403,6 +412,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
   }
 
   const meta = META[step]
+  const warnings = plan?.ok ? warningLines(plan.checks) : []
   const siteName = sites.options.find((s) => s.id === site)?.name
   const blocked =
     (step === "blueprint" && !pick) ||
@@ -487,6 +497,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                 choices={choices}
                 choose={choose}
                 busy={busy}
+                filename={`${b.slug}-parts`}
               />
             ) : (
               <Loading />
@@ -554,10 +565,32 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                       <Button
                         size="sm"
                         disabled={!plan?.ok || busy}
-                        onClick={() => apply.mutate()}
+                        onClick={() =>
+                          warnings.length > 0
+                            ? setConfirming(true)
+                            : apply.mutate()
+                        }
                       >
                         {apply.isPending ? "Applying…" : "Apply"}
                       </Button>
+                      <ConfirmDialog
+                        open={confirming}
+                        onOpenChange={setConfirming}
+                        title="Apply with warnings?"
+                        confirmLabel="Apply"
+                        pendingLabel="Applying…"
+                        destructive={false}
+                        onConfirm={() => {
+                          setConfirming(false)
+                          apply.mutate()
+                        }}
+                      >
+                        <ul className="space-y-1 text-sm">
+                          {warnings.map((w) => (
+                            <li key={w}>{w}</li>
+                          ))}
+                        </ul>
+                      </ConfirmDialog>
                     </>
                   ) : (
                     <Button size="sm" disabled={blocked || busy} onClick={next}>
@@ -991,12 +1024,15 @@ function ReviewStep({
   choices,
   choose,
   busy,
+  filename,
 }: {
   plan: BlueprintPlan
   conflict: string | null
   choices: DeployChoices
   choose: (c: DeployChoices) => void
   busy: boolean
+  /** The parts CSV's download name. */
+  filename: string
 }) {
   const problems =
     plan.errors.length + plan.objects.filter((o) => o.errors.length).length
@@ -1037,6 +1073,7 @@ function ReviewStep({
           {e.where}: {e.message}
         </p>
       ))}
+      {plan.ok && <ChecksCard checks={plan.checks} />}
       {picks.length > 0 && (
         <PicksSection
           picks={picks}
@@ -1103,6 +1140,9 @@ function ReviewStep({
           ))
         }
       </IncludeGroups>
+      {plan.ok && partRows(plan.parts).length > 0 && (
+        <PartsCard parts={plan.parts} filename={filename} />
+      )}
     </div>
   )
 }

@@ -57,6 +57,19 @@ const WIZARD_PAGER: PagerWordsValue = { back: "Earlier", forward: "Later" }
 /** The steps before a first import: what, which locations are sites, who
  * is right per field, a dry run, and when it runs. */
 
+/** The choices a column starts with: what the instance offers, else what
+ * runs met. A new choice field with neither starts from the samples. */
+export function startChoices(
+  m: ServiceNowImportSetup["columns"][number],
+  offered: ServiceNowFields["columns"][number] | undefined
+): string[] {
+  const base = offered?.choices ?? m.new_choices
+  const type = m.custom_field?.type ?? offered?.guess ?? "text"
+  if (type === "select" && !m.custom_field && base.length === 0)
+    return offered?.samples ?? []
+  return base
+}
+
 export function ServiceNowImportSetupDialog({
   id,
   onClose,
@@ -223,7 +236,7 @@ function Wizard({
             key: m.custom_field?.key ?? offered.get(m.column)?.key ?? "",
             type:
               m.custom_field?.type ?? offered.get(m.column)?.guess ?? "text",
-            choices: offered.get(m.column)?.choices ?? m.new_choices,
+            choices: startChoices(m, offered.get(m.column)),
             tag: m.tag,
             prefix: m.prefix,
           },

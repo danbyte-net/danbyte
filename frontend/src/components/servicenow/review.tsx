@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { useTableFilters } from "@/components/table-filters"
 import { buildServiceNowChangeColumns } from "@/components/columns/servicenow-import-columns"
 import { ServiceNowChangeDialog, refreshServiceNow } from "./change-dialog"
 
@@ -124,6 +125,11 @@ export function ServiceNowReview({
   })
   const busy = accept.isPending || move.isPending
   const rows = q.data?.results ?? []
+  const {
+    rail,
+    columns: wiredColumns,
+    filteredRows,
+  } = useTableFilters(columns, rows)
 
   return (
     <div className="space-y-3">
@@ -180,19 +186,24 @@ export function ServiceNowReview({
           title={ignored ? "Nothing ignored." : "Nothing to review."}
         />
       ) : (
-        <DataTable
-          data={rows}
-          total={q.data.count}
-          columns={columns}
-          flexColumn="what"
-          tableId="servicenow-changes"
-          embedded
-          searchable
-          searchPlaceholder="Filter changes…"
-          selectedRows={selected}
-          onSelectedRowsChange={canChange ? setSelected : undefined}
-          onRowClick={(r) => setOpenId(r.id)}
-        />
+        <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+          {rail}
+          <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+            <DataTable
+              data={filteredRows}
+              total={filteredRows.length}
+              columns={wiredColumns}
+              flexColumn="what"
+              tableId="servicenow-changes"
+              embedded
+              searchable
+              searchPlaceholder="Filter changes…"
+              selectedRows={selected}
+              onSelectedRowsChange={canChange ? setSelected : undefined}
+              onRowClick={(r) => setOpenId(r.id)}
+            />
+          </div>
+        </div>
       )}
       {openId && (
         <ServiceNowChangeDialog

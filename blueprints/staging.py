@@ -62,7 +62,7 @@ def stage(request, tenant, blueprint, site, location, values, token, meta: dict,
         dep = BlueprintDeployment.objects.create(
             tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
             blueprint_version=blueprint.version, body=blueprint.body, site=site,
-            location=location, values=checked, summary=plan.summary,
+            location=location, values=checked, summary={**plan.summary, "parts": plan.parts},
             overrides=overrides, adopt=adopt, includes=plan.includes,
             created_by=request.user, state=BlueprintDeployment.PLANNED,
         )
