@@ -29,6 +29,7 @@ const state = (over: object = {}) => ({
   site: null,
   locked: false,
   count: 2,
+  home: null,
   sites: [site(1), site(2)],
   types: ["device"],
   ...over,
@@ -140,18 +141,60 @@ describe("SiteSwitcher", () => {
     expect(apiMock).toHaveBeenCalledWith("/api/working-site/?q=far")
   })
 
-  it("keeps the site in sight when the sidebar hides its name", async () => {
-    apiMock.mockResolvedValue(state({ site: site(1) }))
+  it("keeps the chosen site in the top bar, one click from all sites", async () => {
+    apiMock.mockResolvedValue(state())
     show(<SiteSwitcherChip />)
     await waitFor(() => expect(apiMock).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r))
     expect(screen.queryByText("Site 1")).toBeNull()
     cleanup()
-    show(<SiteSwitcherChip />, false)
-    expect(await screen.findByText("Site 1")).toBeTruthy()
-    cleanup()
-    screenSize.mobile = true
+    apiMock.mockResolvedValue(state({ site: site(1) }))
     show(<SiteSwitcherChip />)
     expect(await screen.findByText("Site 1")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Show all sites" }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    const put = apiMock.mock.calls.find((c) => c[1]?.method === "PUT")!
+    expect(JSON.parse(put[1].body)).toEqual({ site: null })
+  })
+
+  it("shows a locked site in the top bar with nothing to click", async () => {
+    apiMock.mockResolvedValue(
+      state({ site: site(1), locked: true, count: 1, sites: [site(1)] })
+    )
+    show(<SiteSwitcherChip />, false)
+    expect(await screen.findByText("Site 1")).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("marks the home site and sets it without switching", async () => {
+    apiMock.mockImplementation((_url: string, init?: { body?: string }) =>
+      Promise.resolve(
+        init?.body?.includes("home")
+          ? state({ site: site(2), home: site(2) })
+          : state({ site: site(2), home: site(1) })
+      )
+    )
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: /Site 2/ }))
+    expect(await screen.findByLabelText("Home site")).toBeTruthy()
+    fireEvent.click(await screen.findByText("Set as home site"))
+    await waitFor(() =>
+      expect(
+        apiMock.mock.calls.some((c) => c[1]?.body === '{"home":"s2"}')
+      ).toBe(true)
+    )
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it("offers All sites as the start when a home site is set", async () => {
+    apiMock.mockResolvedValue(state({ home: site(1) }))
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: /All sites/ }))
+    fireEvent.click(await screen.findByText("Start at All sites"))
+    await waitFor(() =>
+      expect(
+        apiMock.mock.calls.some((c) => c[1]?.body === '{"home":null}')
+      ).toBe(true)
+    )
   })
 })

@@ -37,6 +37,9 @@ export interface MultiComboboxProps {
   placeholder?: string
   searchPlaceholder?: string
   emptyText?: string
+  /** A row under the list, outside the search - e.g. widen a picker the
+   * working site narrows to every site. */
+  listFooter?: ReactNode
   /** Verb on the footer button - "Add" by default. */
   verb?: string
   /** Most that can be ticked at once; further rows are left unticked. */
@@ -66,6 +69,7 @@ export function MultiCombobox({
   placeholder = "Select…",
   searchPlaceholder = "Search…",
   emptyText = "No results.",
+  listFooter,
   verb = "Add",
   max,
   disabled,
@@ -235,6 +239,9 @@ export function MultiCombobox({
               })}
             </CommandGroup>
           </CommandList>
+          {listFooter && (
+            <div className="border-t border-border p-1">{listFooter}</div>
+          )}
           <div className="flex items-center justify-end gap-2 border-t border-border p-2">
             <Button
               type="button"

@@ -129,5 +129,25 @@ describe("ObjectPicker server search", () => {
       await screen.findByText("sw-001")
       expect(apiMock.mock.calls[0][0]).toContain("working_site=all")
     })
+
+    it("widens one picker to every site in a click, and back", async () => {
+      atSite()
+      await screen.findByText("sw-001")
+      fireEvent.click(screen.getByRole("button", { name: "Show all sites" }))
+      await screen.findByRole("button", { name: "Only Aarhus" })
+      expect(
+        apiMock.mock.calls.some((c) =>
+          String(c[0]).includes("working_site=all")
+        )
+      ).toBe(true)
+    })
+
+    it("has nothing to widen for a far end", async () => {
+      atSite(true)
+      await screen.findByText("sw-001")
+      expect(
+        screen.queryByRole("button", { name: "Show all sites" })
+      ).toBeNull()
+    })
   })
 })
