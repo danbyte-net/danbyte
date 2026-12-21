@@ -14,6 +14,8 @@ export function FormStatusSelect({
   options,
   noneLabel = "No status",
   placeholder = "Pick status",
+  searchPlaceholder = "Search statuses…",
+  emptyText = "No statuses.",
   error,
 }: {
   label?: string
@@ -23,6 +25,8 @@ export function FormStatusSelect({
   options: { id: string; name: string; color?: string | null }[]
   noneLabel?: string
   placeholder?: string
+  searchPlaceholder?: string
+  emptyText?: string
   error?: string
 }) {
   return (
@@ -38,8 +42,8 @@ export function FormStatusSelect({
         }))}
         noneLabel={noneLabel}
         placeholder={placeholder}
-        searchPlaceholder="Search statuses…"
-        emptyText="No statuses."
+        searchPlaceholder={searchPlaceholder}
+        emptyText={emptyText}
       />
     </Field>
   )

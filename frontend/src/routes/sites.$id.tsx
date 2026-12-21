@@ -53,10 +53,13 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { ContactsPanel } from "@/components/contacts-panel"
 import { SiteRoleDialog } from "@/components/site-role-dialog"
 import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
+import { SiteAddressPlan } from "@/components/site-address-plan"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { SiteCapacityTab, showCapacityTab } from "@/components/site-capacity"
 import { SiteEquipmentTab } from "@/components/site-equipment"
 import { SiteFloorPlans } from "@/components/site-floor-plans"
 import { Badge } from "@/components/ui/badge"
+import { InfoTip } from "@/components/ui/info-tip"
 import { useMe } from "@/lib/use-me"
 
 export const Route = createFileRoute("/sites/$id")({ component: SiteDetail })
@@ -520,6 +523,11 @@ function SitePrefixesTable({
 }) {
   const { canDo } = useMe()
   const [assigning, setAssigning] = useState(false)
+  // List, or the site's address plan (its blocks and what they are for).
+  const [view, setView] = useUrlTab<"list" | "plan">("list", "view", [
+    "list",
+    "plan",
+  ])
   const q = useQuery({
     queryKey: ["site-prefixes", siteId],
     queryFn: () =>
@@ -536,10 +544,19 @@ function SitePrefixesTable({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <p className="text-[11px] text-muted-foreground">
-          Prefixes assigned here are the site's <b>address scope</b> -
-          site-scoped users can only carve child prefixes within these ranges.
-        </p>
+        <SegmentedTabs
+          label="Prefix views"
+          items={[
+            { value: "list", label: "List" },
+            { value: "plan", label: "Plan" },
+          ]}
+          value={view}
+          onValueChange={setView}
+        />
+        <InfoTip>
+          Prefixes assigned here are the site's address scope: site-scoped users
+          carve child prefixes only within these ranges.
+        </InfoTip>
         {canDo("prefix", "change") && (
           <Button
             size="sm"
@@ -570,7 +587,9 @@ function SitePrefixesTable({
           </Button>
         )}
       </div>
-      {rows.length === 0 ? (
+      {view === "plan" ? (
+        <SiteAddressPlan siteId={siteId} />
+      ) : rows.length === 0 ? (
         <EmptyState title="No prefixes yet.">
           No address ranges assigned to this site yet.
         </EmptyState>

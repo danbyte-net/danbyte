@@ -17,6 +17,7 @@ const SEGMENT_SLUG: Record<string, string> = {
   "route-targets": "routetarget",
   statuses: "ipstatus",
   "ip-roles": "iprole",
+  "prefix-roles": "prefixrole",
   services: "service",
   racks: "rack",
   "rack-roles": "rackrole",

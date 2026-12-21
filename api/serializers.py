@@ -55,7 +55,7 @@ from .models import (
     AreaType, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
     SensitivityLabel,
     FrontPortTemplate, InterfaceTemplate,
-    IPAddress, IPRange, IPRole, Status, Interface, MACAddress, Manufacturer,
+    IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress, Manufacturer,
     AccessoryType,
     DeviceBay, DeviceBayTemplate, InventoryItem, InventoryItemTemplate,
     TopologyView,
@@ -1596,6 +1596,14 @@ def prefix_descendant_counts(prefixes, request=None) -> dict:
     return out
 
 
+class PrefixRoleMiniSerializer(NumIdModelSerializer):
+    text_color = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = PrefixRole
+        fields = ["id", "name", "slug", "color", "text_color"]
+
+
 class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write shape for the /prefixes list page in v2.
 
@@ -1617,6 +1625,7 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
     # ── read-only nested projections ────────────────────────────────────
     site = SiteMiniSerializer(read_only=True)
     vlan = VLANMiniSerializer(read_only=True)
+    role = PrefixRoleMiniSerializer(read_only=True)
     # The VLAN says one VRF, the prefix sits in another: worth a warning on
     # the page rather than a silent disagreement.
     vlan_vrf_mismatch = serializers.SerializerMethodField()
@@ -1869,6 +1878,10 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
         source="location", queryset=Location.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+    role_id = TenantScopedPrimaryKeyRelatedField(
+        source="role", queryset=PrefixRole.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
@@ -1894,6 +1907,7 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
 
         if self.instance is not None and "cidr" in attrs:
             self._refuse_stranding(attrs["cidr"])
+        self._check_role(attrs)
 
         request = self.context.get("request")
         if request is None:
@@ -1936,6 +1950,36 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
                                  "(this VRF rejects overlapping prefixes)."}
                     )
         return attrs
+
+    def _check_role(self, attrs):
+        """A role is global or local to the prefix's own site (the site the
+        write leaves it at: a location brings its site)."""
+        from .models import prefix_role_error
+
+        inst = self.instance
+        role = attrs["role"] if "role" in attrs else getattr(inst, "role", None)
+        if role is None:
+            return
+        if "location" in attrs and attrs["location"] is not None and attrs["location"].site_id:
+            site_id = attrs["location"].site_id
+        elif "site" in attrs:
+            site_id = attrs["site"].pk if attrs["site"] is not None else None
+        else:
+            site_id = getattr(inst, "site_id", None)
+        tenant_id = role.tenant_id
+        if inst is not None:
+            tenant_id = inst.tenant_id
+        else:
+            request = self.context.get("request")
+            if request is not None:
+                from api.views import _get_active_tenant
+
+                tenant = _get_active_tenant(request)
+                tenant_id = tenant.pk if tenant is not None else None
+        err = prefix_role_error(role, tenant_id, site_id)
+        if err:
+            key = "role_id" if "role" in attrs else "site_id"
+            raise serializers.ValidationError({key: err})
 
     def _refuse_stranding(self, cidr):
         """A new CIDR must still hold every address and range on the prefix
@@ -1995,8 +2039,8 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
             "family", "utilisation_pct", "is_enumerable",
             "ip_count", "child_count", "has_descendants", "dhcp",
             "dns_record_count", "static_route_count",
-            "site", "vlan", "vlan_vrf_mismatch", "vrf", "location",
-            "vrf_id", "site_id", "vlan_id", "location_id", "tag_ids",
+            "site", "vlan", "vlan_vrf_mismatch", "vrf", "location", "role",
+            "vrf_id", "site_id", "vlan_id", "location_id", "role_id", "tag_ids",
             "gateway", "description", "auto_discover", "auto_assign_site",
             "allocate_from_ranges", "allocation", "auto_gateway",
             "monitoring_engine", "scan_exempt",
@@ -2638,6 +2682,34 @@ class IPRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, Nu
                   "weight", "is_gateway", "is_virtual", "icon",
                   "usage_count", "created_at", "updated_at"]
         read_only_fields = ["id", "text_color", "usage_count", "created_at", "updated_at"]
+
+
+class PrefixRoleSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin, NumIdModelSerializer):
+    """Full read+write PrefixRole for the catalog page."""
+
+    text_color = serializers.CharField(read_only=True)
+    slug = serializers.SlugField(required=False, allow_blank=True)
+    usage_count = serializers.SerializerMethodField()
+
+    def get_usage_count(self, obj) -> int:
+        v = getattr(obj, "usage_count_annotated", None)
+        return v if v is not None else _visible_count(self, obj, "prefixes")
+
+    class Meta:
+        model = PrefixRole
+        fields = [
+            "owning_site", "owning_site_id", "permissions", "id", "name", "slug", "color",
+            "text_color", "description", "weight", "usage_count", "created_at", "updated_at"]
+        read_only_fields = ["id", "text_color", "usage_count", "created_at", "updated_at"]
+
+
+class PrefixRolePickerSerializer(NumIdModelSerializer):
+    text_color = serializers.CharField(read_only=True)
+    owning_site_id = serializers.UUIDField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = PrefixRole
+        fields = ["id", "name", "slug", "color", "text_color", "weight", "owning_site_id"]
 
 
 class StatusPickerSerializer(NumIdModelSerializer):

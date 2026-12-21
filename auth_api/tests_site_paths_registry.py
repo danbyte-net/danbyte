@@ -251,6 +251,7 @@ LOCAL_CATALOGS = importlib.import_module("auth_api.migrations.0067_site_roles_lo
 BLUEPRINTS = importlib.import_module("auth_api.migrations.0068_site_roles_blueprints")
 STATIONS = importlib.import_module("auth_api.migrations.0069_site_roles_stations")
 CABLES = importlib.import_module("auth_api.migrations.0071_site_roles_cables")
+PREFIX_ROLES = importlib.import_module("auth_api.migrations.0072_site_roles_prefix_roles")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -377,7 +378,7 @@ class SiteRoleUpgradeTests(TestCase):
         self.assertEqual(
             MIGRATION.CATALOG_TYPES | COOLING_PARTS.CATALOG_TYPES | DEPENDENCIES.CATALOG_TYPES
             | MODULE_TYPE_LOCALITY.CATALOG_TYPES | LOCAL_CATALOGS.CATALOG_TYPES
-            | BLUEPRINTS.CATALOG_TYPES,
+            | BLUEPRINTS.CATALOG_TYPES | PREFIX_ROLES.CATALOG_TYPES,
             set(CATALOG_SITE_PATHS),
         )
 
@@ -448,6 +449,7 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + SENSITIVITY.NEW_CATALOGS + DEPENDENCIES.NEW_CATALOGS
                 + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
                 + MODULE_PANEL_PORTS.NEW_CATALOGS + BLUEPRINTS.NEW_CATALOGS
+                + PREFIX_ROLES.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -1184,9 +1186,62 @@ class SiteRoleCableUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         made = assemble_site_role(self.tenant, "editor", [self.site_a], name="N")
         edit = next(p for p in made if p.name == "N - site edit")
         self.assertIn("cable", edit.object_types)
-        self.assertLessEqual(set(edit.object_types), CABLES.KNOWN | {"site"})
+        self.assertLessEqual(set(edit.object_types), PREFIX_ROLES.KNOWN | {"site"})
         made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
         self.assertIn("cable", made[0].object_types)
+
+
+class SiteRolePrefixRoleUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
+    """0072 gives the site viewers and silo editors' catalog view prefix
+    roles, and an editor that already writes IP roles writes prefix roles,
+    after every role migration before it has run."""
+
+    def _chain(self):
+        for mod in (ROUTING_ROWS, RPKI, SENSITIVITY, VULN_EXCEPTIONS, DEPENDENCIES,
+                    MODULE_POWER, ACCESSORIES, PATHWAYS, CABLE_WAYS, MODULE_PANEL_PORTS,
+                    DELIVERIES, BLUEPRINTS, STATIONS, CABLES):
+            mod.forwards(django_apps, None)
+
+    def test_roles_gain_prefix_roles(self):
+        view = self._role("A - site view", ["view"])
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        self._chain()
+        PREFIX_ROLES.forwards(django_apps, None)
+        PREFIX_ROLES.forwards(django_apps, None)
+        for perm in (view, edit, custom):
+            perm.refresh_from_db()
+        self.assertIn("prefixrole", view.object_types)
+        self.assertEqual(len(view.object_types), len(set(view.object_types)))
+        self.assertEqual("iprole" in edit.object_types, "prefixrole" in edit.object_types)
+        self.assertEqual(custom.object_types, ["device", "prefix"])
+
+    def test_editor_that_writes_ip_roles_writes_prefix_roles(self):
+        edit = self._role("B - site edit", ["view", "add", "change", "delete"])
+        edit.object_types = sorted({*edit.object_types, "iprole", "status"})
+        edit.save()
+        plain = self._role("C - site edit", ["view", "add", "change", "delete"])
+        plain.object_types = sorted(set(plain.object_types) - {"iprole"})
+        plain.save()
+        self._chain()
+        PREFIX_ROLES.forwards(django_apps, None)
+        edit.refresh_from_db()
+        plain.refresh_from_db()
+        self.assertIn("prefixrole", edit.object_types)
+        self.assertNotIn("prefixrole", plain.object_types)
+
+    def test_known_builds_on_the_newest_chain(self):
+        self.assertLessEqual(CABLES.KNOWN, PREFIX_ROLES.KNOWN)
+        self.assertIn("prefixrole", PREFIX_ROLES.KNOWN)
+
+    def test_roles_made_now_hold_prefix_roles(self):
+        from auth_api.api import assemble_site_role
+
+        made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
+        self.assertIn("prefixrole", made[0].object_types)
+        made = assemble_site_role(self.tenant, "editor", [self.site_a], name="S", silo=True)
+        catalog = next(p for p in made if p.name == "S - catalog view")
+        self.assertIn("prefixrole", catalog.object_types)
 
 
 def _generic_link_models():

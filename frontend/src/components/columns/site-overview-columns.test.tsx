@@ -149,6 +149,7 @@ describe("overview columns", () => {
       "racks",
       "capacity",
       "arriving",
+      "address_space",
       "stock",
       "alerts",
       "ending",
@@ -195,5 +196,38 @@ describe("the CVEs column", () => {
   it("keeps a real 0, and what was found on a virtual machine", () => {
     expect(value(row())).toBe(0)
     expect(value(row({ cves: 2, coverage: { known: 0, total: 4 } }))).toBe(2)
+  })
+})
+
+describe("the Address space column", () => {
+  const col = buildSiteOverviewColumns(DATA).find(
+    (c) => c.id === "address_space"
+  )!
+  const facet = col.meta!.facet as {
+    get: (r: SiteOverviewRow) => string | null
+  }
+  const space = {
+    first: "10.20.0.0/18",
+    blocks: 2,
+    family: 4 as const,
+    used_pct: 100,
+    roles: [{ id: "r1", name: "IT", color: "#2563eb", size: "/19" }],
+    unlabelled: true,
+  }
+
+  it("files a site under no, unlabelled or labelled space", () => {
+    expect(facet.get(row({ address_space: null }))).toBeNull()
+    expect(
+      facet.get(row({ address_space: { ...space, blocks: 0, first: null } }))
+    ).toBe("none")
+    expect(facet.get(row({ address_space: space }))).toBe("unlabelled")
+    expect(
+      facet.get(row({ address_space: { ...space, unlabelled: false } }))
+    ).toBe("labelled")
+  })
+
+  it("exports the blocks and the role split", () => {
+    const exp = col.meta!.export!.value as (r: SiteOverviewRow) => string
+    expect(exp(row({ address_space: space }))).toBe("10.20.0.0/18 +1 IT /19")
   })
 })

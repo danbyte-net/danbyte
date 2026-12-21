@@ -994,7 +994,7 @@ def register_builtins() -> None:
 
     register_io(_handler(
         Prefix, PrefixIOHandler, natural_key=["cidr", "vrf"],
-        fk_keys={"site": "name", "vlan": "vlan_id", "vrf": "name"},
+        fk_keys={"site": "name", "vlan": "vlan_id", "vrf": "name", "role": "slug"},
     ))
     register_io(_handler(
         IPAddress, natural_key=["ip_address", "vrf"], fk_keys={"vrf": "name"},

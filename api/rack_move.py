@@ -114,6 +114,7 @@ DEVICE_ROWS = (
 # How a catalog is called in a reason; any other uses its verbose name.
 CATALOG_NOUNS = {
     "devicetype": "device type", "moduletype": "module type", "status": "status", "vrf": "VRF", "iprole": "IP role",
+    "prefixrole": "prefix role",
     "manufacturer": "manufacturer", "zone": "zone", "routetarget": "route target",
     "devicerole": "device role", "platform": "platform",
 }

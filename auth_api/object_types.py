@@ -155,6 +155,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.FHRPGroup", "FHRP groups", "IPAM"),
     ("api.FHRPGroupAssignment", "FHRP group assignments", "IPAM"),
     ("api.IPRole", "IP roles", "IPAM"),
+    ("api.PrefixRole", "Prefix roles", "IPAM"),
     ("api.NATRule", "NAT rules", "IPAM"),
     ("routing.PrefixList", "Prefix lists", "Routing"),
     ("routing.PrefixListRule", "Prefix list rules", "Routing"),

@@ -103,8 +103,8 @@ KINDS: dict[str, dict[str, str]] = {
     },
     "prefix": {
         "prefix": "str", "vrf": "catalog:vrf", "vlan": "ref:vlan",
-        "status": "catalog:status", "description": "str", "from": "from:prefix",
-        "length": "int",
+        "status": "catalog:status", "role": "catalog:prefixrole", "description": "str",
+        "from": "from:prefix", "length": "int",
     },
     "ip": {
         "address": "str", "prefix": "ref:prefix", "interface": "iface",

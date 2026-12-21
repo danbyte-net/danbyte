@@ -118,6 +118,12 @@ Roles carry their own flags:
 | **Gateway role** | Marks this as *the* gateway role, which [gateway autospawn](gateway-autospawn.md) uses to create gateway addresses. At most one per tenant. |
 | **Virtual** | Marks the role as virtual (e.g. a VIP rather than a physical interface address). |
 
+## Prefix roles
+
+A **prefix role** says what a block of address space is for - *IT*, *OT*,
+*Management*. It has a name, a color and a description, and is global or
+local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
+
 ## Finding a setting
 
 **Settings** opens on a grid of every page you can reach, grouped by what a

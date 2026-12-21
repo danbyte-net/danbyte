@@ -365,6 +365,12 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
               <ViolationBadge objectId={p.id} prominent />
               <VrfCell vrf={p.vrf} showRd />
               <StatusBadge status={p.status} />
+              {p.role && (
+                <ColorBadge
+                  name={p.role.name}
+                  color={p.role.color || undefined}
+                />
+              )}
               {/* The VLAN's security zone - network context worth surfacing
                   at the same glance level as status/tags. */}
               {p.vlan?.zone && (
@@ -629,6 +635,14 @@ function PrefixOverview({
       : []),
     { label: "Family", value: `IPv${p.family ?? "-"}` },
     { label: "Site", value: <SiteCell site={p.site} /> },
+    {
+      label: "Role",
+      value: p.role ? (
+        <ColorBadge name={p.role.name} color={p.role.color || undefined} />
+      ) : (
+        dash
+      ),
+    },
   ]
 
   const alloc = p.allocation

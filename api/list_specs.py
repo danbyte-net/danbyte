@@ -635,6 +635,7 @@ PREFIX_TABLE = TableSpec(
     facets={
         "family": value("_family", prepare=_prefix_family),
         "status": fk("status", color="color", none_label="No status", text=True),
+        "role": fk("role", color="color", none_label="No role", text=True),
         "dhcp": Facet(kind="buckets", buckets=_dhcp_buckets,
                       labels={"scope": "DHCP scope", "__none__": "-"}),
         "vlan": Facet(field="vlan_id", label="_vlan_label", prepare=_vlan_label,
@@ -648,6 +649,7 @@ PREFIX_TABLE = TableSpec(
     sorts={
         "cidr": by("_net"),
         "status": nat("status__name"),
+        "role": nat("role__name"),
         "dhcp": by("dhcp_scope_n"),
         "vlan": Sort(("vlan__vlan_id", natural("vlan__name"))),
         "zone": nat("vlan__zone__name"),

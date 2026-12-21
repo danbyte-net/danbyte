@@ -88,6 +88,7 @@ def _catalogs():
         DeviceType,
         IPRole,
         Platform,
+        PrefixRole,
         RackRole,
         RackType,
         Status,
@@ -104,6 +105,7 @@ def _catalogs():
         "vlangroup": (VLANGroup, "slug", "VLAN group"),
         "vrf": (VRF, "name", "VRF"),
         "iprole": (IPRole, "slug", "IP role"),
+        "prefixrole": (PrefixRole, "slug", "prefix role"),
         "status": (Status, "slug", "status"),
     }
 

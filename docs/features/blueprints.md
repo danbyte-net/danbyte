@@ -110,7 +110,7 @@ know is an error.
 | `interface` | **`device`**, **`name`**, **`type`**, `description`, `enabled`, `mtu`, `mgmt_only` |
 | `cable` | **`a`**, **`b`**, `type`, `status`, `color`, `length`, `length_unit`, `label`, `description` |
 | `vlan` | **`vid`** or **`from`**, **`name`**, `group`, `status`, `description` |
-| `prefix` | **`prefix`** or **`from`** with **`length`**, `vrf`, `vlan`, `status`, `description` |
+| `prefix` | **`prefix`** or **`from`** with **`length`**, `vrf`, `vlan`, `status`, `role`, `description` |
 | `ip` | **`address`** or **`from`**, `prefix`, `interface`, `status`, `role`, `dns_name`, `description` |
 
 `rack`, `device`, `interface`, `vlan`, `prefix` and `ip` also take

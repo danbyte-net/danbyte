@@ -261,7 +261,8 @@ class BulkAgreementTests(_Base):
         them by declaration, so assert the mirror is honest."""
         expected = {
             "prefix": {
-                "status_id", "vrf_id", "site_id", "vlan_id", "description", "auto_gateway",
+                "status_id", "vrf_id", "site_id", "vlan_id", "role_id", "description",
+                "auto_gateway",
             },
             "ipaddress": {"status_id", "role_id", "description"},
             "vlan": {"status_id", "site_id", "zone_id", "vrf_id", "description"},
