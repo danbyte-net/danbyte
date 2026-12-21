@@ -6,6 +6,7 @@ import { SortHeader, selectionColumn } from "@/components/data-table"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { dash } from "@/components/cells/dash"
+import { Badge } from "@/components/ui/badge"
 import { numidColumn } from "@/components/cells/numid"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { LocalityBadge } from "@/components/locality-badge"
@@ -168,6 +169,12 @@ export function buildBlueprintDeploymentColumns(
           <span className="text-muted-foreground">
             v{row.original.blueprint_version}
           </span>
+          {row.original.blueprint &&
+            row.original.blueprint.version > row.original.blueprint_version && (
+              <Badge variant="warning" className="ml-2">
+                v{row.original.blueprint.version} available
+              </Badge>
+            )}
         </Link>
       ),
     },

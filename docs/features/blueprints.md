@@ -537,7 +537,8 @@ fix what it names. **Check again** reviews anew at any time.
 
 **Blueprint deployments** (from the Blueprints list, or a blueprint's
 Deployments tab) lists each deployment: the blueprint and version, the site,
-what it made, who and when. A deployment's page shows its settings, links to
+what it made, who and when. A deployment made from an older version than the
+blueprint's current one shows a **vN available** badge. A deployment's page shows its settings, links to
 every object it made, adopted or changed (an object since deleted is marked
 so; one you may not view is not named), and the YAML it used.
 
@@ -616,7 +617,9 @@ now:
 - **Not there** - an object the blueprint would make that the deployment
   has no record of.
 
-It reads only. A blueprint's **Deployments** tab says how many of its applied
+Compare checks a deployment against the version it was made from, so a newer
+blueprint version alone does not make it differ. Values the blueprint picked
+(`from`, a prefix's `length`) are not compared. It reads only. A blueprint's **Deployments** tab says how many of its applied
 deployments differ, worked out when the tab opens.
 
 ## Permissions
