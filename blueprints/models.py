@@ -163,6 +163,10 @@ class BlueprintDeploymentObject(models.Model):
         max_length=16, choices=ROLE_CHOICES, default=CREATED, db_default=CREATED,
     )
     position = models.PositiveIntegerField(default=0, db_default=0)
+    #: When an upgrade last left it in step with the blueprint (made it, or
+    #: found it unedited); "edited since" counts from here when later than
+    #: the deployment's ``applied_at``. Null: from ``applied_at``.
+    synced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["position"]
@@ -204,3 +208,43 @@ class BlueprintVersion(models.Model):
 
     def __str__(self) -> str:
         return f"{self.blueprint_id} v{self.version}"
+
+
+class BlueprintDeploymentRevision(models.Model):
+    """One upgrade of a deployment (docs/features/blueprints.md#upgrading-a-deployment).
+
+    Written when an upgrade is applied; never edited. Keeps what the
+    deployment was before: its version, body, values and includes, so the
+    history of a deployment reads as a list of upgrades."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    deployment = models.ForeignKey(
+        BlueprintDeployment, on_delete=models.CASCADE, related_name="revisions",
+    )
+    from_version = models.PositiveIntegerField()
+    to_version = models.PositiveIntegerField()
+    #: The deployment as it was before the upgrade.
+    body = models.TextField(blank=True, default="", db_default="")
+    values = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+    )
+    includes = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+    )
+    #: ``{made, changed, removed}``: how many objects the upgrade touched.
+    changes = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+    )
+    cause = models.CharField(max_length=255, blank=True, default="", db_default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.deployment_id} v{self.from_version} → v{self.to_version}"

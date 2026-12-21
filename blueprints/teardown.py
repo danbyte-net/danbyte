@@ -43,6 +43,8 @@ ORDER = ["cable", "ip", "prefix", "interface", "device", "vlan", "rack"]
 #: Deployments recorded before 0.22 have no ``applied_at``: the newest object
 #: they made, plus this much for the run's own later touches, stands in.
 _LEGACY_SLACK = timedelta(seconds=60)
+# How long after a device is made its type's interfaces may still be stamped.
+_TYPE_SLACK = timedelta(seconds=5)
 
 _DEVICE_POINTS = ("interface", "front_port", "rear_port", "console_port",
                   "console_server_port", "power_port", "power_outlet", "aux_port")
@@ -100,9 +102,20 @@ def _ip_name(ip) -> str:
 HIDDEN = "something you can't see"
 
 
-def _gained(kind, obj, ours: set, started, baseline, viewable) -> list[str]:
+def children_since(item, obj, baseline):
+    """From when a device's interfaces count as added later: the deployment's
+    baseline, or for a device an upgrade made after it, just after the device
+    was made (its type's interfaces came with it, in the same request)."""
+    made = getattr(obj, "created_at", None)
+    if made and made > baseline:
+        return made + _TYPE_SLACK
+    return baseline
+
+
+def _gained(kind, obj, ours: set, started, baseline, viewable, since=None) -> list[str]:
     """What this object gained that the blueprint did not make, as names;
-    a row the caller may not view is never named."""
+    a row the caller may not view is never named. ``since``: when a device's
+    interfaces count as later (default ``baseline``)."""
     from api.models import Cable, CableTermination, Device, Interface, IPAddress, Prefix
 
     out: list[str] = []
@@ -136,7 +149,8 @@ def _gained(kind, obj, ours: set, started, baseline, viewable) -> list[str]:
         ips = IPAddress.objects.filter(assigned).exclude(pk__in=ours).distinct()
         say(ips[:3], lambda ip: f"address {_ip_name(ip)}")
     if kind == "device":
-        later = Interface.objects.filter(device=obj, created_at__gt=baseline).exclude(pk__in=ours)
+        later = Interface.objects.filter(device=obj, created_at__gt=since or baseline
+                                         ).exclude(pk__in=ours)
         say(later[:3], lambda i: f"interface {i.name}")
     elif kind == "rack":
         say(Device.objects.filter(rack=obj).exclude(pk__in=ours)[:3],
@@ -246,9 +260,11 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
             e["reasons"].append("Was there before the deployment; never deleted.")
             continue
         stamp = getattr(obj, "updated_at", None)
-        if stamp and stamp > baseline:
+        mine = max(baseline, r.synced_at) if r.synced_at else baseline
+        if stamp and stamp > mine:
             e["reasons"].append("Edited after the deployment.")
-        gained = _gained(r.kind, obj, ours, started, baseline, viewable)
+        gained = _gained(r.kind, obj, ours, started, baseline, viewable,
+                         since=children_since(r, obj, baseline))
         if gained:
             e["reasons"].append(f"Has {', '.join(gained)}, which the blueprint did not make.")
         if e["reasons"]:

@@ -934,70 +934,19 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     made: dict = {}
     with cause(deployment.cause):
         for position, step in enumerate(steps):
-            row = {"kind": step.kind, "ref": step.ref, "where": step.where,
-                   "include": schema.path_of(step),
-                   # An address's `prefix` is a ref, not its name.
-                   "name": str(step.fields.get("name")
-                               or (step.fields.get("address") if step.kind == "ip"
-                                   else step.fields.get("prefix"))
-                               or step.fields.get("address")
-                               or _upper_first(schema.KIND_LABELS[step.kind][0])),
-                   "detail": [], "errors": [], "id": None, "object_type": "",
-                   "role": "created", "notes": []}
+            row = new_row(step)
             result.objects.append(row)
-            state.pending = []
-            state.device_change = None
-            if step.where in state.overrides:
-                # Shown even when it fails, so it can be typed over again.
-                row["picked"] = {"value": state.overrides[step.where], "within": "",
-                                 "override": True}
-            wants = step.adopt or step.where in state.adopt
-            obj = body = None
-            try:
-                body = _payload(step, made, lookup, site, location, state)
-                with transaction.atomic():
-                    obj = step.kind == "ip" and _adopt_gateway(request, body, tenant, made)
-                    if not obj and wants:
-                        obj = _adoptable(request, tenant, site, step.kind, body, state,
-                                         started)
-                        if obj is not None:
-                            row["role"] = "adopted"
-                            row["notes"].append("Already here; left as it is.")
-                    if not obj:
-                        _claim_device_change(state)
-                        obj = _create(request, step.kind, body, tenant)
-            except (ValidationError, PermissionDenied) as exc:
+            obj = make_step(request, tenant, site, location, step, made, lookup, state,
+                            started, row, result.objects)
+            if obj is None:
                 result.ok = False
-                row["errors"] = _plain(_flatten(exc.detail) or [str(exc)], row["name"])
-                _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
-                continue
-            except DjangoValidationError as exc:
-                result.ok = False
-                row["errors"] = _flatten(getattr(exc, "message_dict", None) or exc.messages)
-                continue
-            except IntegrityError as exc:
-                result.ok = False
-                taken = "unique" in str(exc).lower() or "uniq_" in str(exc)
-                row["errors"] = [f"{row['name']} already exists." if taken
-                                 else "The database refused it: a required value is missing."]
-                _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
                 continue
             # By ref for later steps; unnamed ones too, by position, so an
             # address finds the prefix it sits in.
             made[step.ref or (position,)] = obj
-            label = obj._meta.label_lower
-            if row["role"] == "created":
-                state.created.add(obj.pk)
-            else:
-                state.adopted.append((label, str(obj.pk)))
-            row.update(id=str(obj.pk), object_type=label, name=_name_of(step.kind, obj),
-                       detail=_kind_detail(step.kind, obj))
-            if step.where in state.picks:
-                row["picked"] = state.picks[step.where]
-            _touch(state, result, row["name"])
             BlueprintDeploymentObject.objects.create(
                 tenant=tenant, deployment=deployment, kind=step.kind, ref=step.ref,
-                object_type=label, object_id=obj.pk, name=row["name"][:255],
+                object_type=row["object_type"], object_id=obj.pk, name=row["name"][:255],
                 position=position, role=row["role"],
             )
         # Existing objects it changed are part of the record too.
@@ -1021,6 +970,72 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     deployment.summary = {**result.summary, "parts": result.parts}
     deployment.applied_at = timezone.now()
     deployment.save(update_fields=["summary", "applied_at", "updated_at"])
+
+
+def new_row(step) -> dict:
+    """The review row of one step, before it is made."""
+    return {"kind": step.kind, "ref": step.ref, "where": step.where,
+            "include": schema.path_of(step),
+            # An address's `prefix` is a ref, not its name.
+            "name": str(step.fields.get("name")
+                        or (step.fields.get("address") if step.kind == "ip"
+                            else step.fields.get("prefix"))
+                        or step.fields.get("address")
+                        or _upper_first(schema.KIND_LABELS[step.kind][0])),
+            "detail": [], "errors": [], "id": None, "object_type": "",
+            "role": "created", "notes": []}
+
+
+def make_step(request, tenant, site, location, step, made, lookup, state, started, row,
+              rows) -> object | None:
+    """Make one step's object through its create API, or adopt the one
+    already there; fill in ``row``. ``rows`` is the review's list, which
+    gains a row for each existing object the step uses or changes. None
+    when it failed (the row says why)."""
+    state.pending = []
+    state.device_change = None
+    if step.where in state.overrides:
+        # Shown even when it fails, so it can be typed over again.
+        row["picked"] = {"value": state.overrides[step.where], "within": "",
+                         "override": True}
+    wants = step.adopt or step.where in state.adopt
+    obj = body = None
+    try:
+        body = _payload(step, made, lookup, site, location, state)
+        with transaction.atomic():
+            obj = step.kind == "ip" and _adopt_gateway(request, body, tenant, made)
+            if not obj and wants:
+                obj = _adoptable(request, tenant, site, step.kind, body, state, started)
+                if obj is not None:
+                    row["role"] = "adopted"
+                    row["notes"].append("Already here; left as it is.")
+            if not obj:
+                _claim_device_change(state)
+                obj = _create(request, step.kind, body, tenant)
+    except (ValidationError, PermissionDenied) as exc:
+        row["errors"] = _plain(_flatten(exc.detail) or [str(exc)], row["name"])
+        _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
+        return None
+    except DjangoValidationError as exc:
+        row["errors"] = _flatten(getattr(exc, "message_dict", None) or exc.messages)
+        return None
+    except IntegrityError as exc:
+        taken = "unique" in str(exc).lower() or "uniq_" in str(exc)
+        row["errors"] = [f"{row['name']} already exists." if taken
+                         else "The database refused it: a required value is missing."]
+        _offer_adopt(request, tenant, site, step, body, state, started, row, wants)
+        return None
+    label = obj._meta.label_lower
+    if row["role"] == "created":
+        state.created.add(obj.pk)
+    else:
+        state.adopted.append((label, str(obj.pk)))
+    row.update(id=str(obj.pk), object_type=label, name=_name_of(step.kind, obj),
+               detail=_kind_detail(step.kind, obj))
+    if step.where in state.picks:
+        row["picked"] = state.picks[step.where]
+    _touch(state, rows, row["name"])
+    return obj
 
 
 def _claim_device_change(state):
@@ -1062,13 +1077,13 @@ def _offer_adopt(request, tenant, site, step, body, state, started, row, wants):
         row["adoptable"] = True
 
 
-def _touch(state, result, made_name):
+def _touch(state, rows, made_name):
     """Rows for the existing objects the step just used or changed."""
     for what, kind, obj, line in state.pending:
         key = (obj._meta.label_lower, str(obj.pk))
         row = state.rows.get(key)
         if row is None:
-            adopted = next((o for o in result.objects
+            adopted = next((o for o in rows
                             if o.get("id") == str(obj.pk) and o.get("role") == "adopted"),
                            None)
             row = adopted or {
@@ -1080,7 +1095,7 @@ def _touch(state, result, made_name):
             }
             state.rows[key] = row
             if adopted is None:
-                result.objects.append(row)
+                rows.append(row)
         if what == "change" and row["role"] == "existing":
             row["role"] = "changed"
         row["notes"].append(line.replace("{made}", made_name))

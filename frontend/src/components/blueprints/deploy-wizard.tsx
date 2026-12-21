@@ -809,7 +809,7 @@ function WhereStep({
   )
 }
 
-function SettingsStep({
+export function SettingsStep({
   site,
   params,
   values,
@@ -1149,7 +1149,7 @@ function ReviewStep({
 
 /** The values picked for you - next free prefixes, addresses, VIDs - each
  * one editable: type a free value of your own and the review checks it. */
-function PicksSection({
+export function PicksSection({
   picks,
   choices,
   choose,

@@ -62,7 +62,7 @@ from api.viewsets import (
 )
 
 from . import capture as capture_mod
-from . import drift, engine, files, parts, schema, staging, teardown, versions
+from . import drift, engine, files, parts, schema, staging, teardown, upgrade, versions
 from . import includes as including
 from .models import (
     Blueprint,
@@ -211,6 +211,57 @@ def _slug_for(serializer, tenant):
         clash = clash.exclude(pk=inst.pk)
     if clash.exists():
         raise ValidationError({"name": "A blueprint with this name already exists."})
+
+
+def plan_details(request, tenant, context, payload) -> dict:
+    """The planned change's own fields of a stage request (``task``,
+    ``title``, ``planned_for``, ``note``, ``responsible``), checked by its
+    own serializer: the task in this tenant and viewable, the responsible
+    person a member."""
+    from auth_api import rbac
+    from planning.models import Task
+    from planning.serializers import PlannedChangeSerializer
+
+    body = request.data if isinstance(request.data, dict) else {}
+    meta = PlannedChangeSerializer(
+        data={"object_type": staging.OBJECT_TYPE, "kind": "create", "payload": payload,
+              **{k: body[k] for k in ("task", "title", "planned_for", "note",
+                                      "responsible") if k in body}},
+        context=context)
+    meta.is_valid(raise_exception=True)
+    details = {k: meta.validated_data[k] for k in (
+        "task", "title", "planned_for", "note", "responsible")
+        if k in meta.validated_data}
+    task = details.get("task")
+    if task is not None and not rbac.restrict_queryset(
+            Task.objects.filter(pk=task.pk, tenant=tenant),
+            request.user, tenant, "task", "view").exists():
+        raise ValidationError({"task": "Task is not in this tenant."})
+    return details
+
+
+class _UpgradeSerializer(serializers.Serializer):
+    #: The version to upgrade to; the blueprint's current one when left out.
+    version = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    values = serializers.DictField(required=False)
+    token = serializers.CharField(required=False, allow_blank=True)
+    overrides = serializers.DictField(required=False)
+    adopt = serializers.ListField(child=serializers.CharField(max_length=200),
+                                  required=False, max_length=500)
+    #: Conflict rows whose hand edit is overwritten, by ``key``.
+    overwrite = serializers.ListField(child=serializers.CharField(max_length=64),
+                                      required=False, max_length=1000)
+    #: Rows gone from the blueprint to delete, by ``key``.
+    remove = serializers.ListField(child=serializers.CharField(max_length=64),
+                                   required=False, max_length=1000)
+
+
+class _StageUpgradeSerializer(_UpgradeSerializer):
+    task = serializers.UUIDField(required=False, allow_null=True)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    planned_for = serializers.DateField(required=False, allow_null=True)
+    responsible = serializers.IntegerField(required=False, allow_null=True)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
 class _TargetSerializer(serializers.Serializer):
@@ -404,31 +455,10 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     )
     @action(detail=True, methods=["post"], url_path="stage")
     def stage(self, request, pk=None):
-        from planning.serializers import PlannedChangeSerializer
-
         blueprint = self.get_object()
         tenant, site, location, values, token = self._target(request)
-        body = request.data if isinstance(request.data, dict) else {}
-        # The planned change's own fields, checked by its own serializer
-        # (the task in this tenant, the responsible person a member).
-        meta = PlannedChangeSerializer(
-            data={"object_type": staging.OBJECT_TYPE, "kind": "create",
-                  "payload": {"blueprint": str(blueprint.pk)},
-                  **{k: body[k] for k in ("task", "title", "planned_for", "note",
-                                          "responsible") if k in body}},
-            context=self.get_serializer_context())
-        meta.is_valid(raise_exception=True)
-        details = {k: meta.validated_data[k] for k in (
-            "task", "title", "planned_for", "note", "responsible")
-            if k in meta.validated_data}
-        task = details.get("task")
-        if task is not None:
-            from auth_api import rbac
-            from planning.models import Task
-
-            if not rbac.restrict_queryset(Task.objects.filter(pk=task.pk, tenant=tenant),
-                                          request.user, tenant, "task", "view").exists():
-                raise ValidationError({"task": "Task is not in this tenant."})
+        details = plan_details(request, tenant, self.get_serializer_context(),
+                               {"blueprint": str(blueprint.pk)})
         try:
             dep, pc = staging.stage(request, tenant, blueprint, site, location, values,
                                     token, details, **self._choices)
@@ -747,6 +777,10 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     can_remove = serializers.SerializerMethodField()
     version = serializers.SerializerMethodField()
     includes = serializers.SerializerMethodField()
+    upgrade = serializers.SerializerMethodField()
+    can_upgrade = serializers.SerializerMethodField()
+    planned_upgrade = serializers.SerializerMethodField()
+    revisions = serializers.SerializerMethodField()
 
     class Meta:
         model = BlueprintDeployment
@@ -755,6 +789,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             "values", "summary", "summary_text", "cause", "created_by", "created_at",
             "state", "applied_at", "removed_at", "removed_by", "planned_change", "can_remove",
             "object_count", "objects", "parts", "body", "version", "includes",
+            "upgrade", "can_upgrade", "planned_upgrade", "revisions",
         ]
         read_only_fields = fields
 
@@ -818,13 +853,28 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
         return getattr(self.context.get("view"), "action", None) in (
             "retrieve", "deploy", "stage", "remove")
 
+    def _may_see(self, pc) -> bool:
+        """Whether the caller may view the planned change ``pc``: a view on
+        the deployment alone does not show its title, task or board."""
+        from auth_api import rbac
+        from planning import access
+        from planning.models import PlannedChange
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        tenant = _get_active_tenant(request)
+        if user is None or tenant is None or not rbac.has_action(
+                user, tenant, "plannedchange", "view"):
+            return False
+        return access.fence(PlannedChange.objects.filter(pk=pc.pk), user, tenant).exists()
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_planned_change(self, obj):
         """On one deployment: the planned change it was staged as, if any."""
         if not self._one():
             return None
         pc = staging.planned_change_of(obj)
-        if pc is None:
+        if pc is None or not self._may_see(pc):
             return None
         return {"id": str(pc.pk), "title": pc.title, "state": pc.state,
                 "task": str(pc.task_id) if pc.task_id else None,
@@ -841,6 +891,56 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
         except Exception:  # noqa: BLE001 - a refusal is just "no"
             return False
         return True
+
+    def _request_tenant(self):
+        request = self.context.get("request")
+        return request, _get_active_tenant(request) if request is not None else None
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_upgrade(self, obj):
+        """On one deployment: ``{to, behind, includes}`` when its blueprint,
+        or a blueprint it includes, has a newer version; else null."""
+        if not self._one():
+            return None
+        request, tenant = self._request_tenant()
+        if tenant is None:
+            return None
+        return upgrade.available(request, tenant, obj)
+
+    def get_can_upgrade(self, obj) -> bool:
+        """Whether the caller may deploy its blueprint at its site, which
+        upgrading needs; each object's rights are checked by the review."""
+        if not self._one() or obj.state != BlueprintDeployment.APPLIED or obj.blueprint is None:
+            return False
+        request, tenant = self._request_tenant()
+        try:
+            upgrade.check_gate(request, tenant, obj, obj.blueprint)
+        except Exception:  # noqa: BLE001 - a refusal is just "no"
+            return False
+        return True
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_planned_upgrade(self, obj):
+        """On one deployment: its open planned upgrade, if any."""
+        if not self._one():
+            return None
+        pc = upgrade.open_upgrade(obj)
+        if pc is None or not self._may_see(pc):
+            return None
+        return {"id": str(pc.pk), "title": pc.title, "state": pc.state,
+                "version": (pc.payload or {}).get("version"),
+                "task": str(pc.task_id) if pc.task_id else None,
+                "board": str(pc.task.board_id) if pc.task_id else None}
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_revisions(self, obj):
+        """On one deployment: its upgrades, newest first."""
+        if not self._one():
+            return None
+        return [{"id": str(r.pk), "from_version": r.from_version, "to_version": r.to_version,
+                 "created_at": r.created_at, "created_by": _user_ref(r.created_by),
+                 "changes": r.changes, "cause": r.cause}
+                for r in obj.revisions.select_related("created_by")]
 
     def get_object_count(self, obj) -> int:
         n = getattr(obj, "object_count_annotated", None)
@@ -901,8 +1001,11 @@ class BlueprintDeploymentViewSet(TenantScopedReadViewSet):
     pagination_class = StandardPagination
     # Reading a deployment is enough to ask; removing checks deploy on
     # blueprints at its site and delete on every object (blueprints.teardown).
+    # Upgrading checks deploy on its blueprint at its site, and each
+    # object's add, change and delete (blueprints.upgrade).
     rbac_action_map = {"removal": "view", "remove": "view", "compare": "view",
-                       "for_object": "view"}
+                       "for_object": "view", "upgrade_plan": "view", "upgrade": "view",
+                       "stage_upgrade": "view"}
 
     @classmethod
     def visible(cls, request):
@@ -1011,6 +1114,64 @@ class BlueprintDeploymentViewSet(TenantScopedReadViewSet):
              "blueprint_name": i.deployment.blueprint_name, "state": i.deployment.state,
              "site": i.deployment.site.name, "role": i.role}
             for i in items]})
+
+    # ── Upgrade ──
+
+    def _upgrade_args(self, request, serializer=_UpgradeSerializer):
+        dep = self.get_object()
+        ser = serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        target = upgrade.target_of(dep, data.get("version"))
+        kw = {"overrides": data.get("overrides") or {}, "adopt": data.get("adopt") or [],
+              "overwrite": data.get("overwrite") or [], "remove": data.get("remove") or []}
+        return dep, target, data.get("values") or {}, data.get("token") or "", kw
+
+    @staticmethod
+    def _upgrade_conflict(conflict):
+        return Response({"detail": conflict.reason, "reason": conflict.reason,
+                         "plan": conflict.plan.as_dict()},
+                        status=drf_status.HTTP_409_CONFLICT)
+
+    @extend_schema(summary="Review an upgrade to a newer version of the blueprint",
+                   request=_UpgradeSerializer, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="upgrade-plan")
+    def upgrade_plan(self, request, pk=None):
+        dep, target, values, _token, kw = self._upgrade_args(request)
+        return Response(upgrade.run(request, self._tenant(), dep, target, values,
+                                    **kw).as_dict())
+
+    @extend_schema(summary="Apply a reviewed upgrade", request=_UpgradeSerializer,
+                   responses={200: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="upgrade")
+    def upgrade(self, request, pk=None):
+        dep, target, values, token, kw = self._upgrade_args(request)
+        try:
+            result = upgrade.run(request, self._tenant(), dep, target, values, commit=True,
+                                 token=token, **kw)
+        except upgrade.Conflict as conflict:
+            return self._upgrade_conflict(conflict)
+        dep.refresh_from_db()
+        return Response({**result.as_dict(), "deployment": self.get_serializer(dep).data})
+
+    @extend_schema(summary="Stage a reviewed upgrade as a planned change",
+                   request=_StageUpgradeSerializer,
+                   responses={201: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="stage-upgrade")
+    def stage_upgrade(self, request, pk=None):
+        dep, target, values, token, kw = self._upgrade_args(request, _StageUpgradeSerializer)
+        tenant = self._tenant()
+        details = plan_details(request, tenant, self.get_serializer_context(),
+                               {"deployment": str(dep.pk)})
+        try:
+            pc = upgrade.stage(request, tenant, dep, target, values, token, details, **kw)
+        except upgrade.Conflict as conflict:
+            return self._upgrade_conflict(conflict)
+        return Response({"planned_change": {
+            "id": str(pc.pk), "title": pc.title,
+            "task": str(pc.task_id) if pc.task_id else None,
+            "board": str(pc.task.board_id) if pc.task_id else None}},
+            status=drf_status.HTTP_201_CREATED)
 
     def _tenant(self):
         from rest_framework.exceptions import PermissionDenied

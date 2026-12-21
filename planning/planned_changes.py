@@ -78,7 +78,7 @@ def is_stale(pc) -> bool:
     go out of date."""
     if pc.state != PlannedChangeState.PLANNED:
         return False
-    if pc.kind == PlannedChangeKind.CREATE:
+    if pc.kind != PlannedChangeKind.UPDATE:
         return False  # nothing to be stale against
     obj = resolve_target(pc)
     if obj is None:

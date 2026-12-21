@@ -308,6 +308,8 @@ class PlannedChangeState(models.TextChoices):
 class PlannedChangeKind(models.TextChoices):
     UPDATE = "update", "Edit an object"
     CREATE = "create", "Create an object"
+    #: A staged upgrade of a blueprint deployment (blueprints.upgrade).
+    UPGRADE = "upgrade", "Upgrade a deployment"
 
 
 class PlannedChange(TimestampedModel):
@@ -354,7 +356,7 @@ class PlannedChange(TimestampedModel):
     late_told_on = models.DateField(null=True, blank=True)
 
     kind = models.CharField(
-        max_length=6, choices=PlannedChangeKind.choices,
+        max_length=7, choices=PlannedChangeKind.choices,
         default=PlannedChangeKind.UPDATE,
     )
     # Generic reference - the Document/TaskLink triple. For a create this names
