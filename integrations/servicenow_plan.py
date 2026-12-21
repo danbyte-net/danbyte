@@ -121,7 +121,7 @@ class LocationTree:
 def count_locations(client, tables: list[str], *, max_rows: int = 50_000):
     """``(records per location sys_id, complete)`` over ``tables``. Reads
     only the location column; stops at ``max_rows`` per table or when the
-    time runs out, and says so."""
+    time runs out, and says so. A table it may not read is not complete."""
     counts: Counter = Counter()
     complete = True
     for table in tables:
@@ -137,6 +137,7 @@ def count_locations(client, tables: list[str], *, max_rows: int = 50_000):
                     break
         except ServiceNowError as exc:
             if exc.code in UNREADABLE:
+                complete = False
                 continue
             if exc.code != "timeout":
                 raise
@@ -417,19 +418,21 @@ class Planner:
 
     def _recall(self, near, records) -> None:
         """An incremental run sees only what changed: what earlier runs queued
-        for other records still claims its device."""
+        for other records still claims its device. Not what a person ignored."""
         mine = [r.sys_id for r in records]
         for device_id, sys_id in C.objects.filter(
-            connection=self.conn, kind=C.LINK, device__in=near
+            connection=self.conn, kind=C.LINK, device__in=near, ignored=False,
         ).exclude(sys_id__in=mine).values_list("device_id", "sys_id"):
             self._claimed.setdefault(device_id, sys_id)
         for name, sys_id in C.objects.filter(
-            connection=self.conn, kind=C.NEW, name__in=[r.name for r in records]
+            connection=self.conn, kind=C.NEW, name__in=[r.name for r in records],
+            ignored=False,
         ).exclude(sys_id__in=mine).values_list("name", "sys_id"):
             self._new_names.setdefault(name.casefold(), sys_id)
         serials = [r.serial_number for r in records if identity(r.serial_number)]
         for serial, sys_id in C.objects.filter(
             connection=self.conn, kind=C.NEW, detail__values__serial_number__value__in=serials,
+            ignored=False,
         ).exclude(sys_id__in=mine).values_list("detail__values__serial_number__value", "sys_id"):
             self._new_serials.setdefault(identity(serial), sys_id)
 

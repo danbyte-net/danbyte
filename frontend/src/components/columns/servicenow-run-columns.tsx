@@ -148,18 +148,23 @@ export function buildServiceNowRunColumns(): ColumnDef<
       header: "Made",
       enableSorting: false,
       cell: ({ row }) => {
-        const parts = MADE.filter(([k]) => row.original.made[k].length).map(
-          ([k, one, many]) => {
-            const items: ServiceNowMade[] = row.original.made[k]
-            return (
-              <ListBadge
-                key={k}
-                label={`${items.length} ${items.length === 1 ? one : many}`}
-                items={items.map((m) => m.name)}
-              />
-            )
-          }
-        )
+        const hidden = (k: keyof ServiceNowRun["made"]) =>
+          row.original.made_hidden?.[k] ?? 0
+        const parts = MADE.filter(
+          ([k]) => row.original.made[k].length + hidden(k)
+        ).map(([k, one, many]) => {
+          const items: ServiceNowMade[] = row.original.made[k]
+          const n = items.length + hidden(k)
+          const names = items.map((m) => m.name)
+          if (hidden(k)) names.push(`and ${hidden(k)} more you can't see`)
+          return (
+            <ListBadge
+              key={k}
+              label={`${n} ${n === 1 ? one : many}`}
+              items={names}
+            />
+          )
+        })
         return parts.length ? (
           <span className="flex items-center gap-1.5">{parts}</span>
         ) : (

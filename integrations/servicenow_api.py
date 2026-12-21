@@ -5,7 +5,7 @@ Nothing here writes to ServiceNow.
 """
 from __future__ import annotations
 
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import serializers
@@ -18,7 +18,7 @@ from auth_api import rbac
 
 from . import servicenow_runs as runs_
 from .connections_api import AddressPlacementSerializerMixin
-from .models import ServiceNowChange, ServiceNowConnection
+from .models import ServiceNowChange, ServiceNowConnection, ServiceNowRun
 from .servicenow_client import (
     COLUMN_TABLE_PREFIXES,
     ServiceNowClient,
@@ -67,11 +67,11 @@ class ServiceNowConnectionSerializer(
     def get_last_run(self, obj) -> dict | None:
         """The newest run: ``id``, ``started_at``, ``finished_at``, ``state``
         and ``counts``."""
-        run = obj.runs.order_by("-started_at").first()
-        if run is None:
-            return None
-        out = runs_.row(run, unmatched=False)
-        return {k: out[k] for k in ("id", "started_at", "finished_at", "state", "counts")}
+        newest = getattr(obj, "newest_runs", None)
+        if newest is None:
+            newest = obj.runs.order_by("-started_at")[:1]
+        run = next(iter(newest), None)
+        return None if run is None else runs_.summary(run)
 
     def get_credentials_set(self, obj) -> bool:
         secret = CREDENTIAL_FIELDS[obj.auth_kind][1]
@@ -191,7 +191,10 @@ class ServiceNowConnectionViewSet(
         if search:
             qs = qs.filter(name__icontains=search) | qs.filter(instance__icontains=search)
         if self.action in ("list", "retrieve"):
-            qs = self._with_open_review(qs)
+            qs = self._with_open_review(qs).prefetch_related(Prefetch(
+                "runs", to_attr="newest_runs",
+                queryset=ServiceNowRun.objects.order_by("-started_at").defer(
+                    "made", "unmatched")[:1]))
         return qs
 
     def _with_open_review(self, qs):

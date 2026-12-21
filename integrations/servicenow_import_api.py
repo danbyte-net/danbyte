@@ -8,7 +8,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import DateTimeField, Q, Value
+from django.db.models.functions import Greatest
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -21,6 +22,7 @@ from api.models import Device, DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.models import Tag
 from customization.models import CUSTOM_FIELD_TYPES, CustomField
 
 from . import servicenow_apply as apply_
@@ -385,13 +387,17 @@ class ServiceNowImportActions:
                     # First: save_setup reads the row again and saves it whole.
                     sched.save()
                 save_setup(conn, config, request)
-                if not opts.validated_data["sync"]:
+                sync = opts.validated_data["sync"]
+                # Read by a run this save stops: it starts again only if asked.
+                ServiceNowConnection.objects.filter(pk=conn.pk).update(setup_sync=sync)
+                if not sync:
                     # The beat would take the reset setup as due at once;
-                    # the first run waits one interval, or for Sync now.
+                    # the first run waits one interval, or for Sync now. A
+                    # rate-limit wait that reaches further is kept.
                     conn.refresh_from_db()
+                    wait = timezone.now() + timedelta(minutes=max(conn.poll_interval_minutes, 5))
                     ServiceNowConnection.objects.filter(pk=conn.pk).update(
-                        retry_at=timezone.now() + timedelta(
-                            minutes=max(conn.poll_interval_minutes, 5)))
+                        retry_at=Greatest("retry_at", Value(wait, DateTimeField())))
             conn.refresh_from_db()
             queued = (opts.validated_data["sync"] and not skip_reason(conn)
                       and enqueue(conn.pk, full=True))
@@ -461,12 +467,18 @@ class ServiceNowImportActions:
             not valid_table(t) or not t.startswith(("cmdb_ci_", "u_", "x_")) for t in tables
         ):
             raise serializers.ValidationError({"table": "Give the CI tables to import."})
-        counts, counted = {}, False
+        counts, counted, note = {}, False, ""
         try:
             with ServiceNowClient(conn) as client:
                 tree = LocationTree.read(client)
                 if tables:
-                    counts, counted = count_locations(client, tables)
+                    try:
+                        counts, counted = count_locations(client, tables)
+                    except ServiceNowError as exc:
+                        if exc.code != "rate_limited":
+                            raise
+                        # The tree is read: the step goes on without counts.
+                        counts, note = {}, "Request limit reached: not counted"
         except ServiceNowError as exc:
             return _remote_error(exc)
         sites = rbac.restrict_queryset(
@@ -491,15 +503,17 @@ class ServiceNowImportActions:
                 "match_by": how if match else "", "records": counts.get(s, 0),
             })
         rows.sort(key=lambda r: r["path"].casefold())
+        named = len(rows)
         if len(rows) > MAX_PLACES:
             # The ones with records first, so a cut never hides them.
             rows = sorted(rows, key=lambda r: -r["records"])[:MAX_PLACES]
             rows.sort(key=lambda r: r["path"].casefold())
         return Response({
             "locations": rows,
-            "truncated": tree.truncated or len(tree.nodes) > MAX_PLACES,
-            "counted": bool(tables),
+            "truncated": tree.truncated or named > MAX_PLACES,
+            "counted": bool(tables) and not note,
             "counts_complete": counted,
+            "note": note,
         })
 
     @extend_schema(responses=OpenApiTypes.OBJECT, request=ImportSetupSerializer)
@@ -533,9 +547,10 @@ class ServiceNowImportActions:
         conn = self.get_object()
         names = rbac.has_unscoped_action(
             request.user, conn.tenant, "servicenowchange", "view")
+        runs = list(conn.runs.order_by("-started_at")[:runs_.KEEP])
+        visible = _visible_made(request, conn.tenant, runs)
         return Response({"results": [
-            runs_.row(r, unmatched=names)
-            for r in conn.runs.order_by("-started_at")[:runs_.KEEP]
+            runs_.row(r, unmatched=names, visible=visible) for r in runs
         ]})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -549,6 +564,24 @@ class ServiceNowImportActions:
             m for m in conn.unmatched_models
             if not types.match(m.get("manufacturer") or "", [m.get("model") or ""])
         ]})
+
+
+#: What a run made, per kind: the model and its permission slug.
+_MADE_MODELS = {"sites": (Site, "site"), "tags": (Tag, "tag"),
+                "custom_fields": (CustomField, "customfield")}
+
+
+def _visible_made(request, tenant, runs) -> dict:
+    """Per kind, the ids of what the runs made that the reader may see."""
+    out = {}
+    for kind, (model, slug) in _MADE_MODELS.items():
+        ids = {r["id"] for run in runs for r in run.made.get(kind, []) if r.get("id")}
+        if not ids:
+            continue
+        rows = rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant, pk__in=ids), request.user, tenant, slug, "view")
+        out[kind] = {str(pk) for pk in rows.values_list("pk", flat=True)}
+    return out
 
 
 def _preview(conn, config: ImportConfig, request) -> Response:
