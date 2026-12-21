@@ -400,6 +400,8 @@ const ROWS: Row[] = [
   ["servicenow-models", "ServiceNow · Unmatched models", "Integrations", null, sub],
   ["servicenow-locations", "ServiceNow setup · Sites", "Integrations", null, sub],
   ["servicenow-preview", "ServiceNow setup · Preview", "Integrations", null, sub],
+  ["servicenow-unmatched", "ServiceNow setup · Could not match", "Integrations", null, sub],
+  ["servicenow-runs", "ServiceNow · Runs", "Integrations", null, sub],
   ["oxidized-unmatched", "Oxidized · Unmatched nodes", "Integrations", null],
   // Discovery (#451 B2): nested refs and counts, not flat list fields.
   ["inventory-profiles", "Discovery · Inventory profiles", "Integrations", null],

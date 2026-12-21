@@ -151,6 +151,12 @@ connection's Overview:
 
 The last three tables are optional: without them the column list has no types.
 
+The connection's badge turns amber, **Partial access**, only when a table the
+import needs is not readable: its CI tables (one of network gear and servers
+before the setup), locations, and hardware assets when asset categories are
+picked. When only other tables are closed, the badge stays **OK** and a muted
+line names them, such as *Import works; Companies is missing*.
+
 !!! warning "A short answer does not mean rows are gone"
     ServiceNow applies its row limit before its access rules, and its count
     can include rows the account may not see. A page can come back short or
@@ -175,19 +181,33 @@ and up to three sample values.
 **Import setup** on the connection's page has four steps. Nothing is saved
 before the last one.
 
-1. **What to import**: network gear, servers, and any other CI table by name
-   (`cmdb_ci_…`, `u_…`, `x_…`). Each can have a role for its new devices.
-   Below them, the [hardware assets](#hardware-assets) to read, by model
-   category.
-2. **Sites**: ServiceNow's locations as paths. Pick the site a location is, or
-   tick **Create site**. Locations with the name of an existing site are filled
-   in. A device gets the site of its own location, or else of the nearest
-   location above it. Other locations are left alone.
+1. **Equipment**: network gear and servers. Each can have a role for its new
+   devices. **Planned and stock equipment** is one switch for the
+   [hardware assets](#hardware-assets), with the model categories of the
+   chosen tables picked; **Change** lists every category. Any other CI table
+   (`cmdb_ci_…`, `u_…`, `x_…`) is added under **Advanced**.
+2. **Sites**: the locations the chosen records are in, with the number of
+   records each, most first. **Show all locations** lists the others. Pick
+   the site a location is, or tick **Create site**. A device gets the site of
+   its own location, or else of the nearest location above it.
 3. **Fields**: what happens when both sides have a different value, and which
    ServiceNow columns go into [custom fields](#custom-fields).
 4. **Preview**: a dry run that changes nothing. It shows each record as new,
-   matched, changed, unclear or skipped, with the reason, the custom-field
-   values a new device gets, and what saving does to custom fields.
+   matched, changed or skipped, with the reason, the custom-field values a new
+   device gets, and what saving does to custom fields. Records that match no
+   single device are listed apart under **Could not match**.
+
+On a first setup the Sites step starts filled in: a location with the name or
+the short name (code) of a site you may see is that site, case ignored, and
+every other location that holds records becomes a new site, unless a location
+above it already is one. Two buttons do the same later: **Match by name** for
+the locations without a site, and **Create sites for the rest**. The counts
+read only the location column of the chosen tables, up to 50,000 records per
+table; **Counted in part** says when they stopped early.
+
+When new devices would have no site, the preview says how many, with **Fix in
+Sites**, and saving asks first: such devices wait in the review, and accepting
+many at once skips them.
 
 **Save and import** stores the setup and starts a first run. Changing the setup
 later starts over the same way: open proposals are made again, ignored ones and
@@ -213,7 +233,11 @@ another device.
 
 The Fields step lists the columns of the chosen tables with label, ServiceNow
 type and up to three sample values. Columns the import already reads into
-device fields, and password columns, are not offered.
+device fields, and password columns, are not offered. It shows the ticked
+columns and the suggested ones: the instance's own columns (`u_…`, `x_…`) and
+common ones such as environment, support group, owner, business unit, cost
+center and used for, when the sampled records have values in them. **Show
+all** lists every column, also empty ones.
 
 | Column | Meaning |
 | --- | --- |
@@ -280,8 +304,11 @@ the same site. Blank and placeholder values (`N/A`, `To be filled by O.E.M.`,
 `0000`) match nothing.
 
 Anything else is an **Unclear match**: several devices fit, two records fit one
-device, the name is at another site or differs in case, or the serial number
-contradicts the match. Danbyte does not guess; pick the device in the review.
+device, two new records have the same serial number or name, the name is at
+another site or differs in case, or the serial number contradicts the match.
+Danbyte does not guess and picks none of them; pick the device in the review.
+The preview lists these under **Could not match**, and so does the run's
+record.
 
 ### Types, roles and sites
 
@@ -405,6 +432,24 @@ complete full run counts. One where ServiceNow hid rows, failed, ran out of time
 or returned an empty table reports nothing. Such a connection shows the number
 under **Hidden by ServiceNow**.
 
+## Runs
+
+Every run leaves a short record on the connection's **Runs** tab, and the
+newest is the **Last run** line on the Overview:
+
+| Column | Meaning |
+| --- | --- |
+| **State** | *OK*, *Failed* (with the error), *Stopped* (the setup changed, or the connection or integration was turned off) or *Running*. |
+| **Read** | *Full*, or *Changes* for a run that read only changed records. |
+| **Created**, **Updated** | Devices made, and records applied to devices, by Automatic mode. |
+| **Skipped**, **In review** | Records skipped, and proposals open when the run ended. |
+| **Made** | Sites and tags the run made, and custom fields the setup before it made. |
+| **Could not match** | The records it could not match, with the reason. |
+
+The newest 200 runs per connection are kept. A run's record is a log, not an
+edit, so it is not in the change log. The names of records it could not match
+are shown to those who may see the review list.
+
 ## On the device
 
 A linked device has a **ServiceNow** line with a link to the record and the time
@@ -474,12 +519,21 @@ entry.
   column has `tag: true` and an optional `prefix` (up to 40 characters)
   instead.
 - `GET …/<id>/fields/?table=cmdb_ci_netgear&table=…` lists the columns of the
-  chosen tables with `guess`, `key`, `match` and `choices`, and the custom
-  fields they can go into. It needs `change`.
-- `GET …/<id>/locations/`, `POST …/<id>/preview/` (same body as `setup`; it
-  adds `custom_fields`, with `tags` on a tag column, `new_choices` and
-  `may_add_tags`),
-  `POST …/<id>/sync/` and `GET …/<id>/models/`.
+  chosen tables with `guess`, `key`, `match`, `choices` and `suggested`, and
+  the custom fields they can go into. It needs `change`.
+- `GET …/<id>/locations/?table=cmdb_ci_netgear&table=…` lists the locations
+  with `match` (a site the reader may see), `match_by` (`name` or `code`) and,
+  when tables are given, `records`; `counted` and `counts_complete` say
+  whether and how fully they were counted.
+- `POST …/<id>/preview/` takes the same body as `setup`. It adds
+  `custom_fields`, with `tags` on a tag column, `new_choices`,
+  `may_add_tags` and `no_site`, the new records that would have no site.
+- `POST …/<id>/sync/` and `GET …/<id>/models/`.
+- `GET …/<id>/runs/` lists the newest runs: `started_at`, `finished_at`,
+  `state`, `full`, `counts` (`created`, `updated`, `skipped`, `waiting`),
+  `made` (`sites`, `custom_fields`, `tags`, each `id` and `name`),
+  `unmatched` and `unmatched_count`, and `error`. A connection has
+  `last_run`.
 - `GET /api/servicenow-changes/`, with the filters `connection`, `device`,
   `kind`, `search` and `ignored`. An asset's row has `table` `alm_hardware`
   and `asset`: `action` (`plan`, `stock`, `link`, `receive`, `install`,

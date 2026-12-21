@@ -25,7 +25,14 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from .models import ServiceNowAsset, ServiceNowChange, ServiceNowConnection, ServiceNowLink
+from . import servicenow_runs as runs_
+from .models import (
+    ServiceNowAsset,
+    ServiceNowChange,
+    ServiceNowConnection,
+    ServiceNowLink,
+    ServiceNowRun,
+)
 from .servicenow_apply import NeedsChoice, Refused, accept
 from .servicenow_assets import ASSET_TABLE
 from .servicenow_client import ServiceNowClient, ServiceNowError
@@ -130,29 +137,49 @@ def run_sync(conn_id: str, full: bool = False) -> dict:
         ServiceNowConnection.objects.filter(pk=conn_id).update(queued_at=None)
 
 
+#: What a run that stopped early says in its record.
+_STOPPED = {
+    "setup-changed": "The import setup changed during the run.",
+    "toggle-off": "ServiceNow was turned off for the tenant.",
+    "gone-or-disabled": "The connection was disabled.",
+    "tenant-inactive": "The tenant was deactivated.",
+    "not-set-up": "The import setup was removed.",
+}
+
+
 def _run(conn, full: bool) -> dict:
     now = timezone.now()
     full = full or full_pass_due(conn, now)
-    try:
-        counts = scan(conn, full=full, now=now)
-    except Stopped as exc:
-        return {"skipped": str(exc)}
-    except ServiceNowError as exc:
-        wait = exc.retry_after or RETRY_SECONDS
-        _finish(conn, last_sync_status="failed", last_sync_error=str(exc),
-                retry_at=now + timedelta(seconds=min(wait, 86_400))
-                if exc.code == "rate_limited" else None)
-        log.warning("servicenow sync %s failed: %s", conn.name, exc)
-        return {"error": str(exc)}
-    except Exception as exc:
-        _finish(conn, last_sync_status="failed",
-                last_sync_error="The import stopped on an error in Danbyte. See the server log.")
-        # The type only: the text may quote a record.
-        log.error("servicenow sync %s stopped: %s", conn.name, type(exc).__name__)
-        raise
-    if conn.sync_mode == "auto":
-        counts["applied"] = apply_unattended(conn)
-        ServiceNowConnection.objects.filter(pk=conn.pk).update(last_sync_counts=counts)
+    record = runs_.start(conn, full=full, now=now)
+    R = ServiceNowRun
+    with runs_.collecting() as made:
+        try:
+            counts = scan(conn, full=full, now=now)
+        except Stopped as exc:
+            runs_.finish(record, state=R.STOPPED, made=made,
+                         error=_STOPPED.get(str(exc), str(exc)))
+            return {"skipped": str(exc)}
+        except ServiceNowError as exc:
+            wait = exc.retry_after or RETRY_SECONDS
+            _finish(conn, last_sync_status="failed", last_sync_error=str(exc),
+                    retry_at=now + timedelta(seconds=min(wait, 86_400))
+                    if exc.code == "rate_limited" else None)
+            runs_.finish(record, state=R.FAILED, made=made, error=str(exc))
+            log.warning("servicenow sync %s failed: %s", conn.name, exc)
+            return {"error": str(exc)}
+        except Exception as exc:
+            text = "The import stopped on an error in Danbyte. See the server log."
+            _finish(conn, last_sync_status="failed", last_sync_error=text)
+            runs_.finish(record, state=R.FAILED, made=made, error=text)
+            # The type only: the text may quote a record.
+            log.error("servicenow sync %s stopped: %s", conn.name, type(exc).__name__)
+            raise
+        applied: dict = {}
+        if conn.sync_mode == "auto":
+            counts["applied"] = apply_unattended(conn, tally=applied)
+            ServiceNowConnection.objects.filter(pk=conn.pk).update(last_sync_counts=counts)
+        runs_.finish(record, state=R.OK, made=made, counts=counts, applied=applied,
+                     unmatched_since=now)
     log.info("servicenow sync %s: %s", conn.name, counts)
     return counts
 
@@ -283,15 +310,16 @@ def contest_earlier(conn, planner) -> None:
     if not planner.contested:
         return
     for row in C.objects.filter(
-        connection=conn, sys_id__in=planner.contested, kind=C.LINK
+        connection=conn, sys_id__in=planner.contested, kind__in=(C.LINK, C.NEW)
     ):
         row.detail = {
             **{k: row.detail[k] for k in KEPT_WHEN_CONTESTED if k in row.detail},
-            "reason": planner.contested[row.sys_id], "candidates": [str(row.device_id)],
+            "reason": planner.contested[row.sys_id],
+            "candidates": [str(row.device_id)] if row.device_id else [],
         }
-        C.objects.filter(pk=row.pk, kind=C.LINK).update(
+        C.objects.filter(pk=row.pk, kind=row.kind).update(
             kind=C.AMBIGUOUS, device=None, needs_choice=True, detail=row.detail)
-        planner.counts[C.LINK] -= 1
+        planner.counts[row.kind] -= 1
         planner.counts[C.AMBIGUOUS] += 1
     planner.contested.clear()
 
@@ -380,14 +408,16 @@ def drop_stale(conn, now, kinds=None, *, table: str = "", exclude: str = "") -> 
     rows.delete()
 
 
-def apply_unattended(conn) -> int:
-    """Automatic mode: accept what needs no person, sites first."""
+def apply_unattended(conn, tally: dict | None = None) -> int:
+    """Automatic mode: accept what needs no person, sites first. ``tally``
+    gets the number accepted per kind."""
     done = 0
+    tally = {} if tally is None else tally
     for kinds in ((C.SITE,), (C.NEW, C.LINK, C.UPDATE)):
         ids = list(C.objects.filter(
             connection=conn, kind__in=kinds, ignored=False, needs_choice=False, held=False,
-        ).order_by("name").values_list("pk", flat=True))
-        for n, pk in enumerate(ids):
+        ).order_by("name").values_list("pk", "kind"))
+        for n, (pk, kind) in enumerate(ids):
             if n % 50 == 0:
                 fresh = _load(conn.pk)
                 if skip_reason(fresh) or fresh.sync_mode != "auto":
@@ -395,6 +425,7 @@ def apply_unattended(conn) -> int:
             try:
                 accept(pk, tenant=conn.tenant)
                 done += 1
+                tally[kind] = tally.get(kind, 0) + 1
             except NeedsChoice:
                 C.objects.filter(pk=pk).update(needs_choice=True)
             except Refused as exc:

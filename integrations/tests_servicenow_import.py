@@ -227,7 +227,7 @@ class MatchTests(Base):
 
     def test_same_name_twice_in_servicenow(self):
         self.run_sync(ci(1, "sw"), ci(2, "SW"))
-        self.assertEqual([self.change(n).kind for n in (1, 2)], ["new", "ambiguous"])
+        self.assertEqual([self.change(n).kind for n in (1, 2)], ["ambiguous"] * 2)
 
     def test_another_tenants_device_never_matches(self):
         other = Tenant.objects.create(name="U", slug="u", org=self.tenant.org)

@@ -44,6 +44,11 @@ TAG_PREFIX_LIMIT = 40
 #: Tag names counted per column for the preview.
 MAX_TAGS_SHOWN = 200
 
+#: Columns most CMDBs fill and people ask for; suggested when they have values.
+COMMON_COLUMNS = frozenset({
+    "environment", "support_group", "owned_by", "managed_by", "business_unit",
+    "cost_center", "used_for", "department", "assignment_group",
+})
 #: Read into device fields already, or what names the record.
 TAKEN = frozenset({c for _label, c in FIELDS.values()} | {"sys_id", "sys_class_name"})
 
@@ -162,6 +167,8 @@ def suggestions(reads: list[dict], fields: list[CustomField], maps: dict) -> lis
             "samples": col["samples"], "choices": choices[:MAX_CHOICES],
             "guess": guess, "key": key,
             "match": str(match.pk) if match is not None else None,
+            "suggested": bool(col["samples"]) and (
+                name.startswith(("u_", "x_")) or name in COMMON_COLUMNS),
         })
     # The instance's own columns first: those are why anyone opens this step.
     out.sort(key=lambda c: (not c["name"].startswith(("u_", "x_")), c["label"].casefold()))
@@ -413,13 +420,15 @@ def _first_error(detail) -> str:
     return str(detail or "Danbyte refused this field.")
 
 
-def save_fields(conn, specs: list[ColumnSpec], request) -> None:
+def save_fields(conn, specs: list[ColumnSpec], request) -> list[dict]:
     """Create and extend the custom fields, then store which column goes
-    where. Runs inside the setup's transaction; a refusal undoes all of it."""
+    where. Runs inside the setup's transaction; a refusal undoes all of it.
+    Returns the fields it made, ``[{id, name}]``."""
     from api.serializers import CustomFieldSerializer
 
     tenant = conn.tenant
     context = {"request": request}
+    made: list[dict] = []
     for spec in specs:
         if spec.tag:
             continue
@@ -449,6 +458,8 @@ def save_fields(conn, specs: list[ColumnSpec], request) -> None:
             raise serializers.ValidationError(
                 {"columns": f"{spec.field.label}: {_first_error(ser.errors)}"})
         spec.field = ser.save(**({"tenant": tenant} if spec.creating else {}))
+        if spec.creating:
+            made.append({"id": str(spec.field.pk), "name": spec.field.label})
 
     from .models import ServiceNowColumnMap
 
@@ -471,6 +482,7 @@ def save_fields(conn, specs: list[ColumnSpec], request) -> None:
         ) != now:
             m.label, m.custom_field_id, m.rule, m.new_choices, m.tag_prefix = now
             m.save()
+    return made
 
 
 def remember_new_choices(conn, found: dict[str, set]) -> None:

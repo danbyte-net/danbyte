@@ -18080,6 +18080,11 @@ export interface ServiceNowConnection {
   last_full_at: string | null
   /** Set while a run is queued or under way. */
   queued_at: string | null
+  /** The newest run's record. */
+  last_run: Pick<
+    ServiceNowRun,
+    "id" | "started_at" | "finished_at" | "state" | "counts"
+  > | null
   last_test_at: string | null
   last_test_status: "" | "ok" | "partial" | "failed"
   last_test_error: string
@@ -18191,6 +18196,8 @@ export interface ServiceNowImportSetup {
     field: string
     label: string
     column: string
+    /** ServiceNow's label of the column, e.g. Model for model_id. */
+    column_label: string
     rule: ServiceNowRule
   }[]
   /** ServiceNow columns brought over into device custom fields or tags. */
@@ -18235,6 +18242,8 @@ export interface ServiceNowFieldColumn {
   key: string
   /** The custom field it most likely goes into. */
   match: string | null
+  /** Has values, and is the instance's own or a commonly used column. */
+  suggested: boolean
 }
 
 /** GET /api/servicenow-connections/<id>/fields/?table=… */
@@ -18278,8 +18287,44 @@ export interface ServiceNowLocation {
   path: string
   parent: string
   depth: number
-  /** The site with the same name. */
+  /** The site it most likely is: same name, else same code. */
   match: { id: string; name: string } | null
+  match_by: "" | "name" | "code"
+  /** Records of the asked tables in this location itself. */
+  records: number
+}
+
+/** GET /api/servicenow-connections/<id>/locations/?table=… */
+export interface ServiceNowLocations {
+  locations: ServiceNowLocation[]
+  truncated: boolean
+  /** Records were counted (tables were given). */
+  counted: boolean
+  /** Every record was counted. */
+  counts_complete: boolean
+}
+
+export type ServiceNowRunState = "running" | "ok" | "failed" | "stopped"
+
+/** An object a run made. */
+export interface ServiceNowMade {
+  id: string
+  name: string
+}
+
+/** GET /api/servicenow-connections/<id>/runs/ - one row per run. */
+export interface ServiceNowRun {
+  id: string
+  started_at: string
+  finished_at: string | null
+  state: ServiceNowRunState
+  full: boolean
+  counts: { created: number; updated: number; skipped: number; waiting: number }
+  made: Record<"sites" | "custom_fields" | "tags", ServiceNowMade[]>
+  /** Records it could not match; empty without the right to see the review. */
+  unmatched: { sys_id: string; name: string; table: string; reason: string }[]
+  unmatched_count: number
+  error: string
 }
 
 export type ServiceNowChangeKind =
@@ -18316,6 +18361,8 @@ export interface ServiceNowPreview {
     number
   >
   sites: number
+  /** New records that would wait in review for want of a site. */
+  no_site: number
   total: number
   hidden: number
   /** Time ran out: only `counts.read` of `total` records were looked at. */

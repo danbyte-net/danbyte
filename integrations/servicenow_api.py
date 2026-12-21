@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 
+from . import servicenow_runs as runs_
 from .connections_api import AddressPlacementSerializerMixin
 from .models import ServiceNowConnection
 from .servicenow_client import (
@@ -50,6 +51,7 @@ class ServiceNowConnectionSerializer(
     username = serializers.CharField(write_only=True, required=False, allow_blank=True)
     password = _secret_field()
     credentials_set = serializers.SerializerMethodField()
+    last_run = serializers.SerializerMethodField()
     auth_kind_display = serializers.CharField(source="get_auth_kind_display", read_only=True)
     # Longer than the column: a pasted URL is cut down to its host.
     instance = serializers.CharField(max_length=2000)
@@ -57,6 +59,15 @@ class ServiceNowConnectionSerializer(
     poll_interval_minutes = serializers.IntegerField(
         min_value=5, max_value=10_080, required=False)
     grace_days = serializers.IntegerField(min_value=0, max_value=365, required=False)
+
+    def get_last_run(self, obj) -> dict | None:
+        """The newest run: ``id``, ``started_at``, ``finished_at``, ``state``
+        and ``counts``."""
+        run = obj.runs.order_by("-started_at").first()
+        if run is None:
+            return None
+        out = runs_.row(run, unmatched=False)
+        return {k: out[k] for k in ("id", "started_at", "finished_at", "state", "counts")}
 
     def get_credentials_set(self, obj) -> bool:
         secret = CREDENTIAL_FIELDS[obj.auth_kind][1]
@@ -116,7 +127,7 @@ class ServiceNowConnectionSerializer(
                   *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
                   "poll_interval_minutes", "grace_days", "setup_at", "import_tables",
                   "import_assets", "last_sync_at", "last_sync_status", "last_sync_error",
-                  "last_sync_counts", "last_full_at", "queued_at",
+                  "last_sync_counts", "last_full_at", "queued_at", "last_run",
                   "last_test_at", "last_test_status", "last_test_error",
                   "last_test_tables", "created_at", "updated_at"]
         read_only_fields = ["id", "last_test_at", "last_test_status", "last_test_error",
