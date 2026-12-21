@@ -897,11 +897,37 @@ class DocExamplesTests(Base):
         self.assertTrue(p["ok"], p)
         return self.ok(self.deploy(p["token"], blueprint=bp, body=target), 201)
 
+    def _children(self):
+        """The blueprints the include examples name, by slug."""
+        bodies = {"wiring-closet": self._examples()[1],
+                  "access-closet": "parameters:\n  closet: {type: text, required: true}\n"
+                                   "objects:\n  - rack: {name: '{{ closet }}'}\n"}
+
+        def resolve(slug, version):
+            return schema.Child(slug=slug, name=slug, version=version or 1,
+                                body=bodies[slug])
+        return resolve
+
     def test_every_example_parses_cleanly(self):
         blocks = self._blocks()
         self.assertGreaterEqual(len(blocks), 4)
         for block in blocks:
-            self.assertEqual(schema.analyse(block)["errors"], [], block[:60])
+            self.assertEqual(schema.analyse(block, includes=self._children())["errors"], [],
+                             block[:60])
+
+    def test_the_include_example_deploys(self):
+        closet, floor = self._examples()[1], self._examples()[4]
+        for slug in ("access-switch", "core-switch"):
+            DeviceRole.objects.create(tenant=self.tenant, name=slug, slug=slug)
+        core = self._type("C9500", [f"Gi1/0/{i}" for i in range(1, 49)])
+        Blueprint.objects.create(tenant=self.tenant, name="Wiring closet",
+                                 slug="wiring-closet", body=closet, **_derived(closet))
+        self.site_a.code = "AMS01"
+        self.site_a.save(update_fields=["code"])
+        r = self._deploy(floor, {"core": str(core.pk), "access": str(self.dt.pk)})
+        self.assertEqual([g["path"] for g in r["includes"]], ["idf1", "idf2"])
+        self.assertEqual(Device.objects.filter(name__startswith="AMS01-IDF").count(), 6)
+        self.assertEqual(Cable.objects.count(), 2 * 2 + 1)
 
     def test_the_worked_examples_deploy(self):
         branch, closet, vlans = self._examples()[:3]

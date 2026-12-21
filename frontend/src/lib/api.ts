@@ -21639,6 +21639,10 @@ export interface BlueprintKinds {
     { fields: Record<string, string>; required: string[]; label: string }
   >
   entry_keys: string[]
+  /** The keys of an `include` entry: blueprint, as, version, values, … */
+  include_keys?: string[]
+  /** How deep includes nest. */
+  max_depth?: number
   parameter_types: string[]
   parameter_keys: Record<string, string[]>
   parameter_common: string[]
@@ -21708,6 +21712,29 @@ export interface BlueprintPlanObject {
   adoptable?: boolean
   /** A next-free value the run picked, or the one typed in its place. */
   picked?: { value: string; within: string; override: boolean }
+  /** The include it came from (`closet1`, `closet1.inner`); "" for the
+   * blueprint's own entries. */
+  include?: string
+}
+
+/** One include of a review or a deployment: where its objects came from. */
+export interface BlueprintIncludeGroup {
+  /** `closet1`, or `closet1.inner` for one nested inside it. */
+  path: string
+  as: string
+  slug: string
+  name: string
+  version: number
+  depth: number
+}
+
+/** A blueprint that includes another (GET used-by/). */
+export interface BlueprintUsedBy {
+  id: string
+  numid: number | null
+  name: string
+  slug: string
+  version: number
 }
 
 export type BlueprintRowRole = "created" | "adopted" | "existing" | "changed"
@@ -21723,6 +21750,8 @@ export interface BlueprintPlan {
   summary_text: string
   /** How many objects it adopts, changes, or only uses. */
   counts: Partial<Record<"adopted" | "changed" | "existing", number>>
+  /** The blueprints it includes, in order. */
+  includes?: BlueprintIncludeGroup[]
 }
 
 export interface BlueprintDeployResult extends BlueprintPlan {
@@ -21746,6 +21775,8 @@ export interface BlueprintDeploymentObject {
   hidden: boolean
   exists: boolean
   role: "created" | "adopted" | "changed"
+  /** The include it came from; "" for the blueprint's own entries. */
+  include?: string
 }
 
 export type BlueprintDeploymentState = "planned" | "applied" | "removed"
@@ -21784,6 +21815,8 @@ export interface BlueprintDeployment {
   body: string
   /** The saved version this body is; on one deployment only. */
   version: { id: string; version: number } | null
+  /** The blueprints it included, as deployed. */
+  includes?: BlueprintIncludeGroup[]
 }
 
 /** One object in the removal review. */

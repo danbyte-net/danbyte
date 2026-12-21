@@ -28,6 +28,7 @@ from rest_framework.response import Response
 
 from . import adopt as adopting
 from . import allocate, schema
+from . import includes as including
 from . import lookup as existing
 from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
@@ -56,6 +57,8 @@ class PlanResult:
     deployment: BlueprintDeployment | None = None
     #: How many objects it adopts, changes and only uses.
     counts: dict = field(default_factory=dict)
+    #: What the deployment keeps of its includes (blueprints.includes.record).
+    includes: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
@@ -67,6 +70,7 @@ class PlanResult:
             "summary": self.summary,
             "summary_text": schema.summary_text(self.summary),
             "counts": self.counts,
+            "includes": including.public_groups(self.includes),
         }
 
 
@@ -117,6 +121,8 @@ class _Lookup:
         self.site = site
         self.read: dict[tuple[str, str], str] = {}
         self._cache: dict = {}
+        #: How included blueprints are found (blueprints.includes); set by _prepare.
+        self.includes = None
 
     def note(self, obj):
         stamp = getattr(obj, "updated_at", None)
@@ -686,10 +692,21 @@ def _holding_prefix(address, made):
 
 # ── The run ──────────────────────────────────────────────────────────────
 
-def _prepare(request, tenant, blueprint, site, location, raw_values):
+def _prepare(request, tenant, blueprint, site, location, raw_values, includes=None,
+             check_includes=False):
     """Parse, check values, resolve object parameters, render.
-    ``(steps, values, errors, value_errors, lookup)``."""
+    ``(steps, values, errors, value_errors, lookup)``; ``lookup.includes`` is
+    the resolver the includes went through.
+
+    ``includes``: what a deployment stored of its includes, to replay those
+    bodies (None: find the included blueprints now). ``check_includes``: a
+    replay still asks that each is there and viewable (a staged apply)."""
     lookup = _Lookup(request, tenant, site)
+    if includes is None:
+        lookup.includes = including.Live(request, tenant, site=site, lookup=lookup)
+    else:
+        lookup.includes = including.Replay(includes, check=including.Live(
+            request, tenant, site=site, lookup=lookup) if check_includes else None)
     lookup.note(site)
     if location is not None:
         lookup.note(location)
@@ -714,13 +731,16 @@ def _prepare(request, tenant, blueprint, site, location, raw_values):
             value_errors[p["name"]] = msg
         else:
             ctx_values[p["name"]] = {"id": str(obj.pk), "name": _display(obj),
-                                     "slug": getattr(obj, "slug", "") or ""}
+                                     "slug": getattr(obj, "slug", "") or "",
+                                     "type": p["object"]}
     if value_errors:
         return [], values, [], value_errors, lookup
     steps, errors = schema.render(
         body, params, ctx_values,
         site=schema.place_context(site),
         location=schema.place_context(location) if location else None,
+        includes=lookup.includes,
+        chain=(blueprint.slug,) if getattr(blueprint, "slug", "") else (),
     )
     return steps, values, errors, {}, lookup
 
@@ -798,21 +818,23 @@ def _clean_choices(overrides, adopt):
 
 def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
         token: str | None = None, overrides=None, adopt=None,
-        deployment: BlueprintDeployment | None = None) -> PlanResult:
+        deployment: BlueprintDeployment | None = None, includes=None) -> PlanResult:
     """Review (``commit=False``) or apply. Apply raises :class:`Conflict`
     when the token differs or anything fails; nothing is written then.
     ``overrides`` are values typed in place of picks, by step; ``adopt`` the
     steps whose clash the person chose to adopt; ``deployment`` a planned one
-    to fill in (:mod:`blueprints.staging`)."""
+    to fill in (:mod:`blueprints.staging`); ``includes`` the included bodies
+    it stored, replayed after checking each is still viewable."""
     check_gate(request, tenant, blueprint, site, location)
     overrides, adopt = _clean_choices(overrides, adopt)
 
     def again():
         return run(request, tenant, blueprint, site, location, raw_values,
-                   overrides=overrides, adopt=adopt)
+                   overrides=overrides, adopt=adopt, includes=includes)
 
     steps, values, errors, value_errors, lookup = _prepare(
-        request, tenant, blueprint, site, location, raw_values)
+        request, tenant, blueprint, site, location, raw_values, includes=includes,
+        check_includes=includes is not None)
     if errors or value_errors:
         result = PlanResult(ok=False, errors=errors, value_errors=value_errors)
         if commit:
@@ -825,7 +847,8 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
     if commit and (token or "")[:_READ] != fresh:
         raise Conflict(_conflict_reason(token, fresh), again())
 
-    result = PlanResult(ok=True, summary=schema.summarise(steps))
+    result = PlanResult(ok=True, summary=schema.summarise(steps),
+                        includes=including.record(lookup.includes, steps))
     moved = False
     try:
         with transaction.atomic():
@@ -887,6 +910,7 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
             tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
             blueprint_version=blueprint.version, body=blueprint.body, site=site,
             location=location, values=values, summary=result.summary,
+            includes=result.includes,
             created_by=request.user if request.user.is_authenticated else None,
         )
         deployment.save()
@@ -898,6 +922,7 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     with cause(deployment.cause):
         for position, step in enumerate(steps):
             row = {"kind": step.kind, "ref": step.ref, "where": step.where,
+                   "include": schema.path_of(step),
                    # An address's `prefix` is a ref, not its name.
                    "name": str(step.fields.get("name")
                                or (step.fields.get("address") if step.kind == "ip"
@@ -1032,6 +1057,7 @@ def _touch(state, result, made_name):
                            None)
             row = adopted or {
                 "kind": kind, "ref": "", "where": f"existing {key[0]} {key[1]}",
+                "include": "",
                 "name": _name_of(kind, obj), "detail": _kind_detail(kind, obj),
                 "errors": [], "id": str(obj.pk), "object_type": key[0],
                 "role": "existing", "notes": [],

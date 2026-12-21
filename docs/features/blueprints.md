@@ -19,6 +19,8 @@ objects already at the site (a core switch to cable to, a parent prefix),
 and adopt an object that is already there instead of failing on it. See
 [Picking free values](#picking-free-values),
 [Existing objects](#existing-objects) and [Adopting](#adopting-what-is-there).
+A blueprint can [include other blueprints](#includes), such as one
+wiring closet per floor.
 What a deployment made can be [removed](#removing-a-deployment), a
 deployment can be [staged as a planned change](#staging-a-deployment), and
 [compared](#compare) with its blueprint.
@@ -250,6 +252,52 @@ makes it when it does not.
 | `prefix` | the same CIDR in the same VRF, at the site or without a site |
 | `ip` | the same address in its prefix's VRF |
 
+### Includes
+
+An `include` entry makes everything another blueprint makes, as part of
+this one:
+
+```yaml
+objects:
+  - include:
+      blueprint: access-closet    # the slug of the blueprint to include
+      as: "closet{{ index }}"    # the name its objects go by here
+      count: 2
+      version: 3                  # optional: leave out for its current version
+      values: {closet: "IDF{{ index }}"}
+```
+
+- **`blueprint`** is the slug of a blueprint you may view, global or local
+  to the target site. A global blueprint includes only global ones; a local
+  one also includes blueprints local to its own site.
+- **`version`** pins a saved [version](#versions). Without it the included
+  blueprint's current version is used. The review says which (*closet1 -
+  Access closet v4*).
+- **`values`** fills in the included blueprint's settings, with
+  placeholders from this one's. Its defaults apply to the rest; a required
+  one left out is an error on the include. An `object` setting takes an
+  object setting of this blueprint of the same kind, like `"{{ core }}"`.
+- **`as`** names the include (letters, digits, `-` and `_`). Its refs read
+  as `as.ref` in later entries: `{device: closet1.sw1, port: Gi1/0/48}`.
+- **`count`** and **`when`** work as on any entry.
+
+Includes nest up to three deep. A blueprint that includes itself, directly
+or through another, is refused with the chain (*Includes go round: campus →
+access-closet → campus*). The 500-object limit counts everything the
+includes make; each body keeps its own 64 KB limit. A problem inside an
+included blueprint shows on the include entry.
+
+The review groups each include's objects under it, folded. Deploying needs
+*deploy* on this blueprint only, *view* on each included one, and *add* on
+what they make. The deployment keeps the included bodies and versions it
+used, so [Compare](#compare), [Remove](#removing-a-deployment) and a
+[staged apply](#staging-a-deployment) work from what was deployed even
+after an included blueprint changes or is deleted. A staged apply checks
+again that each included blueprint is there and that you may view it.
+
+A blueprint's Overview lists the blueprints that include it under **Used
+by**.
+
 ### Builder and YAML
 
 The **Contents** of the form switch between **Builder** and **YAML**. Both
@@ -265,6 +313,9 @@ edit the same body; the form remembers which one you used last.
   settings that pick that kind of object, and **When** the yes/no settings.
   Move entries up and down; order matters, since an entry can only point at
   earlier ones.
+- **Add object → Include a blueprint** adds an [include](#includes): pick
+  the blueprint and a version (or *Current*), name it with **As**, and fill
+  in its settings. An empty setting takes its default.
 - The server's check runs as you edit, and its problems show on the entry or
   setting they belong to.
 
@@ -491,6 +542,32 @@ objects:
   - ip: {from: net, interface: {device: sw, name: Vlan10}}
 ```
 
+### Two wiring closets on one floor
+
+The [wiring closet](#a-wiring-closet) above, saved with the slug
+`wiring-closet`, included twice, and the two cores cabled together.
+
+```yaml
+parameters:
+  core:   {type: object, object: devicetype, label: Core switch model}
+  access: {type: object, object: devicetype, label: Access switch model}
+
+objects:
+  - include:
+      blueprint: wiring-closet
+      as: "idf{{ index }}"
+      count: 2
+      values:
+        closet: "IDF{{ index }}"
+        switches: 2
+        core: "{{ core }}"
+        access: "{{ access }}"
+  - cable:
+      a: {device: idf1.core, port: Gi1/0/47}
+      b: {device: idf2.core, port: Gi1/0/47}
+      type: smf
+```
+
 ## Deploying
 
 **Deploy blueprint** is on the Blueprints list, on a blueprint's page, on the
@@ -503,7 +580,8 @@ step with nothing to ask:
    working site.
 3. **Settings** - the parameters, filled in with their defaults. Skipped
    when the blueprint has none.
-4. **Review** - every object, grouped by kind, with what it will be: a
+4. **Review** - every object, grouped by kind (and under its
+   [include](#includes), folded), with what it will be: a
    device's type, role and rack position, a cable's two ends. Each is
    marked **New**, **Adopted**, **Existing** or **Changed**, with a line
    saying why. A problem is shown on the object it belongs to; a clash with
@@ -630,7 +708,7 @@ deployments differ, worked out when the tab opens.
 | Add, edit, delete | *add*, *change*, *delete* on **Blueprints** |
 | Import, save a site as a blueprint | *add* on **Blueprints**, and *view* on what is read |
 | Restore a version | *change* on **Blueprints** |
-| Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site |
+| Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site; *view* on each blueprint it includes |
 | Use an existing device's ports | *change* on that device |
 | Adopt | *view* on the object (it is left as it is) |
 | See deployments | *view* on **Blueprint deployments** (limited to their sites) |
@@ -684,6 +762,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token` |
 | `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
+| `GET /api/blueprints/<id>/used-by/` | The blueprints you may view that include it: `id`, `name`, `slug`, `version` |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
 | `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change` and `can_remove` |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |
@@ -695,12 +774,14 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 `adopt` is a list of `where`s to adopt. Each review object has `role`
 (`created`, `adopted`, `existing`, `changed`), `notes`, and `picked`
 (`{value, within, override}`) or `adoptable` when they apply; `counts` says
-how many it adopts, changes and uses.
+how many it adopts, changes and uses. With [includes](#includes), each
+object has `include` (its include's path, `closet1`, or `""`) and the
+review and a deployment have `includes`: `path`, `name`, `slug`, `version`
+of each.
 
 ## What comes later
 
 Later stages are planned to add:
 
-- blueprints that include other blueprints, and upgrading a deployment to a
-  newer version of its blueprint;
+- upgrading a deployment to a newer version of its blueprint;
 - a bill of materials and physical checks (rack space, power) in the review.

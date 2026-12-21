@@ -36,6 +36,11 @@ MAX_OBJECTS = 500
 MAX_COUNT = 128
 #: The most parameters a blueprint declares.
 MAX_PARAMETERS = 50
+#: How deep includes nest: a blueprint, what it includes, what those
+#: include, and what those include.
+MAX_DEPTH = 3
+#: The keys of an ``include`` entry.
+INCLUDE_KEYS = ("blueprint", "as", "version", "values", "when", "count")
 
 PARAM_TYPES = ("text", "integer", "boolean", "choice", "prefix", "ip", "object")
 #: What an ``object`` parameter may pick: RBAC slug → label.
@@ -61,6 +66,8 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}")
 _INNER_RE = re.compile(r"^([a-z][a-z0-9_]*)(?:\.([a-z_]+))?(?::0([1-9]))?$")
 _WHEN_RE = re.compile(r"^\s*\{\{\s*(not\s+)?([a-z][a-z0-9_]*)\s*\}\}\s*$")
+_AS_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
+_BARE_RE = re.compile(r"^\s*\{\{\s*([a-z][a-z0-9_]*)\s*\}\}\s*$")
 _ATTRS = ("name", "slug", "code", "short_name")
 #: Attributes only the site and the location carry.
 _PLACE_ATTRS = ("code", "short_name")
@@ -158,6 +165,19 @@ class Step:
     fields: dict = field(default_factory=dict)
     #: ``adopt: true``: take an object that already exists instead of failing.
     adopt: bool = False
+    #: The includes it came from, outermost first: ``{as, slug, name,
+    #: version}`` each. Empty for the blueprint's own entries.
+    origin: tuple = ()
+
+
+@dataclass
+class Child:
+    """An included blueprint as the resolver found it."""
+
+    slug: str
+    name: str
+    version: int
+    body: str
 
 
 # ── Reading YAML safely ──────────────────────────────────────────────────
@@ -583,11 +603,19 @@ def place_context(obj=None, *, id="", name="", slug="", code="") -> dict:
             "short_name": code or name}
 
 
-def render(body: dict, params: list[dict], values: dict, *, site=None, location=None):
+def render(body: dict, params: list[dict], values: dict, *, site=None, location=None,
+           includes=None, chain: tuple = (), _origin: tuple = ()):
     """``(steps, errors)`` for a parsed body and checked values. ``site`` and
     ``location`` are ``place_context`` dicts (location may be None). Errors are
     ``{"where", "message"}``; references are checked here, so every
-    ``ref:`` field names an earlier step of its kind."""
+    ``ref:`` field names an earlier step of its kind.
+
+    ``includes`` resolves an ``include`` entry: called with ``(slug,
+    version)``, it returns a :class:`Child` or raises :class:`RenderError`.
+    Without it an include is an error. ``chain`` holds the slugs from the
+    top blueprint down to this one, for the cycle check. Included entries
+    come out as ordinary steps, their refs and ``where`` prefixed with the
+    include's ``as`` (``closet1.sw1``) and ``origin`` saying where from."""
     def _place(d):
         d = d or {}
         return place_context(**{k: d.get(k) or "" for k in ("id", "name", "slug", "code")})
@@ -598,29 +626,34 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
     steps: list[Step] = []
     errors: list[dict] = []
     refs: dict[str, str] = {}
+    names: set[str] = set()
 
     for i, entry in enumerate(body.get("objects") or []):
         where = f"objects[{i + 1}]"
         if not isinstance(entry, dict) or len(entry) != 1:
             errors.append({"where": where, "message":
-                           f"Each entry is one kind: {', '.join(KINDS)}."})
+                           f"Each entry is one kind: {', '.join(KINDS)} or include."})
             continue
         kind, spec = next(iter(entry.items()))
-        if kind not in KINDS:
+        if kind not in KINDS and kind != "include":
             errors.append({"where": where, "message":
-                           f"Unknown kind {kind}; one of {', '.join(KINDS)}."})
+                           f"Unknown kind {kind}; one of {', '.join(KINDS)} or include."})
             continue
         where = f"{where} {kind}"
         if not isinstance(spec, dict):
             errors.append({"where": where, "message": "Give the fields as a mapping."})
             continue
-        allowed = set(KINDS[kind]) | {"ref", "count", "when"} | (
-            {"adopt"} if kind in ADOPTABLE else set())
+        if kind == "include":
+            allowed = set(INCLUDE_KEYS)
+            takes = ", ".join(INCLUDE_KEYS)
+        else:
+            allowed = set(KINDS[kind]) | {"ref", "count", "when"} | (
+                {"adopt"} if kind in ADOPTABLE else set())
+            takes = ", ".join(sorted(KINDS[kind]))
         unknown = sorted(set(spec) - allowed)
         if unknown:
             errors.append({"where": where, "message":
-                           f"Unknown field {', '.join(unknown)}; a {kind} takes "
-                           f"{', '.join(sorted(KINDS[kind]))}."})
+                           f"Unknown field {', '.join(unknown)}; a {kind} takes {takes}."})
             continue
         try:
             if "when" in spec and not _when(spec["when"], ctx):
@@ -638,6 +671,17 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
         for n in range(1, count + 1):
             label = f"{where} #{n}" if count > 1 or "count" in spec else where
             local = {**ctx, "index": n}
+            if kind == "include":
+                made, problems = _include(spec, local, label, includes, chain, _origin,
+                                          refs, names, site=ctx["site"],
+                                          location=ctx["location"])
+                errors += problems
+                steps += made
+                if len(steps) > MAX_OBJECTS:
+                    errors.append({"where": "objects", "message":
+                                   f"More than {MAX_OBJECTS} objects; split the blueprint."})
+                    return steps[:MAX_OBJECTS], errors
+                continue
             try:
                 ref = substitute(spec.get("ref"), local)
                 ref = str(ref).strip() if ref not in (None, "") else ""
@@ -679,12 +723,151 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
             except RenderError as exc:
                 errors.append({"where": label, "message": str(exc)})
                 continue
-            steps.append(Step(kind=kind, where=label, ref=ref, fields=fields, adopt=adopt))
+            steps.append(Step(kind=kind, where=label, ref=ref, fields=fields, adopt=adopt,
+                              origin=_origin))
             if len(steps) > MAX_OBJECTS:
                 errors.append({"where": "objects", "message":
                                f"More than {MAX_OBJECTS} objects; split the blueprint."})
                 return steps[:MAX_OBJECTS], errors
     return steps, errors
+
+
+# ── Includes ─────────────────────────────────────────────────────────────
+
+def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, location):
+    """``(steps, errors)`` of one ``include`` entry (one copy of a ``count``).
+    Errors in the included blueprint are reported on this entry."""
+    try:
+        name = substitute(spec.get("as"), ctx)
+        if not isinstance(name, str) or not _AS_RE.match(name.strip()):
+            raise RenderError("as is a name of letters, digits, - and _, like closet1.")
+        name = name.strip()
+        if name in names:
+            raise RenderError(f"as {name} is used twice.")
+        if spec.get("blueprint") in (None, ""):
+            raise RenderError("blueprint is required: the slug of the blueprint to include.")
+        slug = _text(spec["blueprint"], ctx, "blueprint")
+        version = None
+        if spec.get("version") not in (None, ""):
+            version = substitute(spec["version"], ctx)
+            if isinstance(version, str) and version.strip().isdigit():
+                version = int(version)
+            if not _is_int(version) or version < 1:
+                raise RenderError("version is a whole number from 1.")
+        if slug in chain:
+            raise RenderError(f"Includes go round: {' → '.join((*chain, slug))}.")
+        if len(origin) >= MAX_DEPTH:
+            raise RenderError(f"Includes nest at most {MAX_DEPTH} deep: "
+                              f"{' → '.join((*chain, slug))}.")
+        if includes is None:
+            raise RenderError("An include is read when the blueprint is saved or deployed.")
+        child = includes(slug, version)
+        try:
+            body = load(child.body)
+        except BlueprintError as exc:
+            raise RenderError(f"{child.slug} v{child.version}: {exc}") from None
+        params, problems = normalise_parameters(body["parameters"])
+        if problems:
+            raise RenderError(f"{child.slug} v{child.version}: {problems[0]['where']}: "
+                              f"{problems[0]['message']}")
+        values = _child_values(spec.get("values"), params, ctx, child)
+    except RenderError as exc:
+        return [], [{"where": label, "message": str(exc)}]
+    names.add(name)
+    here = (*origin, {"as": name, "slug": child.slug, "name": child.name,
+                      "version": child.version})
+    steps, problems = render(body, params, values, site=site, location=location,
+                             includes=includes, chain=(*chain, slug), _origin=here)
+    errors = [{"where": label,
+               "message": f"{child.slug} v{child.version}: {e['where']}: {e['message']}"}
+              for e in problems]
+    for step in steps:
+        step.where = f"{name}: {step.where}"
+        _prefix_refs(step, name)
+        if step.ref:
+            if step.ref in refs:
+                errors.append({"where": label, "message": f"ref {step.ref} is used twice."})
+                continue
+            refs[step.ref] = step.kind
+    return steps, errors
+
+
+def _prefix_refs(step: Step, name: str) -> None:
+    """An included step's refs, as the including blueprint names them."""
+    def p(ref):
+        return f"{name}.{ref}"
+
+    if step.ref:
+        step.ref = p(step.ref)
+    for fname, ftype in KINDS[step.kind].items():
+        v = step.fields.get(fname)
+        if v is None:
+            continue
+        if ftype.startswith("ref:") and isinstance(v, str):
+            step.fields[fname] = p(v)
+        elif ftype in ("end", "iface") and not v.get("existing"):
+            v["device"] = p(v["device"])
+        elif ftype.startswith("from:") and "ref" in v:
+            v["ref"] = p(v["ref"])
+
+
+def _child_values(raw, params, ctx, child) -> dict:
+    """An include's ``values`` filled in from the including blueprint and
+    checked against the included one's parameters; its defaults apply. An
+    object parameter takes an object parameter of the including one."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise RenderError("values is a mapping of the included blueprint's settings.")
+    by_name = {p["name"]: p for p in params}
+    given, objects = {}, {}
+    for k, v in raw.items():
+        p = by_name.get(k)
+        if p is None:
+            raise RenderError(f"values.{k}: {child.slug} has no such setting.")
+        if isinstance(v, (dict, list)):
+            raise RenderError(f"values.{k} is one value.")
+        if p["type"] == "object":
+            m = _BARE_RE.match(v) if isinstance(v, str) else None
+            obj = ctx.get(m.group(1)) if m else None
+            if not isinstance(obj, dict) or not obj.get("id"):
+                raise RenderError(f"values.{k}: pass an object setting, like {{{{ core }}}}.")
+            if obj.get("type") != p["object"]:
+                want = OBJECT_TYPES.get(p["object"], "object").lower()
+                raise RenderError(f"values.{k}: {m.group(1)} is not a {want}.")
+            objects[k] = obj
+            given[k] = obj["id"]
+        else:
+            given[k] = substitute(v, ctx)
+    values, errors = check_values(params, given)
+    if errors:
+        raise RenderError("; ".join(f"values.{k}: {msg}" for k, msg in errors.items()))
+    values.update(objects)
+    return values
+
+
+def groups(steps: list[Step]) -> list[dict]:
+    """The includes the steps came from, in order: ``{path, as, slug, name,
+    version, depth, start, end}``, ``start``/``end`` the first and last step
+    position of each (nested ones lie inside their parent's range)."""
+    out: dict[str, dict] = {}
+    for i, step in enumerate(steps):
+        for d, o in enumerate(step.origin):
+            path = ".".join(x["as"] for x in step.origin[:d + 1])
+            g = out.get(path)
+            if g is None:
+                out[path] = {"path": path, "as": o["as"], "slug": o["slug"],
+                             "name": o["name"], "version": o["version"], "depth": d + 1,
+                             "start": i, "end": i}
+            else:
+                g["end"] = i
+    return list(out.values())
+
+
+def path_of(step: Step) -> str:
+    """The include a step came from, as ``closet1.inner``; "" for the
+    blueprint's own entries."""
+    return ".".join(o["as"] for o in step.origin)
 
 
 def _check_refs(kind, fields, refs):
@@ -862,14 +1045,15 @@ def _sample(p: dict):
         return "10.0.0.1/24"
     if t == "object":
         # An id, so `from: "{{ parent }}"` reads as an existing object.
-        return {"id": _SAMPLE_ID, "name": "sample", "slug": "sample"}
+        return {"id": _SAMPLE_ID, "name": "sample", "slug": "sample", "type": p.get("object")}
     return "x"
 
 
-def analyse(text: str) -> dict:
+def analyse(text: str, includes=None, chain: tuple = ()) -> dict:
     """What a body declares, for saving and for the editor's check:
     ``{parameters, summary, errors}``. ``summary`` counts the objects at the
-    default values."""
+    default values, included ones too. ``includes`` and ``chain`` are
+    :func:`render`'s."""
     try:
         body = load(text)
     except BlueprintError as exc:
@@ -880,7 +1064,8 @@ def analyse(text: str) -> dict:
               for p in params}
     steps, render_errors = render(body, params, values,
                                   site={"id": "", "name": "SITE", "code": "SITE"},
-                                  location={"id": "", "name": ""})
+                                  location={"id": "", "name": ""},
+                                  includes=includes, chain=chain)
     errors += render_errors
     return {"parameters": params, "summary": summarise(steps), "errors": errors}
 

@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useMemo, useState } from "react"
 import { Download } from "lucide-react"
@@ -9,6 +9,7 @@ import type {
   Blueprint,
   BlueprintDeployment,
   BlueprintParameter,
+  BlueprintUsedBy,
 } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -116,6 +117,10 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
   const goBack = useCallback(() => nav({ to: "/blueprints" }), [nav])
   const canPromote =
     !!b.owning_site && editableSites === "all" && canDo("blueprint", "change")
+  const usedBy = useQuery({
+    queryKey: ["blueprint", b.id, "used-by"],
+    queryFn: () => api<BlueprintUsedBy[]>(`/api/blueprints/${b.id}/used-by/`),
+  })
 
   return (
     <DetailShell
@@ -189,6 +194,23 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
                   : "Global",
               },
               { label: "Deployments", value: b.deployment_count },
+              {
+                label: "Used by",
+                value: usedBy.data?.length
+                  ? usedBy.data.map((p, i) => (
+                      <span key={p.id}>
+                        {i > 0 && ", "}
+                        <Link
+                          to="/blueprints/$id"
+                          params={{ id: p.id }}
+                          className="link whitespace-nowrap"
+                        >
+                          {p.name}
+                        </Link>
+                      </span>
+                    ))
+                  : dash,
+              },
             ]}
           />
           {b.parameters.length > 0 && (

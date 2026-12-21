@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Badge } from "@/components/ui/badge"
@@ -21,9 +22,11 @@ import {
 import { FormCheckbox, FormSelect, FormText } from "@/components/forms"
 import { EmptyState } from "@/components/empty-state"
 import { KIND_ONE } from "@/components/blueprints/kinds"
+import { IncludeCard } from "@/components/blueprints/include-entry"
 import {
   SUB_KEYS,
   editableEntry,
+  editableInclude,
   editableParameter,
   errorsByPlace,
   fromText,
@@ -161,6 +164,17 @@ export function BlueprintBuilder({
                   {KIND_ONE[k] ?? label(k)}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() =>
+                  setObjects([
+                    ...objects,
+                    { include: newEntry("include", objects, kinds) },
+                  ])
+                }
+              >
+                Include a blueprint
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
@@ -185,6 +199,23 @@ export function BlueprintBuilder({
                 onRemove={() => setObjects(objects.filter((_, j) => j !== i))}
               />
             )
+            const inc = editableInclude(entry)
+            if (inc)
+              return (
+                <IncludeCard
+                  key={i}
+                  index={i}
+                  spec={inc}
+                  paramsOf={paramsOf}
+                  errors={<ErrorLines lines={placed.objects[i]} />}
+                  tools={tools}
+                  onChange={(s) => {
+                    const next = [...objects]
+                    next[i] = { include: s }
+                    setObjects(next)
+                  }}
+                />
+              )
             if (!ok)
               return (
                 <ReadOnly

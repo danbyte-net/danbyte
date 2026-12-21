@@ -7,8 +7,10 @@ deployment. Staging records it as **one** planned change instead: a
 create of the deployment itself (``object_type`` ``blueprints.blueprintdeployment``,
 ``object_id`` the planned deployment row). Applying it runs the blueprint
 with the stored body and values, through the same engine and the same gate
-as Deploy: ``deploy`` on the blueprint at the site and ``add`` on every type
-it makes, checked by the person applying, at that moment.
+as Deploy: ``deploy`` on the blueprint at the site, *view* on every
+blueprint it includes, and ``add`` on every type it makes, checked by the
+person applying, at that moment. Included blueprints are made from the
+bodies the review used, kept on the planned deployment.
 
 Cancelling or deleting the planned change deletes the planned deployment:
 nothing was made, so there is nothing to keep a record of.
@@ -61,7 +63,7 @@ def stage(request, tenant, blueprint, site, location, values, token, meta: dict,
             tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
             blueprint_version=blueprint.version, body=blueprint.body, site=site,
             location=location, values=checked, summary=plan.summary,
-            overrides=overrides, adopt=adopt,
+            overrides=overrides, adopt=adopt, includes=plan.includes,
             created_by=request.user, state=BlueprintDeployment.PLANNED,
         )
         pc = PlannedChange.objects.create(
@@ -119,7 +121,7 @@ def apply_problem(pc, request) -> str:
         access.check_site(request.user, tenant, pc.object_site_id, "change")
         bp = _blueprint_as_planned(dep)
         plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
-                          overrides=dep.overrides, adopt=dep.adopt)
+                          overrides=dep.overrides, adopt=dep.adopt, includes=dep.includes)
     except (ValidationError, PermissionDenied) as exc:
         return _first(exc.detail)
     if not plan.ok:
@@ -144,13 +146,13 @@ def apply_staged(pc, request):
             raise ValidationError("This deployment is no longer planned.")
         bp = _blueprint_as_planned(dep)
         plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
-                          overrides=dep.overrides, adopt=dep.adopt)
+                          overrides=dep.overrides, adopt=dep.adopt, includes=dep.includes)
         if not plan.ok:
             raise ValidationError(_plan_problem(plan))
         try:
             engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
                        commit=True, token=plan.token, overrides=dep.overrides,
-                       adopt=dep.adopt, deployment=dep)
+                       adopt=dep.adopt, deployment=dep, includes=dep.includes)
         except engine.Conflict as conflict:
             raise ValidationError(_plan_problem(conflict.plan) or conflict.reason) from None
         dep.refresh_from_db()

@@ -56,6 +56,41 @@ export function editableEntry(
   return [kind, spec]
 }
 
+/** The keys an `include` entry takes (the server's INCLUDE_KEYS). */
+export const INCLUDE_KEYS = [
+  "blueprint",
+  "as",
+  "version",
+  "values",
+  "when",
+  "count",
+]
+
+/** The spec of an `include` entry the Include form can show, else null:
+ * known keys, plain values, and `values` a mapping of plain values. */
+export function editableInclude(entry: unknown): Spec | null {
+  if (!isMap(entry)) return null
+  const keys = Object.keys(entry)
+  if (keys.length !== 1 || keys[0] !== "include") return null
+  const spec = entry.include
+  if (!isMap(spec)) return null
+  for (const [k, v] of Object.entries(spec)) {
+    if (!INCLUDE_KEYS.includes(k)) return null
+    if (k === "values") {
+      if (!isMap(v) || !Object.values(v).every(isPlain)) return null
+    } else if (!isPlain(v)) return null
+  }
+  return spec
+}
+
+/** The include names (`as`) of the entries before `index`. */
+export function includeNames(objects: unknown[], index: number): string[] {
+  return objects
+    .slice(0, index)
+    .map((e) => (isMap(e) && isMap(e.include) ? e.include.as : undefined))
+    .filter((n): n is string => typeof n === "string" && n !== "")
+}
+
 /** Whether a parameter's settings fit the parameter form. */
 export function editableParameter(spec: unknown, kinds: BlueprintKinds) {
   if (!isMap(spec)) return false
@@ -214,6 +249,12 @@ export function newEntry(
       return clean({ ref: next("net"), prefix: "", vlan: last("vlan") })
     case "ip":
       return clean({ address: "", prefix: last("prefix") })
+    case "include": {
+      const names = new Set(includeNames(objects, objects.length))
+      let n = 1
+      while (names.has(`part${n}`)) n++
+      return { blueprint: "", as: `part${n}` }
+    }
     default: {
       // A kind the builder has no defaults for: its required fields, empty.
       const def = kinds.kinds[kind] as

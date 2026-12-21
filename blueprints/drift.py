@@ -6,7 +6,9 @@ APIs: each rendered object is matched to the row the deployment recorded at
 the same position, and the fields the blueprint sets are compared with the
 live object. Each object is unchanged, changed (which fields, what the
 blueprint says and what is there), missing, or not visible to the caller.
-Rendered objects with no recorded row are listed as not there.
+Rendered objects with no recorded row are listed as not there. Included
+blueprints render from the bodies the deployment stored, so a child that
+changed or was deleted since reads as it was deployed.
 """
 from __future__ import annotations
 
@@ -186,7 +188,7 @@ def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
         return {**base, "ok": False, "error": "This deployment was removed."}
     steps, _values, errors, value_errors, lookup = engine._prepare(
         request, tenant, SimpleNamespace(body=deployment.body), deployment.site,
-        deployment.location, deployment.values)
+        deployment.location, deployment.values, includes=deployment.includes or {})
     if errors or value_errors:
         first = errors[0]["message"] if errors else next(iter(value_errors.values()))
         return {**base, "ok": False, "error": f"The blueprint no longer renders: {first}"}

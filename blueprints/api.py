@@ -63,6 +63,7 @@ from api.viewsets import (
 
 from . import capture as capture_mod
 from . import drift, engine, files, schema, staging, teardown, versions
+from . import includes as including
 from .models import (
     Blueprint,
     BlueprintDeployment,
@@ -122,13 +123,25 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
             raise serializers.ValidationError("A name is required.")
         return value
 
-    def validate_body(self, value):
-        found = schema.analyse(value)
-        if found["errors"]:
-            raise serializers.ValidationError(
-                [f"{e['where']}: {e['message']}" for e in found["errors"]])
-        self._analysed = found
-        return value
+    def validate(self, attrs):
+        """The body is checked here, not per field: an include may use a
+        blueprint global or local to this one's own site, which is known
+        only once ``owning_site_id`` is read."""
+        attrs = super().validate(attrs)
+        if "body" in attrs:
+            request = self.context.get("request")
+            inst = self.instance
+            site = attrs["owning_site"] if "owning_site" in attrs else (
+                inst.owning_site if inst is not None else None)
+            resolver = including.Live(request, _get_active_tenant(request) if request
+                                      else None, site=site)
+            found = schema.analyse(attrs["body"], includes=resolver,
+                                   chain=(inst.slug,) if inst is not None else ())
+            if found["errors"]:
+                raise serializers.ValidationError({"body": [
+                    f"{e['where']}: {e['message']}" for e in found["errors"]]})
+            self._analysed = found
+        return attrs
 
     def _apply_body(self, validated):
         if "body" not in validated:
@@ -136,7 +149,9 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
                 validated["body"] = ""
                 validated["parameters"], validated["summary"] = [], {}
             return
-        found = getattr(self, "_analysed", None) or schema.analyse(validated["body"])
+        found = getattr(self, "_analysed", None)
+        if found is None:
+            found = schema.analyse(validated["body"])
         validated["parameters"] = found["parameters"]
         validated["summary"] = found["summary"]
         if self.instance is not None and validated["body"] != self.instance.body:
@@ -215,6 +230,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         "plan": "view", "deploy": "view", "check": "view", "stage": "view", "drift": "view",
         "kinds": "view", "parse": "view", "dump": "view",
         "versions": "view", "version": "view", "version_diff": "view", "export": "view",
+        "used_by": "view",
         "restore_version": "change",
         "import_file": "add", "capture": "add",
     }
@@ -260,6 +276,11 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         _slug_for(serializer, self._tenant_or_403())
         serializer.save()
 
+    def _editor_includes(self):
+        """The editor's check reads included blueprints the caller may view,
+        global or local to any site; saving holds it to its own site."""
+        return including.Live(self.request, self._tenant_or_403(), any_site=True)
+
     def _target(self, request):
         tenant = self._tenant_or_403()
         ser = _TargetSerializer(data=request.data)
@@ -290,7 +311,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         body = (request.data or {}).get("body", "")
         if not isinstance(body, str):
             raise ValidationError({"body": "Text."})
-        found = schema.analyse(body)
+        found = schema.analyse(body, includes=self._editor_includes())
         found["summary_text"] = schema.summary_text(found["summary"])
         # The shape the code editor's live check reads (TemplateCheck).
         found["ok"] = not found["errors"]
@@ -412,6 +433,8 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
                           "label": schema.KIND_LABELS.get(k, (k, k))[0]}
                       for k, fields in schema.KINDS.items()},
             "entry_keys": ["ref", "count", "when"],
+            "include_keys": list(schema.INCLUDE_KEYS),
+            "max_depth": schema.MAX_DEPTH,
             "parameter_types": list(schema.PARAM_TYPES),
             "parameter_keys": {t: sorted(schema._PARAM_KEYS.get(t, set()))
                                for t in schema.PARAM_TYPES},
@@ -463,10 +486,21 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         if len(body) > schema.MAX_BODY:
             raise ValidationError({"document": (
                 f"The body would be longer than {schema.MAX_BODY // 1024} KB.")})
-        found = schema.analyse(body)
+        found = schema.analyse(body, includes=self._editor_includes())
         found["summary_text"] = schema.summary_text(found["summary"])
         found["body"] = body
         return Response(found)
+
+    @extend_schema(summary="The blueprints that include this one",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="used-by")
+    def used_by(self, request, pk=None):
+        """``[{id, numid, name, slug, version}]``: the blueprints the caller
+        may view that include this one by its slug."""
+        blueprint = self.get_object()
+        parents = including.used_by(blueprint, super().get_queryset())
+        return Response([{"id": str(b.pk), "numid": b.numid, "name": b.name,
+                          "slug": b.slug, "version": b.version} for b in parents])
 
     # ── Versions ──
 
@@ -666,6 +700,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     planned_change = serializers.SerializerMethodField()
     can_remove = serializers.SerializerMethodField()
     version = serializers.SerializerMethodField()
+    includes = serializers.SerializerMethodField()
 
     class Meta:
         model = BlueprintDeployment
@@ -673,7 +708,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             "id", "numid", "blueprint", "blueprint_name", "blueprint_version", "site", "location",
             "values", "summary", "summary_text", "cause", "created_by", "created_at",
             "state", "applied_at", "removed_at", "removed_by", "planned_change", "can_remove",
-            "object_count", "objects", "body", "version",
+            "object_count", "objects", "body", "version", "includes",
         ]
         read_only_fields = fields
 
@@ -686,6 +721,12 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             return None
         v = versions.version_of(obj)
         return {"id": str(v.pk), "version": v.version} if v else None
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_includes(self, obj):
+        """The included blueprints as deployed: ``path``, ``name``,
+        ``version``; their bodies stay on the server."""
+        return including.public_groups(obj.includes)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_blueprint(self, obj):
@@ -774,11 +815,14 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             alive[label] = set(model._default_manager.filter(pk__in=ids)
                                .values_list("pk", flat=True))
             viewable.prime(label.split(".")[-1], ids)
+        groups = (obj.includes or {}).get("groups") if isinstance(obj.includes, dict) else None
         out = []
         for r in rows:
             slug = r.object_type.split(".")[-1]
             visible = viewable.may_view(slug, r.object_id)
+            group = including.group_of(groups, r.position) if groups else None
             out.append({
+                "include": group["path"] if group else "",
                 "kind": r.kind,
                 "ref": r.ref,
                 "object_type": r.object_type,

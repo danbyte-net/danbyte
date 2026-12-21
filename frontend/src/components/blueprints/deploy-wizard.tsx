@@ -53,6 +53,7 @@ import { Loading } from "@/components/loading"
 import { LocalityBadge } from "@/components/locality-badge"
 import { QueryError } from "@/components/query-error"
 import { KIND_ONE, KIND_TITLE } from "@/components/blueprints/kinds"
+import { IncludeGroups } from "@/components/blueprints/include-groups"
 import {
   DeployRoleBadge,
   countsText,
@@ -1044,57 +1045,64 @@ function ReviewStep({
           busy={busy}
         />
       )}
-      {groupByKind(plan.objects).map(([kind, rows]) => (
-        <section key={kind} className="space-y-1.5">
-          <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
-            {KIND_TITLE[kind] ?? kind} · {rows.length}
-          </h3>
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {rows.map((o) => {
-              const chosen = choices.adopt.includes(o.where)
-              return (
-                <li key={o.where} className="px-3 py-2 text-[13px]">
-                  <div className="flex items-baseline gap-3">
-                    <span className="font-medium whitespace-nowrap">
-                      {o.name}
-                    </span>
-                    <DeployRoleBadge role={o.role} />
-                    <span className="min-w-0 flex-1 break-words text-muted-foreground">
-                      {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
-                    </span>
-                    {(o.adoptable || chosen) && (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        className="shrink-0 self-center"
-                        disabled={busy}
-                        onClick={() =>
-                          choose(withAdopt(choices, o.where, !chosen))
-                        }
-                      >
-                        {chosen ? "Don't adopt" : "Adopt"}
-                      </Button>
-                    )}
-                  </div>
-                  {o.notes.map((n) => (
-                    <p
-                      key={n}
-                      className="mt-0.5 text-[12px] text-muted-foreground"
-                    >
-                      {n}
-                    </p>
-                  ))}
-                  {o.errors.map((e) => (
-                    <p key={e} className="mt-0.5 text-[12px] text-destructive">
-                      {e}
-                    </p>
-                  ))}
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
+      <IncludeGroups objects={plan.objects} includes={plan.includes}>
+        {(grouped) =>
+          groupByKind(grouped).map(([kind, rows]) => (
+            <section key={kind} className="space-y-1.5">
+              <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+                {KIND_TITLE[kind] ?? kind} · {rows.length}
+              </h3>
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {rows.map((o) => {
+                  const chosen = choices.adopt.includes(o.where)
+                  return (
+                    <li key={o.where} className="px-3 py-2 text-[13px]">
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-medium whitespace-nowrap">
+                          {o.name}
+                        </span>
+                        <DeployRoleBadge role={o.role} />
+                        <span className="min-w-0 flex-1 break-words text-muted-foreground">
+                          {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
+                        </span>
+                        {(o.adoptable || chosen) && (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            className="shrink-0 self-center"
+                            disabled={busy}
+                            onClick={() =>
+                              choose(withAdopt(choices, o.where, !chosen))
+                            }
+                          >
+                            {chosen ? "Don't adopt" : "Adopt"}
+                          </Button>
+                        )}
+                      </div>
+                      {o.notes.map((n) => (
+                        <p
+                          key={n}
+                          className="mt-0.5 text-[12px] text-muted-foreground"
+                        >
+                          {n}
+                        </p>
+                      ))}
+                      {o.errors.map((e) => (
+                        <p
+                          key={e}
+                          className="mt-0.5 text-[12px] text-destructive"
+                        >
+                          {e}
+                        </p>
+                      ))}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))
+        }
+      </IncludeGroups>
     </div>
   )
 }

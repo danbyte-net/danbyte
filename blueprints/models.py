@@ -114,6 +114,13 @@ class BlueprintDeployment(NumIdMixin, TimestampedModel):
     adopt = models.JSONField(
         default=list, blank=True, db_default=models.Value([], models.JSONField()),
     )
+    #: The included blueprints as used (``blueprints``: slug, name, version
+    #: and body each) and where their objects lie (``groups``), so Compare,
+    #: a staged apply and an upgrade replay what was deployed
+    #: (:mod:`blueprints.includes`). ``{}`` when it includes nothing.
+    includes = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+    )
     #: When the run that made the objects began (staged: the apply, not the stage).
     started_at = models.DateTimeField(null=True, blank=True)
     #: When the objects were made; the baseline "changed since" is read against.
