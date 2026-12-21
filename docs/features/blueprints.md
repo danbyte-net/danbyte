@@ -782,7 +782,12 @@ The wizard:
 
 An object is matched by its `ref` first (with its include, `closet1.sw1`),
 then by its kind and name, and by its position in the blueprint only as a
-last resort. A row matched by name or position says so. A field that can't
+last resort. A row matched by name or position says so. Position matches
+only an object without a `ref` that the old version still makes at that
+position, in the same include: never an object kept from an earlier
+upgrade, an adopted one, or any object when the old YAML no longer renders.
+An object matched without its old YAML has every difference listed as a
+conflict. A field that can't
 be changed in place - a cable's ends, the device of an interface, a picked
 value - is named on its row and left as it is.
 
@@ -793,15 +798,19 @@ Every change log entry reads *Upgraded deployment #12 to v5*. The
 deployment moves to the new version, YAML, settings and included versions;
 its page lists each upgrade under **Upgrades** (when, from and to, what it
 made, changed and removed, and who), and keeps the old YAML and settings.
-After an upgrade, "edited since the deployment" counts from the upgrade,
-unless an object had been edited by hand before it: then it still counts
-from the earlier apply, so Remove and the next upgrade see that edit.
+After an upgrade, "edited since the deployment" counts from the upgrade for
+each object it made or found unedited. An object edited by hand before it
+still counts from the earlier apply, so Remove and the next upgrade see that
+edit; the others stay quiet.
 
 **Stage as planned** records the upgrade as one [planned
 change](planning.md#planned-changes) instead. Applying it later upgrades
 with the version, settings and ticks that were reviewed, through every
 check of Apply for the person applying. It is refused when the deployment
-was upgraded in the meantime. A deployment has one planned upgrade at a
+was upgraded in the meantime, and with *Changed since it was planned; plan
+again* when what it would change, overwrite or remove differs from the
+review it was staged from, such as an overwritten object edited by hand
+since. A deployment has one planned upgrade at a
 time.
 
 For example, *Branch at Amsterdam* was deployed from v1 with `code: AMS`.
@@ -887,7 +896,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
 | `GET /api/blueprints/<id>/used-by/` | `{results, truncated}`: the blueprints you may view that include it (`id`, `name`, `slug`, `version`), at most 50 |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
-| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove`, `parts`, `upgrade`, `can_upgrade`, `planned_upgrade` and `revisions` |
+| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change`, `can_remove`, `parts`, `upgrade`, `can_upgrade`, `planned_upgrade` and `revisions` (`planned_change` and `planned_upgrade` only with *view* on Planned changes at the site) |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |
 | `POST /api/blueprint-deployments/<id>/remove/` | `{token, include}` → what was deleted and kept; `409` with a fresh `review` when anything changed |
 | `GET /api/blueprint-deployments/<id>/compare/` | Each object `unchanged`, `changed` (with `changes`), `missing` or `hidden`; `not_made`; `counts`; `differs` |

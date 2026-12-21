@@ -831,13 +831,28 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
         return getattr(self.context.get("view"), "action", None) in (
             "retrieve", "deploy", "stage", "remove")
 
+    def _may_see(self, pc) -> bool:
+        """Whether the caller may view the planned change ``pc``: a view on
+        the deployment alone does not show its title, task or board."""
+        from auth_api import rbac
+        from planning import access
+        from planning.models import PlannedChange
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        tenant = _get_active_tenant(request)
+        if user is None or tenant is None or not rbac.has_action(
+                user, tenant, "plannedchange", "view"):
+            return False
+        return access.fence(PlannedChange.objects.filter(pk=pc.pk), user, tenant).exists()
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_planned_change(self, obj):
         """On one deployment: the planned change it was staged as, if any."""
         if not self._one():
             return None
         pc = staging.planned_change_of(obj)
-        if pc is None:
+        if pc is None or not self._may_see(pc):
             return None
         return {"id": str(pc.pk), "title": pc.title, "state": pc.state,
                 "task": str(pc.task_id) if pc.task_id else None,
@@ -888,7 +903,7 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
         if not self._one():
             return None
         pc = upgrade.open_upgrade(obj)
-        if pc is None:
+        if pc is None or not self._may_see(pc):
             return None
         return {"id": str(pc.pk), "title": pc.title, "state": pc.state,
                 "version": (pc.payload or {}).get("version"),

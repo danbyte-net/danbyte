@@ -455,3 +455,159 @@ class DocExampleTests(_Upgrade):
         self.assertEqual((rack.name, rack.u_height), ("AMS-RACK1", 45))
         self.assertTrue(IPAddress.objects.filter(ip_address="10.9.0.10").exists())
         self.assertTrue(Rack.objects.filter(name="AMS-R2-F1").exists())
+
+
+class ReviewFixTests(_Upgrade):
+    """Regressions from the review of the first upgrade build."""
+    IP = GoneTests.IP
+
+    def test_a_kept_leftover_is_never_matched_by_position(self):
+        dep = self.deployed()
+        v1 = self.blueprint.body
+        self.new_version(v1.replace(self.IP, ""))
+        self.upgraded(dep)
+        self.assertEqual(dep.items.get(kind="ip").position, 7)
+        # A different address now lands where the leftover was parked.
+        self.new_version(v1.replace(self.IP, "") + '  - ip: {address: "10.9.0.99/24"}\n')
+        r = self.review(dep)
+        self.assertEqual(self.row(r, "ip", "new")["match"], "")
+        self.assertEqual(self.row(r, "ip", "gone")["state"], "gone")
+        self.upgraded(dep)
+        self.assertTrue(IPAddress.objects.filter(ip_address="10.9.0.10").exists())
+        self.assertTrue(IPAddress.objects.filter(ip_address="10.9.0.99").exists())
+
+    def test_an_unrendered_match_is_a_conflict_never_a_change(self):
+        dep = self.deployed()
+        BlueprintDeployment.objects.filter(pk=dep.pk).update(body="objects: [")
+        dep.refresh_from_db()
+        self.new_version(self.blueprint.body.replace('"{{ code }}-R1"', '"{{ code }}-RACK1"'))
+        r = self.review(dep)
+        rack = self.row(r, "rack")
+        self.assertEqual(rack["state"], "conflict", rack)
+        self.assertEqual(rack["fields"], [])
+        # Nothing ref-less is matched by position without its old step: the
+        # review is refused rather than rewriting the wrong objects.
+        self.assertFalse(r["ok"])
+        self.assertEqual(self.apply(dep, r["token"]).status_code, 409)
+        self.assertTrue(Rack.objects.filter(name="AMS-R1").exists())
+
+    def test_an_unrendered_entry_is_never_matched_by_position(self):
+        from types import SimpleNamespace
+
+        from . import upgrade
+
+        dep = self.deployed()
+        rack = Rack.objects.get(name="AMS-R1")
+        item = dep.items.get(kind="rack")
+        step = SimpleNamespace(kind="rack", ref="", fields={"name": "X"}, origin=[])
+        e = upgrade._Entry(item=item, obj=rack, step=None, path="")
+        self.assertEqual(upgrade.match([step], [e]), {})
+
+    def test_a_hand_edit_after_staging_refuses_the_staged_overwrite(self):
+        dep = self.deployed()
+        rack = Rack.objects.get(name="AMS-R1")
+        rack.u_height = 45
+        rack.save()
+        self.new_version(self.blueprint.body.replace("u_height: 42", "u_height: 48")
+                         .replace('"{{ code }}-R1"', '"{{ code }}-RACK1"'))
+        key = self.row(self.review(dep), "rack", "conflict")["key"]
+        r = self.review(dep, overwrite=[key])
+        out = self.ok(self.client.post(f"{DEPLOYMENTS}{dep.pk}/stage-upgrade/",
+                                       {"overwrite": [key], "token": r["token"], "title": ""},
+                                       format="json"), 201)
+        pc = PlannedChange.objects.get(pk=out["planned_change"]["id"])
+        rack.refresh_from_db()
+        rack.name = "AMS-CUSTOM"
+        rack.save()
+        prev = self.ok(self.client.post(f"{PLANNED}apply-many/",
+                                        {"ids": [str(pc.pk)], "preview": True}, format="json"))
+        self.assertFalse(prev["results"][0]["ok"], prev)
+        res = self.client.post(f"{PLANNED}{pc.pk}/apply/", {}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("Changed since it was planned", str(res.json()))
+        rack.refresh_from_db()
+        self.assertEqual((rack.name, rack.u_height), ("AMS-CUSTOM", 45))
+
+    def test_a_second_edit_of_an_overwritten_field_refuses_too(self):
+        dep = self.deployed()
+        rack = Rack.objects.get(name="AMS-R1")
+        rack.u_height = 45
+        rack.save()
+        self.new_version(self.blueprint.body.replace("u_height: 42", "u_height: 48"))
+        key = self.row(self.review(dep), "rack", "conflict")["key"]
+        r = self.review(dep, overwrite=[key])
+        out = self.ok(self.client.post(f"{DEPLOYMENTS}{dep.pk}/stage-upgrade/",
+                                       {"overwrite": [key], "token": r["token"], "title": ""},
+                                       format="json"), 201)
+        rack.refresh_from_db()
+        rack.u_height = 46
+        rack.save()
+        res = self.client.post(f"{PLANNED}{out['planned_change']['id']}/apply/", {},
+                               format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertEqual(Rack.objects.get(name="AMS-R1").u_height, 46)
+
+    def _meanwhile(self, change):
+        """Apply with ``change`` made to the deployment row between the token
+        check and the lock, as a second submit or a removal would."""
+        from unittest import mock
+
+        from . import upgrade
+
+        real = upgrade._token
+
+        def token(deployment, *a, **kw):
+            out = real(deployment, *a, **kw)
+            if self.armed:
+                self.armed = False
+                BlueprintDeployment.objects.filter(pk=deployment.pk).update(**change)
+            return out
+
+        self.armed = False
+        with mock.patch.object(upgrade, "_token", token):
+            dep = self.deployed()
+            self.new_version(self.blueprint.body + RowTests.V2_RACK.replace(
+                "-F{{ floor }}", ""))
+            r = self.review(dep)
+            self.assertTrue(r["ok"], r)
+            self.armed = True
+            return dep, self.apply(dep, r["token"])
+
+    def test_a_double_submit_is_refused_under_the_lock(self):
+        dep, res = self._meanwhile({"blueprint_version": 2})
+        self.assertEqual(res.status_code, 409, res.content)
+        self.assertFalse(Rack.objects.filter(name="AMS-R2").exists())
+        self.assertFalse(BlueprintDeploymentRevision.objects.exists())
+
+    def test_an_upgrade_into_a_removed_deployment_is_refused(self):
+        dep, res = self._meanwhile({"state": BlueprintDeployment.REMOVED})
+        self.assertIn(res.status_code, (400, 409), res.content)
+        self.assertFalse(Rack.objects.filter(name="AMS-R2").exists())
+        self.assertFalse(BlueprintDeploymentRevision.objects.exists())
+
+    def test_the_planned_upgrade_needs_planned_change_view(self):
+        dep = self.deployed()
+        self.new_version(self.blueprint.body.replace('"{{ code }}-R1"', '"{{ code }}-RACK1"'))
+        StagedTests.stage(self, dep)
+        self.ok(self.client.get(f"{DEPLOYMENTS}{dep.pk}/"))
+        self.login(self.member("looker", [(MAKES + ["blueprint", "blueprintdeployment",
+                                                     "site", "location"], ["view"])]))
+        d = self.ok(self.client.get(f"{DEPLOYMENTS}{dep.pk}/"))
+        self.assertIsNone(d["planned_upgrade"])
+
+    def test_one_hand_edit_does_not_make_every_later_upgrade_noisy(self):
+        dep = self.deployed()
+        rack = Rack.objects.get(name="AMS-R1")
+        rack.u_height = 45
+        rack.save()
+        self.new_version(self.blueprint.body.replace("u_height: 42", "u_height: 48"))
+        self.upgraded(dep)
+        # v3 renames the VLAN: nothing else was edited by hand, so it is a
+        # plain change, and Remove calls only the rack edited.
+        self.new_version(self.blueprint.body.replace("name: users}", "name: staff}"))
+        r = self.review(dep)
+        self.assertEqual(self.row(r, "vlan")["state"], "changed")
+        self.upgraded(dep)
+        dep.refresh_from_db()
+        kept = self.removal(dep)["keep"]
+        self.assertEqual([o["kind"] for o in kept], ["rack"])

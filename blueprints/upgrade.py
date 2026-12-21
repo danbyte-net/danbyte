@@ -98,6 +98,9 @@ class UpgradeResult:
     deployment: BlueprintDeployment | None = None
     #: The values as checked, kept by a staged upgrade.
     checked: dict = field(default_factory=dict, repr=False)
+    #: What the review plans to write, overwrite and remove, and the stamp of
+    #: each object it overwrites: a staged upgrade applies only this.
+    planned: str = field(default="", repr=False)
 
     def as_dict(self) -> dict:
         return {
@@ -304,11 +307,15 @@ def match(steps, entries) -> dict[int, tuple[_Entry, str]]:
         pairs[i] = (e, "name")
         used.add(id(e))
 
-    by_pos = {e.item.position: e for e in rest_old()}
+    # By position only what the old body still renders at that position
+    # (never a kept leftover parked past the end), made by the deployment,
+    # without a ref on either side, in the same include.
+    by_pos = {e.item.position: e for e in rest_old()
+              if e.step is not None and e.item.role == BlueprintDeploymentObject.CREATED}
     for i, s in rest_new():
         e = by_pos.get(i)
-        # Two different refs name two different things.
-        if e is None or e.kind != s.kind or (e.ref and s.ref):
+        if e is None or e.kind != s.kind or e.ref or s.ref or \
+                schema.path_of(e.step) != schema.path_of(s):
             continue
         pairs[i] = (e, "position")
         used.add(id(e))
@@ -378,6 +385,18 @@ def _update(request, kind, obj, data):
     return ser.instance
 
 
+def item_baseline(item, baseline):
+    """When "edited since" counts from for one object: the deployment's
+    baseline, or a later upgrade that left it in step with the blueprint."""
+    synced = getattr(item, "synced_at", None)
+    return max(baseline, synced) if synced else baseline
+
+
+def edited_since(e, baseline) -> bool:
+    stamp = getattr(e.obj, "updated_at", None)
+    return bool(stamp and stamp > item_baseline(e.item, baseline))
+
+
 def _rendered(v) -> str:
     return json.dumps(v, sort_keys=True, default=str)
 
@@ -410,6 +429,28 @@ def _outcome(state, rows) -> str:
         "rows": [[r["key"], r["state"], sorted(f["field"] for f in r.get("fields", [])),
                   bool(r.get("overwrite")), bool(r.get("remove"))] for r in rows],
     }, 40 - engine._READ)
+
+
+def _planned(rows, stamps) -> str:
+    """A person-independent print of what a review writes: each row's state,
+    fields, conflicts and choices, and the stamp of each object it would
+    overwrite, so a hand edit made after staging is never overwritten."""
+    return hashlib.sha256(json.dumps([
+        [r["key"], r["state"], sorted(f["field"] for f in r.get("fields", [])),
+         sorted(f["field"] for f in r.get("conflicts", [])), bool(r.get("overwrite")),
+         bool(r.get("remove")), stamps.get(r["key"], "")] for r in rows
+    ], default=str).encode()).hexdigest()
+
+
+class _Stale(Exception):
+    pass
+
+
+def _held(deployment, items) -> tuple:
+    return (deployment.state, deployment.blueprint_version, deployment.body,
+            json.dumps(deployment.values, sort_keys=True, default=str),
+            json.dumps(deployment.includes, sort_keys=True, default=str),
+            sorted(str(it.pk) for it in items))
 
 
 def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw_values=None,
@@ -471,6 +512,7 @@ def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw
     if old_errors or old_value_errors:
         old_steps = []
     items = list(deployment.items.all())
+    held = _held(deployment, items)
     live = teardown._load(items)
     for obj in live.values():
         lookup.note(obj)
@@ -502,8 +544,12 @@ def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw
                 from api.models import Site
 
                 Site.objects.select_for_update().filter(pk=site.pk).first()
-                BlueprintDeployment.objects.select_for_update().filter(
+                # Read again under the lock: a second submit, an upgrade or a
+                # removal that finished meanwhile is refused, not repeated.
+                locked = BlueprintDeployment.objects.select_for_update().filter(
                     pk=deployment.pk).first()
+                if locked is None or _held(locked, locked.items.all()) != held:
+                    raise _Stale
             state = engine._Run(request, overrides, adopt)
             _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
                      old_lookup, state, result, overwrite, remove, values, commit)
@@ -514,6 +560,12 @@ def run(request, tenant, deployment: BlueprintDeployment, target: Blueprint, raw
                 raise _Rollback
     except _Rollback:
         pass
+    except _Stale:
+        if not BlueprintDeployment.objects.filter(pk=deployment.pk).exists():
+            raise ValidationError({"detail": "This deployment was deleted."}) from None
+        deployment.refresh_from_db()
+        raise Conflict("The deployment changed since the review: check the fresh review.",
+                       again()) from None
     if moved:
         raise Conflict("A value picked for you, or an object to adopt, change or remove, "
                        "changed since the review. Check the fresh review and apply again.",
@@ -546,10 +598,11 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
     baseline = teardown._baseline(deployment, {(e.item.object_type, e.obj.pk): e.obj
                                                for e in entries if e.obj is not None})
     old_started = deployment.started_at or deployment.created_at
-    # Hand edits since the last apply, before this run writes anything.
-    hand_edited = any(e.item.role == BlueprintDeploymentObject.CREATED and e.obj is not None
-                      and (getattr(e.obj, "updated_at", None) or baseline) > baseline
-                      for e in entries)
+    # Objects edited by hand since they were last in step, before this run
+    # writes anything: they keep their baseline.
+    hand_edited = {id(e) for e in entries
+                   if e.item.role == BlueprintDeploymentObject.CREATED and e.obj is not None
+                   and edited_since(e, baseline)}
     viewable = ViewableRows(request.user, tenant)
     for label in {e.item.object_type for e in entries}:
         viewable.prime(label.split(".")[-1], [e.item.object_id for e in entries
@@ -564,6 +617,7 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
     old_made = {e.ref: e.obj for e in entries if e.ref and e.obj is not None}
 
     rows: list = []
+    stamps: dict = {}
     new_objs: list = []          # (index, step, obj, row)
     kept_objs: dict = {}         # index -> (entry, obj) of matched objects still there
     changed_objs: list = []
@@ -576,6 +630,8 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
                 row, obj = _matched(request, step, e, how, made, lookup, old_lookup,
                                     old_made, viewable, baseline, overwrite)
                 rows.append(row)
+                if row["conflicts"]:
+                    stamps[row["key"]] = str(getattr(e.obj, "updated_at", "") or "")
                 if row["errors"]:
                     result.ok = False
                 if obj is not None:
@@ -646,6 +702,7 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
                 result.ok = False
 
         result.rows = rows
+        result.planned = _planned(rows, stamps)
         result.counts = {s: n for s in STATES if (n := sum(1 for r in rows if r["state"] == s))}
         made_new = [o for _, _, o, row in new_objs if row["role"] == "created"]
         result.summary = {k: n for k in schema.KINDS
@@ -664,7 +721,7 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
         if not (commit and result.ok):
             return
         _record(request, tenant, deployment, target, steps, pairs, new_objs, kept_objs,
-                gone_rows, state, result, values, hand_edited, why)
+                gone_rows, state, result, values, entries, hand_edited, why)
 
 
 def _same_includes(old, new) -> bool:
@@ -700,11 +757,11 @@ def _matched(request, step, e, how, made, lookup, old_lookup, old_made, viewable
         hand = {c["field"]: c
                 for c in drift._compare(e.step, obj, old_made, old_lookup, viewable)}
     else:
-        # The old body no longer renders: every difference is the
-        # blueprint's, and any of them may be a hand edit.
+        # Not rendered from the old body (it no longer renders, or the row
+        # is a leftover): nothing says which differences are the blueprint's,
+        # so each is a conflict the person decides.
         moved, hand = set(now), dict(now)
-    stamp = getattr(obj, "updated_at", None)
-    edited = bool(stamp and stamp > baseline)
+    edited = e.step is None or edited_since(e, baseline)
     write = []
     for fname in [f for f in now if f in moved and step.fields.get(f) is not None]:
         c = now[fname]
@@ -714,7 +771,8 @@ def _matched(request, step, e, how, made, lookup, old_lookup, old_made, viewable
             row["notes"].append(f"{c['label']} changed in the blueprint; not changed here.")
             continue
         if edited and fname in hand:
-            entry["was"] = hand[fname]["expected"] if visible else ""
+            entry["was"] = (hand[fname]["expected"] if visible and e.step is not None
+                            else "")
             row["conflicts"].append(entry)
             if key in overwrite:
                 write.append(fname)
@@ -765,10 +823,10 @@ def _gone_row(request, tenant, e, ours, started, baseline, viewable, remove, rba
     if item.role != BlueprintDeploymentObject.CREATED:
         reasons.append("Was there before the deployment; never deleted.")
     else:
-        stamp = getattr(obj, "updated_at", None)
-        if stamp and stamp > baseline:
+        if edited_since(e, baseline):
             reasons.append("Edited after the deployment.")
-        gained = teardown._gained(item.kind, obj, ours, started, baseline, viewable)
+        gained = teardown._gained(item.kind, obj, ours, started, baseline, viewable,
+                                  since=teardown.children_since(item, obj, baseline))
         if gained:
             reasons.append(f"Has {', '.join(gained)}, which the blueprint did not make.")
         if not reasons and not rbac.can_act_on(request.user, tenant, slug, "delete", obj):
@@ -779,7 +837,7 @@ def _gone_row(request, tenant, e, ours, started, baseline, viewable, remove, rba
 
 
 def _record(request, tenant, deployment, target, steps, pairs, new_objs, kept_objs, gone_rows,
-            state, result, values, hand_edited, why):
+            state, result, values, entries, hand_edited, why):
     """Move the deployment to the new version and keep the old one."""
     from django.apps import apps as django_apps
 
@@ -795,11 +853,18 @@ def _record(request, tenant, deployment, target, steps, pairs, new_objs, kept_ob
     for e, _how in pairs.values():
         if e.obj is None:
             e.item.delete()
+    # In step with the blueprint now: what it made, and what it has that
+    # nobody edited by hand. A hand-edited object keeps its baseline.
+    synced = timezone.now()
     for i, step, obj, row in new_objs:
         BlueprintDeploymentObject.objects.create(
             tenant=tenant, deployment=deployment, kind=step.kind, ref=step.ref,
             object_type=row["object_type"], object_id=obj.pk, name=row["name"][:255],
-            position=i, role=row["role"])
+            position=i, role=row["role"],
+            synced_at=synced if row["role"] == "created" else None)
+    in_step = [e.item.pk for e in entries
+               if e.item.role == BlueprintDeploymentObject.CREATED and e.obj is not None
+               and id(e) not in hand_edited]
     extra = len(steps)
     for e, r in gone_rows:
         if r["remove"] or r["deleted"]:
@@ -818,6 +883,7 @@ def _record(request, tenant, deployment, target, steps, pairs, new_objs, kept_ob
                 name=row["name"][:255], position=extra,
                 role=BlueprintDeploymentObject.CHANGED)
     deployment.items.filter(role=BlueprintDeploymentObject.CHANGED).update(position=extra)
+    deployment.items.filter(pk__in=in_step).update(synced_at=synced)
 
     # What it has made, all told, after the upgrade.
     made = []
@@ -839,14 +905,9 @@ def _record(request, tenant, deployment, target, steps, pairs, new_objs, kept_ob
     deployment.values = values
     deployment.includes = result.includes
     deployment.summary = {**summary, "parts": partlist.parts_of(made)}
-    fields = ["blueprint_name", "blueprint_version", "body", "values", "includes", "summary",
-              "updated_at"]
-    if not hand_edited:
-        # The new baseline for "edited since". A hand edit since the last
-        # apply keeps the old one, so Remove and the next upgrade still see it.
-        deployment.applied_at = timezone.now()
-        fields.append("applied_at")
-    deployment.save(update_fields=fields)
+    # applied_at stays: each object's own synced_at moves instead.
+    deployment.save(update_fields=["blueprint_name", "blueprint_version", "body", "values",
+                                   "includes", "summary", "updated_at"])
     BlueprintDeploymentRevision.objects.create(
         tenant=tenant, deployment=deployment, from_version=old["version"],
         to_version=target.version, body=old["body"], values=old["values"],
@@ -938,6 +999,7 @@ def stage(request, tenant, deployment, target, values, token, meta: dict, *, ove
             "overrides": overrides, "adopt": adopt,
             "overwrite": sorted(_keys(overwrite)), "remove": sorted(_keys(remove)),
             "includes": _includes_ref(plan.includes),
+            "planned": plan.planned,
         },
         display=[{"field": "blueprint", "label": "Upgrade",
                   "from": f"v{deployment.blueprint_version}",
@@ -971,6 +1033,9 @@ def _staged_kw(p, includes) -> dict:
             "includes": includes}
 
 
+CHANGED_SINCE = "Changed since it was planned; plan again."
+
+
 def apply_problem(pc, request) -> str:
     """Why applying a staged upgrade would be refused, or ""."""
     from api.views import _get_active_tenant
@@ -991,6 +1056,8 @@ def apply_problem(pc, request) -> str:
         return _first(exc.detail)
     if not plan.ok:
         return plan.problem or _row_problem(plan) or _plan_problem(plan)
+    if plan.planned != p.get("planned"):
+        return CHANGED_SINCE
     return ""
 
 
@@ -1021,6 +1088,8 @@ def apply_staged(pc, request):
         plan = run(request, tenant, dep, target, values, **_staged_kw(p, includes))
         if not plan.ok:
             raise ValidationError(plan.problem or _row_problem(plan) or _plan_problem(plan))
+        if plan.planned != p.get("planned"):
+            raise ValidationError(CHANGED_SINCE)
         try:
             run(request, tenant, dep, target, values, commit=True, token=plan.token,
                 **_staged_kw(p, includes))

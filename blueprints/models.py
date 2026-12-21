@@ -163,6 +163,10 @@ class BlueprintDeploymentObject(models.Model):
         max_length=16, choices=ROLE_CHOICES, default=CREATED, db_default=CREATED,
     )
     position = models.PositiveIntegerField(default=0, db_default=0)
+    #: When an upgrade last left it in step with the blueprint (made it, or
+    #: found it unedited); "edited since" counts from here when later than
+    #: the deployment's ``applied_at``. Null: from ``applied_at``.
+    synced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["position"]
