@@ -267,6 +267,27 @@ describe("the Sites page", () => {
     ])
   })
 
+  it("filters on a prefix role, with no column for it", async () => {
+    const role = { id: "it", name: "IT", color: "#2563eb", size: "/19" }
+    const address_space = {
+      first: "10.20.0.0/18",
+      blocks: 1,
+      family: 4 as const,
+      used_pct: 50,
+      roles: [role],
+      unlabelled: true,
+    }
+    body = {
+      ...BODY,
+      results: [{ ...AARHUS, address_space }, BODY.results[1]],
+    }
+    renderAt("/sites?view=overview&prefix_role=it")
+    await rowOf("Aarhus")
+    expect(screen.queryByText("Billund")).toBeNull()
+    expect(screen.getByText("Prefix role")).toBeTruthy()
+    expect(screen.queryByRole("columnheader", { name: /role/i })).toBeNull()
+  })
+
   it("lists a risk's reasons, each with its list", async () => {
     renderAt("/sites?view=overview")
     await screen.findByText("Aarhus")

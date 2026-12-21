@@ -1231,19 +1231,22 @@ def _uuid_list(raw: str, name: str) -> list:
 
 def _bulk_check_prefix_roles(qs, updates) -> None:
     """A bulk edit leaves every prefix with a global role or one local to
-    its own site, as the single edit does (``Prefix.clean``)."""
+    its own site, as the single edit does (``Prefix.clean``). A location
+    fixes its prefix's site, so a new site that contradicts it is refused."""
     from .models import prefix_role_error
 
-    rows = list(qs.values_list("cidr", "site_id", "role_id"))
-    role_ids = {updates["role_id"]} if "role_id" in updates else {r for _c, _s, r in rows}
+    rows = list(qs.values_list("cidr", "site_id", "location__site_id", "role_id"))
+    role_ids = {updates["role_id"]} if "role_id" in updates else {r[3] for r in rows}
     roles = {str(r.pk): r for r in PrefixRole.objects.filter(pk__in=[r for r in role_ids if r])}
-    for cidr, site_id, role_id in rows:
-        site_id = updates.get("site_id", site_id)
-        role_id = updates.get("role_id", role_id)
-        role = roles.get(str(role_id)) if role_id else None
-        if role is None:
+    for cidr, site_id, location_site, role_id in rows:
+        site_id = str(updates.get("site_id", site_id) or "")
+        if "site_id" in updates and location_site and str(location_site) != site_id:
+            raise ValidationError({"site_id": f"{cidr}: its location is at another site."})
+        role = roles.get(str(updates.get("role_id", role_id)))
+        if role is None or role.owning_site_id is None:
             continue
-        if role.owning_site_id is not None and str(role.owning_site_id) != str(site_id):
+        # A location moved since the prefix was saved: both sites must fit.
+        if {site_id, str(location_site or site_id)} != {str(role.owning_site_id)}:
             key = "role_id" if "role_id" in updates else "site_id"
             raise ValidationError({key: f"{cidr}: {prefix_role_error(role, role.tenant_id, None)}"})
 
@@ -1310,6 +1313,8 @@ class PrefixViewSet(
         """A site's address plan (api.address_plan): its top-level blocks,
         their direct children and the unsplit space between them, over the
         prefixes the reader may view."""
+        from auth_api import rbac
+
         from .address_plan import SitePlan
 
         tenant = self._tenant_or_403()
@@ -1320,9 +1325,14 @@ class PrefixViewSet(
             site = Site.objects.filter(pk=raw, tenant=tenant).first()
         except (ValueError, DjangoValidationError):
             site = None
-        if site is None:
-            raise NotFound("No such site.")
         qs = TenantScopedViewSet.get_queryset(self)
+        # Named only to someone who may view the site or a prefix at it.
+        if site is None or not (
+            rbac.restrict_queryset(Site.objects.filter(pk=site.pk), request.user, tenant,
+                                   "site", "view").exists()
+            or qs.filter(site=site).exists()
+        ):
+            raise NotFound("No such site.")
         return Response(SitePlan(request, tenant, qs, site).build())
 
     @action(detail=True, methods=["get"], url_path="delete-impact")
@@ -3381,7 +3391,7 @@ class IPRoleViewSet(_IpCatalogViewSet):
 
 
 class PrefixRoleViewSet(_IpCatalogViewSet):
-    """What a site's address blocks are for (docs/ipam/prefixes.md). Global
+    """What a site's address blocks are for (docs/features/prefix-crud.md). Global
     or local to a site; a prefix carries a global role or one of its own
     site's."""
 

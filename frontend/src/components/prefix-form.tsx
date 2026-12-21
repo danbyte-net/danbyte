@@ -209,6 +209,8 @@ export function PrefixForm({
       qc.invalidateQueries({ queryKey: ["prefixes"] })
       qc.invalidateQueries({ queryKey: ["prefix", saved.id] })
       qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      qc.invalidateQueries({ queryKey: ["site-plan"] })
+      qc.invalidateQueries({ queryKey: ["prefix-next-free"] })
       toast.success(isEdit ? `Updated ${saved.cidr}` : `Created ${saved.cidr}`)
       if (againRef.current) {
         againRef.current = false
@@ -286,6 +288,7 @@ export function PrefixForm({
               <PrefixRoleSelect
                 siteId={siteId}
                 value={roleId}
+                current={seed?.role}
                 onChange={setRoleId}
                 error={fieldErrors.role_id}
               />

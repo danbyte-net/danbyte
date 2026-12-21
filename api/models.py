@@ -3891,18 +3891,22 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         except ValueError as exc:
             raise ValidationError({"cidr": f"Not a valid prefix: {exc}."}) from None
         if self.role_id:
-            site_id = self.site_id
-            if self.location_id and self.location.site_id:
-                site_id = self.location.site_id
-            err = prefix_role_error(self.role, self.tenant_id, site_id)
+            err = prefix_role_error(
+                self.role, self.tenant_id, final_prefix_site(self.location, self.site_id))
             if err:
                 raise ValidationError({"role": err})
 
     def save(self, *args, **kwargs):
         # A location implies its site - keep the prefix's site in sync so
         # site-scoped queries (and auto_assign_site) have a single source.
-        if self.location_id and self.location.site_id:
-            self.site_id = self.location.site_id
+        self.site_id = final_prefix_site(self.location, self.site_id)
+        # Every checked write refuses another site's local role. A save that
+        # checks nothing (the NetBox import, or a location that moved under
+        # the prefix) drops it rather than carry it to the wrong site.
+        if self.role_id and self.role.owning_site_id not in (None, self.site_id):
+            self.role = None
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "role"}
         # The prefix owns the routing context, and its addresses and ranges
         # denormalise it. Those rows only re-derive it on their own save, so
         # moving a prefix between VRFs would otherwise strand every child in
@@ -4440,6 +4444,29 @@ class PrefixRole(_LabeledChoice):
             models.UniqueConstraint(fields=["tenant", "slug"],
                                     name="uniq_prefixrole_tenant_slug"),
         ]
+
+
+def final_prefix_site(location, site_id):
+    """The site a prefix ends up at: its location's, else its own."""
+    if location is not None and location.site_id:
+        return location.site_id
+    return site_id
+
+
+def location_move_error(location, site_id) -> str | None:
+    """Why ``location`` may not move to ``site_id``, or None. Its prefixes
+    follow it to the new site, where another site's local role is not
+    allowed."""
+    if location.pk is None or site_id is None:
+        return None
+    was = Location.objects.filter(pk=location.pk).values_list("site_id", flat=True).first()
+    if was is None or was == site_id:
+        return None
+    stuck = (
+        Prefix.objects.filter(location_id=location.pk, role__owning_site__isnull=False)
+        .exclude(role__owning_site_id=site_id).exists()
+    )
+    return "Prefixes here carry a role local to another site." if stuck else None
 
 
 def prefix_role_error(role, tenant_id, site_id) -> str | None:
@@ -10899,6 +10926,9 @@ class Location(NumIdMixin, TimestampedModel):
             raise ValidationError(
                 {"parent": "Parent location must be in the same site."}
             )
+        err = location_move_error(self, self.site_id)
+        if err:
+            raise ValidationError({"site": err})
         node = self.parent
         while node is not None:
             if node.pk == self.pk:

@@ -69,6 +69,9 @@ export function SiteAssignPrefixDialog({
       qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
       qc.invalidateQueries({ queryKey: ["prefixes", "assignable"] })
       qc.invalidateQueries({ queryKey: ["site", siteId] })
+      // The site it left too.
+      qc.invalidateQueries({ queryKey: ["site-plan"] })
+      qc.invalidateQueries({ queryKey: ["sites", "overview"] })
       toast.success(`Assigned ${saved.cidr} to ${siteName}`)
     },
     onError: (err) => {

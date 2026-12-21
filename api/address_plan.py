@@ -1,7 +1,7 @@
 """A site's address plan: its blocks, what they are split into and for what.
 
 ``GET /api/prefixes/site-plan/?site=<id>`` answers the site page's Plan view
-(docs/ipam/prefixes.md#address-plan): the site's top-level blocks - prefixes
+(docs/features/prefix-crud.md#address-plan): the site's top-level blocks - prefixes
 at the site that no other prefix of the site holds - each with its direct
 children, the unsplit space between them as gap rows, and per row its role,
 how full it is and the largest free block.
@@ -24,10 +24,14 @@ from django.db.models.expressions import RawSQL
 
 from . import prefix_space as fs
 
+#: Top-level blocks one site lists at most; the rest are counted.
+MAX_BLOCKS = 100
 #: Gap rows one block lists at most; the rest are counted.
 MAX_GAPS = 32
 #: Children one block lists at most; the rest are counted.
 MAX_CHILDREN = 512
+#: Children all the blocks of one site list together at most.
+MAX_ROWS = 1024
 
 
 def _net(cidr):
@@ -88,6 +92,19 @@ def _union(intervals) -> int:
     return total
 
 
+def _free(space) -> list[tuple[int, int]]:
+    """The free stretches of ``space``. Used space rounds out to whole /64s
+    only above a /64: a /64 holding one /127 is not full."""
+    if space.version == 6 and space.root_len == fs.V6_FLOOR:
+        return list(fs.gaps(space.lo, space.hi, space.occupied))
+    return space.free()
+
+
+def _free_blocks(space) -> list[tuple[int, int]]:
+    """The free space as ``(address, length)`` blocks, lowest first."""
+    return [b for s, e in _free(space) for b in fs.aligned_blocks(s, e, space.width)]
+
+
 # ─── The site page's Plan view ─────────────────────────────────────────────
 
 
@@ -102,85 +119,97 @@ class SitePlan:
         from .serializers import PrefixRoleMiniSerializer
 
         self.role_data = PrefixRoleMiniSerializer
-        at_site = list(
-            self.visible.filter(site=self.site)
-            .select_related("role", "vlan", "vrf", "status")
+        # Plain rows first: only what is listed is read in full, and only for
+        # that are spaces, address counts and permissions worked out.
+        nets, vrf_of, vrf_names, items = {}, {}, {}, []
+        for pk, vrf_id, vrf_name, cidr, role_id in (
+            self.visible.filter(site=self.site).order_by()
+            .values_list("pk", "vrf_id", "vrf__name", "cidr", "role_id")
+        ):
+            net = _net(cidr)
+            if net is None:
+                continue
+            nets[pk], vrf_of[pk], vrf_names[pk] = net, vrf_id, vrf_name or ""
+            items.append((pk, vrf_id, net, role_id))
+        parents = nest([(pk, vrf_id, n) for pk, vrf_id, n, _r in items])
+        top = sorted(
+            (pk for pk, parent in parents.items() if parent is None),
+            key=lambda pk: (vrf_names[pk], nets[pk].version,
+                            int(nets[pk].network_address)),
         )
-        nets = {p.pk: _net(p.cidr) for p in at_site}
-        at_site = [p for p in at_site if nets[p.pk] is not None]
-        parents = nest([(p.pk, p.vrf_id, nets[p.pk]) for p in at_site])
-        blocks = [p for p in at_site if parents[p.pk] is None]
-        blocks.sort(key=lambda p: (p.vrf.name if p.vrf_id else "", nets[p.pk].version,
-                                   int(nets[p.pk].network_address)))
+        shown = top[:MAX_BLOCKS]
 
-        inside = self._inside(blocks)
-        rows = [(b.pk, b.vrf_id, nets[b.pk]) for b in blocks]
-        rows += [(p.pk, p.vrf_id, n) for p, n in inside]
-        holder = nest(rows)
+        inside = self._inside([(vrf_of[pk], nets[pk]) for pk in shown])
+        holder = nest([(pk, vrf_of[pk], nets[pk]) for pk in shown]
+                      + [r for r in inside if r[0] not in set(shown)])
         by_parent = defaultdict(list)
-        for p, n in inside:
-            parent = holder.get(p.pk)
-            if parent is not None:
-                by_parent[parent].append((p, n))
-        children = {b.pk: sorted(by_parent.get(b.pk, []),
-                                 key=lambda r: int(r[1].network_address))
-                    for b in blocks}
-        listed = blocks + [p for b in blocks for p, _n in children[b.pk]]
+        for pk, _vrf_id, net in inside:
+            nets[pk] = net
+            if holder.get(pk) is not None:
+                by_parent[holder[pk]].append(pk)
+        kids, left = {}, MAX_ROWS
+        for pk in shown:
+            found = sorted(by_parent.get(pk, []), key=lambda k: int(nets[k].network_address))
+            kids[pk] = found[:min(MAX_CHILDREN, left)]
+            left -= len(kids[pk])
+
+        rows = {p.pk: p for p in (
+            self.visible.filter(pk__in=shown + [k for v in kids.values() for k in v])
+            .select_related("role", "vlan", "vrf", "status", "site")
+            .prefetch_related(None)
+        )}
+        listed = list(rows.values())
         spaces = fs.load_spaces(self.tenant.pk, listed)
         ip_n = self._ip_counts(listed)
         may = self._permissions(listed)
-        nested = {p.pk for p, _n in inside} | {b.pk for b in blocks}
-        has_kids = {holder[k] for k in nested if holder.get(k) is not None}
+
+        def row(pk):
+            return self._row(rows[pk], nets[pk], spaces, ip_n, may, pk in by_parent)
 
         out = []
-        unlabelled = False
-        for b in blocks:
-            row = self._row(b, nets[b.pk], spaces, ip_n, may, b.pk in has_kids)
-            kids = children[b.pk]
-            items = [self._row(p, n, spaces, ip_n, may, p.pk in has_kids)
-                     for p, n in kids[:MAX_CHILDREN]]
-            space = spaces.get(b.pk)
-            gaps = space.blocks() if space is not None else []
-            items += [{
+        for pk in shown:
+            if pk not in rows:
+                continue  # deleted since the first read
+            block = row(pk)
+            children = [row(k) for k in kids[pk] if k in rows]
+            space = spaces.get(pk)
+            # A host prefix has nothing to split.
+            gaps = (_free_blocks(space)
+                    if space is not None and space.root_len < space.width else [])
+            children += [{
                 "kind": "gap",
                 "cidr": fs.cidr_of(a, ln, space.version),
                 "prefixlen": ln,
                 "family": space.version,
                 "whole": ln == space.root_len,
             } for a, ln in gaps[:MAX_GAPS]]
-            items.sort(key=lambda r: int(_net(r["cidr"]).network_address))
-            row["children"] = items
-            row["children_more"] = max(0, len(kids) - MAX_CHILDREN)
-            row["gaps_more"] = max(0, len(gaps) - MAX_GAPS)
-            if b.role_id is None and (gaps or any(r["role"] is None for r in items
-                                                  if r["kind"] == "prefix")):
-                unlabelled = True
-            out.append(row)
+            children.sort(key=lambda r: int(_net(r["cidr"]).network_address))
+            block["children"] = children
+            block["children_more"] = len(by_parent.get(pk, [])) - len(kids[pk])
+            block["gaps_more"] = max(0, len(gaps) - MAX_GAPS)
+            out.append(block)
         return {
             "site": {"id": str(self.site.pk), "name": self.site.name},
             "blocks": out,
-            "unlabelled": unlabelled,
+            "blocks_more": len(top) - len(shown),
+            "unlabelled": bool(items) and _summary(items, {})["unlabelled"],
         }
 
-    def _inside(self, blocks):
-        """The visible prefixes strictly inside the blocks, in their VRFs."""
+    def _inside(self, blocks) -> list[tuple]:
+        """``(pk, vrf_id, net)`` of the visible prefixes strictly inside the
+        ``(vrf_id, net)`` blocks, in their VRFs."""
         if not blocks:
             return []
-        cidrs = sorted({b.cidr for b in blocks})
-        vrfs = {b.vrf_id for b in blocks}
+        cidrs = sorted({str(n) for _v, n in blocks})
         qs = (
-            self.visible.filter(fs._vrf_q(vrfs))
+            self.visible.filter(fs._vrf_q({v for v, _n in blocks})).order_by()
             .annotate(_ap_in=RawSQL('"api_prefix"."cidr"::inet << ANY(%s::inet[])', (cidrs,),
                                     output_field=BooleanField()))
             .filter(_ap_in=True)
-            .select_related("role", "vlan", "vrf", "status", "site")
+            .values_list("pk", "vrf_id", "cidr")
         )
-        out = []
-        for p in qs:
-            n = _net(p.cidr)
-            if n is not None:
-                out.append((p, n))
-        return out
+        return [(pk, vrf_id, n) for pk, vrf_id, cidr in qs
+                if (n := _net(cidr)) is not None]
 
     def _ip_counts(self, rows) -> dict:
         from .models import IPAddress
@@ -231,20 +260,19 @@ class SitePlan:
     def _row(self, p, net, spaces, ip_n, may, has_children) -> dict:
         space = spaces.get(p.pk)
         used = by = largest = None
+        if space is not None and (has_children or space.occupied):
+            largest = min((ln for _a, ln in _free_blocks(space)), default=None)
+            largest = f"/{largest}" if largest is not None else None
         if has_children and space is not None:
             whole = space.hi - space.lo + 1
-            free = sum(e - s + 1 for s, e in space.free())
-            used = round(100 * (whole - free) / whole, 1) if whole else None
+            free = sum(e - s + 1 for s, e in _free(space))
+            used = round(100 * (whole - free) / whole, 1)
             by = "prefixes"
-            got = space.largest()
-            largest = f"/{got}" if got is not None else None
-        elif space is not None and space.occupied:
-            got = space.largest()
-            largest = f"/{got}" if got is not None else None
         if by is None:
             pct = p.utilisation_with(ip_n.get(p.pk, 0))
             if pct is not None:
                 used, by = pct, "addresses"
+        can = may.get(p.pk, {"change": False, "add_child": False})
         return {
             "kind": "prefix",
             "id": str(p.pk),
@@ -254,6 +282,7 @@ class SitePlan:
             "vrf": {"id": str(p.vrf_id), "name": p.vrf.name} if p.vrf_id else None,
             "site": ({"id": str(p.site_id), "name": p.site.name}
                      if p.site_id and p.site_id != self.site.pk else None),
+            "site_id": str(p.site_id) if p.site_id else None,
             "role": self.role_data(p.role).data if p.role_id else None,
             "status": ({"id": str(p.status_id), "name": p.status.name,
                         "color": p.status.color} if p.status_id else None),
@@ -263,7 +292,10 @@ class SitePlan:
             "used_pct": used,
             "used_by": by,
             "largest_free": largest,
-            "permissions": may.get(p.pk, {"change": False, "add_child": False}),
+            "permissions": {
+                "change": can["change"],
+                "add_child": can["add_child"] and net.prefixlen < net.max_prefixlen,
+            },
         }
 
 
@@ -302,39 +334,56 @@ def address_space_by_site(visible) -> dict:
 
 
 def _summary(items, roles) -> dict:
-    parent = nest([(pk, vrf_id, n) for pk, vrf_id, n, _r in items])
-    blocks = sorted(
-        (n for pk, _v, n, _r in items if parent[pk] is None),
-        key=lambda n: (n.version, int(n.network_address)),
-    )
-    family = 4 if any(n.version == 4 for n in blocks) else 6
-    width = 32 if family == 4 else 128
-    fam = [(pk, n, r) for pk, _v, n, r in items if n.version == family]
-    whole = sum(n.num_addresses for n in blocks if n.version == family)
-    split = _union(_bounds(n) for pk, n, _r in fam if parent[pk] is not None)
-    labelled = _union(_bounds(n) for _pk, n, r in fam if r)
-    per_role = defaultdict(list)
-    for _pk, n, r in fam:
-        if r:
-            per_role[r].append(_bounds(n))
+    """One site's ``(pk, vrf id, network, role id)`` rows summed up. Each VRF
+    is its own address space, so every figure is worked out per VRF and
+    family and then added up; the share split is IPv4's where the site has
+    IPv4, since the two families do not add up."""
+    groups = defaultdict(list)
+    for pk, vrf_id, n, role_id in items:
+        groups[(vrf_id, n.version)].append((pk, n, role_id))
+    blocks = []
+    whole, split = defaultdict(int), defaultdict(int)
+    sizes = {4: defaultdict(int), 6: defaultdict(int)}
+    unlabelled = False
+    for (_vrf_id, version), rows in groups.items():
+        parent = nest([(pk, None, n) for pk, n, _r in rows])
+        tops = [n for pk, n, _r in rows if parent[pk] is None]
+        blocks += tops
+        total = sum(n.num_addresses for n in tops)
+        whole[version] += total
+        split[version] += _union(_bounds(n) for pk, n, _r in rows if parent[pk] is not None)
+        # An address counts for its most specific labelled prefix only.
+        labelled = {pk: (n, r) for pk, n, r in rows if r}
+        holder = nest([(pk, None, n) for pk, (n, _r) in labelled.items()])
+        covered = 0
+        for pk, (n, role_id) in labelled.items():
+            sizes[version][role_id] += n.num_addresses
+            up = holder[pk]
+            if up is None:
+                covered += n.num_addresses
+            else:
+                sizes[version][labelled[up][1]] -= n.num_addresses
+        unlabelled = unlabelled or covered < total
+    blocks.sort(key=lambda n: (n.version, int(n.network_address)))
+    family = 4 if whole[4] else 6
+
     out_roles = []
-    for rid, spans in per_role.items():
-        r = roles.get(rid)
-        if r is None:
-            continue
-        size = _union(spans)
-        out_roles.append({
-            "id": str(rid), "name": r["name"], "color": r["color"],
-            "size": size_label(size, width), "_sort": (-size, r["weight"], r["name"]),
-        })
+    for version, width in ((4, 32), (6, 128)):
+        for rid, size in sizes[version].items():
+            r = roles.get(rid)
+            if r is None or size <= 0 or (version == 6 and sizes[4].get(rid, 0) > 0):
+                continue
+            out_roles.append({
+                "id": str(rid), "name": r["name"], "color": r["color"],
+                "size": size_label(size, width),
+                "_sort": (version, -size, r["weight"], r["name"]),
+            })
     out_roles.sort(key=lambda r: r.pop("_sort"))
-    blocks_family = [str(n) for n in blocks]
     return {
-        "first": blocks_family[0] if blocks_family else None,
+        "first": str(blocks[0]) if blocks else None,
         "blocks": len(blocks),
         "family": family,
-        "used_pct": round(100 * split / whole, 1) if whole else None,
+        "used_pct": round(100 * split[family] / whole[family], 1) if whole[family] else None,
         "roles": out_roles,
-        "unlabelled": labelled < whole,
+        "unlabelled": unlabelled,
     }
-

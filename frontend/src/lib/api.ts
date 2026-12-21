@@ -1373,7 +1373,7 @@ export interface PrefixRoleMini {
   text_color: string
 }
 
-/** What a site's address block is for (docs/ipam/prefixes.md#prefix-roles):
+/** What a site's address block is for (docs/features/prefix-crud.md#prefix-roles):
  * global to the tenant, or local to one site. */
 export interface PrefixRole extends PrefixRoleMini {
   description: string
@@ -1409,6 +1409,8 @@ export interface SitePlanPrefixRow {
   vrf: { id: string; name: string } | null
   /** Set only when the prefix is at another site than the plan's. */
   site: { id: string; name: string } | null
+  /** The prefix's own site, whichever it is. */
+  site_id: string | null
   role: PrefixRoleMini | null
   status: { id: string; name: string; color: string } | null
   vlan: { id: string; vlan_id: number; name: string } | null
@@ -1441,6 +1443,8 @@ export interface SitePlanBlock extends SitePlanPrefixRow {
 export interface SitePlan {
   site: { id: string; name: string }
   blocks: SitePlanBlock[]
+  /** Blocks past the ones listed. */
+  blocks_more: number
   unlabelled: boolean
 }
 

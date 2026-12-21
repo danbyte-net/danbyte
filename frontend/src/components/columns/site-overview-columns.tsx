@@ -376,8 +376,7 @@ export function buildSiteOverviewColumns(
           label: "Address space",
           get: (r: SiteOverviewRow) => addressState(r),
           formatValue: (v) => ({
-            label:
-              ADDRESS_STATE_LABELS[v as keyof typeof ADDRESS_STATE_LABELS] ?? v,
+            label: ADDRESS_STATE_LABELS[v as keyof typeof ADDRESS_STATE_LABELS],
           }),
         },
         facetClickable: false,
@@ -423,4 +422,22 @@ export function buildSiteOverviewColumns(
       meta: { label: "Software version known" },
     },
   ]
+}
+
+/** The rail's Prefix role group: the roles a site's address space carries.
+ * They show as pills in Address space, so this filters without a column. */
+export const SITE_PREFIX_ROLE_FACET: ColumnDef<SiteOverviewRow, unknown> = {
+  id: "prefix_role",
+  meta: {
+    facet: {
+      kind: "tags",
+      label: "Prefix role",
+      get: (r) =>
+        (r.address_space?.roles ?? []).map((x) => ({
+          slug: x.id,
+          name: x.name,
+          color: x.color || undefined,
+        })),
+    },
+  },
 }
