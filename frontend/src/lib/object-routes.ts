@@ -31,6 +31,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "api.ipaddress": "/ips/$id",
   "api.iprange": "/ip-ranges/$id",
   "api.iprole": "/ip-roles/$id",
+  "api.prefixrole": "/prefix-roles/$id",
   "api.ipsecprofile": "/ipsec-profiles/$id",
   "routing.prefixlist": "/prefix-lists/$id",
   "routing.community": "/communities/$id",

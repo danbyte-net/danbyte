@@ -132,6 +132,7 @@ class _Overview:
         self._lifecycle()
         self._compliance()
         self._tasks()
+        self._address_space()
 
     # ─── What the reader may view ────────────────────────────────────────
 
@@ -381,6 +382,16 @@ class _Overview:
         self.tasks = dict(links.order_by().values("object_site_id").annotate(
             n=Count("task_id", distinct=True)).values_list("object_site_id", "n"))
 
+    def _address_space(self):
+        from .address_plan import address_space_by_site
+        from .models import Prefix
+
+        self.address: dict = {}
+        if not self.can("prefix"):
+            return
+        self.address = address_space_by_site(
+            self.visible(Prefix.objects.filter(tenant=self.tenant), "prefix"))
+
     # ─── A site's row ────────────────────────────────────────────────────
 
     def row(self, site) -> dict:
@@ -472,8 +483,19 @@ class _Overview:
             "alerts": alerts,
             "ending": ending,
             "tasks": self.tasks.get(sid, 0) if self.can("task") else None,
+            "address_space": self._address_row(sid),
             "coverage": coverage,
             "linked": linked,
+        }
+
+    def _address_row(self, sid) -> dict | None:
+        """The site's blocks (api.address_plan), or null where the reader
+        may view no prefix at the site."""
+        if not self.reaches(sid, "prefix"):
+            return None
+        return self.address.get(sid) or {
+            "first": None, "blocks": 0, "family": None, "used_pct": None,
+            "roles": [], "unlabelled": False,
         }
 
     def _reasons(self, *, linked, capacity, **n) -> list[dict]:

@@ -50,6 +50,7 @@ export type PrefixColumnId =
   | "cidr"
   | "family"
   | "status"
+  | "role"
   | "dhcp"
   | "monitoring"
   | "sla"
@@ -68,6 +69,7 @@ const CANONICAL_ORDER: PrefixColumnId[] = [
   "cidr",
   "family",
   "status",
+  "role",
   "dhcp",
   "monitoring",
   "sla",
@@ -202,6 +204,33 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
             label: sample.status?.name ?? "No status",
             color: sample.status?.color,
             textColor: sample.status?.text_color,
+          }),
+        },
+      },
+    }),
+    role: () => ({
+      id: "role",
+      accessorFn: (r) => r.role?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Role" />,
+      cell: ({ row }) =>
+        row.original.role ? (
+          <ColorBadge
+            name={row.original.role.name}
+            color={row.original.role.color || undefined}
+          />
+        ) : (
+          dash
+        ),
+      meta: {
+        label: "Role",
+        facet: {
+          kind: "enum",
+          label: "Role",
+          get: (r: T) => r.role?.id ?? "__none__",
+          formatValue: (_v, sample) => ({
+            label: sample.role?.name ?? "No role",
+            color: sample.role?.color || undefined,
+            textColor: sample.role?.text_color || undefined,
           }),
         },
       },

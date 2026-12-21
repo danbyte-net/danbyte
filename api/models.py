@@ -3888,6 +3888,12 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     site = models.ForeignKey(
         Site, on_delete=models.SET_NULL, null=True, blank=True, related_name="prefixes"
     )
+    role = models.ForeignKey(
+        "PrefixRole", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="prefixes",
+        help_text="What the block is for (IT, OT, ...). Global, or local to "
+        "the prefix's own site.",
+    )
     location = models.ForeignKey(
         "Location", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="prefixes",
@@ -3974,6 +3980,13 @@ class Prefix(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
             self.cidr = str(ipaddress.ip_network(raw, strict=True))
         except ValueError as exc:
             raise ValidationError({"cidr": f"Not a valid prefix: {exc}."}) from None
+        if self.role_id:
+            site_id = self.site_id
+            if self.location_id and self.location.site_id:
+                site_id = self.location.site_id
+            err = prefix_role_error(self.role, self.tenant_id, site_id)
+            if err:
+                raise ValidationError({"role": err})
 
     def save(self, *args, **kwargs):
         # A location implies its site - keep the prefix's site in sync so
@@ -4501,6 +4514,35 @@ class IPRole(_LabeledChoice):
             models.UniqueConstraint(fields=["tenant", "slug"],
                                     name="uniq_iprole_tenant_slug"),
         ]
+
+
+class PrefixRole(_LabeledChoice):
+    """What a block of address space is for at a site (IT, OT, Management,
+    Guest, ...): the label of a site's address plan.
+
+    Global to the tenant, or local to one site (``owning_site``, enhanced
+    site separation). A prefix may only carry a global role or one local to
+    its own site (``Prefix.clean``). No rows are seeded.
+    """
+
+    class Meta(_LabeledChoice.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "slug"],
+                                    name="uniq_prefixrole_tenant_slug"),
+        ]
+
+
+def prefix_role_error(role, tenant_id, site_id) -> str | None:
+    """Why ``role`` may not label a prefix of ``tenant_id`` at ``site_id``,
+    or None: a role must be the tenant's, and global or local to the
+    prefix's own site."""
+    if role is None:
+        return None
+    if role.tenant_id != tenant_id:
+        return "Not a prefix role of this tenant."
+    if role.owning_site_id is not None and role.owning_site_id != site_id:
+        return f"{role.name} is local to another site."
+    return None
 
 
 class Status(_LabeledChoice):

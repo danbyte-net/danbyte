@@ -89,6 +89,7 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.portreservation", label: "Port reservation" },
   { value: "api.status", label: "Status" },
   { value: "api.iprole", label: "IP role" },
+  { value: "api.prefixrole", label: "Prefix role" },
 ]
 
 function AuditLogPage() {

@@ -17,6 +17,7 @@ import { apiAll } from "@/lib/api-all"
 import { carveSizes, withLength } from "@/lib/prefix-free"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { VlanPicker } from "@/components/vlan-picker"
+import { PrefixRoleSelect } from "@/components/prefix-role-select"
 import {
   FormCheckbox,
   FormColumn,
@@ -91,6 +92,7 @@ export function PrefixForm({
   const [statusId, setStatusId] = useState<string | null>(
     seed?.status?.id ?? null
   )
+  const [roleId, setRoleId] = useState<string | null>(seed?.role?.id ?? null)
   const [vrfId, setVrfId] = useState<string | null>(
     seed?.vrf?.id ?? initial?.vrfId ?? null
   )
@@ -126,6 +128,7 @@ export function PrefixForm({
     if (!prefix) return
     setCidr(prefix.cidr)
     setStatusId(prefix.status?.id ?? null)
+    setRoleId(prefix.role?.id ?? null)
     setVrfId(prefix.vrf?.id ?? null)
     setSiteId(prefix.site?.id ?? null)
     setLocationId(prefix.location?.id ?? null)
@@ -180,6 +183,7 @@ export function PrefixForm({
       const payload: PrefixWritePayload = {
         cidr: cidr.trim(),
         status_id: statusId,
+        role_id: roleId,
         vrf_id: vrfId,
         site_id: siteId,
         location_id: locationId,
@@ -279,6 +283,15 @@ export function PrefixForm({
                 options={statuses.data?.results ?? []}
                 error={fieldErrors.status_id}
               />
+              <PrefixRoleSelect
+                siteId={siteId}
+                value={roleId}
+                onChange={setRoleId}
+                error={fieldErrors.role_id}
+              />
+            </div>
+
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormCombobox
                 label="VRF"
                 value={vrfId}
@@ -294,9 +307,6 @@ export function PrefixForm({
                 emptyText="No VRFs."
                 error={fieldErrors.vrf_id}
               />
-            </div>
-
-            <div className="grid gap-3 @md:grid-cols-2">
               <VlanPicker
                 value={vlanId}
                 onChange={setVlanId}
@@ -304,6 +314,9 @@ export function PrefixForm({
                 placeholder="No VLAN"
                 error={fieldErrors.vlan_id}
               />
+            </div>
+
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormText
                 label="Gateway"
                 hint="optional"

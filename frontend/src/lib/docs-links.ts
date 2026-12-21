@@ -52,6 +52,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/saved-filters": "features/saved-views/",
   "/ip-statuses": "features/catalogs-and-settings/",
   "/ip-roles": "features/catalogs-and-settings/",
+  "/prefix-roles": "features/prefix-crud/",
   "/macs": "features/search-and-macs/",
   "/devices/compliance": "features/compliance/",
   "/devices": "dcim/devices/",

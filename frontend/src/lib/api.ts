@@ -370,6 +370,8 @@ export interface Prefix {
   has_descendants: boolean
   site: { id: string; name: string } | null
   location: { id: string; name: string } | null
+  /** What the block is for (IT, OT, …): global, or local to its site. */
+  role?: PrefixRoleMini | null
   vlan: VLANMini | null
   /** The VLAN documents one VRF and the prefix sits in another. */
   vlan_vrf_mismatch: boolean
@@ -976,6 +978,7 @@ export interface PrefixAllocation {
 export interface PrefixWritePayload {
   cidr: string
   status_id?: string | null
+  role_id?: string | null
   vrf_id?: string | null
   site_id?: string | null
   location_id?: string | null
@@ -1360,6 +1363,85 @@ export interface IPRole {
   permissions?: ObjectPerms
   created_at: string
   updated_at: string
+}
+
+export interface PrefixRoleMini {
+  id: string
+  name: string
+  slug: string
+  color: string
+  text_color: string
+}
+
+/** What a site's address block is for (docs/ipam/prefixes.md#prefix-roles):
+ * global to the tenant, or local to one site. */
+export interface PrefixRole extends PrefixRoleMini {
+  description: string
+  weight: number
+  usage_count: number
+  owning_site?: { id: string; name: string } | null
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface PrefixRolePickerRow extends PrefixRoleMini {
+  weight: number
+  owning_site_id: string | null
+}
+
+export interface PrefixRoleWritePayload {
+  name: string
+  slug?: string
+  color?: string
+  description?: string
+  weight?: number
+  owning_site_id?: string | null
+}
+
+/** A row of a site's address plan (`/api/prefixes/site-plan/`). */
+export interface SitePlanPrefixRow {
+  kind: "prefix"
+  id: string
+  cidr: string
+  family: 4 | 6
+  prefixlen: number
+  vrf: { id: string; name: string } | null
+  /** Set only when the prefix is at another site than the plan's. */
+  site: { id: string; name: string } | null
+  role: PrefixRoleMini | null
+  status: { id: string; name: string; color: string } | null
+  vlan: { id: string; vlan_id: number; name: string } | null
+  description: string
+  /** How full: by the prefixes inside it, else by its addresses. */
+  used_pct: number | null
+  used_by: "prefixes" | "addresses" | null
+  /** The largest free block inside it, e.g. "/20". */
+  largest_free: string | null
+  permissions: { change: boolean; add_child: boolean }
+}
+
+/** Space inside a block no prefix takes. `whole`: the block is not split. */
+export interface SitePlanGapRow {
+  kind: "gap"
+  cidr: string
+  prefixlen: number
+  family: 4 | 6
+  whole: boolean
+}
+
+export type SitePlanChild = SitePlanPrefixRow | SitePlanGapRow
+
+export interface SitePlanBlock extends SitePlanPrefixRow {
+  children: SitePlanChild[]
+  children_more: number
+  gaps_more: number
+}
+
+export interface SitePlan {
+  site: { id: string; name: string }
+  blocks: SitePlanBlock[]
+  unlabelled: boolean
 }
 
 export interface IPRoleWritePayload {
@@ -6921,6 +7003,7 @@ export interface IPListResponse {
 
 export interface BulkUpdateFields {
   status_id?: string | null
+  role_id?: string | null
   vrf_id?: string | null
   site_id?: string | null
   vlan_id?: string | null
@@ -21456,8 +21539,24 @@ export interface SiteOverviewRow {
   ending: number | null
   tasks: number | null
   coverage: { known: number; total: number } | null
+  /** The site's address blocks; null where no prefix there is visible. */
+  address_space?: SiteAddressSpace | null
   /** The numbers whose filtered list shows the same. */
   linked: string[]
+}
+
+export interface SiteAddressSpace {
+  /** The first top-level block, IPv4 first. */
+  first: string | null
+  /** How many top-level blocks. */
+  blocks: number
+  family: 4 | 6 | null
+  /** The share of the blocks split into smaller prefixes. */
+  used_pct: number | null
+  /** Each role's share, largest first; `size` as prefix lengths ("/19"). */
+  roles: { id: string; name: string; color: string; size: string }[]
+  /** Some of the blocks carry no role. */
+  unlabelled: boolean
 }
 
 export interface SiteOverview {

@@ -316,6 +316,8 @@ CATALOG_SITE_PATHS: dict[str, str] = {
     "manufacturer": "owning_site",
     "status": "owning_site",
     "iprole": "owning_site",
+    # What a site's address blocks are for (IT, OT, ...).
+    "prefixrole": "owning_site",
     "vrf": "owning_site",
     "routetarget": "owning_site",
     "customfield": "owning_site",

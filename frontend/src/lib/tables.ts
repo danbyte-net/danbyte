@@ -58,6 +58,7 @@ const ROWS: Row[] = [
   ["route-targets", "Route targets", "IPAM", "/api/route-targets/", { ioType: "routetarget" }],
   ["statuses", "Statuses", "IPAM", "/api/statuses/", { ioType: "ipstatus" }],
   ["ip-roles", "IP roles", "IPAM", "/api/ip-roles/", { ioType: "iprole" }],
+  ["prefix-roles", "Prefix roles", "IPAM", "/api/prefix-roles/", { ioType: "prefixrole" }],
   ["zones", "Zones", "IPAM", "/api/zones/"],
   ["services", "Services", "IPAM", "/api/services/", { ioType: "service" }],
   ["service-templates", "Service templates", "IPAM", "/api/service-templates/"],

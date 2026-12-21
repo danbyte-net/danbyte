@@ -49,6 +49,68 @@ the site's **Edit** form). Two ways to populate it:
 
 To remove a range from a site, edit that prefix and clear its **site**.
 
+## Prefix roles
+
+A **prefix role** says what a block of address space is for: IT, OT,
+Management, Guest. It is a catalog under **IPAM → Prefix roles**, with a
+name, a colour and a description; a prefix carries at most one, shown as the
+role's pill in the prefix list (with a **Role** filter), on the prefix's page
+and in the site's address plan. Pick it on the prefix form, change it for many
+prefixes at once in **Bulk edit**, or set the `role` column (the role's slug)
+in a CSV import. Danbyte ships no roles; each tenant makes its own.
+
+A role is **global** or **local to one site**, like the other
+[local catalogs](../access/site-separation.md#local-vs-global-catalog-entries):
+head office makes the shared ones, and a site editor adds local ones for their
+own site ("Lab", "Building B"). Promoting a local role to global is head
+office's. A prefix may carry a global role or a role local to its **own**
+site, of its own tenant - never another site's local role. Moving a prefix to
+another site while it carries a local role, or moving a role in use at one
+site to another, is refused.
+
+`GET /api/prefixes/?role=<id>[,<id>]` lists the prefixes with those roles and
+`?role__isnull=true` those with none. The roles themselves are at
+`/api/prefix-roles/`; `?usable_at=<site id>` lists what a prefix at that site
+may carry.
+
+## Address plan
+
+A site's **Prefixes** tab has two views: **List**, every prefix at the site,
+and **Plan**, the site's address plan. The plan shows each **block** - a
+prefix at the site that no other prefix of the site holds - with the prefixes
+directly inside it and the space nothing takes yet:
+
+| Column | Shows |
+|---|---|
+| **Prefix** | The block, then its children. A child at another site carries that site's name. |
+| **Role** | The role's pill. Free space reads **Free**, or **Not split** when nothing inside the block is allocated. |
+| **Used** | For a prefix with prefixes inside it, the share they take; else its address utilisation. |
+| **Largest free** | The largest free block inside it, as a prefix length. |
+| **VLAN**, **Description** | As on the prefix. |
+
+Someone who may change the prefixes at the site sets a row's role from its
+**Role** cell and edits its description in place. **Add child** creates a
+prefix inside a row: pick a size and the next free block of that size is
+filled in; **Add** on a free row places it inside that free space. Both go
+through the normal prefix create and edit, so every rule above applies - a
+site editor labels and splits only at their own sites.
+
+Only prefixes you may view are listed. The free space counts every prefix of
+the tenant and VRF, so space a prefix you may not view takes is never offered.
+
+!!! example "One /18 for IT and OT"
+    Head office makes two global roles, **IT** and **OT**, and assigns the
+    site `10.20.0.0/18`. Local IT opens the site's **Prefixes → Plan**: the
+    block reads *Not split*. **Add child** with size `/19` fills in
+    `10.20.0.0/19`; pick role **IT** and create. **Add** on the free
+    `10.20.32.0/19` row, role **OT**. The plan now shows the /18 fully split,
+    and the [Sites overview](site-overview.md) shows the site as
+    `10.20.0.0/18 · 100% split · IT /19 · OT /19`.
+
+`GET /api/prefixes/site-plan/?site=<id>` answers the view: `blocks`, each a
+prefix row with its `children` - prefix rows and `gap` rows - and
+`children_more` / `gaps_more` when a block has more than the page lists.
+
 ## Edit a prefix
 
 Open the prefix and click **Edit**. The form opens populated with the prefix's

@@ -212,7 +212,7 @@ global plan.
 ## Local vs global catalog entries
 
 Catalogs - tags, device types, module types, manufacturers, statuses, IP
-roles, VRFs, route targets, custom fields, [zones](../models/zone.md), device
+roles, [prefix roles](../features/prefix-crud.md#prefix-roles), VRFs, route targets, custom fields, [zones](../models/zone.md), device
 roles, platforms, [device profiles](../features/device-profiles.md#local-and-global-profiles),
 [label templates](../features/label-templates.md#local-and-global-templates) and
 [blueprints](../features/blueprints.md) - are shared per tenant. Component

@@ -10,7 +10,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0319_site_code'),
+        ('api', '0320_prefix_role'),
         ('core', '0076_delivery_mailbox_db_default'),
     ]
 

@@ -13,6 +13,7 @@ import {
 } from "@/lib/site-overview"
 import type { OverviewLink, OverviewMetric } from "@/lib/site-overview"
 import { CapacityBar } from "@/components/cells/capacity-bar"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
 import { Badge } from "@/components/ui/badge"
@@ -141,6 +142,58 @@ export function ArrivingCell({ row }: { row: SiteOverviewRow }) {
         ))}
     </span>
   )
+}
+
+/** The site's blocks, how much of them is split, and what for: links to the
+ * site's address plan. */
+export function AddressSpaceCell({ row }: { row: SiteOverviewRow }) {
+  const a = row.address_space
+  if (!a) return dash
+  if (!a.blocks) return <span className="text-muted-foreground">None</span>
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <Link
+        to="/sites/$id"
+        params={{ id: row.id }}
+        search={{ tab: "prefixes", view: "plan" } as never}
+        className="link font-mono text-[13px]"
+      >
+        {a.first}
+      </Link>
+      {a.blocks > 1 && (
+        <span className="num text-xs text-muted-foreground">
+          +{(a.blocks - 1).toLocaleString()}
+        </span>
+      )}
+      {a.used_pct != null && (
+        <span className="num text-xs text-muted-foreground">
+          {Math.round(a.used_pct)}% split
+        </span>
+      )}
+      {a.roles.map((r) => (
+        <ColorBadge
+          key={r.id}
+          name={`${r.name} ${r.size}`}
+          color={r.color || undefined}
+        />
+      ))}
+    </span>
+  )
+}
+
+const ADDRESS_STATE_LABELS = {
+  none: "No address space",
+  unlabelled: "Unlabelled space",
+  labelled: "Labelled",
+} as const
+
+function addressState(
+  r: SiteOverviewRow
+): keyof typeof ADDRESS_STATE_LABELS | null {
+  const a = r.address_space
+  if (!a) return null
+  if (!a.blocks) return "none"
+  return a.unlabelled ? "unlabelled" : "labelled"
 }
 
 const share = (part: number, total: number) =>
@@ -307,6 +360,41 @@ export function buildSiteOverviewColumns(
       header: ({ column }) => <SortHeader column={column} label="Arriving" />,
       cell: ({ row }) => <ArrivingCell row={row.original} />,
       meta: { label: "Arriving" },
+    },
+    {
+      id: "address_space",
+      accessorFn: (r) => r.address_space?.used_pct ?? undefined,
+      sortUndefined: "last",
+      header: ({ column }) => (
+        <SortHeader column={column} label="Address space" />
+      ),
+      cell: ({ row }) => <AddressSpaceCell row={row.original} />,
+      meta: {
+        label: "Address space",
+        facet: {
+          kind: "enum",
+          label: "Address space",
+          get: (r: SiteOverviewRow) => addressState(r),
+          formatValue: (v) => ({
+            label:
+              ADDRESS_STATE_LABELS[v as keyof typeof ADDRESS_STATE_LABELS] ?? v,
+          }),
+        },
+        facetClickable: false,
+        export: {
+          value: (r: SiteOverviewRow) => {
+            const a = r.address_space
+            if (!a?.blocks) return ""
+            return [
+              a.first,
+              a.blocks > 1 ? `+${a.blocks - 1}` : "",
+              ...a.roles.map((x) => `${x.name} ${x.size}`),
+            ]
+              .filter(Boolean)
+              .join(" ")
+          },
+        },
+      },
     },
     count("stock", "In stock", "stock"),
     count("alerts", "Open alerts", "alerts"),

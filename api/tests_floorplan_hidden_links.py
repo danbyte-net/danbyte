@@ -219,9 +219,9 @@ class SiteViewerTests(_Fixture):
 
     def test_scene_counts_only_viewable_cables(self):
         tray = self.get(f"/api/floor-plans/{self.plan.id}/scene/").json()["trays"][0]
-        # A site viewer holds no cable grant (cables span sites).
-        self.assertEqual(tray["cable_count"], 0)
-        self.assertEqual(tray["hidden_cable_count"], 2)
+        # A site viewer reads the cable inside site A, not the one to site B.
+        self.assertEqual(tray["cable_count"], 1)
+        self.assertEqual(tray["hidden_cable_count"], 1)
 
     def test_tile_filter_by_a_hidden_object_answers_nothing(self):
         r = self.get(f"/api/floor-plan-tiles/?device={self.far.pk}")

@@ -170,6 +170,7 @@ SPECS: dict[str, IndexSpec] = {
                          subtitle="device.name", body=("device.name",)),
     "servicetemplate": IndexSpec("api.ServiceTemplate", "/service-templates/{id}", weight=4, site=None),
     "iprole": IndexSpec("api.IPRole", "/ip-roles/{id}", weight=4, site=None),
+    "prefixrole": IndexSpec("api.PrefixRole", "/prefix-roles/{id}", weight=4, site=None),
     "rir": IndexSpec("api.RIR", "/rirs/{id}", weight=4, site=None),
     "circuit": IndexSpec("api.Circuit", "/circuits/{id}", weight=8, site=None, title="cid",
                          subtitle="provider.name", body=("provider.name", "type.name"),

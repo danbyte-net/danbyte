@@ -12,6 +12,7 @@ import {
   type VRFOption,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { usePrefixRoleOptions } from "@/components/prefix-role-select"
 import { VlanPicker } from "@/components/vlan-picker"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -39,6 +40,7 @@ function BulkEditPrefixesPage() {
   const qc = useQueryClient()
 
   const [statusId, setStatusId] = useState<string>(KEEP)
+  const [roleId, setRoleId] = useState<string>(KEEP)
   const [vrfId, setVrfId] = useState<string>(KEEP)
   const [siteId, setSiteId] = useState<string>(KEEP)
   const [vlanId, setVlanId] = useState<string>(KEEP)
@@ -52,6 +54,11 @@ function BulkEditPrefixesPage() {
     queryFn: () => apiAll<StatusOption>("/api/statuses/?available_to=prefix"),
     staleTime: 10 * 60_000,
   })
+  // Global roles, and the local ones of the site the rows move to: a local
+  // role labels only its own site's prefixes (the server checks each row).
+  const roles = usePrefixRoleOptions(
+    siteId === KEEP || siteId === NONE ? null : siteId
+  )
   const vrfs = useQuery({
     queryKey: ["vrfs-picker"],
     queryFn: () => apiAll<VRFOption>("/api/vrfs/"),
@@ -75,6 +82,7 @@ function BulkEditPrefixesPage() {
       const fields: BulkUpdateFields = {}
       if (statusId !== KEEP)
         fields.status_id = statusId === NONE ? null : statusId
+      if (roleId !== KEEP) fields.role_id = roleId === NONE ? null : roleId
       if (vrfId !== KEEP) fields.vrf_id = vrfId === NONE ? null : vrfId
       if (siteId !== KEEP) fields.site_id = siteId === NONE ? null : siteId
       if (vlanId !== KEEP && vlanId !== SET)
@@ -96,6 +104,7 @@ function BulkEditPrefixesPage() {
       )
       qc.invalidateQueries({ queryKey: ["prefixes"] })
       qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      qc.invalidateQueries({ queryKey: ["prefix-roles"] })
       back()
     },
     onError: (err) => apiErrorToast(err),
@@ -148,6 +157,25 @@ function BulkEditPrefixesPage() {
               })),
             ]}
             searchPlaceholder="Search statuses…"
+            emptyText="No matches."
+          />
+        </Field>
+
+        <Field label="Role">
+          <Combobox
+            value={roleId}
+            onChange={(v) => setRoleId(v ?? KEEP)}
+            options={[
+              { value: KEEP, label: "(keep)" },
+              { value: NONE, label: "No role" },
+              ...(roles.data ?? []).map((r) => ({
+                value: r.id,
+                label: r.name,
+                color: r.color,
+                badge: true,
+              })),
+            ]}
+            searchPlaceholder="Search roles…"
             emptyText="No matches."
           />
         </Field>

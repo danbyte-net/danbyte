@@ -111,6 +111,7 @@ AUDITED_MODELS = [
     "api.FiberSettings",
     "api.Status",
     "api.IPRole",
+    "api.PrefixRole",
     "api.SensitivityLabel",
     "api.ClusterType",
     "api.ClusterGroup",

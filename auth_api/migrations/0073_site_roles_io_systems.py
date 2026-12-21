@@ -6,7 +6,7 @@ stations in 0069. Adding, changing or removing an I/O device follows the
 change grant on its I/O system. A new site role gets the type from
 ``site_role_types``; the roles built before it gain it here.
 
-A grant counts as a site role by the rules of 0028 to 0071. A hand-built
+A grant counts as a site role by the rules of 0028 to 0072. A hand-built
 grant is left alone. A second run changes nothing. Reverse is a no-op.
 """
 import importlib
@@ -14,10 +14,10 @@ import importlib
 from django.db import migrations
 
 _0028 = importlib.import_module("auth_api.migrations.0028_site_roles_site_view")
-_0071 = importlib.import_module("auth_api.migrations.0071_site_roles_cables")
+_0072 = importlib.import_module("auth_api.migrations.0072_site_roles_prefix_roles")
 
 NEW_TYPES = ["iosystem"]
-KNOWN = _0071.KNOWN | set(NEW_TYPES)
+KNOWN = _0072.KNOWN | set(NEW_TYPES)
 
 
 def _looks_like_role(perm, suffix, actions) -> bool:
@@ -44,7 +44,7 @@ def forwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("auth_api", "0071_site_roles_cables"),
+        ("auth_api", "0072_site_roles_prefix_roles"),
     ]
 
     operations = [
