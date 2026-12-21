@@ -14,12 +14,18 @@ import { useRouter, useRouterState } from "@tanstack/react-router"
  */
 export function useReturnTo(from: string | undefined) {
   const router = useRouter()
-  const safe =
-    typeof from === "string" && from.startsWith("/") && !from.startsWith("//")
+  const safe = isSafeReturn(from)
   return (fallback: () => void) => {
     if (safe) router.history.push(from)
     else fallback()
   }
+}
+
+/** A same-origin absolute path - the only `from` honoured. */
+export function isSafeReturn(from: unknown): from is string {
+  return (
+    typeof from === "string" && from.startsWith("/") && !from.startsWith("//")
+  )
 }
 
 /** The current internal href (path + search + hash) - pass as `from` on an

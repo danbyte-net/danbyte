@@ -12,6 +12,9 @@ two on its **IP addresses** tab:
 - **+ Add IP** - create a brand-new IP address and attach it here.
 - **Assign IP** - attach an IP that **already exists** in Danbyte.
 
+The device's edit form has both too, for the device itself - see
+[IP addresses while editing](devices.md#edit-ips).
+
 ## Add a new IP
 
 Click **+ Add IP**. The IP form opens already knowing which device and interface
