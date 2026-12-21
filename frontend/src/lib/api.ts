@@ -5645,9 +5645,26 @@ export interface TopoNode {
     circuits?: TopoCircuitRef[]
     /** `group_clusters` only (#517): the cluster this device hosts. */
     cluster?: { id: string; name: string }
+    /** The PLC station this device is in (#570), when the caller may view
+     * it. A controller its modules were folded into (`collapse_stations`)
+     * also carries them. */
+    station?: TopoStation
     /** A cluster drawn as one card (components/topology/clusters.ts). */
     cluster_card?: TopoClusterCard
   }
+}
+
+/** A device's PLC station on the topology (#570). */
+export interface TopoStation {
+  id: string
+  name: string
+  slot: number
+  is_controller: boolean
+  /** Folded into this controller: the modules on the map, by slot. */
+  module_count?: number
+  modules?: { device_id: string; name: string; slot: number }[]
+  /** Cables between the station's own parts, now inside the card. */
+  inner?: number
 }
 
 /** A cluster on the topology (`group_clusters`, #517): its hosts on the
@@ -6168,6 +6185,9 @@ export interface TopologyQuery {
   /** Hosts of a cluster carry `cluster`, and the graph `clusters` (#517).
    * Off by default; ignored with `group_by`. */
   group_clusters?: boolean
+  /** Fold each PLC station into its controller's card (#570). The server
+   * default is on; ignored with `devices`. */
+  collapse_stations?: boolean
   group_by?: "site" | "location"
   /** Opt-in enrichment; ignored with `group_by`. */
   include?: TopologyInclude[]
@@ -6194,6 +6214,8 @@ function topologyParams(q: TopologyQuery): URLSearchParams {
   if (q.collapse_panels !== undefined)
     p.set("collapse_panels", q.collapse_panels ? "1" : "0")
   if (q.group_clusters) p.set("group_clusters", "1")
+  if (q.collapse_stations !== undefined)
+    p.set("collapse_stations", q.collapse_stations ? "1" : "0")
   if (q.include?.length) p.set("include", q.include.join(","))
   if (q.card_fields) p.set("card_fields", q.card_fields.join(","))
   return p
@@ -6550,7 +6572,11 @@ export interface RoutingTopology {
 
 export type RoutingQuery = Omit<
   TopologyQuery,
-  "include" | "card_fields" | "group_by" | "collapse_panels"
+  | "include"
+  | "card_fields"
+  | "group_by"
+  | "collapse_panels"
+  | "collapse_stations"
 > & { chassis?: string[]; layers?: RoutingLayer[]; vrf?: RoutingVrf }
 
 /** The Routing tab's map, the query as a JSON body (a device set would

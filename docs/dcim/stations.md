@@ -102,8 +102,11 @@ With **Rail order differs**, two buttons fix it either way:
   **Station** card with the station, slot and role.
 - **Devices list.** **Station** and **Slot** columns (hidden until ticked in
   Columns) and a **Station** filter.
-- **Cabinet plate.** Each station's modules are outlined on the plate with
-  the station's name on a tab that opens it.
+- **Cabinet plate.** Each station's modules are outlined on the plate, in
+  2D and in 3D, with the station's name on a tab that opens it.
+- **Topology.** A station is one card, its controller's, with a
+  *Line-2-PLC · 6 modules* line; **Display ▸ Station modules** draws the
+  modules apart. See [PLC stations](../features/topology.md#plc-stations).
 - **Search** finds stations by name, description and controller, and a
   device by its station's name.
 
@@ -138,6 +141,7 @@ taking out modules changes devices, so it also needs the right to change
 | `POST /api/stations/{id}/match-rail/` | Renumber the slots in rail order. |
 | `POST /api/stations/{id}/rearrange-rail/` | Move the modules on the rail into slot order. |
 | `/api/devices/?station={id}` | A station's devices. |
+| `/api/topology/?collapse_stations=0` | The map with each station's modules as their own cards; by default they are folded into the controller's (`station.module_count`, `modules`, `inner`). |
 | `/api/device-types/?din_profile=ts35` | Types that mount on a rail profile. |
 
 A station is written with `name`, `controller_id`, `controller_slot`,

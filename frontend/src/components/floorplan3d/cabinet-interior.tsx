@@ -58,6 +58,7 @@ import {
 import type { ModelSlot, RackModelDraw } from "./rack-model-draw"
 import { rackToWorld } from "./rack-models"
 import type { ModelBudget } from "./rack-models"
+import { StationOutlines3D } from "./station-outlines-3d"
 import { mm } from "./world"
 import type { SceneModel } from "./world"
 import type { PointerMenuAt } from "@/components/pointer-menu"
@@ -401,6 +402,7 @@ export function CabinetInterior({
         />
       ))}
       <RackModelInstances draws={draws} leds={leds} />
+      <StationOutlines3D placed={placed} />
     </group>
   )
 }
