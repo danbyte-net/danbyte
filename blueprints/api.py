@@ -153,9 +153,13 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
             return super().create(validated_data)
 
     def update(self, instance, validated_data):
-        self._apply_body(validated_data)
-        with self._saving(validated_data):
-            return super().update(instance, validated_data)
+        with transaction.atomic():
+            # Saves of one blueprint take turns, so each raises the version
+            # from the one before it.
+            instance.refresh_from_db(from_queryset=Blueprint.objects.select_for_update())
+            self._apply_body(validated_data)
+            with self._saving(validated_data):
+                return super().update(instance, validated_data)
 
 
 class BlueprintMiniSerializer(NumIdModelSerializer):
@@ -451,8 +455,9 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         if not isinstance(doc, dict) or set(doc) - {"parameters", "objects"}:
             raise ValidationError({"document": "A mapping with parameters and objects."})
         try:
+            files.check_document(doc)
             doc = schema._plain(doc)
-        except schema.BlueprintError as exc:
+        except (schema.BlueprintError, files.FileError) as exc:
             raise ValidationError({"document": str(exc)}) from None
         body = files.dump(doc)
         if len(body) > schema.MAX_BODY:
@@ -494,7 +499,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
 
     @extend_schema(summary="One saved version, with its body",
                    responses={200: OpenApiTypes.OBJECT})
-    @action(detail=True, methods=["get"], url_path=r"versions/(?P<number>\d+)")
+    @action(detail=True, methods=["get"], url_path=r"versions/(?P<number>\d{1,9})")
     def version(self, request, pk=None, number=None):
         blueprint = self.get_object()
         v = self._version(blueprint, int(number))
@@ -518,7 +523,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         numbers = {}
         for key in ("from", "to"):
             raw = request.query_params.get(key, "")
-            if not raw.isdigit():
+            if not files.NUMBER_RE.fullmatch(raw):
                 raise ValidationError({key: "A version number."})
             numbers[key] = int(raw)
         old = self._version(blueprint, numbers["from"])
@@ -528,7 +533,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
 
     @extend_schema(summary="Save a saved version's body as a new version",
                    request=None, responses={200: BlueprintSerializer})
-    @action(detail=True, methods=["post"], url_path=r"versions/(?P<number>\d+)/restore")
+    @action(detail=True, methods=["post"], url_path=r"versions/(?P<number>\d{1,9})/restore")
     def restore_version(self, request, pk=None, number=None):
         """The body goes through the serializer as an edit would: the same
         check, ``change`` on this blueprint, a change-log entry with the
@@ -537,13 +542,14 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
 
         blueprint = self.get_object()
         v = self._version(blueprint, int(number))
-        if v.body == blueprint.body:
-            raise ValidationError({"detail": "That is the body the blueprint has now."})
-        ser = self.get_serializer(
-            blueprint, data={"body": v.body, "version_note": f"Restored v{v.version}"},
-            partial=True)
-        ser.is_valid(raise_exception=True)
         with transaction.atomic(), cause(f"Restored v{v.version}"):
+            blueprint.refresh_from_db(from_queryset=Blueprint.objects.select_for_update())
+            if v.body == blueprint.body:
+                raise ValidationError({"detail": "That is the body the blueprint has now."})
+            ser = self.get_serializer(
+                blueprint, data={"body": v.body, "version_note": f"Restored v{v.version}"},
+                partial=True)
+            ser.is_valid(raise_exception=True)
             self.perform_update(ser)
             self._assert_write_in_site_scope(Response(ser.data), "change")
         return Response(ser.data)
@@ -566,14 +572,15 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             "text": serializers.CharField(allow_blank=True),
             "name": serializers.CharField(required=False, allow_blank=True),
             "description": serializers.CharField(required=False, allow_blank=True),
+            "owning_site_id": serializers.UUIDField(required=False, allow_null=True),
         }),
         responses={201: BlueprintSerializer},
     )
     @action(detail=False, methods=["post"], url_path="import")
     def import_file(self, request):
         """The file's header gives the name and description (a ``name`` or
-        ``description`` sent along wins); the body goes through the same
-        serializer as Add blueprint."""
+        ``description`` sent along wins); the body, and ``owning_site_id``
+        when sent, go through the same serializer as Add blueprint."""
         from audit.context import cause
 
         data = request.data or {}
@@ -591,6 +598,9 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             "version_note": (f"Imported from a file (v{found['version']})"
                              if found["version"] else "Imported from a file"),
         }
+        if "owning_site_id" in data:
+            # Local to a site, checked like Add blueprint's own field.
+            payload["owning_site_id"] = data.get("owning_site_id")
         if not payload["name"]:
             raise ValidationError({"name": "The file has no name; give it one."})
         ser = self.get_serializer(data=payload)

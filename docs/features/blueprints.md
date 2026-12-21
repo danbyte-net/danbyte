@@ -339,8 +339,10 @@ name comes from the header (or the file name) and can be changed first.
 The body goes through the same check as **Add blueprint**; when it fails,
 **Fix in editor** opens it there. The file is read as YAML with the same
 safe loader as every body, and nothing in it is run. Files are at most
-68 KB. Importing needs *add* on blueprints, and the new blueprint's first
-version notes *Imported from a file*.
+68 KB. With site separation on, **Scope** picks Global or one of your
+sites, as for other local catalogs; a site editor with one site gets it
+preselected. Importing needs *add* on blueprints, and the new blueprint's
+first version notes *Imported from a file*.
 
 ## Examples
 
@@ -670,7 +672,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `GET /api/blueprints/<id>/versions/diff/?from=&to=` | Unified diff of two versions |
 | `POST /api/blueprints/<id>/versions/<n>/restore/` | Save that body as a new version (*change*) |
 | `GET /api/blueprints/<id>/export/` | The `.yaml` file |
-| `POST /api/blueprints/import/` | `{text, name?}` → `201` with the blueprint (*add*) |
+| `POST /api/blueprints/import/` | `{text, name?, owning_site_id?}` → `201` with the blueprint (*add*) |
 | `GET /api/blueprints/capture/?site=` | What a site has to save, per kind |
 | `POST /api/blueprints/capture/` | `{site_id, include, as_parameters}` → `{name, body, counts, notes}`; nothing is saved |
 | `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token` |

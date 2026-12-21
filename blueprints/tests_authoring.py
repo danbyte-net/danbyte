@@ -199,39 +199,45 @@ class FileTests(Base):
         self.assertEqual(files.read("objects: []\n")["name"], "")
 
 
+def capture_site(self):
+    """A site to capture: a rack, two switches cabled together, an extra
+    interface, a VLAN, a prefix and two addresses."""
+    self.site_a.code = "AMS"
+    self.site_a.save(update_fields=["code"])
+    self.rack = Rack.objects.create(tenant=self.tenant, site=self.site_a, name="AMS-R1",
+                                    role=self.rack_role, u_height=42)
+    self.sw1 = Device.objects.create(tenant=self.tenant, site=self.site_a, rack=self.rack,
+                                     name="AMS-SW01", device_type=self.dt, role=self.role,
+                                     position=1, face="front")
+    self.sw2 = Device.objects.create(tenant=self.tenant, site=self.site_a, rack=self.rack,
+                                     name="AMS-SW02", device_type=self.dt, role=self.role,
+                                     position=2, face="front")
+    for d in (self.sw1, self.sw2):
+        for t in InterfaceTemplate.objects.filter(device_type=self.dt):
+            Interface.objects.get_or_create(device=d, name=t.name,
+                                            defaults={"type": t.type})
+    self.vlan_if = Interface.objects.create(device=self.sw1, name="Vlan10", type="virtual")
+    cable = Cable.objects.create(tenant=self.tenant, type="cat6")
+    for end, dev in (("A", self.sw1), ("B", self.sw2)):
+        CableTermination.objects.create(
+            cable=cable, end=end, interface=dev.interfaces.get(name="Gi1/0/48"))
+    self.vlan = VLAN.objects.create(tenant=self.tenant, site=self.site_a, vlan_id=10,
+                                    name="AMS-users")
+    self.prefix = Prefix.objects.create(tenant=self.tenant, site=self.site_a,
+                                        cidr="10.9.0.0/24", vlan=self.vlan)
+    IPAddress.objects.filter(prefix=self.prefix).delete()
+    IPAddress.objects.create(tenant=self.tenant, prefix=self.prefix,
+                             ip_address="10.9.0.10", assigned_interface=self.vlan_if)
+    IPAddress.objects.create(tenant=self.tenant, prefix=self.prefix,
+                             ip_address="10.9.0.99")
+    # Another site's rows never come along.
+    Rack.objects.create(tenant=self.tenant, site=self.site_b, name="Spare-R1")
+
+
 class CaptureTests(Base):
     def setUp(self):
         super().setUp()
-        self.site_a.code = "AMS"
-        self.site_a.save(update_fields=["code"])
-        self.rack = Rack.objects.create(tenant=self.tenant, site=self.site_a, name="AMS-R1",
-                                        role=self.rack_role, u_height=42)
-        self.sw1 = Device.objects.create(tenant=self.tenant, site=self.site_a, rack=self.rack,
-                                         name="AMS-SW01", device_type=self.dt, role=self.role,
-                                         position=1, face="front")
-        self.sw2 = Device.objects.create(tenant=self.tenant, site=self.site_a, rack=self.rack,
-                                         name="AMS-SW02", device_type=self.dt, role=self.role,
-                                         position=2, face="front")
-        for d in (self.sw1, self.sw2):
-            for t in InterfaceTemplate.objects.filter(device_type=self.dt):
-                Interface.objects.get_or_create(device=d, name=t.name,
-                                                defaults={"type": t.type})
-        self.vlan_if = Interface.objects.create(device=self.sw1, name="Vlan10", type="virtual")
-        cable = Cable.objects.create(tenant=self.tenant, type="cat6")
-        for end, dev in (("A", self.sw1), ("B", self.sw2)):
-            CableTermination.objects.create(
-                cable=cable, end=end, interface=dev.interfaces.get(name="Gi1/0/48"))
-        self.vlan = VLAN.objects.create(tenant=self.tenant, site=self.site_a, vlan_id=10,
-                                        name="AMS-users")
-        self.prefix = Prefix.objects.create(tenant=self.tenant, site=self.site_a,
-                                            cidr="10.9.0.0/24", vlan=self.vlan)
-        IPAddress.objects.filter(prefix=self.prefix).delete()
-        IPAddress.objects.create(tenant=self.tenant, prefix=self.prefix,
-                                 ip_address="10.9.0.10", assigned_interface=self.vlan_if)
-        IPAddress.objects.create(tenant=self.tenant, prefix=self.prefix,
-                                 ip_address="10.9.0.99")
-        # Another site's rows never come along.
-        Rack.objects.create(tenant=self.tenant, site=self.site_b, name="Spare-R1")
+        capture_site(self)
 
     def post(self, include=capture.KINDS, **kw):
         return self.client.post(f"{BLUEPRINTS}capture/", {

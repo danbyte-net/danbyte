@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FormText } from "@/components/forms"
+import { ScopeField, useScopeState } from "@/components/local-catalog"
 import { putDraft } from "@/components/blueprints/draft"
 
 // Import a blueprint from a .yaml file (docs/features/blueprints.md). The
@@ -77,12 +78,14 @@ function ImportBody({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("")
   const [problems, setProblems] = useState<string[]>([])
   const [nameError, setNameError] = useState<string | undefined>()
+  const [siteError, setSiteError] = useState<string | undefined>()
+  const scope = useScopeState(false)
 
   const run = useMutation({
     mutationFn: () =>
       api<Blueprint>("/api/blueprints/import/", {
         method: "POST",
-        body: JSON.stringify({ text, name }),
+        body: JSON.stringify({ text, name, ...scope.payload }),
       }),
     onSuccess: (b) => {
       void qc.invalidateQueries({ queryKey: ["blueprints"] })
@@ -98,9 +101,12 @@ function ImportBody({ onClose }: { onClose: () => void }) {
       const list = (v: unknown) =>
         Array.isArray(v) ? v.map(String) : v ? [String(v)] : []
       setNameError(list(body.name).concat(list(body.slug))[0])
+      setSiteError(list(body.owning_site_id)[0])
       const rest = [...list(body.body), ...list(body.text)]
       setProblems(
-        rest.length || body.name || body.slug ? rest : [apiErrorMessage(err)]
+        rest.length || body.name || body.slug || body.owning_site_id
+          ? rest
+          : [apiErrorMessage(err)]
       )
     },
   })
@@ -149,6 +155,16 @@ function ImportBody({ onClose }: { onClose: () => void }) {
               setNameError(undefined)
             }}
             error={nameError}
+          />
+        )}
+        {text !== null && scope.show && (
+          <ScopeField
+            value={scope.scope}
+            onChange={(v) => {
+              scope.setScope(v)
+              setSiteError(undefined)
+            }}
+            error={siteError}
           />
         )}
         {problems.length > 0 && (
