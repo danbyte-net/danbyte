@@ -70,6 +70,11 @@ objects:
 Each parameter has a `type`, and optionally `label`, `help`, `default` and
 `required`. At most 50.
 
+`help` is shown under the setting in the wizard. It can name other settings
+as `{{ name }}`, filled in as they are typed: with `help: "Network
+10.{{ base }}.0.0/16"`, a base of 5 shows *Network 10.5.0.0/16*. A picked
+object, or a setting not filled in yet, shows `…`.
+
 | Type | Takes | Extra keys |
 |---|---|---|
 | `text` | any text | `min_length`, `max_length`, `pattern` (the whole value must match) |

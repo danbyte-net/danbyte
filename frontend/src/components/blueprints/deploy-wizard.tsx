@@ -710,6 +710,7 @@ function SettingsStep({
           key={p.name}
           param={p}
           value={values[p.name] ?? (p.type === "boolean" ? false : "")}
+          help={fillHelp(p.help, values, params)}
           onChange={(v) => set(p.name, v)}
           error={localError(p, values[p.name]) ?? errors[p.name]}
         />
@@ -718,18 +719,41 @@ function SettingsStep({
   )
 }
 
+/** A setting's help with `{{ name }}` filled from the current settings, so
+ * "Network 10.{{ base }}.0.0/16" reads 10.5.0.0/16 as it is typed. A picked
+ * object, an empty or unknown setting shows `…`. */
+export function fillHelp(
+  help: string | undefined,
+  values: Record<string, string | boolean>,
+  params: BlueprintParameter[]
+): string {
+  if (!help) return ""
+  const types = new Map(params.map((p) => [p.name, p.type]))
+  return help.replace(
+    /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g,
+    (_, name: string) => {
+      const v = values[name] as string | boolean | undefined
+      if (!types.has(name) || types.get(name) === "object") return "…"
+      if (typeof v === "boolean") return v ? "yes" : "no"
+      return v === undefined || v === "" ? "…" : v
+    }
+  )
+}
+
 function ParameterField({
   param: p,
   value,
+  help,
   onChange,
   error,
 }: {
   param: BlueprintParameter
   value: string | boolean
+  help: string
   onChange: (v: string | boolean) => void
   error?: string
 }) {
-  const hint = p.help || undefined
+  const hint = help || undefined
   if (p.type === "boolean")
     return (
       <FormCheckbox
@@ -755,6 +779,7 @@ function ParameterField({
     return (
       <ObjectParameter
         param={p}
+        help={help}
         value={value as string}
         onChange={onChange}
         error={error}
@@ -785,11 +810,13 @@ function ParameterField({
 
 function ObjectParameter({
   param: p,
+  help,
   value,
   onChange,
   error,
 }: {
   param: BlueprintParameter
+  help: string
   value: string
   onChange: (v: string) => void
   error?: string
@@ -812,7 +839,7 @@ function ObjectParameter({
         label: rowLabel(r),
       }))}
       placeholder="Choose…"
-      hint={p.help || undefined}
+      hint={help || undefined}
       error={error}
     />
   )
