@@ -339,7 +339,7 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
                 raise ValidationError({"task": "Task is not in this tenant."})
         try:
             dep, pc = staging.stage(request, tenant, blueprint, site, location, values,
-                                    token, details)
+                                    token, details, **self._choices)
         except engine.Conflict as conflict:
             return Response(
                 {"detail": conflict.reason, "reason": conflict.reason,

@@ -36,6 +36,8 @@ def next_prefix(parent, length: int, override: str | None = None):
             net = ipaddress.ip_network(str(override).strip(), strict=True)
         except ValueError:
             return None, f"{override} is not a network like 10.0.0.0/24."
+        if length and net.prefixlen != int(length):
+            return None, f"{net} is not a /{length}; this step makes a /{length}."
         if net.version != space.version or not space.is_free(
                 int(net.network_address), net.prefixlen) or net.prefixlen <= space.root_len:
             return None, f"{net} is not free in {parent.cidr}."

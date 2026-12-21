@@ -105,6 +105,16 @@ class BlueprintDeployment(NumIdMixin, TimestampedModel):
     state = models.CharField(
         max_length=8, choices=STATE_CHOICES, default=APPLIED, db_default=APPLIED,
     )
+    #: Values typed in place of picks (``{where: value}``) and the steps
+    #: whose clash was adopted (``[where]``), kept for a staged apply.
+    overrides = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+    )
+    adopt = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+    )
+    #: When the run that made the objects began (staged: the apply, not the stage).
+    started_at = models.DateTimeField(null=True, blank=True)
     #: When the objects were made; the baseline "changed since" is read against.
     applied_at = models.DateTimeField(null=True, blank=True)
     removed_at = models.DateTimeField(null=True, blank=True)

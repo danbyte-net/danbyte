@@ -16,7 +16,11 @@ from types import SimpleNamespace
 from django.apps import apps as django_apps
 
 from . import engine, schema
-from .models import BlueprintDeployment
+from . import lookup as existing
+from .models import BlueprintDeployment, BlueprintDeploymentObject
+
+#: What a name the caller may not view reads as.
+HIDDEN = "something you can't see"
 
 #: Blueprint field → model attribute, where they differ.
 _ATTR = {
@@ -74,7 +78,24 @@ def _port_text(dev_name, port) -> str:
     return f"{dev_name} {port}".strip()
 
 
-def _compare(step, obj, made) -> list[dict]:
+def _shown(viewable, obj) -> str:
+    """``obj``'s name, or :data:`HIDDEN` when the caller may not view it."""
+    if obj is None:
+        return ""
+    if not viewable.may_view(obj._meta.model_name, obj.pk):
+        return HIDDEN
+    return engine._display(obj)
+
+
+def _target(want, of, made, lookup):
+    """What a ref names: one this deployment made, or ``{existing: …}``
+    found the way the run found it."""
+    if isinstance(want, dict):
+        return existing.find(lookup, of, want["existing"])[0]
+    return made.get(want)
+
+
+def _compare(step, obj, made, lookup, viewable) -> list[dict]:
     """The fields of ``step`` that differ on ``obj``."""
     kind = step.kind
     changes = []
@@ -92,31 +113,42 @@ def _compare(step, obj, made) -> list[dict]:
                                          or str(getattr(live, text_key, "")) == str(want))
             actual = engine._display(live) if live is not None else ""
         elif ftype.startswith("ref:"):
-            target = made.get(want)
+            target = _target(want, ftype[4:], made, lookup)
             live = getattr(obj, attr, None)
             same = target is not None and live is not None and live.pk == target.pk
-            expected = engine._display(target) if target is not None else want
-            actual = engine._display(live) if live is not None else ""
+            expected = (_shown(viewable, target) if target is not None
+                        else _text(want.get("existing") if isinstance(want, dict) else want))
+            actual = _shown(viewable, live)
         elif ftype == "iface":
-            dev = made.get(want["device"])
+            dev = _target({"existing": want["device"]} if want.get("existing")
+                          else want["device"], "device", made, lookup)
             live = obj.assigned_interface
             same = (dev is not None and live is not None and live.device_id == dev.pk
                     and live.name == want["name"])
-            expected = _port_text(dev.name if dev else want["device"], want["name"])
-            actual = _port_text(live.device.name, live.name) if live is not None else ""
+            expected = _port_text(_shown(viewable, dev) if dev else want["device"],
+                                  want["name"])
+            actual = (_port_text(_shown(viewable, live.device), live.name)
+                      if live is not None else "")
         elif ftype == "end":
-            dev = made.get(want["device"])
+            dev = _target({"existing": want["device"]} if want.get("existing")
+                          else want["device"], "device", made, lookup)
             live = _ends(obj)[fname]
             same = dev is not None and (dev.pk, want["port"], want.get("kind", "interface")) \
                 in live and len(live) == 1
-            expected = _port_text(dev.name if dev else want["device"], want["port"])
+            expected = _port_text(_shown(viewable, dev) if dev else want["device"],
+                                  want["port"])
             names = {}
             if live:
                 from api.models import Device
 
-                names = dict(Device.objects.filter(pk__in={d for d, _, _ in live})
-                             .values_list("pk", "name"))
-            actual = ", ".join(sorted(_port_text(names.get(d, ""), p) for d, p, _ in live))
+                ids = {d for d, _, _ in live}
+                viewable.prime("device", ids)
+                names = {pk: (name if viewable.may_view("device", pk) else HIDDEN)
+                         for pk, name in Device.objects.filter(pk__in=ids)
+                         .values_list("pk", "name")}
+            actual = ", ".join(sorted(
+                HIDDEN if names.get(d) == HIDDEN else _port_text(names.get(d, ""), p)
+                for d, p, _ in live))
         else:
             live = getattr(obj, attr, None)
             actual = _text(live)
@@ -148,7 +180,7 @@ def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
         return {**base, "ok": False, "error": "Nothing was made yet: the deployment is planned."}
     if deployment.state == BlueprintDeployment.REMOVED:
         return {**base, "ok": False, "error": "This deployment was removed."}
-    steps, _values, errors, value_errors, _lookup = engine._prepare(
+    steps, _values, errors, value_errors, lookup = engine._prepare(
         request, tenant, SimpleNamespace(body=deployment.body), deployment.site,
         deployment.location, deployment.values)
     if errors or value_errors:
@@ -195,8 +227,12 @@ def compare(request, tenant, deployment: BlueprintDeployment) -> dict:
             row["state"] = "hidden"
         elif obj is None:
             row["state"] = "missing"
+        elif r.role != BlueprintDeploymentObject.CREATED:
+            # Adopted as it was: the blueprint never set its fields, so only
+            # that it is still there counts.
+            row["state"] = "unchanged"
         else:
-            row["changes"] = _compare(step, obj, made)
+            row["changes"] = _compare(step, obj, made, lookup, viewable)
             row["state"] = "changed" if row["changes"] else "unchanged"
         counts[row["state"]] += 1
         out.append(row)

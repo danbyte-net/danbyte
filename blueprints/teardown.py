@@ -35,7 +35,7 @@ from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from .models import BlueprintDeployment, BlueprintDeploymentObject
+from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
 #: Delete order: what hangs on something goes before it.
 ORDER = ["cable", "ip", "prefix", "interface", "device", "vlan", "rack"]
@@ -68,11 +68,18 @@ def check_gate(request, tenant, deployment: BlueprintDeployment) -> None:
     user = request.user
     if not rbac.has_action(user, tenant, "blueprint", "deploy"):
         raise PermissionDenied("You don't have permission to remove deployments.")
-    sites = rbac.granted_site_ids(user, tenant, "blueprint", "deploy")
-    if sites is not None and deployment.site_id not in sites:
-        raise PermissionDenied(
-            f"You may remove deployments only at sites you deploy to; "
-            f"{deployment.site.name} is not one of them.")
+    # One grant must both fit the blueprint and reach the site, as for
+    # deploying. A deleted blueprint matches no row constraint (an unsaved
+    # row), so only a grant without constraints reaching the site passes.
+    target = deployment.blueprint or Blueprint(tenant=tenant)
+    if not rbac.can_act_at_site(user, tenant, "blueprint", "deploy", target,
+                                deployment.site_id):
+        sites = rbac.granted_site_ids(user, tenant, "blueprint", "deploy")
+        if sites is not None and deployment.site_id not in sites:
+            raise PermissionDenied(
+                f"You may remove deployments only at sites you deploy to; "
+                f"{deployment.site.name} is not one of them.")
+        raise PermissionDenied("You don't have permission to remove this deployment.")
 
 
 def _state_problem(deployment) -> str:
@@ -89,11 +96,31 @@ def _ip_name(ip) -> str:
     return str(getattr(ip, "cidr", None) or ip.ip_address)
 
 
-def _gained(kind, obj, ours: set, started, baseline) -> list[str]:
-    """What this object gained that the blueprint did not make, as names."""
+#: What a row the caller may not view reads as.
+HIDDEN = "something you can't see"
+
+
+def _gained(kind, obj, ours: set, started, baseline, viewable) -> list[str]:
+    """What this object gained that the blueprint did not make, as names;
+    a row the caller may not view is never named."""
     from api.models import Cable, CableTermination, Device, Interface, IPAddress, Prefix
 
     out: list[str] = []
+    hidden = False
+
+    def say(rows, name):
+        nonlocal hidden
+        rows = list(rows)
+        if not rows:
+            return
+        slug = rows[0]._meta.model_name
+        viewable.prime(slug, [r.pk for r in rows])
+        for r in rows:
+            if viewable.may_view(slug, r.pk):
+                out.append(name(r))
+            else:
+                hidden = True
+
     if kind in ("device", "interface"):
         if kind == "device":
             point = Q(pk__in=[])
@@ -105,26 +132,28 @@ def _gained(kind, obj, ours: set, started, baseline) -> list[str]:
             assigned = Q(assigned_interface=obj)
         cables = Cable.objects.filter(
             pk__in=CableTermination.objects.filter(point).values("cable_id")).exclude(pk__in=ours)
-        out += [_cable_name(c) for c in cables[:3]]
+        say(cables[:3], _cable_name)
         ips = IPAddress.objects.filter(assigned).exclude(pk__in=ours).distinct()
-        out += [f"address {_ip_name(ip)}" for ip in ips[:3]]
+        say(ips[:3], lambda ip: f"address {_ip_name(ip)}")
     if kind == "device":
         later = Interface.objects.filter(device=obj, created_at__gt=baseline).exclude(pk__in=ours)
-        out += [f"interface {i.name}" for i in later[:3]]
+        say(later[:3], lambda i: f"interface {i.name}")
     elif kind == "rack":
-        out += [f"device {d.name}" for d in
-                Device.objects.filter(rack=obj).exclude(pk__in=ours)[:3]]
+        say(Device.objects.filter(rack=obj).exclude(pk__in=ours)[:3],
+            lambda d: f"device {d.name}")
     elif kind == "vlan":
-        out += [f"prefix {p.cidr}" for p in
-                Prefix.objects.filter(vlan=obj).exclude(pk__in=ours)[:3]]
+        say(Prefix.objects.filter(vlan=obj).exclude(pk__in=ours)[:3],
+            lambda p: f"prefix {p.cidr}")
         ifaces = (Interface.objects.filter(Q(vlan=obj) | Q(tagged_vlans=obj))
                   .exclude(pk__in=ours).select_related("device").distinct())
-        out += [f"interface {i.device.name} {i.name}" for i in ifaces[:3]]
+        say(ifaces[:3], lambda i: f"interface {i.device.name} {i.name}")
     elif kind == "prefix":
         # Addresses the run itself made (a gateway) fall with the prefix.
         ips = (IPAddress.objects.filter(prefix=obj).exclude(pk__in=ours)
                .exclude(created_at__gte=started, created_at__lte=baseline))
-        out += [f"address {_ip_name(ip)}" for ip in ips[:3]]
+        say(ips[:3], lambda ip: f"address {_ip_name(ip)}")
+    if hidden:
+        out.append(HIDDEN)
     return out
 
 
@@ -191,6 +220,8 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
     rows = list(deployment.items.all())
     live = _load(rows)
     baseline = _baseline(deployment, live)
+    # When the run began; deployments before 0.22 only have created_at.
+    started = deployment.started_at or deployment.created_at
     ours = {r.object_id for r in rows}
     viewable = ViewableRows(request.user, tenant)
     for label in {r.object_type for r in rows}:
@@ -217,7 +248,7 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
         stamp = getattr(obj, "updated_at", None)
         if stamp and stamp > baseline:
             e["reasons"].append("Edited after the deployment.")
-        gained = _gained(r.kind, obj, ours, deployment.created_at, baseline)
+        gained = _gained(r.kind, obj, ours, started, baseline, viewable)
         if gained:
             e["reasons"].append(f"Has {', '.join(gained)}, which the blueprint did not make.")
         if e["reasons"]:

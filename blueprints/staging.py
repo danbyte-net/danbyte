@@ -36,10 +36,12 @@ def _title(blueprint, site) -> str:
     return f"Deploy {blueprint.name} at {site.name}"[:120]
 
 
-def stage(request, tenant, blueprint, site, location, values, token, meta: dict):
+def stage(request, tenant, blueprint, site, location, values, token, meta: dict,
+          overrides=None, adopt=None):
     """Record a reviewed deploy as a planned change. ``meta``: the planned
     change's validated ``task``, ``title``, ``planned_for``, ``responsible``,
-    ``note``. Raises :class:`engine.Conflict` when the review moved."""
+    ``note``. ``overrides`` and ``adopt`` are the review's choices, kept for
+    the apply. Raises :class:`engine.Conflict` when the review moved."""
     from auth_api import rbac
     from planning import access
     from planning.models import PlannedChange, PlannedChangeKind
@@ -48,7 +50,9 @@ def stage(request, tenant, blueprint, site, location, values, token, meta: dict)
         raise PermissionDenied("You don't have permission to plan changes.")
     access.check_site(request.user, tenant, site.pk, "add")
     # The review, as Deploy would run it: the gate, every add, the token.
-    plan = engine.run(request, tenant, blueprint, site, location, values)
+    overrides, adopt = engine._clean_choices(overrides, adopt)
+    plan = engine.run(request, tenant, blueprint, site, location, values,
+                      overrides=overrides, adopt=adopt)
     if not plan.ok or not token or token != plan.token:
         raise engine.Conflict(engine._conflict_reason(token, plan.token), plan)
     checked, _ = schema.check_values(blueprint.parameters or [], values)
@@ -57,6 +61,7 @@ def stage(request, tenant, blueprint, site, location, values, token, meta: dict)
             tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
             blueprint_version=blueprint.version, body=blueprint.body, site=site,
             location=location, values=checked, summary=plan.summary,
+            overrides=overrides, adopt=adopt,
             created_by=request.user, state=BlueprintDeployment.PLANNED,
         )
         pc = PlannedChange.objects.create(
@@ -104,7 +109,7 @@ def apply_problem(pc, request) -> str:
 
     if pc.state != PlannedChangeState.PLANNED:
         return "No longer open."
-    dep = BlueprintDeployment.objects.filter(pk=pc.object_id).first()
+    dep = BlueprintDeployment.objects.filter(pk=pc.object_id, tenant_id=pc.tenant_id).first()
     if dep is None or dep.state != BlueprintDeployment.PLANNED:
         return "No longer open."
     tenant = _get_active_tenant(request)
@@ -113,7 +118,8 @@ def apply_problem(pc, request) -> str:
 
         access.check_site(request.user, tenant, pc.object_site_id, "change")
         bp = _blueprint_as_planned(dep)
-        plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values)
+        plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
+                          overrides=dep.overrides, adopt=dep.adopt)
     except (ValidationError, PermissionDenied) as exc:
         return _first(exc.detail)
     if not plan.ok:
@@ -137,12 +143,14 @@ def apply_staged(pc, request):
         if dep is None or dep.state != BlueprintDeployment.PLANNED:
             raise ValidationError("This deployment is no longer planned.")
         bp = _blueprint_as_planned(dep)
-        plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values)
+        plan = engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
+                          overrides=dep.overrides, adopt=dep.adopt)
         if not plan.ok:
             raise ValidationError(_plan_problem(plan))
         try:
             engine.run(request, tenant, bp, dep.site, dep.location, dep.values,
-                       commit=True, token=plan.token, deployment=dep)
+                       commit=True, token=plan.token, overrides=dep.overrides,
+                       adopt=dep.adopt, deployment=dep)
         except engine.Conflict as conflict:
             raise ValidationError(_plan_problem(conflict.plan) or conflict.reason) from None
         dep.refresh_from_db()
@@ -191,7 +199,8 @@ def _drop_planned(sender, instance, **kwargs):
     if kwargs.get("signal") is post_save and instance.state != "cancelled":
         return
     BlueprintDeployment.objects.filter(
-        pk=instance.object_id, state=BlueprintDeployment.PLANNED).delete()
+        pk=instance.object_id, tenant_id=instance.tenant_id,
+        state=BlueprintDeployment.PLANNED).delete()
 
 
 def connect():

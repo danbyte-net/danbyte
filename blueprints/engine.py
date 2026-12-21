@@ -474,8 +474,9 @@ def _payload(step, made, lookup, site, location, run=None):
                 body["location_id"] = str(rack.location_id)
     if kind == "interface":
         dev = ref(f["device"], "device", "device")
-        if dev is not None and changes(dev, f"{f.get('name')} added"):
+        if dev is not None:
             body["device_id"] = str(dev.pk)
+            run.device_change = (dev, f"{f.get('name')} added")
     if kind == "prefix" and f.get("vlan"):
         vlan = ref(f["vlan"], "vlan", "vlan")
         if vlan is not None:
@@ -551,6 +552,9 @@ class _Run:
         self.pending: list = []   # (what, kind, obj, line) of the step under way
         self.rows: dict = {}      # (label, pk) → review row of an existing object
         self.adopted: list = []
+        #: (device, line) of an interface step: a change on that device
+        #: only once the interface is made, not adopted.
+        self.device_change = None
 
 
 def _pick_row(run, step, value, within, override):
@@ -887,7 +891,8 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
         )
         deployment.save()
     deployment.cause = _cause_for(blueprint, deployment)[:255]
-    deployment.save(update_fields=["cause"])
+    deployment.started_at = started
+    deployment.save(update_fields=["cause", "started_at"])
     result.deployment = deployment
     made: dict = {}
     with cause(deployment.cause):
@@ -903,6 +908,7 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                    "role": "created", "notes": []}
             result.objects.append(row)
             state.pending = []
+            state.device_change = None
             if step.where in state.overrides:
                 # Shown even when it fails, so it can be typed over again.
                 row["picked"] = {"value": state.overrides[step.where], "within": "",
@@ -920,6 +926,7 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                             row["role"] = "adopted"
                             row["notes"].append("Already here; left as it is.")
                     if not obj:
+                        _claim_device_change(state)
                         obj = _create(request, step.kind, body, tenant)
             except (ValidationError, PermissionDenied) as exc:
                 result.ok = False
@@ -973,6 +980,18 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     deployment.summary = result.summary
     deployment.applied_at = timezone.now()
     deployment.save(update_fields=["summary", "applied_at", "updated_at"])
+
+
+def _claim_device_change(state):
+    """An interface is about to be made on a device this run did not make:
+    ``change`` on that device, and a line on its review row."""
+    if state.device_change is None:
+        return
+    dev, line = state.device_change
+    if dev.pk in state.created:
+        return
+    existing.check_change(state.request, "device", dev)
+    state.pending.append(("change", "device", dev, line))
 
 
 def _adoptable(request, tenant, site, kind, body, state, started):

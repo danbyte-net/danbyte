@@ -570,6 +570,10 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         self._check_task(task, tenant)
 
         otype = data.get("object_type")
+        if str(otype or "").lower() == "blueprints.blueprintdeployment":
+            # Staged only through POST /api/blueprints/<id>/stage/.
+            raise ValidationError(
+                {"object_type": "Stage a blueprint deployment from the blueprint."})
         model = model_for_label(otype)
         if model is None:
             raise ValidationError({"object_type": "Unknown object type."})

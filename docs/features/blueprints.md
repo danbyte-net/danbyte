@@ -406,7 +406,8 @@ step with nothing to ask:
    saying why. A problem is shown on the object it belongs to; a clash with
    an object that could be adopted has an **Adopt** button. Values picked
    for you are listed first under **Picked for you**: type a free value of
-   your own over any of them, or **Pick for me** to go back. Nothing has
+   your own over any of them (a prefix of the entry's `length`), or
+   **Pick for me** to go back. Nothing has
    been made yet.
 
 **Apply** makes everything. The last screen links to each object made and
@@ -457,7 +458,8 @@ the change waits on the [Planned](planning.md#planned) list and the site's
 Planning tab.
 
 Applying that change (**Apply** on it, or [Apply several](planning.md#apply-several))
-runs the blueprint then, with the YAML and settings that were reviewed - a
+runs the blueprint then, with the YAML and settings that were reviewed,
+including values typed over a pick and objects chosen to adopt - a
 later edit of the blueprint does not change what was planned. It goes
 through every check of Deploy for the person applying: *deploy* on the
 blueprint at the site, *add* on each kind of object, names still free. If
@@ -478,7 +480,8 @@ A review comes first:
     - *Edited after the deployment.*
     - *Has … which the blueprint did not make*: a cable to another port,
       addresses added later, a device put in its rack, a prefix using its
-      VLAN.
+      VLAN. Something the remover may not view reads *something you can't
+      see*.
     - *Holds …, which is kept*: a rack holding a kept device, a device
       holding a kept interface, and so on.
     - *Was there before the deployment; never deleted*: an object the
@@ -502,7 +505,8 @@ An applied deployment's **Compare** tab renders the YAML it used again,
 with its settings at its site, and compares each object with what is there
 now:
 
-- **Unchanged**;
+- **Unchanged** - an adopted object counts as unchanged while it is there:
+  the blueprint never set its fields;
 - **Changed** - which fields differ, what is there and what the blueprint
   says. Only the fields the blueprint sets are compared;
 - **Missing** - deleted since;
@@ -524,7 +528,7 @@ deployments differ, worked out when the tab opens.
 | See deployments | *view* on **Blueprint deployments** (limited to their sites) |
 | Stage as planned | what Deploy needs, and *add* on **Planned changes** at the site |
 | Apply a staged deployment | *change* on **Planned changes** at the site, and what Deploy needs, at that moment |
-| Remove a deployment | *deploy* on **Blueprints** reaching its site, and *delete* on every object it deletes |
+| Remove a deployment | a *deploy* grant on **Blueprints** that fits its blueprint and reaches its site, and *delete* on every object it deletes |
 
 **Deploy** is its own verb: *change* does not imply it. The built-in
 **Administrator** group holds it (an administrator could grant it to
@@ -534,7 +538,10 @@ to sites deploys only there, whether or not
 
 Removing needs *deploy* as well as *delete*: it is deploying in reverse,
 and *delete* on devices alone should not let someone take a whole site's
-worth down in one click.
+worth down in one click. As for deploying, one grant must both fit the
+blueprint (its constraints) and reach the site. When the blueprint was
+deleted, only a *deploy* grant without constraints reaching the site will
+do.
 
 A local blueprint deploys only at its own site. Make it global with
 **Promote to global** to use it elsewhere.
