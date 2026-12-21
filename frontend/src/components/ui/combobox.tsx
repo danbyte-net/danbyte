@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import type { ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -56,6 +57,9 @@ export interface ComboboxProps {
   placeholder?: string
   searchPlaceholder?: string
   emptyText?: string
+  /** A row under the list, outside the search - e.g. widen a picker the
+   * working site narrows to every site. */
+  listFooter?: ReactNode
   /** When set, offers a clear-to-null row at the top with this label. */
   noneLabel?: string
   disabled?: boolean
@@ -81,6 +85,7 @@ export function Combobox({
   placeholder = "Select…",
   searchPlaceholder = "Search…",
   emptyText = "No results.",
+  listFooter,
   noneLabel,
   disabled,
   className,
@@ -266,6 +271,9 @@ export function Combobox({
               </CommandGroup>
             ))}
           </CommandList>
+          {listFooter && (
+            <div className="border-t border-border p-1">{listFooter}</div>
+          )}
         </Command>
       </PopoverContent>
     </Popover>

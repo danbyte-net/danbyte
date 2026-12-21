@@ -65,6 +65,13 @@ class UserProfile(TimestampedModel):
                    "tenant. Empty list on a reader/custom user means no "
                    "tenant access at all."),
     )
+    # Where the working site starts (auth_api.working_site) when a session
+    # opens in this site's tenant. A display filter, never a permission: it
+    # is checked against the user's grants each time it is read.
+    home_site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="+",
+    )
     prefs = models.JSONField(
         default=dict, blank=True,
         help_text=("Free-form user preferences blob (theme, density, default "

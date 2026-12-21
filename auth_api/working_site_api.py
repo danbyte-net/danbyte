@@ -27,12 +27,17 @@ def _state(request, tenant, q: str = "") -> dict:
     count = sites.count()
     locked = working_site.locked_site(request.user, tenant) if count == 1 else None
     site = locked or working_site.session_site(request, tenant)
-    if site is None and request.session.get(working_site.SESSION_KEY):
+    if site is None and request.session.get(working_site.SESSION_KEY) not in (
+            None, working_site.ALL):
         working_site.clear(request)  # gone, or no longer the caller's to view
+    home = None
+    if locked is None and working_site.home_site_id(request.user) is not None:
+        home = working_site.pick(request.user, tenant, working_site.home_site_id(request.user))
     if q:
         sites = sites.filter(name__icontains=q)
     return {
         "site": _ref(site),
+        "home": _ref(home),
         "locked": locked is not None,
         "count": count,
         "types": working_site.narrowed_types(tenant),
@@ -46,31 +51,52 @@ def _state(request, tenant, q: str = "") -> dict:
     parameters=[OpenApiParameter("q", str, description="Only sites whose name contains this.")],
 )
 @extend_schema(
-    methods=["PUT"], summary="Choose the working site", tags=["sites"],
+    methods=["PUT"], summary="Choose the working site or the home site", tags=["sites"],
     request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
 )
 @api_view(["GET", "PUT"])
 @permission_classes([IsAuthenticated])
 def working_site_view(request):
-    """``{site, locked, count, sites, types}``; ``types`` are the object types
-    whose lists it narrows. ``PUT {"site": "<id>"|null}`` chooses
-    it for this session; null is all sites. Session only: an API token
-    narrows one request with ``?working_site=<id>`` instead."""
+    """``{site, home, locked, count, sites, types}``; ``types`` are the object
+    types whose lists it narrows. ``PUT {"site": "<id>"|null}`` chooses it
+    for this session; null is all sites. ``PUT {"home": "<id>"|null}`` sets
+    the profile's home site, where a new session starts. Session only: an
+    API token narrows one request with ``?working_site=<id>`` instead."""
     if request.auth is not None:
         raise PermissionDenied("The working site belongs to a session.")
     tenant = _get_active_tenant(request)
     if request.method == "PUT":
         data = request.data if isinstance(request.data, dict) else {}
-        if "site" not in data:
+        if "site" not in data and "home" not in data:
             raise ValidationError({"site": "This field is required."})
-        if data["site"] in (None, ""):
-            working_site.clear(request)
-        else:
-            site = working_site.pick(request.user, tenant, data["site"])
-            if site is None:
-                raise ValidationError({"site": "Unknown site."})
-            request.session[working_site.SESSION_KEY] = str(site.pk)
+        if "home" in data:
+            _set_home(request, tenant, data["home"])
+        if "site" in data:
+            site = None
+            if data["site"] not in (None, ""):
+                site = working_site.pick(request.user, tenant, data["site"])
+                if site is None:
+                    raise ValidationError({"site": "Unknown site."})
+            working_site.choose(request, site)
     return Response(_state(request, tenant, (request.query_params.get("q") or "").strip()))
+
+
+def _set_home(request, tenant, raw) -> None:
+    """The home site: one of the caller's choices in this tenant, or none."""
+    from .models import UserProfile
+
+    site = None
+    if raw not in (None, ""):
+        site = working_site.pick(request.user, tenant, raw)
+        if site is None:
+            raise ValidationError({"home": "Unknown site."})
+    # Settle this session's choice first: a new home site is where the next
+    # session starts, not a switch of this one.
+    working_site._session_raw(request, tenant)
+    profile, _ = UserProfile.objects.get_or_create(user=request.user)
+    profile.home_site = site
+    profile.save(update_fields=["home_site", "updated_at"])
+    request.user.profile = profile
 
 
 @extend_schema(

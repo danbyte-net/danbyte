@@ -21,6 +21,9 @@ export interface SiteRef {
 
 export interface WorkingSite {
   site: SiteRef | null
+  /** Where a new session starts: the profile's home site, when it is in
+   * this tenant and still the user's to view. */
+  home: SiteRef | null
   /** The only site the user's permissions reach: shown, never changed. */
   locked: boolean
   /** Every site to pick from; `sites` holds the first 200 by name. */
@@ -53,6 +56,7 @@ export function useWorkingSite({ fetch = false } = {}) {
     /** The site the lists are filtered to; a locked user's already hold
      * only theirs, so nothing is filtered for them. */
     filtering: locked ? null : site,
+    home: data?.home ?? null,
     count: data?.count ?? 0,
     sites: data?.sites ?? [],
     types: data?.types ?? [],
@@ -104,6 +108,21 @@ export function useSetWorkingSite() {
       )
       window.location.reload()
     },
+    onError: (err) => apiErrorToast(err),
+  })
+}
+
+/** Set or clear the home site. The lists stay as they are: it is where the
+ * next session starts, not a switch. */
+export function useSetHomeSite() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string | null) =>
+      api<WorkingSite>(URL, {
+        method: "PUT",
+        body: JSON.stringify({ home: id }),
+      }),
+    onSuccess: (data) => qc.setQueryData(WORKING_SITE_KEY, data),
     onError: (err) => apiErrorToast(err),
   })
 }

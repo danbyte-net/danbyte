@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { SlidersHorizontal } from "lucide-react"
+import { MapPin, SlidersHorizontal } from "lucide-react"
 
 import { api, type Paginated } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -202,7 +202,24 @@ export function ObjectPicker<
   // Only a list that applies a custom field's scope is sent the field.
   const scopeField = spec.customFieldScope ? customFieldId : undefined
   const server = !!spec.serverSearch
-  const scope = useSiteScope(allSites)
+  // The working site narrows the options; one click widens this picker
+  // alone, so a relation to another site's object needs no site switch.
+  const [wide, setWide] = useState(false)
+  const { filtering } = useWorkingSite()
+  const scope = useSiteScope(allSites || wide)
+  const siteFooter =
+    filtering && !allSites ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground"
+        onClick={() => setWide((w) => !w)}
+      >
+        <MapPin className="size-3.5" />
+        {wide ? `Only ${filtering.name}` : "Show all sites"}
+      </Button>
+    ) : undefined
   // A server-searched list loads when its combobox opens, for what is typed.
   const [comboOpen, setComboOpen] = useState(false)
   const [typed, setTyped] = useState("")
@@ -325,6 +342,7 @@ export function ObjectPicker<
               emptyText={emptyText ?? `No ${spec.noun}s.`}
               max={pickLimit}
               disabled={disabled}
+              listFooter={siteFooter}
               {...(server && {
                 onOpenChange: setComboOpen,
                 onSearchChange: setTyped,
@@ -345,8 +363,14 @@ export function ObjectPicker<
               noneLabel={noneLabel}
               placeholder={placeholder ?? `Pick a ${spec.noun}`}
               searchPlaceholder={searchPlaceholder ?? `Search ${spec.noun}s…`}
-              emptyText={emptyText ?? `No ${spec.noun}s.`}
+              emptyText={
+                emptyText ??
+                (filtering && !allSites && !wide
+                  ? `No ${spec.noun}s at ${filtering.name}.`
+                  : `No ${spec.noun}s.`)
+              }
               disabled={disabled}
+              listFooter={siteFooter}
               {...(server && {
                 onOpenChange: setComboOpen,
                 onSearchChange: setTyped,
@@ -375,7 +399,7 @@ export function ObjectPicker<
         onOpenChange={setAdvancedOpen}
         exclude={exclude}
         customFieldId={scopeField}
-        allSites={allSites}
+        allSites={allSites || wide}
         initialFilters={initialFilters}
         onSelect={(id, row) => {
           onChange(id)

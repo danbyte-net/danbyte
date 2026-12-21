@@ -72,8 +72,8 @@ describe("an empty list", () => {
   it("names the working site and leads back to all of them", () => {
     route.pathname = "/devices"
     show(list(0))
-    expect(screen.getByText("No results at Aarhus")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "All sites" })).toBeTruthy()
+    expect(screen.getByText("Nothing at Aarhus")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Show all sites" })).toBeTruthy()
     expect(screen.queryByText("rows")).toBeNull()
   })
 

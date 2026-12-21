@@ -21,7 +21,9 @@ What it leaves alone
     short. See :func:`_names_something`.
 
 Where it comes from
-    The session, like the active tenant. API tokens, background jobs,
+    The session, like the active tenant. A session that has made no choice
+    in its tenant yet starts at the profile's home site, when that site is in
+    the tenant and still the caller's to view. API tokens, background jobs,
     webhooks and sockets have no say from it: a token request is narrowed
     only by an explicit ``working_site``.
 
@@ -139,14 +141,40 @@ def pick(user, tenant, raw):
     return site
 
 
+def home_site_id(user):
+    """The profile's home site id, or None. Read off the profile the request
+    has already loaded, so it costs no query."""
+    try:
+        profile = user.profile
+    except Exception:  # no profile: a bare account
+        return None
+    return getattr(profile, "home_site_id", None)
+
+
+def _session_raw(request, tenant):
+    """The session's choice: a site id, or None for All sites. A session
+    with no choice in this tenant yet takes the home site once - written to
+    the session as the site, or as All sites when there is none, it is in
+    another tenant or out of reach - so later reads cost nothing."""
+    session = getattr(request, "session", None)
+    if session is None or tenant is None or _is_token(request):
+        return None
+    raw = session.get(SESSION_KEY)
+    if raw is None:
+        home = home_site_id(request.user)
+        site = pick(request.user, tenant, home) if home is not None else None
+        raw = str(site.pk) if site is not None else ALL
+        session[SESSION_KEY] = raw
+    return None if raw == ALL else raw
+
+
 def session_site(request, tenant):
     """The site the session is working in, or None: nothing chosen, a token
     request, or a site that is gone, in another tenant or no longer the
     caller's to view. Costs nothing while nothing is chosen."""
     if tenant is None or _is_token(request):
         return None
-    session = getattr(request, "session", None)
-    raw = session.get(SESSION_KEY) if session else None
+    raw = _session_raw(request, tenant)
     if not raw:
         return None
     holder = getattr(request, "_request", request)
@@ -213,8 +241,8 @@ def active_site(request, *, whole: bool | None = None):
     if raw and raw != CURRENT:
         return explicit_site(request, _get_active_tenant(request))
     session = getattr(request, "session", None)
-    if not session or not session.get(SESSION_KEY) or _is_token(request):
-        return None
+    if session is None or _is_token(request) or session.get(SESSION_KEY) == ALL:
+        return None  # All sites: no cost
     site = session_site(request, _get_active_tenant(request))
     if site is None:
         return None
@@ -284,6 +312,13 @@ def narrow_linked(qs, request, field: str, model, slug: str):
     return qs.filter(Q(**{f"{field}__in": rows}) | Q(**{f"{field}__isnull": True}))
 
 
+def choose(request, site) -> None:
+    """Keep ``site`` for this session; None is All sites, kept as a choice
+    so the home site does not come back until the tenant changes."""
+    request.session[SESSION_KEY] = str(site.pk) if site is not None else ALL
+
+
 def clear(request) -> None:
-    """Forget the working site - on a tenant switch, or when it is gone."""
+    """Forget the choice - on a tenant switch, so the next read starts at
+    the home site again (or All sites)."""
     request.session.pop(SESSION_KEY, None)

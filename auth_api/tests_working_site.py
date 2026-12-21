@@ -547,3 +547,190 @@ class NothingChosenTests(_Base):
         self.assertNotIn(b"working_site", res.content)
         self.pick(self.a)
         self.assertEqual(self.client.get("/api/devices/", {"nope": "1"}).content, res.content)
+
+
+class HomeSiteTests(_Base):
+    """The profile's home site: where a session starts, never a permission."""
+
+    def set_home(self, site, expect=200):
+        res = self.client.put(
+            URL, {"home": str(site.pk) if site else None}, format="json")
+        self.assertEqual(res.status_code, expect, res.content)
+        return res.json()
+
+    def fresh_session(self, user):
+        self.client.logout()
+        self.login(user)
+
+    def test_new_session_starts_at_home(self):
+        got = self.set_home(self.b)
+        self.assertEqual((got["home"]["name"], got["site"]), ("Billund", None))
+        self.assertEqual(UserProfile.objects.get(user=self.admin).home_site, self.b)
+        self.fresh_session(self.admin)
+        self.assertEqual(self.names("/api/devices/"), {"sw-b"})
+        got = self.client.get(URL).json()
+        self.assertEqual((got["site"]["name"], got["home"]["name"]), ("Billund", "Billund"))
+
+    def test_all_sites_is_a_choice_the_home_site_does_not_override(self):
+        self.set_home(self.b)
+        self.fresh_session(self.admin)
+        self.assertIsNone(self.pick(None)["site"])
+        self.assertEqual(self.names("/api/devices/"), {"sw-a", "sw-b"})
+        self.assertIsNone(self.client.get(URL).json()["site"])
+        self.assertEqual(self.pick(self.a)["site"]["name"], "Aarhus")
+
+    def test_tenant_switch_starts_at_home_again_in_its_tenant(self):
+        self.set_home(self.b)
+        self.pick(self.a)
+        self.client.post(f"/api/tenants/{self.other.id}/switch/")
+        # The home site is in another tenant: All sites here.
+        self.assertIsNone(self.client.get(URL).json()["site"])
+        self.assertIsNone(self.client.get(URL).json()["home"])
+        self.client.post(f"/api/tenants/{self.tenant.id}/switch/")
+        self.assertEqual(self.client.get(URL).json()["site"]["name"], "Billund")
+
+    def test_only_a_viewable_site_of_this_tenant(self):
+        answers = set()
+        for bad in (str(self.foreign.pk), str(uuid.uuid4()), "nope"):
+            res = self.client.put(URL, {"home": bad}, format="json")
+            self.assertEqual(res.status_code, 400)
+            answers.add(res.content)
+        self.assertEqual(len(answers), 1)
+        self.assertIsNone(UserProfile.objects.get(user=self.admin).home_site)
+        user = self.member("m", (["site", "device"], ["view"], [self.a, self.b]))
+        self.login(user)
+        self.set_home(self.a)
+        self.assertEqual(self.client.put(URL, {"home": None}, format="json").status_code, 200)
+        self.assertIsNone(UserProfile.objects.get(user=user).home_site)
+
+    def test_home_out_of_reach_grants_nothing(self):
+        user = self.member("m", (["site", "device"], ["view"], [self.a, self.b]))
+        self.login(user)
+        self.set_home(self.b)
+        for p in ObjectPermission.objects.filter(users=user):
+            p.sites.set([self.a])
+        self.fresh_session(user)
+        self.assertEqual(self.names("/api/devices/"), {"sw-a"})
+        got = self.client.get(URL).json()
+        self.assertEqual((got["site"]["name"], got["home"], got["locked"]),
+                         ("Aarhus", None, True))
+        # A home site written past the API grants nothing either.
+        UserProfile.objects.filter(user=user).update(home_site=self.foreign)
+        self.fresh_session(user)
+        self.assertEqual(self.names("/api/devices/"), {"sw-a"})
+
+    def test_deleted_home_site_is_all_sites(self):
+        gone = Site.objects.create(tenant=self.tenant, name="Gone")
+        self.set_home(gone)
+        gone.delete()
+        self.assertIsNone(UserProfile.objects.get(user=self.admin).home_site)
+        self.fresh_session(self.admin)
+        self.assertEqual(self.names("/api/devices/"), {"sw-a", "sw-b"})
+
+    def test_tokens_ignore_the_home_site(self):
+        self.set_home(self.a)
+        key = generate_api_key()
+        ApiToken.objects.create(
+            user=self.admin, tenant=self.tenant, name="t",
+            key_hash=hash_api_key(key), prefix=key[:11])
+        self.client.logout()
+        res = self.client.get("/api/devices/", HTTP_AUTHORIZATION=f"Token {key}")
+        self.assertEqual({r["name"] for r in res.json()["results"]}, {"sw-a", "sw-b"})
+        res = self.client.put(URL, {"home": None}, format="json",
+                              HTTP_AUTHORIZATION=f"Token {key}")
+        self.assertEqual(res.status_code, 403)
+
+    def test_resolved_once_per_session(self):
+        self.set_home(self.b)
+        self.fresh_session(self.admin)
+        self.client.get("/api/devices/")
+        self.assertEqual(self.client.session[working_site.SESSION_KEY], str(self.b.pk))
+        with CaptureQueriesContext(connection) as home:
+            self.client.get("/api/devices/")
+        self.fresh_session(self.admin)
+        self.pick(self.b)
+        with CaptureQueriesContext(connection) as picked:
+            self.client.get("/api/devices/")
+        self.assertEqual(len(home), len(picked))
+
+
+class EveryNarrowedListTests(_Base):
+    """Each list the working site narrows answers, and only with rows it
+    answers without one."""
+
+    def test_every_narrowed_type(self):
+        from api.api_urls import router
+        from auth_api.drf import _object_type
+
+        types = set(working_site.narrowed_types(self.tenant))
+        seen = set()
+        user = self.member("m", (["*"], ["view"], []))
+        for who in (self.admin, user):
+            self.login(who)
+            for prefix, viewset, _ in router.registry:
+                slug = _object_type(viewset)
+                if slug not in types or not hasattr(viewset, "list") or "{" in prefix:
+                    continue
+                url = f"/api/{prefix}/"
+                whole = self.client.get(url, {"page_size": 500})
+                if whole.status_code != 200:
+                    continue
+                seen.add(slug)
+                body = whole.json()
+                rows = body["results"] if isinstance(body, dict) else body
+                ids = {r.get("id") for r in rows if isinstance(r, dict)}
+                for site in (self.a, self.b):
+                    with self.subTest(user=who.username, url=url, site=site.name):
+                        got = self.client.get(
+                            url, {"page_size": 500, "working_site": str(site.pk)})
+                        self.assertEqual(got.status_code, 200, got.content[:300])
+                        data = got.json()
+                        part = data["results"] if isinstance(data, dict) else data
+                        self.assertLessEqual(
+                            {r.get("id") for r in part if isinstance(r, dict)}, ids)
+        # The sweep reached the main site-bound lists.
+        self.assertLessEqual(
+            {"device", "rack", "vlan", "prefix", "ipaddress", "interface", "location"}, seen)
+
+    def test_each_site_holds_its_own_rows(self):
+        cases = (("/api/devices/", "name", "sw-"), ("/api/racks/", "name", "rack-"),
+                 ("/api/vlans/", "name", "vlan-"))
+        for url, field, stem in cases:
+            for key, site in (("a", self.a), ("b", self.b)):
+                with self.subTest(url=url, site=site.name):
+                    got = self.names(url, field, working_site=str(site.pk))
+                    self.assertIn(f"{stem}{key}", got)
+                    other = "b" if key == "a" else "a"
+                    self.assertNotIn(f"{stem}{other}", got)
+
+
+class QueryCountTests(_Base):
+    """A chosen site adds a filter, not queries per row."""
+
+    URLS = ("/api/devices/", "/api/devices/?view=table", "/api/vlans/", "/api/prefixes/",
+            "/api/ips/", "/api/racks/", "/api/interfaces/", "/api/dashboard/")
+
+    def count(self, url):
+        self.client.get(url)  # warm
+        with CaptureQueriesContext(connection) as ctx:
+            res = self.client.get(url)
+        self.assertEqual(res.status_code, 200, url)
+        return len(ctx)
+
+    def test_constant_cost(self):
+        for user in (self.admin, self.member("m", (["*"], ["view"], [self.a, self.b]))):
+            self.login(user)
+            whole = {u: self.count(u) for u in self.URLS}
+            self.pick(self.a)
+            small = {u: self.count(u) for u in self.URLS}
+            # Ten more devices at the chosen site cost no more queries.
+            Device.objects.bulk_create(
+                Device(tenant=self.tenant, name=f"more-{user.pk}-{i}", device_type=self.dt,
+                       role=self.role, site=self.a) for i in range(10))
+            grown = {u: self.count(u) for u in self.URLS}
+            for url in self.URLS:
+                with self.subTest(user=user.username, url=url):
+                    self.assertEqual(grown[url], small[url])
+                    # Resolving the session's site: a few queries, once.
+                    self.assertLessEqual(small[url] - whole[url], 4)
+            self.pick(None)
