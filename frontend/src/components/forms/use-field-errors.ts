@@ -35,7 +35,10 @@ export function useFieldErrors() {
         const msg = firstErrorText(v) ?? String(v)
         // `detail` / `non_field_errors` aren't tied to a form field - surface
         // them as the toast message instead of silently highlighting nothing.
-        if (k === "detail" || k === "non_field_errors") general = msg
+        // `payload` is a planned change's own refusal ("Nothing changed - no
+        // plan was recorded."): a sentence about the whole form.
+        if (k === "detail" || k === "non_field_errors" || k === "payload")
+          general = msg
         else errs[k] = msg
       }
       setFieldErrors(errs)

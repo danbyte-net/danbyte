@@ -78,3 +78,20 @@ describe("useFieldErrors with nested list errors", () => {
     expect(result.current.fieldErrors.name).toBe("Taken.")
   })
 })
+
+describe("useFieldErrors with a planned change's own refusal", () => {
+  it("shows the sentence as the message", () => {
+    const { result } = renderHook(() => useFieldErrors())
+    let msg: string | null = null
+    act(() => {
+      msg = result.current.handleApiError(
+        new ApiError(
+          400,
+          { payload: ["Nothing changed - no plan was recorded."] },
+          "/api/planning/planned-changes/ → 400"
+        )
+      )
+    })
+    expect(msg).toBe("Nothing changed - no plan was recorded.")
+  })
+})
