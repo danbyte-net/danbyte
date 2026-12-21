@@ -26,6 +26,7 @@ import {
 } from "@/components/forms"
 import { apiErrorToast } from "@/lib/api-toast"
 import { usePeople } from "@/lib/people"
+import { UserAvatar } from "@/components/user-avatar"
 
 type SiteRole = "editor" | "viewer"
 
@@ -88,8 +89,22 @@ export function SiteRoleDialog({
     sitesQuery.data?.results ?? []
   ).map((s) => ({ value: s.id, label: s.name }))
   const userOptions: CheckOption<number>[] = (
-    (viewerOnly ? peopleQuery.data?.results : usersQuery.data?.results) ?? []
-  ).map((u) => ({ value: u.id, label: u.username }))
+    viewerOnly
+      ? (peopleQuery.data?.results ?? []).map((p) => ({
+          id: p.id,
+          name: p.display_name || p.username,
+          avatar: p.avatar,
+        }))
+      : (usersQuery.data?.results ?? []).map((u) => ({
+          id: u.id,
+          name: `${u.first_name} ${u.last_name}`.trim() || u.username,
+          avatar: u.avatar,
+        }))
+  ).map((u) => ({
+    value: u.id,
+    label: u.name,
+    icon: <UserAvatar name={u.name} avatar={u.avatar} id={u.id} size="xs" />,
+  }))
   const groupOptions: CheckOption<number>[] = (
     groupsQuery.data?.results ?? []
   ).map((g) => ({ value: g.id, label: g.name }))
