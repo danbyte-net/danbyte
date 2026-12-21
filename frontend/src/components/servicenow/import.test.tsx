@@ -925,6 +925,56 @@ describe("the import setup", () => {
     const [saved] = sent(`${base}setup/`) as { sync: boolean }[]
     expect(saved.sync).toBe(false)
   })
+
+  it("does not leave a failed preview until a retry reads it", async () => {
+    const base = "/api/servicenow-connections/k1/"
+    routes[base] = () => ({
+      id: "k1",
+      name: "CMDB",
+      sync_mode: "review",
+      poll_interval_minutes: 60,
+      grace_days: 7,
+      vrf_id: null,
+      vrf_mode: "pinned",
+    })
+    routes[`${base}setup/`] = () => ({
+      ...SETUP,
+      setup_at: "2026-01-01T00:00:00Z",
+      tables: [{ table: "cmdb_ci_netgear", label: "Network gear", role: null }],
+    })
+    let fail = true
+    routes[`${base}preview/`] = () => {
+      if (fail) throw new ApiError(502, "ServiceNow did not answer.")
+      return PREVIEW
+    }
+    routes[`${base}fields/`] = () => FIELDS
+    routes[`${base}locations/`] = () => ({ truncated: false, locations: [] })
+    mountWithRouter(() => (
+      <ServiceNowImportSetupDialog id="k1" onClose={vi.fn()} />
+    ))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continue to Sites" })
+    )
+    await waitFor(() =>
+      expect((button("Continue to Fields") as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    )
+    fireEvent.click(button("Continue to Fields"))
+    fireEvent.click(button("Continue to Preview"))
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    expect((button("Continue to Schedule") as HTMLButtonElement).disabled).toBe(
+      true
+    )
+    fail = false
+    fireEvent.click(retry)
+    expect(
+      await screen.findByText(/have no site, so they wait in review/)
+    ).toBeTruthy()
+    expect((button("Continue to Schedule") as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  })
 })
 
 describe("linked records", () => {

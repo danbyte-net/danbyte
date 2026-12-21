@@ -18305,6 +18305,8 @@ export interface ServiceNowLocations {
   counted: boolean
   /** Every record was counted. */
   counts_complete: boolean
+  /** Why there are no counts, when tables were given. */
+  note?: string
 }
 
 export type ServiceNowRunState = "running" | "ok" | "failed" | "stopped"
@@ -18324,6 +18326,8 @@ export interface ServiceNowRun {
   full: boolean
   counts: { created: number; updated: number; skipped: number; waiting: number }
   made: Record<"sites" | "custom_fields" | "tags", ServiceNowMade[]>
+  /** Per kind, how many more it made that the reader may not see. */
+  made_hidden?: Partial<Record<"sites" | "custom_fields" | "tags", number>>
   /** Records it could not match; empty without the right to see the review. */
   unmatched: { sys_id: string; name: string; table: string; reason: string }[]
   unmatched_count: number

@@ -223,7 +223,9 @@ last one.
    matched, changed or skipped, with the reason, the custom-field values a new
    device gets, and what saving does to custom fields. Records that match no
    single device are listed apart under **Could not match**. When new devices
-   would have no site, it says how many, with **Fix in Sites**.
+   would have no site, it says how many, with **Fix in Sites**. Schedule
+   opens only once the preview is read; when it fails, **Retry** reads it
+   again.
 5. **Schedule**: mode, interval, missing-after days, address VRF and what to do
    with an address outside it, filled in with the connection's current values.
 
@@ -236,8 +238,10 @@ read only the location column of the chosen tables, up to 50,000 records per
 table; **Counted in part** says when they stopped early.
 
 **Save** stores the setup and the schedule and runs nothing: the first run
-comes one interval later (never, in *Manual*), or on **Sync now**. **Save and
-sync now** also starts a first run at once. While new devices would have no
+comes one interval later (never, in *Manual*), or on **Sync now**. A run
+under way stops and does not start again, and a request limit that waits
+longer is kept. **Save and sync now** also starts a first run at once, or
+starts the stopped run again under the new setup. While new devices would have no
 site, both buttons ask first: such devices wait in the review, and accepting
 many at once skips them. Changing the setup later starts over the same way:
 open proposals are made again, ignored ones and links stay.

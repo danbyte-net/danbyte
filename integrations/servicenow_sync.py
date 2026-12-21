@@ -46,7 +46,7 @@ log = logging.getLogger("danbyte.external_sync")
 C = ServiceNowChange
 #: Seconds one run may spend talking to ServiceNow, and the job around it.
 SYNC_BUDGET = 3000
-JOB_TIMEOUT = 5400
+JOB_TIMEOUT = runs_.JOB_TIMEOUT
 #: A queue mark older than this belongs to a job that died.
 QUEUED_TTL = timedelta(hours=2)
 #: How far an incremental run reaches back behind the last one. Wide, because
@@ -119,19 +119,24 @@ def full_pass_due(conn, now) -> bool:
 
 
 def run_sync(conn_id: str, full: bool = False) -> dict:
-    """RQ job: one run of one connection."""
+    """RQ job: one run of one connection. A scheduled run (``full`` false)
+    waits for ``retry_at``; a full one is asked for and runs."""
     try:
         conn = _load(conn_id)
         why = skip_reason(conn)
         if why:
             return {"skipped": why}
+        if not full and conn.retry_at and conn.retry_at > timezone.now():
+            return {"skipped": "waiting"}
         with connection_lock(conn_id) as got:
             if not got:
                 return {"skipped": "running"}
             result = _run(conn, full)
             if result.get("skipped") == "setup-changed":
+                # Again under the new setup, if its save asked for a run.
                 conn = _load(conn_id)
-                result = {"skipped": why} if (why := skip_reason(conn)) else _run(conn, True)
+                why = skip_reason(conn) or ("" if conn.setup_sync else "waiting")
+                result = {"skipped": why} if why else _run(conn, True)
             return result
     finally:
         ServiceNowConnection.objects.filter(pk=conn_id).update(queued_at=None)
@@ -155,6 +160,13 @@ def _run(conn, full: bool) -> dict:
     with runs_.collecting() as made:
         try:
             counts = scan(conn, full=full, now=now)
+            applied: dict = {}
+            if conn.sync_mode == "auto":
+                counts["applied"] = apply_unattended(conn, tally=applied)
+                ServiceNowConnection.objects.filter(pk=conn.pk).update(
+                    last_sync_counts=counts)
+            runs_.finish(record, state=R.OK, made=made, counts=counts, applied=applied,
+                         unmatched_since=now)
         except Stopped as exc:
             runs_.finish(record, state=R.STOPPED, made=made,
                          error=_STOPPED.get(str(exc), str(exc)))
@@ -167,19 +179,18 @@ def _run(conn, full: bool) -> dict:
             runs_.finish(record, state=R.FAILED, made=made, error=str(exc))
             log.warning("servicenow sync %s failed: %s", conn.name, exc)
             return {"error": str(exc)}
-        except Exception as exc:
+        except BaseException as exc:
+            # Every exit closes the record: a job timeout or a worker shutting
+            # down too, as far as the database still answers.
             text = "The import stopped on an error in Danbyte. See the server log."
-            _finish(conn, last_sync_status="failed", last_sync_error=text)
-            runs_.finish(record, state=R.FAILED, made=made, error=text)
+            try:
+                _finish(conn, last_sync_status="failed", last_sync_error=text)
+                runs_.finish(record, state=R.FAILED, made=made, error=text)
+            except Exception:  # noqa: BLE001 - the first error is the one to raise
+                log.warning("could not close the ServiceNow run of %s", conn.name)
             # The type only: the text may quote a record.
             log.error("servicenow sync %s stopped: %s", conn.name, type(exc).__name__)
             raise
-        applied: dict = {}
-        if conn.sync_mode == "auto":
-            counts["applied"] = apply_unattended(conn, tally=applied)
-            ServiceNowConnection.objects.filter(pk=conn.pk).update(last_sync_counts=counts)
-        runs_.finish(record, state=R.OK, made=made, counts=counts, applied=applied,
-                     unmatched_since=now)
     log.info("servicenow sync %s: %s", conn.name, counts)
     return counts
 
@@ -211,7 +222,7 @@ def scan(conn, *, full: bool, now) -> dict:
             if fresh.setup_at != conn.setup_at:
                 raise Stopped("setup-changed")
             store_page(conn, outcomes, held=first, now=now)
-            contest_earlier(conn, planner)
+            contest_earlier(conn, planner, now=now)
 
     # Assets are judged apart: a category without assets reads as no rows,
     # which must not hold back the devices' clock.
@@ -305,12 +316,15 @@ def store_page(conn, outcomes, *, held: bool, now) -> None:
         C.objects.filter(pk__in=drop).delete()
 
 
-def contest_earlier(conn, planner) -> None:
-    """Records of earlier pages whose match turned out not to be the only one."""
+def contest_earlier(conn, planner, *, now) -> None:
+    """Records of earlier pages whose match turned out not to be the only one.
+    One an earlier run queued was not counted by this one: it only adds to
+    the ambiguous. One a person ignored stays as it is."""
     if not planner.contested:
         return
     for row in C.objects.filter(
-        connection=conn, sys_id__in=planner.contested, kind__in=(C.LINK, C.NEW)
+        connection=conn, sys_id__in=planner.contested, kind__in=(C.LINK, C.NEW),
+        ignored=False,
     ):
         row.detail = {
             **{k: row.detail[k] for k in KEPT_WHEN_CONTESTED if k in row.detail},
@@ -319,7 +333,8 @@ def contest_earlier(conn, planner) -> None:
         }
         C.objects.filter(pk=row.pk, kind=row.kind).update(
             kind=C.AMBIGUOUS, device=None, needs_choice=True, detail=row.detail)
-        planner.counts[row.kind] -= 1
+        if row.last_seen_at == now and planner.counts[row.kind] > 0:
+            planner.counts[row.kind] -= 1
         planner.counts[C.AMBIGUOUS] += 1
     planner.contested.clear()
 

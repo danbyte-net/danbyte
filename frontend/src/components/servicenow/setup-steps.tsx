@@ -486,6 +486,7 @@ export function SitesStep({
         {counted && !data.counts_complete && (
           <Badge variant="warning">Counted in part</Badge>
         )}
+        {data.note && <Badge variant="warning">{data.note}</Badge>}
         <span className="ml-auto flex items-center gap-2">
           <Button
             variant="outline"

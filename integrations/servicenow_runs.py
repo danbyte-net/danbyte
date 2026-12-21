@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from .models import ServiceNowChange, ServiceNowConnection, ServiceNowRun
@@ -20,6 +22,10 @@ KEEP = 200
 MAX_MADE = 100
 MAX_UNMATCHED = 100
 MADE_KINDS = ("sites", "custom_fields", "tags")
+#: Seconds the job of one run may take. A record still running after that
+#: belongs to a job that died.
+JOB_TIMEOUT = 5400
+DIED = "The run ended without a result."
 
 C = ServiceNowChange
 
@@ -72,7 +78,7 @@ def start(conn, *, full: bool, now) -> ServiceNowRun:
     # Only one run of a connection at a time (the advisory lock): one still
     # marked running died without closing its record.
     ServiceNowRun.objects.filter(connection=conn, state=ServiceNowRun.RUNNING).update(
-        state=ServiceNowRun.FAILED, finished_at=now, error="The run ended without a result.")
+        state=ServiceNowRun.FAILED, finished_at=now, error=DIED)
     return ServiceNowRun.objects.create(
         tenant_id=conn.tenant_id, connection=conn, started_at=now, full=full)
 
@@ -82,13 +88,16 @@ def finish(run: ServiceNowRun, *, state: str, made: dict | None = None, counts=N
     """Close the record and drop the oldest beyond :data:`KEEP`."""
     conn_id = run.connection_id
     made = {k: list(v) for k, v in (made or {}).items() if v}
-    # The custom fields of the setup this run was the first under.
-    setup = ServiceNowConnection.objects.filter(pk=conn_id).values_list(
-        "setup_made", flat=True).first()
-    if setup and state == ServiceNowRun.OK:
-        made.setdefault("custom_fields", [])
-        merge(made, "custom_fields", setup)
-        ServiceNowConnection.objects.filter(pk=conn_id).update(setup_made=[])
+    # The custom fields of the setup this run was the first under. Locked:
+    # a setup saved meanwhile appends to the list this clears.
+    if state == ServiceNowRun.OK:
+        with transaction.atomic():
+            setup = ServiceNowConnection.objects.select_for_update().filter(
+                pk=conn_id).values_list("setup_made", flat=True).first()
+            if setup:
+                made.setdefault("custom_fields", [])
+                merge(made, "custom_fields", setup)
+                ServiceNowConnection.objects.filter(pk=conn_id).update(setup_made=[])
     counts = counts or {}
     applied = applied or {}
     run.finished_at = timezone.now()
@@ -113,14 +122,43 @@ def finish(run: ServiceNowRun, *, state: str, made: dict | None = None, counts=N
     ServiceNowRun.objects.filter(pk__in=list(old)).delete()
 
 
-def row(run: ServiceNowRun, *, unmatched: bool = True) -> dict:
+def shown_state(run: ServiceNowRun) -> tuple[str, str]:
+    """``(state, error)``: a record running longer than a job may is failed."""
+    if run.state == ServiceNowRun.RUNNING and run.started_at < timezone.now() - timedelta(
+            seconds=JOB_TIMEOUT):
+        return ServiceNowRun.FAILED, DIED
+    return run.state, run.error
+
+
+def summary(run: ServiceNowRun) -> dict:
+    """The fields of the connection's ``last_run``."""
+    state, _error = shown_state(run)
     return {
         "id": str(run.pk), "started_at": run.started_at, "finished_at": run.finished_at,
-        "state": run.state, "full": run.full,
+        "state": state,
         "counts": {"created": run.created, "updated": run.updated,
                    "skipped": run.skipped, "waiting": run.waiting},
-        "made": {k: run.made.get(k, []) for k in MADE_KINDS},
+    }
+
+
+def row(run: ServiceNowRun, *, unmatched: bool = True, visible: dict | None = None) -> dict:
+    """``visible``: per kind, the ids the reader may see, or None for all.
+    The others are only counted, in ``made_hidden``."""
+    state, error = shown_state(run)
+    made, hidden = {}, {}
+    for k in MADE_KINDS:
+        rows = run.made.get(k, [])
+        ids = (visible or {}).get(k)
+        if ids is not None:
+            shown = [r for r in rows if r.get("id") in ids]
+            hidden[k] = len(rows) - len(shown)
+            rows = shown
+        made[k] = rows
+        hidden.setdefault(k, 0)
+    return {
+        **summary(run), "full": run.full, "state": state,
+        "made": made, "made_hidden": hidden,
         "unmatched": run.unmatched if unmatched else [],
         "unmatched_count": len(run.unmatched or []),
-        "error": run.error,
+        "error": error,
     }

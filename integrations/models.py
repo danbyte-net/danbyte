@@ -1651,8 +1651,12 @@ class ServiceNowConnection(AddressPlacementMixin, TimestampedModel):
     synced_through = models.DateTimeField(null=True, blank=True)
     #: Set while a run is queued or going, cleared when it ends.
     queued_at = models.DateTimeField(null=True, blank=True)
-    #: Not before this: ServiceNow's request limit was reached.
+    #: Not before this: ServiceNow's request limit was reached, or the setup
+    #: was saved without a run.
     retry_at = models.DateTimeField(null=True, blank=True)
+    #: Whether the last setup save asked for a run. A run the save stopped
+    #: starts again under the new setup only then.
+    setup_sync = models.BooleanField(default=True, db_default=True)
     #: Custom fields the last setup made, ``[{id, name}]``: the next run's
     #: record lists them, then this is cleared.
     setup_made = models.JSONField(default=list, blank=True, db_default=[])

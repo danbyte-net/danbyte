@@ -317,7 +317,8 @@ function Wizard({
   const ready =
     tables.length > 0 &&
     (step !== SITES || !locations.isPending) &&
-    (step !== PREVIEW || !preview.isPending)
+    // The no-site check on save reads the preview: no leaving without one.
+    (step !== PREVIEW || (!preview.isPending && !!preview.data))
   const noSite = step === SCHEDULE ? (preview.data?.no_site ?? 0) : 0
   const busy = save.isPending
   const submit = (sync: boolean) =>
@@ -392,7 +393,16 @@ function Wizard({
             )}
             {step === PREVIEW &&
               (preview.isError ? (
-                <QueryError error={preview.error} />
+                <div className="space-y-3">
+                  <QueryError error={preview.error} />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => preview.mutate()}
+                  >
+                    Retry
+                  </Button>
+                </div>
               ) : preview.data ? (
                 <PreviewStep
                   preview={preview.data}
