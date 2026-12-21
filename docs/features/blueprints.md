@@ -29,7 +29,10 @@ deployment can be [staged as a planned change](#staging-a-deployment), and
 written in the [Builder](#builder-and-yaml) or as YAML. The body is checked
 as you type: a problem is underlined on its line, and
 under the editor the form says what the blueprint makes (*Makes 1 rack ·
-2 devices · asks 3 settings*). Saving runs the same check.
+2 devices · asks 3 settings*). Saving runs the same check. With site
+separation on, **Scope** picks Global or one of your sites, as for other
+local catalogs; on edit it shows the blueprint's scope, changed with
+**Promote to global** on its page.
 
 Every save that changes the body raises the version (*v1*, *v2*, …) and
 keeps that body in the blueprint's [versions](#versions). When editing,
