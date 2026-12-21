@@ -24,7 +24,8 @@ from django.apps import apps
 # so a wildcard grant covers every verb.
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
-           "view_credits", "set_default", "view_config", "view_cost", "provision", "scan"]
+           "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
+           "deploy"]
 
 # Types an "all object types" ("*") grant does NOT reach. Adding or changing
 # these IS administration - accounts, group membership and the grants
@@ -61,6 +62,9 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     # Execute a script, and mark one trusted (trusted scripts reach the
     # database directly, so that verb is its own grant).
     "script": ["run", "trust"],
+    # Make a blueprint's objects at a site (#542). Never implied by change or
+    # add; each object still needs add on its own type at that site.
+    "blueprint": ["deploy"],
     # An SSID's PSK is a credential, so revealing it is its own grant (#68);
     # an IPsec profile's pre-shared key the same (#168).
     "wirelesslan": ["reveal"],
@@ -427,6 +431,9 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("planning.PlannedChange", "Planned changes", "Planning"),
     # Equipment sent between sites (docs/features/deliveries.md).
     ("deliveries.Delivery", "Deliveries", "Planning"),
+    # Blueprints (#542): the catalog, and the record of each deploy.
+    ("blueprints.Blueprint", "Blueprints", "Planning"),
+    ("blueprints.BlueprintDeployment", "Blueprint deployments", "Planning"),
     # ─── Access (RBAC itself) ───────────────────────────────────────
     ("auth.User", "Users", "Access"),
     ("auth.Group", "Groups", "Access"),

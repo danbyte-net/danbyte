@@ -627,6 +627,7 @@ export type RBACAction =
   | "view_cost"
   | "provision"
   | "scan"
+  | "deploy"
 
 export interface RBACUser {
   id: number
@@ -21150,4 +21151,143 @@ export interface DeliveryContacts {
   /** Everybody told about deliveries to the site, local IT included. */
   told: number
   can_change: boolean
+}
+
+// ─── Blueprints (#542, docs/features/blueprints.md) ────────────────────────────
+
+export type BlueprintParameterType =
+  "text" | "integer" | "boolean" | "choice" | "prefix" | "ip" | "object"
+
+/** What an `object` parameter picks. */
+export type BlueprintObjectType =
+  | "devicetype"
+  | "devicerole"
+  | "platform"
+  | "rackrole"
+  | "racktype"
+  | "vlangroup"
+  | "vrf"
+
+export interface BlueprintParameter {
+  name: string
+  type: BlueprintParameterType
+  label: string
+  help: string
+  required: boolean
+  default: string | number | boolean | null
+  min?: number | null
+  max?: number | null
+  min_length?: number | null
+  max_length?: number | null
+  pattern?: string | null
+  choices?: string[]
+  object?: BlueprintObjectType
+}
+
+/** `{kind: count}`: rack, device, interface, cable, vlan, prefix, ip. */
+export type BlueprintSummary = Partial<Record<string, number>>
+
+export interface Blueprint {
+  id: string
+  numid: number | null
+  name: string
+  slug: string
+  description: string
+  body: string
+  version: number
+  parameters: BlueprintParameter[]
+  summary: BlueprintSummary
+  summary_text: string
+  owning_site: { id: string; name: string } | null
+  deployment_count: number
+  /** Holds `deploy` on blueprints at all; the site is checked on review. */
+  can_deploy: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BlueprintWritePayload {
+  name: string
+  slug?: string
+  description?: string
+  body?: string
+}
+
+export interface BlueprintError {
+  where: string
+  message: string
+}
+
+export interface BlueprintCheck extends TemplateCheck {
+  parameters: BlueprintParameter[]
+  summary: BlueprintSummary
+  summary_text: string
+  errors: BlueprintError[]
+}
+
+/** One object of a review or an apply. `id` is set only after apply. */
+export interface BlueprintPlanObject {
+  kind: string
+  ref: string
+  where: string
+  name: string
+  /** `[label, value]` rows: "Type", "Rack", … */
+  detail: [string, string][]
+  errors: string[]
+  id: string | null
+  object_type: string
+}
+
+export interface BlueprintPlan {
+  ok: boolean
+  /** Hand back on deploy; empty while the review has errors. */
+  token: string
+  errors: BlueprintError[]
+  value_errors: Record<string, string>
+  objects: BlueprintPlanObject[]
+  summary: BlueprintSummary
+  summary_text: string
+}
+
+export interface BlueprintDeployResult extends BlueprintPlan {
+  deployment: BlueprintDeployment
+}
+
+/** The 409 body: why, and the fresh review. */
+export interface BlueprintConflict {
+  detail: string
+  reason: string
+  plan: BlueprintPlan
+}
+
+export interface BlueprintDeploymentObject {
+  kind: string
+  ref: string
+  object_type: string
+  /** Null when the caller may not view it. */
+  id: string | null
+  name: string
+  hidden: boolean
+  exists: boolean
+  role: "created"
+}
+
+export interface BlueprintDeployment {
+  id: string
+  numid: number | null
+  blueprint: { id: string; name: string; version: number } | null
+  blueprint_name: string
+  blueprint_version: number
+  site: { id: string; name: string }
+  location: { id: string; name: string } | null
+  values: Record<string, unknown>
+  summary: BlueprintSummary
+  summary_text: string
+  cause: string
+  created_by: { id: number; username: string; name: string } | null
+  created_at: string
+  object_count: number
+  /** On one deployment only. */
+  objects: BlueprintDeploymentObject[] | null
+  body: string
 }

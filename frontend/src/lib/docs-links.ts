@@ -33,6 +33,8 @@ export const DOCS_LINKS: Record<string, string> = {
   "/planning": "features/planning/",
   "/maintenance": "features/maintenance/",
   "/deliveries": "features/deliveries/",
+  "/blueprints": "features/blueprints/",
+  "/blueprint-deployments": "features/blueprints/",
   "/prefixes": "features/prefix-crud/",
   "/ips": "ipam/",
   "/ip-ranges": "ipam/",

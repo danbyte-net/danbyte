@@ -50,6 +50,7 @@ const ACTION_ORDER: RBACAction[] = [
   "view_config",
   "provision",
   "scan",
+  "deploy",
 ]
 const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   view_credits: "See the service credits an agreement owes",
@@ -59,6 +60,7 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   connect: "Open an SSH session to the device or VM",
   provision: "Send an intended VM to an automation runner to be built",
   scan: "Start a discovery run that logs in to the profile's hosts",
+  deploy: "Make a blueprint's objects at a site",
   reveal: "Read the referenced secret value",
   subscribe: "Opt in or out of this notification channel",
   grant_superuser:

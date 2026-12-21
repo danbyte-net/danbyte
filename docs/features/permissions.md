@@ -45,7 +45,9 @@ machines, each its own grant - read the
 [configuration backups from Oxidized](oxidized.md#who-can-read-a-config);
 no built-in group holds it, because a config carries secrets), **scan** (on
 inventory profiles - start a [discovery run](discovery-safety.md#permissions)
-with **Run now**; no built-in group holds it), and **grant
+with **Run now**; no built-in group holds it), **deploy** (on blueprints -
+[deploy a blueprint](blueprints.md#permissions) at a site; no built-in group
+holds it), and **grant
 superuser** (on users - see below). The
 permission form only offers these on the types that use them.
 
@@ -341,6 +343,10 @@ reading them only until it is made again.
     objects at their sites, site viewers read them. Built-in groups are
     unchanged: Administrator and Operator already plan through `*`,
     Read-only still cannot.
+    They also gain [blueprints](blueprints.md#permissions): site viewers
+    and the site editors' catalog view read blueprints (`blueprint`), and
+    both read the deployments at their sites (`blueprintdeployment`). No
+    role gains *deploy*.
 
 ### A group for every site
 

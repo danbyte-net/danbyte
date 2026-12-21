@@ -1,0 +1,941 @@
+import { useEffect, useMemo, useState } from "react"
+import { Link } from "@tanstack/react-router"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  CircleCheck,
+  ClipboardList,
+  DraftingCompass,
+  SlidersHorizontal,
+} from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+
+import { ApiError, api } from "@/lib/api"
+import type {
+  Blueprint,
+  BlueprintConflict,
+  BlueprintDeployResult,
+  BlueprintObjectType,
+  BlueprintParameter,
+  BlueprintPlan,
+  BlueprintPlanObject,
+} from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
+import { apiErrorToast } from "@/lib/api-toast"
+import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
+import { useSiteOptions } from "@/lib/use-site-options"
+import { useWorkingSite } from "@/lib/use-working-site"
+import { cn } from "@/lib/utils"
+import {
+  FormCheckbox,
+  FormCombobox,
+  FormSelect,
+  FormText,
+} from "@/components/forms"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { EmptyState } from "@/components/empty-state"
+import { Loading } from "@/components/loading"
+import { LocalityBadge } from "@/components/locality-badge"
+import { QueryError } from "@/components/query-error"
+import { KIND_TITLE } from "@/components/blueprints/kinds"
+
+// Deploy a blueprint at a site (docs/features/blueprints.md): choose, where,
+// settings, review - and apply from the review. The rail and frame are the
+// setup wizard's. A step with nothing to ask is left out: a blueprint opened
+// from its own page skips Blueprint, one without parameters skips Settings.
+
+export type DeployStep = "blueprint" | "where" | "settings" | "review"
+
+const META: Record<
+  DeployStep,
+  { label: string; title: string; line: string; icon: LucideIcon }
+> = {
+  blueprint: {
+    label: "Blueprint",
+    title: "Choose a blueprint",
+    line: "What to build.",
+    icon: DraftingCompass,
+  },
+  where: {
+    label: "Where",
+    title: "Where does it go?",
+    line: "Everything is made at this site.",
+    icon: Building2,
+  },
+  settings: {
+    label: "Settings",
+    title: "Settings",
+    line: "Defaults are filled in.",
+    icon: SlidersHorizontal,
+  },
+  review: {
+    label: "Review",
+    title: "Review",
+    line: "Nothing is made until you apply.",
+    icon: ClipboardList,
+  },
+}
+
+/** The steps to walk: the ones with something to ask. */
+export function deploySteps(
+  fromBlueprintPage: boolean,
+  blueprint: Pick<Blueprint, "parameters"> | undefined
+): DeployStep[] {
+  const out: DeployStep[] = []
+  if (!fromBlueprintPage) out.push("blueprint")
+  out.push("where")
+  if (!blueprint || blueprint.parameters.length > 0) out.push("settings")
+  out.push("review")
+  return out
+}
+
+/** Values the settings form starts with: each parameter's default. */
+export function initialValues(
+  params: BlueprintParameter[]
+): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = {}
+  for (const p of params) {
+    if (p.type === "boolean") out[p.name] = p.default === true
+    else out[p.name] = p.default == null ? "" : String(p.default)
+  }
+  return out
+}
+
+/** What is sent: empty fields left out, so the server's default applies. */
+export function valuesToSend(
+  values: Record<string, string | boolean>
+): Record<string, string | boolean> {
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""))
+}
+
+/** The plan's objects grouped by kind, in the order they are made. */
+export function groupByKind(
+  objects: BlueprintPlanObject[]
+): [string, BlueprintPlanObject[]][] {
+  const out = new Map<string, BlueprintPlanObject[]>()
+  for (const o of objects) {
+    const list = out.get(o.kind) ?? []
+    list.push(o)
+    out.set(o.kind, list)
+  }
+  return [...out.entries()]
+}
+
+/** What the form can say before the server does. */
+export function localError(
+  p: BlueprintParameter,
+  v: string | boolean | undefined
+): string | undefined {
+  if (typeof v !== "string" || v === "") return undefined
+  if (p.type === "text" && p.pattern) {
+    try {
+      if (!new RegExp(`^(?:${p.pattern})$`).test(v))
+        return `Doesn't match ${p.pattern}`
+    } catch {
+      return undefined
+    }
+  }
+  if (p.type === "integer") {
+    if (!/^-?\d+$/.test(v.trim())) return "A whole number"
+    const n = Number(v)
+    if (p.min != null && n < p.min) return `At least ${p.min}`
+    if (p.max != null && n > p.max) return `At most ${p.max}`
+  }
+  return undefined
+}
+
+const OBJECT_ENDPOINTS: Record<BlueprintObjectType, string> = {
+  devicetype: "/api/device-types/?picker=1",
+  devicerole: "/api/device-roles/?picker=1",
+  platform: "/api/platforms/?picker=1",
+  rackrole: "/api/rack-roles/",
+  racktype: "/api/rack-types/",
+  vlangroup: "/api/vlan-groups/",
+  vrf: "/api/vrfs/",
+}
+
+interface CatalogRow {
+  id: string
+  name?: string
+  model?: string
+  manufacturer?: { name: string } | null
+}
+
+function rowLabel(r: CatalogRow): string {
+  if (r.model)
+    return r.manufacturer?.name ? `${r.manufacturer.name} ${r.model}` : r.model
+  return r.name ?? r.id
+}
+
+export interface DeployWizardProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Start with this blueprint (from its page): the first step is skipped. */
+  blueprintId?: string
+  /** Start at this site (from a site page). */
+  siteId?: string
+}
+
+export function DeployBlueprintWizard(props: DeployWizardProps) {
+  // Mounted only while open, so every opening starts clean.
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      {props.open && <WizardBody {...props} />}
+    </Dialog>
+  )
+}
+
+function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
+  const qc = useQueryClient()
+  const sites = useSiteOptions()
+  const { site: workingSite } = useWorkingSite()
+
+  const [pick, setPick] = useState<string | null>(blueprintId ?? null)
+  const [site, setSite] = useState<string | null>(siteId ?? null)
+  const [location, setLocation] = useState<string | null>(null)
+  const [values, setValues] = useState<Record<string, string | boolean>>({})
+  const [step, setStep] = useState<DeployStep>(
+    blueprintId ? "where" : "blueprint"
+  )
+  const [plan, setPlan] = useState<BlueprintPlan | null>(null)
+  const [conflict, setConflict] = useState<string | null>(null)
+  const [done, setDone] = useState<BlueprintDeployResult | null>(null)
+
+  const blueprint = useQuery({
+    queryKey: ["blueprint", pick],
+    queryFn: () => api<Blueprint>(`/api/blueprints/${pick}/`),
+    enabled: !!pick,
+  })
+  const b = blueprint.data?.id === pick ? blueprint.data : undefined
+
+  // Prefill the blueprint's defaults once it is known, and the site: the
+  // page's, else the blueprint's own, else the only one the user may write
+  // to, else the working site, else the only site there is.
+  useEffect(() => {
+    if (b) setValues(initialValues(b.parameters))
+  }, [b])
+  useEffect(() => {
+    if (site) return
+    const working =
+      workingSite && sites.options.some((s) => s.id === workingSite.id)
+        ? workingSite.id
+        : null
+    const fallback =
+      b?.owning_site?.id ??
+      sites.lockedId ??
+      working ??
+      (sites.options.length === 1 ? sites.options[0].id : null)
+    if (fallback) setSite(fallback)
+  }, [site, b, sites.lockedId, sites.options, workingSite])
+
+  const steps = useMemo(() => deploySteps(!!blueprintId, b), [blueprintId, b])
+  const index = steps.indexOf(step)
+
+  const target = () => ({
+    site_id: site,
+    location_id: location,
+    values: valuesToSend(values),
+  })
+
+  const review = useMutation({
+    mutationFn: () =>
+      api<BlueprintPlan>(`/api/blueprints/${pick}/plan/`, {
+        method: "POST",
+        body: JSON.stringify(target()),
+      }),
+    onSuccess: (p) => {
+      setPlan(p)
+      // A setting the server refused: back to the form, the error on its field.
+      const refused = Object.keys(p.value_errors).length > 0
+      setStep(refused && steps.includes("settings") ? "settings" : "review")
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+
+  const apply = useMutation({
+    mutationFn: () =>
+      api<BlueprintDeployResult>(`/api/blueprints/${pick}/deploy/`, {
+        method: "POST",
+        body: JSON.stringify({ ...target(), token: plan?.token ?? "" }),
+      }),
+    onSuccess: (r) => {
+      setDone(r)
+      qc.invalidateQueries({ queryKey: ["blueprints"] })
+      qc.invalidateQueries({ queryKey: ["blueprint", pick] })
+      qc.invalidateQueries({ queryKey: ["blueprint-deployments"] })
+    },
+    onError: (err) => {
+      // Something changed since the review: say what, and show the fresh
+      // review - apply that, or fix what it names.
+      if (err instanceof ApiError && err.status === 409) {
+        const body = err.body as BlueprintConflict
+        setPlan(body.plan)
+        setConflict(body.reason)
+        return
+      }
+      apiErrorToast(err)
+    },
+  })
+
+  const busy = review.isPending || apply.isPending
+  const next = () => {
+    setConflict(null)
+    const following = steps.at(index + 1)
+    if (following === "review") review.mutate()
+    else if (following) setStep(following)
+  }
+  const back = () => {
+    setConflict(null)
+    if (index > 0) setStep(steps[index - 1])
+  }
+
+  const meta = META[step]
+  const siteName = sites.options.find((s) => s.id === site)?.name
+  const blocked =
+    (step === "blueprint" && !pick) ||
+    (step === "where" && !site) ||
+    (step !== "blueprint" && !b)
+
+  return (
+    <DialogContent
+      size="4xl"
+      onInteractOutside={(e) => e.preventDefault()}
+      className="h-[min(40rem,calc(100dvh-2rem))] w-[min(60rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
+    >
+      <div className="grid h-full min-h-0 grid-cols-[13rem_minmax(0,1fr)]">
+        <Rail
+          blueprint={b ? `${b.name} v${b.version}` : undefined}
+          steps={steps}
+          index={done ? steps.length : index}
+          go={(i) => {
+            setConflict(null)
+            setStep(steps[i])
+          }}
+          busy={busy}
+          locked={!!done}
+        />
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <header className="space-y-1 px-6 pt-6 pr-12">
+            <DialogTitle className="text-base font-semibold">
+              {done ? "Deployed" : meta.title}
+            </DialogTitle>
+            <DialogDescription className="text-sm">
+              {done
+                ? `${done.deployment.blueprint_name} at ${done.deployment.site.name}.`
+                : step === "review" && b
+                  ? `${b.name} v${b.version} at ${siteName ?? "the site"}. Nothing is made until you apply.`
+                  : meta.line}
+            </DialogDescription>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {done ? (
+              <DoneStep result={done} onLeave={() => onOpenChange(false)} />
+            ) : step === "blueprint" ? (
+              <BlueprintStep
+                value={pick}
+                siteId={siteId}
+                onChange={(id) => {
+                  setPick(id)
+                  setPlan(null)
+                }}
+                onPicked={(id) => {
+                  setPick(id)
+                  setPlan(null)
+                  setStep("where")
+                }}
+              />
+            ) : blueprint.isError ? (
+              <QueryError error={blueprint.error} />
+            ) : !b ? (
+              <Loading />
+            ) : step === "where" ? (
+              <WhereStep
+                blueprint={b}
+                site={site}
+                setSite={(v) => {
+                  setSite(v)
+                  setLocation(null)
+                }}
+                location={location}
+                setLocation={setLocation}
+              />
+            ) : step === "settings" ? (
+              <SettingsStep
+                params={b.parameters}
+                values={values}
+                setValues={setValues}
+                errors={plan?.value_errors ?? {}}
+              />
+            ) : plan ? (
+              <ReviewStep plan={plan} conflict={conflict} />
+            ) : (
+              <Loading />
+            )}
+          </div>
+          <footer className="flex items-center gap-2 border-t border-border px-6 py-3">
+            {done ? (
+              <div className="ml-auto flex items-center gap-2">
+                <Button variant="outline" size="sm" asChild>
+                  <Link
+                    to="/blueprint-deployments/$id"
+                    params={{ id: done.deployment.id }}
+                    onClick={() => onOpenChange(false)}
+                  >
+                    Open deployment
+                  </Link>
+                </Button>
+                <Button size="sm" onClick={() => onOpenChange(false)}>
+                  Done
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onOpenChange(false)}
+                >
+                  Cancel
+                </Button>
+                <div className="ml-auto flex items-center gap-2">
+                  {index > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={back}
+                    >
+                      Back
+                    </Button>
+                  )}
+                  {step === "review" ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setConflict(null)
+                          review.mutate()
+                        }}
+                      >
+                        {review.isPending ? "Checking…" : "Check again"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!plan?.ok || busy}
+                        onClick={() => apply.mutate()}
+                      >
+                        {apply.isPending ? "Applying…" : "Apply"}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button size="sm" disabled={blocked || busy} onClick={next}>
+                      {review.isPending
+                        ? "Checking…"
+                        : steps[index + 1] === "review"
+                          ? "Review"
+                          : "Continue"}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </footer>
+        </div>
+      </div>
+    </DialogContent>
+  )
+}
+
+function Rail({
+  blueprint,
+  steps,
+  index,
+  go,
+  busy,
+  locked,
+}: {
+  blueprint?: string
+  steps: DeployStep[]
+  index: number
+  go: (i: number) => void
+  busy: boolean
+  locked: boolean
+}) {
+  return (
+    <aside className="flex min-h-0 flex-col border-r border-border bg-muted/40 p-5">
+      <p className="text-sm font-semibold whitespace-nowrap">
+        Deploy a blueprint
+      </p>
+      {blueprint && (
+        <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+          {blueprint}
+        </p>
+      )}
+      <ol className="mt-6 space-y-1" aria-label="Deploy steps">
+        {steps.map((s, i) => {
+          const state =
+            i < index ? "done" : i === index ? "current" : "upcoming"
+          const Icon = META[s].icon
+          return (
+            <li key={s}>
+              <button
+                type="button"
+                // Going back is free; going ahead goes through Continue.
+                disabled={state !== "done" || busy || locked}
+                onClick={() => go(i)}
+                aria-current={state === "current" ? "step" : undefined}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap transition-colors outline-none",
+                  "focus-visible:ring-2 focus-visible:ring-ring",
+                  state === "current" &&
+                    "bg-background font-medium text-foreground ring-1 ring-border",
+                  state === "done" && "text-foreground hover:bg-background/60",
+                  state === "upcoming" && "text-muted-foreground"
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-md border",
+                    state === "done" &&
+                      "border-primary bg-primary text-primary-foreground",
+                    state === "current" && "border-primary text-primary",
+                    state === "upcoming" && "border-border"
+                  )}
+                >
+                  {state === "done" ? (
+                    <Check className="size-3" />
+                  ) : (
+                    <Icon className="size-3" />
+                  )}
+                </span>
+                {META[s].label}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </aside>
+  )
+}
+
+// ─── Steps ──────────────────────────────────────────────────────────────
+
+function BlueprintStep({
+  value,
+  siteId,
+  onChange,
+  onPicked,
+}: {
+  value: string | null
+  siteId?: string
+  onChange: (id: string) => void
+  /** Double-click: pick and go on. */
+  onPicked: (id: string) => void
+}) {
+  const [q, setQ] = useState("")
+  const list = useQuery({
+    queryKey: ["blueprints", "deploy", siteId ?? ""],
+    queryFn: () =>
+      apiAll<Blueprint>(
+        siteId ? `/api/blueprints/?site=${siteId}` : "/api/blueprints/"
+      ),
+  })
+  // One blueprint to choose from: it is chosen.
+  const only = list.data?.results.length === 1 ? list.data.results[0].id : null
+  useEffect(() => {
+    if (only && !value) onChange(only)
+  }, [only, value, onChange])
+  if (list.isLoading) return <Loading />
+  if (list.isError) return <QueryError error={list.error} />
+  const all = list.data?.results ?? []
+  if (all.length === 0)
+    return (
+      <EmptyState title="No blueprints yet">
+        <Link to="/blueprints/new" className="link text-sm">
+          Add a blueprint
+        </Link>
+      </EmptyState>
+    )
+  const needle = q.trim().toLowerCase()
+  const rows = needle
+    ? all.filter(
+        (b) =>
+          b.name.toLowerCase().includes(needle) ||
+          b.description.toLowerCase().includes(needle)
+      )
+    : all
+  return (
+    <div className="space-y-3">
+      {all.length > 6 && (
+        <Input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Filter blueprints…"
+          aria-label="Filter blueprints"
+          autoFocus
+        />
+      )}
+      <div role="radiogroup" aria-label="Blueprints" className="grid gap-2">
+        {rows.map((b) => {
+          const selected = value === b.id
+          return (
+            <button
+              key={b.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(b.id)}
+              onDoubleClick={() => onPicked(b.id)}
+              className={cn(
+                "flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                selected
+                  ? "border-primary bg-muted/50"
+                  : "border-border hover:bg-muted/30"
+              )}
+            >
+              <DraftingCompass className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium">{b.name}</span>
+                  <span className="text-[12px] text-muted-foreground">
+                    v{b.version}
+                  </span>
+                  <LocalityBadge owningSite={b.owning_site} />
+                </div>
+                <div className="text-[12px] text-muted-foreground">
+                  {b.summary_text || "Makes nothing yet"}
+                </div>
+                {b.description && (
+                  <div className="line-clamp-2 text-[12px] text-muted-foreground">
+                    {b.description}
+                  </div>
+                )}
+              </div>
+              {selected && (
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+              )}
+            </button>
+          )
+        })}
+        {rows.length === 0 && (
+          <p className="text-sm text-muted-foreground">No match.</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function WhereStep({
+  blueprint,
+  site,
+  setSite,
+  location,
+  setLocation,
+}: {
+  blueprint: Blueprint
+  site: string | null
+  setSite: (v: string | null) => void
+  location: string | null
+  setLocation: (v: string | null) => void
+}) {
+  const sites = useSiteOptions()
+  const locations = useQuery({
+    queryKey: ["locations", "site", site],
+    queryFn: () =>
+      apiAll<{ id: string; name: string }>(`/api/locations/?site=${site}`),
+    enabled: !!site,
+  })
+  const local = blueprint.owning_site
+  const options = sites.options
+    .filter((s) => !local || s.id === local.id)
+    .map((s) => ({ value: s.id, label: s.name }))
+  return (
+    <div className="max-w-md space-y-4">
+      <FormCombobox
+        label="Site"
+        required
+        value={site}
+        onChange={setSite}
+        options={options}
+        placeholder="Choose a site"
+        disabled={!!site && options.length === 1}
+        hint={local ? `Local to ${local.name}` : undefined}
+        emptyText="No site you may build at"
+      />
+      <FormCombobox
+        label="Location"
+        value={location}
+        onChange={setLocation}
+        options={(locations.data?.results ?? []).map((l) => ({
+          value: l.id,
+          label: l.name,
+        }))}
+        noneLabel="No location"
+        placeholder="No location"
+        disabled={!site}
+      />
+    </div>
+  )
+}
+
+function SettingsStep({
+  params,
+  values,
+  setValues,
+  errors,
+}: {
+  params: BlueprintParameter[]
+  values: Record<string, string | boolean>
+  setValues: (v: Record<string, string | boolean>) => void
+  errors: Record<string, string>
+}) {
+  const set = (name: string, v: string | boolean) =>
+    setValues({ ...values, [name]: v })
+  return (
+    <div className="max-w-md space-y-4">
+      {params.map((p) => (
+        <ParameterField
+          key={p.name}
+          param={p}
+          value={values[p.name] ?? (p.type === "boolean" ? false : "")}
+          onChange={(v) => set(p.name, v)}
+          error={localError(p, values[p.name]) ?? errors[p.name]}
+        />
+      ))}
+    </div>
+  )
+}
+
+function ParameterField({
+  param: p,
+  value,
+  onChange,
+  error,
+}: {
+  param: BlueprintParameter
+  value: string | boolean
+  onChange: (v: string | boolean) => void
+  error?: string
+}) {
+  const hint = p.help || undefined
+  if (p.type === "boolean")
+    return (
+      <FormCheckbox
+        label={p.label}
+        checked={value === true}
+        onChange={(c: boolean) => onChange(c)}
+        hint={hint}
+      />
+    )
+  if (p.type === "choice")
+    return (
+      <FormSelect
+        label={p.label}
+        required={p.required}
+        value={(value as string) || null}
+        onChange={(v) => onChange(v ?? "")}
+        options={(p.choices ?? []).map((c) => ({ value: c, label: c }))}
+        hint={hint}
+        error={error}
+      />
+    )
+  if (p.type === "object")
+    return (
+      <ObjectParameter
+        param={p}
+        value={value as string}
+        onChange={onChange}
+        error={error}
+      />
+    )
+  return (
+    <FormText
+      label={p.label}
+      required={p.required}
+      value={value as string}
+      onChange={onChange}
+      type={p.type === "integer" ? "number" : "text"}
+      min={p.min ?? undefined}
+      max={p.max ?? undefined}
+      mono={p.type === "prefix" || p.type === "ip"}
+      placeholder={
+        p.type === "prefix"
+          ? "10.0.0.0/24"
+          : p.type === "ip"
+            ? "10.0.0.1/24"
+            : undefined
+      }
+      hint={hint}
+      error={error}
+    />
+  )
+}
+
+function ObjectParameter({
+  param: p,
+  value,
+  onChange,
+  error,
+}: {
+  param: BlueprintParameter
+  value: string
+  onChange: (v: string) => void
+  error?: string
+}) {
+  const endpoint = p.object ? OBJECT_ENDPOINTS[p.object] : undefined
+  const rows = useQuery({
+    queryKey: ["blueprint-object-options", p.object],
+    queryFn: () => apiAll<CatalogRow>(endpoint as string),
+    enabled: !!endpoint,
+    staleTime: 5 * 60_000,
+  })
+  return (
+    <FormCombobox
+      label={p.label}
+      required
+      value={value || null}
+      onChange={(v) => onChange(v ?? "")}
+      options={(rows.data?.results ?? []).map((r) => ({
+        value: r.id,
+        label: rowLabel(r),
+      }))}
+      placeholder="Choose…"
+      hint={p.help || undefined}
+      error={error}
+    />
+  )
+}
+
+function ReviewStep({
+  plan,
+  conflict,
+}: {
+  plan: BlueprintPlan
+  conflict: string | null
+}) {
+  const problems =
+    plan.errors.length + plan.objects.filter((o) => o.errors.length).length
+  return (
+    <div className="space-y-4">
+      {conflict && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-[13px]"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          <div>
+            <div className="font-medium">{conflict}</div>
+            <div className="text-muted-foreground">
+              {plan.ok
+                ? "Nothing was made. The review below is fresh."
+                : "Nothing was made. Fix what the fresh review below names."}
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center gap-2 text-sm">
+        <span className="font-medium">Makes</span>
+        <span className="text-muted-foreground">
+          {plan.summary_text || "nothing"}
+        </span>
+        {problems > 0 && (
+          <Badge variant="destructive" className="ml-auto">
+            {problems} {problems === 1 ? "problem" : "problems"}
+          </Badge>
+        )}
+      </div>
+      {plan.errors.map((e) => (
+        <p key={`${e.where}${e.message}`} className="text-sm text-destructive">
+          {e.where}: {e.message}
+        </p>
+      ))}
+      {groupByKind(plan.objects).map(([kind, rows]) => (
+        <section key={kind} className="space-y-1.5">
+          <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+            {KIND_TITLE[kind] ?? kind} · {rows.length}
+          </h3>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {rows.map((o) => (
+              <li key={o.where} className="px-3 py-2 text-[13px]">
+                <div className="flex items-baseline gap-3">
+                  <span className="font-medium whitespace-nowrap">
+                    {o.name}
+                  </span>
+                  <span className="min-w-0 truncate text-muted-foreground">
+                    {o.detail.map(([k, v]) => `${k} ${v}`).join(" · ")}
+                  </span>
+                </div>
+                {o.errors.map((e) => (
+                  <p key={e} className="mt-0.5 text-[12px] text-destructive">
+                    {e}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function DoneStep({
+  result,
+  onLeave,
+}: {
+  result: BlueprintDeployResult
+  onLeave: () => void
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start gap-3 rounded-lg border border-border p-4">
+        <CircleCheck className="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <div className="space-y-0.5 text-[13px]">
+          <div className="font-medium">Made {result.summary_text}</div>
+          <div className="text-muted-foreground">
+            Change log: “{result.deployment.cause}”
+          </div>
+        </div>
+      </div>
+      {groupByKind(result.objects).map(([kind, rows]) => (
+        <section key={kind} className="space-y-1.5">
+          <h3 className="text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+            {KIND_TITLE[kind] ?? kind} · {rows.length}
+          </h3>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
+            {rows.map((o) => {
+              const route = OBJECT_DETAIL_ROUTES[o.object_type]
+              return route && o.id ? (
+                <Link
+                  key={o.id}
+                  to={route}
+                  params={{ id: o.id }}
+                  onClick={onLeave}
+                  className="link whitespace-nowrap"
+                >
+                  {o.name}
+                </Link>
+              ) : (
+                <span key={o.where} className="whitespace-nowrap">
+                  {o.name}
+                </span>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}

@@ -527,3 +527,44 @@ def can_act_on(user, tenant, slug: str, action: str, obj) -> bool:
         # Belt over row_filter's per-grant fit check: never 500, never open.
         log.warning("RBAC: bad constraint evaluating %s access", slug)
         return False
+
+
+def can_act_at_site(user, tenant, slug: str, action: str, obj, site_id) -> bool:
+    """Whether one grant of ``(slug, action)`` both fits ``obj`` (its row
+    constraints) and reaches ``site_id`` (its site limit, or none).
+
+    For a verb whose site is not the object's own - deploying a blueprint, a
+    catalog row, *at* a site. :func:`can_act_on` reads a grant's sites
+    against the row's own site path, which for a global catalog entry is
+    NULL and never writable; here the limit is read against the site the
+    action happens at, with separation on or off."""
+    if _is_super(user):
+        return True
+    for perm in _granting_perms(user, tenant, slug, action):
+        site_ids = {s.pk for s in perm.sites.all()}
+        if site_ids and site_id not in site_ids:
+            continue
+        c = perm.constraints
+        if not c:
+            return True
+        cons = [c] if isinstance(c, dict) else [d for d in c if isinstance(d, dict)]
+        if cons and object_matches_constraints(obj, cons):
+            return True
+    return False
+
+
+def granted_site_ids(user, tenant, slug: str, action: str):
+    """The sites the grants of ``(slug, action)`` are limited to, read from
+    the grants alone: ``None`` = any site, ``set()`` = not granted."""
+    if _is_super(user):
+        return None
+    perms = _granting_perms(user, tenant, slug, action)
+    if not perms:
+        return set()
+    ids: set = set()
+    for perm in perms:
+        sids = {s.pk for s in perm.sites.all()}
+        if not sids:
+            return None
+        ids |= sids
+    return ids

@@ -1,0 +1,224 @@
+---
+icon: lucide/drafting-compass
+---
+
+# Blueprints
+
+A blueprint describes a site's worth of racks, devices, interfaces,
+cabling, VLANs, prefixes and IP addresses once, with a few settings. You
+deploy it at a site, and it makes all of it in one go: all or nothing,
+recorded as one deployment, every change log entry saying which blueprint
+made it.
+
+Blueprints live under **Organization → Work → Blueprints**. A blueprint is
+global to the tenant, or local to one site, like other
+[catalogs](../access/site-separation.md#local-vs-global-catalog-entries).
+
+!!! note "Stage 1"
+    This is the first stage of blueprints (#542). A blueprint makes new
+    objects at one site. It does not yet look up or change existing
+    objects, hand out free addresses, or remove what it made. See
+    [What comes later](#what-comes-later).
+
+## Writing a blueprint
+
+**Add blueprint** opens a form with a name, a description and the YAML body.
+The body is checked as you type: a problem is underlined on its line, and
+under the editor the form says what the blueprint makes (*Makes 1 rack ·
+2 devices · asks 3 settings*). Saving runs the same check.
+
+Every save that changes the body raises the version (*v1*, *v2*, …). Each
+deployment keeps a copy of the body it used, so changing or deleting a
+blueprint never changes what a deployment says it did.
+
+The body has two parts: `parameters`, the settings the person deploying
+fills in, and `objects`, what to make, in order.
+
+```yaml
+parameters:
+  code:     {type: text, label: Site code, required: true, pattern: "[A-Z]{3}"}
+  switches: {type: integer, label: Access switches, default: 2, min: 1, max: 8}
+  model:    {type: object, object: devicetype, label: Switch model}
+  mgmt:     {type: prefix, label: Management prefix, default: 10.0.0.0/24}
+  gw:       {type: ip, label: Switch 1 address, default: 10.0.0.10/24}
+  uplinks:  {type: boolean, label: Cable the uplinks, default: true}
+
+objects:
+  - rack: {ref: r1, name: "{{ code }}-R1", role: network, u_height: 42}
+  - device:
+      ref: "sw{{ index }}"
+      count: "{{ switches }}"
+      name: "{{ code }}-SW{{ index:02 }}"
+      device_type: "{{ model }}"
+      role: access-switch
+      rack: r1
+      position: "{{ index }}"
+      face: front
+  - interface: {device: sw1, name: Vlan10, type: virtual}
+  - cable:
+      when: "{{ uplinks }}"
+      a: {device: sw1, port: Gi1/0/48}
+      b: {device: sw2, port: Gi1/0/48}
+      type: cat6
+  - vlan: {ref: users, vid: 10, name: users}
+  - prefix: {ref: mgmt, prefix: "{{ mgmt }}", vlan: users}
+  - ip: {address: "{{ gw }}", prefix: mgmt, interface: {device: sw1, name: Vlan10}}
+```
+
+### Parameters
+
+Each parameter has a `type`, and optionally `label`, `help`, `default` and
+`required`. At most 50.
+
+| Type | Takes | Extra keys |
+|---|---|---|
+| `text` | any text | `min_length`, `max_length`, `pattern` (the whole value must match) |
+| `integer` | a whole number | `min`, `max` |
+| `boolean` | yes or no (default no) | |
+| `choice` | one of a list | `choices` |
+| `prefix` | a prefix, `10.0.0.0/24` | |
+| `ip` | an address with its mask, `10.0.0.1/24` | |
+| `object` | a catalog row | `object`: `devicetype`, `devicerole`, `platform`, `rackrole`, `racktype`, `vlangroup` or `vrf` |
+
+An `object` parameter is always required, and offers only the rows the
+person deploying may view, global or local to the target site.
+
+### Objects
+
+Each entry in `objects` is one kind with its fields. A field a kind does not
+know is an error.
+
+| Kind | Fields (required in bold) |
+|---|---|
+| `rack` | **`name`**, `role`, `rack_type`, `status`, `u_height`, `facility_id`, `description` |
+| `device` | **`name`**, **`device_type`**, **`role`**, `platform`, `status`, `rack`, `position`, `face`, `description` |
+| `interface` | **`device`**, **`name`**, **`type`**, `description`, `enabled`, `mtu`, `mgmt_only` |
+| `cable` | **`a`**, **`b`**, `type`, `status`, `color`, `length`, `length_unit`, `label`, `description` |
+| `vlan` | **`vid`**, **`name`**, `group`, `status`, `description` |
+| `prefix` | **`prefix`**, `vrf`, `vlan`, `status`, `description` |
+| `ip` | **`address`**, `prefix`, `interface`, `status`, `role`, `dns_name`, `description` |
+
+- **`ref`** names an entry so later entries can point at it: a device's
+  `rack`, an interface's `device`, a prefix's `vlan`, an address's `prefix`,
+  and cable ends. Refs are unique in the blueprint. In stage 1 they point
+  only at objects the blueprint makes itself.
+- **Catalog fields** (device type, role, platform, status, rack role and
+  type, VLAN group, VRF, IP role) take an `object` parameter, or a slug - a
+  device type's model, a VRF's or rack type's name. It must match exactly
+  one row the person deploying may view, global or local to the site.
+- **Cable ends** are `{device: <ref>, port: <name>}`, with `kind` when the
+  port is not an interface (`front_port`, `rear_port`, `console_port`,
+  `console_server_port`, `power_port`, `power_outlet`). The port can come
+  from the device type's templates or from an `interface` entry.
+- **An IP address** sits in a prefix the blueprint makes: the one its
+  `prefix` names, or else the most specific one that holds it. If the
+  site's gateway policy adds a gateway address to new prefixes, leave that
+  address out.
+- **`count`** (0 to 128) repeats an entry, with `{{ index }}` counting from 1.
+  **`when: "{{ flag }}"`** or `"{{ not flag }}"` keeps or drops an entry.
+- Devices get their interfaces and other ports from their device type, as
+  on the Add device form.
+
+A blueprint makes at most 500 objects. The body is at most 64 KB.
+
+### Placeholders
+
+`{{ name }}` puts a parameter in. `{{ name.name }}` and `{{ name.slug }}`
+read an object parameter; `{{ site.name }}` and `{{ location.name }}` are the
+target; `{{ index:02 }}` pads the counter to two digits. A field that is just
+one placeholder keeps the value's type, so `position: "{{ index }}"` is a
+number. Nothing else is evaluated: there are no expressions, filters or
+loops, and an unknown name is an error.
+
+The YAML is read safely: anchors, aliases and tagged values are refused.
+
+## Deploying
+
+**Deploy blueprint** is on the Blueprints list, on a blueprint's page, on the
+Blueprint deployments list, and on a site's page. The wizard leaves out any
+step with nothing to ask:
+
+1. **Blueprint** - which one. Skipped when opened from a blueprint.
+2. **Where** - the site, and optionally a location. It is filled in from the
+   page you came from, a local blueprint's own site, your only site, or your
+   working site.
+3. **Settings** - the parameters, filled in with their defaults. Skipped
+   when the blueprint has none.
+4. **Review** - every object that will be made, grouped by kind, with what
+   it will be: a device's type, role and rack position, a cable's two ends.
+   A problem is shown on the object it belongs to. Nothing has been made
+   yet.
+
+**Apply** makes everything. The last screen links to each object made and
+to the deployment.
+
+The review is a real dry run: each object goes through the same checks as
+adding it by hand - your rights on that kind of object at that site, its
+form's rules, unique names, rack space - and then everything is undone.
+Apply runs the same steps again and keeps them.
+
+### When something changed
+
+Apply only goes through if nothing the review read has changed since: the
+blueprint, the values, the site and location, and every catalog row it uses.
+If something did, or an object fails on the way, nothing is made: the wizard
+says what changed and shows the fresh review. Apply that one, or go back and
+fix what it names. **Check again** reviews anew at any time.
+
+## Deployments
+
+**Blueprint deployments** (from the Blueprints list, or a blueprint's
+Deployments tab) lists each deployment: the blueprint and version, the site,
+what it made, who and when. A deployment's page shows its settings, links to
+every object it made (an object since deleted is marked so; one you may not
+view is not named), and the YAML it used.
+
+Every change log entry written by a deployment reads *Deployed from blueprint
+Branch v3 (deployment #12)*.
+
+## Permissions
+
+| To | Needs |
+|---|---|
+| See blueprints | *view* on **Blueprints** |
+| Add, edit, delete | *add*, *change*, *delete* on **Blueprints** |
+| Deploy | *deploy* on **Blueprints**, and *add* on each kind of object the blueprint makes, at the target site |
+| See deployments | *view* on **Blueprint deployments** (limited to their sites) |
+
+**Deploy** is its own verb: *change* does not imply it, and no built-in
+group holds it. A *deploy* grant limited to sites deploys only there,
+whether or not [site separation](../access/site-separation.md) is on.
+
+A local blueprint deploys only at its own site. Make it global with
+**Promote to global** to use it elsewhere.
+
+To let a site's local IT deploy the head office's blueprints at their own
+site, give their group a grant with *deploy* on **Blueprints**, limited to
+that site. Their site role already lets them add racks, devices, VLANs,
+prefixes and addresses there; cables are not in site roles, so add *add* on
+**Cables** for blueprints that cable.
+
+Site roles gain *view* on deployments at their sites, and site viewers and
+the catalog view of site editors gain *view* on blueprints (0.22).
+
+## API
+
+| Endpoint | |
+|---|---|
+| `GET/POST /api/blueprints/` | List (`?search=`, `?site=` for the ones usable there) and add |
+| `GET/PATCH/DELETE /api/blueprints/<id>/` | One blueprint |
+| `POST /api/blueprints/check/` | `{body}` → parameters, summary and problems, without saving |
+| `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values}` → the review and its `token` |
+| `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
+| `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?search=`); read only |
+
+## What comes later
+
+Stage 1 makes new objects at one site. Later stages are planned to add:
+
+- next-free prefixes, addresses and VLAN IDs, and a step to pick them;
+- using existing objects (a core switch to cable to, a site's VRF);
+- removing what a deployment made, and adopting existing objects;
+- staging a deployment as a planned change;
+- a visual builder, saving a site as a blueprint, version history;
+- comparing a site with the blueprint it was built from.
