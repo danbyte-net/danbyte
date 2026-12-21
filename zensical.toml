@@ -60,6 +60,7 @@ nav = [
     "dcim/index.md",
     { "Devices"           = "dcim/devices.md" },
     { "Virtual chassis"   = "dcim/virtual-chassis.md" },
+    { "Stations"          = "dcim/stations.md" },
     { "Device catalog"    = "dcim/device-catalog.md" },
     { "3D model packs"    = "dcim/model-packs.md" },
     { "Pluggables"        = "dcim/pluggables.md" },

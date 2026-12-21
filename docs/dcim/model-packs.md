@@ -1845,6 +1845,7 @@ rule for changes made here as the templates:
 | `links` | link documents on the **Documents** tab | link documents on the **Documents** tab | kept in the record | kept in the record |
 | `summary` | the description, while it is empty | the description, while it is empty | the description, while it is empty | kept in the record |
 | `stackable` | `true` or `false`: whether the type is a [stack member](#stack-members), over what its ports say | kept in the record | kept in the record | kept in the record |
+| `io` | `{di, dq, ai, aq, voltage}`: the type's [station](stations.md) I/O while it has none of its own | kept in the record | kept in the record | kept in the record |
 | `category`, `family`, `roles`, `sources` | kept in the record | kept in the record | kept in the record | kept in the record |
 
 Only device types have lifecycle fields; device and module types have a

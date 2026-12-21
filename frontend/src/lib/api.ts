@@ -1890,6 +1890,10 @@ export interface DeviceType extends LifecycleInfo {
   din_rail_mm: number | null
   /** Rack ears and where they fit (api.rack_mount); null = not recorded. */
   rack_mount?: RackMountBlock | null
+  /** A PLC module's channels (#570); null = none of its own. */
+  io?: StationIo | null
+  /** Its own channels, else its model pack's, with the printed summary. */
+  io_effective?: (StationIo & { summary: string }) | null
   tags: Tag[]
   custom_fields: Record<string, unknown>
   device_count: number
@@ -1986,6 +1990,7 @@ export interface DeviceTypeWritePayload {
   din_profiles?: DinProfile[]
   din_rail_mm?: number | null
   rack_mount?: RackMountBlock | null
+  io?: StationIo | null
   release_date?: string | null
   end_of_sale?: string | null
   end_of_security_updates?: string | null
@@ -2409,6 +2414,9 @@ export interface Device {
   } | null
   vc_position: number | null
   vc_priority: number | null
+  /** The PLC station it is a module of (#570). */
+  station?: DeviceStationRef | null
+  station_slot?: number | null
   config_template: {
     own: { id: string; name: string } | null
     resolved: { id: string; name: string } | null
@@ -2542,6 +2550,8 @@ export interface DeviceWritePayload {
   virtual_chassis_id?: string | null
   vc_position?: number | null
   vc_priority?: number | null
+  station_id?: string | null
+  station_slot?: number | null
   config_template_id?: string | null
   local_context_data?: Record<string, unknown> | null
   topology_card?: string[] | null
@@ -14510,6 +14520,106 @@ export interface VirtualChassisWritePayload {
   comments?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
+}
+
+// ─── PLC stations (#570) ─────────────────────────────────────────────────
+
+/** A PLC module's channels: digital/analog inputs and outputs, voltage. */
+export interface StationIo {
+  di?: number
+  dq?: number
+  ai?: number
+  aq?: number
+  voltage?: string
+}
+
+/** A device's station, as its own row carries it. */
+export interface DeviceStationRef {
+  id: string
+  name: string
+  slot: number | null
+  is_controller: boolean
+}
+
+/** One slot of a station, as the station's detail lists it. */
+export interface StationMember {
+  id: string
+  name: string
+  slot: number
+  is_controller: boolean
+  device_type: {
+    id: string
+    name: string
+    part_number: string
+    width_mm: number | null
+    io: StationIo | null
+    io_summary: string
+  } | null
+  role: { id: string; name: string; color: string } | null
+  status: StatusMini | null
+  serial_number: string
+  software_version: string
+  cabinet: { id: string; name: string } | null
+  din_rail: { id: string; label: string } | null
+  din_offset_mm: number | null
+}
+
+/** How the members' placement agrees with their slots. */
+export interface StationLayout {
+  /** Members on a rail. */
+  placed: number
+  /** Rails and cabinets they are spread over. */
+  rails: number
+  cabinets: number
+  /** Members off any rail while others are on one. */
+  loose: number
+  /** Left to right on the rail is slot order. */
+  order: boolean
+  /** The one rail they share, when they share one. */
+  rail: {
+    id: string
+    label: string
+    cabinet_id: string
+    profile: DinProfile
+  } | null
+}
+
+export interface Station {
+  id: string
+  numid: number | null
+  name: string
+  controller: { id: string; name: string; slot: number | null } | null
+  first_slot: 0 | 1
+  site: { id: string; name: string } | null
+  /** Detail only (null on the list). */
+  members: StationMember[] | null
+  member_count: number
+  layout: StationLayout | null
+  description: string
+  comments: string
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface StationWritePayload {
+  name?: string
+  controller_id?: string
+  controller_slot?: number
+  first_slot?: 0 | 1
+  description?: string
+  comments?: string
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** What "Add module" answers: the new device, and whether it went on the
+ * station's rail (`note` says why not). */
+export interface StationAddModuleResult {
+  device: { id: string; name: string; slot: number }
+  placed: boolean
+  note: string
 }
 
 // ─── L2VPN (EVPN / VXLAN / VPWS overlays) ────────────────────────────────

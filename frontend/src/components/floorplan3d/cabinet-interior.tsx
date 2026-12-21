@@ -206,9 +206,12 @@ export function CabinetInterior({
   onPortMenu,
   onDeviceMenu,
   onLegend,
+  only,
 }: {
   cabinetId: string
   box: CabinetBoxM
+  /** Draw only these devices - a PLC station's modules (#570). */
+  only?: ReadonlySet<string>
   /** Its share of the room's model budget: its tile id (default: the
    * cabinet's id). */
   owner?: string
@@ -254,7 +257,11 @@ export function CabinetInterior({
     queryFn: () => api<Cabinet>(`/api/cabinets/${cabinetId}/`),
   })
   const devices = useCabinetDevices(cabinetId)
-  const rows = devices.data?.results
+  const all = devices.data?.results
+  const rows = useMemo(
+    () => (only && all ? all.filter((d) => only.has(d.id)) : all),
+    [all, only]
+  )
   const typeIds = useMemo(
     () =>
       [

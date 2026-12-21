@@ -167,7 +167,10 @@ Open any device to see its detail page. A slim header shows the name, status,
 tags, and description; below it is a row of tabs. If the device is a member of
 a switch stack, a **Stack** badge in the header (name, position, master) links
 to its [virtual chassis](virtual-chassis.md) - membership is set in the
-**Stack membership** section of the device's edit form.
+**Stack membership** section of the device's edit form. A module of a PLC
+[station](stations.md) shows **Slot N of <station>** there instead, and a
+**Station** card on the Overview; the edit form's **Station** section sets
+it.
 
 The tab you're on is part of the URL (`?tab=components`), and so is the
 **sub-tab** inside the Components tab (`?sub=power`). So

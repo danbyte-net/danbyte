@@ -3844,6 +3844,15 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
             elif imagery == "faceplate":
                 # A drawn faceplate, not a photo - what the port map renders.
                 qs = qs.exclude(faceplate=None).exclude(faceplate={})
+            # Types that mount on a DIN rail of this profile: a station's
+            # "Add module" offers the ones its rail takes (#570).
+            profile = self.request.query_params.get("din_profile")
+            if profile:
+                from .model_pack import DIN_PROFILES
+
+                if profile not in DIN_PROFILES:
+                    raise ValidationError({"din_profile": f"One of {', '.join(DIN_PROFILES)}."})
+                qs = qs.filter(din_profiles__contains=[profile])
         return qs.annotate(device_count_annotated=_visible_n(self, "device"))
 
     def perform_create(self, serializer):

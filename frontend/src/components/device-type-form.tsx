@@ -10,6 +10,7 @@ import {
   type DinProfile,
   type ManufacturerOption,
   type PlatformOption,
+  type StationIo,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { DIN_PROFILES, PROFILE_LABELS } from "@/lib/din-geometry"
@@ -50,6 +51,49 @@ export interface DeviceTypeFormProps {
   clone?: Partial<DeviceType>
   onSaved: (d: DeviceType) => void
   onCancel: () => void
+}
+
+// ─── I/O counts, as a PLC module's catalog lists them (#570) ───────────────
+
+const IO_COUNTS = [
+  ["di", "DI"],
+  ["dq", "DQ"],
+  ["ai", "AI"],
+  ["aq", "AQ"],
+] as const
+
+type IoDraft = Record<"di" | "dq" | "ai" | "aq" | "voltage", string>
+
+function ioDraft(io: StationIo | null | undefined): IoDraft {
+  const n = (v?: number) => (v ? String(v) : "")
+  return {
+    di: n(io?.di),
+    dq: n(io?.dq),
+    ai: n(io?.ai),
+    aq: n(io?.aq),
+    voltage: io?.voltage ?? "",
+  }
+}
+
+/** The draft as the API takes it: blanks and zeros dropped, null if empty. */
+function ioPayload(d: IoDraft): StationIo | null {
+  const out: StationIo = {}
+  for (const [key] of IO_COUNTS) {
+    const v = Number(d[key])
+    if (d[key].trim() !== "" && Number.isFinite(v) && v > 0) out[key] = v
+  }
+  if (d.voltage.trim()) out.voltage = d.voltage.trim()
+  return Object.keys(out).length ? out : null
+}
+
+/** The pack's count, shown faintly while the type has none of its own. */
+function packIo(
+  src: Pick<DeviceType, "io" | "io_effective"> | null | undefined,
+  key: "di" | "dq" | "ai" | "aq"
+): string {
+  if (src?.io) return ""
+  const v = src?.io_effective?.[key]
+  return v ? String(v) : ""
 }
 
 export function DeviceTypeForm({
@@ -115,6 +159,7 @@ export function DeviceTypeForm({
   const [rackMount, setRackMount] = useState(() =>
     rackMountDraft(src?.rack_mount)
   )
+  const [io, setIo] = useState<IoDraft>(() => ioDraft(src?.io))
   const [tagIds, setTagIds] = useState<number[]>(
     src?.tags?.map((t) => t.id) ?? []
   )
@@ -152,6 +197,7 @@ export function DeviceTypeForm({
     setDinProfiles(deviceType.din_profiles)
     setDinRailMm(mmText(deviceType.din_rail_mm))
     setRackMount(rackMountDraft(deviceType.rack_mount))
+    setIo(ioDraft(deviceType.io))
     setTagIds(deviceType.tags.map((t) => t.id))
     setCustomFields(deviceType.custom_fields ?? {})
     setLifecycle(lifecycleFormValue(deviceType))
@@ -198,6 +244,7 @@ export function DeviceTypeForm({
         din_profiles: DIN_PROFILES.filter((p) => dinProfiles.includes(p)),
         din_rail_mm: mmOrNull(dinRailMm),
         rack_mount: rackMountPayload(rackMount),
+        io: ioPayload(io),
         tag_ids: tagIds,
         custom_fields: customFields,
         ...lifecyclePayload(lifecycle),
@@ -345,6 +392,33 @@ export function DeviceTypeForm({
               />
             </div>
           </FormSection>
+
+          {(dinProfiles.length > 0 || ioPayload(io) != null) && (
+            <FormSection title="I/O" card>
+              <div className="grid gap-3 @md:grid-cols-5">
+                {IO_COUNTS.map(([key, label]) => (
+                  <FormText
+                    key={key}
+                    label={label}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={1024}
+                    value={io[key]}
+                    onChange={(v) => setIo((cur) => ({ ...cur, [key]: v }))}
+                    placeholder={packIo(src, key)}
+                    error={fieldErrors.io}
+                  />
+                ))}
+                <FormText
+                  label="Voltage"
+                  value={io.voltage}
+                  onChange={(v) => setIo((cur) => ({ ...cur, voltage: v }))}
+                  placeholder={src?.io_effective?.voltage ?? "24 V DC"}
+                />
+              </div>
+            </FormSection>
+          )}
 
           <RackMountFields
             value={rackMount}

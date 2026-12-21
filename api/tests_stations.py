@@ -477,3 +477,11 @@ class StationRegistryTests(StationTestCase):
         from customization.object_registry import _REFERENCE
 
         self.assertEqual(_REFERENCE["station"].app_model, "api.Station")
+
+    def test_device_types_filter_by_rail_profile(self):
+        rows = self.client.get("/api/device-types/?din_profile=s7-1500").json()["results"]
+        self.assertEqual(sorted(r["name"] for r in rows),
+                         ["CPU 1515-2 PN", "DI 32x24VDC HF", "PM 1507"])
+        self.assertEqual(self.client.get("/api/device-types/?din_profile=x").status_code, 400)
+        picker = self.client.get("/api/device-types/?picker=1&din_profile=s7-1500").json()
+        self.assertEqual(len(picker["results"]), 3)

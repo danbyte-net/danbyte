@@ -138,6 +138,8 @@ export function CabinetMesh({
   onLegend,
   leds,
   budget,
+  only,
+  doorless = false,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -153,6 +155,10 @@ export function CabinetMesh({
   attention?: [number, number, number] | null
   /** The door stands open and the insides show. */
   doorOpen?: boolean
+  /** Draw only these devices inside - a PLC station's modules (#570). */
+  only?: ReadonlySet<string>
+  /** No door at all: the insides shown as on the plate. */
+  doorless?: boolean
   /** The device inside drawn as selected. */
   selectedDeviceId?: string | null
   /** The port picked on a device inside: the device and the marker. */
@@ -422,7 +428,11 @@ export function CabinetMesh({
           ))}
           {/* The door turns about its hinge line; it hangs from there
               toward the free edge, its face on the front plane. */}
-          <group ref={doorRef} position={[hingeX, 0, hingeZ]}>
+          <group
+            ref={doorRef}
+            position={[hingeX, 0, hingeZ]}
+            visible={!doorless}
+          >
             <mesh
               position={[-width / 2, height / 2, CABINET_DOOR_M / 2]}
               castShadow={!xray}
@@ -462,6 +472,7 @@ export function CabinetMesh({
               }
               onDeviceMenu={onDeviceMenu}
               onLegend={onLegend}
+              only={only}
             />
           </group>
         </>

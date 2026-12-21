@@ -101,6 +101,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SiteMapRouteImport } from './routes/site-map'
 import { Route as SitesRouteImport } from './routes/sites'
 import { Route as StaticRoutesRouteImport } from './routes/static-routes'
+import { Route as StationsRouteImport } from './routes/stations'
 import { Route as StatusesRouteImport } from './routes/statuses'
 import { Route as SupportContractsRouteImport } from './routes/support-contracts'
 import { Route as TagsRouteImport } from './routes/tags'
@@ -458,6 +459,9 @@ import { Route as SitesNewRouteImport } from './routes/sites.new'
 import { Route as StaticRoutesIndexRouteImport } from './routes/static-routes.index'
 import { Route as StaticRoutesIdRouteImport } from './routes/static-routes.$id'
 import { Route as StaticRoutesNewRouteImport } from './routes/static-routes.new'
+import { Route as StationsIndexRouteImport } from './routes/stations.index'
+import { Route as StationsIdRouteImport } from './routes/stations.$id'
+import { Route as StationsNewRouteImport } from './routes/stations.new'
 import { Route as StatusesIndexRouteImport } from './routes/statuses.index'
 import { Route as StatusesIdRouteImport } from './routes/statuses.$id'
 import { Route as StatusesNewRouteImport } from './routes/statuses.new'
@@ -621,6 +625,7 @@ import { Route as SettingsVulnerabilitiesSyncRouteImport } from './routes/settin
 import { Route as SilencesIdEditRouteImport } from './routes/silences.$id_.edit'
 import { Route as SitesIdEditRouteImport } from './routes/sites.$id_.edit'
 import { Route as StaticRoutesIdEditRouteImport } from './routes/static-routes.$id_.edit'
+import { Route as StationsIdEditRouteImport } from './routes/stations.$id_.edit'
 import { Route as StatusesIdEditRouteImport } from './routes/statuses.$id_.edit'
 import { Route as SupportContractsIdEditRouteImport } from './routes/support-contracts.$id_.edit'
 import { Route as TagsIdEditRouteImport } from './routes/tags.$id_.edit'
@@ -1105,6 +1110,11 @@ const SitesRoute = SitesRouteImport.update({
 const StaticRoutesRoute = StaticRoutesRouteImport.update({
   id: '/static-routes',
   path: '/static-routes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StationsRoute = StationsRouteImport.update({
+  id: '/stations',
+  path: '/stations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatusesRoute = StatusesRouteImport.update({
@@ -2895,6 +2905,21 @@ const StaticRoutesNewRoute = StaticRoutesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => StaticRoutesRoute,
 } as any)
+const StationsIndexRoute = StationsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => StationsRoute,
+} as any)
+const StationsIdRoute = StationsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => StationsRoute,
+} as any)
+const StationsNewRoute = StationsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => StationsRoute,
+} as any)
 const StatusesIndexRoute = StatusesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3713,6 +3738,11 @@ const StaticRoutesIdEditRoute = StaticRoutesIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => StaticRoutesRoute,
 } as any)
+const StationsIdEditRoute = StationsIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => StationsRoute,
+} as any)
 const StatusesIdEditRoute = StatusesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3938,6 +3968,7 @@ export interface FileRoutesByFullPath {
   '/site-map': typeof SiteMapRoute
   '/sites': typeof SitesRouteWithChildren
   '/static-routes': typeof StaticRoutesRouteWithChildren
+  '/stations': typeof StationsRouteWithChildren
   '/statuses': typeof StatusesRouteWithChildren
   '/support-contracts': typeof SupportContractsRouteWithChildren
   '/tags': typeof TagsRouteWithChildren
@@ -4183,6 +4214,8 @@ export interface FileRoutesByFullPath {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
@@ -4334,6 +4367,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
   '/static-routes/': typeof StaticRoutesIndexRoute
+  '/stations/': typeof StationsIndexRoute
   '/statuses/': typeof StatusesIndexRoute
   '/support-contracts/': typeof SupportContractsIndexRoute
   '/tags/': typeof TagsIndexRoute
@@ -4456,6 +4490,7 @@ export interface FileRoutesByFullPath {
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
   '/static-routes/$id/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
@@ -4739,6 +4774,8 @@ export interface FileRoutesByTo {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
@@ -4890,6 +4927,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsIndexRoute
   '/sites': typeof SitesIndexRoute
   '/static-routes': typeof StaticRoutesIndexRoute
+  '/stations': typeof StationsIndexRoute
   '/statuses': typeof StatusesIndexRoute
   '/support-contracts': typeof SupportContractsIndexRoute
   '/tags': typeof TagsIndexRoute
@@ -5012,6 +5050,7 @@ export interface FileRoutesByTo {
   '/silences/$id/edit': typeof SilencesIdEditRoute
   '/sites/$id/edit': typeof SitesIdEditRoute
   '/static-routes/$id/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id/edit': typeof StationsIdEditRoute
   '/statuses/$id/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id/edit': typeof SupportContractsIdEditRoute
   '/tags/$id/edit': typeof TagsIdEditRoute
@@ -5134,6 +5173,7 @@ export interface FileRoutesById {
   '/site-map': typeof SiteMapRoute
   '/sites': typeof SitesRouteWithChildren
   '/static-routes': typeof StaticRoutesRouteWithChildren
+  '/stations': typeof StationsRouteWithChildren
   '/statuses': typeof StatusesRouteWithChildren
   '/support-contracts': typeof SupportContractsRouteWithChildren
   '/tags': typeof TagsRouteWithChildren
@@ -5379,6 +5419,8 @@ export interface FileRoutesById {
   '/sites/new': typeof SitesNewRoute
   '/static-routes/$id': typeof StaticRoutesIdRoute
   '/static-routes/new': typeof StaticRoutesNewRoute
+  '/stations/$id': typeof StationsIdRoute
+  '/stations/new': typeof StationsNewRoute
   '/statuses/$id': typeof StatusesIdRoute
   '/statuses/new': typeof StatusesNewRoute
   '/support-contracts/$id': typeof SupportContractsIdRoute
@@ -5530,6 +5572,7 @@ export interface FileRoutesById {
   '/settings/': typeof SettingsIndexRoute
   '/sites/': typeof SitesIndexRoute
   '/static-routes/': typeof StaticRoutesIndexRoute
+  '/stations/': typeof StationsIndexRoute
   '/statuses/': typeof StatusesIndexRoute
   '/support-contracts/': typeof SupportContractsIndexRoute
   '/tags/': typeof TagsIndexRoute
@@ -5652,6 +5695,7 @@ export interface FileRoutesById {
   '/silences/$id_/edit': typeof SilencesIdEditRoute
   '/sites/$id_/edit': typeof SitesIdEditRoute
   '/static-routes/$id_/edit': typeof StaticRoutesIdEditRoute
+  '/stations/$id_/edit': typeof StationsIdEditRoute
   '/statuses/$id_/edit': typeof StatusesIdEditRoute
   '/support-contracts/$id_/edit': typeof SupportContractsIdEditRoute
   '/tags/$id_/edit': typeof TagsIdEditRoute
@@ -5775,6 +5819,7 @@ export interface FileRouteTypes {
     | '/site-map'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -6020,6 +6065,8 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
@@ -6171,6 +6218,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/sites/'
     | '/static-routes/'
+    | '/stations/'
     | '/statuses/'
     | '/support-contracts/'
     | '/tags/'
@@ -6293,6 +6341,7 @@ export interface FileRouteTypes {
     | '/silences/$id/edit'
     | '/sites/$id/edit'
     | '/static-routes/$id/edit'
+    | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
     | '/tags/$id/edit'
@@ -6576,6 +6625,8 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
@@ -6727,6 +6778,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -6849,6 +6901,7 @@ export interface FileRouteTypes {
     | '/silences/$id/edit'
     | '/sites/$id/edit'
     | '/static-routes/$id/edit'
+    | '/stations/$id/edit'
     | '/statuses/$id/edit'
     | '/support-contracts/$id/edit'
     | '/tags/$id/edit'
@@ -6970,6 +7023,7 @@ export interface FileRouteTypes {
     | '/site-map'
     | '/sites'
     | '/static-routes'
+    | '/stations'
     | '/statuses'
     | '/support-contracts'
     | '/tags'
@@ -7215,6 +7269,8 @@ export interface FileRouteTypes {
     | '/sites/new'
     | '/static-routes/$id'
     | '/static-routes/new'
+    | '/stations/$id'
+    | '/stations/new'
     | '/statuses/$id'
     | '/statuses/new'
     | '/support-contracts/$id'
@@ -7366,6 +7422,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/sites/'
     | '/static-routes/'
+    | '/stations/'
     | '/statuses/'
     | '/support-contracts/'
     | '/tags/'
@@ -7488,6 +7545,7 @@ export interface FileRouteTypes {
     | '/silences/$id_/edit'
     | '/sites/$id_/edit'
     | '/static-routes/$id_/edit'
+    | '/stations/$id_/edit'
     | '/statuses/$id_/edit'
     | '/support-contracts/$id_/edit'
     | '/tags/$id_/edit'
@@ -7610,6 +7668,7 @@ export interface RootRouteChildren {
   SiteMapRoute: typeof SiteMapRoute
   SitesRoute: typeof SitesRouteWithChildren
   StaticRoutesRoute: typeof StaticRoutesRouteWithChildren
+  StationsRoute: typeof StationsRouteWithChildren
   StatusesRoute: typeof StatusesRouteWithChildren
   SupportContractsRoute: typeof SupportContractsRouteWithChildren
   TagsRoute: typeof TagsRouteWithChildren
@@ -8443,6 +8502,13 @@ declare module '@tanstack/react-router' {
       path: '/static-routes'
       fullPath: '/static-routes'
       preLoaderRoute: typeof StaticRoutesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stations': {
+      id: '/stations'
+      path: '/stations'
+      fullPath: '/stations'
+      preLoaderRoute: typeof StationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/statuses': {
@@ -10944,6 +11010,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaticRoutesNewRouteImport
       parentRoute: typeof StaticRoutesRoute
     }
+    '/stations/': {
+      id: '/stations/'
+      path: '/'
+      fullPath: '/stations/'
+      preLoaderRoute: typeof StationsIndexRouteImport
+      parentRoute: typeof StationsRoute
+    }
+    '/stations/$id': {
+      id: '/stations/$id'
+      path: '/$id'
+      fullPath: '/stations/$id'
+      preLoaderRoute: typeof StationsIdRouteImport
+      parentRoute: typeof StationsRoute
+    }
+    '/stations/new': {
+      id: '/stations/new'
+      path: '/new'
+      fullPath: '/stations/new'
+      preLoaderRoute: typeof StationsNewRouteImport
+      parentRoute: typeof StationsRoute
+    }
     '/statuses/': {
       id: '/statuses/'
       path: '/'
@@ -12084,6 +12171,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/static-routes/$id/edit'
       preLoaderRoute: typeof StaticRoutesIdEditRouteImport
       parentRoute: typeof StaticRoutesRoute
+    }
+    '/stations/$id_/edit': {
+      id: '/stations/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/stations/$id/edit'
+      preLoaderRoute: typeof StationsIdEditRouteImport
+      parentRoute: typeof StationsRoute
     }
     '/statuses/$id_/edit': {
       id: '/statuses/$id_/edit'
@@ -13502,6 +13596,24 @@ const StaticRoutesRouteWithChildren = StaticRoutesRoute._addFileChildren(
   StaticRoutesRouteChildren,
 )
 
+interface StationsRouteChildren {
+  StationsIdRoute: typeof StationsIdRoute
+  StationsNewRoute: typeof StationsNewRoute
+  StationsIndexRoute: typeof StationsIndexRoute
+  StationsIdEditRoute: typeof StationsIdEditRoute
+}
+
+const StationsRouteChildren: StationsRouteChildren = {
+  StationsIdRoute: StationsIdRoute,
+  StationsNewRoute: StationsNewRoute,
+  StationsIndexRoute: StationsIndexRoute,
+  StationsIdEditRoute: StationsIdEditRoute,
+}
+
+const StationsRouteWithChildren = StationsRoute._addFileChildren(
+  StationsRouteChildren,
+)
+
 interface StatusesRouteChildren {
   StatusesIdRoute: typeof StatusesIdRoute
   StatusesNewRoute: typeof StatusesNewRoute
@@ -13865,6 +13977,7 @@ const rootRouteChildren: RootRouteChildren = {
   SiteMapRoute: SiteMapRoute,
   SitesRoute: SitesRouteWithChildren,
   StaticRoutesRoute: StaticRoutesRouteWithChildren,
+  StationsRoute: StationsRouteWithChildren,
   StatusesRoute: StatusesRouteWithChildren,
   SupportContractsRoute: SupportContractsRouteWithChildren,
   TagsRoute: TagsRouteWithChildren,

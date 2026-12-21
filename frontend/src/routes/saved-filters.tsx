@@ -185,6 +185,11 @@ const LISTS: Record<
     to: "/tunnel-groups",
     api: "/api/tunnel-groups/",
   },
+  station: {
+    label: "Stations",
+    to: "/stations",
+    api: "/api/stations/",
+  },
   virtualchassis: {
     label: "Virtual chassis",
     to: "/virtual-chassis",
