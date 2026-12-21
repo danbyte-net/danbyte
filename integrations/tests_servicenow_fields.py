@@ -7,13 +7,14 @@ from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
-from api.models import Device
+from api.models import Device, Site
 from audit.models import ChangeLogEntry
+from core.models import DeploymentSettings, Tag, Tenant
 from customization.models import CustomField
 
 # The module, not its classes: a test case imported by name would run here too.
 from . import tests_servicenow_import as imported
-from .models import ServiceNowChange, ServiceNowColumnMap
+from .models import ServiceNowChange, ServiceNowColumnMap, ServiceNowLink
 from .servicenow_custom import convert, guess_type, proposed_key
 from .tests_servicenow import both
 from .tests_servicenow_import import IN_ROOM, NETGEAR, SERVER, ci, sid
@@ -200,8 +201,6 @@ class FieldsApiTests(APITestCase):
         self.assertEqual(CustomField.objects.count(), 3)
 
     def test_save_refuses_bad_columns(self):
-        from core.models import Tenant
-
         theirs = CustomField.objects.create(
             tenant=Tenant.objects.create(name="U", slug="u", org=self.tenant.org),
             key="x", label="X", type="text")
@@ -336,3 +335,194 @@ class FieldSyncTests(imported.Base):
         with self.assertRaises(Refused):
             self.accept()
         self.assertFalse(Device.objects.exists())
+
+
+class TagColumnTests(imported.Base):
+    """A column into tags: one tag per record, found by name or made, and
+    only the tag a column put there is ever swapped."""
+
+    member = imported.ImportApiTests.member
+
+    def setUp(self):
+        super().setUp()
+        ServiceNowColumnMap.objects.create(
+            tenant=self.tenant, connection=self.conn, column="u_env", label="Environment",
+            rule="servicenow", tag_prefix="Env: ")
+
+    def tags(self, device):
+        return sorted(device.tags.values_list("name", flat=True))
+
+    def test_a_new_device_gets_a_new_tag(self):
+        self.run_sync(gear(1, "sw-1"))
+        c = self.change()
+        self.assertEqual(c.detail["values"]["tag:u_env"]["value"], "Env: Production")
+        self.assertTrue(c.detail["values"]["tag:u_env"]["new"])
+        self.assertEqual(self.accept(), "sw-1 added.")
+        d = Device.objects.get()
+        tag = Tag.objects.get(tenant=self.tenant)
+        self.assertEqual((tag.name, tag.slug, tag.color), ("Env: Production", "env-production", ""))
+        self.assertEqual(self.tags(d), ["Env: Production"])
+        self.assertEqual(ServiceNowLink.objects.get().tags, {"u_env": "Env: Production"})
+        self.assertTrue(ChangeLogEntry.objects.filter(
+            object_id=str(tag.pk), cause="ServiceNow sync").exists())
+
+    def test_an_existing_tag_is_found_case_ignored(self):
+        mine = Tag.objects.create(tenant=self.tenant, name="ENV: production", color="#10b981")
+        d = self.device("sw-1")
+        self.linked(1, d)
+        self.run_sync(gear(1, "sw-1"))
+        entry = self.change().detail["entries"][0]
+        self.assertEqual((entry["field"], entry["mode"], entry["label"]),
+                         ("tag:u_env", "fill", "Environment tag"))
+        self.assertEqual(entry["servicenow"]["color"], "#10b981")
+        self.accept()
+        self.assertEqual(list(d.tags.all()), [mine])
+        self.assertEqual(Tag.objects.count(), 1)
+        self.run_sync(gear(1, "sw-1"))
+        self.assertFalse(ServiceNowChange.objects.exists())
+
+    def test_blank_and_dash_are_no_tag(self):
+        for value in ("", "-"):
+            with self.subTest(value=value):
+                ServiceNowChange.objects.all().delete()
+                self.run_sync(gear(1, "sw-1", u_env=both(value, value)))
+                self.assertNotIn("tag:u_env", self.change().detail["values"])
+
+    def test_a_changed_value_swaps_only_the_columns_tag(self):
+        d = self.device("sw-1")
+        self.linked(1, d)
+        self.run_sync(gear(1, "sw-1"))
+        self.accept()
+        d.tags.add(Tag.objects.create(tenant=self.tenant, name="Core"))
+        self.run_sync(gear(1, "sw-1", u_env=both("test", "Test")))
+        entry = self.change().detail["entries"][0]
+        self.assertEqual((entry["mode"], entry["danbyte"]["value"], entry["servicenow"]["value"]),
+                         ("set", "Env: Production", "Env: Test"))
+        self.accept()
+        self.assertEqual(self.tags(d), ["Core", "Env: Test"])
+        self.assertEqual(ServiceNowLink.objects.get().tags, {"u_env": "Env: Test"})
+        # The old tag stays in the tenant; only the device lost it.
+        self.assertTrue(Tag.objects.filter(name="Env: Production").exists())
+
+    def test_a_tag_added_by_hand_is_never_removed(self):
+        d = self.device("sw-1")
+        d.tags.add(Tag.objects.create(tenant=self.tenant, name="Env: Production"))
+        self.linked(1, d)
+        # On the device already by hand: nothing to do, and it is not the column's.
+        self.run_sync(gear(1, "sw-1"))
+        self.assertFalse(ServiceNowChange.objects.exists())
+        self.run_sync(gear(1, "sw-1", u_env=both("test", "Test")))
+        self.assertEqual(self.change().detail["entries"][0]["mode"], "fill")
+        self.accept()
+        self.assertEqual(self.tags(d), ["Env: Production", "Env: Test"])
+        self.run_sync(gear(1, "sw-1", u_env=both("lab", "Lab")))
+        self.accept()
+        self.assertEqual(self.tags(d), ["Env: Lab", "Env: Production"])
+
+    def test_without_the_right_to_add_tags_the_tag_is_skipped(self):
+        d = self.device("sw-1")
+        self.linked(1, d)
+        types = ["servicenowchange", "device", "tag"]
+        user = self.member("editor", {"view": types, "change": types})
+        self.run_sync(gear(1, "sw-1"))
+        done = self.accept(user=user)
+        self.assertIn("Tag Env: Production skipped: you may not add tags.", done)
+        self.assertEqual(self.tags(d), [])
+        self.assertFalse(Tag.objects.exists())
+        self.assertEqual(ServiceNowLink.objects.get().tags, {})
+        # An existing tag needs no such right.
+        Tag.objects.create(tenant=self.tenant, name="Env: Production")
+        self.run_sync(gear(1, "sw-1"))
+        self.accept(user=user)
+        self.assertEqual(self.tags(d), ["Env: Production"])
+
+    def test_a_site_limited_person_makes_no_tenant_wide_tag(self):
+        # Under site separation tags belong to a site or the whole tenant.
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = True
+        dep.save()
+        d = self.device("sw-1")
+        self.linked(1, d)
+        types = ["servicenowchange", "device", "tag"]
+        user = self.member("local", {"view": types, "change": types, "add": ["tag"]},
+                           sites=[self.site])
+        self.run_sync(gear(1, "sw-1"))
+        self.assertIn("outside your permission scope", self.accept(user=user))
+        self.assertFalse(Tag.objects.exists())
+        self.assertEqual(self.tags(d), [])
+
+    def test_another_tenants_tag_is_never_used(self):
+        other = Tenant.objects.create(name="U", slug="u", org=self.tenant.org)
+        theirs = Tag.objects.create(tenant=other, name="Env: Production")
+        elsewhere = Site.objects.create(tenant=self.tenant, name="Aarhus")
+        Tag.objects.create(tenant=self.tenant, name="Env: Test", owning_site=elsewhere)
+        self.run_sync(gear(1, "sw-1"), gear(2, "sw-2", u_env=both("test", "Test")))
+        self.assertTrue(self.change().detail["values"]["tag:u_env"]["new"])
+        self.accept()
+        d = Device.objects.get()
+        mine = d.tags.get()
+        self.assertEqual((mine.tenant, mine.name), (self.tenant, "Env: Production"))
+        self.assertNotEqual(mine.pk, theirs.pk)
+        self.assertFalse(theirs.tagged_items.exists())
+        # Another site's local tag is not put on this site's device.
+        self.assertIn("belongs to another site", self.accept(2))
+        self.assertEqual(self.tags(Device.objects.get(name="sw-2")), [])
+
+    def test_two_columns_into_tags(self):
+        ServiceNowColumnMap.objects.create(
+            tenant=self.tenant, connection=self.conn, column="u_owner", label="Owner",
+            rule="servicenow")
+        self.run_sync(gear(1, "sw-1"))
+        self.accept()
+        self.assertEqual(self.tags(Device.objects.get()), ["Env: Production", "Network"])
+        self.assertEqual(ServiceNowLink.objects.get().tags,
+                         {"u_env": "Env: Production", "u_owner": "Network"})
+
+
+class TagSetupApiTests(APITestCase):
+    setUp = imported.ImportApiTests.setUp
+    _api = imported.ImportApiTests
+    as_, member, call, draft = _api.as_, _api.member, _api.call, _api.draft
+    device, fake = imported.Base.device, imported.Base.fake
+
+    def test_save_and_preview_a_tag_column(self):
+        Tag.objects.create(tenant=self.tenant, name="env: production", color="#10b981")
+        body = self.draft(columns=[
+            {"column": "u_env", "label": "Environment", "tag": True, "prefix": "Env: "},
+            {"column": "u_owner", "label": "Owner", "tag": True}])
+        fake = self.fake(gear(1, "sw-1"), gear(2, "sw-2"),
+                         gear(3, "sw-3", u_env=both("test", "Test")))
+        with CaptureQueriesContext(db) as ctx:
+            r = self.call(fake, "post", "preview/", body)
+        self.assertEqual(r.status_code, 200, r.content)
+        wrote = [q["sql"] for q in ctx if q["sql"].split()[0] in ("INSERT", "UPDATE", "DELETE")]
+        self.assertEqual(wrote, [])
+        data = r.json()
+        plan = {p["column"]: p for p in data["custom_fields"]}
+        self.assertEqual((plan["u_env"]["action"], plan["u_env"]["label"]),
+                         ("tag", "Environment tag"))
+        self.assertEqual(
+            [(t["name"], t["count"], t["new"]) for t in plan["u_env"]["tags"]],
+            [("env: production", 2, False), ("Env: Test", 1, True)])
+        self.assertEqual(plan["u_owner"]["tags"][0]["count"], 3)
+        self.assertTrue(data["may_add_tags"])
+        rows = {x["sys_id"]: x for x in data["rows"]}
+        self.assertIn({"label": "Environment tag", "value": "Env: Test"}, rows[sid(3)]["custom"])
+        self.assertFalse(Tag.objects.filter(name="Env: Test").exists())
+
+        r = self.call(self.fake(), "put", "setup/", body)
+        self.assertEqual(r.status_code, 200, r.content)
+        m = ServiceNowColumnMap.objects.get(column="u_env")
+        self.assertEqual((m.custom_field, m.tag_prefix, m.rule), (None, "Env: ", "servicenow"))
+        got = {c["column"]: c for c in self.client.get(self.base + "setup/").json()["columns"]}
+        self.assertEqual((got["u_env"]["tag"], got["u_env"]["prefix"],
+                          got["u_env"]["custom_field"]), (True, "Env: ", None))
+        self.assertFalse(CustomField.objects.exists())
+
+    def test_a_tag_column_takes_no_field(self):
+        cf = CustomField.objects.create(tenant=self.tenant, key="env", label="Env", type="text")
+        for item in ({"column": "u_env", "tag": True, "custom_field": str(cf.pk)},
+                     {"column": "u_env", "tag": True, "prefix": "x" * 41}):
+            with self.subTest(item=item):
+                r = self.call(self.fake(), "put", "setup/", self.draft(columns=[item]))
+                self.assertEqual(r.status_code, 400, r.content)

@@ -1,12 +1,17 @@
-"""ServiceNow columns as device custom fields.
+"""ServiceNow columns as device custom fields or tags.
 
 The operator ticks columns in the setup's Fields step; each one goes into an
-existing custom field or a new one. Fields are made and changed only through
-the customization app's own serializer and validation. Nothing is removed or
-narrowed: a choice list only grows, and a field only gains devices.
+existing custom field, a new one, or a tag. Fields are made and changed only
+through the customization app's own serializer and validation. Nothing is
+removed or narrowed: a choice list only grows, and a field only gains devices.
 
 A value is ServiceNow's shown text for text, choice and reference columns -
 for a choice that is its label - and the stored value for the others.
+
+A tag column puts one tag per record on its device: the value, after an
+optional prefix. The tag is the tenant's of that name, case ignored, or a new
+one made when the record is accepted. The link remembers which tag the column
+put there, and only that tag is ever swapped for another.
 """
 from __future__ import annotations
 
@@ -19,8 +24,9 @@ from rest_framework import serializers
 from customization.cf_validation import coerce_value
 from customization.models import CustomField
 
+from .models import ServiceNowFieldMap
 from .servicenow_fields import CF_PREFIX as PREFIX
-from .servicenow_fields import FIELDS, cf_text, clean
+from .servicenow_fields import FIELDS, TAG_PREFIX, cf_text, clean, side
 
 MODEL = "device"
 #: Types a new field can have, in the order the step offers them.
@@ -32,6 +38,11 @@ MAX_CHOICES = 200
 #: Values remembered per column that are no choice yet.
 MAX_NEW_CHOICES = 50
 _TEXT_LIMIT = 2000
+#: ``core.Tag.name``.
+TAG_NAME_LIMIT = 100
+TAG_PREFIX_LIMIT = 40
+#: Tag names counted per column for the preview.
+MAX_TAGS_SHOWN = 200
 
 #: Read into device fields already, or what names the record.
 TAKEN = frozenset({c for _label, c in FIELDS.values()} | {"sys_id", "sys_class_name"})
@@ -164,32 +175,53 @@ def suggestions(reads: list[dict], fields: list[CustomField], maps: dict) -> lis
 class ColumnSpec:
     """A column as a run uses it. ``field`` is the custom field - unsaved
     while the setup is a draft that creates it, and with the choices and
-    devices the setup would add."""
+    devices the setup would add. A tag column has no field: ``tag`` is set
+    and ``prefix`` goes in front of each name."""
 
     column: str
     label: str
     rule: str
-    field: CustomField
+    field: CustomField | None
     creating: bool = False
     #: Choices saving would add to an existing field.
     new_choices: list[str] = dc_field(default_factory=list)
     #: Saving would make an existing field apply to devices.
     adds_device: bool = False
+    tag: bool = False
+    prefix: str = ""
 
     @property
     def key(self) -> str:
+        if self.tag:
+            return f"{TAG_PREFIX}{self.column}"
         return f"{PREFIX}{self.field.key}"
+
+    @property
+    def title(self) -> str:
+        """How the column is named in a record's values and the review."""
+        if self.tag:
+            return f"{self.label or self.column} tag"
+        return self.field.label
+
+
+def tag_spec(column: str, label: str, prefix: str) -> ColumnSpec:
+    # A tag is only ever added or swapped: ServiceNow's value is always used.
+    return ColumnSpec(column, label, ServiceNowFieldMap.TAKE, None, tag=True,
+                      prefix=prefix)
 
 
 def stored_specs(conn) -> list[ColumnSpec]:
     return [
-        ColumnSpec(m.column, m.label, m.rule, m.custom_field)
+        tag_spec(m.column, m.label, m.tag_prefix) if m.custom_field_id is None
+        else ColumnSpec(m.column, m.label, m.rule, m.custom_field)
         for m in conn.column_maps.select_related("custom_field")
     ]
 
 
 def draft_spec(tenant, data: dict) -> ColumnSpec:
     """A spec from the setup's validated ``columns`` entry."""
+    if data.get("tag"):
+        return tag_spec(data["column"], data.get("label") or "", data.get("prefix") or "")
     proposed = [clean(c, 255) for c in data.get("choices") or []]
     proposed = [c for c in dict.fromkeys(proposed) if c]
     made = data.get("create")
@@ -213,16 +245,27 @@ def draft_spec(tenant, data: dict) -> ColumnSpec:
     return spec
 
 
-def plan_rows(specs: list[ColumnSpec]) -> list[dict]:
-    """What saving does to custom fields, for the preview."""
-    return [
-        {"column": s.column, "key": s.field.key, "label": s.field.label, "type": s.field.type,
-         "action": "create" if s.creating else (
-             "extend" if s.new_choices or s.adds_device else "use"),
-         "choices": list(s.field.choices or []) if s.creating else s.new_choices,
-         "adds_device": s.adds_device}
-        for s in specs
-    ]
+def plan_rows(specs: list[ColumnSpec], tags: dict | None = None) -> list[dict]:
+    """What saving does to custom fields, for the preview. A tag column lists
+    the tags the records would get: ``tags`` is :attr:`TagIndex.counts`."""
+    out = []
+    for s in specs:
+        if s.tag:
+            found = (tags or {}).get(s.column, {})
+            out.append({
+                "column": s.column, "key": "", "label": s.title, "type": "tag",
+                "action": "tag", "choices": [], "adds_device": False, "prefix": s.prefix,
+                "tags": sorted(found.values(), key=lambda t: (-t["count"], t["name"].casefold())),
+            })
+            continue
+        out.append({
+            "column": s.column, "key": s.field.key, "label": s.field.label,
+            "type": s.field.type,
+            "action": "create" if s.creating else (
+                "extend" if s.new_choices or s.adds_device else "use"),
+            "choices": list(s.field.choices or []) if s.creating else s.new_choices,
+            "adds_device": s.adds_device})
+    return out
 
 
 # ─── Values ──────────────────────────────────────────────────────────────────
@@ -256,6 +299,111 @@ def convert(cf: CustomField, value: str, shown: str, tenant) -> tuple[str, str, 
     return cf_text(coerced), "", ""
 
 
+# ─── Tags ────────────────────────────────────────────────────────────────────
+
+
+def tag_name(spec: ColumnSpec, value: str, shown: str) -> tuple[str, str]:
+    """``(name, note)`` of the tag one ServiceNow value stands for. Blank and
+    "-" are no tag; a name too long for a tag is left out with a note."""
+    raw = clean(shown or value, TAG_NAME_LIMIT + 1)
+    if raw in ("", "-"):
+        return "", ""
+    name = clean(f"{spec.prefix}{raw}", TAG_NAME_LIMIT + 1)
+    if len(name) > TAG_NAME_LIMIT:
+        return "", "too long for a tag"
+    return name, ""
+
+
+def tag_key(name: str) -> str:
+    """How tag names are compared: trimmed, case ignored (``core.tags``)."""
+    from core.tags import tag_name_key
+
+    return tag_name_key(name)
+
+
+def tag_side(tag, name: str, **kw) -> dict:
+    """A tag as one side of a comparison: its colours when it exists."""
+    out = side(name, **kw)
+    if tag is not None:
+        out["color"], out["text_color"] = tag.color, tag.text_color
+    else:
+        out["new"] = True
+    return out
+
+
+class TagIndex:
+    """The tags a tenant sees, by compared name, read once per run; and how
+    many records want each tag, per column."""
+
+    def __init__(self, tenant):
+        from django.db.models import F, Q
+
+        from core.models import Tag
+
+        self.by_key: dict[str, object] = {}
+        # The tenant's own tag before a global one of the same name.
+        for tag in Tag.objects.filter(Q(tenant=tenant) | Q(tenant__isnull=True)).order_by(
+            F("tenant").asc(nulls_last=True), "pk"
+        ):
+            self.by_key.setdefault(tag_key(tag.name), tag)
+        self.counts: dict[str, dict] = {}
+
+    def get(self, name: str):
+        return self.by_key.get(tag_key(name))
+
+    def count(self, column: str, name: str) -> None:
+        found = self.counts.setdefault(column, {})
+        key = tag_key(name)
+        if key not in found:
+            if len(found) >= MAX_TAGS_SHOWN:
+                return
+            tag = self.get(name)
+            found[key] = {"name": tag.name if tag else name, "count": 0, "new": tag is None,
+                          "color": tag.color if tag else "",
+                          "text_color": tag.text_color if tag else ""}
+        found[key]["count"] += 1
+
+
+def device_tags(device_ids) -> dict:
+    """``{device id: {compared name: tag}}``, one query."""
+    from django.contrib.contenttypes.models import ContentType
+
+    from api.models import Device
+    from core.models import TaggedItem
+
+    out: dict = {}
+    ids = [i for i in device_ids if i]
+    if not ids:
+        return out
+    for item in TaggedItem.objects.filter(
+        content_type=ContentType.objects.get_for_model(Device), object_id__in=ids,
+    ).select_related("tag"):
+        out.setdefault(item.object_id, {})[tag_key(item.tag.name)] = item.tag
+    return out
+
+
+def tag_sides(theirs: dict, have: dict, before: dict) -> dict:
+    """Danbyte's side of each tag column in ``theirs``. ``have`` is the
+    device's tags by compared name, ``before`` the link's ``tags``.
+
+    The tag the column put there before, while the device still has it and
+    the value moved on: that one, to be swapped. Else the wanted tag when
+    the device has it, by hand or not. Else nothing: the tag is added."""
+    out = {}
+    for key, their in theirs.items():
+        if not key.startswith(TAG_PREFIX):
+            continue
+        want = tag_key(their["value"])
+        old = before.get(key[len(TAG_PREFIX):]) or ""
+        if old and tag_key(old) != want and tag_key(old) in have:
+            out[key] = tag_side(have[tag_key(old)], have[tag_key(old)].name)
+        elif want in have:
+            out[key] = tag_side(have[want], have[want].name)
+        else:
+            out[key] = side("")
+    return out
+
+
 # ─── Saving ──────────────────────────────────────────────────────────────────
 
 
@@ -273,6 +421,8 @@ def save_fields(conn, specs: list[ColumnSpec], request) -> None:
     tenant = conn.tenant
     context = {"request": request}
     for spec in specs:
+        if spec.tag:
+            continue
         if spec.creating:
             cf = spec.field
             if CustomField.objects.filter(tenant=tenant, key=cf.key).exists():
@@ -310,11 +460,16 @@ def save_fields(conn, specs: list[ColumnSpec], request) -> None:
     for spec in specs:
         m = old.get(spec.column) or ServiceNowColumnMap(
             connection=conn, tenant_id=conn.tenant_id, column=spec.column)
-        choices = spec.field.choices or []
-        left = [c for c in (m.new_choices or []) if c not in choices]
-        now = (spec.label, spec.field.pk, spec.rule, left)
-        if m._state.adding or (m.label, m.custom_field_id, m.rule, m.new_choices) != now:
-            m.label, m.custom_field_id, m.rule, m.new_choices = now
+        if spec.tag:
+            now = (spec.label, None, spec.rule, [], spec.prefix)
+        else:
+            choices = spec.field.choices or []
+            left = [c for c in (m.new_choices or []) if c not in choices]
+            now = (spec.label, spec.field.pk, spec.rule, left, "")
+        if m._state.adding or (
+            m.label, m.custom_field_id, m.rule, m.new_choices, m.tag_prefix
+        ) != now:
+            m.label, m.custom_field_id, m.rule, m.new_choices, m.tag_prefix = now
             m.save()
 
 
@@ -326,7 +481,7 @@ def remember_new_choices(conn, found: dict[str, set]) -> None:
     if not found:
         return
     for m in ServiceNowColumnMap.objects.filter(
-        connection=conn, column__in=list(found)
+        connection=conn, column__in=list(found), custom_field__isnull=False,
     ).select_related("custom_field"):
         choices = set(m.custom_field.choices or [])
         merged = [c for c in dict.fromkeys([*m.new_choices, *sorted(found[m.column])])

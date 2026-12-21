@@ -32,7 +32,16 @@ from api.vrf_placement import Placement, existing_row, load_prefixes, place
 
 from .models import ServiceNowChange, ServiceNowLink
 from .servicenow_client import ServiceNowError, TableScan, cell, valid_sys_id
-from .servicenow_custom import ColumnSpec, convert, stored_specs
+from .servicenow_custom import (
+    ColumnSpec,
+    TagIndex,
+    convert,
+    device_tags,
+    stored_specs,
+    tag_name,
+    tag_side,
+    tag_sides,
+)
 from .servicenow_fields import (
     CI_COLUMNS,
     DEVICE_COLUMNS,
@@ -214,6 +223,9 @@ class Planner:
         self.new_choices: dict[str, set] = {}
         self.extra = tuple(dict.fromkeys(
             c.column for c in config.columns if c.column not in CI_COLUMNS))
+        #: The tenant's tags, and the records per tag, when a column is a tag.
+        self.tags = TagIndex(self.tenant) if any(c.tag for c in config.columns) else None
+        self._device_tags: dict = {}
 
     # ── lookups, one query per page ──────────────────────────────────
 
@@ -357,6 +369,8 @@ class Planner:
             connection=self.conn, device__in=near).values_list("device_id", "sys_id"))
         if not self.full:
             self._recall(near, open_records)
+        if self.tags is not None:
+            self._device_tags = device_tags([*linked, *near])
         addresses = self._addresses(records)
         out = [
             self._decide(r, links.get(r.sys_id), linked, by, taken, addresses)
@@ -421,6 +435,16 @@ class Planner:
                 values["primary_ip"] = side(r.ip, raw=r.ip)
         for spec in self.config.columns:
             value, shown = r.extra.get(spec.column, ("", ""))
+            if spec.tag:
+                name, why = tag_name(spec, value, shown)
+                if name:
+                    tag = self.tags.get(name)
+                    values[spec.key] = tag_side(
+                        tag, tag.name if tag else name, raw=value, field=spec.title)
+                    self.tags.count(spec.column, name)
+                elif why:
+                    notes.append(f"{spec.title}: {why}")
+                continue
             text, why, choice = convert(spec.field, value, shown, self.tenant)
             if text:
                 values[spec.key] = side(text, raw=value, field=spec.field.label)
@@ -469,6 +493,10 @@ class Planner:
                            held=link is not None, **common)
         common["site_id"] = None  # the device's own site decides
         ours = device_sides(device)
+        if self.tags is not None:
+            mine = link is not None and link.device_id == device["id"]
+            ours.update(tag_sides(values, self._device_tags.get(device["id"], {}),
+                                  (link.tags or {}) if mine else {}))
         if how != "link":
             detail["entries"] = compare(values, ours, self.config.rules, linking=True)
             detail["matched_by"] = how

@@ -218,8 +218,8 @@ device fields, and password columns, are not offered.
 | Column | Meaning |
 | --- | --- |
 | Tick | Bring the column over. On a first setup, the instance's own columns (`u_…`) that have values are ticked. |
-| **Custom field** | An existing custom field, or **New field**. A field with the same key or label is picked for you. |
-| **Type** | For a new field: text, integer, decimal, boolean, date, URL or selection. Guessed from ServiceNow's type. |
+| **Custom field** | An existing custom field, **New field** or **Tag**. A field with the same key or label is picked for you. |
+| **Type** | For a new field: text, integer, decimal, boolean, date, URL or selection. Guessed from ServiceNow's type. For a tag: an optional prefix for the tag's name. |
 | **Choices** | The choices a selection field gets, or gains. |
 | **When both differ** | Keep Danbyte, Use ServiceNow or Merge, as for device fields. |
 
@@ -246,6 +246,32 @@ from sampled records: names and values, without labels or types. The step says
 
 Making a field needs the right to add custom fields for the whole tenant.
 Adding choices or devices to one needs the right to change it.
+
+### Tags
+
+A column set to **Tag** puts one tag on each record's device instead of a
+value in a field. The tag's name is the prefix followed by the value: with the
+prefix `Category: `, the value *Hardware* becomes the tag *Category: Hardware*.
+Choice and reference columns use the text ServiceNow shows. A blank value or
+`-` gives no tag. Several columns can go into tags.
+
+- The tenant's tag of that name is used, case ignored. A missing one is made
+  for the whole tenant on accept, with the default colour and a slug from the
+  name. Tags of other tenants are never used, and a tag local to another site is
+  skipped.
+- When ServiceNow's value changes, the tag this column added before is swapped
+  for the new one. Tags added by hand are never removed, also when they have
+  the name the column would use. A value that turns blank leaves the tag.
+- The review shows the tag as its badge, marked *New* when accepting makes it.
+  The preview lists each tag column with its tags and how many records get
+  each one.
+
+Making a tag needs `add` on tags, checked when the row is accepted. Under
+[site separation](../access/site-separation.md) a grant limited to some sites
+cannot make a tag for the whole tenant. Without the right, the device gets the tags that
+exist and the accept says which were skipped. Automatic mode makes them.
+Making a tag and adding it to a device are in the change log with the cause
+*ServiceNow sync*.
 
 ### How a record finds its device
 
@@ -403,7 +429,7 @@ or uses them, and gets no script.
 | **ServiceNow links** | The links and the device page's line | | Unlink |
 
 Accepting also needs the right to add or change what it writes, such as the
-device, site, IP address or stock item, checked at that moment. Taking an
+device, site, IP address, tag or stock item, checked at that moment. Taking an
 asset out of stock needs the right to delete the stock item. Someone limited to some
 sites sees and accepts only what belongs to those sites.
 
@@ -444,12 +470,15 @@ entry.
 - `GET …/<id>/asset-categories/?table=cmdb_ci_netgear&table=…` lists the model
   categories with `suggested` for those of the given tables, and `readable`.
 - A `columns` entry has `column`, `label`, `rule`, `choices` (labels), and
-  either `custom_field` (an id) or `create` (`key`, `label`, `type`).
+  either `custom_field` (an id) or `create` (`key`, `label`, `type`). A tag
+  column has `tag: true` and an optional `prefix` (up to 40 characters)
+  instead.
 - `GET …/<id>/fields/?table=cmdb_ci_netgear&table=…` lists the columns of the
   chosen tables with `guess`, `key`, `match` and `choices`, and the custom
   fields they can go into. It needs `change`.
 - `GET …/<id>/locations/`, `POST …/<id>/preview/` (same body as `setup`; it
-  adds `custom_fields` and `new_choices`),
+  adds `custom_fields`, with `tags` on a tag column, `new_choices` and
+  `may_add_tags`),
   `POST …/<id>/sync/` and `GET …/<id>/models/`.
 - `GET /api/servicenow-changes/`, with the filters `connection`, `device`,
   `kind`, `search` and `ignored`. An asset's row has `table` `alm_hardware`

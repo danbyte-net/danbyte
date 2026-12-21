@@ -4,7 +4,11 @@ import { ArrowRight } from "lucide-react"
 import { toast } from "sonner"
 
 import { ApiError, api } from "@/lib/api"
-import type { ServiceNowChange, ServiceNowEntry } from "@/lib/api"
+import type {
+  ServiceNowChange,
+  ServiceNowEntry,
+  ServiceNowSide,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +28,8 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { Section } from "@/components/ui/section"
 import { TimeCell } from "@/components/cells/time-ago"
+import { TagList } from "@/components/cells/tag-list"
+import { serviceNowTag } from "@/components/columns/servicenow-field-columns"
 import {
   ServiceNowKindBadge,
   ServiceNowRecordLink,
@@ -343,26 +349,53 @@ function Compare({
   )
 }
 
+/** A tag column's value as the tag's own badge; New when it is made. */
+function TagValue({ side }: { side: ServiceNowSide }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <TagList tags={[serviceNowTag({ ...side, name: side.label })]} inline />
+      {side.new && (
+        <Badge variant="outline" className="text-[10px]">
+          New
+        </Badge>
+      )}
+    </span>
+  )
+}
+
 /** What an accept writes without asking: blanks, and fields ServiceNow owns. */
 function Applied({ entries }: { entries: ServiceNowEntry[] }) {
-  const rows: KvRow[] = entries.map((e) => ({
-    label: e.label,
-    value: (
-      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-        {e.danbyte.value && (
-          <>
-            <span className="text-muted-foreground line-through">
-              {e.danbyte.label}
+  const rows: KvRow[] = entries.map((e) => {
+    const tag = e.field.startsWith("tag:")
+    return {
+      label: e.label,
+      value: (
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+          {e.danbyte.value && (
+            <>
+              {tag ? (
+                <span className="line-through opacity-60">
+                  <TagValue side={e.danbyte} />
+                </span>
+              ) : (
+                <span className="text-muted-foreground line-through">
+                  {e.danbyte.label}
+                </span>
+              )}
+              <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
+            </>
+          )}
+          {tag ? (
+            <TagValue side={e.servicenow} />
+          ) : (
+            <span className="break-words whitespace-pre-wrap">
+              {e.servicenow.label}
             </span>
-            <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
-          </>
-        )}
-        <span className="break-words whitespace-pre-wrap">
-          {e.servicenow.label}
+          )}
         </span>
-      </span>
-    ),
-  }))
+      ),
+    }
+  })
   return (
     <Section title="Set from ServiceNow">
       <KvTable rows={rows} />
@@ -387,6 +420,9 @@ function Facts({ change: c }: { change: ServiceNowChange }) {
   for (const [field, label] of VALUE_LABELS) add(label, c.values[field]?.label)
   for (const [field, v] of Object.entries(c.values))
     if (field.startsWith("cf:") && v) add(v.field ?? field.slice(3), v.label)
+  for (const [field, v] of Object.entries(c.values))
+    if (field.startsWith("tag:") && v)
+      add(v.field ?? field.slice(4), <TagValue side={v} />)
   add("Class", c.info.class)
   add("Status", c.info.status)
   if (c.kind === "missing") {
