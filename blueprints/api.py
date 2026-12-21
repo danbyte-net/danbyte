@@ -12,8 +12,19 @@
 * ``POST /api/blueprints/<id>/deploy/ {…, token}`` - apply, all or nothing.
   201 with the deployment; 409 with ``reason`` and a fresh ``plan`` when
   anything changed since the review.
+* ``POST /api/blueprints/<id>/stage/ {…, token, task, title, planned_for,
+  responsible, note}`` - record the reviewed deploy as one planned change
+  (:mod:`blueprints.staging`). 201 with the deployment, state ``planned``.
+* ``GET /api/blueprints/<id>/drift/`` - which of its applied deployments
+  differ from it now (:mod:`blueprints.drift`); on demand, never on a list.
 * ``/api/blueprint-deployments/`` - the records, read only, ``?blueprint=``,
-  ``?site=``.
+  ``?site=``, ``?state=``.
+* ``GET …/<id>/removal/?include=`` and ``POST …/<id>/remove/ {token, include}``
+  - review and remove what it made (:mod:`blueprints.teardown`); 409 with a
+  fresh review when it moved.
+* ``GET …/<id>/compare/`` - each object against what the body renders now.
+* ``GET …/for-object/?object_type=&object_id=`` - the deployments that made
+  or adopted one object.
 
 ``deploy`` is its own verb on blueprints; see :func:`blueprints.engine.check_gate`.
 """
@@ -46,8 +57,8 @@ from api.viewsets import (
     TenantScopedViewSet,
 )
 
-from . import engine, schema
-from .models import Blueprint, BlueprintDeployment
+from . import drift, engine, schema, staging, teardown
+from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
 
 def _user_ref(user):
@@ -165,10 +176,19 @@ class _TargetSerializer(serializers.Serializer):
                                   required=False, max_length=500)
 
 
+class _StageSerializer(_TargetSerializer):
+    task = serializers.UUIDField(required=False, allow_null=True)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    planned_for = serializers.DateField(required=False, allow_null=True)
+    responsible = serializers.IntegerField(required=False, allow_null=True)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=255)
+
+
 class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     # Review, deploy and check read the blueprint; deploy checks its own verb
     # and every object's add (blueprints.engine.check_gate).
-    rbac_action_map = {"plan": "view", "deploy": "view", "check": "view"}
+    rbac_action_map = {"plan": "view", "deploy": "view", "check": "view", "stage": "view",
+                       "drift": "view"}
     queryset = Blueprint.objects.order_by(natural("name"))
     serializer_class = BlueprintSerializer
     pagination_class = StandardPagination
@@ -285,6 +305,70 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
             result.deployment, context=self.get_serializer_context()).data
         return Response(data, status=drf_status.HTTP_201_CREATED)
 
+    @extend_schema(
+        summary="Stage a reviewed deploy as a planned change",
+        request=_StageSerializer,
+        responses={201: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"], url_path="stage")
+    def stage(self, request, pk=None):
+        from planning.serializers import PlannedChangeSerializer
+
+        blueprint = self.get_object()
+        tenant, site, location, values, token = self._target(request)
+        body = request.data if isinstance(request.data, dict) else {}
+        # The planned change's own fields, checked by its own serializer
+        # (the task in this tenant, the responsible person a member).
+        meta = PlannedChangeSerializer(
+            data={"object_type": staging.OBJECT_TYPE, "kind": "create",
+                  "payload": {"blueprint": str(blueprint.pk)},
+                  **{k: body[k] for k in ("task", "title", "planned_for", "note",
+                                          "responsible") if k in body}},
+            context=self.get_serializer_context())
+        meta.is_valid(raise_exception=True)
+        details = {k: meta.validated_data[k] for k in (
+            "task", "title", "planned_for", "note", "responsible")
+            if k in meta.validated_data}
+        task = details.get("task")
+        if task is not None:
+            from auth_api import rbac
+            from planning.models import Task
+
+            if not rbac.restrict_queryset(Task.objects.filter(pk=task.pk, tenant=tenant),
+                                          request.user, tenant, "task", "view").exists():
+                raise ValidationError({"task": "Task is not in this tenant."})
+        try:
+            dep, pc = staging.stage(request, tenant, blueprint, site, location, values,
+                                    token, details)
+        except engine.Conflict as conflict:
+            return Response(
+                {"detail": conflict.reason, "reason": conflict.reason,
+                 "plan": conflict.plan.as_dict()},
+                status=drf_status.HTTP_409_CONFLICT,
+            )
+        return Response({
+            "deployment": BlueprintDeploymentSerializer(
+                dep, context=self.get_serializer_context()).data,
+            "planned_change": {"id": str(pc.pk), "title": pc.title,
+                               "task": str(pc.task_id) if pc.task_id else None,
+                               "board": str(pc.task.board_id) if pc.task_id else None},
+        }, status=drf_status.HTTP_201_CREATED)
+
+    @extend_schema(summary="Which deployments differ from the blueprint now",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="drift")
+    def drift(self, request, pk=None):
+        """Computed on demand: every applied deployment of it the caller may
+        view (the newest 100), compared like its Compare tab."""
+        blueprint = self.get_object()
+        tenant = self._tenant_or_403()
+        deps = BlueprintDeploymentViewSet.visible(request).filter(
+            blueprint=blueprint, state=BlueprintDeployment.APPLIED
+        ).select_related("site", "location", "blueprint")[:100]
+        deps = list(deps)
+        differ = drift.differing(request, tenant, deps)
+        return Response({"checked": len(deps), "differ": len(differ), "ids": differ})
+
 
 
 class BlueprintDeploymentSerializer(NumIdModelSerializer):
@@ -295,12 +379,16 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
     summary_text = serializers.SerializerMethodField()
     objects = serializers.SerializerMethodField()
     object_count = serializers.SerializerMethodField()
+    removed_by = serializers.SerializerMethodField()
+    planned_change = serializers.SerializerMethodField()
+    can_remove = serializers.SerializerMethodField()
 
     class Meta:
         model = BlueprintDeployment
         fields = [
             "id", "numid", "blueprint", "blueprint_name", "blueprint_version", "site", "location",
             "values", "summary", "summary_text", "cause", "created_by", "created_at",
+            "state", "applied_at", "removed_at", "removed_by", "planned_change", "can_remove",
             "object_count", "objects", "body",
         ]
         read_only_fields = fields
@@ -327,6 +415,38 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
 
     def get_summary_text(self, obj) -> str:
         return schema.summary_text(obj.summary or {})
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_removed_by(self, obj):
+        return _user_ref(obj.removed_by)
+
+    def _one(self) -> bool:
+        return getattr(self.context.get("view"), "action", None) in (
+            "retrieve", "deploy", "stage", "remove")
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_planned_change(self, obj):
+        """On one deployment: the planned change it was staged as, if any."""
+        if not self._one():
+            return None
+        pc = staging.planned_change_of(obj)
+        if pc is None:
+            return None
+        return {"id": str(pc.pk), "title": pc.title, "state": pc.state,
+                "task": str(pc.task_id) if pc.task_id else None,
+                "board": str(pc.task.board_id) if pc.task_id else None}
+
+    def get_can_remove(self, obj) -> bool:
+        """Whether the caller passes the deployment's own gate; each
+        object's delete is checked by the removal review."""
+        if not self._one() or obj.state != BlueprintDeployment.APPLIED:
+            return False
+        request = self.context.get("request")
+        try:
+            teardown.check_gate(request, _get_active_tenant(request), obj)
+        except Exception:  # noqa: BLE001 - a refusal is just "no"
+            return False
+        return True
 
     def get_object_count(self, obj) -> int:
         n = getattr(obj, "object_count_annotated", None)
@@ -379,14 +499,29 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
 
 class BlueprintDeploymentViewSet(TenantScopedReadViewSet):
     queryset = BlueprintDeployment.objects.select_related(
-        "blueprint", "site", "location", "created_by").order_by("-created_at")
+        "blueprint", "site", "location", "created_by", "removed_by").order_by("-created_at")
     serializer_class = BlueprintDeploymentSerializer
     pagination_class = StandardPagination
+    # Reading a deployment is enough to ask; removing checks deploy on
+    # blueprints at its site and delete on every object (blueprints.teardown).
+    rbac_action_map = {"removal": "view", "remove": "view", "compare": "view",
+                       "for_object": "view"}
+
+    @classmethod
+    def visible(cls, request):
+        """The deployments ``request`` may view, as the list reads them."""
+        vs = cls()
+        vs.request = request
+        vs.action = "list"
+        vs.kwargs = {}
+        vs.format_kwarg = None
+        return TenantScopedReadViewSet.get_queryset(vs)
 
     @extend_schema(parameters=[
         OpenApiParameter(k, OpenApiTypes.UUID, OpenApiParameter.QUERY)
         for k in ("blueprint", "site")
-    ] + [OpenApiParameter("search", OpenApiTypes.STR, OpenApiParameter.QUERY)])
+    ] + [OpenApiParameter(k, OpenApiTypes.STR, OpenApiParameter.QUERY)
+         for k in ("search", "state")])
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
@@ -403,4 +538,87 @@ class BlueprintDeploymentViewSet(TenantScopedReadViewSet):
         s = params.get("search", "").strip()
         if s:
             qs = qs.filter(Q(blueprint_name__icontains=s) | Q(site__name__icontains=s))
+        state = params.get("state", "").strip()
+        if state:
+            qs = qs.filter(state=state)
         return qs
+
+    def _include(self, request):
+        raw = (request.query_params.get("include", "") if request.method == "GET"
+               else (request.data or {}).get("include") or [])
+        if isinstance(raw, str):
+            raw = [x for x in raw.split(",") if x]
+        if not isinstance(raw, list) or len(raw) > 1000:
+            raise ValidationError({"include": "A list of object keys."})
+        return [str(x) for x in raw]
+
+    @extend_schema(summary="What removing the deployment would delete and keep",
+                   parameters=[OpenApiParameter("include", OpenApiTypes.STR,
+                                                OpenApiParameter.QUERY)],
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="removal")
+    def removal(self, request, pk=None):
+        dep = self.get_object()
+        return Response(teardown.review(request, self._tenant(), dep, self._include(request)))
+
+    @extend_schema(
+        summary="Remove what the deployment made",
+        request=inline_serializer(name="BlueprintRemoveRequest", fields={
+            "token": serializers.CharField(),
+            "include": serializers.ListField(child=serializers.CharField(), required=False)}),
+        responses={200: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"], url_path="remove")
+    def remove(self, request, pk=None):
+        dep = self.get_object()
+        token = str((request.data or {}).get("token") or "")
+        try:
+            result = teardown.remove(request, self._tenant(), dep, token, self._include(request))
+        except teardown.Stale as stale:
+            reason = "Something changed since the review. Check the fresh review."
+            return Response({"detail": reason, "reason": reason, "review": stale.review},
+                            status=drf_status.HTTP_409_CONFLICT)
+        dep.refresh_from_db()
+        return Response({**result, "deployment": self.get_serializer(dep).data})
+
+    @extend_schema(summary="Compare the deployment with its blueprint",
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"], url_path="compare")
+    def compare(self, request, pk=None):
+        dep = self.get_object()
+        return Response(drift.compare(request, self._tenant(), dep))
+
+    @extend_schema(summary="The deployments that made or adopted one object",
+                   parameters=[OpenApiParameter("object_type", OpenApiTypes.STR,
+                                                OpenApiParameter.QUERY),
+                               OpenApiParameter("object_id", OpenApiTypes.UUID,
+                                                OpenApiParameter.QUERY)],
+                   responses={200: OpenApiTypes.OBJECT})
+    @action(detail=False, methods=["get"], url_path="for-object")
+    def for_object(self, request):
+        """One query: the visible deployments that recorded this object."""
+        from audit.api import _can_view_object
+        from auth_api.object_types import label_for
+
+        label = label_for(request.query_params.get("object_type", ""))
+        oid = _uuid_param(request.query_params, "object_id")
+        if label is None or not oid or not _can_view_object(request, label, str(oid)):
+            return Response({"results": []})
+        visible = TenantScopedReadViewSet.get_queryset(self)
+        items = (BlueprintDeploymentObject.objects
+                 .filter(tenant=self._tenant(), object_type=label, object_id=oid,
+                         deployment__in=visible)
+                 .select_related("deployment__site").order_by("-deployment__created_at")[:5])
+        return Response({"results": [
+            {"id": str(i.deployment_id), "numid": i.deployment.numid,
+             "blueprint_name": i.deployment.blueprint_name, "state": i.deployment.state,
+             "site": i.deployment.site.name, "role": i.role}
+            for i in items]})
+
+    def _tenant(self):
+        from rest_framework.exceptions import PermissionDenied
+
+        tenant = _get_active_tenant(self.request)
+        if tenant is None:
+            raise PermissionDenied("No active tenant selected.")
+        return tenant

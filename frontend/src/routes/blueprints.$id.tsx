@@ -236,16 +236,37 @@ function Deployments({
     () => buildBlueprintDeploymentColumns({ humanIds, omit: ["blueprint"] }),
     [humanIds]
   )
+  const rows = q.data?.results ?? []
+  const applied = rows.some((r) => r.state === "applied")
+  // Computed when this tab opens, never on a list load.
+  const drift = useQuery({
+    queryKey: ["blueprint-drift", blueprintId],
+    queryFn: () =>
+      api<{ checked: number; differ: number; ids: string[] }>(
+        `/api/blueprints/${blueprintId}/drift/`
+      ),
+    enabled: applied,
+    staleTime: 30_000,
+  })
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
-  const rows = q.data?.results ?? []
   if (rows.length === 0) return <EmptyState title="Not deployed yet." />
+  const d = drift.data
   return (
-    <DataTable
-      data={rows}
-      columns={columns}
-      tableId="blueprint-deployments-of-blueprint"
-      embedded
-    />
+    <div className="grid gap-3">
+      {d && d.checked > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {d.differ === 0
+            ? "Every applied deployment matches the blueprint."
+            : `${d.differ} of ${d.checked} applied ${d.checked === 1 ? "deployment differs" : "deployments differ"} from the blueprint. Open one and see Compare.`}
+        </p>
+      )}
+      <DataTable
+        data={rows}
+        columns={columns}
+        tableId="blueprint-deployments-of-blueprint"
+        embedded
+      />
+    </div>
   )
 }

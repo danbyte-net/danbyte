@@ -21594,6 +21594,8 @@ export interface BlueprintDeploymentObject {
   role: "created" | "adopted" | "changed"
 }
 
+export type BlueprintDeploymentState = "planned" | "applied" | "removed"
+
 export interface BlueprintDeployment {
   id: string
   numid: number | null
@@ -21608,8 +21610,91 @@ export interface BlueprintDeployment {
   cause: string
   created_by: { id: number; username: string; name: string } | null
   created_at: string
+  state: BlueprintDeploymentState
+  applied_at: string | null
+  removed_at: string | null
+  removed_by: { id: number; username: string; name: string } | null
+  /** On one deployment only: the planned change it was staged as. */
+  planned_change: {
+    id: string
+    title: string
+    state: string
+    task: string | null
+    board: string | null
+  } | null
+  /** On one deployment only: whether the caller may start a removal. */
+  can_remove: boolean
   object_count: number
   /** On one deployment only. */
   objects: BlueprintDeploymentObject[] | null
   body: string
+}
+
+/** One object in the removal review. */
+export interface BlueprintRemovalItem {
+  key: string
+  kind: string
+  object_type: string
+  id: string | null
+  name: string
+  role: string
+  reasons: string[]
+  /** Changed since the deployment: may be ticked to delete anyway. */
+  changed: boolean
+  ticked: boolean
+}
+
+export interface BlueprintRemoval {
+  state: BlueprintDeploymentState
+  delete: BlueprintRemovalItem[]
+  keep: BlueprintRemovalItem[]
+  gone: BlueprintRemovalItem[]
+  ok: boolean
+  problem: string
+  token: string
+}
+
+export interface BlueprintCompareObject {
+  key: string
+  kind: string
+  object_type: string
+  role: string
+  id: string | null
+  name: string
+  state: "unchanged" | "changed" | "missing" | "hidden"
+  changes: { field: string; label: string; expected: string; actual: string }[]
+}
+
+export interface BlueprintCompare {
+  ok: boolean
+  error: string
+  state: BlueprintDeploymentState
+  deployed_version: number
+  blueprint_version: number | null
+  objects: BlueprintCompareObject[]
+  not_made: { kind: string; name: string }[]
+  counts: Partial<
+    Record<"unchanged" | "changed" | "missing" | "hidden" | "not_made", number>
+  >
+  differs: boolean
+}
+
+/** A deployment that made or adopted one object. */
+export interface BlueprintDeploymentRef {
+  id: string
+  numid: number | null
+  blueprint_name: string
+  state: BlueprintDeploymentState
+  site: string
+  role: string
+}
+
+export interface BlueprintStageResult {
+  deployment: BlueprintDeployment
+  planned_change: {
+    id: string
+    title: string
+    task: string | null
+    board: string | null
+  }
 }

@@ -9,6 +9,7 @@ import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import { LocalityBadge } from "@/components/locality-badge"
+import { DeploymentStateBadge } from "@/components/blueprints/deployment-state"
 
 // The one source of truth for "a table of blueprints" and "a table of blueprint
 // deployments" (docs/features/blueprints.md).
@@ -134,7 +135,7 @@ export function buildBlueprintColumns(
 }
 
 export type BlueprintDeploymentColumnId =
-  "numid" | "blueprint" | "site" | "contents" | "by" | "created"
+  "numid" | "blueprint" | "site" | "state" | "contents" | "by" | "created"
 
 export interface BlueprintDeploymentColumnOpts {
   omit?: BlueprintDeploymentColumnId[]
@@ -201,6 +202,28 @@ export function buildBlueprintDeploymentColumns(
         },
       },
     },
+    state: {
+      id: "state",
+      accessorKey: "state",
+      header: ({ column }) => <SortHeader column={column} label="State" />,
+      cell: ({ row }) => <DeploymentStateBadge state={row.original.state} />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "State",
+          get: (r: BlueprintDeployment) => r.state,
+          formatValue: (v: unknown) => ({
+            label:
+              v === "planned"
+                ? "Planned"
+                : v === "removed"
+                  ? "Removed"
+                  : "Applied",
+          }),
+          hideWhenSingle: true,
+        },
+      },
+    },
     contents: {
       id: "contents",
       accessorKey: "summary_text",
@@ -227,6 +250,7 @@ export function buildBlueprintDeploymentColumns(
     "numid",
     "blueprint",
     "site",
+    "state",
     "by",
     "created",
     "contents",

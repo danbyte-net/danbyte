@@ -23,6 +23,7 @@ import { usePlanFromObject } from "@/components/planning/plan-from-object"
 import { ObjectSiteNote } from "@/components/object-site-note"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
 import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
+import { PartOfDeployment } from "@/components/blueprints/deployment-state"
 import {
   ObjectPlanningPanel,
   useCanViewPlanning,
@@ -241,6 +242,7 @@ export function DetailShell({
             {title}
           </span>
           <ObjectSiteNote />
+          <PartOfDeployment />
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
           <PlannedForRoute />

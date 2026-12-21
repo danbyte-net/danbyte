@@ -779,6 +779,10 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 problem = ""
                 if site_links.is_link(pc):
                     problem = site_links.accept_problem(pc, request)
+                elif pc.object_type == "blueprints.blueprintdeployment":
+                    from blueprints import staging
+
+                    problem = staging.apply_problem(pc, request)
                 elif pc.state != PlannedChangeState.PLANNED:
                     problem = "No longer open."
                 elif pc.kind == PlannedChangeKind.UPDATE and not _can_act_on_object(

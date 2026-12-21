@@ -793,11 +793,13 @@ def _clean_choices(overrides, adopt):
 
 
 def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, commit=False,
-        token: str | None = None, overrides=None, adopt=None) -> PlanResult:
+        token: str | None = None, overrides=None, adopt=None,
+        deployment: BlueprintDeployment | None = None) -> PlanResult:
     """Review (``commit=False``) or apply. Apply raises :class:`Conflict`
     when the token differs or anything fails; nothing is written then.
     ``overrides`` are values typed in place of picks, by step; ``adopt`` the
-    steps whose clash the person chose to adopt."""
+    steps whose clash the person chose to adopt; ``deployment`` a planned one
+    to fill in (:mod:`blueprints.staging`)."""
     check_gate(request, tenant, blueprint, site, location)
     overrides, adopt = _clean_choices(overrides, adopt)
 
@@ -829,7 +831,7 @@ def run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, co
                 Site.objects.select_for_update().filter(pk=site.pk).first()
             state = _Run(request, overrides, adopt)
             _execute(request, tenant, blueprint, site, location, values, steps, result,
-                     lookup, state)
+                     lookup, state, deployment if commit else None)
             if result.ok:
                 result.token = fresh + _outcome(state)
                 moved = commit and result.token != token
@@ -868,7 +870,7 @@ def _conflict_reason(token, fresh) -> str:
 
 
 def _execute(request, tenant, blueprint, site, location, values, steps, result, lookup,
-             state=None):
+             state=None, deployment=None):
     from django.utils import timezone
 
     from audit.context import cause
@@ -876,13 +878,14 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
     state = state or _Run(request)
     started = timezone.now()
 
-    deployment = BlueprintDeployment(
-        tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
-        blueprint_version=blueprint.version, body=blueprint.body, site=site, location=location,
-        values=values, summary=result.summary,
-        created_by=request.user if request.user.is_authenticated else None,
-    )
-    deployment.save()
+    if deployment is None:
+        deployment = BlueprintDeployment(
+            tenant=tenant, blueprint=blueprint, blueprint_name=blueprint.name,
+            blueprint_version=blueprint.version, body=blueprint.body, site=site,
+            location=location, values=values, summary=result.summary,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+        deployment.save()
     deployment.cause = _cause_for(blueprint, deployment)[:255]
     deployment.save(update_fields=["cause"])
     result.deployment = deployment
@@ -966,8 +969,10 @@ def _execute(request, tenant, blueprint, site, location, values, steps, result, 
                       if (n := sum(1 for o in made_rows if o["kind"] == k))}
     result.counts = {r: n for r in ("adopted", "changed", "existing")
                      if (n := sum(1 for o in result.objects if o.get("role") == r))}
+    # After the last write: what changes later is "changed since" (teardown).
     deployment.summary = result.summary
-    deployment.save(update_fields=["summary"])
+    deployment.applied_at = timezone.now()
+    deployment.save(update_fields=["summary", "applied_at", "updated_at"])
 
 
 def _adoptable(request, tenant, site, kind, body, state, started):
