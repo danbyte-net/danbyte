@@ -81,6 +81,7 @@ import { Route as PortUtilizationRouteImport } from './routes/port-utilization'
 import { Route as PowerFeedsRouteImport } from './routes/power-feeds'
 import { Route as PowerPanelsRouteImport } from './routes/power-panels'
 import { Route as PrefixListsRouteImport } from './routes/prefix-lists'
+import { Route as PrefixRolesRouteImport } from './routes/prefix-roles'
 import { Route as PrefixesRouteImport } from './routes/prefixes'
 import { Route as ProviderNetworksRouteImport } from './routes/provider-networks'
 import { Route as ProvidersRouteImport } from './routes/providers'
@@ -362,6 +363,9 @@ import { Route as PowerPanelsNewRouteImport } from './routes/power-panels.new'
 import { Route as PrefixListsIndexRouteImport } from './routes/prefix-lists.index'
 import { Route as PrefixListsIdRouteImport } from './routes/prefix-lists.$id'
 import { Route as PrefixListsNewRouteImport } from './routes/prefix-lists.new'
+import { Route as PrefixRolesIndexRouteImport } from './routes/prefix-roles.index'
+import { Route as PrefixRolesIdRouteImport } from './routes/prefix-roles.$id'
+import { Route as PrefixRolesNewRouteImport } from './routes/prefix-roles.new'
 import { Route as PrefixesIndexRouteImport } from './routes/prefixes.index'
 import { Route as PrefixesIdRouteImport } from './routes/prefixes.$id'
 import { Route as PrefixesBulkEditRouteImport } from './routes/prefixes.bulk-edit'
@@ -603,6 +607,7 @@ import { Route as PolicyRulesIdEditRouteImport } from './routes/policy-rules.$id
 import { Route as PowerFeedsIdEditRouteImport } from './routes/power-feeds.$id_.edit'
 import { Route as PowerPanelsIdEditRouteImport } from './routes/power-panels.$id_.edit'
 import { Route as PrefixListsIdEditRouteImport } from './routes/prefix-lists.$id_.edit'
+import { Route as PrefixRolesIdEditRouteImport } from './routes/prefix-roles.$id_.edit'
 import { Route as PrefixesIdEditRouteImport } from './routes/prefixes.$id_.edit'
 import { Route as ProviderNetworksIdEditRouteImport } from './routes/provider-networks.$id_.edit'
 import { Route as ProvidersIdEditRouteImport } from './routes/providers.$id_.edit'
@@ -1010,6 +1015,11 @@ const PowerPanelsRoute = PowerPanelsRouteImport.update({
 const PrefixListsRoute = PrefixListsRouteImport.update({
   id: '/prefix-lists',
   path: '/prefix-lists',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrefixRolesRoute = PrefixRolesRouteImport.update({
+  id: '/prefix-roles',
+  path: '/prefix-roles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrefixesRoute = PrefixesRouteImport.update({
@@ -2419,6 +2429,21 @@ const PrefixListsNewRoute = PrefixListsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => PrefixListsRoute,
 } as any)
+const PrefixRolesIndexRoute = PrefixRolesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
+const PrefixRolesIdRoute = PrefixRolesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
+const PrefixRolesNewRoute = PrefixRolesNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
 const PrefixesIndexRoute = PrefixesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -3626,6 +3651,11 @@ const PrefixListsIdEditRoute = PrefixListsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => PrefixListsRoute,
 } as any)
+const PrefixRolesIdEditRoute = PrefixRolesIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => PrefixRolesRoute,
+} as any)
 const PrefixesIdEditRoute = PrefixesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3948,6 +3978,7 @@ export interface FileRoutesByFullPath {
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
   '/prefix-lists': typeof PrefixListsRouteWithChildren
+  '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
   '/provider-networks': typeof ProviderNetworksRouteWithChildren
   '/providers': typeof ProvidersRouteWithChildren
@@ -4140,6 +4171,8 @@ export interface FileRoutesByFullPath {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
@@ -4344,6 +4377,7 @@ export interface FileRoutesByFullPath {
   '/power-feeds/': typeof PowerFeedsIndexRoute
   '/power-panels/': typeof PowerPanelsIndexRoute
   '/prefix-lists/': typeof PrefixListsIndexRoute
+  '/prefix-roles/': typeof PrefixRolesIndexRoute
   '/prefixes/': typeof PrefixesIndexRoute
   '/provider-networks/': typeof ProviderNetworksIndexRoute
   '/providers/': typeof ProvidersIndexRoute
@@ -4468,6 +4502,7 @@ export interface FileRoutesByFullPath {
   '/power-feeds/$id/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id/edit': typeof ProvidersIdEditRoute
@@ -4700,6 +4735,8 @@ export interface FileRoutesByTo {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
@@ -4904,6 +4941,7 @@ export interface FileRoutesByTo {
   '/power-feeds': typeof PowerFeedsIndexRoute
   '/power-panels': typeof PowerPanelsIndexRoute
   '/prefix-lists': typeof PrefixListsIndexRoute
+  '/prefix-roles': typeof PrefixRolesIndexRoute
   '/prefixes': typeof PrefixesIndexRoute
   '/provider-networks': typeof ProviderNetworksIndexRoute
   '/providers': typeof ProvidersIndexRoute
@@ -5028,6 +5066,7 @@ export interface FileRoutesByTo {
   '/power-feeds/$id/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id/edit': typeof ProvidersIdEditRoute
@@ -5153,6 +5192,7 @@ export interface FileRoutesById {
   '/power-feeds': typeof PowerFeedsRouteWithChildren
   '/power-panels': typeof PowerPanelsRouteWithChildren
   '/prefix-lists': typeof PrefixListsRouteWithChildren
+  '/prefix-roles': typeof PrefixRolesRouteWithChildren
   '/prefixes': typeof PrefixesRouteWithChildren
   '/provider-networks': typeof ProviderNetworksRouteWithChildren
   '/providers': typeof ProvidersRouteWithChildren
@@ -5345,6 +5385,8 @@ export interface FileRoutesById {
   '/power-panels/new': typeof PowerPanelsNewRoute
   '/prefix-lists/$id': typeof PrefixListsIdRoute
   '/prefix-lists/new': typeof PrefixListsNewRoute
+  '/prefix-roles/$id': typeof PrefixRolesIdRoute
+  '/prefix-roles/new': typeof PrefixRolesNewRoute
   '/prefixes/$id': typeof PrefixesIdRoute
   '/prefixes/bulk-edit': typeof PrefixesBulkEditRoute
   '/prefixes/new': typeof PrefixesNewRoute
@@ -5549,6 +5591,7 @@ export interface FileRoutesById {
   '/power-feeds/': typeof PowerFeedsIndexRoute
   '/power-panels/': typeof PowerPanelsIndexRoute
   '/prefix-lists/': typeof PrefixListsIndexRoute
+  '/prefix-roles/': typeof PrefixRolesIndexRoute
   '/prefixes/': typeof PrefixesIndexRoute
   '/provider-networks/': typeof ProviderNetworksIndexRoute
   '/providers/': typeof ProvidersIndexRoute
@@ -5673,6 +5716,7 @@ export interface FileRoutesById {
   '/power-feeds/$id_/edit': typeof PowerFeedsIdEditRoute
   '/power-panels/$id_/edit': typeof PowerPanelsIdEditRoute
   '/prefix-lists/$id_/edit': typeof PrefixListsIdEditRoute
+  '/prefix-roles/$id_/edit': typeof PrefixRolesIdEditRoute
   '/prefixes/$id_/edit': typeof PrefixesIdEditRoute
   '/provider-networks/$id_/edit': typeof ProviderNetworksIdEditRoute
   '/providers/$id_/edit': typeof ProvidersIdEditRoute
@@ -5799,6 +5843,7 @@ export interface FileRouteTypes {
     | '/power-feeds'
     | '/power-panels'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -5991,6 +6036,8 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
@@ -6195,6 +6242,7 @@ export interface FileRouteTypes {
     | '/power-feeds/'
     | '/power-panels/'
     | '/prefix-lists/'
+    | '/prefix-roles/'
     | '/prefixes/'
     | '/provider-networks/'
     | '/providers/'
@@ -6319,6 +6367,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id/edit'
     | '/power-panels/$id/edit'
     | '/prefix-lists/$id/edit'
+    | '/prefix-roles/$id/edit'
     | '/prefixes/$id/edit'
     | '/provider-networks/$id/edit'
     | '/providers/$id/edit'
@@ -6551,6 +6600,8 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
@@ -6755,6 +6806,7 @@ export interface FileRouteTypes {
     | '/power-feeds'
     | '/power-panels'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -6879,6 +6931,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id/edit'
     | '/power-panels/$id/edit'
     | '/prefix-lists/$id/edit'
+    | '/prefix-roles/$id/edit'
     | '/prefixes/$id/edit'
     | '/provider-networks/$id/edit'
     | '/providers/$id/edit'
@@ -7003,6 +7056,7 @@ export interface FileRouteTypes {
     | '/power-feeds'
     | '/power-panels'
     | '/prefix-lists'
+    | '/prefix-roles'
     | '/prefixes'
     | '/provider-networks'
     | '/providers'
@@ -7195,6 +7249,8 @@ export interface FileRouteTypes {
     | '/power-panels/new'
     | '/prefix-lists/$id'
     | '/prefix-lists/new'
+    | '/prefix-roles/$id'
+    | '/prefix-roles/new'
     | '/prefixes/$id'
     | '/prefixes/bulk-edit'
     | '/prefixes/new'
@@ -7399,6 +7455,7 @@ export interface FileRouteTypes {
     | '/power-feeds/'
     | '/power-panels/'
     | '/prefix-lists/'
+    | '/prefix-roles/'
     | '/prefixes/'
     | '/provider-networks/'
     | '/providers/'
@@ -7523,6 +7580,7 @@ export interface FileRouteTypes {
     | '/power-feeds/$id_/edit'
     | '/power-panels/$id_/edit'
     | '/prefix-lists/$id_/edit'
+    | '/prefix-roles/$id_/edit'
     | '/prefixes/$id_/edit'
     | '/provider-networks/$id_/edit'
     | '/providers/$id_/edit'
@@ -7648,6 +7706,7 @@ export interface RootRouteChildren {
   PowerFeedsRoute: typeof PowerFeedsRouteWithChildren
   PowerPanelsRoute: typeof PowerPanelsRouteWithChildren
   PrefixListsRoute: typeof PrefixListsRouteWithChildren
+  PrefixRolesRoute: typeof PrefixRolesRouteWithChildren
   PrefixesRoute: typeof PrefixesRouteWithChildren
   ProviderNetworksRoute: typeof ProviderNetworksRouteWithChildren
   ProvidersRoute: typeof ProvidersRouteWithChildren
@@ -8362,6 +8421,13 @@ declare module '@tanstack/react-router' {
       path: '/prefix-lists'
       fullPath: '/prefix-lists'
       preLoaderRoute: typeof PrefixListsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prefix-roles': {
+      id: '/prefix-roles'
+      path: '/prefix-roles'
+      fullPath: '/prefix-roles'
+      preLoaderRoute: typeof PrefixRolesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prefixes': {
@@ -10331,6 +10397,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrefixListsNewRouteImport
       parentRoute: typeof PrefixListsRoute
     }
+    '/prefix-roles/': {
+      id: '/prefix-roles/'
+      path: '/'
+      fullPath: '/prefix-roles/'
+      preLoaderRoute: typeof PrefixRolesIndexRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
+    '/prefix-roles/$id': {
+      id: '/prefix-roles/$id'
+      path: '/$id'
+      fullPath: '/prefix-roles/$id'
+      preLoaderRoute: typeof PrefixRolesIdRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
+    '/prefix-roles/new': {
+      id: '/prefix-roles/new'
+      path: '/new'
+      fullPath: '/prefix-roles/new'
+      preLoaderRoute: typeof PrefixRolesNewRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
     '/prefixes/': {
       id: '/prefixes/'
       path: '/'
@@ -12018,6 +12105,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrefixListsIdEditRouteImport
       parentRoute: typeof PrefixListsRoute
     }
+    '/prefix-roles/$id_/edit': {
+      id: '/prefix-roles/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/prefix-roles/$id/edit'
+      preLoaderRoute: typeof PrefixRolesIdEditRouteImport
+      parentRoute: typeof PrefixRolesRoute
+    }
     '/prefixes/$id_/edit': {
       id: '/prefixes/$id_/edit'
       path: '/$id/edit'
@@ -13272,6 +13366,24 @@ const PrefixListsRouteWithChildren = PrefixListsRoute._addFileChildren(
   PrefixListsRouteChildren,
 )
 
+interface PrefixRolesRouteChildren {
+  PrefixRolesIdRoute: typeof PrefixRolesIdRoute
+  PrefixRolesNewRoute: typeof PrefixRolesNewRoute
+  PrefixRolesIndexRoute: typeof PrefixRolesIndexRoute
+  PrefixRolesIdEditRoute: typeof PrefixRolesIdEditRoute
+}
+
+const PrefixRolesRouteChildren: PrefixRolesRouteChildren = {
+  PrefixRolesIdRoute: PrefixRolesIdRoute,
+  PrefixRolesNewRoute: PrefixRolesNewRoute,
+  PrefixRolesIndexRoute: PrefixRolesIndexRoute,
+  PrefixRolesIdEditRoute: PrefixRolesIdEditRoute,
+}
+
+const PrefixRolesRouteWithChildren = PrefixRolesRoute._addFileChildren(
+  PrefixRolesRouteChildren,
+)
+
 interface PrefixesRouteChildren {
   PrefixesIdRoute: typeof PrefixesIdRoute
   PrefixesBulkEditRoute: typeof PrefixesBulkEditRoute
@@ -13957,6 +14069,7 @@ const rootRouteChildren: RootRouteChildren = {
   PowerFeedsRoute: PowerFeedsRouteWithChildren,
   PowerPanelsRoute: PowerPanelsRouteWithChildren,
   PrefixListsRoute: PrefixListsRouteWithChildren,
+  PrefixRolesRoute: PrefixRolesRouteWithChildren,
   PrefixesRoute: PrefixesRouteWithChildren,
   ProviderNetworksRoute: ProviderNetworksRouteWithChildren,
   ProvidersRoute: ProvidersRouteWithChildren,

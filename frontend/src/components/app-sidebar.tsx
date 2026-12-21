@@ -552,6 +552,12 @@ export const sections: NavSection[] = [
             objectType: "iprole",
           },
           {
+            title: "Prefix roles",
+            url: "/prefix-roles",
+            icon: TagsIcon,
+            objectType: "prefixrole",
+          },
+          {
             title: "MAC addresses",
             url: "/macs",
             icon: Fingerprint,

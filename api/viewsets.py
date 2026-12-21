@@ -117,7 +117,8 @@ from .models import (
     FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker,
     FrontPort, FrontPortTemplate,
     InterfaceTemplate, DeviceTypeService,
-    InstalledSoftware, IPAddress, IPRange, IPRole, Status, Interface, MACAddress, Manufacturer,
+    InstalledSoftware, IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress,
+    Manufacturer,
     DeviceBay, DeviceBayTemplate, InventoryItem, InventoryItemTemplate,
     TopologyView,
     Module,
@@ -312,6 +313,8 @@ from .serializers import (
     IPAddressSerializer,
     IPRolePickerSerializer,
     IPRoleSerializer,
+    PrefixRolePickerSerializer,
+    PrefixRoleSerializer,
     ZonePickerSerializer,
     ZoneSerializer,
     StatusPickerSerializer,
@@ -1218,6 +1221,33 @@ def _tag_params_filter(qs, params):
     return qs
 
 
+def _uuid_list(raw: str, name: str) -> list:
+    """A comma-separated list of ids, or a 400 on ``name``."""
+    try:
+        return [uuid.UUID(v.strip()) for v in raw.split(",") if v.strip()]
+    except ValueError:
+        raise ValidationError({name: "Comma-separated ids."}) from None
+
+
+def _bulk_check_prefix_roles(qs, updates) -> None:
+    """A bulk edit leaves every prefix with a global role or one local to
+    its own site, as the single edit does (``Prefix.clean``)."""
+    from .models import prefix_role_error
+
+    rows = list(qs.values_list("cidr", "site_id", "role_id"))
+    role_ids = {updates["role_id"]} if "role_id" in updates else {r for _c, _s, r in rows}
+    roles = {str(r.pk): r for r in PrefixRole.objects.filter(pk__in=[r for r in role_ids if r])}
+    for cidr, site_id, role_id in rows:
+        site_id = updates.get("site_id", site_id)
+        role_id = updates.get("role_id", role_id)
+        role = roles.get(str(role_id)) if role_id else None
+        if role is None:
+            continue
+        if role.owning_site_id is not None and str(role.owning_site_id) != str(site_id):
+            key = "role_id" if "role_id" in updates else "site_id"
+            raise ValidationError({key: f"{cidr}: {prefix_role_error(role, role.tenant_id, None)}"})
+
+
 class PrefixViewSet(
     TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
 ):
@@ -1229,10 +1259,11 @@ class PrefixViewSet(
     editable_bool_fields = ("auto_gateway",)
     editable_fk_fields = {
         "status_id": Status, "vrf_id": VRF, "site_id": Site, "vlan_id": VLAN,
+        "role_id": PrefixRole,
     }
     queryset = (
         Prefix.objects
-        .select_related("site", "vlan__zone", "vrf", "location")
+        .select_related("site", "vlan__zone", "vrf", "location", "role")
         .prefetch_related(TAGS)
         .all()
     )
@@ -1241,12 +1272,12 @@ class PrefixViewSet(
     table_spec = list_specs.PREFIX_TABLE
     rbac_action_map = {
         "bulk_delete": "delete", **object_report.RBAC_ACTIONS,
-        **PrefixSpaceMixin.space_rbac_actions, "tree": "view",
+        **PrefixSpaceMixin.space_rbac_actions, "tree": "view", "site_plan": "view",
     }
     # Clone carries the routing/classification context; the CIDR is the unique
     # identifier and is left blank for the user to fill.
     clone_fields = (
-        "status", "site", "vlan", "vrf", "location", "description",
+        "status", "site", "vlan", "vrf", "location", "role", "description",
         "auto_discover", "auto_assign_site", "auto_gateway", "monitoring_engine",
     )
 
@@ -1273,6 +1304,26 @@ class PrefixViewSet(
         if p.get("q") is not None and p.get("q").strip():
             return Response(prefix_tree.search(qs, p))
         return Response(prefix_tree.children(qs, p))
+
+    @action(detail=False, methods=["get"], url_path="site-plan")
+    def site_plan(self, request):
+        """A site's address plan (api.address_plan): its top-level blocks,
+        their direct children and the unsplit space between them, over the
+        prefixes the reader may view."""
+        from .address_plan import SitePlan
+
+        tenant = self._tenant_or_403()
+        raw = request.query_params.get("site")
+        if not raw:
+            raise ValidationError({"site": "Required."})
+        try:
+            site = Site.objects.filter(pk=raw, tenant=tenant).first()
+        except (ValueError, DjangoValidationError):
+            site = None
+        if site is None:
+            raise NotFound("No such site.")
+        qs = TenantScopedViewSet.get_queryset(self)
+        return Response(SitePlan(request, tenant, qs, site).build())
 
     @action(detail=True, methods=["get"], url_path="delete-impact")
     def delete_impact(self, request, pk=None):
@@ -1535,6 +1586,14 @@ class PrefixViewSet(
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(cidr__icontains=search) | qs.filter(description__icontains=search) | qs.filter(cf_text_q(qs.model, search))
+        # ``role`` (comma-separated ids) and ``role__isnull``: the address
+        # plan's labels.
+        role = self.request.query_params.get("role")
+        if role:
+            qs = qs.filter(role_id__in=_uuid_list(role, "role"))
+        role_null = (self.request.query_params.get("role__isnull") or "").lower()
+        if role_null in ("true", "1", "false", "0"):
+            qs = qs.filter(role__isnull=role_null in ("true", "1"))
         # Quick filters used by detail-page panes.
         for key, field in (
             ("vlan", "vlan_id"), ("vrf", "vrf_id"),
@@ -1964,7 +2023,8 @@ class PrefixViewSet(
 
         updates = _bulk_field_updates(
             fields,
-            ("status_id", "vrf_id", "site_id", "vlan_id", "description", "auto_gateway"),
+            ("status_id", "vrf_id", "site_id", "vlan_id", "role_id", "description",
+             "auto_gateway"),
         )
         if "auto_gateway" in updates and not isinstance(updates["auto_gateway"], bool):
             raise ValidationError({"auto_gateway": "Must be true or false."})
@@ -1978,7 +2038,7 @@ class PrefixViewSet(
         tenant = _get_active_tenant(self.request)
         for key, model in (
             ("status_id", Status), ("vrf_id", VRF),
-            ("site_id", Site), ("vlan_id", VLAN),
+            ("site_id", Site), ("vlan_id", VLAN), ("role_id", PrefixRole),
         ):
             val = fields.get(key)
             if val and not model.objects.filter(pk=val, tenant=tenant).exists():
@@ -1986,6 +2046,8 @@ class PrefixViewSet(
         _bulk_status_offered(fields.get("status_id"), Prefix)
 
         qs = self.get_queryset().filter(pk__in=ids)
+        if "role_id" in updates or "site_id" in updates:
+            _bulk_check_prefix_roles(qs, updates)
 
         with transaction.atomic():
             if "vrf_id" in updates:
@@ -3316,6 +3378,38 @@ class IPRoleViewSet(_IpCatalogViewSet):
             IPRole.objects.filter(tenant=obj.tenant, is_gateway=True).exclude(
                 pk=obj.pk
             ).update(is_gateway=False)
+
+
+class PrefixRoleViewSet(_IpCatalogViewSet):
+    """What a site's address blocks are for (docs/ipam/prefixes.md). Global
+    or local to a site; a prefix carries a global role or one of its own
+    site's."""
+
+    queryset = PrefixRole.objects.all().order_by("weight", NATURAL_NAME)
+    serializer_class = PrefixRoleSerializer
+    picker_serializer_class = PrefixRolePickerSerializer
+    usage_relation = "prefixes"
+
+    # ``?usable_at=<site>`` (CatalogLocalityMixin): what a prefix at that
+    # site may carry - the prefix form's picker.
+
+    def perform_update(self, serializer):
+        obj = serializer.instance
+        site = serializer.validated_data.get("owning_site", obj.owning_site)
+        if "owning_site" in serializer.validated_data and site is not None:
+            self.check_locality_change(obj, site)
+        super().perform_update(serializer)
+
+    def check_locality_change(self, obj, site) -> None:
+        """A role local to a site labels only that site's prefixes: moving
+        it to a site is refused while prefixes elsewhere carry it."""
+        if site is None:
+            return
+        elsewhere = Prefix.objects.filter(role=obj).exclude(site_id=site.pk).count()
+        if elsewhere:
+            raise ValidationError({"site_id": (
+                f"{elsewhere} prefix{'es' if elsewhere != 1 else ''} at other sites "
+                f"carry {obj.name}.")})
 
 
 class ZoneViewSet(_IpCatalogViewSet):

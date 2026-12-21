@@ -50,6 +50,8 @@ REF_MODELS: dict[str, RefModel] = {
     "vlangroup": RefModel("api.VLANGroup", "/api/vlan-groups/", "", "VLAN group"),
     "zone": RefModel("api.Zone", "/api/zones/?picker=1", "color", "zone"),
     "iprole": RefModel("api.IPRole", "/api/ip-roles/?picker=1", "color", "IP role"),
+    "prefixrole": RefModel("api.PrefixRole", "/api/prefix-roles/?picker=1", "color",
+                           "prefix role"),
     "virtualmachinegroup": RefModel("api.VirtualMachineGroup", "/api/vm-groups/", "",
                                     "VM group"),
     "device": RefModel("api.Device", "/api/devices/?picker=1", "", "device"),
@@ -182,6 +184,7 @@ def _static_fields(object_type: str) -> list[FieldDef]:
     if object_type == "prefix":
         return [
             _s("prefix", "Prefix", "cidr"), _s("description", "Description"), status,
+            _ref("prefix_role", "Prefix role", "prefixrole", "role"),
             site, region, _ref("location", "Location", "location"),
             _ref("vrf", "VRF", "vrf"), _presence("vlan", "VLAN"), tags,
         ]

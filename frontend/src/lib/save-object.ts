@@ -86,6 +86,7 @@ export const PLAN_CAPABLE: ReadonlySet<string> = new Set([
   "api.ipaddress",
   "api.iprange",
   "api.iprole",
+  "api.prefixrole",
   "api.ipsecprofile",
   "api.location",
   "api.locationtype",

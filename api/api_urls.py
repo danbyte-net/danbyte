@@ -325,6 +325,7 @@ from .viewsets import (
     IPAddressViewSet,
     IPRangeViewSet,
     IPRoleViewSet,
+    PrefixRoleViewSet,
     IPSecProfileViewSet,
     L2VPNTerminationViewSet,
     L2VPNViewSet,
@@ -454,6 +455,7 @@ router.register(r"statuses",      StatusViewSet,    basename="status")
 # not just IPs); old integrations keep working.
 router.register(r"ip-statuses",   StatusViewSet,    basename="ip-status")
 router.register(r"ip-roles",      IPRoleViewSet,      basename="ip-role")
+router.register(r"prefix-roles",  PrefixRoleViewSet,  basename="prefix-role")
 router.register(r"zones",         ZoneViewSet,        basename="zone")
 router.register(r"manufacturers", ManufacturerViewSet, basename="manufacturer")
 router.register(r"cluster-types", ClusterTypeViewSet, basename="cluster-type")
