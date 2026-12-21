@@ -230,8 +230,8 @@ class IoDeleteTests(IoTestCase):
         r = self.client.delete(f"/api/devices/{self.plc.pk}/")
         self.assertEqual(r.status_code, 204, r.content)
         body = self.client.get(f"/api/io-systems/{self.sys.pk}/").json()
-        self.assertEqual((body["controller"], body["site"], body["device_count"]),
-                         (None, None, 1))
+        self.assertEqual((body["controller"], body["site"]["name"], body["device_count"]),
+                         (None, "plant-1", 1))
         # Its replacement takes the list over.
         new = self._dev("plc-2")
         r = self._patch(f"/api/io-systems/{self.sys.pk}/", {"controller_id": str(new.pk)})
@@ -243,8 +243,8 @@ class IoDeleteTests(IoTestCase):
         self.assertFalse(IoDevice.objects.exists())
         entry = ChangeLogEntry.objects.filter(
             object_type="api.iosystem", object_id=str(self.sys.pk)).latest("timestamp")
-        self.assertEqual(entry.changes, {
-            "devices": {"old": "1 · et200-1 · et-1", "new": None}})
+        diff = entry.changes["devices"]
+        self.assertEqual((diff["old"], diff["new"]), ("1 · et200-1 · et-1", None))
 
     def test_removing_and_deleting_keep_the_devices(self):
         pk = self._add(self.et1, 1).json()["id"]
@@ -277,10 +277,11 @@ class IoAuditTests(IoTestCase):
             object_type="api.iosystem", object_id=sid).order_by("timestamp"))
         self.assertEqual([e.action for e in rows],
                          ["create", "update", "update", "update", "delete"])
-        self.assertEqual([e.changes.get("devices") for e in rows[1:4]], [
-            {"old": None, "new": "1 · et200-1 · et-1"},
-            {"old": "1 · et200-1 · et-1", "new": "4 · et200-1 · et-1"},
-            {"old": "4 · et200-1 · et-1", "new": None}])
+        diffs = [e.changes["devices"] for e in rows[1:4]]
+        self.assertEqual([(d["old"], d["new"]) for d in diffs], [
+            (None, "1 · et200-1 · et-1"),
+            ("1 · et200-1 · et-1", "4 · et200-1 · et-1"),
+            ("4 · et200-1 · et-1", None)])
         self.assertEqual({e.object_site_id for e in rows}, {self.site.pk})
 
 
@@ -411,7 +412,7 @@ class IoRegistryTests(IoTestCase):
     def test_the_registries_know_the_system(self):
         from customization.object_registry import _REFERENCE
 
-        self.assertEqual(SITE_PATHS["iosystem"], "controller__site")
+        self.assertEqual(SITE_PATHS["iosystem"], "site")
         self.assertIn("iosystem", SPECS)
         self.assertEqual(_REFERENCE["iosystem"].app_model, "api.IoSystem")
 

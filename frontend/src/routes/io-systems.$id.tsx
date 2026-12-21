@@ -74,7 +74,9 @@ function Body({ system: s }: { system: IoSystem }) {
           {s.controller.name}
         </Link>
       ) : (
-        dash
+        <span className="text-muted-foreground">
+          {s.controller_hidden ? "Hidden" : "None"}
+        </span>
       ),
     },
     {

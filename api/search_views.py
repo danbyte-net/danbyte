@@ -555,6 +555,27 @@ def _mask_names(rows: list[dict], q: str, user, tenant) -> list[dict]:
     return [r for r in rows if (r["object_type"], r["object_id"]) not in dropped]
 
 
+def _redact_controllers(rows: list[dict], user, tenant) -> None:
+    """A station's and an I/O system's line names its controller (#570): only
+    to a reader who may view that device."""
+    if getattr(user, "is_superuser", False):
+        return
+    hits = [r for r in rows if r["object_type"] in ("station", "iosystem") and r["subtitle"]]
+    if not hits:
+        return
+    viewable = rbac.ViewableRows(user, tenant)
+    controllers: dict = {}
+    for slug in {r["object_type"] for r in hits}:
+        controllers.update(model_for(slug)._default_manager.filter(
+            pk__in=[r["object_id"] for r in hits if r["object_type"] == slug]
+        ).values_list("pk", "controller_id"))
+    viewable.prime("device", controllers.values())
+    for r in hits:
+        pk = controllers.get(r["object_id"])
+        if pk is None or not viewable.may_view("device", pk):
+            r["subtitle"] = ""
+
+
 @extend_schema(
     summary="Global tenant-scoped search: one ranked list across every object type",
     tags=["search"],
@@ -648,6 +669,7 @@ def search(request):
     }
     page = rows[offset : offset + limit]
     _redact_context(page, request.user, tenant)
+    _redact_controllers(page, request.user, tenant)
     hits = [
         {
             "type": r["object_type"],

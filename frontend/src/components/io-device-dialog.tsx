@@ -101,6 +101,13 @@ export function IoDeviceDialog({
   })
   // A device the person may not view keeps its place in an edit.
   const ready = !!device || !!item
+  // One save at a time: a second submit can come before `isPending` renders.
+  const saving = useRef(false)
+  const submit = (another: boolean) => {
+    if (!ready || saving.current) return
+    saving.current = true
+    mutation.mutate(another, { onSettled: () => (saving.current = false) })
+  }
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -115,7 +122,7 @@ export function IoDeviceDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (ready) mutation.mutate(false)
+            submit(false)
           }}
           className="grid gap-4"
         >
@@ -171,7 +178,7 @@ export function IoDeviceDialog({
                   type="button"
                   variant="outline"
                   disabled={!ready || mutation.isPending}
-                  onClick={() => mutation.mutate(true)}
+                  onClick={() => submit(true)}
                 >
                   Add another
                 </Button>

@@ -4,7 +4,8 @@ An I/O system is at its controller's site, so a site editor lists the I/O
 devices of the PLCs at their sites and a site viewer reads them - as with
 stations in 0069. Adding, changing or removing an I/O device follows the
 change grant on its I/O system. A new site role gets the type from
-``site_role_types``; the roles built before it gain it here.
+``site_role_types``; the roles built before it that hold stations gain it
+here.
 
 A grant counts as a site role by the rules of 0028 to 0072. A hand-built
 grant is left alone. A second run changes nothing. Reverse is a no-op.
@@ -29,6 +30,9 @@ def _looks_like_role(perm, suffix, actions) -> bool:
     if perm.constraints:
         return False
     names = {t for t in types if isinstance(t, str)}
+    # Only a role that holds stations: one it was taken from stays without.
+    if "station" not in names:
+        return False
     return _0028.CORE <= names and names <= KNOWN and perm.sites.exists()
 
 

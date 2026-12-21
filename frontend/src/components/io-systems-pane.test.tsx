@@ -70,7 +70,8 @@ const SYSTEM = {
   id: "s1",
   numid: 1,
   name: "Line 2",
-  controller: { id: "plc", name: "plc-1" },
+  controller: { id: "plc", name: "plc-1" } as object | null,
+  controller_hidden: false,
   protocol: "profinet",
   protocol_display: "PROFINET",
   number: 100,
@@ -165,6 +166,33 @@ describe("IoSystemsPane", () => {
     await screen.findByText("ET200-A")
     for (const label of ["Add I/O system", "Add I/O device", "Edit", "Remove"])
       expect(screen.queryByText(label)).toBeNull()
+  })
+
+  it("saves once when submitted twice", async () => {
+    mount()
+    await screen.findByText("ET200-A")
+    fireEvent.click(screen.getByText("Add I/O device"))
+    fireEvent.click(screen.getByText("Pick device"))
+    const form = screen.getByText("Add another").closest("form")!
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    await waitFor(() => expect(screen.queryByText("Add another")).toBeNull())
+    const posts = apiMock.mock.calls.filter((c) => c[1]?.method === "POST")
+    expect(posts).toHaveLength(1)
+  })
+
+  it("asks for a controller only when there is none", async () => {
+    systems = [{ ...SYSTEM, controller: null, controller_hidden: true }]
+    mount()
+    await screen.findByText("ET200-A")
+    expect(screen.queryByText("Pick one")).toBeNull()
+    fireEvent.click(screen.getAllByText("Edit")[0])
+    expect(screen.getByLabelText("Controller").textContent).toContain("Hidden")
+    expect(screen.queryByText("Pick device")).toBeNull()
+    cleanup()
+    systems = [{ ...SYSTEM, controller: null }]
+    mount()
+    expect(await screen.findByText("Pick one")).toBeTruthy()
   })
 
   it("says when there are none", async () => {

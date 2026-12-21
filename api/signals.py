@@ -172,12 +172,12 @@ def release_station_members(sender, instance, **kwargs):
     Device.objects.filter(station=instance).update(station=None, station_slot=None)
 
 
-def _log_io_device(instance, old, new):
-    from audit.bulk import log_io_device_change
+def _io_changes(*changes):
+    from audit.bulk import log_io_device_changes
     from audit.context import is_suspended
 
     if not is_suspended():
-        log_io_device_change(instance.io_system, old, new)
+        log_io_device_changes(changes)
 
 
 @receiver(pre_save, sender="api.IoDevice", dispatch_uid="api.snapshot_io_device")
@@ -192,13 +192,34 @@ def snapshot_io_device(sender, instance, **kwargs):
 def log_io_device_saved(sender, instance, **kwargs):
     from .io_systems import summary
 
-    _log_io_device(instance, getattr(instance, "_io_before", None), summary(instance))
+    _io_changes((instance.io_system, getattr(instance, "_io_before", None), summary(instance)))
 
 
-@receiver(pre_delete, sender="api.IoDevice", dispatch_uid="api.log_io_device_removed")
-def log_io_device_removed(sender, instance, **kwargs):
-    """Taken out, or gone with its device or its I/O system. Before the
-    delete, while the rows its line names are still there."""
+# Taken out, or gone with its device or its I/O system. One delete sends
+# every pre_delete before it removes anything, and the same ``origin`` to
+# both signals: the lines are read ahead there, a system's rows at a time,
+# and written together at the first row's post_delete.
+
+@receiver(pre_delete, sender="api.IoDevice", dispatch_uid="api.read_io_device_removed")
+def read_io_device_removed(sender, instance, origin=None, **kwargs):
     from .io_systems import summary
 
-    _log_io_device(instance, summary(instance), None)
+    holder = origin if origin is not None else instance
+    going = holder.__dict__.setdefault("_io_going", {})
+    ahead = holder.__dict__.setdefault("_io_ahead", {})
+    if instance.pk not in ahead:
+        alone = {"pk": instance.pk} if holder is instance else {
+            "io_system_id": instance.io_system_id}
+        for row in sender.objects.filter(**alone).select_related("io_system", "device"):
+            ahead[row.pk] = (row.io_system, summary(row), None)
+    if instance.pk in ahead:
+        going[instance.pk] = ahead[instance.pk]
+
+
+@receiver(post_delete, sender="api.IoDevice", dispatch_uid="api.log_io_devices_removed")
+def log_io_devices_removed(sender, instance, origin=None, **kwargs):
+    holder = origin if origin is not None else instance
+    going = holder.__dict__.pop("_io_going", None)
+    holder.__dict__.pop("_io_ahead", None)
+    if going:
+        _io_changes(*going.values())

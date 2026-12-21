@@ -14720,10 +14720,13 @@ export interface Station {
   id: string
   numid: number | null
   name: string
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
   controller: { id: string; name: string; slot: number | null } | null
+  controller_hidden: boolean
   first_slot: 0 | 1
   site: { id: string; name: string } | null
-  /** Detail only (null on the list). */
+  /** Detail only (null on the list); those the caller may view. */
   members: StationMember[] | null
   member_count: number
   layout: StationLayout | null
@@ -14755,8 +14758,10 @@ export interface IoSystem {
   id: string
   numid: number | null
   name: string
-  /** Null once deleted, or when the caller may not view it. */
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
   controller: { id: string; name: string } | null
+  controller_hidden: boolean
   protocol: IoProtocol
   protocol_display: string
   number: number | null

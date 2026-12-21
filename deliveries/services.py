@@ -249,6 +249,7 @@ def _device_report(devices, dest, origin_id, separation, tenant):
         SiteMarker,
         VirtualMachine,
     )
+    from api.stations import split_by
 
     ids = [d.pk for d in devices]
     cabled = _cabled(ids)
@@ -257,6 +258,7 @@ def _device_report(devices, dest, origin_id, separation, tenant):
     vms = _ids_of(VirtualMachine, "device_id", ids)
     cooling = _ids_of(CoolingSource, "device_id", ids)
     io = _ids_of(IoDevice, "device_id", ids)
+    split = {st.pk for st, _ in split_by(ids)}
     io_controllers = _ids_of(IoDevice, "io_system__controller_id", ids)
     in_bay = _ids_of(DeviceBay, "installed_device_id", ids)
     holds = _ids_of(DeviceBay, "device_id", ids, installed_device__isnull=False)
@@ -289,6 +291,8 @@ def _device_report(devices, dest, origin_id, separation, tenant):
             blocked.append("Cabled. Remove its cables first.")
         if d.virtual_chassis_id:
             blocked.append("In a stack. Take it out first.")
+        if d.station_id in split:
+            blocked.append("In a station. Send all its modules, or take it out first.")
         if d.pk in io:
             blocked.append("In an I/O system. Remove it there first.")
         if d.pk in io_controllers:
@@ -917,6 +921,7 @@ def _put_back(request, tenant, d, items, decline, dry_run) -> list:
             if objs and not access.in_scope(user, tenant, slug, "change", d.sender_site_id):
                 raise PermissionDenied("You may not change what is in it at its old site.")
 
+    stay = _stay_together(items, devices)
     racks = _racks_of(items)
     seen = access.visible_ids(user, tenant, Device, "device", dev_ids) | access.visible_ids(
         user, tenant, InventoryItem, "inventoryitem", part_ids)
@@ -930,7 +935,9 @@ def _put_back(request, tenant, d, items, decline, dry_run) -> list:
         b, a = item.before or {}, item.after or {}
         kept, change = [], {}
         back = b.get("site_id")
-        if back and str(o.site_id) == a.get("site_id"):
+        if o.pk in stay:
+            kept.append(stay[o.pk])
+        elif back and str(o.site_id) == a.get("site_id"):
             change["site_id"] = back
         elif back:
             kept.append("Moved since; left where it is.")
@@ -980,6 +987,55 @@ def _put_back(request, tenant, d, items, decline, dry_run) -> list:
                         tag_id=live[t]) for m, pk, t in tag_rows if t in live],
             ignore_conflicts=True)
     return report
+
+
+def _stay_together(items, devices) -> dict:
+    """``{device id: why}`` for the devices that can't go back: since they
+    were sent, each joined an I/O system or a station whose other devices are
+    not going to the same site (#570). They stay where they are. One that
+    stays holds the others of its group, so it is worked out until nothing
+    changes. The groups' rows are locked: none gains a device meanwhile."""
+    from api.models import IoDevice, IoSystem, Station
+
+    going = {}
+    for i in items:
+        o = devices.get(i.device_id)
+        back = (i.before or {}).get("site_id")
+        if o is not None and back and str(o.site_id) == (i.after or {}).get("site_id"):
+            going[o.pk] = back
+    if not going:
+        return {}
+    systems = IoSystem.objects.filter(
+        Q(devices__device__in=going) | Q(controller__in=going)).values("pk")
+    stations = Station.objects.filter(
+        Q(members__in=going) | Q(controller__in=going)).values("pk")
+    groups = []  # (why, stored site when there is no controller, its devices)
+    for why, model, pks in (
+        ("In an I/O system here; left where it is. Remove it there to move it.",
+         IoSystem, systems),
+        ("In a station here; left where it is. Take it out to move it.", Station, stations),
+    ):
+        for g in model.objects.filter(pk__in=pks).select_for_update().order_by("pk"):
+            members = (IoDevice.objects.filter(io_system=g).values_list("device_id", flat=True)
+                       if model is IoSystem else g.members.values_list("pk", flat=True))
+            groups.append((why, g, {*members, g.controller_id} - {None}))
+    at = {pk: _v(site) for pk, site in Device.objects.filter(
+        pk__in={d for _, _, ds in groups for d in ds}).values_list("pk", "site_id")}
+    stay: dict = {}
+    settled = False
+    while not settled:
+        settled = True
+        for why, g, members in groups:
+            sites = {going.get(d, at.get(d)) for d in members}
+            if g.controller_id is None:
+                sites.add(_v(g.site_id))
+            leaving = [d for d in members if d in going]
+            if len(sites) > 1 and leaving:
+                for d in leaving:
+                    stay[d] = why
+                    del going[d]
+                settled = False
+    return stay
 
 
 def _uuid(v):

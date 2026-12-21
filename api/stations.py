@@ -196,3 +196,19 @@ def rail_placements(station) -> tuple:
                            "din_offset_mm": str(at)})
         at += width
     return rows[0].cabinet, placements
+
+
+def split_by(device_ids) -> list:
+    """``[(station, a device of it)]`` for the stations that moving
+    ``device_ids`` to another site would take apart: a member or the
+    controller stays, or there is no controller to take the station along."""
+    from .models import Device, Station
+
+    ids = set(device_ids)
+    moving = {d.station_id: d for d in Device.objects.filter(
+        pk__in=ids, station__isnull=False)}
+    out = []
+    for st in Station.objects.filter(pk__in=moving).order_by("name", "pk"):
+        if st.controller_id not in ids or st.members.exclude(pk__in=ids).exists():
+            out.append((st, moving[st.pk]))
+    return out

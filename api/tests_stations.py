@@ -463,8 +463,8 @@ class StationIoTests(StationTestCase):
 
 
 class StationRegistryTests(StationTestCase):
-    def test_station_is_site_scoped_through_its_controller(self):
-        self.assertEqual(SITE_PATHS["station"], "controller__site")
+    def test_station_is_site_scoped_by_its_stored_site(self):
+        self.assertEqual(SITE_PATHS["station"], "site")
 
     def test_search_indexes_the_station_and_a_member_carries_it(self):
         st = self._station().json()

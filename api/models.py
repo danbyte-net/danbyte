@@ -3620,7 +3620,32 @@ class VirtualChassis(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMi
         return self.name
 
 
-class Station(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+class AtControllersSite(models.Model):
+    """A row that is where its controller is (#570). The site is kept on the
+    row, so one whose controller was deleted is still that site's: its own
+    people see and repair it, and no other site does. Every save takes the
+    controller's; ``api.controller_site`` follows the controller when it
+    moves."""
+
+    site = models.ForeignKey(
+        Site, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name="+",
+        help_text="The controller's site, kept when the controller is deleted.",
+    )
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if self.controller_id is not None:
+            self.site_id = self.controller.site_id
+            fields = kwargs.get("update_fields")
+            if fields is not None and "controller" in fields:
+                kwargs["update_fields"] = {*fields, "site"}
+        super().save(*args, **kwargs)
+
+
+class Station(AtControllersSite, NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """A PLC station (#570): one controller and the modules beside it in
     slot order - power supply, CPU or interface module, I/O and
     communication modules. Each module stays a Device of its own (serial,
@@ -3630,7 +3655,8 @@ class Station(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
 
     The station is its controller's: it is at the controller's site, and
     every member is at that site too. Deleting the station releases its
-    members; deleting the controller leaves the station without one."""
+    members; deleting the controller leaves the station without one, at the
+    site it was at."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -3662,14 +3688,14 @@ class Station(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         return self.name
 
 
-class IoSystem(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+class IoSystem(AtControllersSite, NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """The I/O devices one controller talks to over one bus (#570): a
     PROFINET IO system, a PROFIBUS DP master system, an EtherNet/IP or
     Modbus TCP scan list.
 
     Like a station it is its controller's: it is at the controller's site,
     and so is every I/O device in it. Deleting the controller leaves the
-    system, and its device list, without one."""
+    system, and its device list, at its site without one."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(

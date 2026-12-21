@@ -1268,6 +1268,16 @@ class SiteRoleIoSystemUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         self.assertEqual(rbac.site_scope(self.user, self.tenant, "iosystem", "change"),
                          {self.site_a.pk})
 
+    def test_a_role_without_stations_gains_nothing(self):
+        view = self._role("A - site view", ["view"])
+        STATIONS.forwards(django_apps, None)
+        view.refresh_from_db()
+        view.object_types = sorted(set(view.object_types) - {"station"})
+        view.save()
+        IO_SYSTEMS.forwards(django_apps, None)
+        view.refresh_from_db()
+        self.assertNotIn("iosystem", view.object_types)
+
     def test_known_builds_on_the_newest_chain(self):
         self.assertLessEqual(PREFIX_ROLES.KNOWN, IO_SYSTEMS.KNOWN)
         self.assertIn("iosystem", IO_SYSTEMS.KNOWN)

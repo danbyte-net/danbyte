@@ -9,6 +9,7 @@ import { invalidateStationViews } from "@/lib/stations"
 import { PlanStaged, useSaveObject } from "@/lib/save-object"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
+import { HiddenControllerField } from "@/components/hidden-controller"
 import { DevicePicker } from "@/components/device-picker"
 import {
   Field,
@@ -153,17 +154,22 @@ export function StationForm({
     >
       <FormSection title="Station" card>
         <div className="grid gap-3 @md:grid-cols-2">
-          <DevicePicker
-            label="Controller"
-            required
-            value={controller}
-            onChange={setController}
-            info="The CPU or interface module the station is built round. Its modules share its site."
-            error={
-              fieldErrors.controller_id ||
-              (elsewhere ? `In ${elsewhere.name} already.` : undefined)
-            }
-          />
+          {item?.controller_hidden ? (
+            <HiddenControllerField />
+          ) : (
+            <DevicePicker
+              label="Controller"
+              required
+              siteId={isEdit && !item.controller ? item.site?.id : undefined}
+              value={controller}
+              onChange={setController}
+              info="The CPU or interface module the station is built round. Its modules share its site."
+              error={
+                fieldErrors.controller_id ||
+                (elsewhere ? `In ${elsewhere.name} already.` : undefined)
+              }
+            />
+          )}
           <FormText
             label="Name"
             required
@@ -231,7 +237,7 @@ export function StationForm({
       <FormFooter
         onCancel={onCancel}
         submitting={mutation.isPending}
-        disabled={!controller || !!elsewhere}
+        disabled={!(controller || item?.controller_hidden) || !!elsewhere}
         submitLabel={isEdit ? "Save changes" : "Create station"}
       />
     </form>

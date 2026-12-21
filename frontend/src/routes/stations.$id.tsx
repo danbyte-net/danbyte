@@ -72,7 +72,9 @@ function Body({ station: s }: { station: Station }) {
           {s.controller.name}
         </Link>
       ) : (
-        <span className="text-muted-foreground">None</span>
+        <span className="text-muted-foreground">
+          {s.controller_hidden ? "Hidden" : "None"}
+        </span>
       ),
     },
     {
@@ -138,7 +140,7 @@ function Body({ station: s }: { station: Station }) {
         <div className="grid gap-6">
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="min-w-0">
-              {!s.controller && (
+              {!s.controller && !s.controller_hidden && (
                 <p className="mb-3 text-sm text-muted-foreground">
                   No controller.{" "}
                   {canDo("station", "change") && (

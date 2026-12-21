@@ -32,7 +32,7 @@ from .serializers import (
 from .topology_views import _uuid_param
 from .views import _get_active_tenant
 from .viewsets import NATURAL_NAME, TAGS, StandardPagination, TenantScopedViewSet
-from .visible_ips import visible_children
+from .visible_ips import may_name, named, visible_devices
 
 
 class VisibleDeviceField(TenantScopedPrimaryKeyRelatedField):
@@ -49,17 +49,17 @@ class VisibleDeviceField(TenantScopedPrimaryKeyRelatedField):
 
 
 def _seen(device, context) -> bool:
-    return device is not None and bool(visible_children([device], context, "device", "tenant"))
+    return may_name(device, context, "device")
 
 
 def _name(device, context) -> str:
-    return device.name if _seen(device, context) else "another device"
+    return named(device, context, "device", "another device")
 
 
 def _lock(io_system):
     """The system as it is now, its row held, so two writes can't take the
-    same number or leave a device at another site than its controller."""
-    qs = IoSystem.objects.select_related("controller", "controller__site")
+    same number. Its devices are locked before it (``lock_devices``)."""
+    qs = IoSystem.objects.select_related("controller", "site")
     if connection.in_atomic_block:
         qs = qs.select_for_update(of=("self",))
     return qs.filter(pk=io_system.pk).first() or io_system
@@ -79,6 +79,8 @@ class IoSystemSerializer(
         write_only=True, required=False, allow_null=False,
     )
     protocol_display = serializers.CharField(source="get_protocol_display", read_only=True)
+    #: There is a controller, one the caller may not view.
+    controller_hidden = serializers.SerializerMethodField()
     site = serializers.SerializerMethodField()
     device_count = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
@@ -92,9 +94,12 @@ class IoSystemSerializer(
         c = obj.controller
         return {"id": str(c.id), "name": c.name} if _seen(c, self.context) else None
 
+    def get_controller_hidden(self, obj) -> bool:
+        return obj.controller is not None and not _seen(obj.controller, self.context)
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_site(self, obj):
-        site = obj.controller.site if obj.controller is not None else None
+        site = obj.site
         return {"id": str(site.id), "name": site.name} if site else None
 
     def get_device_count(self, obj) -> int:
@@ -104,18 +109,33 @@ class IoSystemSerializer(
     def validate(self, attrs):
         attrs = super().validate(attrs)
         inst = self.instance
-        if inst is None:
-            if attrs.get("controller") is None:
-                raise serializers.ValidationError({"controller_id": "Pick the controller."})
-            return attrs
         controller = attrs.get("controller")
+        if inst is None:
+            if controller is None:
+                raise serializers.ValidationError({"controller_id": "Pick the controller."})
+            # As it is now: a move under way ends first, and the system
+            # starts at the site it moved to.
+            attrs["controller"] = io_systems.lock_devices([controller.pk]).get(
+                controller.pk, controller)
+            return attrs
         protocol = attrs.get("protocol", inst.protocol)
         moved = controller is not None and controller.pk != inst.controller_id
         if not moved and protocol == inst.protocol:
             return attrs
-        _lock(inst)
+        locked = io_systems.lock_devices([
+            getattr(controller, "pk", None), inst.controller_id,
+            *inst.devices.values_list("device_id", flat=True)])
+        held = _lock(inst)
         rows = list(inst.devices.select_related("device"))
         if moved:
+            controller = attrs["controller"] = locked.get(controller.pk, controller)
+            if held.controller is not None and not _seen(held.controller, self.context):
+                raise serializers.ValidationError({"controller_id": (
+                    "The I/O system has a controller you may not view.")})
+            if held.controller is None and held.site_id is not None \
+                    and controller.site_id != held.site_id:
+                raise serializers.ValidationError({"controller_id": (
+                    f"The I/O system is at {held.site.name}: pick a controller there.")})
             for row in rows:
                 if row.device_id == controller.pk:
                     raise serializers.ValidationError({"controller_id": (
@@ -133,8 +153,8 @@ class IoSystemSerializer(
 
     class Meta:
         model = IoSystem
-        fields = ["id", "numid", "name", "controller", "controller_id", "protocol",
-                  "protocol_display", "number", "site", "device_count", "description",
+        fields = ["id", "numid", "name", "controller", "controller_hidden",
+                  "controller_id", "protocol", "protocol_display", "number", "site", "device_count", "description",
                   "tags", "tag_ids", "custom_fields", "permissions",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "numid", "created_at", "updated_at"]
@@ -146,7 +166,7 @@ class IoSystemViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
 
     rbac_action_map = {"bulk_delete": "delete"}
     queryset = (
-        IoSystem.objects.select_related("controller", "controller__site")
+        IoSystem.objects.select_related("controller", "site")
         .prefetch_related(TAGS)
         .order_by(NATURAL_NAME)
     )
@@ -162,9 +182,10 @@ class IoSystemViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         if search:
             qs = qs.filter(
                 Q(name__icontains=search) | Q(description__icontains=search)
-                | Q(controller__name__icontains=search) | cf_text_q(qs.model, search)
+                | Q(controller__in=visible_devices(self.request).filter(name__icontains=search))
+                | cf_text_q(qs.model, search)
             )
-        for param, field in (("site", "controller__site_id"),
+        for param, field in (("site", "site_id"),
                              ("controller", "controller_id"),
                              ("station", "controller__station_id")):
             value = _uuid_param(params, param)
@@ -180,7 +201,7 @@ class _SystemField(TenantScopedPrimaryKeyRelatedField):
     """An I/O system the caller may change."""
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related("controller", "controller__site")
+        qs = super().get_queryset().select_related("controller", "site")
         request = self.context.get("request")
         if request is None:
             return qs
@@ -233,14 +254,22 @@ class IoDeviceSerializer(serializers.ModelSerializer):
         if inst is not None and system.pk != inst.io_system_id:
             raise serializers.ValidationError({"io_system_id": (
                 "An I/O device stays in its I/O system: remove it and add it there.")})
+        # The devices first, then the system: a device's move holds its own
+        # row, so its site can't change under this write.
+        locked = io_systems.lock_devices([device.pk, system.controller_id])
+        device = locked.get(device.pk, device)
+        before = system.controller_id
         system = _lock(system)
+        if system.controller_id != before:
+            raise serializers.ValidationError({"io_system_id": (
+                "Its controller was just changed. Try again.")})
         others = system.devices.exclude(pk=getattr(inst, "pk", None)).select_related("device")
         number = attrs.get("device_number", getattr(inst, "device_number", None))
         name = attrs.get("device_name", getattr(inst, "device_name", ""))
         errors: dict[str, str] = {}
 
         if inst is None or device.pk != inst.device_id:
-            controller = system.controller
+            controller = locked.get(system.controller_id)
             if controller is None:
                 errors["io_system_id"] = f"{system.name} has no controller: pick one first."
             elif device.pk == controller.pk:
@@ -288,7 +317,7 @@ class IoDeviceViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     queryset = IoDevice.objects.select_related(
         "io_system", "io_system__controller", "device", "device__device_type",
         "device__station", "device__status", "device__primary_ip",
-    ).order_by("io_system__name", "io_system_id", "device_number", "device__name", "pk")
+    ).order_by("io_system__name", "io_system_id", "device_number", "device_name", "pk")
     serializer_class = IoDeviceSerializer
     pagination_class = StandardPagination
 
@@ -301,9 +330,7 @@ class IoDeviceViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         params = self.request.query_params
         search = params.get("search", "").strip()
         if search:
-            devices = rbac.restrict_queryset(
-                Device.objects.filter(tenant=tenant, name__icontains=search),
-                self.request.user, tenant, "device", "view")
+            devices = visible_devices(self.request).filter(name__icontains=search)
             qs = qs.filter(
                 Q(device_name__icontains=search) | Q(description__icontains=search)
                 | Q(device__in=devices))

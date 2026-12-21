@@ -11543,7 +11543,7 @@ class StationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
     }
     queryset = (
         Station.objects
-        .select_related("controller", "controller__site")
+        .select_related("controller", "site")
         .prefetch_related(TAGS)
         .order_by(NATURAL_NAME)
     )
@@ -11566,11 +11566,14 @@ class StationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
             params = self.request.query_params
             search = params.get("search", "").strip()
             if search:
+                from .visible_ips import visible_devices
+
+                named = visible_devices(self.request).filter(name__icontains=search)
                 qs = qs.filter(
                     Q(name__icontains=search) | Q(description__icontains=search)
-                    | Q(controller__name__icontains=search) | cf_text_q(qs.model, search)
+                    | Q(controller__in=named) | cf_text_q(qs.model, search)
                 )
-            for param, field in (("site", "controller__site_id"),
+            for param, field in (("site", "site_id"),
                                  ("controller", "controller_id")):
                 value = _uuid_param(params, param)
                 if value:

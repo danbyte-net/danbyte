@@ -140,6 +140,8 @@ MASKED_NAMES: dict[str, tuple[str | None, str]] = {
     "api.applicationflow": ("name", "api.flow_names.FlowNames"),
     "api.applicationflowrequirementexclusion": ("label", "api.flow_names.FlowNames"),
     "api.supportcoverage": (None, "api.coverage_names.CoverageNames"),
+    # Its own name is plain text; its history names its I/O devices (#570).
+    "api.iosystem": (None, "api.io_systems.IoDeviceNames"),
 }
 
 

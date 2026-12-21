@@ -102,6 +102,7 @@ export function IoSystemSection({
   const qc = useQueryClient()
   const canEdit = objCan(s, "change", canDo("iosystem", "change"))
   const canDelete = objCan(s, "delete", canDo("iosystem", "delete"))
+  const noController = !s.controller && !s.controller_hidden
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<IoDevice | null>(null)
   const [removing, setRemoving] = useState<IoDevice | null>(null)
@@ -176,7 +177,7 @@ export function IoSystemSection({
             {canEdit && (
               <Button
                 size="sm"
-                disabled={!q.isSuccess || !s.controller}
+                disabled={!q.isSuccess || noController}
                 onClick={() => setAdding(true)}
               >
                 <Plus className="h-3.5 w-3.5" /> Add I/O device
@@ -191,7 +192,7 @@ export function IoSystemSection({
           </>
         }
       >
-        {!s.controller && canEdit && (
+        {noController && canEdit && (
           <p className="mb-2 text-sm text-muted-foreground">
             No controller.{" "}
             <Link

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -27,6 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HiddenControllerField } from "@/components/hidden-controller"
 
 /** Create or edit an I/O system (#570): the controller, the bus and the
  * number the PLC project gives it. Its devices are added on its table. */
@@ -103,11 +104,19 @@ export function IoSystemForm({
     },
   })
 
+  // One save at a time: a second submit can come before `isPending` renders.
+  const saving = useRef(false)
+  const submit = () => {
+    if (saving.current) return
+    saving.current = true
+    mutation.mutate(undefined, { onSettled: () => (saving.current = false) })
+  }
+
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        mutation.mutate()
+        submit()
       }}
       className="grid gap-4"
     >
@@ -121,15 +130,19 @@ export function IoSystemForm({
           placeholder="Line 2"
           error={fieldErrors.name}
         />
-        <DevicePicker
-          label="Controller"
-          required
-          siteId={siteId}
-          value={controller}
-          onChange={setController}
-          info="The CPU or interface module that runs the I/O system. Its I/O devices share its site."
-          error={fieldErrors.controller_id}
-        />
+        {item?.controller_hidden ? (
+          <HiddenControllerField />
+        ) : (
+          <DevicePicker
+            label="Controller"
+            required
+            siteId={siteId}
+            value={controller}
+            onChange={setController}
+            info="The CPU or interface module that runs the I/O system. Its I/O devices share its site."
+            error={fieldErrors.controller_id}
+          />
+        )}
         <FormSelect
           label="Protocol"
           value={protocol}
@@ -170,7 +183,7 @@ export function IoSystemForm({
       <FormFooter
         onCancel={onCancel}
         submitting={mutation.isPending}
-        disabled={!controller || !name.trim()}
+        disabled={!name.trim() || !(controller || item?.controller_hidden)}
         submitLabel={isEdit ? "Save changes" : "Create I/O system"}
       />
     </form>
