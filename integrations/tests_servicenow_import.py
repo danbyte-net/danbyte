@@ -841,6 +841,74 @@ class ImportApiTests(APITestCase):
                 r = self.call(self.fake(), "put", "setup/", self.draft(**body))
                 self.assertEqual(r.status_code, 400, r.content)
 
+    def test_save_without_sync_stores_the_schedule_and_queues_nothing(self):
+        vrf = VRF.objects.create(tenant=self.tenant, name="Blue")
+        r = self.call(self.fake(), "put", "setup/", self.draft(sync=False, schedule={
+            "sync_mode": "auto", "poll_interval_minutes": 120, "grace_days": 3,
+            "vrf_id": str(vrf.pk), "vrf_mode": "search"}))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["queued"])
+        self.enqueued.assert_not_called()
+        self.conn.refresh_from_db()
+        self.assertEqual(
+            (self.conn.sync_mode, self.conn.poll_interval_minutes, self.conn.grace_days,
+             self.conn.vrf_id, self.conn.vrf_mode), ("auto", 120, 3, vrf.pk, "search"))
+        self.assertIsNotNone(self.conn.setup_at)
+        # The beat leaves it for one interval; Sync now still runs it.
+        now = timezone.now()
+        self.assertFalse(sync.due(self.conn, now + timedelta(minutes=110)))
+        self.assertTrue(sync.due(self.conn, now + timedelta(minutes=121)))
+        r = self.call(self.fake(), "post", "sync/", {})
+        self.assertEqual(r.status_code, 202, r.content)
+        self.enqueued.assert_called_once()
+
+    def test_save_and_sync_with_a_schedule_queues_a_run(self):
+        r = self.call(self.fake(), "put", "setup/", self.draft(
+            sync=True, schedule={"sync_mode": "manual"}))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["queued"])
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.sync_mode, "manual")
+
+    def test_a_bad_schedule_saves_nothing(self):
+        other = Tenant.objects.create(name="U", slug="u", org=self.tenant.org)
+        foreign = VRF.objects.create(tenant=other, name="Theirs")
+        for schedule in ({"poll_interval_minutes": 1}, {"sync_mode": "x"},
+                         {"vrf_id": str(foreign.pk)}, {"name": "Renamed"},
+                         {"client_secret": "x"}):
+            with self.subTest(schedule=schedule):
+                r = self.call(self.fake(), "put", "setup/", self.draft(
+                    schedule=schedule, tables=[{"table": "cmdb_ci_server"}]))
+                self.assertEqual(r.status_code, 400, r.content)
+                self.enqueued.assert_not_called()
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.import_tables[0]["table"], NETGEAR)
+        self.assertEqual((self.conn.name, self.conn.poll_interval_minutes), ("SN", 60))
+
+    def test_the_list_counts_open_review_rows(self):
+        hidden_site = Site.objects.create(tenant=self.tenant, name="Aarhus")
+        hidden = self.device("sw-hidden", site=hidden_site)
+        for n, kw in enumerate(({}, {}, {"ignored": True}, {"device": hidden}), 1):
+            ServiceNowChange.objects.create(
+                tenant=self.tenant, connection=self.conn, sys_id=sid(n), table=NETGEAR,
+                name=f"r{n}", kind="new", **kw)
+        rows = self.client.get("/api/servicenow-connections/").json()["results"]
+        self.assertEqual(rows[0]["open_review"], 3)
+        viewer = self.member("viewer", {"view": ["servicenowconnection", "servicenowchange"]})
+        perm = ObjectPermission.objects.create(
+            name="viewer-device", object_types=["device"], actions=["view"])
+        perm.users.add(viewer)
+        perm.tenants.add(self.tenant)
+        perm.sites.set([self.site])
+        self.as_(viewer)
+        rows = self.client.get("/api/servicenow-connections/").json()["results"]
+        self.assertEqual(rows[0]["open_review"], 2)
+        blind = self.member("blind", {"view": ["servicenowconnection"]})
+        self.as_(blind)
+        row = self.client.get(self.base).json()
+        self.assertIsNone(row["open_review"])
+        self.assertNotIn("credentials", row)
+
     def test_locations_are_a_tree_with_sites_by_name(self):
         r = self.call(self.fake(), "get", "locations/")
         rows = {x["path"]: x for x in r.json()["locations"]}

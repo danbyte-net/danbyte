@@ -5,6 +5,8 @@ Nothing here writes to ServiceNow.
 """
 from __future__ import annotations
 
+from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -15,7 +17,7 @@ from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 
 from .connections_api import AddressPlacementSerializerMixin
-from .models import ServiceNowConnection
+from .models import ServiceNowChange, ServiceNowConnection
 from .servicenow_client import (
     COLUMN_TABLE_PREFIXES,
     ServiceNowClient,
@@ -25,7 +27,7 @@ from .servicenow_client import (
     test_connection,
     valid_table,
 )
-from .servicenow_import_api import ServiceNowImportActions
+from .servicenow_import_api import ServiceNowImportActions, _visible_devices
 from .servicenow_setup import DEFAULT_USER, build_scripts
 from .toggles import IntegrationToggleMixin
 
@@ -50,6 +52,8 @@ class ServiceNowConnectionSerializer(
     username = serializers.CharField(write_only=True, required=False, allow_blank=True)
     password = _secret_field()
     credentials_set = serializers.SerializerMethodField()
+    #: Open review rows the reader may see; null when not counted.
+    open_review = serializers.SerializerMethodField()
     auth_kind_display = serializers.CharField(source="get_auth_kind_display", read_only=True)
     # Longer than the column: a pasted URL is cut down to its host.
     instance = serializers.CharField(max_length=2000)
@@ -61,6 +65,9 @@ class ServiceNowConnectionSerializer(
     def get_credentials_set(self, obj) -> bool:
         secret = CREDENTIAL_FIELDS[obj.auth_kind][1]
         return bool((obj.credentials or {}).get(secret))
+
+    def get_open_review(self, obj) -> int | None:
+        return getattr(obj, "open_review", None)
 
     def validate_instance(self, value):
         try:
@@ -112,7 +119,7 @@ class ServiceNowConnectionSerializer(
         model = ServiceNowConnection
         fields = ["id", "name", "instance", "auth_kind", "auth_kind_display",
                   "client_id", "client_secret", "username", "password",
-                  "credentials_set", "verify_ssl", "sync_mode", "enabled",
+                  "credentials_set", "open_review", "verify_ssl", "sync_mode", "enabled",
                   *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
                   "poll_interval_minutes", "grace_days", "setup_at", "import_tables",
                   "import_assets", "last_sync_at", "last_sync_status", "last_sync_error",
@@ -172,7 +179,29 @@ class ServiceNowConnectionViewSet(
         search = self.request.query_params.get("search", "").strip()
         if search:
             qs = qs.filter(name__icontains=search) | qs.filter(instance__icontains=search)
+        if self.action in ("list", "retrieve"):
+            qs = self._with_open_review(qs)
         return qs
+
+    def _with_open_review(self, qs):
+        """``open_review``: the rows the Review tab would show this reader,
+        one subquery for the whole page. Left out without the right to see them."""
+        from api.views import _get_active_tenant
+
+        request = self.request
+        tenant = _get_active_tenant(request)
+        if tenant is None or not rbac.has_action(
+                request.user, tenant, "servicenowchange", "view"):
+            return qs
+        rows = rbac.restrict_queryset(
+            ServiceNowChange.objects.filter(tenant=tenant, ignored=False),
+            request.user, tenant, "servicenowchange", "view")
+        if not request.user.is_superuser:
+            rows = rows.filter(Q(device=None) | Q(
+                device__in=_visible_devices(request, tenant).values("pk")))
+        count = rows.filter(connection=OuterRef("pk")).order_by().values(
+            "connection").annotate(n=Count("pk")).values("n")
+        return qs.annotate(open_review=Coalesce(Subquery(count), 0))
 
     @action(detail=True, methods=["post"])
     def test(self, request, pk=None):

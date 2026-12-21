@@ -134,12 +134,6 @@ describe("ServiceNowConnectionDialog", () => {
       instance: "dev12345",
       auth_kind: "oauth",
       verify_ssl: true,
-      enabled: true,
-      sync_mode: "review",
-      poll_interval_minutes: 60,
-      grace_days: 7,
-      vrf_id: null,
-      vrf_mode: "pinned",
       client_id: "cid",
       client_secret: "shh",
     })
@@ -232,6 +226,47 @@ describe("setup script", () => {
     mountWithRouter(() => <ServiceNowConnectionDetail conn={CONN} />)
     fireEvent.click(await screen.findByRole("button", { name: "Setup script" }))
     expect(await screen.findByText("setup for danbyte.sync")).toBeTruthy()
+  })
+})
+
+describe("connection page before setup", () => {
+  const tested = () =>
+    apiMock.mock.calls.filter(([p]) => p.endsWith("/c1/test/")).length
+
+  it("walks through the checklist and holds the empty tabs", async () => {
+    mountWithRouter(() => <ServiceNowConnectionDetail conn={CONN} />)
+    expect(await screen.findByText("Connected")).toBeTruthy()
+    expect(screen.getAllByText("Not tested").length).toBeGreaterThan(1)
+    expect(screen.getByText("Not set up")).toBeTruthy()
+    expect(screen.getByText("never synced")).toBeTruthy()
+    const sync = screen.getAllByRole<HTMLButtonElement>("button", {
+      name: "Sync now",
+    })
+    expect(sync.every((b) => b.disabled)).toBe(true)
+    expect(tested()).toBe(0)
+  })
+
+  it("says to set up the import first on the record tabs", async () => {
+    mountWithRouter(
+      () => <ServiceNowConnectionDetail conn={CONN} />,
+      ["/?tab=review"]
+    )
+    expect(await screen.findByText("Set up import first")).toBeTruthy()
+    expect(screen.queryByText("Nothing to review.")).toBeNull()
+  })
+
+  it("tests a new connection once on arrival", async () => {
+    apiMock.mockImplementation(async () => ({
+      ok: true,
+      status: "ok",
+      error: "",
+      tables: [],
+    }))
+    mountWithRouter(
+      () => <ServiceNowConnectionDetail conn={CONN} />,
+      ["/?test=1"]
+    )
+    await waitFor(() => expect(tested()).toBe(1))
   })
 })
 

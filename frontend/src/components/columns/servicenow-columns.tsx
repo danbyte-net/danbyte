@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/tooltip"
 import { dash } from "@/components/cells/dash"
 import { TimeCell } from "@/components/cells/time-ago"
+import { SyncStatusBadge } from "@/components/integrations/sync-status-badge"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -22,6 +23,12 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 // read, and the columns of one ServiceNow table (both on /servicenow/$id).
 
 type BadgeVariant = "success" | "warning" | "destructive" | "secondary"
+
+const SYNC_MODE = {
+  review: "Review",
+  auto: "Automatic",
+  manual: "Manual",
+} as const
 
 /** A badge, with its reason in the tooltip when there is one. */
 function ReasonBadge({
@@ -149,6 +156,61 @@ export function buildServiceNowConnectionColumns<
           )}
         </span>
       ),
+    },
+    {
+      id: "setup",
+      accessorFn: (c) => (c.setup_at ? SYNC_MODE[c.sync_mode] : "Not set up"),
+      header: "Import",
+      cell: ({ row }) =>
+        row.original.setup_at ? (
+          <Badge variant="outline" className="text-[10px]">
+            {SYNC_MODE[row.original.sync_mode]}
+          </Badge>
+        ) : (
+          <Badge variant="secondary" className="text-[10px]">
+            Not set up
+          </Badge>
+        ),
+    },
+    {
+      id: "last_sync",
+      accessorFn: (c) => c.last_sync_at ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Last sync" />,
+      cell: ({ row }) =>
+        row.original.setup_at ? (
+          <span className="flex items-center gap-2">
+            <SyncStatusBadge
+              status={row.original.last_sync_status}
+              error={row.original.last_sync_error}
+              skipped={row.original.last_sync_skipped}
+            />
+            {row.original.last_sync_at && (
+              <TimeCell iso={row.original.last_sync_at} />
+            )}
+          </span>
+        ) : (
+          dash
+        ),
+    },
+    {
+      id: "open_review",
+      accessorFn: (c) => c.open_review ?? 0,
+      header: ({ column }) => <SortHeader column={column} label="Review" />,
+      cell: ({ row }) => {
+        const n = row.original.open_review
+        if (!n) return dash
+        return (
+          <Link
+            to="/servicenow/$id"
+            params={{ id: row.original.id }}
+            search={{ tab: "review" }}
+          >
+            <Badge variant="warning" className="num text-[10px]">
+              {n}
+            </Badge>
+          </Link>
+        )
+      },
     },
   ]
   if (opts.actions) cols.push(actionsColumn<T>(opts.actions))

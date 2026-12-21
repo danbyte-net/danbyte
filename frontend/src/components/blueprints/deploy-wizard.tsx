@@ -32,6 +32,7 @@ import { useSiteOptions } from "@/lib/use-site-options"
 import { useMe } from "@/lib/use-me"
 import { useWorkingSite } from "@/lib/use-working-site"
 import { cn } from "@/lib/utils"
+import { WizardSteps } from "@/components/wizard-steps"
 import {
   FormCheckbox,
   FormCombobox,
@@ -601,49 +602,15 @@ function Rail({
           {blueprint}
         </p>
       )}
-      <ol className="mt-6 space-y-1" aria-label="Deploy steps">
-        {steps.map((s, i) => {
-          const state =
-            i < index ? "done" : i === index ? "current" : "upcoming"
-          const Icon = META[s].icon
-          return (
-            <li key={s}>
-              <button
-                type="button"
-                // Going back is free; going ahead goes through Continue.
-                disabled={state !== "done" || busy || locked}
-                onClick={() => go(i)}
-                aria-current={state === "current" ? "step" : undefined}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm whitespace-nowrap transition-colors outline-none",
-                  "focus-visible:ring-2 focus-visible:ring-ring",
-                  state === "current" &&
-                    "bg-background font-medium text-foreground ring-1 ring-border",
-                  state === "done" && "text-foreground hover:bg-background/60",
-                  state === "upcoming" && "text-muted-foreground"
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-md border",
-                    state === "done" &&
-                      "border-primary bg-primary text-primary-foreground",
-                    state === "current" && "border-primary text-primary",
-                    state === "upcoming" && "border-border"
-                  )}
-                >
-                  {state === "done" ? (
-                    <Check className="size-3" />
-                  ) : (
-                    <Icon className="size-3" />
-                  )}
-                </span>
-                {META[s].label}
-              </button>
-            </li>
-          )
-        })}
-      </ol>
+      <WizardSteps
+        className="mt-6"
+        label="Deploy steps"
+        steps={steps.map((s) => ({ key: s, ...META[s] }))}
+        index={index}
+        onGo={go}
+        // Going back is free; going ahead goes through Continue.
+        disabled={busy || locked}
+      />
     </aside>
   )
 }

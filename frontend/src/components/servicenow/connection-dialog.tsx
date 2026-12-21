@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useNavigate } from "@tanstack/react-router"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { FileCode } from "lucide-react"
 import { toast } from "sonner"
@@ -6,6 +7,7 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import type { ServiceNowConnection } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { Section } from "@/components/ui/section"
 import {
   Dialog,
   DialogContent,
@@ -41,7 +43,9 @@ const AUTH = {
 type AuthKind = keyof typeof AUTH
 
 /** Create or edit a ServiceNow connection. The login is write-only: blank
- * on edit keeps the stored one, and a new address asks for the secret again. */
+ * on edit keeps the stored one, and a new address asks for the secret again.
+ * Adding asks only for the sign-in, then opens the connection and tests it;
+ * the schedule comes with the import setup, and editing shows it too. */
 export function ServiceNowConnectionDialog({
   connection,
   onOpenChange,
@@ -51,6 +55,7 @@ export function ServiceNowConnectionDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const qc = useQueryClient()
+  const nav = useNavigate()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const isEdit = !!connection
   const [name, setName] = useState(connection?.name ?? "")
@@ -82,13 +87,16 @@ export function ServiceNowConnectionDialog({
         instance: instance.trim(),
         auth_kind: kind,
         verify_ssl: verifySsl,
-        enabled,
-        sync_mode: mode,
-        poll_interval_minutes: Number(interval) || 60,
-        grace_days: Number(grace) || 0,
-        vrf_id: vrf,
-        vrf_mode: vrfMode,
       }
+      if (isEdit)
+        Object.assign(body, {
+          enabled,
+          sync_mode: mode,
+          poll_interval_minutes: Number(interval) || 60,
+          grace_days: Number(grace) || 0,
+          vrf_id: vrf,
+          vrf_mode: vrfMode,
+        })
       if (identity.trim()) body[auth.idField] = identity.trim()
       if (secret) body[auth.secretField] = secret
       return api<ServiceNowConnection>(
@@ -98,13 +106,20 @@ export function ServiceNowConnectionDialog({
         { method: isEdit ? "PATCH" : "POST", body: JSON.stringify(body) }
       )
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       reset()
       toast.success(isEdit ? "Connection saved" : "Connection added")
       void qc.invalidateQueries({ queryKey: ["servicenow-connections"] })
       void qc.invalidateQueries({ queryKey: ["servicenow-connection"] })
       void qc.invalidateQueries({ queryKey: ["setup-checklist"] })
       onOpenChange(false)
+      // A new connection opens with its test running.
+      if (!isEdit)
+        void nav({
+          to: "/servicenow/$id",
+          params: { id: saved.id },
+          search: { test: 1 },
+        })
     },
     onError: (err) => {
       const msg = handleApiError(err)
@@ -200,53 +215,61 @@ export function ServiceNowConnectionDialog({
               />
             )}
           </div>
-          <div className="mt-1 grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
-            <FormSelect
-              label="Mode"
-              value={mode}
-              onChange={(v) =>
-                setMode(v === "auto" || v === "manual" ? v : "review")
-              }
-              options={[
-                { value: "review", label: "Review" },
-                { value: "auto", label: "Automatic" },
-                { value: "manual", label: "Manual" },
-              ]}
-              error={fieldErrors.sync_mode}
-            />
-            <FormText
-              label="Interval in minutes"
-              type="number"
-              value={interval}
-              onChange={setInterval}
-              disabled={mode === "manual"}
-              error={fieldErrors.poll_interval_minutes}
-            />
-            <FormText
-              label="Missing after days"
-              type="number"
-              value={grace}
-              onChange={setGrace}
-              error={fieldErrors.grace_days}
-            />
-            <FormCombobox
-              label="Address VRF"
-              value={vrf}
-              onChange={setVrf}
-              noneLabel="Global"
-              placeholder="Global"
-              options={vrfs}
-            />
-            <FormSelect
-              label="Address outside it"
-              value={vrfMode}
-              onChange={(v) => setVrfMode(v === "search" ? "search" : "pinned")}
-              options={[
-                { value: "pinned", label: "Skip" },
-                { value: "search", label: "Look in other VRFs" },
-              ]}
-            />
-          </div>
+          {isEdit && (
+            <div className="mt-1 border-t border-border pt-3">
+              <Section title="Schedule">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormSelect
+                    label="Mode"
+                    value={mode}
+                    onChange={(v) =>
+                      setMode(v === "auto" || v === "manual" ? v : "review")
+                    }
+                    options={[
+                      { value: "review", label: "Review" },
+                      { value: "auto", label: "Automatic" },
+                      { value: "manual", label: "Manual" },
+                    ]}
+                    error={fieldErrors.sync_mode}
+                  />
+                  <FormText
+                    label="Interval in minutes"
+                    type="number"
+                    value={interval}
+                    onChange={setInterval}
+                    disabled={mode === "manual"}
+                    error={fieldErrors.poll_interval_minutes}
+                  />
+                  <FormText
+                    label="Missing after days"
+                    type="number"
+                    value={grace}
+                    onChange={setGrace}
+                    error={fieldErrors.grace_days}
+                  />
+                  <FormCombobox
+                    label="Address VRF"
+                    value={vrf}
+                    onChange={setVrf}
+                    noneLabel="Global"
+                    placeholder="Global"
+                    options={vrfs}
+                  />
+                  <FormSelect
+                    label="Address outside it"
+                    value={vrfMode}
+                    onChange={(v) =>
+                      setVrfMode(v === "search" ? "search" : "pinned")
+                    }
+                    options={[
+                      { value: "pinned", label: "Skip" },
+                      { value: "search", label: "Look in other VRFs" },
+                    ]}
+                  />
+                </div>
+              </Section>
+            </div>
+          )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}

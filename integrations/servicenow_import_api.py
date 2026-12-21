@@ -5,6 +5,8 @@ the linked records have their own. Proposals are only ever made by a run.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -243,6 +245,22 @@ class ImportSetupSerializer(serializers.Serializer):
         )
 
 
+#: Connection fields the setup's Schedule step may store with it.
+SCHEDULE_FIELDS = ("sync_mode", "poll_interval_minutes", "grace_days", "vrf_id", "vrf_mode")
+
+
+class _SaveOptions(serializers.Serializer):
+    #: False: store only; the next run comes on the schedule or by hand.
+    sync = serializers.BooleanField(required=False, default=True)
+    schedule = serializers.DictField(required=False)
+
+    def validate_schedule(self, value):
+        unknown = sorted(set(value) - set(SCHEDULE_FIELDS))
+        if unknown:
+            raise serializers.ValidationError(f"Unknown field: {', '.join(unknown)[:200]}.")
+        return value
+
+
 def setup_payload(conn) -> dict:
     rules = dict(conn.field_maps.values_list("field", "rule"))
     return {
@@ -326,18 +344,41 @@ class ServiceNowImportActions:
     @action(detail=True, methods=["get", "put"])
     def setup(self, request, pk=None):
         """What is imported, which locations are sites, and who is right per
-        field. ``PUT`` replaces all of it and queues a first run."""
+        field. ``PUT`` replaces all of it and queues a first run.
+
+        ``schedule`` (optional) also stores the connection's mode, interval,
+        missing-after days and address VRF; ``sync: false`` stores without
+        queueing a run. Leaving both out keeps the old behaviour."""
         conn = self.get_object()
         if request.method == "PUT":
             ser = ImportSetupSerializer(
             data=request.data, context={"request": request, "tenant": conn.tenant})
             ser.is_valid(raise_exception=True)
+            opts = _SaveOptions(data=request.data)
+            opts.is_valid(raise_exception=True)
+            schedule = opts.validated_data.get("schedule")
+            sched = None
+            if schedule is not None:
+                sched = self.get_serializer(conn, data=schedule, partial=True)
+                sched.is_valid(raise_exception=True)
             config = ser.config()
             check_field_rights(request, conn.tenant, config)
-            save_setup(conn, config, request)
+            with transaction.atomic():
+                if sched is not None:
+                    # First: save_setup reads the row again and saves it whole.
+                    sched.save()
+                save_setup(conn, config, request)
+                if not opts.validated_data["sync"]:
+                    # The beat would take the reset setup as due at once;
+                    # the first run waits one interval, or for Sync now.
+                    conn.refresh_from_db()
+                    ServiceNowConnection.objects.filter(pk=conn.pk).update(
+                        retry_at=timezone.now() + timedelta(
+                            minutes=max(conn.poll_interval_minutes, 5)))
             conn.refresh_from_db()
-            queued = not skip_reason(conn) and enqueue(conn.pk, full=True)
-            return Response({**setup_payload(conn), "queued": queued})
+            queued = (opts.validated_data["sync"] and not skip_reason(conn)
+                      and enqueue(conn.pk, full=True))
+            return Response({**setup_payload(conn), "queued": bool(queued)})
         return Response(setup_payload(conn))
 
     @extend_schema(responses=OpenApiTypes.OBJECT)

@@ -18059,6 +18059,9 @@ export interface ServiceNowConnection {
   auth_kind: "oauth" | "basic"
   auth_kind_display: string
   credentials_set: boolean
+  /** Open review rows this reader may see (list and detail); null when
+   * the reader may not see the review. */
+  open_review?: number | null
   verify_ssl: boolean
   sync_mode: "review" | "auto" | "manual"
   enabled: boolean
