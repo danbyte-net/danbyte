@@ -40,6 +40,8 @@ import {
   useServiceNowChangeCounts,
 } from "@/components/servicenow/review"
 import { refreshServiceNow } from "@/components/servicenow/change-dialog"
+import { ServiceNowRunsPanel } from "@/components/servicenow/runs-panel"
+import { ServiceNowRunBadge } from "@/components/columns/servicenow-run-columns"
 import { SyncStatusBadge } from "@/components/integrations/sync-status-badge"
 import { useServiceNowTest } from "@/components/servicenow/use-connection-test"
 
@@ -49,6 +51,7 @@ type Tab =
   | "overview"
   | "review"
   | "linked"
+  | "runs"
   | "models"
   | "columns"
   | "journal"
@@ -57,6 +60,7 @@ const TABS: readonly Tab[] = [
   "overview",
   "review",
   "linked",
+  "runs",
   "models",
   "columns",
   "journal",
@@ -192,7 +196,7 @@ export function ServiceNowConnectionDetail({
                   Disabled
                 </Badge>
               )}
-              <ServiceNowTestBadge conn={conn} />
+              <ServiceNowTestBadge conn={conn} detail />
             </>
           }
           subtitle={
@@ -212,6 +216,7 @@ export function ServiceNowConnectionDetail({
             ]
           : []),
         ...(canLinks ? [{ value: "linked", label: "Linked" }] : []),
+        { value: "runs", label: "Runs" },
         { value: "models", label: "Unmatched models" },
         // Reading columns uses the stored login, so it takes change.
         ...(canChange ? [{ value: "columns", label: "Columns" }] : []),
@@ -237,6 +242,9 @@ export function ServiceNowConnectionDetail({
           <ServiceNowLinksPanel id={conn.id} />
         </DetailTab>
       )}
+      <DetailTab value="runs">
+        <ServiceNowRunsPanel id={conn.id} lastSync={conn.last_sync_at} />
+      </DetailTab>
       <DetailTab value="models">
         <ServiceNowModelsPanel id={conn.id} />
       </DetailTab>
@@ -347,6 +355,10 @@ function importRows(conn: ServiceNowConnection): KvRow[] {
       ),
     },
     {
+      label: "Last run",
+      value: conn.last_run ? <LastRun run={conn.last_run} /> : dash,
+    },
+    {
       label: "Last full sync",
       value: conn.last_full_at ? <TimeCell iso={conn.last_full_at} /> : dash,
     },
@@ -362,4 +374,29 @@ function importRows(conn: ServiceNowConnection): KvRow[] {
       value: <span className="num">{c.missing}</span>,
     })
   return rows
+}
+
+function LastRun({
+  run,
+}: {
+  run: NonNullable<ServiceNowConnection["last_run"]>
+}) {
+  const c = run.counts
+  const parts = [
+    c.created && `${c.created} created`,
+    c.updated && `${c.updated} updated`,
+    c.skipped && `${c.skipped} skipped`,
+    c.waiting && `${c.waiting} in review`,
+  ].filter(Boolean)
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <ServiceNowRunBadge state={run.state} />
+      <TimeCell iso={run.finished_at ?? run.started_at} />
+      {parts.length > 0 && (
+        <span className="text-xs text-muted-foreground">
+          {parts.join(" · ")}
+        </span>
+      )}
+    </span>
+  )
 }

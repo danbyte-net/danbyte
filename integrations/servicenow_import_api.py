@@ -24,6 +24,7 @@ from customization.models import CUSTOM_FIELD_TYPES, CustomField
 from . import servicenow_apply as apply_
 from . import servicenow_assets as assets_
 from . import servicenow_custom as custom
+from . import servicenow_runs as runs_
 from .models import (
     ServiceNowChange,
     ServiceNowConnection,
@@ -40,7 +41,14 @@ from .servicenow_client import (
     valid_table,
 )
 from .servicenow_fields import CF_PREFIX, FIELDS, KEEP, TAG_PREFIX, TypeIndex, clean
-from .servicenow_plan import UNREADABLE, ImportConfig, LocationTree, Place, Planner
+from .servicenow_plan import (
+    UNREADABLE,
+    ImportConfig,
+    LocationTree,
+    Place,
+    Planner,
+    count_locations,
+)
 from .servicenow_sync import enqueue, skip_reason
 from .toggles import IntegrationToggleMixin
 
@@ -49,6 +57,12 @@ TABLES = (
     ("cmdb_ci_netgear", "Network gear"),
     ("cmdb_ci_server", "Servers"),
 )
+#: ServiceNow's own labels of the columns read into device fields.
+COLUMN_LABELS = {
+    "name": "Name", "serial_number": "Serial number", "asset_tag": "Asset tag",
+    "model_id": "Model", "location": "Location", "ip_address": "IP address",
+    "short_description": "Description",
+}
 MAX_TABLES = 20
 MAX_PLACES = 5000
 #: Below gunicorn's default 60 s: the preview runs inside a request.
@@ -256,7 +270,8 @@ def setup_payload(conn) -> dict:
             for m in conn.location_maps.select_related("site")
         ],
         "fields": [
-            {"field": f, "label": label, "column": column, "rule": rules.get(f, KEEP)}
+            {"field": f, "label": label, "column": column,
+             "column_label": COLUMN_LABELS.get(column, column), "rule": rules.get(f, KEEP)}
             for f, (label, column) in FIELDS.items()
         ],
         "columns": [
@@ -289,7 +304,7 @@ def save_setup(conn, config: ImportConfig, request=None) -> None:
     """Store the setup. The next run starts over as a first one: it reads
     everything, and what it proposes waits for a person in every mode."""
     conn = ServiceNowConnection.objects.select_for_update().get(pk=conn.pk)
-    custom.save_fields(conn, config.columns, request)
+    made = custom.save_fields(conn, config.columns, request)
     old = {m.sys_id: m for m in conn.location_maps.all()}
     for m in old.values():
         if m.sys_id not in config.places:
@@ -313,6 +328,8 @@ def save_setup(conn, config: ImportConfig, request=None) -> None:
     conn.import_tables = config.tables
     conn.import_assets = config.assets
     conn.setup_at = timezone.now()
+    # Handed to the next run's record, with what that run makes.
+    conn.setup_made = [*(conn.setup_made or []), *made][-runs_.MAX_MADE:]
     conn.last_full_at = conn.synced_through = conn.last_sync_at = None
     conn.save()
     # Made under the old setup; what still holds comes back with the next run.
@@ -394,26 +411,55 @@ class ServiceNowImportActions:
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
     def locations(self, request, pk=None):
-        """ServiceNow's locations as a tree, each with the site of the same
-        name if there is one."""
+        """ServiceNow's locations as a tree, each with the site it most likely
+        is - same name, else same code, among the sites the reader may see -
+        and, with ``?table=``, how many records of those tables are in it."""
         conn = self.get_object()
+        tables = list(dict.fromkeys(request.query_params.getlist("table")))
+        if len(tables) > MAX_TABLES or any(
+            not valid_table(t) or not t.startswith(("cmdb_ci_", "u_", "x_")) for t in tables
+        ):
+            raise serializers.ValidationError({"table": "Give the CI tables to import."})
+        counts, counted = {}, False
         try:
             with ServiceNowClient(conn) as client:
                 tree = LocationTree.read(client)
+                if tables:
+                    counts, counted = count_locations(client, tables)
         except ServiceNowError as exc:
             return _remote_error(exc)
         sites = rbac.restrict_queryset(
             Site.objects.filter(tenant=conn.tenant), request.user, conn.tenant, "site", "view")
-        by_name = {name.casefold(): {"id": str(pk), "name": name}
-                   for pk, name in sites.values_list("id", "name")}
-        rows = [
-            {"sys_id": s, "name": n["name"], "path": tree.path(s), "parent": n["parent"],
-             "depth": len(tree.chain(s)) - 1, "match": by_name.get(n["name"].casefold())}
-            for s, n in tree.nodes.items() if n["name"]
-        ]
+        by_name, by_code = {}, {}
+        for pk_, name, code in sites.order_by("name").values_list("id", "name", "code"):
+            site = {"id": str(pk_), "name": name}
+            by_name.setdefault(name.casefold(), site)
+            if code:
+                by_code.setdefault(code.casefold(), site)
+        rows = []
+        for s, n in tree.nodes.items():
+            if not n["name"]:
+                continue
+            key = n["name"].casefold()
+            match, how = by_name.get(key), "name"
+            if match is None:
+                match, how = by_code.get(key), "code"
+            rows.append({
+                "sys_id": s, "name": n["name"], "path": tree.path(s), "parent": n["parent"],
+                "depth": len(tree.chain(s)) - 1, "match": match,
+                "match_by": how if match else "", "records": counts.get(s, 0),
+            })
         rows.sort(key=lambda r: r["path"].casefold())
-        return Response({"locations": rows[:MAX_PLACES],
-                         "truncated": tree.truncated or len(rows) > MAX_PLACES})
+        if len(rows) > MAX_PLACES:
+            # The ones with records first, so a cut never hides them.
+            rows = sorted(rows, key=lambda r: -r["records"])[:MAX_PLACES]
+            rows.sort(key=lambda r: r["path"].casefold())
+        return Response({
+            "locations": rows,
+            "truncated": tree.truncated or len(tree.nodes) > MAX_PLACES,
+            "counted": bool(tables),
+            "counts_complete": counted,
+        })
 
     @extend_schema(responses=OpenApiTypes.OBJECT, request=ImportSetupSerializer)
     @action(detail=True, methods=["post"])
@@ -440,6 +486,19 @@ class ServiceNowImportActions:
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
+    def runs(self, request, pk=None):
+        """The connection's recent runs, newest first. The records a run could
+        not match are listed for those who may see the review list."""
+        conn = self.get_object()
+        names = rbac.has_unscoped_action(
+            request.user, conn.tenant, "servicenowchange", "view")
+        return Response({"results": [
+            runs_.row(r, unmatched=names)
+            for r in conn.runs.order_by("-started_at")[:runs_.KEEP]
+        ]})
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"])
     def models(self, request, pk=None):
         """Models the last full run found no device type for, less those that
         have one by now."""
@@ -455,6 +514,8 @@ def _preview(conn, config: ImportConfig, request) -> Response:
     scans: dict = {}
     rows: list = []
     stopped = False
+    #: New records that would wait in review for want of a site.
+    no_site: set = set()
     try:
         with ServiceNowClient(conn, budget=PREVIEW_BUDGET) as client:
             planner = Planner(conn, config, client)
@@ -463,10 +524,12 @@ def _preview(conn, config: ImportConfig, request) -> Response:
                     for o in outcomes:
                         if o.kind != "same" and len(rows) < PREVIEW_ROWS:
                             rows.append(o)
+                        if o.kind == "new" and not o.site_id and not o.detail.get("waits_for"):
+                            no_site.add(o.record.sys_id)
                     for o in rows:
-                        if o.kind == "link" and o.record.sys_id in planner.contested:
+                        if o.kind in ("link", "new") and o.record.sys_id in planner.contested:
+                            planner.counts[o.kind] -= 1
                             planner.contest(o, planner.contested[o.record.sys_id])
-                            planner.counts["link"] -= 1
                             planner.counts["ambiguous"] += 1
                     planner.contested.clear()
             except ServiceNowError as exc:
@@ -485,6 +548,7 @@ def _preview(conn, config: ImportConfig, request) -> Response:
         "counts": {k: planner.counts[k] for k in
                    ("read", "new", "link", "update", "ambiguous", "same", "skipped")},
         "sites": sum(1 for p in config.places.values() if p.create and not p.site_id),
+        "no_site": len(no_site - {o.record.sys_id for o in rows if o.kind == "ambiguous"}),
         "total": sum(s.total or 0 for s in scans.values()),
         "hidden": sum(s.hidden for s in scans.values()),
         "stopped": stopped,

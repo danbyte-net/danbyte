@@ -62,6 +62,7 @@ const CONN: ServiceNowConnection = {
   last_sync_counts: {},
   last_full_at: null,
   queued_at: null,
+  last_run: null,
   last_test_at: null,
   last_test_status: "",
   last_test_error: "",
@@ -273,6 +274,43 @@ describe("test results", () => {
   it("says when a connection was never tested", async () => {
     mountWithRouter(() => <ServiceNowTestBadge conn={CONN} />)
     expect(await screen.findByText("Not tested")).toBeTruthy()
+  })
+
+  const check = (
+    table: string,
+    label: string,
+    status: ServiceNowTableCheck["status"]
+  ): ServiceNowTableCheck => ({
+    table,
+    label,
+    status,
+    rows: null,
+    partial: false,
+    detail: "",
+  })
+
+  it("is amber only when a table the import needs is closed", async () => {
+    const tables = [
+      check("cmdb_ci_netgear", "Network gear", "readable"),
+      check("cmn_location", "Locations", "readable"),
+      check("core_company", "Companies", "not_allowed"),
+    ]
+    const partial = { ...CONN, last_test_status: "partial" as const }
+    mountWithRouter(() => (
+      <ServiceNowTestBadge
+        conn={{ ...partial, last_test_tables: tables }}
+        detail
+      />
+    ))
+    expect(await screen.findByText("OK")).toBeTruthy()
+    expect(screen.getByText(/Import works; Companies is missing/)).toBeTruthy()
+    expect(screen.queryByText("Partial access")).toBeNull()
+    cleanup()
+    tables[1] = check("cmn_location", "Locations", "not_allowed")
+    mountWithRouter(() => (
+      <ServiceNowTestBadge conn={{ ...partial, last_test_tables: tables }} />
+    ))
+    expect(await screen.findByText("Partial access")).toBeTruthy()
   })
 })
 

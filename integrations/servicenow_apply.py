@@ -16,6 +16,7 @@ from audit.context import cause
 from auth_api import rbac
 
 from . import servicenow_assets as assets
+from . import servicenow_runs as runs_
 from .models import ServiceNowAsset, ServiceNowChange, ServiceNowLink, ServiceNowLocationMap
 from .servicenow_assets import ASSET_TABLE
 from .servicenow_custom import device_tags, tag_key, tag_sides
@@ -156,7 +157,7 @@ def accept(change_id, *, tenant, user=None, request=None, shown=None, choices=No
     ``servicenow``; ``picks`` may name ``site``, ``role`` and ``device_type``
     for a new device."""
     try:
-        with cause(CAUSE), transaction.atomic():
+        with runs_.tentative(), cause(CAUSE), transaction.atomic():
             rows = C.objects.select_for_update(of=("self",)).filter(
                 pk=change_id, tenant=tenant)
             if user is not None:
@@ -233,6 +234,7 @@ def _site(change, how: _Accept) -> str:
             )
             _require(how.user, how.tenant, "site", "add", site,
                      "The site would be outside your permission scope.")
+            runs_.note("sites", site)
             done = f"{site.name} added."
         spot.site = site
         spot.save()
@@ -446,6 +448,7 @@ def _tag_for(name: str, device, how: _Accept):
                 raise _NoTag
     except _NoTag:
         return None, f"Tag {name} skipped: it would be outside your permission scope."
+    runs_.note("tags", tag)
     return tag, ""
 
 

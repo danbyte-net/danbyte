@@ -1653,6 +1653,9 @@ class ServiceNowConnection(AddressPlacementMixin, TimestampedModel):
     queued_at = models.DateTimeField(null=True, blank=True)
     #: Not before this: ServiceNow's request limit was reached.
     retry_at = models.DateTimeField(null=True, blank=True)
+    #: Custom fields the last setup made, ``[{id, name}]``: the next run's
+    #: record lists them, then this is cleared.
+    setup_made = models.JSONField(default=list, blank=True, db_default=[])
 
     class Meta:
         ordering = ["name"]
@@ -1958,3 +1961,54 @@ class ServiceNowChange(TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.get_kind_display()}: {self.name}"
+
+
+class ServiceNowRun(TimestampedModel):
+    """One run of one connection, kept as a short record: when, how it
+    ended, what it counted and made, and what it could not match. Written by
+    the run itself; a log, not an edit, so it stays out of the change log.
+    The newest :data:`servicenow_runs.KEEP` per connection are kept."""
+
+    RUNNING = "running"
+    OK = "ok"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    STATE_CHOICES = [
+        (RUNNING, "Running"),
+        (OK, "OK"),
+        (FAILED, "Failed"),
+        (STOPPED, "Stopped"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="servicenow_runs"
+    )
+    connection = models.ForeignKey(
+        ServiceNowConnection, on_delete=models.CASCADE, related_name="runs"
+    )
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(
+        max_length=8, choices=STATE_CHOICES, default=RUNNING, db_default=RUNNING)
+    full = models.BooleanField(default=False, db_default=False)
+    #: Devices the run made (Automatic mode), records it applied to devices,
+    #: records it skipped, and proposals open when it ended.
+    created = models.PositiveIntegerField(default=0, db_default=0)
+    updated = models.PositiveIntegerField(default=0, db_default=0)
+    skipped = models.PositiveIntegerField(default=0, db_default=0)
+    waiting = models.PositiveIntegerField(default=0, db_default=0)
+    #: ``{"sites": [{id, name}], "custom_fields": [...], "tags": [...]}``, capped.
+    made = models.JSONField(default=dict, blank=True, db_default={})
+    #: ``[{sys_id, name, table, reason}]``: records it could not match, capped.
+    unmatched = models.JSONField(default=list, blank=True, db_default=[])
+    error = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [
+            models.Index(fields=["connection", "-started_at"], name="servicenow_run_recent"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.connection_id} {self.started_at:%Y-%m-%d %H:%M} {self.state}"

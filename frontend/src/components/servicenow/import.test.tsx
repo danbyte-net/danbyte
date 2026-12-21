@@ -392,6 +392,14 @@ describe("the import setup", () => {
         field: "serial_number",
         label: "Serial number",
         column: "serial_number",
+        column_label: "Serial number",
+        rule: "danbyte",
+      },
+      {
+        field: "device_type",
+        label: "Device type",
+        column: "model_id",
+        column_label: "Model",
         rule: "danbyte",
       },
     ],
@@ -426,6 +434,7 @@ describe("the import setup", () => {
         guess: "select",
         key: "env",
         match: "cf1",
+        suggested: true,
       },
       {
         name: "u_owner",
@@ -438,6 +447,7 @@ describe("the import setup", () => {
         guess: "text",
         key: "owner",
         match: null,
+        suggested: true,
       },
       {
         name: "support_group",
@@ -450,6 +460,20 @@ describe("the import setup", () => {
         guess: "text",
         key: "support_group",
         match: null,
+        suggested: true,
+      },
+      {
+        name: "u_blank",
+        label: "Blank column",
+        type: "string",
+        reference: "",
+        tables: ["cmdb_ci_netgear"],
+        samples: [],
+        choices: [],
+        guess: "text",
+        key: "blank",
+        match: null,
+        suggested: false,
       },
     ],
   }
@@ -464,6 +488,7 @@ describe("the import setup", () => {
       skipped: 1,
     },
     sites: 1,
+    no_site: 2,
     total: 2,
     hidden: 3,
     stopped: false,
@@ -533,6 +558,21 @@ describe("the import setup", () => {
         asset: null,
       },
       {
+        sys_id: "4",
+        name: "twin",
+        kind: "ambiguous",
+        table: "cmdb_ci_netgear",
+        reason: "Another ServiceNow record has the same serial number.",
+        notes: [],
+        device: null,
+        site: "",
+        device_type: "",
+        model: "",
+        fields: [],
+        custom: [],
+        asset: null,
+      },
+      {
         sys_id: "3",
         name: "P100",
         kind: "new",
@@ -574,6 +614,8 @@ describe("the import setup", () => {
     })
     routes[`${base}locations/`] = () => ({
       truncated: false,
+      counted: true,
+      counts_complete: true,
       locations: [
         {
           sys_id: "l1",
@@ -582,6 +624,8 @@ describe("the import setup", () => {
           parent: "",
           depth: 1,
           match: { id: "s1", name: "North" },
+          match_by: "name",
+          records: 3,
         },
         {
           sys_id: "l2",
@@ -590,6 +634,18 @@ describe("the import setup", () => {
           parent: "",
           depth: 1,
           match: null,
+          match_by: "",
+          records: 2,
+        },
+        {
+          sys_id: "l3",
+          name: "East",
+          path: "Country / East",
+          parent: "",
+          depth: 1,
+          match: null,
+          match_by: "",
+          records: 0,
         },
       ],
     })
@@ -598,24 +654,44 @@ describe("the import setup", () => {
       <ServiceNowImportSetupDialog id="k1" onClose={onClose} />
     ))
     fireEvent.click(await screen.findByRole("checkbox", { name: "Servers" }))
-    // Asset categories of the chosen tables are ticked.
+    // Assets are one switch, with the categories of the chosen tables.
+    expect(await screen.findByText("Network Gear")).toBeTruthy()
     expect(
-      (
-        await screen.findByRole("checkbox", { name: "Network Gear" })
-      ).getAttribute("data-state")
+      screen
+        .getByRole("switch", { name: "Read hardware assets" })
+        .getAttribute("data-state")
     ).toBe("checked")
+    expect(screen.queryByRole("checkbox", { name: "Computer" })).toBeNull()
+    fireEvent.click(button("Change"))
     expect(
       screen
         .getByRole("checkbox", { name: "Computer" })
         .getAttribute("data-state")
     ).toBe("unchecked")
+    // Other tables wait under Advanced.
+    expect(screen.queryByLabelText("Other table")).toBeNull()
+    fireEvent.click(button("Advanced"))
+    expect(screen.getByLabelText("Other table")).toBeTruthy()
     fireEvent.click(button(/Next/))
-    // A location of the same name is its site; another only when ticked.
-    expect(await screen.findByText("1 of 2 are sites")).toBeTruthy()
+    // Locations in use, by count: a site of the same name, else a new one.
+    expect(await screen.findByText("2 of 2 in use have a site")).toBeTruthy()
+    expect(screen.queryByText("East")).toBeNull()
+    expect(
+      apiMock.mock.calls.some(([p]) =>
+        p.startsWith(`${base}locations/?table=cmdb_ci_netgear`)
+      )
+    ).toBe(true)
     fireEvent.click(screen.getByRole("checkbox", { name: "Create site South" }))
-    expect(screen.getByText("2 of 2 are sites")).toBeTruthy()
+    expect(screen.getByText("1 of 2 in use have a site")).toBeTruthy()
+    fireEvent.click(button("Create sites for the rest"))
+    expect(screen.getByText("2 of 2 in use have a site")).toBeTruthy()
+    fireEvent.click(button("Show all 3 locations"))
+    expect(screen.getByText("East")).toBeTruthy()
     fireEvent.click(button(/Next/))
     expect(screen.getAllByText("Keep Danbyte").length).toBeGreaterThan(0)
+    // Device fields name ServiceNow's column plainly.
+    expect(screen.getByText("Model")).toBeTruthy()
+    expect(screen.queryByText("model_id")).toBeNull()
     // The instance's own columns are ticked; one goes into the field there is.
     expect(await screen.findByText("1 new field")).toBeTruthy()
     expect(screen.getByText("1 new choice")).toBeTruthy()
@@ -629,12 +705,21 @@ describe("the import setup", () => {
         p.startsWith(`${base}fields/?table=cmdb_ci_netgear`)
       )
     ).toBe(true)
+    // Empty columns wait behind "Show all".
+    expect(screen.queryByText("Blank column")).toBeNull()
+    fireEvent.click(button("Show all 4"))
+    expect(screen.getByText("Blank column")).toBeTruthy()
     fireEvent.click(button(/Next/))
     expect(await screen.findByText("Retired in ServiceNow")).toBeTruthy()
     expect(screen.getByText(/Owner team: Network/)).toBeTruthy()
     expect(screen.getByText("Planned device")).toBeTruthy()
     expect(screen.getByText(/Added as Planned at North/)).toBeTruthy()
     expect(screen.getByText("3 hidden by ServiceNow")).toBeTruthy()
+    expect(
+      screen.getByText(/have no site, so they wait in review/)
+    ).toBeTruthy()
+    expect(screen.getByText("Could not match")).toBeTruthy()
+    expect(screen.getByText(/same serial number/)).toBeTruthy()
     // A tag column lists its tags with counts; new ones the reader may not add.
     expect(screen.getByText("Class: Firewall")).toBeTruthy()
     expect(screen.getByText("1 new, not allowed")).toBeTruthy()
@@ -650,7 +735,7 @@ describe("the import setup", () => {
         { sys_id: "l1", name: "North", site: "s1", create: false },
         { sys_id: "l2", name: "South", site: null, create: true },
       ],
-      rules: { serial_number: "danbyte" },
+      rules: { serial_number: "danbyte", device_type: "danbyte" },
       columns: [
         {
           column: "u_env",
@@ -670,7 +755,13 @@ describe("the import setup", () => {
     }
     expect(sent(`${base}preview/`)).toEqual([body])
     expect(sent(`${base}setup/`)).toEqual([])
+    // Records without a site: saving asks first.
     fireEvent.click(button("Save and import"))
+    const ask = await screen.findByRole("alertdialog")
+    expect(sent(`${base}setup/`)).toEqual([])
+    fireEvent.click(
+      within(ask).getByRole("button", { name: "Save and import" })
+    )
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(sent(`${base}setup/`)).toEqual([body])
   })

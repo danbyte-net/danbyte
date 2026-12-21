@@ -118,6 +118,32 @@ class LocationTree:
         return " / ".join(n for n in reversed(names) if n)
 
 
+def count_locations(client, tables: list[str], *, max_rows: int = 50_000):
+    """``(records per location sys_id, complete)`` over ``tables``. Reads
+    only the location column; stops at ``max_rows`` per table or when the
+    time runs out, and says so."""
+    counts: Counter = Counter()
+    complete = True
+    for table in tables:
+        scan = TableScan()
+        try:
+            for rows in client.scan(table, scan, fields=("location",)):
+                for row in rows:
+                    spot = cell(row, "location")[0]
+                    if valid_sys_id(spot):
+                        counts[spot] += 1
+                if scan.read >= max_rows:
+                    complete = False
+                    break
+        except ServiceNowError as exc:
+            if exc.code in UNREADABLE:
+                continue
+            if exc.code != "timeout":
+                raise
+            return counts, False
+    return counts, complete
+
+
 # ─── Settings of one run ─────────────────────────────────────────────────────
 
 
@@ -213,6 +239,7 @@ class Planner:
         self._seen: set[bytes] = set()
         self._claimed: dict[object, str] = {}
         self._new_names: dict[str, str] = {}
+        self._new_serials: dict[str, str] = {}
         #: Earlier outcomes that turned out to be contested: sys_id → reason.
         self.contested: dict[str, str] = {}
         self.counts: Counter = Counter()
@@ -379,8 +406,8 @@ class Planner:
         for o in out:
             self._contest(o)
         for o in out:
-            # The earlier of two records for one device may be on this page.
-            if o.kind == C.LINK and o.record.sys_id in self.contested:
+            # The earlier of two records may be on this page.
+            if o.kind in (C.LINK, C.NEW) and o.record.sys_id in self.contested:
                 self.contest(o, self.contested.pop(o.record.sys_id))
             o.fingerprint = fingerprint(o.detail.get("values") or {})
             if o.kind == "skipped":
@@ -400,6 +427,11 @@ class Planner:
             connection=self.conn, kind=C.NEW, name__in=[r.name for r in records]
         ).exclude(sys_id__in=mine).values_list("name", "sys_id"):
             self._new_names.setdefault(name.casefold(), sys_id)
+        serials = [r.serial_number for r in records if identity(r.serial_number)]
+        for serial, sys_id in C.objects.filter(
+            connection=self.conn, kind=C.NEW, detail__values__serial_number__value__in=serials,
+        ).exclude(sys_id__in=mine).values_list("detail__values__serial_number__value", "sys_id"):
+            self._new_serials.setdefault(identity(serial), sys_id)
 
     def _note(self, r: Record, text: str) -> None:
         if len(self.skip_samples) < 200:
@@ -544,7 +576,8 @@ class Planner:
         return None, None, "", []
 
     def _contest(self, o: Outcome) -> None:
-        """Two records for one device, or one name: neither is guessed."""
+        """Two records for one device, one serial number or one name: neither
+        is guessed, both wait for a person."""
         if o.kind == C.LINK:
             first = self._claimed.setdefault(o.device_id, o.record.sys_id)
             if first != o.record.sys_id:
@@ -552,9 +585,20 @@ class Planner:
                 self.contested[first] = reason
                 self.contest(o, reason)
         elif o.kind == C.NEW:
-            first = self._new_names.setdefault(o.record.name.casefold(), o.record.sys_id)
-            if first != o.record.sys_id:
-                self.contest(o, "Another ServiceNow record has the same name.")
+            serial = identity(o.record.serial_number)
+            for seen, key, reason in (
+                (self._new_serials, serial,
+                 "Another ServiceNow record has the same serial number."),
+                (self._new_names, o.record.name.casefold(),
+                 "Another ServiceNow record has the same name."),
+            ):
+                if not key:
+                    continue
+                first = seen.setdefault(key, o.record.sys_id)
+                if first != o.record.sys_id:
+                    self.contested.setdefault(first, reason)
+                    self.contest(o, reason)
+                    return
 
     @staticmethod
     def contest(o: Outcome, reason: str) -> None:

@@ -16,6 +16,7 @@ import {
 import { dash } from "@/components/cells/dash"
 import { TimeCell } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
+import { InfoTip } from "@/components/ui/info-tip"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
 // The ServiceNow tables: connections (/servicenow), what the last test could
@@ -49,16 +50,81 @@ function ReasonBadge({
   )
 }
 
+type TestedConnection = Pick<
+  ServiceNowConnection,
+  | "last_test_status"
+  | "last_test_error"
+  | "last_test_tables"
+  | "import_tables"
+  | "import_assets"
+  | "setup_at"
+>
+
+const CI_TABLES = ["cmdb_ci_netgear", "cmdb_ci_server"]
+
+/** The tables the last test could not read, split by whether the import
+ * needs them: its CI tables (any one before setup), locations, and assets
+ * when categories are picked. The rest only add detail. */
+export function serviceNowAccessGaps(conn: TestedConnection): {
+  blocking: string[]
+  missing: string[]
+} {
+  const closed = conn.last_test_tables.filter((t) => t.status !== "readable")
+  const open = new Set(
+    conn.last_test_tables
+      .filter((t) => t.status === "readable")
+      .map((t) => t.table)
+  )
+  const needed = new Set(["cmn_location"])
+  if (conn.setup_at) for (const t of conn.import_tables) needed.add(t.table)
+  else if (!CI_TABLES.some((t) => open.has(t)))
+    for (const t of CI_TABLES) needed.add(t)
+  if (conn.setup_at && conn.import_assets.length > 0) needed.add("alm_hardware")
+  return {
+    blocking: closed.filter((t) => needed.has(t.table)).map((t) => t.label),
+    missing: closed.filter((t) => !needed.has(t.table)).map((t) => t.label),
+  }
+}
+
 export function ServiceNowTestBadge({
   conn,
+  detail = false,
 }: {
-  conn: Pick<ServiceNowConnection, "last_test_status" | "last_test_error">
+  conn: TestedConnection
+  /** Name what is missing beside the badge, not only in its (i). */
+  detail?: boolean
 }) {
   switch (conn.last_test_status) {
     case "ok":
       return <ReasonBadge variant="success" label="OK" />
-    case "partial":
-      return <ReasonBadge variant="warning" label="Partial access" />
+    case "partial": {
+      const gaps = serviceNowAccessGaps(conn)
+      if (gaps.blocking.length > 0)
+        return (
+          <ReasonBadge
+            variant="warning"
+            label="Partial access"
+            reason={`Not readable: ${gaps.blocking.join(", ")}.`}
+          />
+        )
+      const what = gaps.missing.join(", ")
+      return (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <ReasonBadge variant="success" label="OK" />
+          {detail && what && (
+            <span className="text-xs text-muted-foreground">
+              Import works; {what} {gaps.missing.length === 1 ? "is" : "are"}{" "}
+              missing
+            </span>
+          )}
+          <InfoTip>
+            {what
+              ? `The import reads what it needs. Not readable: ${what}. They add detail, such as manufacturers or column types. The setup script opens them.`
+              : "The import reads what it needs. ServiceNow holds some rows back from this account."}
+          </InfoTip>
+        </span>
+      )
+    }
     case "failed":
       return (
         <ReasonBadge
