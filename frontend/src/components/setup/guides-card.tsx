@@ -45,17 +45,14 @@ export function GuidesCard({ guides = GUIDES }: { guides?: Guide[] }) {
       title="Guides"
       description="Show the first-run guides again."
       layout="plain"
-      footer={
-        <div className="flex flex-wrap gap-2">
-          {guides.map((g) => (
-            <Button key={g.id} type="button" variant="outline" onClick={g.open}>
-              <g.icon className="h-3.5 w-3.5" /> {g.label}
-            </Button>
-          ))}
-        </div>
-      }
     >
-      <></>
+      <div className="flex flex-wrap gap-2">
+        {guides.map((g) => (
+          <Button key={g.id} type="button" variant="outline" onClick={g.open}>
+            <g.icon className="h-3.5 w-3.5" /> {g.label}
+          </Button>
+        ))}
+      </div>
     </SettingsCard>
   )
 }
