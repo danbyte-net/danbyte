@@ -284,7 +284,9 @@ objects:
 Includes nest up to three deep. A blueprint that includes itself, directly
 or through another, is refused with the chain (*Includes go round: campus →
 access-closet → campus*). The 500-object limit counts everything the
-includes make; each body keeps its own 64 KB limit. A problem inside an
+includes make; each body keeps its own 64 KB limit. One blueprint includes
+at most 50 different blueprints (1 MB of YAML together), and its includes
+expand to at most 2,000 entries and copies, also ones that make nothing. A problem inside an
 included blueprint shows on the include entry.
 
 The review groups each include's objects under it, folded. Deploying needs
@@ -296,7 +298,9 @@ after an included blueprint changes or is deleted. A staged apply checks
 again that each included blueprint is there and that you may view it.
 
 A blueprint's Overview lists the blueprints that include it under **Used
-by**.
+by**. Changing a blueprint's scope (Promote to global, a new site) checks
+its includes again. The Builder offers only the blueprints this one may
+include.
 
 ### Builder and YAML
 
@@ -745,7 +749,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 
 | Endpoint | |
 |---|---|
-| `GET/POST /api/blueprints/` | List (`?search=`, `?site=` for the ones usable there) and add |
+| `GET/POST /api/blueprints/` | List (`?search=`, `?site=` or `?usable_at=` for the ones usable there, `?global=1` for global ones) and add |
 | `GET/PATCH/DELETE /api/blueprints/<id>/` | One blueprint |
 | `POST /api/blueprints/check/` | `{body}` → parameters, summary and problems, without saving |
 | `GET /api/blueprints/kinds/` | Each kind's fields and each parameter type's keys, from the schema |
@@ -762,7 +766,7 @@ the catalog view of site editors gain *view* on blueprints (0.22).
 | `POST /api/blueprints/<id>/plan/` | `{site_id, location_id, values, overrides, adopt}` → the review and its `token` |
 | `POST /api/blueprints/<id>/deploy/` | The same plus `token` → `201` with the objects and `deployment`; `409` with `reason` and the fresh `plan` |
 | `POST /api/blueprints/<id>/stage/` | The deploy body plus optional `task`, `title`, `planned_for`, `responsible`, `note` → `201` with the planned `deployment` and `planned_change`; `409` like deploy |
-| `GET /api/blueprints/<id>/used-by/` | The blueprints you may view that include it: `id`, `name`, `slug`, `version` |
+| `GET /api/blueprints/<id>/used-by/` | `{results, truncated}`: the blueprints you may view that include it (`id`, `name`, `slug`, `version`), at most 50 |
 | `GET /api/blueprints/<id>/drift/` | `{checked, differ, ids}`: its applied deployments (newest 100) that differ from it now |
 | `GET /api/blueprint-deployments/` | List (`?blueprint=`, `?site=`, `?state=`, `?search=`); read only. Each has `state`, `applied_at`, `removed_at`, `removed_by`; one also has `planned_change` and `can_remove` |
 | `GET /api/blueprint-deployments/<id>/removal/` | The removal review (`?include=` ticked keys): `delete`, `keep`, `gone`, `ok`, `problem`, `token` |

@@ -9,7 +9,10 @@ import type {
   BlueprintVersion,
 } from "@/lib/api"
 import { FormSelect, FormText } from "@/components/forms"
-import { BlueprintPicker } from "@/components/blueprints/blueprint-picker"
+import {
+  BlueprintPicker,
+  includableQuery,
+} from "@/components/blueprints/blueprint-picker"
 import type { BlueprintMini } from "@/components/blueprints/blueprint-picker"
 import { fromText, setKey, toText } from "@/components/blueprints/builder-model"
 import type { Spec } from "@/components/blueprints/builder-model"
@@ -44,6 +47,7 @@ function useChildParameters(id: string | undefined, version: number | null) {
 
 export function IncludeCard({
   index,
+  site,
   spec,
   paramsOf,
   errors,
@@ -51,6 +55,8 @@ export function IncludeCard({
   onChange,
 }: {
   index: number
+  /** The including blueprint's own site; null when it is global. */
+  site: string | null
   spec: Spec
   paramsOf: (pred: (s: Spec) => boolean) => string[]
   errors?: React.ReactNode
@@ -62,9 +68,10 @@ export function IncludeCard({
   const version = typeof spec.version === "number" ? spec.version : null
   const values = (spec.values ?? {}) as Record<string, unknown>
 
+  const query = includableQuery(site)
   const list = useQuery({
-    queryKey: LIST_KEY,
-    queryFn: () => apiAll<BlueprintMini>("/api/blueprints/?picker=1"),
+    queryKey: [...LIST_KEY, query],
+    queryFn: () => apiAll<BlueprintMini>(`/api/blueprints/?picker=1&${query}`),
     staleTime: 60_000,
   })
   const child = list.data?.results.find((b) => b.slug === slug)
@@ -107,6 +114,7 @@ export function IncludeCard({
       <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
         <div className="col-span-2">
           <BlueprintPicker
+            query={query}
             value={child?.id ?? null}
             required
             placeholder={slug || undefined}

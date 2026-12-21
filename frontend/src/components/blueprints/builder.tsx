@@ -63,6 +63,9 @@ export interface BuilderProps {
   onChange: (doc: BlueprintDocument) => void
   kinds: BlueprintKinds
   errors: BlueprintError[]
+  /** The blueprint's own site; null (or left out) when it is global. Its
+   * includes may use global blueprints and that site's. */
+  site?: string | null
 }
 
 export function BlueprintBuilder({
@@ -70,6 +73,7 @@ export function BlueprintBuilder({
   onChange,
   kinds,
   errors,
+  site = null,
 }: BuilderProps) {
   const placed = errorsByPlace(errors)
   const params = doc.parameters
@@ -205,6 +209,7 @@ export function BlueprintBuilder({
                 <IncludeCard
                   key={i}
                   index={i}
+                  site={site}
                   spec={inc}
                   paramsOf={paramsOf}
                   errors={<ErrorLines lines={placed.objects[i]} />}

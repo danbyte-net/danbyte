@@ -18,20 +18,29 @@ export interface BlueprintMini {
 
 const ENDPOINT = "/api/blueprints/"
 
-/** The blueprint preset of ObjectPicker: the blueprints the caller can see. */
+/** The `?…` that narrows a list of blueprints to the ones a blueprint
+ * may include: global ones for a global blueprint (`site` null), global
+ * ones and its site's for a local one. */
+export function includableQuery(site: string | null): string {
+  return site ? `usable_at=${site}` : "global=1"
+}
+
+/** The blueprint preset of ObjectPicker: the blueprints the caller can see,
+ * narrowed by `query` (see includableQuery). */
 export function BlueprintPicker({
   label = "Blueprint",
+  query = "",
   ...rest
-}: Omit<ObjectPickerProps, "label"> & { label?: string }) {
+}: Omit<ObjectPickerProps, "label"> & { label?: string; query?: string }) {
   const spec = useMemo<ObjectPickerSpec<BlueprintMini, BlueprintMini>>(
     () => ({
       noun: "blueprint",
-      pickerEndpoint: `${ENDPOINT}?picker=1`,
-      pickerQueryKey: ["blueprints-picker"],
+      pickerEndpoint: `${ENDPOINT}?picker=1${query ? `&${query}` : ""}`,
+      pickerQueryKey: ["blueprints-picker", query],
       optionState: (b) => ({ hint: `v${b.version}` }),
       detailEndpoint: (id) => `${ENDPOINT}${id}/`,
       detailQueryKey: (id) => ["blueprint", id],
-      listEndpoint: ENDPOINT,
+      listEndpoint: query ? `${ENDPOINT}?${query}` : ENDPOINT,
       searchHint: "Search name…",
       filters: [],
       columns: [
@@ -52,7 +61,7 @@ export function BlueprintPicker({
         },
       ],
     }),
-    []
+    [query]
   )
   return (
     <ObjectPicker<BlueprintMini, BlueprintMini>

@@ -95,7 +95,11 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-function show(doc: BlueprintDocument, onChange = vi.fn()) {
+function show(
+  doc: BlueprintDocument,
+  onChange = vi.fn(),
+  site: string | null = null
+) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -104,6 +108,7 @@ function show(doc: BlueprintDocument, onChange = vi.fn()) {
           doc={doc}
           onChange={onChange}
           kinds={KINDS}
+          site={site}
           errors={[
             {
               where: "objects[1] include",
@@ -158,6 +163,32 @@ describe("Include entry", () => {
       objects: [{ include: { blueprint: "access-closet", as: "idf" } }],
     })
     await screen.findByText("Current (v4)")
+  })
+
+  it("offers only blueprints it may include", async () => {
+    show(
+      { parameters: {}, objects: [{ include: { blueprint: "", as: "x" } }] },
+      vi.fn(),
+      null
+    )
+    await vi.waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/blueprints\/\?picker=1&global=1/)
+      )
+    )
+    cleanup()
+    apiMock.mockClear()
+    show(
+      { parameters: {}, objects: [{ include: { blueprint: "", as: "x" } }] },
+      vi.fn(),
+      "s1"
+    )
+    await vi.waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/api\/blueprints\/\?picker=1&usable_at=s1/)
+      )
+    )
+    expect(apiMock).not.toHaveBeenCalledWith(expect.stringMatching(/global=1/))
   })
 
   it("reads only the shapes it can edit", () => {

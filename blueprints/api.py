@@ -128,19 +128,20 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
         blueprint global or local to this one's own site, which is known
         only once ``owning_site_id`` is read."""
         attrs = super().validate(attrs)
-        if "body" in attrs:
-            request = self.context.get("request")
-            inst = self.instance
+        inst = self.instance
+        moved = (inst is not None and "owning_site" in attrs
+                 and attrs["owning_site"] != inst.owning_site)
+        if "body" in attrs or moved:
             site = attrs["owning_site"] if "owning_site" in attrs else (
                 inst.owning_site if inst is not None else None)
-            resolver = including.Live(request, _get_active_tenant(request) if request
-                                      else None, site=site)
-            found = schema.analyse(attrs["body"], includes=resolver,
-                                   chain=(inst.slug,) if inst is not None else ())
+            # A new scope re-checks the stored body's includes too.
+            body = attrs["body"] if "body" in attrs else inst.body
+            found = check_includes(self.context.get("request"), body, site, inst)
             if found["errors"]:
                 raise serializers.ValidationError({"body": [
                     f"{e['where']}: {e['message']}" for e in found["errors"]]})
-            self._analysed = found
+            if "body" in attrs:
+                self._analysed = found
         return attrs
 
     def _apply_body(self, validated):
@@ -175,6 +176,15 @@ class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):
             self._apply_body(validated_data)
             with self._saving(validated_data):
                 return super().update(instance, validated_data)
+
+
+def check_includes(request, body, site, instance=None) -> dict:
+    """:func:`schema.analyse` with the blueprint's includes read as the
+    caller, global or local to ``site`` (the blueprint's own scope)."""
+    resolver = including.Live(request, _get_active_tenant(request) if request else None,
+                              site=site)
+    return schema.analyse(body, includes=resolver,
+                          chain=(instance.slug,) if instance is not None else ())
 
 
 class BlueprintMiniSerializer(NumIdModelSerializer):
@@ -265,7 +275,17 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         site = _uuid_param(params, "site")
         if site:
             qs = qs.filter(Q(owning_site__isnull=True) | Q(owning_site_id=site))
+        if params.get("global") == "1":
+            qs = qs.filter(owning_site__isnull=True)
         return qs
+
+    def check_locality_change(self, obj, site) -> None:
+        """Promote and assign-site keep the includes valid: a global
+        blueprint includes only global ones, a local one also its site's."""
+        found = check_includes(self.request, obj.body, site, obj)
+        if found["errors"]:
+            raise ValidationError({"body": [
+                f"{e['where']}: {e['message']}" for e in found["errors"]]})
 
     def perform_create(self, serializer):
         tenant = self._tenant_or_403()
@@ -495,12 +515,14 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
                    responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get"], url_path="used-by")
     def used_by(self, request, pk=None):
-        """``[{id, numid, name, slug, version}]``: the blueprints the caller
-        may view that include this one by its slug."""
+        """``{results: [{id, numid, name, slug, version}], truncated}``: the
+        blueprints the caller may view that include this one by its slug;
+        ``truncated`` when the scan stopped before reading every candidate."""
         blueprint = self.get_object()
-        parents = including.used_by(blueprint, super().get_queryset())
-        return Response([{"id": str(b.pk), "numid": b.numid, "name": b.name,
-                          "slug": b.slug, "version": b.version} for b in parents])
+        parents, truncated = including.used_by(blueprint, super().get_queryset())
+        return Response({"results": [{"id": str(b.pk), "numid": b.numid, "name": b.name,
+                                      "slug": b.slug, "version": b.version} for b in parents],
+                         "truncated": truncated})
 
     # ── Versions ──
 

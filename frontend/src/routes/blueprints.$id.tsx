@@ -119,7 +119,10 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
     !!b.owning_site && editableSites === "all" && canDo("blueprint", "change")
   const usedBy = useQuery({
     queryKey: ["blueprint", b.id, "used-by"],
-    queryFn: () => api<BlueprintUsedBy[]>(`/api/blueprints/${b.id}/used-by/`),
+    queryFn: () =>
+      api<{ results: BlueprintUsedBy[]; truncated: boolean }>(
+        `/api/blueprints/${b.id}/used-by/`
+      ),
   })
 
   return (
@@ -196,8 +199,9 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
               { label: "Deployments", value: b.deployment_count },
               {
                 label: "Used by",
-                value: usedBy.data?.length
-                  ? usedBy.data.map((p, i) => (
+                value: usedBy.data?.results.length ? (
+                  <>
+                    {usedBy.data.results.map((p, i) => (
                       <span key={p.id}>
                         {i > 0 && ", "}
                         <Link
@@ -208,8 +212,12 @@ function Body({ blueprint: b }: { blueprint: Blueprint }) {
                           {p.name}
                         </Link>
                       </span>
-                    ))
-                  : dash,
+                    ))}
+                    {usedBy.data.truncated && " and more"}
+                  </>
+                ) : (
+                  dash
+                ),
               },
             ]}
           />

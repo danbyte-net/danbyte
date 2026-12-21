@@ -39,6 +39,13 @@ MAX_PARAMETERS = 50
 #: How deep includes nest: a blueprint, what it includes, what those
 #: include, and what those include.
 MAX_DEPTH = 3
+#: How much one render may visit: every entry read and every include copy,
+#: at every level, also those that make nothing.
+MAX_EXPANSION = 2000
+#: The most different blueprints (slug and version) one render includes,
+#: and the most text their bodies hold together.
+MAX_CHILDREN = 50
+MAX_INCLUDED_BYTES = 1024 * 1024
 #: The keys of an ``include`` entry.
 INCLUDE_KEYS = ("blueprint", "as", "version", "values", "when", "count")
 
@@ -603,8 +610,38 @@ def place_context(obj=None, *, id="", name="", slug="", code="") -> dict:
             "short_name": code or name}
 
 
+class _Budget:
+    """What one top-level render may still visit, and the children it read."""
+
+    def __init__(self):
+        self.left = MAX_EXPANSION
+        self.out = False
+        self.children: set = set()
+        self.bytes = 0
+
+    def take(self) -> bool:
+        if self.left <= 0:
+            self.out = True
+            return False
+        self.left -= 1
+        return True
+
+    def child(self, key, size_of) -> None:
+        """Note a different included blueprint; refuse past the caps."""
+        if key in self.children:
+            return
+        if len(self.children) >= MAX_CHILDREN:
+            raise RenderError(f"At most {MAX_CHILDREN} different blueprints are included "
+                              "in one deployment.")
+        self.children.add(key)
+        self.bytes += size_of()
+        if self.bytes > MAX_INCLUDED_BYTES:
+            raise RenderError(f"The included blueprints hold more than "
+                              f"{MAX_INCLUDED_BYTES // 1024} KB together.")
+
+
 def render(body: dict, params: list[dict], values: dict, *, site=None, location=None,
-           includes=None, chain: tuple = (), _origin: tuple = ()):
+           includes=None, chain: tuple = (), _origin: tuple = (), _budget=None):
     """``(steps, errors)`` for a parsed body and checked values. ``site`` and
     ``location`` are ``place_context`` dicts (location may be None). Errors are
     ``{"where", "message"}``; references are checked here, so every
@@ -627,8 +664,12 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
     errors: list[dict] = []
     refs: dict[str, str] = {}
     names: set[str] = set()
+    top = _budget is None
+    budget = _Budget() if top else _budget
 
     for i, entry in enumerate(body.get("objects") or []):
+        if not budget.take():
+            break
         where = f"objects[{i + 1}]"
         if not isinstance(entry, dict) or len(entry) != 1:
             errors.append({"where": where, "message":
@@ -672,9 +713,11 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
             label = f"{where} #{n}" if count > 1 or "count" in spec else where
             local = {**ctx, "index": n}
             if kind == "include":
+                if not budget.take():
+                    break
                 made, problems = _include(spec, local, label, includes, chain, _origin,
                                           refs, names, site=ctx["site"],
-                                          location=ctx["location"])
+                                          location=ctx["location"], budget=budget)
                 errors += problems
                 steps += made
                 if len(steps) > MAX_OBJECTS:
@@ -729,12 +772,19 @@ def render(body: dict, params: list[dict], values: dict, *, site=None, location=
                 errors.append({"where": "objects", "message":
                                f"More than {MAX_OBJECTS} objects; split the blueprint."})
                 return steps[:MAX_OBJECTS], errors
+        if budget.out:
+            break
+    if top and budget.out:
+        errors.append({"where": "objects", "message": (
+            f"The includes expand to more than {MAX_EXPANSION} entries; "
+            "include fewer copies or split the blueprint.")})
     return steps, errors
 
 
 # ── Includes ─────────────────────────────────────────────────────────────
 
-def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, location):
+def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, location,
+             budget):
     """``(steps, errors)`` of one ``include`` entry (one copy of a ``count``).
     Errors in the included blueprint are reported on this entry."""
     try:
@@ -762,6 +812,7 @@ def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, lo
         if includes is None:
             raise RenderError("An include is read when the blueprint is saved or deployed.")
         child = includes(slug, version)
+        budget.child((child.slug, child.version), lambda: len(child.body or ""))
         try:
             body = load(child.body)
         except BlueprintError as exc:
@@ -777,7 +828,8 @@ def _include(spec, ctx, label, includes, chain, origin, refs, names, *, site, lo
     here = (*origin, {"as": name, "slug": child.slug, "name": child.name,
                       "version": child.version})
     steps, problems = render(body, params, values, site=site, location=location,
-                             includes=includes, chain=(*chain, slug), _origin=here)
+                             includes=includes, chain=(*chain, slug), _origin=here,
+                             _budget=budget)
     errors = [{"where": label,
                "message": f"{child.slug} v{child.version}: {e['where']}: {e['message']}"}
               for e in problems]

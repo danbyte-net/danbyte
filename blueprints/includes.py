@@ -20,8 +20,10 @@ from __future__ import annotations
 from . import schema
 from .models import Blueprint, BlueprintVersion
 
-#: The most candidate parents "Used by" parses.
+#: The most parents "Used by" lists, and the most candidates it reads.
 MAX_USED_BY = 50
+MAX_USED_BY_SCAN = 2000
+_USED_BY_CHUNK = 200
 
 
 class Live:
@@ -39,6 +41,7 @@ class Live:
         self.any_site = any_site
         self.lookup = lookup
         self.used: dict[tuple, dict] = {}
+        self._memo: dict = {}
 
     def find(self, slug: str) -> Blueprint | None:
         from auth_api import rbac
@@ -62,6 +65,19 @@ class Live:
                 f"at {self.site.name}.")
 
     def __call__(self, slug, version) -> schema.Child:
+        # One lookup per (slug, version), however often it is included.
+        key = (slug, version)
+        if key not in self._memo:
+            try:
+                self._memo[key] = self._resolve(slug, version)
+            except schema.RenderError as exc:
+                self._memo[key] = exc
+        found = self._memo[key]
+        if isinstance(found, schema.RenderError):
+            raise schema.RenderError(str(found))
+        return found
+
+    def _resolve(self, slug, version) -> schema.Child:
         bp = self.find(slug)
         if bp is None:
             raise schema.RenderError(f"No blueprint {slug} that you can use here.")
@@ -99,8 +115,21 @@ class Replay:
                      for r in (rows or []) if isinstance(r, dict)}
         self.check = check
         self.used: dict[tuple, dict] = {}
+        self._memo: dict = {}
 
     def __call__(self, slug, version) -> schema.Child:
+        key = (slug, version)
+        if key not in self._memo:
+            try:
+                self._memo[key] = self._resolve(slug, version)
+            except schema.RenderError as exc:
+                self._memo[key] = exc
+        found = self._memo[key]
+        if isinstance(found, schema.RenderError):
+            raise schema.RenderError(str(found))
+        return found
+
+    def _resolve(self, slug, version) -> schema.Child:
         row = self.rows.get((slug, version))
         if row is None:
             raise schema.RenderError(f"{slug} was not part of this deployment.")
@@ -145,15 +174,41 @@ def slugs_in(body: str) -> set[str]:
     return out
 
 
-def used_by(blueprint: Blueprint, queryset) -> list[Blueprint]:
-    """The blueprints in ``queryset`` that include ``blueprint``: one query
-    on the body text, then each candidate read to be sure."""
+def used_by(blueprint: Blueprint, queryset) -> tuple[list[Blueprint], bool]:
+    """``(parents, truncated)``: the blueprints in ``queryset`` that include
+    ``blueprint``. The body text narrows the candidates in the database
+    (``blueprint: <slug>`` somewhere); each is then read to be sure, in
+    chunks, until :data:`MAX_USED_BY` are found or :data:`MAX_USED_BY_SCAN`
+    candidates were read (``truncated``)."""
     candidates = (queryset.filter(tenant_id=blueprint.tenant_id,
-                                  body__contains=blueprint.slug)
-                  .filter(body__contains="include")
+                                  body__regex=_mention_re(blueprint.slug))
                   .exclude(pk=blueprint.pk).select_related(None)
-                  .only("id", "numid", "name", "slug", "version", "body")[:MAX_USED_BY])
-    return [bp for bp in candidates if blueprint.slug in slugs_in(bp.body)]
+                  .only("id", "numid", "name", "slug", "version", "body")
+                  .order_by("name", "pk"))
+    found: list[Blueprint] = []
+    seen = 0
+    while seen < MAX_USED_BY_SCAN:
+        chunk = list(candidates[seen:seen + _USED_BY_CHUNK])
+        if not chunk:
+            return found, False
+        for bp in chunk:
+            seen += 1
+            if blueprint.slug in slugs_in(bp.body):
+                found.append(bp)
+                if len(found) >= MAX_USED_BY:
+                    return found, candidates[seen:seen + 1].exists()
+        if len(chunk) < _USED_BY_CHUNK:
+            return found, False
+    return found, candidates[seen:seen + 1].exists()
+
+
+def _mention_re(slug: str) -> str:
+    """A PostgreSQL regex for ``blueprint: <slug>`` as YAML may write it:
+    plain or quoted, in a flow or block mapping."""
+    import re
+
+    return (r"blueprint[\s]*:[\s]*[\"']?" + re.escape(slug).replace("\\-", "-")
+            + r"[\"']?[\s]*([,}\n#]|$)")
 
 
 def group_of(groups: list[dict], position: int) -> dict | None:

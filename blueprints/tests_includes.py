@@ -9,6 +9,7 @@ from api.models import Cable, Device, Rack
 from auth_api.models import ObjectPermission
 from planning.models import PlannedChange
 
+from . import includes as including
 from . import schema
 from .models import Blueprint, BlueprintDeployment
 from .tests import BLUEPRINTS, DEPLOYMENTS, MAKES, Base, _derived
@@ -160,6 +161,51 @@ class ExpandTests(SimpleTestCase):
         parent_bad = parent_ok.replace("object: devicetype", "object: platform", 1)
         found = schema.analyse(parent_bad, includes=_stub({"c": child}))
         self.assertIn("model is not a device type", found["errors"][0]["message"])
+
+    def test_nested_counts_stop_at_the_expansion_budget(self):
+        # b -> c -> d, 128 copies each and nothing made: without a budget
+        # that is two million lookups.
+        n = schema.MAX_COUNT
+        bodies = {
+            "b": f"objects:\n  - include: {{blueprint: c, as: 'c{{{{ index }}}}', count: {n}}}\n",
+            "c": f"objects:\n  - include: {{blueprint: d, as: 'd{{{{ index }}}}', count: {n}}}\n",
+            "d": "objects: []\n",
+        }
+        calls = []
+        stub = _stub(bodies)
+
+        def counting(slug, version):
+            calls.append(slug)
+            return stub(slug, version)
+
+        top = f"objects:\n  - include: {{blueprint: b, as: 'b{{{{ index }}}}', count: {n}}}\n"
+        found = schema.analyse(top, includes=counting)
+        self.assertLessEqual(len(calls), schema.MAX_EXPANSION)
+        self.assertEqual(len(found["errors"]), 1)
+        self.assertIn("expand to more than", found["errors"][0]["message"])
+
+    def test_distinct_children_are_capped(self):
+        many = schema.MAX_CHILDREN + 5
+
+        def any_slug(slug, version):
+            return schema.Child(slug=slug, name=slug, version=1, body="objects: []\n")
+
+        top = ("objects:\n  - include: {blueprint: 'c{{ index }}', "
+               f"as: 'x{{{{ index }}}}', count: {many}}}\n")
+        found = schema.analyse(top, includes=any_slug)
+        self.assertIn(f"At most {schema.MAX_CHILDREN} different blueprints",
+                      found["errors"][0]["message"])
+
+    def test_included_text_is_capped(self):
+        big = "objects: []\n" + "#" * (60 * 1024)
+
+        def any_slug(slug, version):
+            return schema.Child(slug=slug, name=slug, version=1, body=big)
+
+        top = ("objects:\n  - include: {blueprint: 'c{{ index }}', "
+               "as: 'x{{ index }}', count: 20}\n")
+        found = schema.analyse(top, includes=any_slug)
+        self.assertIn("hold more than 1024 KB together", found["errors"][0]["message"])
 
     def test_without_a_resolver_an_include_is_an_error(self):
         found = schema.analyse("objects:\n  - include: {blueprint: c, as: x}\n")
@@ -362,8 +408,63 @@ class SaveTests(_Includes):
         c = self.ok(self.client.post(f"{BLUEPRINTS}check/", {"body": CAMPUS}, format="json"))
         self.assertEqual(c["errors"], [])
 
+    def test_a_scope_change_alone_rechecks_the_includes(self):
+        self.closet.owning_site = self.site_b
+        self.closet.save()
+        r = self.client.patch(f"{BLUEPRINTS}{self.campus.pk}/",
+                              {"owning_site_id": str(self.site_a.pk)}, format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn("local to Berlin", str(r.json()["body"]))
+        self.campus.refresh_from_db()
+        self.assertIsNone(self.campus.owning_site_id)
+        # Its own site is fine.
+        r = self.client.patch(f"{BLUEPRINTS}{self.campus.pk}/",
+                              {"owning_site_id": str(self.site_b.pk)}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_promote_keeps_the_includes_valid(self):
+        self.closet.owning_site = self.site_b
+        self.closet.save()
+        self.campus.owning_site = self.site_b
+        self.campus.save()
+        r = self.client.post(f"{BLUEPRINTS}{self.campus.pk}/promote/", {}, format="json")
+        self.assertEqual(r.status_code, 400, r.content)
+        self.campus.refresh_from_db()
+        self.assertEqual(self.campus.owning_site, self.site_b)
+
+    def test_global_filter_for_the_picker(self):
+        self.closet.owning_site = self.site_b
+        self.closet.save()
+        r = self.ok(self.client.get(f"{BLUEPRINTS}?picker=1&global=1"))
+        self.assertNotIn("access-closet", [b["slug"] for b in r["results"]])
+        r = self.ok(self.client.get(f"{BLUEPRINTS}?picker=1&usable_at={self.site_b.pk}"))
+        self.assertIn("access-closet", [b["slug"] for b in r["results"]])
+
+    def test_lookups_are_memoised(self):
+        from django.test import RequestFactory
+
+        request = RequestFactory().get("/")
+        request.user = self.admin
+        live = including.Live(request, self.tenant, site=self.site_a)
+        live("access-closet", None)
+        with self.assertRaises(schema.RenderError):
+            live("nope", None)
+        with self.assertNumQueries(0):
+            live("access-closet", None)
+            with self.assertRaisesMessage(schema.RenderError, "No blueprint nope"):
+                live("nope", None)
+
+    def test_used_by_reads_past_decoys(self):
+        decoy = 'objects:\n  - rack: {name: "blueprint: access-closet", role: network}\n'
+        for i in range(including.MAX_USED_BY + 10):
+            Blueprint.objects.create(tenant=self.tenant, name=f"A decoy {i:03}",
+                                     slug=f"decoy-{i}", body=decoy)
+        r = self.ok(self.client.get(f"{BLUEPRINTS}{self.closet.pk}/used-by/"))
+        self.assertEqual([b["slug"] for b in r["results"]], ["campus"])
+        self.assertFalse(r["truncated"])
+
     def test_used_by(self):
         r = self.ok(self.client.get(f"{BLUEPRINTS}{self.closet.pk}/used-by/"))
-        self.assertEqual([b["slug"] for b in r], ["campus"])
+        self.assertEqual([b["slug"] for b in r["results"]], ["campus"])
         self.assertEqual(self.ok(self.client.get(f"{BLUEPRINTS}{self.campus.pk}/used-by/")),
-                         [])
+                         {"results": [], "truncated": False})

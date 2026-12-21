@@ -227,6 +227,7 @@ export function BlueprintForm({
         ) : (
           <BuilderPane
             editor={editor}
+            site={isEdit ? (blueprint.owning_site?.id ?? null) : scope.scope}
             errors={contents?.errors ?? []}
             bodyError={fieldErrors.body}
             hasComments={/^\s*#/m.test(body)}
@@ -368,11 +369,13 @@ function useEditorMode(body: string, setBody: (b: string) => void): Editor {
 
 function BuilderPane({
   editor,
+  site,
   errors,
   bodyError,
   hasComments,
 }: {
   editor: Editor
+  site: string | null
   errors: BlueprintCheck["errors"]
   bodyError?: string
   hasComments: boolean
@@ -414,6 +417,7 @@ function BuilderPane({
         onChange={editor.edit}
         kinds={kinds.data}
         errors={errors}
+        site={site}
       />
     </div>
   )
