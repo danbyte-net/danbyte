@@ -1,3 +1,4 @@
+import { UserAvatar } from "@/components/user-avatar"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil } from "lucide-react"
@@ -142,6 +143,14 @@ function ContactsDialog({
                   options={(people.data?.results ?? []).map((p) => ({
                     value: p.id,
                     label: p.display_name || p.username,
+                    icon: (
+                      <UserAvatar
+                        name={p.display_name || p.username}
+                        avatar={p.avatar}
+                        id={p.id}
+                        size="xs"
+                      />
+                    ),
                   }))}
                   value={userIds}
                   onChange={setUserIds}

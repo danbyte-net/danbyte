@@ -2046,7 +2046,7 @@ class NotificationSubscriptionViewSet(TenantScopedViewSet):
     manage their own via the self-service endpoints below, not this viewset."""
 
     queryset = NotificationSubscription.objects.select_related(
-        "channel", "user", "group"
+        "channel", "user__profile", "group"
     ).order_by("channel__name")
     serializer_class = NotificationSubscriptionSerializer
 

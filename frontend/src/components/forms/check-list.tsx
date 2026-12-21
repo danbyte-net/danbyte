@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { NoFieldControl } from "@/components/ui/field-control"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -10,6 +11,8 @@ export interface CheckOption<V extends string | number> {
   value: V
   label: string
   hint?: string
+  /** Shown before the label, e.g. a person's avatar. */
+  icon?: ReactNode
 }
 
 /** A compact scrollable multi-select rendered as a checkbox list. Used by the
@@ -56,6 +59,7 @@ export function CheckList<V extends string | number>({
               onCheckedChange={() => toggle(o.value)}
             />
           </NoFieldControl>
+          {o.icon}
           {o.color ? (
             <span className="flex-1 truncate">
               <ColorBadge name={o.label} color={o.color} />

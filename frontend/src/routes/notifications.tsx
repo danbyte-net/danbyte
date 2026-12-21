@@ -1,3 +1,4 @@
+import { UserName } from "@/components/user-avatar"
 import { type ReactNode, useMemo, useState } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -340,7 +341,11 @@ function AdminTab() {
           row.original.group ? (
             <Badge variant="secondary">group · {row.original.group_name}</Badge>
           ) : (
-            <span>{row.original.user_username}</span>
+            <UserName
+              name={row.original.user_username ?? ""}
+              avatar={row.original.user_avatar}
+              id={row.original.user}
+            />
           ),
       },
       {

@@ -1662,14 +1662,20 @@ class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
     group_name = serializers.CharField(
         source="group.name", read_only=True, default=None
     )
+    user_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = NotificationSubscription
         fields = [
-            "id", "channel", "channel_name", "user", "user_username",
+            "id", "channel", "channel_name", "user", "user_username", "user_avatar",
             "group", "group_name", "mandatory", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def get_user_avatar(self, obj) -> dict | None:
+        from auth_api.avatars import avatar_for
+
+        return avatar_for(obj.user)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

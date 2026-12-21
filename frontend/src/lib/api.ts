@@ -12207,6 +12207,7 @@ export interface NotificationSubscription {
   channel_name: string
   user: number | null
   user_username: string | null
+  user_avatar?: UserAvatarInfo | null
   group: number | null
   group_name: string | null
   mandatory: boolean
