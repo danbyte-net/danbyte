@@ -1369,6 +1369,24 @@ class SiteSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumId
             object_type="api.site", object_id=obj.id
         ).count()
 
+    def validate_code(self, value):
+        value = (value or "").strip()
+        if not value:
+            return ""
+        if self.instance is not None:
+            tenant = self.instance.tenant
+        else:
+            from api.views import _get_active_tenant
+
+            request = self.context.get("request")
+            tenant = _get_active_tenant(request) if request else None
+        qs = Site.objects.filter(tenant=tenant, code__iexact=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if tenant is not None and qs.exists():
+            raise serializers.ValidationError("Another site already uses this short name.")
+        return value
+
     def validate_time_zone(self, value):
         if not value:
             return value
@@ -1387,7 +1405,7 @@ class SiteSerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, NumId
     class Meta:
         model = Site
         fields = [
-            "id", "name", "region", "region_id", "location", "address",
+            "id", "name", "code", "region", "region_id", "location", "address",
             "description",
             "time_zone",
             "latitude", "longitude",
@@ -2001,7 +2019,8 @@ class VRFPickerSerializer(VRFMiniSerializer):
 
 
 class SitePickerSerializer(SiteMiniSerializer):
-    pass
+    class Meta(SiteMiniSerializer.Meta):
+        fields = [*SiteMiniSerializer.Meta.fields, "code"]
 
 
 class VLANPickerSerializer(VLANMiniSerializer):
@@ -11687,6 +11706,23 @@ class LocationSerializer(StatusSerializerMixin, NumIdModelSerializer):
             if site is not None and parent.site_id != site.id:
                 raise serializers.ValidationError(
                     {"parent_id": "Parent location must be in the same site."}
+                )
+        # Short names are unique among siblings - the same site and parent -
+        # on write only: two buildings may each have an "F1", and existing
+        # data may already repeat one.
+        code = (attrs.get("code", getattr(self.instance, "code", "")) or "").strip()
+        if "code" in attrs:
+            attrs["code"] = code
+        code_moved = "code" in attrs or "parent" in attrs or "site" in attrs
+        if code and site is not None and code_moved:
+            clash = Location.objects.filter(
+                site=site, parent=parent, code__iexact=code,
+            )
+            if self.instance is not None:
+                clash = clash.exclude(pk=self.instance.pk)
+            if clash.exists():
+                raise serializers.ValidationError(
+                    {"code": "Another location here already uses this short name."}
                 )
         return attrs
 

@@ -756,6 +756,11 @@ function SiteOverview({
         ]
       : []),
     {
+      label: "Short name",
+      value: s.code ? <span className="font-mono">{s.code}</span> : dash,
+      copy: s.code || undefined,
+    },
+    {
       label: "Address",
       value: s.location || dash,
       copy: s.location || undefined,

@@ -39,6 +39,12 @@ name). Cable labels also get each end: `{{ a }}` / `{{ b }}` (the devices),
 `{{ a_port_name }}` / `{{ b_port_name }}` (the bare port name, for short
 labels).
 
+Short names keep a label narrow: `{{ device.site.short_name }}` and
+`{{ device.location.short_name }}` (or `{{ site.short_name }}` and
+`{{ location.short_name }}`) print the site's or location's **Short name**,
+e.g. *KBH*, and fall back to the full name when none is set. `.code` is the
+short name alone, empty when not set.
+
 ## Versions
 
 The clock icon on a template's row opens its **Versions**: every saved HTML

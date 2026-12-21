@@ -103,8 +103,13 @@ and devices that live there.
 
 1. Open **Organization → Locations** and click **Add location**.
 2. Choose the **site** this location belongs to.
-3. Give it a **name** and, optionally, a short **code** (`A1`, `B2`) - the
-   code labels its [outline on the Site map](site-map.md#building-outlines).
+3. Give it a **name** and, optionally, a **Short name** (`F1`, `B2`). The
+   short name labels its [outline on the Site map](site-map.md#building-outlines)
+   and stands in for the name where names are generated:
+   [blueprints](blueprints.md#placeholders) (`{{ location.short_name }}`) and
+   [labels](label-templates.md). Locations under the same parent in a site
+   can't share one; it is checked on save only, so two buildings may each
+   have an `F1`, and older duplicates stay until edited.
 4. Optionally pick a **type** ([location types](#location-types)), a
    **parent location** (it must be in the same site), set a **status**, and
    add a description.
@@ -174,7 +179,8 @@ icon for the plain areas of a plan.
 
 API: `/api/location-types/` (`?picker=1` for the short form);
 `/api/locations/?location_type=<id>` (or `none`) filters locations by type,
-and a location carries `location_type`, `location_type_id` and `code`.
+and a location carries `location_type`, `location_type_id` and `code` (the
+short name). `?search=` on `/api/locations/` matches the short name too.
 
 ## Rooms
 

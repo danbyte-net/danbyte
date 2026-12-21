@@ -539,9 +539,8 @@ def _prepare(request, tenant, blueprint, site, location, raw_values):
         return [], values, [], value_errors, lookup
     steps, errors = schema.render(
         body, params, ctx_values,
-        site={"id": str(site.pk), "name": site.name},
-        location=({"id": str(location.pk), "name": location.name,
-                   "slug": getattr(location, "slug", "")} if location else None),
+        site=schema.place_context(site),
+        location=schema.place_context(location) if location else None,
     )
     return steps, values, errors, {}, lookup
 

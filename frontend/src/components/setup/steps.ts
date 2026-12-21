@@ -92,10 +92,11 @@ export interface SetupDraft {
   interests: string[]
   netboxImport: boolean
   siteName: string
+  siteCode: string
   locationName: string
   /** The site this wizard run created, so going back and on again doesn't
    * add a second one. */
-  createdSite: { id: string; name: string } | null
+  createdSite: { id: string; name: string; code?: string } | null
   createdLocation: string | null
   siteAccess: "one" | "local"
   see: SiteAccessSee
@@ -117,6 +118,7 @@ export function initialDraft(state: SetupState | undefined): SetupDraft {
     interests: state?.tenant?.interests ?? [],
     netboxImport: state?.tenant?.netbox_import ?? false,
     siteName: "",
+    siteCode: "",
     locationName: "",
     createdSite: null,
     createdLocation: null,

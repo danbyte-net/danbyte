@@ -122,7 +122,7 @@ function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
       search={{
         value: q,
         onChange: setQ,
-        placeholder: "Filter by name, location, description…",
+        placeholder: "Filter by name, short name, location…",
       }}
       add={
         canAdd && (

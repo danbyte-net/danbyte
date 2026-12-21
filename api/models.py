@@ -338,6 +338,12 @@ class Site(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         Tenant, on_delete=models.CASCADE, related_name="sites"
     )
     name = models.CharField(max_length=255)
+    # Short name ("KBH") that generated names (blueprints, labels) use in
+    # place of the full name. Unique per tenant when set.
+    code = models.CharField(
+        max_length=32, blank=True, default="", db_default="",
+        help_text="Short name the site is known by (e.g. KBH).",
+    )
     region = models.ForeignKey(
         "Region", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="sites",
@@ -401,9 +407,21 @@ class Site(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     class Meta:
         unique_together = ("tenant", "name")
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"],
+                condition=~models.Q(code=""),
+                name="uniq_site_tenant_code",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def short_name(self) -> str:
+        """The name generated names use: the short name, else the name."""
+        return self.code or self.name
 
 
 class Manufacturer(NumIdMixin, TimestampedModel, TaggableMixin):
@@ -10812,6 +10830,11 @@ class Location(NumIdMixin, TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def short_name(self) -> str:
+        """The name generated names use: the short name, else the name."""
+        return self.code or self.name
 
     @property
     def display_color(self) -> str:

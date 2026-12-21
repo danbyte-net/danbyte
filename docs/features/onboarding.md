@@ -53,7 +53,8 @@ it and moves on. A save that fails stays on the step and marks the field.
 3. **Use** (tenant) - what you will use Danbyte for: IP address management,
    racks and cabling, monitoring, floor plans and 3D, virtualization,
    automation. Pick any or none. It only tailors the getting-started list.
-4. **First site** (tenant) - a site name and, optionally, a location in it.
+4. **First site** (tenant) - a site name, optionally its **Short name**
+   (`KBH`, see [Site](../models/site.md)), and optionally a location in it.
    Blank skips. Going back and changing the name renames the site the wizard
    made rather than adding a second one.
 5. **Site access** (deployment administrators who may add groups) - *Who

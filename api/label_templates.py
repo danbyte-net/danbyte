@@ -82,6 +82,13 @@ def available_fields(object_type, tenant=None) -> dict | None:
     for rel in ("primary_ip", "site", "rack", "tenant", "role", "status"):
         if hasattr(model, rel):
             tokens.append(f"{name}.{rel}.{rel_attr.get(rel, 'name')}")
+    # Short names for generated text (KBH-F1-SW01): the site's or location's
+    # short name when set, else its name (``Site.short_name``).
+    if name in ("site", "location"):
+        tokens.append(f"{name}.short_name")
+    for rel in ("site", "location"):
+        if hasattr(model, rel):
+            tokens += [f"{name}.{rel}.code", f"{name}.{rel}.short_name"]
     # Custom fields: one clickable token per defined field for this type/tenant,
     # so authors don't have to know the JSON key. `custom_fields.<key>` resolves
     # via dict lookup at render time.

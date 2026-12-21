@@ -35,6 +35,7 @@ const POLICY_LABEL: Record<Site["gateway_policy"], string> = {
 export type SiteColumnId =
   | "numid"
   | "name"
+  | "code"
   | "location"
   | "gateway_policy"
   | "devices"
@@ -51,6 +52,7 @@ export type SiteColumnId =
 const CANONICAL_ORDER: SiteColumnId[] = [
   "numid",
   "name",
+  "code",
   "location",
   "gateway_policy",
   "devices",
@@ -232,6 +234,19 @@ export function buildSiteColumns<T extends Site = Site>(
             })),
         },
       },
+    }),
+    // Off by default: the list is wide already.
+    code: () => ({
+      id: "code",
+      accessorKey: "code",
+      header: head("code", "Short name"),
+      cell: ({ row }) =>
+        row.original.code ? (
+          <span className="font-mono text-xs">{row.original.code}</span>
+        ) : (
+          dash
+        ),
+      meta: { defaultHidden: true },
     }),
     description: () => ({
       id: "description",
