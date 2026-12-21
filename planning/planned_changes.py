@@ -180,7 +180,7 @@ def _apply_update(pc, request, *, force=False):
 def _apply_create(pc, request):
     """Create the planned object. Gated on **add**, not change - making a new
     interface is not the same right as editing an existing one."""
-    from audit.api import _object_site_id
+    from audit.api import _can_act_on_object, _object_site_id
     from auth_api import rbac
 
     from .models import TaskLink
@@ -200,6 +200,13 @@ def _apply_create(pc, request):
         ser = serializer_cls(data=pc.payload, context={"request": request})
         ser.is_valid(raise_exception=True)
         obj = _save_scoped(ser, model, pc.tenant)
+        # Re-check the saved row, as a create through its API does: the
+        # add grant's sites must reach where it landed (a cable: every
+        # end). Raising here rolls the create back.
+        if not _can_act_on_object(request, pc.object_type, str(obj.pk), "add"):
+            raise PermissionDenied(
+                f"This {slug} would be outside your permission scope."
+            )
 
         pc.created_object_id = obj.pk
         pc.object_id = obj.pk

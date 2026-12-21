@@ -17,6 +17,12 @@ from django.db.models import Q
 log = logging.getLogger(__name__)
 
 
+#: Types with no site of their own whose locality is every one of their ends
+#: (``api.cable_scope``): a grant limited to sites reaches a row only when
+#: every end is inside its sites. The helpers below hand them there.
+ENDS_SCOPED = frozenset({"cable"})
+
+
 def _is_super(user) -> bool:
     return bool(getattr(user, "is_authenticated", False) and user.is_superuser)
 
@@ -301,6 +307,10 @@ def restrict_queryset(qs, user, tenant, slug: str, action: str):
     unconstrained + unscoped grant opens every row."""
     if _is_super(user):
         return qs
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import restrict_cables
+
+        return restrict_cables(qs, user, tenant, action)
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return qs.none()  # not granted at all
@@ -344,6 +354,10 @@ def row_filter(user, tenant, slug: str, action: str):
     """
     if _is_super(user):
         return True
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import cable_row_q
+
+        return cable_row_q(user, tenant, action)
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return None
@@ -382,6 +396,8 @@ def site_scope(user, tenant, slug: str, action: str):
     """
     if _is_super(user):
         return None
+    if slug in ENDS_SCOPED:
+        return granted_site_ids(user, tenant, slug, action)
     from .site_paths import site_path_for
 
     if site_path_for(slug, tenant) is None:
@@ -516,6 +532,10 @@ def can_act_on(user, tenant, slug: str, action: str, obj) -> bool:
     """
     if _is_super(user):
         return True
+    if slug in ENDS_SCOPED:
+        from api.cable_scope import can_act_on_cable
+
+        return can_act_on_cable(user, tenant, action, obj)
     q = row_filter(user, tenant, slug, action)
     if q is None:
         return False  # not granted

@@ -203,6 +203,9 @@ rows*.
    no site (VRFs, route targets, tags, catalog entries) are unaffected. Leave
    empty for all sites. The full list is under
    [Which rows belong to a site](../access/site-separation.md#which-rows-belong-to-a-site).
+   A **cable** belongs to a site when every end does: a grant on Cables
+   limited to sites adds, edits, re-routes or deletes a cable only when both
+   ends - before and after the edit - are inside its sites.
 
     **Shared objects** (a prefix or VLAN with no site - e.g. a supernet the
     whole company allocates from) are *readable* under a site-scoped grant:
