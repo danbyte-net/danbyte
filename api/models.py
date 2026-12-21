@@ -3662,6 +3662,96 @@ class Station(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         return self.name
 
 
+class IoSystem(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
+    """The I/O devices one controller talks to over one bus (#570): a
+    PROFINET IO system, a PROFIBUS DP master system, an EtherNet/IP or
+    Modbus TCP scan list.
+
+    Like a station it is its controller's: it is at the controller's site,
+    and so is every I/O device in it. Deleting the controller leaves the
+    system, and its device list, without one."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="io_systems"
+    )
+    name = models.CharField(max_length=128)
+    controller = models.ForeignKey(
+        Device, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="io_systems",
+        help_text="The CPU or interface module that runs the I/O system.",
+    )
+
+    class Protocol(models.TextChoices):
+        PROFINET = "profinet", "PROFINET"
+        PROFIBUS = "profibus", "PROFIBUS"
+        ETHERNET_IP = "ethernet_ip", "EtherNet/IP"
+        MODBUS_TCP = "modbus_tcp", "Modbus TCP"
+        OTHER = "other", "Other"
+
+    protocol = models.CharField(
+        max_length=16, choices=Protocol.choices, default=Protocol.PROFINET,
+    )
+    number = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="The I/O system's number in the PLC project.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "I/O system"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class IoDevice(TimestampedModel):
+    """A device in an I/O system (#570), with the number and the name its
+    controller knows it by: the PROFINET device number and name, or the
+    PROFIBUS address. A remote station joins by its interface module.
+
+    Read and written with its I/O system's permission; each change is in
+    the I/O system's change log (api.signals)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    io_system = models.ForeignKey(
+        IoSystem, on_delete=models.CASCADE, related_name="devices"
+    )
+    device = models.ForeignKey(
+        Device, on_delete=models.CASCADE, related_name="io_memberships"
+    )
+    device_number = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="PROFINET device number or PROFIBUS address, unique per I/O system.",
+    )
+    device_name = models.CharField(
+        max_length=240, blank=True, default="",
+        help_text="PROFINET device name, unique per I/O system.",
+    )
+    description = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["io_system", "device_number", "device_name"]
+        verbose_name = "I/O device"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["io_system", "device"], name="uniq_iodevice_system_device"
+            ),
+            models.UniqueConstraint(
+                fields=["io_system", "device_number"], name="uniq_iodevice_system_number"
+            ),
+            models.UniqueConstraint(
+                "io_system", Lower("device_name"),
+                condition=~models.Q(device_name=""),
+                name="uniq_iodevice_system_name",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.device} in {self.io_system}"
+
+
 class VLAN(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """User-defined VLAN. Not VRF-scoped - VLAN IDs are an L2 namespace."""
 

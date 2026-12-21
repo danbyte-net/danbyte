@@ -196,6 +196,17 @@ def log_rail_change(instance, old, new) -> None:
     _entry(instance, ChangeAction.UPDATE, changes, current_user(), current_request_id()).save()
 
 
+def log_io_device_change(io_system, old, new) -> None:
+    """Record an I/O device added to, changed in or taken out of an I/O
+    system on the system's own entry: who may read the system reads it, and
+    it outlives the device. ``old`` / ``new`` are one line (``api.io_systems.
+    summary``), None for not there."""
+    if old == new:
+        return
+    changes = {"devices": {"old": old, "new": new}}
+    _entry(io_system, ChangeAction.UPDATE, changes, current_user(), current_request_id()).save()
+
+
 def apply_and_log_bulk_tags(
     qs, add_tag_ids, remove_tag_ids, tenant=None, request=None
 ) -> None:

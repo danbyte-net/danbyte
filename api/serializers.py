@@ -4256,6 +4256,10 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         if site_changed:
             self._validate_site(attrs, rack)
         self._validate_station(attrs)
+        if inst is not None and _changes(inst, attrs, "site"):
+            from .io_systems import check_device_site
+
+            check_device_site(inst, attrs["site"])
         if rack is not None and changed("rack", "device_type", "cooling_method"):
             # The rack's cooling takes the device (#434). Judged when the
             # placement, the type or the device's own method changes, so a

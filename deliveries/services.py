@@ -243,6 +243,7 @@ def _device_report(devices, dest, origin_id, separation, tenant):
         DeviceBay,
         FloorPlanTile,
         Interface,
+        IoDevice,
         IPAddress,
         Module,
         SiteMarker,
@@ -255,6 +256,8 @@ def _device_report(devices, dest, origin_id, separation, tenant):
     markers = _ids_of(SiteMarker, "device_id", ids)
     vms = _ids_of(VirtualMachine, "device_id", ids)
     cooling = _ids_of(CoolingSource, "device_id", ids)
+    io = _ids_of(IoDevice, "device_id", ids)
+    io_controllers = _ids_of(IoDevice, "io_system__controller_id", ids)
     in_bay = _ids_of(DeviceBay, "installed_device_id", ids)
     holds = _ids_of(DeviceBay, "device_id", ids, installed_device__isnull=False)
     addresses: dict = {}
@@ -286,6 +289,10 @@ def _device_report(devices, dest, origin_id, separation, tenant):
             blocked.append("Cabled. Remove its cables first.")
         if d.virtual_chassis_id:
             blocked.append("In a stack. Take it out first.")
+        if d.pk in io:
+            blocked.append("In an I/O system. Remove it there first.")
+        if d.pk in io_controllers:
+            blocked.append("Controls I/O devices. Remove them first.")
         if d.pk in in_bay:
             blocked.append("In a device bay. Take it out first.")
         if d.pk in holds:

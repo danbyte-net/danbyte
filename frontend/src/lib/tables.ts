@@ -204,6 +204,7 @@ const ROWS: Row[] = [
   ["virtual-chassis", "Virtual chassis", "DCIM", "/api/virtual-chassis/"],
   ["stations", "Stations", "DCIM", "/api/stations/"],
   ["station-slots", "Station slots", "DCIM", "/api/stations/", sub],
+  ["io-devices", "I/O devices", "DCIM", "/api/io-devices/", sub],
   ["racks", "Racks", "DCIM", "/api/racks/", { ioType: "rack" }],
   ["rack-types", "Rack types", "DCIM", "/api/rack-types/"],
   ["rack-roles", "Rack roles", "DCIM", "/api/rack-roles/", { ioType: "rackrole" }],

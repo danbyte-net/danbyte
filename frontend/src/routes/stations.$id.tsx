@@ -12,6 +12,7 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { TagList } from "@/components/cells/tag-list"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
 import { KvCard, dash } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
@@ -40,13 +41,14 @@ function StationDetail() {
   return <Body station={q.data} />
 }
 
-type Tab = "overview" | "journal" | "history"
+type Tab = "overview" | "io-systems" | "journal" | "history"
 
 function Body({ station: s }: { station: Station }) {
   const [tab, setTab] = useUrlTab<Tab>("overview")
   const nav = useNavigate()
   const { canDo, humanIds } = useMe()
   const [deleting, setDeleting] = useState<Station | null>(null)
+  const io = useIoSystems({ station: s.id }, canDo("iosystem", "view"))
   // Moving modules changes devices: both rights, as the server checks.
   const canEdit = canDo("station", "change") && canDo("device", "change")
 
@@ -117,6 +119,15 @@ function Body({ station: s }: { station: Station }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        ...(canDo("iosystem", "view")
+          ? [
+              {
+                value: "io-systems",
+                label: "I/O systems",
+                count: io.data?.count || undefined,
+              },
+            ]
+          : []),
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
@@ -169,6 +180,13 @@ function Body({ station: s }: { station: Station }) {
           </div>
           <StationSlots station={s} canEdit={canEdit && !!s.controller} />
         </div>
+      </DetailTab>
+      <DetailTab value="io-systems">
+        <IoSystemsPane
+          scope={{ station: s.id }}
+          controllerId={s.controller?.id}
+          siteId={s.site?.id}
+        />
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.station" objectId={s.id} />

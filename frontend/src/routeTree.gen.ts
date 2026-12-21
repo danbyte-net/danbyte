@@ -57,6 +57,7 @@ import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as InterfacesRouteImport } from './routes/interfaces'
 import { Route as InventoryRouteImport } from './routes/inventory'
+import { Route as IoSystemsRouteImport } from './routes/io-systems'
 import { Route as IpRangesRouteImport } from './routes/ip-ranges'
 import { Route as IpRolesRouteImport } from './routes/ip-roles'
 import { Route as IpStatusesRouteImport } from './routes/ip-statuses'
@@ -286,6 +287,7 @@ import { Route as InterfacesIndexRouteImport } from './routes/interfaces.index'
 import { Route as InterfacesIdRouteImport } from './routes/interfaces.$id'
 import { Route as InterfacesBulkRouteImport } from './routes/interfaces.bulk'
 import { Route as InterfacesNewRouteImport } from './routes/interfaces.new'
+import { Route as IoSystemsIdRouteImport } from './routes/io-systems.$id'
 import { Route as IpRangesIndexRouteImport } from './routes/ip-ranges.index'
 import { Route as IpRangesIdRouteImport } from './routes/ip-ranges.$id'
 import { Route as IpRangesNewRouteImport } from './routes/ip-ranges.new'
@@ -576,6 +578,7 @@ import { Route as FloorTileTypesIdEditRouteImport } from './routes/floor-tile-ty
 import { Route as FloorplansStacksIdRouteImport } from './routes/floorplans.stacks.$id'
 import { Route as GroupsIdEditRouteImport } from './routes/groups.$id_.edit'
 import { Route as InterfacesIdEditRouteImport } from './routes/interfaces.$id_.edit'
+import { Route as IoSystemsIdEditRouteImport } from './routes/io-systems.$id_.edit'
 import { Route as IpRangesIdEditRouteImport } from './routes/ip-ranges.$id_.edit'
 import { Route as IpRolesIdEditRouteImport } from './routes/ip-roles.$id_.edit'
 import { Route as IpsIdEditRouteImport } from './routes/ips.$id_.edit'
@@ -890,6 +893,11 @@ const InterfacesRoute = InterfacesRouteImport.update({
 const InventoryRoute = InventoryRouteImport.update({
   id: '/inventory',
   path: '/inventory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IoSystemsRoute = IoSystemsRouteImport.update({
+  id: '/io-systems',
+  path: '/io-systems',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IpRangesRoute = IpRangesRouteImport.update({
@@ -2038,6 +2046,11 @@ const InterfacesNewRoute = InterfacesNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => InterfacesRoute,
+} as any)
+const IoSystemsIdRoute = IoSystemsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => IoSystemsRoute,
 } as any)
 const IpRangesIndexRoute = IpRangesIndexRouteImport.update({
   id: '/',
@@ -3491,6 +3504,11 @@ const InterfacesIdEditRoute = InterfacesIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => InterfacesRoute,
 } as any)
+const IoSystemsIdEditRoute = IoSystemsIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => IoSystemsRoute,
+} as any)
 const IpRangesIdEditRoute = IpRangesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -3924,6 +3942,7 @@ export interface FileRoutesByFullPath {
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -4093,6 +4112,7 @@ export interface FileRoutesByFullPath {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -4443,6 +4463,7 @@ export interface FileRoutesByFullPath {
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id/edit': typeof IpRolesIdEditRoute
   '/ips/$id/edit': typeof IpsIdEditRoute
@@ -4533,6 +4554,7 @@ export interface FileRoutesByTo {
   '/fiber-cables': typeof FiberCablesRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
   '/lifecycle': typeof LifecycleRoute
   '/login': typeof LoginRoute
@@ -4653,6 +4675,7 @@ export interface FileRoutesByTo {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -5003,6 +5026,7 @@ export interface FileRoutesByTo {
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id/edit': typeof IpRolesIdEditRoute
   '/ips/$id/edit': typeof IpsIdEditRoute
@@ -5129,6 +5153,7 @@ export interface FileRoutesById {
   '/import': typeof ImportRouteWithChildren
   '/interfaces': typeof InterfacesRouteWithChildren
   '/inventory': typeof InventoryRoute
+  '/io-systems': typeof IoSystemsRouteWithChildren
   '/ip-ranges': typeof IpRangesRouteWithChildren
   '/ip-roles': typeof IpRolesRouteWithChildren
   '/ip-statuses': typeof IpStatusesRoute
@@ -5298,6 +5323,7 @@ export interface FileRoutesById {
   '/interfaces/$id': typeof InterfacesIdRoute
   '/interfaces/bulk': typeof InterfacesBulkRoute
   '/interfaces/new': typeof InterfacesNewRoute
+  '/io-systems/$id': typeof IoSystemsIdRoute
   '/ip-ranges/$id': typeof IpRangesIdRoute
   '/ip-ranges/new': typeof IpRangesNewRoute
   '/ip-roles/$id': typeof IpRolesIdRoute
@@ -5648,6 +5674,7 @@ export interface FileRoutesById {
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id_/edit': typeof GroupsIdEditRoute
   '/interfaces/$id_/edit': typeof InterfacesIdEditRoute
+  '/io-systems/$id_/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id_/edit': typeof IpRangesIdEditRoute
   '/ip-roles/$id_/edit': typeof IpRolesIdEditRoute
   '/ips/$id_/edit': typeof IpsIdEditRoute
@@ -5775,6 +5802,7 @@ export interface FileRouteTypes {
     | '/import'
     | '/interfaces'
     | '/inventory'
+    | '/io-systems'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -5944,6 +5972,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -6294,6 +6323,7 @@ export interface FileRouteTypes {
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
     | '/interfaces/$id/edit'
+    | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
     | '/ip-roles/$id/edit'
     | '/ips/$id/edit'
@@ -6384,6 +6414,7 @@ export interface FileRouteTypes {
     | '/fiber-cables'
     | '/forgot-password'
     | '/inventory'
+    | '/io-systems'
     | '/ip-statuses'
     | '/lifecycle'
     | '/login'
@@ -6504,6 +6535,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -6854,6 +6886,7 @@ export interface FileRouteTypes {
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
     | '/interfaces/$id/edit'
+    | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
     | '/ip-roles/$id/edit'
     | '/ips/$id/edit'
@@ -6979,6 +7012,7 @@ export interface FileRouteTypes {
     | '/import'
     | '/interfaces'
     | '/inventory'
+    | '/io-systems'
     | '/ip-ranges'
     | '/ip-roles'
     | '/ip-statuses'
@@ -7148,6 +7182,7 @@ export interface FileRouteTypes {
     | '/interfaces/$id'
     | '/interfaces/bulk'
     | '/interfaces/new'
+    | '/io-systems/$id'
     | '/ip-ranges/$id'
     | '/ip-ranges/new'
     | '/ip-roles/$id'
@@ -7498,6 +7533,7 @@ export interface FileRouteTypes {
     | '/floorplans/stacks/$id'
     | '/groups/$id_/edit'
     | '/interfaces/$id_/edit'
+    | '/io-systems/$id_/edit'
     | '/ip-ranges/$id_/edit'
     | '/ip-roles/$id_/edit'
     | '/ips/$id_/edit'
@@ -7624,6 +7660,7 @@ export interface RootRouteChildren {
   ImportRoute: typeof ImportRouteWithChildren
   InterfacesRoute: typeof InterfacesRouteWithChildren
   InventoryRoute: typeof InventoryRoute
+  IoSystemsRoute: typeof IoSystemsRouteWithChildren
   IpRangesRoute: typeof IpRangesRouteWithChildren
   IpRolesRoute: typeof IpRolesRouteWithChildren
   IpStatusesRoute: typeof IpStatusesRoute
@@ -8194,6 +8231,13 @@ declare module '@tanstack/react-router' {
       path: '/inventory'
       fullPath: '/inventory'
       preLoaderRoute: typeof InventoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/io-systems': {
+      id: '/io-systems'
+      path: '/io-systems'
+      fullPath: '/io-systems'
+      preLoaderRoute: typeof IoSystemsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ip-ranges': {
@@ -9798,6 +9842,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/interfaces/new'
       preLoaderRoute: typeof InterfacesNewRouteImport
       parentRoute: typeof InterfacesRoute
+    }
+    '/io-systems/$id': {
+      id: '/io-systems/$id'
+      path: '/$id'
+      fullPath: '/io-systems/$id'
+      preLoaderRoute: typeof IoSystemsIdRouteImport
+      parentRoute: typeof IoSystemsRoute
     }
     '/ip-ranges/': {
       id: '/ip-ranges/'
@@ -11829,6 +11880,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InterfacesIdEditRouteImport
       parentRoute: typeof InterfacesRoute
     }
+    '/io-systems/$id_/edit': {
+      id: '/io-systems/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/io-systems/$id/edit'
+      preLoaderRoute: typeof IoSystemsIdEditRouteImport
+      parentRoute: typeof IoSystemsRoute
+    }
     '/ip-ranges/$id_/edit': {
       id: '/ip-ranges/$id_/edit'
       path: '/$id/edit'
@@ -12976,6 +13034,20 @@ const InterfacesRouteWithChildren = InterfacesRoute._addFileChildren(
   InterfacesRouteChildren,
 )
 
+interface IoSystemsRouteChildren {
+  IoSystemsIdRoute: typeof IoSystemsIdRoute
+  IoSystemsIdEditRoute: typeof IoSystemsIdEditRoute
+}
+
+const IoSystemsRouteChildren: IoSystemsRouteChildren = {
+  IoSystemsIdRoute: IoSystemsIdRoute,
+  IoSystemsIdEditRoute: IoSystemsIdEditRoute,
+}
+
+const IoSystemsRouteWithChildren = IoSystemsRoute._addFileChildren(
+  IoSystemsRouteChildren,
+)
+
 interface IpRangesRouteChildren {
   IpRangesIdRoute: typeof IpRangesIdRoute
   IpRangesNewRoute: typeof IpRangesNewRoute
@@ -13933,6 +14005,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImportRoute: ImportRouteWithChildren,
   InterfacesRoute: InterfacesRouteWithChildren,
   InventoryRoute: InventoryRoute,
+  IoSystemsRoute: IoSystemsRouteWithChildren,
   IpRangesRoute: IpRangesRouteWithChildren,
   IpRolesRoute: IpRolesRouteWithChildren,
   IpStatusesRoute: IpStatusesRoute,

@@ -33,6 +33,11 @@ def _routed_viewsets():
     return out
 
 
+#: Rows with no permission of their own: removing one edits its parent, so one
+#: or many need ``change`` on the parent (``rbac_object_type``).
+PARENT_WRITTEN = {"api.io_systems_api.IoDeviceViewSet": "iosystem"}
+
+
 class ActionMapInheritanceTests(SimpleTestCase):
     def test_every_override_keeps_its_mixins_entries(self):
         dropped = []
@@ -56,9 +61,15 @@ class ActionMapInheritanceTests(SimpleTestCase):
             if not hasattr(cls, "get_extra_actions"):
                 continue
             effective = getattr(cls, "rbac_action_map", None) or {}
+            name = f"{cls.__module__}.{cls.__name__}"
+            if name in PARENT_WRITTEN:
+                self.assertEqual(cls.rbac_object_type, PARENT_WRITTEN[name])
+                self.assertEqual((effective["destroy"], effective["bulk_delete"]),
+                                 ("change", "change"), name)
+                continue
             for act in cls.get_extra_actions():
                 if act.__name__ == "bulk_delete" and effective.get("bulk_delete") != "delete":
-                    wrong.append(f"{cls.__module__}.{cls.__name__}")
+                    wrong.append(name)
         self.assertEqual(sorted(set(wrong)), [])
 
 

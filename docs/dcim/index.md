@@ -18,6 +18,7 @@ Manufacturer  →  Device type  →  Device  →  Interfaces  →  Cables
 | Add a switch, firewall, server… | **Devices** | [Devices](devices.md) |
 | Model a switch stack (StackWise, VC, VSF) | **Virtual chassis** | [Virtual chassis](virtual-chassis.md) |
 | Group a PLC and its modules in slot order | **Stations** | [Stations](stations.md) |
+| List a PLC's I/O devices, with PROFINET names and PROFIBUS addresses | **I/O systems** on the station or device | [I/O systems](stations.md#io-systems) |
 | Define a hardware model once, reuse it | **Device types / catalog** | [Device catalog](device-catalog.md) |
 | Lay out a rack and mount gear in it | **Racks** | [Racks](racks.md) |
 | Model a DIN-rail cabinet or distribution board | **Cabinets** | [Cabinets](cabinets.md) |

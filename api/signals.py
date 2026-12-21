@@ -8,7 +8,7 @@ started over when what it counts changes.
 
 import logging
 
-from django.db.models.signals import post_delete, post_save, pre_delete
+from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 log = logging.getLogger(__name__)
@@ -170,3 +170,35 @@ def release_station_members(sender, instance, **kwargs):
     from .models import Device
 
     Device.objects.filter(station=instance).update(station=None, station_slot=None)
+
+
+def _log_io_device(instance, old, new):
+    from audit.bulk import log_io_device_change
+    from audit.context import is_suspended
+
+    if not is_suspended():
+        log_io_device_change(instance.io_system, old, new)
+
+
+@receiver(pre_save, sender="api.IoDevice", dispatch_uid="api.snapshot_io_device")
+def snapshot_io_device(sender, instance, **kwargs):
+    from .io_systems import summary
+
+    old = sender.objects.select_related("device").filter(pk=instance.pk).first()
+    instance._io_before = summary(old) if old is not None else None
+
+
+@receiver(post_save, sender="api.IoDevice", dispatch_uid="api.log_io_device_saved")
+def log_io_device_saved(sender, instance, **kwargs):
+    from .io_systems import summary
+
+    _log_io_device(instance, getattr(instance, "_io_before", None), summary(instance))
+
+
+@receiver(pre_delete, sender="api.IoDevice", dispatch_uid="api.log_io_device_removed")
+def log_io_device_removed(sender, instance, **kwargs):
+    """Taken out, or gone with its device or its I/O system. Before the
+    delete, while the rows its line names are still there."""
+    from .io_systems import summary
+
+    _log_io_device(instance, summary(instance), None)

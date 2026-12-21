@@ -49,6 +49,8 @@ AUDITED_MODELS = [
     "api.L2VPNTermination",
     "api.VirtualChassis",
     "api.Station",
+    # Its I/O devices are logged on it (api.signals.log_io_device_*).
+    "api.IoSystem",
     "api.TunnelTermination",
     "api.Region",
     "api.Location",

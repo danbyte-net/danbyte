@@ -14663,6 +14663,75 @@ export interface StationWritePayload {
   custom_fields?: Record<string, unknown>
 }
 
+/** The bus of an I/O system (#570). */
+export type IoProtocol =
+  "profinet" | "profibus" | "ethernet_ip" | "modbus_tcp" | "other"
+
+/** /api/io-systems/ - the I/O devices one controller talks to. */
+export interface IoSystem {
+  id: string
+  numid: number | null
+  name: string
+  /** Null once deleted, or when the caller may not view it. */
+  controller: { id: string; name: string } | null
+  protocol: IoProtocol
+  protocol_display: string
+  number: number | null
+  site: { id: string; name: string } | null
+  device_count: number
+  description: string
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface IoSystemWritePayload {
+  name?: string
+  controller_id?: string
+  protocol?: IoProtocol
+  number?: number | null
+  description?: string
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** /api/io-devices/ - a device in an I/O system. */
+export interface IoDevice {
+  id: string
+  io_system: {
+    id: string
+    name: string
+    protocol: IoProtocol
+    controller: { id: string; name: string } | null
+  }
+  /** Null when the caller may not view it. */
+  device: {
+    id: string
+    name: string
+    device_type: { id: string; name: string } | null
+    station: { id: string; name: string } | null
+    status: StatusMini | null
+    primary_ip: { id: string; ip_address: string; dns_name: string } | null
+  } | null
+  /** PROFINET device number or PROFIBUS address. */
+  device_number: number | null
+  /** PROFINET name. */
+  device_name: string
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+export interface IoDeviceWritePayload {
+  io_system_id?: string
+  device_id?: string
+  device_number?: number | null
+  device_name?: string
+  description?: string
+}
+
 /** What "Add module" answers: the new device, and whether it went on the
  * station's rail (`note` says why not). */
 export interface StationAddModuleResult {

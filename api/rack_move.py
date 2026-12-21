@@ -51,6 +51,8 @@ from .models import (
     FrontPort,
     Interface,
     InventoryItem,
+    IoDevice,
+    IoSystem,
     IPAddress,
     MACAddress,
     Module,
@@ -274,8 +276,19 @@ def _check_bays(p: Plan) -> None:
 def _check_placement(p: Plan) -> None:
     """A virtual chassis whose other members stay behind. (A racked device
     is never in a DIN cabinet - ``device_rack_or_cabinet`` - and a bay child
-    in one is stopped in ``_add_children``.)"""
+    in one is stopped in ``_add_children``.) The same for an I/O system
+    (#570): its controller and I/O devices are at one site."""
     ids = p.device_ids
+    for m in (IoDevice.objects.filter(io_system__controller__isnull=False)
+              .filter(Q(device__in=ids) | Q(io_system__controller__in=ids))
+              .exclude(device__in=ids, io_system__controller__in=ids)
+              .select_related("io_system", "io_system__controller", "device")
+              .order_by("io_system_id").distinct("io_system_id")):
+        dev = m.device if m.device_id in ids else m.io_system.controller
+        p.block("io_system", "{dev} is in {system} with devices outside the rack.",
+                dev=dev.name,
+                system=Ref(IoSystem, m.io_system_id, f"I/O system {m.io_system.name}",
+                           "an I/O system"))
     chassis = {d.virtual_chassis_id: d for d in p.devices if d.virtual_chassis_id}
     if not chassis:
         return
