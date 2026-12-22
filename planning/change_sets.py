@@ -1494,6 +1494,7 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             # Read back, so the change log has the merge and not the report.
             cs.refresh_from_db()
             cs.state, cs.merged_at, cs.merged_by = ChangeSetState.MERGED, now, user
+            looking.forget(cs)
             cs.merge_reason = unapproved if skipped else past
             cs.save(update_fields=["state", "merged_at", "merged_by", "merge_reason",
                                    "updated_at"])

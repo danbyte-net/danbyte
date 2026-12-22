@@ -19,6 +19,7 @@ import logging
 import re
 import uuid
 
+from django.core.cache import cache
 from django.db import DatabaseError, OperationalError, connection, transaction
 from django.http import Http404, JsonResponse
 from rest_framework.exceptions import APIException, PermissionDenied
@@ -47,7 +48,7 @@ _FILES = re.compile(
 
 #: A set up to this size gets a new picture as part of the page that needs it.
 SMALL = 100
-SMALL_SECONDS = 6
+SMALL_SECONDS = 4
 
 NOT_A_FILE = ("Files are made from live data only. Show live data first, then export.")
 
@@ -108,7 +109,7 @@ def see(cs, user, request, view_func, args, kwargs):
         return _said(view_func(request, *args, **kwargs), "live")
     out = {}
     try:
-        with looking(cs):
+        with looking(cs, user):
             response = view_func(request, *args, **kwargs)
             if getattr(response, "streaming", False):
                 raise NotHere("A stream.")
@@ -127,15 +128,20 @@ def see(cs, user, request, view_func, args, kwargs):
 def picture(cs, user) -> str | None:
     """How current the kept rows are: ``now``, ``reviewed``, or None without
     any. A small set that changed since gets new ones first."""
+    from . import change_sets as engine
+
     if cs.after_revision == cs.revision:
         return "now"
     small = cs.changes().count() <= SMALL and (
         ((cs.review or {}).get("seconds") or 0) <= SMALL_SECONDS)
-    if small:
+    failed = f"change-set-picture:{cs.pk}:{cs.revision}"
+    if small and cache.get(failed) is None:
         try:
             _renew(cs, user)
             return "now"
-        except (DatabaseError, NotHere):
+        except (DatabaseError, NotHere, APIException, engine.TooLong):
+            # Not again for each of the ten things a page asks for.
+            cache.set(failed, 1, 60)
             log.info("no new picture of change set %s", cs.pk, exc_info=True)
     return "reviewed" if cs.after_revision is not None else None
 
@@ -149,7 +155,11 @@ def _renew(cs, user) -> None:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 582))", [str(cs.pk)])
         cs.refresh_from_db()
         if cs.after_revision != cs.revision:
-            engine.run_undone(cs.tenant, cs.created_by or user, cs, look=True)
+            engine.run_undone(cs.tenant, cs.created_by or user, cs, look=True,
+                              seconds=2 * SMALL_SECONDS)
+            cs.refresh_from_db()
+            if cs.after_revision != cs.revision:
+                raise NotHere("The rows were not kept.")
 
 
 def _said(response, what):

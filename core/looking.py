@@ -27,11 +27,27 @@ from django_redis.cache import RedisCache
 
 from .trial import inside_only
 
-_private: contextvars.ContextVar[dict | None] = contextvars.ContextVar("looking", default=None)
+_private: contextvars.ContextVar[_Kept | None] = contextvars.ContextVar("looking", default=None)
 
 
 class NotHere(Exception):
-    """This can't be answered while looking at something unsaved."""
+    """This can't be answered while looking at something unsaved. It is written
+    down as well as raised: code that carries on after an error would answer
+    with a part missing, or a part that is live (:func:`private`)."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        kept = _private.get()
+        if kept is not None:
+            kept.refused.append(why)
+
+
+class _Kept(dict):
+    """The private cache, and what was refused meanwhile."""
+
+    def __init__(self):
+        super().__init__()
+        self.refused: list[str] = []
 
 
 def active() -> bool:
@@ -40,11 +56,16 @@ def active() -> bool:
 
 @contextlib.contextmanager
 def private():
-    """The block sees its own, empty cache and leaves nothing behind."""
-    token = _private.set({})
+    """The block sees its own, empty cache and leaves nothing behind. It ends
+    in :class:`NotHere` when anything in it was refused, whoever caught that:
+    all of an answer is about the set, or none is."""
+    kept = _Kept()
+    token = _private.set(kept)
     try:
-        with inside_only():
+        with inside_only() as asked:
             yield
+        if kept.refused or asked:
+            raise NotHere((kept.refused or [f"It asks {asked[0]}."])[0])
     finally:
         _private.reset(token)
 

@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from django.db import connection, transaction
 from django.utils import timezone
 
-from core import batch_memo
+from core import batch_memo, looking
 
 log = logging.getLogger(__name__)
 
@@ -260,6 +260,8 @@ def ensure(kind: str, tenant) -> dict:
     to :data:`READ_FLUSH` marks, builds a small tenant on the spot, queues
     the build of a big one. ``{"building": bool, "updating": bool}``."""
     building = not is_built(kind, tenant)
+    if looking.active():  # it reads what is there, with the change set's
+        return {"building": building, "updating": pending(kind, tenant.pk) > 0}
     if building and _kind(kind).small(tenant):
         build(kind, tenant, restart=True)
         building = False

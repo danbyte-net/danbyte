@@ -21,7 +21,7 @@ from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
-from . import approval, change_set_types, change_set_writes, merge_runs, proposing
+from . import approval, change_set_types, change_set_writes, looking, merge_runs, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -449,6 +449,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
         approval.clear(cs)
         cs.state = to
         closed = to == ChangeSetState.CLOSED
+        if closed:
+            looking.forget(cs)
         cs.closed_at = timezone.now() if closed else None
         cs.save(update_fields=[*approval.CLEARED, "closed_at"])
         kinds = ChangeSetEvent.Kind

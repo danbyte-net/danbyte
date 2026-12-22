@@ -17,7 +17,8 @@ import contextvars
 
 from rest_framework.exceptions import ValidationError
 
-_inside: contextvars.ContextVar[bool] = contextvars.ContextVar("inside_only", default=False)
+#: What was asked for outside the database so far; None outside a block.
+_inside: contextvars.ContextVar[list | None] = contextvars.ContextVar("inside_only", default=None)
 
 
 class KeptLocal(ValidationError):
@@ -26,16 +27,19 @@ class KeptLocal(ValidationError):
 
 @contextlib.contextmanager
 def inside_only():
-    token = _inside.set(True)
+    asked: list[str] = []
+    token = _inside.set(asked)
     try:
-        yield
+        yield asked
     finally:
         _inside.reset(token)
 
 
 def leaving(what: str) -> None:
     """Call before contacting ``what``."""
-    if _inside.get():
+    asked = _inside.get()
+    if asked is not None:
+        asked.append(what)
         raise KeptLocal({"detail": f"This would contact {what} at once, so it can't wait in a "
                                    "change set. Leave the change set to do it live."})
 
