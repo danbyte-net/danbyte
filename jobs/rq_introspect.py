@@ -159,7 +159,7 @@ def job_brief(job: Job, state: str) -> dict:
         or ("(unreadable)" if corrupt else "(unknown)"),
         "description": desc[:240],
         "corrupt": corrupt,
-        "enqueued_at": _iso(job.enqueued_at),
+        "enqueued_at": _iso(job.enqueued_at or job.created_at),
         "started_at": _iso(job.started_at),
         "ended_at": _iso(job.ended_at),
         "duration": _duration(job.started_at, job.ended_at),

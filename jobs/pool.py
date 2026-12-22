@@ -17,7 +17,6 @@ from uuid import uuid4
 
 from redis import ConnectionPool
 from rq.queue import Queue
-from rq.utils import as_text
 from rq.worker_pool import ForkProcess, WorkerData, WorkerPool
 
 #: Work nobody waits for at the screen, and work that may take hours.
@@ -25,9 +24,10 @@ BACKGROUND = ("low", "discovery")
 HELPER_JOBS = 25
 #: Seconds between looks at whether ``low`` still has a worker.
 LOOK_EVERY = 5
-#: How often the workers clear up after killed jobs. RQ's ten minutes would
-#: keep a tenant's follow-ups waiting that long for a slot (``jobs.followups``).
-MAINTENANCE_SECONDS = 120
+#: How often the workers clear up after killed jobs, idle ones too. RQ's ten
+#: minutes would keep a tenant's follow-ups waiting that long for a slot
+#: (``jobs.followups``).
+MAINTENANCE_SECONDS = 60
 
 RESERVED, GENERAL, HELPER = "reserved", "general", "helper"
 
@@ -51,7 +51,9 @@ def run_worker(name, queue_names, connection_class, pool_class, pool_kwargs, *, 
         [queue_class(q, connection=connection) for q in queue_names],
         name=name, connection=connection, serializer=serializer, job_class=job_class,
         queue_class=queue_class, exception_handlers=exception_handlers,
-        maintenance_interval=MAINTENANCE_SECONDS)
+        maintenance_interval=MAINTENANCE_SECONDS,
+        # An idle worker looks up 15 seconds before this runs out.
+        worker_ttl=MAINTENANCE_SECONDS + 15)
     worker.work(burst=burst, with_scheduler=True, logging_level=logging_level,
                 max_jobs=max_jobs)
 
@@ -118,10 +120,10 @@ class Pool(WorkerPool):
                 or "low" not in self._queue_names or self.names(HELPER)
                 or not Queue("low", connection=self.connection).count):
             return False
+        prefix = self.worker_class.redis_worker_namespace_prefix
         for name in general:
-            job = as_text(self.connection.hget(
-                f"{self.worker_class.redis_worker_namespace_prefix}{name}", "current_job") or b"")
-            if not job or as_text(self.connection.hget(
-                    self.job_class.key_for(job), "origin") or b"") != "discovery":
+            worker = self.worker_class.find_by_key(prefix + name, connection=self.connection)
+            job = worker and worker.get_current_job()
+            if not job or job.origin != "discovery":
                 return False
         return True

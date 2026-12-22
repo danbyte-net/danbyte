@@ -97,20 +97,22 @@ class PoolTests(SimpleTestCase):
         p.start_workers(burst=False)
         [general] = p.names(pool.GENERAL)
         conn = p.connection
-        low = Queue("low", connection=conn, is_async=True)
-        run = Job.create(nothing, connection=conn, origin="discovery")
-        run.save()
-        waiting = low.enqueue(nothing)
-        key = f"rq:worker:{general}"
-        self.addCleanup(conn.delete, key)
+        worker = SimpleWorker([Queue(q, connection=conn) for q in ("low", "discovery")],
+                              connection=conn, name=general)
+        worker.register_birth()
+        self.addCleanup(worker.register_death)
+        waiting = Queue("low", connection=conn, is_async=True).enqueue(nothing)
         self.addCleanup(waiting.delete)
-        self.addCleanup(run.delete)
         self.assertFalse(p.low_is_stranded())
-        conn.hset(key, "current_job", run.id)
-        self.assertTrue(p.low_is_stranded())
-        run.origin = "low"
-        run.save()
-        self.assertFalse(p.low_is_stranded())
+        for origin, stranded in (("discovery", True), ("low", False)):
+            run = Job.create(nothing, connection=conn, origin=origin)
+            run.save()
+            execution = worker.prepare_execution(run)
+            self.assertIs(p.low_is_stranded(), stranded)
+            with conn.pipeline() as pipe:
+                worker.cleanup_execution(run, pipe, execution)
+                pipe.execute()
+            run.delete()
 
     def test_the_command_is_ours(self):
         app = get_commands()["rqworker-pool"]
