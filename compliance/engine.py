@@ -224,10 +224,13 @@ class Plan:
     which referenced rows still exist in the tenant (one query per catalog),
     and the profile tree for "has profile P" to include P's children."""
 
-    def __init__(self, tenant, rules):
+    def __init__(self, tenant, rules, hosts=None):
+        """``hosts``: the devices and VMs that will be judged, when that is
+        only a few (``compliance.whatif``)."""
         from .fields import REF_MODELS, Registry, ref_model
 
         self.tenant = tenant
+        self.hosts = hosts
         self.registry = Registry(tenant)
         self._children = None
         wanted: dict[str, set[str]] = {}
@@ -307,7 +310,7 @@ class Plan:
     def vuln(self):
         from .vuln_rule import VulnIndex
 
-        return VulnIndex(self.tenant)
+        return VulnIndex(self.tenant, hosts=self.hosts)
 
     @cached_property
     def _has_eol_data(self) -> bool:
@@ -890,7 +893,7 @@ def _scan(plan, object_type: str, base, rules, cap: int | None = None):
                 names["device_type_id"] = "device_type_id"
                 names["_type_platform"] = "device_type__platform_id"
         installs = (
-            _installs(plan.tenant, object_type)
+            _installs(plan.tenant, object_type, plan.hosts)
             if any(r.check_type == "eol_status" and r.include_software for r in light) else {}
         )
         with statement_timeout(SCAN_TIMEOUT_MS):
@@ -939,14 +942,15 @@ def _tag_slugs(model, base, slugs: set[str]) -> dict:
     return out
 
 
-def _installs(tenant, object_type: str) -> dict:
+def _installs(tenant, object_type: str, hosts=None) -> dict:
     """``{host pk: its installed software}`` with each install's mapping."""
     from api.models import InstalledSoftware
 
     host = "device_id" if object_type == "device" else "virtual_machine_id"
     out: dict = {}
     for sw in InstalledSoftware.objects.filter(
-        tenant=tenant, **{f"{host}__isnull": False}
+        tenant=tenant,
+        **({f"{host}__isnull": False} if hosts is None else {f"{host}__in": hosts}),
     ).select_related("eol_mapping").order_by():
         out.setdefault(getattr(sw, host), _Installed()).append(sw)
     return out

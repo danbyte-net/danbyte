@@ -278,7 +278,7 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
             "vuln_fail_on", "cvss_min", "min_count", "uplink_roles", "count_members",
-            "pack", "checked_at",
+            "blocks", "pack", "checked_at",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at", "checked_at"]

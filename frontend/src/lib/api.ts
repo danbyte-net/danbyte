@@ -683,6 +683,7 @@ export type RBACAction =
   | "approve"
   | "merge"
   | "merge_unapproved"
+  | "override_block"
 
 export interface RBACUser {
   id: number
@@ -11482,6 +11483,8 @@ export interface ComplianceRule {
   count_members?: boolean
   /** When a connection check last ran. */
   checked_at?: string | null
+  /** A change set that would newly fail it is not merged. */
+  blocks?: boolean
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -13078,6 +13081,38 @@ export interface ChangeSetChange {
   also: { label: string; count: number }[]
 }
 
+/** One compliance rule and one object a change would move
+ * (compliance/whatif.py). */
+export interface RuleCheckRow {
+  rule_id: string
+  rule: string
+  severity: ComplianceSeverity
+  /** The rule stops a merge. */
+  blocks: boolean
+  object_type: string
+  /** Null when the reader may not view it. */
+  object_id: string | null
+  object: string
+  /** False for an object the change makes. */
+  live: boolean
+  detail: string
+}
+
+/** What a change would do to the compliance rules, before it is live. */
+export interface RuleChecks {
+  failing: RuleCheckRow[]
+  /** Could be told before, and no longer. */
+  unsure: RuleCheckRow[]
+  fixed: RuleCheckRow[]
+  /** How many of `failing` stop the merge. */
+  blocked: number
+  hidden: number
+  /** Blocking rules that could not be judged. */
+  skipped: { rule: string; reason: string }[]
+  partial: boolean
+  may_override?: boolean
+}
+
 export interface ChangeSetChanges {
   changes: ChangeSetChange[]
   /** Changes on objects the reader can't see. */
@@ -13090,6 +13125,8 @@ export interface ChangeSetChanges {
     seconds: number | null
     at: string
     by: string | null
+    /** Compliance rules it would move; null when there are none. */
+    rules?: RuleChecks | null
   } | null
   approval: {
     /** The tenant asks for a second person. */
@@ -13109,6 +13146,7 @@ export interface ChangeSetEvent {
     | "withdrawn"
     | "merged"
     | "merged_unapproved"
+    | "past_rule"
     | "closed"
     | "reopened"
   label: string
@@ -13201,6 +13239,8 @@ export interface ApplyManyRow {
   object_type?: string
   object_id?: string | null
   display?: PlanningChangeLine[]
+  /** Preview: the compliance rules it would move; null when not checked. */
+  rules?: RuleChecks | null
 }
 
 /** A candidate task assignee, from /api/planning/assignable-users/. Gated on

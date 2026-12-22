@@ -16,6 +16,7 @@ import {
   type PlanningPlannedChange,
   type PlanningTask,
 } from "@/lib/api"
+import type { RuleChecks } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { useDateFormat } from "@/lib/datetime"
 import { useCustomizationMeta } from "@/lib/custom-fields"
@@ -31,6 +32,15 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { RuleCheckTable } from "@/components/compliance/rule-checks"
+import { FormTextarea } from "@/components/forms"
 import { TimeCell } from "@/components/cells/time-ago"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidatePortCounts } from "@/lib/port-utilization"
@@ -147,6 +157,61 @@ function Header({ count, openLabel }: { count: number; openLabel?: boolean }) {
   )
 }
 
+/** The rules a planned change would newly fail. A warning is the person's to
+ * decide; a rule that blocks takes its own right and a reason. */
+function ApplyPastRules({
+  checks,
+  pending,
+  onApply,
+  onClose,
+}: {
+  checks: RuleChecks
+  pending: boolean
+  onApply: (reason?: string) => void
+  onClose: () => void
+}) {
+  const [reason, setReason] = useState("")
+  const blocked = checks.blocked > 0
+  const may = !blocked || !!checks.may_override
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent size="3xl">
+        <DialogHeader>
+          <DialogTitle>
+            {blocked
+              ? "A rule blocks this change"
+              : "This would newly fail a rule"}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="max-h-[50vh] min-w-0 overflow-y-auto">
+          <RuleCheckTable checks={checks} />
+        </div>
+        {blocked && may && (
+          <FormTextarea
+            label="Reason"
+            required
+            value={reason}
+            onChange={setReason}
+          />
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            {may ? "Cancel" : "Close"}
+          </Button>
+          {may && (
+            <Button
+              disabled={pending || (blocked && !reason.trim())}
+              onClick={() => onApply(blocked ? reason.trim() : undefined)}
+            >
+              {pending ? "Applying…" : "Apply anyway"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function ChangeSetRow({
   change: c,
   canEdit,
@@ -160,6 +225,11 @@ function ChangeSetRow({
   const { formatDate, today } = useDateFormat()
   /** Field key → its live value, when apply came back 409. */
   const [conflict, setConflict] = useState<Record<string, string> | null>(null)
+  /** The compliance rules it would newly fail, asked before it is applied. */
+  const [rules, setRules] = useState<{
+    checks: RuleChecks
+    force: boolean
+  } | null>(null)
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["planning-tasks"] })
@@ -203,44 +273,43 @@ function ChangeSetRow({
       c.object_id ? "Change applied" : "Created - the object now exists"
     )
 
-  /** A 409 means the object moved since planning. Rather than failing, collect
-   *  what changed and ask - in a real dialog, since this is a decision about
-   *  overwriting someone else's edit. */
-  const applyNow = () =>
+  /** Apply, and ask first about what a person has to decide: the object moved
+   * since planning, or a compliance rule would newly fail. */
+  const apply = (body: {
+    force?: boolean
+    check?: boolean
+    past_rule?: string
+  }) =>
     act.mutate(
-      { path: "apply/" },
-      {
-        onSuccess: applied,
-        onError: (e) => {
-          const body =
-            e instanceof ApiError && e.status === 409
-              ? (e.body as
-                  | {
-                      stale_fields?: string[]
-                      current_display?: Record<string, string>
-                    }
-                  | undefined)
-              : undefined
-          if (!body?.current_display) return apiErrorToast(e)
-          setConflict(body.current_display)
-        },
-      }
-    )
-
-  const forceApply = () =>
-    act.mutate(
-      { path: "apply/", body: { force: true } },
+      { path: "apply/", body },
       {
         onSuccess: () => {
           setConflict(null)
+          setRules(null)
           applied()
         },
-        onError: (err) => {
+        onError: (e) => {
           setConflict(null)
-          apiErrorToast(err)
+          const said =
+            e instanceof ApiError && e.status === 409
+              ? (e.body as
+                  | {
+                      current_display?: Record<string, string>
+                      rules?: RuleChecks
+                    }
+                  | undefined)
+              : undefined
+          if (said?.rules) setRules({ checks: said.rules, force: !!body.force })
+          else if (said?.current_display) setConflict(said.current_display)
+          else {
+            setRules(null)
+            apiErrorToast(e)
+          }
         },
       }
     )
+  const applyNow = () => apply({ check: true })
+  const forceApply = () => apply({ force: true, check: true })
 
   const done = c.state !== "planned"
   const due = c.effective_date
@@ -370,6 +439,15 @@ function ChangeSetRow({
           </span>
         )}
       </div>
+
+      {rules && (
+        <ApplyPastRules
+          checks={rules.checks}
+          pending={act.isPending}
+          onApply={(past_rule) => apply({ force: rules.force, past_rule })}
+          onClose={() => setRules(null)}
+        />
+      )}
 
       <AlertDialog
         open={!!conflict}

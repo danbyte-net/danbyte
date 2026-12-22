@@ -168,29 +168,37 @@ def send_back(tenant, user, change_set, comment) -> ChangeSet:
 
 # ─── Who hears of it ─────────────────────────────────────────────────────────
 
-def approvers(cs) -> list:
-    """Who can be this set's second person, as far as the grants tell: they
-    hold ``approve``, worked on nothing in it, and a grant limited to sites
-    reaches every change. With no such grant anywhere, the superusers."""
+def holders(tenant, slug: str, action: str):
+    """The active people of ``tenant`` a grant gives ``action`` on ``slug``.
+    Superusers hold everything and are not looked up here."""
     from django.contrib.auth import get_user_model
 
     from auth_api.models import ObjectPermission
     from auth_api.object_types import grant_covers
     from auth_api.people_api import member_q
 
-    from .access import plan_scope
-
     users, groups = set(), set()
     perms = (ObjectPermission.objects.filter(enabled=True)
-             .filter(Q(tenants=None) | Q(tenants=cs.tenant))
+             .filter(Q(tenants=None) | Q(tenants=tenant))
              .prefetch_related("users", "groups").distinct())
     for p in perms:
-        if "approve" in (p.actions or []) and grant_covers(p.object_types, SLUG):
+        if action in (p.actions or []) and grant_covers(p.object_types, slug):
             users |= {u.pk for u in p.users.all()}
             groups |= {g.pk for g in p.groups.all()}
+    return get_user_model().objects.filter(is_active=True).filter(
+        Q(pk__in=users) | Q(groups__in=groups)).filter(member_q(tenant)).distinct()
+
+
+def approvers(cs) -> list:
+    """Who can be this set's second person, as far as the grants tell: they
+    hold ``approve``, worked on nothing in it, and a grant limited to sites
+    reaches every change. With no such grant anywhere, the superusers."""
+    from django.contrib.auth import get_user_model
+
+    from .access import plan_scope
+
     people = get_user_model().objects.filter(is_active=True)
-    found = people.filter(Q(pk__in=users) | Q(groups__in=groups)).filter(
-        member_q(cs.tenant)).distinct()
+    found = holders(cs.tenant, SLUG, "approve")
     sites = set(cs.changes().values_list("object_site_id", flat=True))
 
     def reaches(user):
@@ -254,6 +262,20 @@ def told_unapproved(set_id, actor_id) -> None:
     if cs is not None and cs.state == ChangeSetState.MERGED:
         _send(approvers(cs), cs, actor, "change_set_unapproved",
               f"Merged without approval: {cs.name}", f"{who}: {cs.merge_reason}")
+
+
+def told_past_rule(set_id, actor_id, rules, reason, unapproved="") -> None:
+    """It went live past ``rules`` that block, and perhaps without approval
+    too: one message for both."""
+    cs, actor, who = _load(set_id, actor_id)
+    if cs is None or cs.state != ChangeSetState.MERGED:
+        return
+    title, body = f"Merged past a rule: {cs.name}", f"{who}, past {', '.join(rules)}: {reason}"
+    if unapproved:
+        title = f"Merged without approval and past a rule: {cs.name}"
+        if unapproved != reason:
+            body += f"\nWithout approval: {unapproved}"
+    _send(approvers(cs), cs, actor, "change_set_past_rule", title, body)
 
 
 def _size(cs) -> str:

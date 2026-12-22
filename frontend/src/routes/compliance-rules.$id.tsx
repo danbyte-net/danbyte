@@ -227,6 +227,7 @@ function RuleOverview({
   const fields = useComplianceFields(types).data?.fields ?? []
   const rule: KvRow[] = [
     { label: "Enabled", value: r.enabled ? "Yes" : "No" },
+    { label: "Blocks merging", value: r.blocks ? "Yes" : "No" },
     {
       label: "Severity",
       value: <SeverityBadge severity={r.severity} />,

@@ -26,6 +26,10 @@ import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import {
+  RuleCheckTable,
+  hasRuleNews,
+} from "@/components/compliance/rule-checks"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -200,6 +204,36 @@ function ApproveButton({
   )
 }
 
+/** Merge, or why a compliance rule stops it. */
+function MergeButton({
+  blocked,
+  onClick,
+}: {
+  blocked: boolean
+  onClick: () => void
+}) {
+  if (!blocked)
+    return (
+      <Button size="sm" onClick={onClick}>
+        Merge
+      </Button>
+    )
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex">
+          <Button size="sm" disabled>
+            Merge
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        A rule that blocks merging would newly fail
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 const STEP: Record<
   ChangeSetEvent["kind"],
   "info" | "success" | "warning" | "destructive" | "secondary"
@@ -210,6 +244,7 @@ const STEP: Record<
   withdrawn: "warning",
   merged: "success",
   merged_unapproved: "destructive",
+  past_rule: "destructive",
   closed: "secondary",
   reopened: "secondary",
 }
@@ -262,7 +297,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const [show, setShow] = useState<Show>("all")
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState<
-    "merge" | "close" | "send-back" | "unapproved" | null
+    "merge" | "close" | "send-back" | "unapproved" | "past-rule" | null
   >(null)
   // Still worked on: it takes changes, whether or not somebody approved it.
   const open = isLive(set.state)
@@ -273,6 +308,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const waits = approval.required && set.state !== "approved"
   const approves = canDo("changeset", "approve") && !data.hidden
   const merges = canDo("changeset", "merge") && !data.hidden
+  const rules = review?.rules
+  // A compliance rule set to block: only a reason and its own right get past.
+  const stopped = !!rules?.blocked
+  const mayPast =
+    stopped &&
+    !!rules.may_override &&
+    (!waits || canDo("changeset", "merge_unapproved"))
   const here = working?.id === set.id
   const total = changeCount(set)
   const problems = changes.filter((c) => c.status && c.status !== "ok")
@@ -318,8 +360,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     },
   })
   const merging = useMutation({
-    mutationFn: (reason?: string) =>
-      post<ChangeSet>("merge", { token: review?.token, reason }),
+    mutationFn: (why: { reason?: string; past_rule?: string }) =>
+      post<ChangeSet>("merge", { token: review?.token, ...why }),
     onSuccess: (done) => {
       setAsking(null)
       if (here) work(null)
@@ -519,9 +561,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             />
           )}
           {open && merges && !waits && review?.ok && (
-            <Button size="sm" onClick={() => setAsking("merge")}>
-              Merge
-            </Button>
+            <MergeButton blocked={stopped} onClick={() => setAsking("merge")} />
           )}
           {set.state !== "merged" && may && (
             <Button
@@ -556,13 +596,18 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       more={
         open &&
         merges &&
-        waits &&
         review?.ok &&
-        canDo("changeset", "merge_unapproved") && (
+        (mayPast ? (
+          <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
+            {waits
+              ? "Merge without approval, past the rule…"
+              : "Merge past the rule…"}
+          </DropdownMenuItem>
+        ) : waits && !stopped && canDo("changeset", "merge_unapproved") ? (
           <DropdownMenuItem onSelect={() => setAsking("unapproved")}>
             Merge without approval…
           </DropdownMenuItem>
-        )
+        ) : undefined)
       }
       hero={
         <DetailHero
@@ -627,6 +672,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           </EmptyState>
         ) : (
           <div className="grid gap-3">
+            {hasRuleNews(rules) && <RuleCheckTable checks={rules} />}
             <div className="flex flex-wrap items-center gap-3 empty:hidden">
               {filters.length > 2 && (
                 <SegmentedTabs<Show>
@@ -692,7 +738,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         pendingLabel="Merging…"
         destructive={false}
         pending={merging.isPending}
-        onConfirm={() => merging.mutate(undefined)}
+        onConfirm={() => merging.mutate({})}
       />
       {asking === "send-back" && (
         <ReasonDialog
@@ -715,7 +761,28 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           confirmLabel="Merge without approval"
           pendingLabel="Merging…"
           pending={merging.isPending}
-          onConfirm={(reason) => merging.mutate(reason)}
+          onConfirm={(reason) => merging.mutate({ reason })}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === "past-rule" && (
+        <ReasonDialog
+          title={`Merge ${set.name} past the rule`}
+          label="Reason"
+          note={
+            waits
+              ? "It goes in the change log, and everybody who can approve is told that nobody did."
+              : "It goes in the change log and on the set, and everybody who can approve is told."
+          }
+          confirmLabel="Merge anyway"
+          pendingLabel="Merging…"
+          pending={merging.isPending}
+          onConfirm={(why) =>
+            merging.mutate({
+              past_rule: why,
+              reason: waits ? why : undefined,
+            })
+          }
           onClose={() => setAsking(null)}
         />
       )}

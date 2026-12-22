@@ -192,6 +192,10 @@ class ComplianceRule(TimestampedModel):
         help_text="Members of one stack count as devices of their own.",
     )
 
+    #: A change set, or a planned change, that would make an object newly fail
+    #: this rule is not put live (``compliance.whatif``).
+    blocks = models.BooleanField(default=False, db_default=False)
+
     # A connection check's last run: when, and the rule it ran (its
     # ``connections.spec_of``). Written by UPDATE, out of the change log.
     checked_at = models.DateTimeField(null=True, blank=True, editable=False)
