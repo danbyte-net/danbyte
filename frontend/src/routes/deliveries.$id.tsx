@@ -43,6 +43,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { SimpleTable } from "@/components/ui/simple-table"
+import { UserName } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/deliveries/$id")({
   component: DeliveryPage,
@@ -262,7 +263,14 @@ function Overview({ d }: { d: DeliveryDetail }) {
       value: d.tracking ? <Tracking value={d.tracking} /> : dash,
       copy: d.tracking || undefined,
     },
-    { label: "Responsible", value: d.responsible?.display_name || dash },
+    {
+      label: "Responsible",
+      value: d.responsible ? (
+        <UserName name={d.responsible.display_name} id={d.responsible.id} />
+      ) : (
+        dash
+      ),
+    },
   ]
   return (
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">

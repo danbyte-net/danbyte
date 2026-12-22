@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { UserAvatar, UserName } from "@/components/user-avatar"
+import { setPeoplePages } from "@/lib/people-pages"
 import { AVATAR_PALETTE, defaultAvatarColor, initials } from "@/lib/avatar"
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    params,
+    ...rest
+  }: { to: string; params: { id: string } } & React.ComponentProps<"a">) => (
+    <a href={to.replace("$id", params.id)} {...rest} />
+  ),
+}))
 
 afterEach(cleanup)
 
@@ -88,5 +99,45 @@ describe("somebody whose name the reader may not see", () => {
     expect(container.querySelectorAll("svg")).toHaveLength(2)
     expect(container.querySelector("[data-avatar-color]")).toBeNull()
     expect(container.textContent).toBe("")
+  })
+})
+
+describe("a name leads to the person", () => {
+  beforeEach(() => setPeoplePages(true))
+  afterEach(() => setPeoplePages(false))
+  const href = () => document.querySelector("a")?.getAttribute("href") ?? null
+  const avatar = { id: 7, color: "red", url: null }
+
+  it("by the avatar's id, an id or a username", () => {
+    const { rerender } = render(<UserName name="Ada" avatar={avatar} />)
+    expect(href()).toBe("/people/7")
+    rerender(<UserName name="Ada" id={8} />)
+    expect(href()).toBe("/people/8")
+    rerender(<UserName name="ada" username="ada" />)
+    expect(href()).toBe("/people/@ada")
+  })
+
+  it("not for a hidden person, the system or a name nobody has", () => {
+    const { rerender } = render(<UserName name="system" />)
+    expect(href()).toBeNull()
+    rerender(<UserName name="Another user" username="Another user" />)
+    expect(href()).toBeNull()
+    rerender(
+      <UserName
+        name="Another user"
+        avatar={{ color: null, url: null, hidden: true }}
+      />
+    )
+    expect(href()).toBeNull()
+  })
+
+  it("not in a picker, and not while the pages are off", () => {
+    const { rerender } = render(
+      <UserName name="Ada" avatar={avatar} link={false} />
+    )
+    expect(href()).toBeNull()
+    setPeoplePages(false)
+    rerender(<UserName name="Ada" avatar={avatar} />)
+    expect(href()).toBeNull()
   })
 })

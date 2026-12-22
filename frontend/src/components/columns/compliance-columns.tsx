@@ -28,6 +28,7 @@ import {
   countOf,
   ruleSummary,
 } from "@/components/compliance/compliance-shared"
+import { PersonLink } from "@/components/user-avatar"
 
 const sevSort = (s: ComplianceSeverity) => SEVERITY_RANK[s]
 
@@ -424,7 +425,11 @@ export function violationColumns<
               </span>
             ) : v.state === "acknowledged" && v.acknowledged_at ? (
               <span className="text-xs text-muted-foreground">
-                {v.acknowledged_by} · <TimeCell iso={v.acknowledged_at} />
+                <PersonLink
+                  name={v.acknowledged_by ?? ""}
+                  username={v.acknowledged_by}
+                />{" "}
+                · <TimeCell iso={v.acknowledged_at} />
                 {v.acknowledged_until && (
                   <>
                     {" "}

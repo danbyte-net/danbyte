@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 
 import type { ContactUser } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
-import { UserAvatar } from "@/components/user-avatar"
+import { PersonLink, UserAvatar } from "@/components/user-avatar"
 
 /** A contact's name linking to its page. A contact that is a Danbyte
  * account leads with the person's avatar and, with `userBadge`, a `User`
@@ -35,12 +35,20 @@ export function ContactName({
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       {user && (
-        <UserAvatar
+        <PersonLink
           name={contact.name}
           avatar={user.avatar}
           id={user.id}
-          size="xs"
-        />
+          aria-label={`${contact.name}'s page`}
+          className="inline-flex"
+        >
+          <UserAvatar
+            name={contact.name}
+            avatar={user.avatar}
+            id={user.id}
+            size="xs"
+          />
+        </PersonLink>
       )}
       <Link
         to="/contacts/$id"

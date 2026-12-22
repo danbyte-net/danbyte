@@ -1,5 +1,5 @@
 import type { PeopleVisibility } from "@/lib/api"
-import { FormSelect } from "@/components/forms"
+import { FormCheckbox, FormSelect } from "@/components/forms"
 
 const OPTIONS: { value: PeopleVisibility; label: string }[] = [
   { value: "tenant", label: "Everyone in the tenant" },
@@ -24,6 +24,24 @@ export function PeopleVisibilityField({
       onChange={(v) => onChange((v ?? "tenant") as PeopleVisibility)}
       options={OPTIONS}
       info="Everyone else is shown as Another user. People with access to the whole tenant, and people who may view users, always see every name."
+    />
+  )
+}
+
+/** Whether names lead to people's pages, at both scopes. */
+export function PeoplePagesField({
+  value,
+  onChange,
+}: {
+  value: boolean
+  onChange: (v: boolean) => void
+}) {
+  return (
+    <FormCheckbox
+      label="Pages for people"
+      checked={value}
+      onChange={onChange}
+      info="A person's name leads to their page: how to reach them and what is open for them, as far as the reader may see it. Off: only administrators open them."
     />
   )
 }

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import type { Me, ObjectPerms, RBACAction } from "@/lib/api"
+import { setPeoplePages } from "@/lib/people-pages"
 import { setCapacityThresholds } from "@/lib/rack-capacity"
 
 /**
@@ -46,6 +47,7 @@ export function useMe() {
       // The rack capacity levels are read by pure helpers on every surface;
       // set them before anything that colours a rack renders.
       setCapacityThresholds(me.capacity_thresholds)
+      setPeoplePages(!!me.people_pages)
       return me
     },
     staleTime: 5 * 60_000,

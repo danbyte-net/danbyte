@@ -88,6 +88,7 @@ import {
   selectorSummary,
 } from "@/components/monitoring/sla-members"
 import { fmtSpan } from "@/components/monitoring/status-strip"
+import { PersonLink } from "@/components/user-avatar"
 
 export const Route = createFileRoute("/monitoring_/sla/$id")({
   component: SlaPage,
@@ -775,7 +776,15 @@ function Exclusions({
       id: "by",
       accessorFn: (r) => r.created_by_name ?? "",
       header: "By",
-      cell: ({ row }) => row.original.created_by_name ?? dash,
+      cell: ({ row }) =>
+        row.original.created_by_name ? (
+          <PersonLink
+            name={row.original.created_by_name}
+            username={row.original.created_by_name}
+          />
+        ) : (
+          dash
+        ),
     },
     ...(canEdit
       ? [

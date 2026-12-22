@@ -12,6 +12,7 @@ import {
   DELIVERY_STATES,
   DeliveryStateBadge,
 } from "@/components/delivery-bits"
+import { UserName } from "@/components/user-avatar"
 
 // The one source of truth for "a table of deliveries"
 // (docs/features/deliveries.md).
@@ -136,9 +137,11 @@ export function buildDeliveryColumns(
       ),
       cell: ({ row }) =>
         row.original.responsible ? (
-          <span className="text-xs">
-            {row.original.responsible.display_name}
-          </span>
+          <UserName
+            name={row.original.responsible.display_name}
+            id={row.original.responsible.id}
+            className="text-xs"
+          />
         ) : (
           dash
         ),

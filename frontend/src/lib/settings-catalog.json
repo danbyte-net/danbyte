@@ -505,6 +505,13 @@
       "keywords": ["delegate", "invite", "viewer", "site admin"]
     },
     {
+      "key": "separation.last-seen",
+      "label": "Last seen",
+      "description": "Whether Danbyte keeps when each person last used it",
+      "page": "separation",
+      "keywords": ["presence", "online", "privacy", "people", "person page"]
+    },
+    {
       "key": "monitoring.drift",
       "label": "Config drift",
       "description": "How often drift runs are dispatched",

@@ -22,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { PersonLink } from "@/components/user-avatar"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
 
 // Which approvals a set needs, who gave them, and what a person who doesn't
@@ -33,7 +34,7 @@ const RISK = {
   high: "destructive",
 } as const
 
-function RiskBadge({ risk }: { risk: ChangeSet["risk"] }) {
+export function RiskBadge({ risk }: { risk: ChangeSet["risk"] }) {
   if (!risk) return null
   return (
     <Badge variant={RISK[risk]}>
@@ -105,7 +106,7 @@ function askColumns(state: ChangeSet["state"]): SimpleColumn<ChangeSetAsk>[] {
         <span className="grid gap-0.5">
           {a.given.map((g) => (
             <span key={g.by + g.at}>
-              {g.by} <TimeCell iso={g.at} />
+              <PersonLink name={g.by} id={g.by_id} /> <TimeCell iso={g.at} />
               {g.comment && (
                 <span className="whitespace-pre-wrap text-muted-foreground">
                   {" · "}

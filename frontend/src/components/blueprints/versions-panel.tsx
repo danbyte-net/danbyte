@@ -24,6 +24,7 @@ import { QueryError } from "@/components/query-error"
 import { CodeEditor } from "@/components/code-editor"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DiffLine } from "@/components/device-drift-panel"
+import { PersonLink } from "@/components/user-avatar"
 
 // A blueprint's saved versions (docs/features/blueprints.md, Versions): the
 // list, one version's YAML, a line diff of two, and Restore, which saves an
@@ -86,7 +87,16 @@ export function BlueprintVersionsPanel({
       header: "Saved",
       cell: (v) => <TimeCell iso={v.created_at} />,
     },
-    { id: "who", header: "By", cell: (v) => v.created_by?.name ?? dash },
+    {
+      id: "who",
+      header: "By",
+      cell: (v) =>
+        v.created_by ? (
+          <PersonLink name={v.created_by.name} id={v.created_by.id} />
+        ) : (
+          dash
+        ),
+    },
     {
       id: "note",
       header: "Note",
