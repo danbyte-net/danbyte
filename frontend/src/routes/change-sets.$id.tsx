@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil, X } from "lucide-react"
 import { toast } from "sonner"
@@ -36,6 +36,7 @@ import {
   KeepOrDelete,
   UndoButton,
   UndoWord,
+  roundWords,
 } from "@/components/change-sets/undo"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -56,6 +57,7 @@ import {
   invalidateChangeSets,
   isLive,
   useWorkIn,
+  wasMerged,
 } from "@/components/change-sets/parts"
 
 // One change set: what it adds, changes and deletes, what stands in its way,
@@ -131,9 +133,7 @@ function Summary({ c }: { c: ChangeSetChange }) {
     return (
       <span>
         {[
-          c.conflicts.some((x) => x.label !== "Used by")
-            ? "Edited since the merge"
-            : "",
+          c.conflicts.some((x) => x.label !== "Used by") ? "Edited since" : "",
           ...c.conflicts
             .filter((x) => x.label === "Used by")
             .map((x) => `Used by ${x.live}`),
@@ -278,6 +278,7 @@ const STEP: Record<
   closed: "secondary",
   reopened: "secondary",
   undone: "secondary",
+  merged_again: "success",
 }
 
 const STEP_COLUMNS: SimpleColumn<ChangeSetEvent>[] = [
@@ -293,7 +294,19 @@ const STEP_COLUMNS: SimpleColumn<ChangeSetEvent>[] = [
     header: "Comment",
     flex: true,
     cell: (e) => (
-      <span className="whitespace-pre-wrap">{e.comment || "-"}</span>
+      <span className="whitespace-pre-wrap">
+        {e.round && (
+          <Link
+            to="/change-sets/$id"
+            params={{ id: e.round.id }}
+            className="link"
+          >
+            {e.round.name}
+          </Link>
+        )}
+        {e.round && e.comment ? ": " : ""}
+        {e.comment || (e.round ? "" : "-")}
+      </span>
     ),
   },
 ]
@@ -320,6 +333,7 @@ function LastWord({ set, event }: { set: ChangeSet; event?: ChangeSetEvent }) {
 
 function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const qc = useQueryClient()
+  const nav = useNavigate()
   const work = useWorkIn()
   const working = useWorkingSet()
   const { canDo } = useMe()
@@ -348,6 +362,11 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     (!waits || canDo("changeset", "merge_unapproved"))
   const here = working?.id === set.id
   const total = changeCount(set)
+  const live = wasMerged(set)
+  // An undo, or merging again after one: said in its own words.
+  const round = set.origin ? roundWords(set) : null
+  const plain = round ? round.title.slice(0, -1) : `Merge ${set.name}`
+  const lastRound = events.find((e) => e.round)
   const problems = changes.filter((c) => c.status && c.status !== "ok")
 
   const put = (fresh: ChangeSetChanges) => {
@@ -390,7 +409,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       invalidateChangeSets(qc)
     },
   })
-  const [merged, setMerged] = useState("Merging…")
+  const busy = round?.busy ?? "Merging"
+  const [merged, setMerged] = useState(`${busy}…`)
   const merging = useMutation({
     mutationFn: async (why: { reason?: string; past_rule?: string }) => {
       const out = await post<ChangeSet | { run: BackgroundRun }>("merge", {
@@ -401,9 +421,9 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       if (!("run" in out)) return out
       // A large set merges by itself, also when this page is left.
       const all = out.run.total ?? 0
-      setMerged(`Merging… 0 / ${all}`)
+      setMerged(`${busy}… 0 / ${all}`)
       const run = await followRun(out.run, (r) =>
-        setMerged(`Merging… ${r.done} / ${all}`)
+        setMerged(`${busy}… ${r.done} / ${all}`)
       )
       if (run.state !== "done")
         throw new Error(run.detail || "The merge was cancelled.")
@@ -414,9 +434,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       if (here) work(null)
       // Every list may hold something new.
       void qc.invalidateQueries()
-      toast.success(
-        set.undoes ? `Undid ${set.undoes.name}` : `Merged ${done.name}`
-      )
+      toast.success(round?.done ?? `Merged ${done.name}`)
+      // The set it belongs to has the state, and the way on.
+      if (set.origin)
+        void nav({ to: "/change-sets/$id", params: { id: set.origin.id } })
     },
     onError: async (e) => {
       setAsking(null)
@@ -465,7 +486,11 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         id: "kind",
         header: "Change",
         cell: (c) => (
-          <Badge variant={KIND[c.kind].variant}>{KIND[c.kind].label}</Badge>
+          <Badge variant={KIND[c.kind].variant}>
+            {c.kind === "update" && set.origin && !set.redo
+              ? "Change back"
+              : KIND[c.kind].label}
+          </Badge>
         ),
       },
       {
@@ -478,7 +503,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       {
         id: "name",
         header: "Object",
-        cell: (c) => <ObjectName c={c} live={set.state === "merged"} />,
+        cell: (c) => <ObjectName c={c} live={live} />,
       },
       {
         id: "what",
@@ -533,7 +558,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           ]
         : []),
     ],
-    [review, open, may, here, set.state, settling]
+    [review, open, may, here, live, set.origin, set.redo, settling]
   )
 
   const items: { value: Show; label: string; count: number }[] = [
@@ -561,10 +586,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       title={set.name}
       actions={
         <>
-          {set.state === "merged" && (
-            <UndoButton set={set} hidden={data.hidden > 0} />
-          )}
-          {open && may && !here && !set.undoes && (
+          <UndoButton set={set} hidden={data.hidden > 0} />
+          {open && may && !here && !set.origin && (
             <Button variant="outline" size="sm" onClick={() => work(set)}>
               Work in this set
             </Button>
@@ -619,12 +642,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           )}
           {open && merges && !waits && review?.ok && (
             <MergeButton
-              label={set.undoes ? "Put back" : "Merge"}
+              label={round?.verb ?? "Merge"}
               blocked={stopped}
               onClick={() => setAsking("merge")}
             />
           )}
-          {set.state !== "merged" && may && !set.undoes && (
+          {!live && may && !set.origin && (
             <Button
               variant="outline"
               size="sm"
@@ -661,12 +684,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         (mayPast ? (
           <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
             {waits
-              ? "Merge without approval, past the rule…"
-              : "Merge past the rule…"}
+              ? `${round?.verb ?? "Merge"} without approval, past the rule…`
+              : `${round?.verb ?? "Merge"} past the rule…`}
           </DropdownMenuItem>
         ) : waits && !stopped && canDo("changeset", "merge_unapproved") ? (
           <DropdownMenuItem onSelect={() => setAsking("unapproved")}>
-            Merge without approval…
+            {round?.verb ?? "Merge"} without approval…
           </DropdownMenuItem>
         ) : undefined)
       }
@@ -679,11 +702,22 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             <span className="num">
               {countsText(set.counts)}
               {" · "}
-              {set.state === "merged" && set.merged_at ? (
+              {set.undone_at ? (
+                <>
+                  Undone by {set.undone_by_username ?? "somebody"}{" "}
+                  <TimeCell iso={set.undone_at} />
+                </>
+              ) : live && lastRound ? (
+                <>
+                  Merged again by {lastRound.by || "somebody"}{" "}
+                  <TimeCell iso={lastRound.at} />
+                </>
+              ) : live && set.merged_at ? (
                 <>
                   {set.approved_by_username &&
                     `Approved by ${set.approved_by_username} · `}
-                  Merged by {set.merged_by_username ?? "somebody"}{" "}
+                  {set.origin ? "Done" : "Merged"} by{" "}
+                  {set.merged_by_username ?? "somebody"}{" "}
                   <TimeCell iso={set.merged_at} />
                 </>
               ) : (
@@ -766,7 +800,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               renderExpanded={(c) => (
                 <ChangeDetail
                   c={c}
-                  merged={set.state === "merged"}
+                  merged={live}
                   settle={
                     open && may
                       ? (field, keep) =>
@@ -794,13 +828,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       <ConfirmDialog
         open={asking === "merge"}
         onOpenChange={(o) => !o && setAsking(null)}
-        title={set.undoes ? `Undo ${set.undoes.name}?` : `Merge ${set.name}?`}
-        description={`${countsText(set.counts)}. All of it goes live now, in one step.`}
-        confirmLabel={set.undoes ? "Put back" : "Merge"}
-        pendingLabel={
-          set.undoes ? merged.replace("Merging", "Putting back") : merged
+        title={round?.title ?? `Merge ${set.name}?`}
+        description={
+          round
+            ? data.in_words.map((s) => (
+                <span key={s} className="block">
+                  {s}
+                </span>
+              ))
+            : `${countsText(set.counts)}. All of it goes live now, in one step.`
         }
-        destructive={false}
+        confirmLabel={round?.verb ?? "Merge"}
+        pendingLabel={merged}
+        destructive={!!round && set.counts.delete > 0}
         pending={merging.isPending}
         onConfirm={() => merging.mutate({})}
       />
@@ -819,10 +859,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       )}
       {asking === "unapproved" && (
         <ReasonDialog
-          title={`Merge ${set.name} without approval`}
+          title={`${plain} without approval`}
           label="Reason"
           note="It goes in the change log, and everybody who can approve is told."
-          confirmLabel="Merge without approval"
+          confirmLabel={`${round?.verb ?? "Merge"} without approval`}
           pendingLabel={merged}
           pending={merging.isPending}
           onConfirm={(reason) => merging.mutate({ reason })}
@@ -831,14 +871,14 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       )}
       {asking === "past-rule" && (
         <ReasonDialog
-          title={`Merge ${set.name} past the rule`}
+          title={`${plain} past the rule`}
           label="Reason"
           note={
             waits
               ? "It goes in the change log, and everybody who can approve is told that nobody did."
               : "It goes in the change log and on the set, and everybody who can approve is told."
           }
-          confirmLabel="Merge anyway"
+          confirmLabel={`${round?.verb ?? "Merge"} anyway`}
           pendingLabel={merged}
           pending={merging.isPending}
           onConfirm={(why) =>

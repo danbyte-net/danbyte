@@ -1,13 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Undo2 } from "lucide-react"
+import { Redo2, Undo2 } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ChangeSet, ChangeSetChange, ChangeSetConflict } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
-import { TimeCell } from "@/components/cells/time-ago"
 import { invalidateChangeSets } from "@/components/change-sets/parts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,7 +16,8 @@ import { SimpleTable } from "@/components/ui/simple-table"
 // change set of its own, prepared by the server, reviewed and merged like any
 // other. These are the parts only an undo has.
 
-/** Prepares the undo and opens it. Nothing is put back yet. */
+/** Undo a merged set, or merge an undone one again: prepares that, or opens
+ * the one already being prepared. Nothing happens before it is confirmed. */
 export function UndoButton({
   set,
   hidden,
@@ -32,21 +32,21 @@ export function UndoButton({
   const prepare = useMutation({
     mutationFn: () =>
       api<ChangeSet>(`/api/change-sets/${set.id}/undo/`, { method: "POST" }),
-    onSuccess: (undo) => {
+    onSuccess: (round) => {
       invalidateChangeSets(qc)
-      void nav({ to: "/change-sets/$id", params: { id: undo.id } })
+      void nav({ to: "/change-sets/$id", params: { id: round.id } })
     },
     onError: (e) => apiErrorToast(e),
   })
   if (
     hidden ||
     !set.undo ||
-    set.undo.blocked ||
-    set.undone_by?.state === "merged" ||
+    (set.undo.blocked && !set.undo.open) ||
     !canDo("changeset", "add") ||
     !canDo("changeset", "change")
   )
     return null
+  const Icon = set.undo.redo ? Redo2 : Undo2
   return (
     <Button
       variant="outline"
@@ -54,14 +54,49 @@ export function UndoButton({
       disabled={prepare.isPending}
       onClick={() => prepare.mutate()}
     >
-      <Undo2 className="h-3.5 w-3.5" />
-      {prepare.isPending ? "Preparing…" : "Undo merge"}
+      <Icon className="h-3.5 w-3.5" />
+      {prepare.isPending
+        ? "Preparing…"
+        : set.undo.redo
+          ? "Merge again"
+          : "Undo merge"}
     </Button>
   )
 }
 
+/** What an undo's own controls are called; `set` is one or merges again. */
+export function roundWords(set: ChangeSet) {
+  const name = set.origin?.name ?? set.name
+  return set.redo
+    ? {
+        title: `Merge ${name} again?`,
+        verb: "Merge again",
+        busy: "Merging",
+        done: `Merged ${name} again`,
+      }
+    : {
+        title: `Undo ${name}?`,
+        verb: "Undo",
+        busy: "Undoing",
+        done: `Undid ${name}`,
+      }
+}
+
+function SetLink({ to }: { to: { id: string; name: string } }) {
+  return (
+    <Link
+      to="/change-sets/$id"
+      params={{ id: to.id }}
+      className="font-medium text-foreground underline underline-offset-2"
+    >
+      {to.name}
+    </Link>
+  )
+}
+
 /** Where a set stands with its undo, in a line: until when it can be undone or
- * why not, who undid it, and on the undo itself what it can't bring back. */
+ * merged again, or why not, and the one being prepared. On an undo itself,
+ * which set it belongs to and what it can't bring back. */
 export function UndoWord({
   set,
   changes,
@@ -71,20 +106,21 @@ export function UndoWord({
 }) {
   const { formatDate } = useDateFormat()
   const line = "mb-3 text-[13px] text-muted-foreground"
-  if (set.undoes) {
+  if (set.origin) {
     const lost = changes.filter((c) => c.lost.length > 0)
+    const done = set.state === "merged"
     return (
       <div className="mb-3 grid gap-2 text-[13px]">
         <p className="text-muted-foreground">
-          Puts back what was there before{" "}
-          <Link
-            to="/change-sets/$id"
-            params={{ id: set.undoes.id }}
-            className="link"
-          >
-            {set.undoes.name}
-          </Link>
-          .
+          {set.redo
+            ? done
+              ? "This merged "
+              : "This merges "
+            : done
+              ? "This undid "
+              : "This undoes "}
+          <SetLink to={set.origin} />
+          {set.redo ? " again." : "."}
         </p>
         {lost.length > 0 && (
           <div className="flex items-baseline gap-2">
@@ -101,28 +137,22 @@ export function UndoWord({
       </div>
     )
   }
-  if (set.state !== "merged" || !set.undo) return null
-  const by = set.undone_by
-  if (by)
+  if (!set.undo) return null
+  if (set.undo.open)
     return (
-      <p className={line}>
-        {by.state === "merged" ? "Undone by " : "An undo is being prepared: "}
-        {by.state === "merged" && `${by.by ?? "somebody"} in `}
-        <Link to="/change-sets/$id" params={{ id: by.id }} className="link">
-          {by.name}
-        </Link>
-        {by.at && (
-          <>
-            {" "}
-            <TimeCell iso={by.at} />
-          </>
-        )}
+      <p className={`${line} flex items-center gap-2`}>
+        <span>
+          Not done yet: <SetLink to={set.undo.open} />
+        </span>
+        <Badge variant="info">{set.undo.open.state_label}</Badge>
       </p>
     )
   return (
     <p className={line}>
       {set.undo.blocked ||
-        `Can be undone until ${formatDate(set.undo.until ?? "")}.`}
+        `Can be ${set.undo.redo ? "merged again" : "undone"} until ${formatDate(
+          set.undo.until ?? ""
+        )}.`}
     </p>
   )
 }

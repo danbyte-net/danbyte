@@ -67,7 +67,7 @@ class _Undo(_Sets):
         return ChangeSet.objects.get(pk=r.json()["id"]) if status == 201 else r.json()
 
     def undone(self, cs=None):
-        """Undo it and put it back; every change must have been ready."""
+        """Undo it, or merge it again; every change must have been ready."""
         undo = self.undo(cs)
         got = self.rows(undo)
         self.assertTrue(got["review"]["ok"], [
@@ -106,11 +106,11 @@ class WholeTests(_Undo):
         undo = self.undone()
         self.assertEqual(snapshot(*DOMAIN), before)
         got = self.detail()
-        self.assertEqual((got["undone_by"]["id"], got["undone_by"]["state"]),
-                         (str(undo.pk), "merged"))
-        self.assertEqual(self.detail(undo)["undoes"]["name"], "Office Utrecht")
+        self.assertEqual((got["state"], got["undone_by_username"]),
+                         ("undone", "admin"))
+        self.assertEqual(self.detail(undo)["origin"]["name"], "Office Utrecht")
         self.assertEqual(self.rows()["events"][0]["kind"], "undone")
-        self.assertIn("undone already", str(self.undo(status=400)))
+        self.assertIn("part of Office Utrecht", str(self.undo(undo, status=400)))
 
     def test_what_was_changed_is_as_before(self):
         for key in ("owner", "floor"):
@@ -267,7 +267,8 @@ class WholeTests(_Undo):
         self.post("/api/sites/", {"name": "New"})
         self.go()
         merged = snapshot(*DOMAIN)
-        self.undone(self.undone())
+        self.undone()
+        self.undone()
         self.assertEqual(snapshot(*DOMAIN), merged)
 
 

@@ -4,7 +4,7 @@ ordinary write with the set named in a header (:mod:`planning.collecting`)."""
 from __future__ import annotations
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -29,17 +29,19 @@ from .planned_changes import model_for_label
 
 
 class ChangeSetSerializer(serializers.ModelSerializer):
-    state_label = serializers.CharField(source="get_state_display", read_only=True)
     created_by = PersonId(source="created_by_id")
     created_by_username = PersonName(source="created_by")
     merged_by_username = PersonName(source="merged_by")
     submitted_by_username = PersonName(source="submitted_by")
     approved_by_username = PersonName(source="approved_by")
     counts = serializers.SerializerMethodField()
-    #: The set this one undoes, the set that undoes this one, and for a merged
-    #: set until when it can be undone or why it can't. On its own page only.
-    undoes = serializers.SerializerMethodField()
-    undone_by = serializers.SerializerMethodField()
+    state = serializers.SerializerMethodField()
+    state_label = serializers.SerializerMethodField()
+    #: Of an undo, or of merging again after one: the set it belongs to.
+    origin = serializers.SerializerMethodField()
+    undone_by_username = PersonName(source="undone_by")
+    #: What a merged set's page offers, there only: ``redo`` when that is
+    #: merging it again, until when, why not, and the round being prepared.
     undo = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
@@ -47,7 +49,7 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChangeSet
         fields = [
-            "undoes", "undone_by", "undo",
+            "origin", "redo", "undone_at", "undone_by_username", "undo",
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
             "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
@@ -69,22 +71,26 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     def _alone(self) -> bool:
         return getattr(self.context.get("view"), "action", None) != "list"
 
-    def get_undoes(self, obj) -> dict | None:
-        return obj.undoes and {"id": str(obj.undoes_id), "name": obj.undoes.name}
+    def get_state(self, obj) -> str:
+        return "undone" if obj.undone_at else obj.state
 
-    def get_undone_by(self, obj) -> dict | None:
-        other = undoing.undone_by(obj) if (
-            self._alone() and obj.state == ChangeSetState.MERGED) else None
-        return other and {
-            "id": str(other.pk), "name": other.name, "state": other.state,
-            "at": other.merged_at,
-            "by": people_now().username(other.merged_by)}
+    def get_state_label(self, obj) -> str:
+        if obj.origin_id and obj.state == ChangeSetState.MERGED:
+            return "Done"
+        return "Undone" if obj.undone_at else obj.get_state_display()
+
+    def get_origin(self, obj) -> dict | None:
+        return obj.origin and {"id": str(obj.origin_id), "name": obj.origin.name}
 
     def get_undo(self, obj) -> dict | None:
-        if not self._alone() or obj.state != ChangeSetState.MERGED:
+        if not self._alone() or obj.state != ChangeSetState.MERGED or obj.origin_id:
             return None
         blocked = undoing.why_not(obj)
-        return {"blocked": blocked, "until": None if blocked else obj.copy.until}
+        there = undoing.live_round(obj)
+        return {"redo": obj.undone_at is not None, "blocked": blocked,
+                "until": None if blocked else undoing.last_merge(obj).copy.until,
+                "open": there and {"id": str(there.pk), "name": there.name,
+                                   "state_label": there.get_state_display()}}
 
     def get_counts(self, obj) -> dict:
         n = {k: getattr(obj, f"{k}_n", None) for k in ("create", "update", "delete", "restore")}
@@ -137,11 +143,32 @@ def change_row(pc, result=None) -> dict:
     }
 
 
+def _steps(cs) -> list[dict]:
+    """What happened to a set, latest first, with every time it was undone or
+    merged again and the change set that did it."""
+    people = people_now()
+    steps = [{"id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
+              "by": people.stored(e.user_name, e.user_id),
+              "comment": people.scrub(e.comment) if e.kind == "withdrawn" else e.comment,
+              "at": e.created_at, "round": None}
+             for e in cs.events.exclude(kind=ChangeSetEvent.Kind.UNDONE)]
+    if cs.state == ChangeSetState.MERGED and not cs.origin_id:
+        steps += [{"id": str(r.pk), "kind": "merged_again" if r.redo else "undone",
+                   "label": "Merged again" if r.redo else "Undone",
+                   "by": people.username(r.merged_by) or "",
+                   "comment": r.merge_reason, "at": r.merged_at,
+                   "round": {"id": str(r.pk), "name": r.name}}
+                  for r in undoing.rounds_of(cs)]
+        steps.sort(key=lambda s: s["at"], reverse=True)
+    return steps
+
+
 class ChangeSetViewSet(TenantScopedViewSet):
     """Changes prepared together, reviewed, and merged in one transaction."""
 
     queryset = ChangeSet.objects.select_related(
-        "created_by", "merged_by", "submitted_by", "approved_by", "undoes").order_by("-updated_at")
+        "created_by", "merged_by", "submitted_by", "approved_by", "undone_by",
+        "origin").order_by("-updated_at")
     serializer_class = ChangeSetSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
     rbac_action_map = {
@@ -159,9 +186,15 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
         qs = access.fence(qs, self.request.user, tenant, _action_for(self, self.request))
         state = self.request.query_params.get("state")
-        if self.action == "list" and state:
-            wanted = [s for s in state.split(",") if s in ChangeSetState.values]
-            qs = qs.filter(state__in=wanted)
+        if self.action == "list":
+            # An undo is found here while somebody has to do something with it;
+            # after that it is part of its set's page.
+            qs = qs.filter(Q(origin=None) | Q(state__in=ChangeSetState.live()))
+            if state:
+                wanted = set(state.split(","))
+                undone = Q(state=ChangeSetState.MERGED, undone_at__isnull=False)
+                match = Q(state__in=wanted & set(ChangeSetState.values)) & ~undone
+                qs = qs.filter(match | undone if "undone" in wanted else match)
         return _with_counts(qs)
 
     def _assert_write_in_site_scope(self, response, action):
@@ -225,11 +258,12 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "blocked": approval.why_not(request.user, cs.tenant, cs) or (
                     "You can't see every change in it." if hidden else ""),
             },
-            "events": [{
-                "id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
-                "by": people_now().stored(e.user_name, e.user_id),
-                "comment": people_now().scrub(e.comment) if e.kind == "withdrawn" else e.comment, "at": e.created_at,
-            } for e in cs.events.all()],
+            # Of an undo or its way back: what merging it does, in sentences.
+            "in_words": undoing.in_words(cs, [
+                pc for pc in rows
+                if found.get(str(pc.pk), {}).get("notes") != ["Already gone"]])
+            if cs.origin_id else [],
+            "events": _steps(cs),
         })
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -265,10 +299,13 @@ class ChangeSetViewSet(TenantScopedViewSet):
     @extend_schema(request=None)
     @action(detail=True, methods=["post"], url_path="undo")
     def undo(self, request, pk=None):
-        """Prepare the undo of a merged set and review it: a change set of its
-        own, which is merged like any other. Answers that set; the one already
-        being prepared when there is one. Nothing is put back yet."""
+        """Prepare the undo of a merged set, or merging it again once it is
+        undone, and review it: a change set of its own, which is merged like
+        any other. Answers that set; the one already being prepared when there
+        is one. Nothing is put back yet."""
         cs = self._whole(request)
+        if not cs.origin_id:
+            access.require_all(request, cs.tenant, undoing.last_merge(cs))
         if not rbac.has_action(request.user, cs.tenant, access.SLUG, "change"):
             raise PermissionDenied("You need the right to change change sets.")
         undo = undoing.prepare(cs.tenant, request.user, cs)
@@ -363,6 +400,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
         cs = ChangeSet.objects.select_for_update().get(pk=cs.pk)
         if cs.state not in frm:
             raise ValidationError(f"{cs.name} is {cs.get_state_display().lower()}.")
+        if to == ChangeSetState.OPEN and cs.origin_id:
+            undoing.check_reopen(cs)
         approval.clear(cs)
         cs.state = to
         closed = to == ChangeSetState.CLOSED

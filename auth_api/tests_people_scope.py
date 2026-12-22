@@ -429,20 +429,17 @@ class AnswerTests(Base):
 
     def test_who_undid_a_change_set(self):
         from types import SimpleNamespace
-        from unittest import mock
 
-        from planning import undo
         from planning.change_set_api import ChangeSetSerializer
         from planning.models import ChangeSet
 
         cs = ChangeSet.objects.create(tenant=self.tenant, name="Core", state="merged",
-                                      created_by=self.ada)
-        other = ChangeSet(name="Undo Core", state="merged", merged_by=self.zubo)
-        view = SimpleNamespace(action="retrieve")
-        with answering(self.ada, self.tenant), mock.patch.object(
-                undo, "undone_by", return_value=other):
-            out = ChangeSetSerializer(context={"view": view}).get_undone_by(cs)
-        self.assertEqual(out["by"], ANOTHER)
+                                      created_by=self.head, undone_by=self.zubo)
+        view = SimpleNamespace(action="list")
+        with answering(self.ada, self.tenant):
+            out = ChangeSetSerializer(cs, context={"view": view}).data
+        self.assertEqual((out["created_by_username"], out["undone_by_username"]),
+                         ("hedda", ANOTHER))
 
     def test_mail_to_one_person(self):
         from core.email import send_html_email

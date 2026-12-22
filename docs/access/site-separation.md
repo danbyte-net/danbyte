@@ -326,7 +326,7 @@ And everybody sees the names of:
   who at head office to ask;
 - the people they work with. That is everyone on a **task** you made or are
   assigned to, on a **change set** you made or worked on (who submitted,
-  approved, reviewed and merged it too), and the sender, the responsible
+  approved, reviewed, merged and undid it too), and the sender, the responsible
   person and whoever closed a **delivery** you are part of. Somebody you work
   with is named everywhere, not only on that task;
 - the **contacts** assigned to one of their sites.

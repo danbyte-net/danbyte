@@ -391,7 +391,7 @@ def _workmates(user, tenant, sites) -> set:
     sets = ChangeSet.objects.filter(tenant=tenant).filter(
         Q(created_by=user) | Q(editors=user)).values("pk")
     add(ChangeSet.objects.filter(pk__in=sets), "created_by_id", "editors", "submitted_by_id",
-        "approved_by_id", "reviewed_by_id", "merged_by_id")
+        "approved_by_id", "reviewed_by_id", "merged_by_id", "undone_by_id")
     add(Delivery.objects.filter(tenant=tenant).filter(
         Q(created_by=user) | Q(responsible=user) | Q(tell_users=user)),
         "created_by_id", "responsible_id", "sent_by_id", "closed_by_id")
