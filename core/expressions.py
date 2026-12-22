@@ -79,7 +79,8 @@ class FieldDef:
     #: Narrower operator list than the kind's (a presence-only field).
     ops: tuple[str, ...] | None = None
     #: Many-valued: ``holders(values)`` is a ``values("<pk>")`` queryset of
-    #: the rows holding any of ``values`` (any value at all for ``None``).
+    #: the rows holding any of ``values`` (any value at all for ``None``). On a
+    #: ``bool`` field, the rows it is true for.
     holders: Callable | None = None
     #: The path is a key inside the ``custom_fields`` JSON document.
     json: bool = False
@@ -330,6 +331,10 @@ _NEGATED = {"!=": "=", "!~": "~", "not_matches": "matches"}
 
 
 def _leaf_q(field: FieldDef, node: dict, expand) -> Q:
+    if field.kind == "bool" and field.holders is not None and node["kind"] == "cmp":
+        # Worked out from related rows: always true or false, never empty.
+        q = Q(pk__in=field.holders(None))
+        return q if (node["value"] == "true") == (node["cmp"] == "=") else ~q
     if node["kind"] == "empty":
         q = _empty_q(field)
         return ~q if node["negated"] else q

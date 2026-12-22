@@ -1070,7 +1070,8 @@ record that meets `vuln_fail_on`:
 
 The violation names the worst three records (`CVE-2023-20198 (KEV),
 CVE-2024-1234 and 4 more`) and links to the object's vulnerabilities. While
-vulnerability data is off the rule passes everything.
+vulnerability data is off, or none has been fetched yet, the rule shows as [Not
+checked](compliance.md#not-checked).
 
 ## Notifications
 

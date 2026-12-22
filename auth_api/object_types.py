@@ -364,6 +364,9 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("monitoring.MonitoringProfile", "Monitoring profiles", "Monitoring"),
     ("monitoring.MonitoringDenySubnet", "Monitoring deny subnets", "Monitoring"),
     ("compliance.ComplianceRule", "Compliance rules", "Governance"),
+    # Which rules of a ready-made pack the tenant added or left out. Written
+    # with the rules' own grant; this one reads its change log.
+    ("compliance.CompliancePack", "Compliance rule packs", "Governance"),
     # Acknowledge, snooze and reopen a rule's violations. Its own grant: rule
     # editing never implies triage, nor triage rule editing. Tenant-wide - a
     # row names its object generically, and the triage endpoint checks that

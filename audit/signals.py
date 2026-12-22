@@ -81,6 +81,8 @@ _SUMMARISED_JSON_FIELDS: dict[str, frozenset[str]] = {
     "api.device": frozenset({"model_anchors"}),
     "api.moduletype": frozenset({"model_anchors", "pack_state"}),
     "api.racktype": frozenset({"pack_state"}),
+    # What a rule pack gave the rule (compliance.packs).
+    "compliance.compliancerule": frozenset({"pack_state"}),
 }
 
 

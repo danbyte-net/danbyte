@@ -263,7 +263,8 @@ rule can cover devices and virtual machines together.
 
 The failures show up as ordinary violations - the Compliance page, the
 violation markers on the device list, and each device's compliance page. While
-the feature is off these rules report nothing.
+the feature is off, or no platform has any data yet, these rules show as [Not
+checked](compliance.md#not-checked).
 
 ## API
 

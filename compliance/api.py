@@ -25,6 +25,7 @@ from .engine import (
     detail_for,
     evaluate,
     evaluate_for_object,
+    not_checked_for,
     preview_rule,
     type_label,
     valid_pk,
@@ -38,6 +39,7 @@ from .models import (
     VULN_OBJECT_TYPES,
     ComplianceRule,
 )
+from .packs import rule_pack
 
 
 def _type_registry():
@@ -256,6 +258,8 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
     scope = serializers.JSONField(required=False, allow_null=True)
     condition = serializers.JSONField(required=False, allow_null=True)
     refs = serializers.SerializerMethodField()
+    pack = serializers.SerializerMethodField(
+        help_text="The pack this rule was added from ({key, name, edited}), or null.")
 
     class Meta:
         model = ComplianceRule
@@ -266,13 +270,16 @@ class ComplianceRuleSerializer(serializers.ModelSerializer):
             "refs", "check_type",
             "check_type_display", "field", "pattern", "tag", "cf_key",
             "eol_fail_on", "coverage_fail_on", "fail_on_unknown", "include_software",
-            "vuln_fail_on", "cvss_min",
+            "vuln_fail_on", "cvss_min", "pack",
             "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 
     def get_object_type_label(self, obj) -> str:
         return type_label(obj.types)
+
+    def get_pack(self, obj) -> dict | None:
+        return rule_pack(obj)
 
     def get_refs(self, obj) -> dict:
         cache = self.context.get("refs_cache")
@@ -504,7 +511,8 @@ class ComplianceRuleViewSet(TenantScopedViewSet):
         request=ComplianceRuleSerializer,
         responses=OpenApiResponse(
             response=OpenApiTypes.OBJECT,
-            description="by_type: {type: {in_scope, failing, sample}}, and error.",
+            description="by_type: {type: {in_scope, failing, sample}}, error and "
+                        "not_checked.",
         ),
     )
     @action(detail=False, methods=["post"], url_path="preview")
@@ -815,6 +823,12 @@ def compliance_device_status(request, device_id):
             "all_clear": not violations,
             "total": len(violations),
             "violations": violations,
+            # Rules for devices with nothing to judge on: neither passed nor
+            # failed.
+            "not_checked": [
+                {"rule_id": str(rule.id), "rule_name": rule.name, "reason": why}
+                for rule, why in not_checked_for(tenant, "device")
+            ],
         }
     )
 
@@ -899,6 +913,7 @@ def _append_config_drift(result: dict, tenant, scope=None) -> None:
             "state": "open",
             "acknowledged_at": None,
             "acknowledged_by": "",
+            "acknowledged_until": None,
             "snoozed_until": None,
             "note": "",
         }
@@ -908,7 +923,8 @@ def _append_config_drift(result: dict, tenant, scope=None) -> None:
         return
     failing = result.get("failing_objects")
     if failing is not None:
-        failing.update(("device", str(i)) for i in drifted_ids)
+        for i in drifted_ids:
+            failing.setdefault(("device", str(i)), []).append(("Config drift", "warning", True))
     for s in drifted:
         for t in s.device.tags.all():
             result.setdefault("tags", {}).setdefault(
@@ -931,6 +947,8 @@ def _append_config_drift(result: dict, tenant, scope=None) -> None:
             "snoozed": 0,
             "by_type": {"device": total},
             "error": None,
+            "not_checked": None,
+            "judged": None,
         }
     )
     result["total_violations"] = result.get("total_violations", 0) + total
@@ -997,10 +1015,65 @@ def compliance_fields(request):
 
 _SEVERITY_RANK = {"critical": 3, "warning": 2, "info": 1}
 _TOP_OFFENDERS = 10
+#: How many equally bad objects are read to order them by name.
+_OFFENDER_TIES = 500
 
 
 def _empty_bucket() -> dict:
     return {"rules": 0, "failing_rules": 0, "violations": 0, "open": 0}
+
+
+def _top_offenders(tenant, failing_objects: dict, scope) -> list[dict]:
+    """The objects failing the most rules, among those the caller may view.
+    Only the ones that can make the list are loaded."""
+    from .engine import _models, _site_of
+
+    models = _models()
+    visible: dict[str, set | None] = {}
+    for object_type in {t for t, _oid in failing_objects}:
+        viewable = scope(object_type, models[object_type].objects.filter(tenant=tenant))
+        visible[object_type] = None if viewable is None else {
+            str(pk) for pk in viewable.order_by().values_list("pk", flat=True)}
+
+    def rank(failures):
+        return (-len(failures), -max(_SEVERITY_RANK.get(sev, 0) for _n, sev, _o in failures))
+
+    ranked = sorted(
+        ((rank(failures), key, failures) for key, failures in failing_objects.items()
+         if visible[key[0]] is None or key[1] in visible[key[0]]),
+        key=lambda r: r[0],
+    )
+    # Ties are settled by name, which takes the row: enough of them to fill
+    # the list however the last place is shared.
+    last = ranked[_TOP_OFFENDERS - 1][0] if len(ranked) >= _TOP_OFFENDERS else None
+    picked = [r for r in ranked if last is None or r[0] <= last][:_OFFENDER_TIES]
+    out = []
+    for object_type in {key[0] for _r, key, _f in picked}:
+        model = models[object_type]
+        qs = model.objects.filter(
+            tenant=tenant, pk__in=[key[1] for _r, key, _f in picked if key[0] == object_type])
+        if object_type != "site" and any(f.name == "site" for f in model._meta.get_fields()):
+            qs = qs.select_related("site")
+        found = {str(o.pk): o for o in qs}
+        for order, (_t, oid), failures in (r for r in picked if r[1][0] == object_type):
+            obj = found.get(oid)
+            if obj is None:
+                continue
+            worst = max((sev for _n, sev, _o in failures),
+                        key=lambda s: _SEVERITY_RANK.get(s, 0))
+            out.append((order, str(obj).lower(), {
+                "object_type": object_type,
+                "object_type_label": OBJECT_TYPES.get(object_type, object_type),
+                "object_id": oid,
+                "object_repr": str(obj)[:120],
+                "site_name": _site_of(object_type, obj)[1],
+                "violations": len(failures),
+                "open": sum(1 for _n, _s, is_open in failures if is_open),
+                "worst_severity": worst,
+                "rules": [name for name, _s, _o in failures],
+            }))
+    out.sort(key=lambda r: r[:2])
+    return [row for _order, _name, row in out[:_TOP_OFFENDERS]]
 
 
 @extend_schema(
@@ -1021,9 +1094,10 @@ def compliance_summary(request):
     """Everything the Overview tab draws, from one evaluation.
 
     One query reads every rule, one the triage rows, and one scan runs per
-    object type the enabled rules cover - the cost does not grow with the
-    number of rules. Counts are whole, like the evaluate endpoint's; the top
-    offenders name only objects the caller may view."""
+    object type the single-field and computed checks cover; a condition rule
+    adds one query per type. No violating row is loaded but the top
+    offenders', which name only objects the caller may view. Counts are
+    whole, like the evaluate endpoint's."""
     tenant = _get_active_tenant(request)
     if tenant is None:
         return Response({"detail": "No active tenant selected."}, status=403)
@@ -1034,7 +1108,7 @@ def compliance_summary(request):
     enabled = [r for r in all_rules if r.enabled]
     by_id = {str(r.id): r for r in enabled}
     scope = _view_scope(request, tenant)
-    result = evaluate(tenant, rules=enabled, scope=scope)
+    result = evaluate(tenant, rules=enabled, list_cap=0)
     _append_config_drift(result, tenant, scope)
 
     refs = refs_for(enabled, tenant, request.user) if enabled else {}
@@ -1064,41 +1138,18 @@ def compliance_summary(request):
         b["violations"] += r["violations"]
         b["open"] += r["open"]
 
-    offenders: dict[tuple[str, str], dict] = {}
-    for v in result["violations"]:
-        key = (v["object_type"], v["object_id"])
-        o = offenders.get(key)
-        if o is None:
-            o = offenders[key] = {
-                "object_type": v["object_type"],
-                "object_type_label": v["object_type_label"],
-                "object_id": v["object_id"],
-                "object_repr": v["object_repr"],
-                "site_name": v.get("site_name", ""),
-                "violations": 0,
-                "open": 0,
-                "worst_severity": v["severity"],
-                "rules": [],
-            }
-        o["violations"] += 1
-        o["open"] += 1 if v.get("state", "open") == "open" else 0
-        if _SEVERITY_RANK.get(v["severity"], 0) > _SEVERITY_RANK.get(o["worst_severity"], 0):
-            o["worst_severity"] = v["severity"]
-        o["rules"].append(v["rule_name"])
-    top = sorted(
-        offenders.values(),
-        key=lambda o: (-o["violations"], -_SEVERITY_RANK.get(o["worst_severity"], 0),
-                       o["object_repr"].lower()),
-    )[:_TOP_OFFENDERS]
-
     failing = sum(1 for r in rows if r["violations"])
+    not_checked = sum(1 for r in rows if r["not_checked"])
+    broken = sum(1 for r in rows if r["error"])
     return Response({
         "evaluated_at": result["evaluated_at"],
         "totals": {
             "rules": len(rows),
             "disabled_rules": len(all_rules) - len(enabled),
-            "passing": len(rows) - failing,
+            "passing": len(rows) - failing - not_checked - broken,
             "failing": failing,
+            "not_checked": not_checked,
+            "broken": broken,
             "violations": result["total_violations"],
             "open": sum(r["open"] for r in rows),
             "acknowledged": sum(r["acknowledged"] for r in rows),
@@ -1107,7 +1158,7 @@ def compliance_summary(request):
         },
         "by_severity": by_severity,
         "rules": rows,
-        "top_offenders": top,
+        "top_offenders": _top_offenders(tenant, result["failing_objects"], scope),
     })
 
 
@@ -1115,6 +1166,7 @@ def compliance_summary(request):
 
 _TRIAGE_MAX_ITEMS = 1000
 _SNOOZE_MAX_DAYS = 366
+_ACKNOWLEDGE_MAX_DAYS = 366 * 5
 
 
 class _TriageItemSerializer(serializers.Serializer):
@@ -1140,17 +1192,22 @@ class ComplianceTriageSerializer(serializers.Serializer):
 
         from django.utils import timezone
 
-        if attrs["action"] == "snooze":
-            until = attrs.get("until")
-            now = timezone.now()
-            if until is None:
-                raise serializers.ValidationError({"until": "Pick when the snooze ends."})
-            if until <= now:
-                raise serializers.ValidationError({"until": "Pick a time in the future."})
-            if until > now + timedelta(days=_SNOOZE_MAX_DAYS):
-                raise serializers.ValidationError(
-                    {"until": f"A snooze lasts at most {_SNOOZE_MAX_DAYS} days."}
-                )
+        until = attrs.get("until")
+        now = timezone.now()
+        if attrs["action"] == "snooze" and until is None:
+            raise serializers.ValidationError({"until": "Pick when the snooze ends."})
+        if attrs["action"] == "clear" or until is None:
+            return attrs
+        if until <= now:
+            raise serializers.ValidationError({"until": "Pick a time in the future."})
+        if attrs["action"] == "snooze" and until > now + timedelta(days=_SNOOZE_MAX_DAYS):
+            raise serializers.ValidationError(
+                {"until": f"A snooze lasts at most {_SNOOZE_MAX_DAYS} days."}
+            )
+        if until > now + timedelta(days=_ACKNOWLEDGE_MAX_DAYS):
+            raise serializers.ValidationError(
+                {"until": "An acknowledgement ends within 5 years, or has no end date."}
+            )
         return attrs
 
 
@@ -1170,7 +1227,7 @@ _TRIAGE_VERB = {"acknowledge": "Acknowledged", "snooze": "Snoozed", "clear": "Cl
 def compliance_triage(request):
     """Record an operator's decision on violations (rule + object pairs).
 
-    ``acknowledge`` marks them seen, ``snooze`` takes them out of the open
+    ``acknowledge`` marks them seen, for good or until ``until``; ``snooze`` takes them out of the open
     count until ``until``, and ``clear`` returns them to open. Needs
     ``compliancetriage.change`` - its own grant, apart from editing rules;
     each rule must be the tenant's and each object one the caller may view. Every row is written through the model, so the
@@ -1238,7 +1295,7 @@ def compliance_triage(request):
         ).select_related("rule")
     }
     verb = _TRIAGE_VERB[action]
-    suffix = f" until {until:%Y-%m-%d %H:%M} UTC" if action == "snooze" else ""
+    suffix = f" until {until:%Y-%m-%d %H:%M} UTC" if until and action != "clear" else ""
     journal = []
     per_rule: dict[str, list[str]] = {}
     with transaction.atomic():
@@ -1259,6 +1316,7 @@ def compliance_triage(request):
                 if action == "acknowledge":
                     row.acknowledged_at = now
                     row.acknowledged_by = user
+                    row.acknowledged_until = until
                 else:
                     row.snoozed_until = until
                     row.snoozed_by = user
@@ -1287,3 +1345,190 @@ def compliance_triage(request):
             ))
         JournalEntry.objects.bulk_create(journal)
     return Response({"updated": sum(len(n) for n in per_rule.values())})
+
+
+# ─── Rule packs (#580) ───────────────────────────────────────────────────────
+
+
+class CompliancePackApplySerializer(serializers.Serializer):
+    add = serializers.ListField(
+        child=serializers.CharField(max_length=48), required=False, max_length=200,
+        help_text="Keys of the pack's rules to add.",
+    )
+    update = serializers.BooleanField(
+        required=False, default=False,
+        help_text="Take the pack's changes on the rules already added.",
+    )
+
+
+def _pack_payload(entry) -> dict:
+    """One rule of a pack as the tenant has it, no counts."""
+    from .packs import UNITS
+
+    spec, update = entry.spec, entry.update
+    label = {key: text for key, text, _fields in UNITS}
+    return {
+        "key": spec.key,
+        "name": spec.name,
+        "description": spec.description,
+        "severity": spec.severity,
+        "object_types": list(spec.types),
+        "object_type_label": type_label(spec.types),
+        "state": entry.state,
+        "rule_id": str(entry.rule.id) if entry.rule is not None else None,
+        "update": {
+            "take": [label[k] for k in update["take"]],
+            "keep": [label[k] for k in update["keep"]],
+        } if update and (update["take"] or update["keep"]) else None,
+    }
+
+
+@extend_schema(
+    summary="Rule packs: ready-made rules and which of them are added",
+    tags=["compliance"],
+    request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="packs: [{key, name, description, rules, added, updates}].",
+    ),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def compliance_packs(request):
+    """The packs Danbyte ships, how many of each one's rules the tenant has,
+    and how many have something new: changed in the pack since they were
+    added, or new in it."""
+    from .packs import PACKS, entries, updates_in
+
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return Response({"detail": "No active tenant selected."}, status=403)
+    if not rbac.has_action(request.user, tenant, "compliancerule", "view"):
+        return Response({"detail": "compliancerule.view required."}, status=403)
+    out = []
+    for pack in PACKS.values():
+        found = entries(tenant, pack)
+        out.append({
+            "key": pack.key, "name": pack.name, "description": pack.description,
+            "rules": len(pack.rules),
+            "added": sum(1 for e in found if e.rule is not None),
+            "updates": updates_in(found),
+        })
+    return Response({"packs": out})
+
+
+@extend_schema(
+    methods=["GET"],
+    summary="One rule pack: its rules, and how many objects each would fail",
+    tags=["compliance"],
+    request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description=(
+            "key, name, description and rules: [{key, name, description, severity, "
+            "object_types, state, rule_id, update, in_scope, failing, not_checked, error}]."
+        ),
+    ),
+)
+@extend_schema(
+    methods=["POST"],
+    summary="Add rules from a pack, or take its changes",
+    tags=["compliance"],
+    request=CompliancePackApplySerializer,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="{added, updated, kept, skipped: [{key, reason}]}",
+    ),
+)
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def compliance_pack(request, key):
+    """``GET`` tries every rule that is not added yet against what the caller
+    may view, like the rule preview, and saves nothing. Needs
+    ``compliancerule.add`` or ``change``.
+
+    ``POST {"add": [...], "update": true}`` adds the named rules
+    (``compliancerule.add``) and brings the added ones in line with the pack
+    (``compliancerule.change``). A part of a rule edited here is kept, and a
+    deleted rule comes back only when ``add`` names it."""
+    from .packs import PACKS
+
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return Response({"detail": "No active tenant selected."}, status=403)
+    may = {a: rbac.has_action(request.user, tenant, "compliancerule", a)
+           for a in ("add", "change")}
+    if not (may["add"] or may["change"]):
+        return Response(
+            {"detail": "compliancerule.add or compliancerule.change required."}, status=403)
+    pack = PACKS.get(key)
+    if pack is None:
+        return Response({"detail": "Not found."}, status=404)
+    if request.method == "POST":
+        return _apply_pack(request, tenant, pack, may)
+    return Response(_pack_detail(request, tenant, pack))
+
+
+def _pack_detail(request, tenant, pack) -> dict:
+    from .engine import preview_rules
+    from .packs import CannotAdd, Resolver, entries
+
+    resolver = Resolver(tenant)
+    found = entries(tenant, pack, resolver)
+    drafts, blocked = {}, {}
+    for e in found:
+        if e.rule is not None:
+            continue
+        try:
+            drafts[e.spec.key] = ComplianceRule(tenant=tenant, **resolver.values(e.spec))
+        except CannotAdd as exc:
+            blocked[e.spec.key] = str(exc)
+
+    def universe(object_type, qs):
+        return rbac.restrict_queryset(
+            qs, request.user, tenant, qs.model._meta.model_name, "view")
+
+    tried = preview_rules(tenant, list(drafts.values()), universe) if drafts else {}
+    rows = []
+    for e in found:
+        draft = drafts.get(e.spec.key)
+        rows.append({
+            **_pack_payload(e),
+            **(tried[draft.id] if draft is not None else {
+                "in_scope": None, "failing": None, "not_checked": None,
+                "error": blocked.get(e.spec.key)}),
+        })
+    return {"key": pack.key, "name": pack.name, "description": pack.description,
+            "rules": rows}
+
+
+def _apply_pack(request, tenant, pack, may) -> Response:
+    from django.db import transaction
+    from rest_framework.exceptions import PermissionDenied
+
+    from .packs import apply
+
+    ser = CompliancePackApplySerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    add = ser.validated_data.get("add") or []
+    update = ser.validated_data["update"]
+    for need, wanted in (("add", bool(add)), ("change", update)):
+        if wanted and not may[need]:
+            return Response({"detail": f"compliancerule.{need} required."}, status=403)
+    unknown = [k for k in add if pack.rule(k) is None]
+    if unknown:
+        raise serializers.ValidationError(
+            {"add": f"Not in this pack: {', '.join(unknown[:5])}."})
+    with transaction.atomic():
+        before = set(ComplianceRule.objects.filter(tenant=tenant, pack=pack.key)
+                     .values_list("pk", flat=True))
+        result = apply(tenant, pack, add, update)
+        # A grant limited to some rules covers what was written too.
+        rules = ComplianceRule.objects.filter(tenant=tenant, pack=pack.key)
+        for need, qs in (("add", rules.exclude(pk__in=before) if add else None),
+                           ("change", rules.filter(pk__in=before) if update else None)):
+            if qs is not None and rbac.restrict_queryset(
+                qs, request.user, tenant, "compliancerule", need
+            ).count() != qs.count():
+                raise PermissionDenied("The rules are outside your permission scope.")
+    return Response(result)
