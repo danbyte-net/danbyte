@@ -314,6 +314,17 @@ class ChecklistTests(_Base):
         FloorPlan.objects.create(tenant=self.tenant, site=site, name="F")
         self.assertTrue(self.done("floorplan"))
 
+    def test_data_quality(self):
+        from compliance.models import ComplianceRule
+
+        self.assertEqual(self.items()["compliance"]["to"], "/compliance")
+        ComplianceRule.objects.create(tenant=self.other, name="r", object_type="device",
+                                      check_type="required", field="name")
+        self.assertFalse(self.done("compliance"))
+        ComplianceRule.objects.create(tenant=self.tenant, name="r", object_type="device",
+                                      check_type="required", field="name")
+        self.assertTrue(self.done("compliance"))
+
     def test_monitoring_on_a_prefix(self):
         from monitoring.models import CheckAssignment, CheckKind, CheckTemplate
 

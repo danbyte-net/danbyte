@@ -27,6 +27,7 @@ import {
   offenderColumns,
 } from "@/components/columns/compliance-columns"
 
+import { RulePackStart } from "./rule-pack"
 import {
   CONFIG_DRIFT_RULE_ID,
   SEVERITIES,
@@ -106,6 +107,10 @@ export function ComplianceOverview({
   if (!d) return <Loading />
 
   const t = d.totals
+  // Nothing set up yet: the ready-made rules, tried on this inventory.
+  if (t.rules === 0 && t.disabled_rules === 0 && canDo("compliancerule", "add"))
+    return <RulePackStart />
+
   if (t.rules === 0)
     return (
       <EmptyState
@@ -170,7 +175,10 @@ export function ComplianceOverview({
       <Card>
         <CardHeader>
           <CardTitle>Rules</CardTitle>
-          <CardDescription>Worst first</CardDescription>
+          <CardDescription>
+            Worst first
+            {t.not_checked ? ` · ${t.not_checked} not checked` : ""}
+          </CardDescription>
           <div className="col-span-full mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />

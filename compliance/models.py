@@ -5,7 +5,9 @@ active prefix must have a description", "prod IPs must carry the `monitored`
 tag"). Evaluated on demand by ``compliance.engine``; violations are computed,
 not stored, so rules always reflect current data.
 
-Zero-pre-filled-data: ships the model + check types, never any rules.
+No rule is ever added by itself. ``compliance.packs`` holds ready-made rules a
+tenant may add; the copies are ordinary rules that remember what the pack gave
+them.
 """
 from __future__ import annotations
 
@@ -51,6 +53,8 @@ class CoverageFailOn(models.TextChoices):
 
     EXPIRED = "expired", "Expired or not covered"
     EXPIRING = "expiring", "Expiring, expired or not covered"
+    #: Cover that ended; a device that never had any passes (#580).
+    LAPSED = "lapsed", "Expired"
 
 
 class VulnFailOn(models.TextChoices):
@@ -165,9 +169,24 @@ class ComplianceRule(TimestampedModel):
     )
     cvss_min = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
 
+    # A copy of a pack's rule (#580): which one, and what the pack last gave
+    # it, so an update tells the pack's values from ones edited here.
+    pack = models.CharField(max_length=32, blank=True, default="", db_default="",
+                            editable=False)
+    pack_rule = models.CharField(max_length=48, blank=True, default="", db_default="",
+                                 editable=False)
+    #: ``{"spec": hash of the pack's rule, "values": {field: value}}``.
+    pack_state = models.JSONField(null=True, blank=True, editable=False)
+
     class Meta:
         ordering = ["object_type", "name"]
         indexes = [models.Index(fields=["tenant", "enabled"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack", "pack_rule"], condition=~models.Q(pack=""),
+                name="uniq_compliancerule_pack_rule",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.name} ({self.object_type})"
@@ -185,6 +204,33 @@ class ComplianceRule(TimestampedModel):
     def types(self) -> list[str]:
         """The rule's object types; a row from before 0009 reads its one."""
         return list(self.object_types or ([self.object_type] if self.object_type else []))
+
+
+class CompliancePack(TimestampedModel):
+    """What a tenant decided about one rule pack (``compliance.packs``), so a
+    rule it deleted is never added back and one it left out is not offered as
+    new."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_packs"
+    )
+    pack = models.CharField(max_length=32)
+    #: Keys of the pack's rules the tenant has been shown, and of those ever
+    #: added.
+    offered = models.JSONField(default=list, blank=True)
+    added = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["pack"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack"], name="uniq_compliancepack_tenant_pack"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.pack
 
 
 # ─── End-of-life data (#8) ───────────────────────────────────────────────────
@@ -342,7 +388,8 @@ class EolMapping(TimestampedModel):
 # evaluation reads these back and marks each violation open, acknowledged or
 # snoozed. Clearing the row returns the violation to open. An acknowledgement
 # covers one occurrence: an evaluation that finds the object passing clears it
-# (engine.clear_passed_acknowledgements); a snooze keeps to its date.
+# (engine.clear_passed_acknowledgements); a snooze keeps to its date. An
+# acknowledgement may carry an end date, after which it reads as open.
 
 
 class ComplianceTriage(TimestampedModel):
@@ -363,6 +410,8 @@ class ComplianceTriage(TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
     )
+    #: When the acknowledgement ends; null = while the violation lasts.
+    acknowledged_until = models.DateTimeField(null=True, blank=True)
     snoozed_until = models.DateTimeField(null=True, blank=True)
     snoozed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,

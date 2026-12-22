@@ -164,6 +164,12 @@ def _monitored(ctx):
     return CheckAssignment.objects.filter(tenant=ctx.tenant, prefix__isnull=False).exists()
 
 
+def _compliance(ctx):
+    from compliance.models import ComplianceRule
+
+    return ComplianceRule.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _floorplan(ctx):
     from api.models import FloorPlan
 
@@ -306,6 +312,10 @@ ITEMS: list[Item] = [
          "/monitoring/checks", "monitoring/",
          visible=lambda c: c.can("checkassignment", "add"), done=_monitored,
          interests=("monitoring",)),
+    Item("compliance", "Check your data quality",
+         "Find missing sites, serial numbers and gateways.",
+         "/compliance", "features/compliance/",
+         visible=lambda c: c.can("compliancerule", "add"), done=_compliance),
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
          "/settings/tenant-email", "architecture/tenant-settings/",
          visible=lambda c: c.tenant_admin, done=_email),

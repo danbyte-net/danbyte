@@ -123,6 +123,7 @@ device on its status:
 |---|---|
 | Expired or not covered | Expired or Not covered |
 | Expiring, expired or not covered | Expiring, Expired or Not covered |
+| Expired | Expired - a device that never had cover passes |
 
 To judge only some devices - those tagged `production`, say - give the rule
 a [scope](compliance.md#scope-and-conditions): *Tags is any of production*. A

@@ -104,6 +104,7 @@ export const VULN_FAIL_ON: SelectOption[] = [
 const COVERAGE_FAIL_ON: SelectOption[] = [
   { value: "expired", label: "Expired or not covered" },
   { value: "expiring", label: "Expiring, expired or not covered" },
+  { value: "lapsed", label: "Expired" },
 ]
 
 // Compliance severity is a fixed scale rather than a catalog row, but it is
@@ -775,8 +776,11 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
             </span>
             <span className="text-muted-foreground">-</span>
             <span className="whitespace-nowrap">
-              failing{" "}
-              {byType.map(([, r]) => r.failing.toLocaleString()).join(" · ")}
+              {q.data.not_checked
+                ? `not checked: ${q.data.not_checked}`
+                : `failing ${byType
+                    .map(([, r]) => r.failing.toLocaleString())
+                    .join(" · ")}`}
             </span>
             {byType.some(([, r]) => r.sample.length) && (
               <Button

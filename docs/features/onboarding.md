@@ -131,6 +131,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Add and rack devices | Add on devices | A device is in a rack. |
 | Draw a floor plan | Add on floor plans | The tenant has a floor plan. |
 | Monitor a prefix | Add on check assignments | A check is assigned to a prefix. |
+| Check your data quality | Add on compliance rules | The tenant has a [compliance rule](compliance.md#rule-packs). |
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |

@@ -145,7 +145,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <RuleOverview rule={r} error={violations.data?.result?.error} />
+        <RuleOverview
+          rule={r}
+          error={violations.data?.result?.error}
+          notChecked={violations.data?.result?.not_checked}
+        />
       </DetailTab>
       <DetailTab value="results">
         {r.remediation && (
@@ -189,9 +193,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
 function RuleOverview({
   rule: r,
   error,
+  notChecked,
 }: {
   rule: ComplianceRule
   error?: string | null
+  notChecked?: string | null
 }) {
   const types = r.object_types.length ? r.object_types : [r.object_type]
   const fields = useComplianceFields(types).data?.fields ?? []
@@ -209,6 +215,7 @@ function RuleOverview({
           },
         ]
       : []),
+    ...(notChecked ? [{ label: "Not checked", value: notChecked }] : []),
   ]
 
   const appliesTo: KvRow[] = [
@@ -257,6 +264,14 @@ function RuleOverview({
         ]
 
   const record: KvRow[] = [
+    ...(r.pack
+      ? [
+          { label: "Rule pack", value: r.pack.name },
+          ...(r.pack.edited.length
+            ? [{ label: "Edited since", value: r.pack.edited.join(", ") }]
+            : []),
+        ]
+      : []),
     { label: "Created", value: <TimeCell iso={r.created_at} /> },
     { label: "Updated", value: <TimeCell iso={r.updated_at} /> },
   ]
@@ -339,6 +354,7 @@ function AffectedObjects({
   )
 
   const total = q.data?.total ?? 0
+  const notChecked = q.data?.result?.not_checked
 
   return (
     <div>
@@ -346,7 +362,7 @@ function AffectedObjects({
         <h2 className="text-[11px] font-semibold tracking-wide text-foreground uppercase">
           Violating objects
         </h2>
-        {q.data && (
+        {q.data && !notChecked && (
           <Badge variant={total > 0 ? "destructive" : "success"}>{total}</Badge>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -378,7 +394,11 @@ function AffectedObjects({
       {q.data && total === 0 && (
         <EmptyState
           title={
-            enabled ? "Nothing fails this rule." : "This rule is disabled."
+            !enabled
+              ? "This rule is disabled."
+              : notChecked
+                ? `Not checked: ${notChecked}`
+                : "Nothing fails this rule."
           }
         />
       )}
