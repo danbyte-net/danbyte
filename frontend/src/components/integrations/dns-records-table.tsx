@@ -1,3 +1,5 @@
+import { useOnServer } from "@/components/change-sets/on-a-server"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -254,6 +256,7 @@ export function DnsRecordsTable({
   const bulk = useDnsBulkImport(() => setSelected([]))
   const selectable = bulkImport && canImport && anyToImport
 
+  const onServer = useOnServer("dns")
   const columns = useMemo(() => {
     const cols = dnsRecordColumns(showZone)
     if (selectable) cols.unshift(selectionColumn<DnsRecord>())
@@ -285,7 +288,10 @@ export function DnsRecordsTable({
         enableSorting: false,
         cell: ({ row }) =>
           row.original.managed ? (
-            <div className="flex justify-end gap-1">
+            <OutsideGate
+              why={onServer(row.original.connection)}
+              className="flex justify-end"
+            >
               {canChange && (
                 <Button
                   size="xs"
@@ -308,7 +314,7 @@ export function DnsRecordsTable({
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               )}
-            </div>
+            </OutsideGate>
           ) : null,
       })
     return cols
@@ -323,6 +329,7 @@ export function DnsRecordsTable({
     canDelete,
     del,
     selectable,
+    onServer,
   ])
 
   if (query.isError) return <QueryError error={query.error} />

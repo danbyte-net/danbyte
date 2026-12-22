@@ -12,6 +12,7 @@ import {
   type PrefixIpStatus,
   type ScheduleMode,
 } from "@/lib/api"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -80,9 +81,11 @@ export function PrefixMonitoring({
         />
         <DiscoverNowButton prefixId={prefix.id} onDone={() => q.refetch()} />
         <NotifyMeButton prefix={prefix.id} />
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <Plus className="h-3.5 w-3.5" /> Add prefix check
-        </Button>
+        <OutsideGate type="monitoring.checkassignment">
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus className="h-3.5 w-3.5" /> Add prefix check
+          </Button>
+        </OutsideGate>
       </div>
 
       {/* Prefix-level assignments */}

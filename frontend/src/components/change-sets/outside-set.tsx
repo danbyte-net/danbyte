@@ -1,4 +1,11 @@
-import { useWorkingSet } from "@/lib/change-set"
+import { createContext, useContext } from "react"
+
+import {
+  useCollectable,
+  useWorkingSet,
+  whyOutside,
+  whyPageOutside,
+} from "@/lib/change-set"
 import { cn } from "@/lib/utils"
 import {
   Tooltip,
@@ -33,6 +40,66 @@ export function OutsideSet({
         </span>
       </TooltipTrigger>
       <TooltipContent>{what} can’t go into a change set</TooltipContent>
+    </Tooltip>
+  )
+}
+
+const OutsideType = createContext<string | null>(null)
+
+/** What `children` add and edit is of this type, whatever page they are on:
+ * the checks on an address. Gates inside it follow the type. */
+export function OfType({
+  type,
+  children,
+}: {
+  type: string
+  children: React.ReactNode
+}) {
+  return <OutsideType.Provider value={type}>{children}</OutsideType.Provider>
+}
+
+/** Why a change set doesn't take what is saved here - by the form at `to`, or
+ * by the part of the page this is in - or null. */
+export function useOutside(to?: string): string | null {
+  const set = useWorkingSet()
+  useCollectable()
+  const type = useContext(OutsideType)
+  if (!set) return null
+  if (to) return whyPageOutside(to)
+  return type ? whyOutside(type) : whyPageOutside(window.location.pathname)
+}
+
+/** Its buttons off, the reason in the tooltip, while the tab works in a change
+ * set that doesn't take what they make. Live, only its children. */
+export function OutsideGate({
+  type,
+  why: said,
+  className,
+  children,
+}: {
+  /** Said here when no `OfType` around it does. */
+  type?: string
+  /** A reason of the row's own: it is on a server. */
+  why?: string | null
+  className?: string
+  children: React.ReactNode
+}) {
+  const here = useOutside()
+  const why = said || (type ? whyOutside(type) : here)
+  if (!why || !children) return children
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className={cn("inline-flex", className)}>
+          <span
+            inert
+            className="inline-flex items-center gap-[inherit] opacity-50"
+          >
+            {children}
+          </span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{why}</TooltipContent>
     </Tooltip>
   )
 }

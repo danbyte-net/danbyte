@@ -30,6 +30,32 @@ from . import change_sets as engine
 from .models import ChangeSet, PlannedChange
 from .tests import Base
 
+#: What a set took from the start: the tests here cover them.
+FIRST_TYPES = frozenset({
+    "api.aggregate", "api.asn", "api.auxport", "api.cabinet", "api.cabinetrole",
+    "api.cabinettype", "api.cable", "api.circuit", "api.circuittermination", "api.circuittype",
+    "api.cluster", "api.clustergroup", "api.clustertype", "api.consoleport",
+    "api.consoleserverport", "api.contact", "api.contactgroup", "api.contactrole",
+    "api.coolingfeed", "api.coolingsource", "api.device", "api.devicerole", "api.devicetype",
+    "api.fhrpgroup", "api.frontport", "api.interface", "api.inventoryitem", "api.ipaddress",
+    "api.iprange", "api.iprole", "api.ipsecprofile", "api.location", "api.macaddress",
+    "api.manufacturer", "api.module", "api.moduletype", "api.platform", "api.platformgroup",
+    "api.powerfeed", "api.poweroutlet", "api.powerpanel", "api.powerport", "api.prefix",
+    "api.prefixrole", "api.provider", "api.providernetwork", "api.rack", "api.rackrole",
+    "api.racktype", "api.rearport", "api.region", "api.rir", "api.room", "api.routetarget",
+    "api.service", "api.servicetemplate", "api.site", "api.station", "api.status",
+    "api.tunnel", "api.tunnelgroup", "api.tunneltermination", "api.virtualchassis",
+    "api.virtualmachine", "api.vlan", "api.vlangroup", "api.vminterface", "api.vrf",
+    "api.wirelesslan", "api.wirelesslangroup", "api.zone", "core.tag",
+    "customization.customfield", "customization.customfieldgroup", "routing.aspathlist",
+    "routing.bfdprofile", "routing.bgpaddressfamily", "routing.bgpinstance",
+    "routing.bgppeergroup", "routing.bgpsession", "routing.community", "routing.communitylist",
+    "routing.eigrpinstance", "routing.eigrpinterface", "routing.isisinstance",
+    "routing.isisinterface", "routing.ospfarea", "routing.ospfinstance",
+    "routing.ospfinterface", "routing.prefixlist", "routing.routingpolicy",
+    "routing.staticroute",
+})
+
 
 class _Sets(Base):
     def setUp(self):

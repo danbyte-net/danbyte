@@ -42,6 +42,8 @@ from requests.utils import should_bypass_proxies
 
 from danbyte_checks import netguard
 
+from .trial import leaving
+
 
 class SSRFError(ValueError):
     """Raised when an outbound target resolves to a non-public address."""
@@ -109,6 +111,7 @@ def _blocked(ip: str) -> bool:
 def _resolve_public(host: str, port: int) -> list[str]:
     """Resolve ``host`` and return its addresses, or raise :class:`SSRFError`
     if it doesn't resolve or ANY resolved address is non-public."""
+    leaving("another system")
     if not host:
         raise SSRFError("No host to resolve.")
     try:

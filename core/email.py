@@ -34,6 +34,8 @@ from pathlib import Path
 from django.conf import settings
 from django.utils.html import escape
 
+from core.trial import leaving
+
 logger = logging.getLogger("danbyte.email")
 
 # ── palette ──────────────────────────────────────────────────────────────────
@@ -512,6 +514,7 @@ def send_html_email(
         # Files, e.g. an SLA report: ``[(filename, bytes, mimetype), ...]``.
         for name, content, mime in attachments or []:
             msg.attach(name, content, mime)
+        leaving("a mail server")
         msg.send(fail_silently=False)
         return True
     except Exception as exc:  # noqa: BLE001 - best-effort by default

@@ -26,6 +26,7 @@ import {
   type ScheduleMode,
   type StatusSegment,
 } from "@/lib/api"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -305,9 +306,11 @@ export function IpMonitoring({
               {checkNow.isPending ? "Checking…" : "Check now"}
             </Button>
             <NotifyMeButton ip={ip.id} />
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <Plus className="h-3.5 w-3.5" /> Add check
-            </Button>
+            <OutsideGate type="monitoring.checkassignment">
+              <Button size="sm" onClick={() => setAdding(true)}>
+                <Plus className="h-3.5 w-3.5" /> Add check
+              </Button>
+            </OutsideGate>
             {canChange && mon && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

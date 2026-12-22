@@ -21,7 +21,7 @@ from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
-from . import approval, merge_runs
+from . import approval, change_set_types, merge_runs
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -220,8 +220,10 @@ class ChangeSetViewSet(TenantScopedViewSet):
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["get"], url_path="types")
     def types(self, request):
-        """The object types a change set takes."""
-        return Response({"types": sorted(engine.COLLECTABLE)})
+        """The object types a change set takes, and per type (or viewset
+        without one) that it doesn't, the reason."""
+        return Response({"types": sorted(engine.COLLECTABLE),
+                         "refused": {**change_set_types.LATER, **change_set_types.NEVER}})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["get"], url_path="marks")

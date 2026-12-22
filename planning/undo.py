@@ -33,15 +33,16 @@ import logging
 from collections import defaultdict
 from copy import copy
 from datetime import timedelta
-from functools import wraps
+from functools import cache, wraps
 
 from django.apps import apps
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import FileField, ForeignKey, Q
 from django.db.models.signals import post_save, pre_save
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
+from rest_framework.serializers import ListSerializer
 
 from api.field_labels import label_for_name, type_names
 from api.object_writes import CREATE, DELETE, request_for, view_for, viewset_for, write
@@ -51,6 +52,7 @@ from auth_api.object_types import is_registered
 from core.row_journal import RowJournal, columns, decode, encode, row_of
 from core.secret_fields import CREDENTIAL_ACCESSORS, is_secret_field
 
+from .change_set_types import TAKEN, refuse_server
 from .diffing import _ABSENT, _SECRET_KEY, _model_field, json_safe
 from .hanging import Hanging
 from .models import (
@@ -116,6 +118,8 @@ def left_out(model) -> str:
     """What to call the rows of ``model`` that an undo can't bring back, or
     "" when they are copied."""
     app, name = model._meta.app_label, model._meta.model_name
+    if model._meta.label_lower in TAKEN:
+        return ""
     if app in _LEFT_APPS:
         return _LEFT_APPS[app]
     if any(hasattr(model, a) for a in CREDENTIAL_ACCESSORS) or (
@@ -129,7 +133,8 @@ def wants(model) -> str | None:
         return None
     if left_out(model):
         return "count"
-    return "copy" if model._meta.app_label in _COPIED_APPS else None
+    return "copy" if (model._meta.app_label in _COPIED_APPS
+                      or model._meta.label_lower in TAKEN) else None
 
 
 def _is_secret(model, field) -> bool:
@@ -149,13 +154,18 @@ def _without_secrets(model, row) -> tuple[dict, list[str]]:
     return out, had
 
 
+def form_of(viewset):
+    """The serializer a form writes through, where reading has another."""
+    return getattr(viewset, "version_serializer_class", None) or viewset.serializer_class
+
+
 def _writable(model) -> dict:
     """The keys a form may write on ``model``, with the attribute behind each:
     what a person can have changed. Credentials are not among them."""
     viewset = viewset_for(model)
     if viewset is None:
         return {}
-    fields = viewset.serializer_class().fields
+    fields = form_of(viewset)().fields
     return {name: f.source for name, f in fields.items()
             if not f.read_only and not _SECRET_KEY.search(name)}
 
@@ -170,6 +180,22 @@ def written_values(obj) -> dict:
         if value is not _ABSENT:
             out[key] = json_safe(encode(value))
     return out
+
+
+@cache
+def _rows_of_form(model) -> frozenset[str]:
+    """The types of the rows written with ``model``: the applications in a
+    group, the rails of a cabinet."""
+    viewset = viewset_for(model)
+    fields = form_of(viewset)().fields.values() if viewset is not None else ()
+    return frozenset(
+        f.child.Meta.model._meta.label_lower for f in fields
+        if isinstance(f, ListSerializer) and not f.read_only
+        and getattr(getattr(f.child, "Meta", None), "model", None) is not None)
+
+
+def _filled_in(obj) -> dict:
+    return {k: v for k, v in written_values(obj).items() if v not in (None, "", [], {})}
 
 
 def told_values(obj) -> dict:
@@ -477,6 +503,7 @@ class Undoing:
         self.entries = {e["change"]: e for e in kept.data["entries"]}
         self.kept: dict = {}
         self.against: dict = {}
+        self._fitting: set = set()
 
     @classmethod
     def of(cls, cs, run):
@@ -516,6 +543,8 @@ class Undoing:
             users = [] if pc.pk in self.kept else [
                 key for key in self.hanging.users[pc.pk]
                 if key not in going and key not in coming_back
+                # Part of the object's own form: an edit of it, if anything.
+                and key[0] not in _rows_of_form(type(obj))
                 and key != (pc.object_type, str(pc.object_id))
                 and str(obj.pk) not in kept_refs.get(key, "")
                 # What a kept object needs is kept with it, or said as such.
@@ -733,6 +762,8 @@ class Undoing:
             objs[of].append(of(**values))
         pk = pk_in(model, pc.object_id)
         obj = next(o for o in objs[model] if o.pk == pk)
+        refuse_server(pc.object_type, None, obj)
+        fits = self._fits_as_new(viewset, vs, obj)
         with transaction.atomic():
             told = [(of, o) for of, found in objs.items() if not of._meta.auto_created
                     for o in found]
@@ -756,16 +787,31 @@ class Undoing:
             obj = model._base_manager.get(pk=pk)
             vs._assert_write_in_site_scope(Response({"id": obj.pk}), "add")
             data = _json(viewset.serializer_class(obj, context=vs.get_serializer_context()).data)
+        if fits:
+            self._fitting.add(pc.pk)
         return obj, data, [o for _of, o in told if o.pk != pk], notes
 
-    def still_fits(self, obj) -> None:
+    @staticmethod
+    def _fits_as_new(viewset, vs, obj) -> bool:
+        """Whether its form would make ``obj`` right now. Asked before it is
+        back, or it would be in its own way. No is no answer yet: the form
+        can't know what comes back along with it (:meth:`still_fits`)."""
+        ser = form_of(viewset)(data=_filled_in(obj), context=vs.get_serializer_context())
+        try:
+            with transaction.atomic():
+                return ser.is_valid()
+        except (ValidationError, PermissionDenied, DatabaseError):
+            return False
+
+    def still_fits(self, pc, obj) -> None:
         """The rules a save of ``obj`` is held to: the slot in the rack is
         taken, the address belongs to somebody else by now. Asked once what
         pointed at it does so again (:meth:`put_back`)."""
+        if pc.pk in self._fitting:
+            return
         viewset = viewset_for(type(obj))
         vs = view_for(viewset, CREATE, request_for(
             self.run.tenant, self.run.user, method="POST", outer=self.run.outer))
-        values = {k: v for k, v in written_values(obj).items() if v not in (None, "", [], {})}
         # Many rules ask only about what changes, so the object is judged
         # against itself with nothing filled in, as if it were being placed.
         bare = copy(obj)
@@ -773,8 +819,8 @@ class Undoing:
         for f in columns(type(obj)):
             if f.null and f.name in writes:
                 setattr(bare, f.name, None)
-        ser = viewset.serializer_class(bare, data=values, partial=True,
-                                       context=vs.get_serializer_context())
+        ser = form_of(viewset)(bare, data=_filled_in(obj), partial=True,
+                                 context=vs.get_serializer_context())
         ser.is_valid(raise_exception=True)
 
     def _still_fitting(self, entry, pc) -> tuple[list, list[str]]:

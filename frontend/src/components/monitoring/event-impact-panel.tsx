@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react"
 import { api } from "@/lib/api"
 import type { MaintenanceEvent, MaintenanceEventImpact } from "@/lib/api"
 import { useCustomizationMeta } from "@/lib/custom-fields"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { FormSelect } from "@/components/forms"
 import { CfObjectPicker } from "@/components/cf-object-picker"
@@ -96,9 +97,11 @@ export function EventImpactPanel({ event }: { event: MaintenanceEvent }) {
           )}
         </h3>
         {!adding && (
-          <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Mark impact
-          </Button>
+          <OutsideGate type="monitoring.eventimpact">
+            <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
+              <Plus className="h-3.5 w-3.5" /> Mark impact
+            </Button>
+          </OutsideGate>
         )}
       </div>
 

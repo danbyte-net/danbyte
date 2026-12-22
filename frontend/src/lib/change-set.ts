@@ -27,6 +27,8 @@ let current: WorkingSet | null = null
 let made = new Map<string, string>()
 /** The object types a set takes; null until the server said. */
 let types: ReadonlySet<string> | null = null
+/** Per type it doesn't take, the server's reason. */
+let refused: Readonly<Record<string, string>> = {}
 let lastCollected = 0
 /** The change a form just added, until the app has moved on to it. */
 let landing: string | null = null
@@ -98,8 +100,12 @@ export function useCollectable(): ReadonlySet<string> | null {
   return useSyncExternalStore(subscribe, () => types, nothing)
 }
 
-export function setCollectable(labels: string[]): void {
+export function setCollectable(
+  labels: string[],
+  reasons: Record<string, string> = {}
+): void {
   types = new Set(labels)
+  refused = reasons
   listeners.forEach((l) => l())
 }
 
@@ -139,12 +145,38 @@ export function justCollected(): boolean {
 const NEVER =
   /^\/(settings|users|groups|permissions|jobs|scripts|plugins)(\/|$)/
 
-const TYPE_OF_PAGE = new Map(
-  Object.entries(OBJECT_DETAIL_ROUTES).map(([label, to]) => [
-    to.replace("/$id", ""),
-    label,
-  ])
-)
+const TYPE_OF_PAGE = new Map([
+  ...Object.entries(OBJECT_DETAIL_ROUTES).map(
+    ([label, to]): [string, string] => [to.replace("/$id", ""), label]
+  ),
+  // Lists whose objects have no page of their own.
+  ["/bgp-instances", "routing.bgpinstance"],
+  ["/ospf-instances", "routing.ospfinstance"],
+  ["/isis-instances", "routing.isisinstance"],
+  ["/eigrp-instances", "routing.eigrpinstance"],
+  ["/vteps", "routing.vtep"],
+  ["/device-dependencies", "api.devicedependency"],
+  ["/port-reservations", "api.portreservation"],
+  ["/label-templates", "api.labeltemplate"],
+  ["/dhcp-scopes", "integrations.dhcpscope"],
+  ["/dhcp-reservations", "integrations.dhcpreservation"],
+  ["/dns-records", "integrations.dnsrecord"],
+  ["/certificate-issuers", "monitoring.issuer"],
+  ["/watched-endpoints", "monitoring.watchedendpoint"],
+  ["/deliveries", "deliveries.delivery"],
+])
+
+/** Whole parts of the app about one kind of thing. Whether a set takes it,
+ * and why not, is the server's answer for that type. */
+const PARTS: [RegExp, string][] = [
+  [/^\/(monitoring|alerts|alert-rules|silences)(\/|$)/, "monitoring.alertrule"],
+  [/^\/prtg(\/|$)/, "prtg.prtgpolicy"],
+  [/^\/zabbix(\/|$)/, "zabbix.zabbixprovisionrule"],
+  [/^\/oxidized(\/|$)/, "oxidized.oxidizednodelink"],
+  [/^\/discovery(\/|$)/, "discovery.inventoryprofile"],
+  [/^\/vulnerabilities(\/|$)/, "vulnerabilities.vulnerabilityexception"],
+  [/^\/floorplans(\/|$)/, "api.floorplan"],
+]
 
 /** Whether what `pathname` saves can go into a change set. A page that isn't
  * about one kind of object - the dashboard, the topology - answers true: the
@@ -154,12 +186,36 @@ export function pageCollects(
   takes: ReadonlySet<string>
 ): boolean {
   if (NEVER.test(pathname) || pathname.endsWith("/bulk-edit")) return false
-  const form = /^(\/.+?)(?:\/new|\/[^/]+\/edit)$/.exec(pathname)
+  const label = typeOfPage(pathname)
+  return label ? takes.has(label) : !FORM.test(pathname)
+}
+
+const FORM = /^(\/.+?)(?:\/new|\/[^/]+\/edit)$/
+
+function typeOfPage(pathname: string): string | undefined {
+  const form = FORM.exec(pathname)
   const page = form
     ? form[1]
     : pathname.replace(/\/[0-9a-f-]{36}\/?$/i, "").replace(/\/$/, "")
-  const label = TYPE_OF_PAGE.get(page)
-  return label ? takes.has(label) : !form
+  return (
+    TYPE_OF_PAGE.get(page) ?? PARTS.find(([part]) => part.test(pathname))?.[1]
+  )
+}
+
+const REASON = "This can’t go into a change set yet"
+
+/** Why a type can't go into the set this tab works in, or null: it can, or
+ * the tab is live, or the server has not said yet. */
+export function whyOutside(label: string): string | null {
+  if (!current || !types || types.has(label)) return null
+  return refused[label] ?? REASON
+}
+
+/** The same for what a page saves. */
+export function whyPageOutside(pathname: string): string | null {
+  if (!current || !types || pageCollects(pathname, types)) return null
+  const label = typeOfPage(pathname)
+  return (label && whyOutside(label)) ?? REASON
 }
 
 if (typeof window !== "undefined") {

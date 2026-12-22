@@ -1,3 +1,4 @@
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import { useMemo, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -51,6 +52,7 @@ function DhcpScopesPage() {
     onError: (e) => apiErrorToast(e),
   })
 
+  const onServer = useOnServer("dhcp")
   const columns = useMemo(
     () =>
       buildDhcpScopeColumns<DhcpScope>({
@@ -59,10 +61,11 @@ function DhcpScopesPage() {
           ? {
               onDelete: (r) => del.mutate(r),
               deleteLabel: "Delete scope (removes it on the server)",
+              outside: (r) => onServer(r.connection),
             }
           : undefined,
       }),
-    [selectable, canDelete, del]
+    [selectable, canDelete, del, onServer]
   )
 
   const { rail, filtered } = useFacetRail(rows, [

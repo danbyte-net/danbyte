@@ -12,6 +12,7 @@ import {
 } from "@/lib/api"
 import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import {
   Dialog,
   DialogContent,
@@ -71,7 +72,7 @@ export function DhcpScopeDialog({
   const prefixes = useQuery({
     queryKey: ["prefixes-pick", "dhcp-scope"],
     queryFn: () =>
-      api<Paginated<Prefix>>(allSites("/api/prefixes/?page_size=500")),
+      api<Paginated<Prefix>>(allSites("/api/prefixes/?picker=1&page_size=500")),
     staleTime: 60_000,
   })
   const vrfs = useQuery({
@@ -82,6 +83,7 @@ export function DhcpScopeDialog({
 
   const usingPrefix = prefixId !== NEW_SUBNET
   const isLocal = connection === LOCAL
+  const outside = useOnServer("dhcp")(isLocal ? null : connection)
 
   const save = useMutation({
     mutationFn: () =>
@@ -143,7 +145,7 @@ export function DhcpScopeDialog({
               { value: LOCAL, label: "Local - Danbyte-managed" },
               ...servers.map((c) => ({ value: c.id, label: c.name })),
             ]}
-            error={fieldErrors.connection}
+            error={outside ?? fieldErrors.connection}
             searchPlaceholder="Search servers…"
             emptyText="No servers."
           />
@@ -225,14 +227,17 @@ export function DhcpScopeDialog({
             placeholder="optional"
             error={fieldErrors.description}
           />
-          <p className="text-[11px] text-muted-foreground">
-            {isLocal
-              ? "A local scope is stored in Danbyte only - nothing is pushed anywhere."
-              : "Saving creates the scope on the DHCP server immediately."}
-          </p>
+          {!outside && (
+            <p className="text-[11px] text-muted-foreground">
+              {isLocal
+                ? "A local scope is stored in Danbyte only - nothing is pushed anywhere."
+                : "Saving creates the scope on the DHCP server immediately."}
+            </p>
+          )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
+            disabled={!!outside}
             submitLabel="Create scope"
           />
         </form>
