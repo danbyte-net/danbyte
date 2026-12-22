@@ -27,11 +27,12 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, OperationalError, connection, transaction
-from django.db.models import F, ForeignKey
+from django.db.models import F, ForeignKey, IntegerField
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from api.field_labels import type_names
 from api.object_writes import (
     CREATE,
     DELETE,
@@ -43,8 +44,11 @@ from api.object_writes import (
 )
 from audit.context import cause, suspended
 from audit.site_capture import entry_site_id
+from auth_api import rbac
 from core.reserved_ids import reserve
 
+from . import approval
+from .change_set_access import SLUG
 from .diffing import (
     _ABSENT,
     _display_of,
@@ -57,6 +61,7 @@ from .diffing import (
 )
 from .models import (
     ChangeSet,
+    ChangeSetEvent,
     ChangeSetState,
     PlannedChange,
     PlannedChangeKind,
@@ -67,7 +72,7 @@ from .planned_changes import lock_target, model_for_label
 #: Types a change set takes: those whose own form or dialog is one create,
 #: edit or delete through their viewset. Everything else is refused while
 #: collecting. Not here on purpose: accounts and permissions, connections with
-#: credentials, uploads, floor plans, and tags (their ids are numbers).
+#: credentials, uploads and floor plans.
 COLLECTABLE: frozenset[str] = frozenset({
     # Places
     "api.region", "api.site", "api.location", "api.room", "api.zone",
@@ -96,6 +101,8 @@ COLLECTABLE: frozenset[str] = frozenset({
     "api.vminterface",
     # Contacts, statuses
     "api.contact", "api.contactgroup", "api.contactrole", "api.status",
+    # Tags and custom fields
+    "core.tag", "customization.customfield", "customization.customfieldgroup",
     # Routing
     "routing.prefixlist", "routing.community", "routing.communitylist",
     "routing.aspathlist", "routing.routingpolicy", "routing.bfdprofile",
@@ -126,28 +133,20 @@ class NotReviewed(Exception):
     """The merge asked for is not the one that was reviewed."""
 
 
+class NotApproved(Exception):
+    """The tenant asks for a second person, and nobody approved this."""
+
+
+class ApprovalOutdated(Exception):
+    """Live data moved, so the set comes out differently from what was
+    approved. The approval is withdrawn."""
+
+
 class _Rollback(Exception):
     pass
 
 
 # ─── Small helpers ───────────────────────────────────────────────────────────
-
-def type_names(model) -> tuple[str, str]:
-    """``("IP address", "IP addresses")``: the names the permission screens
-    use, which spell VLAN and IP right where the model's own do not."""
-    from auth_api.object_types import _registry
-
-    entry = _registry().get(model._meta.model_name)
-    if entry is None:
-        one = str(model._meta.verbose_name)
-        return one[:1].upper() + one[1:], str(model._meta.verbose_name_plural)
-    many = entry["label"]
-    for end, to in (("ies", "y"), ("sses", "ss"), ("ches", "ch"), ("chassis", "chassis"),
-                    ("s", "")):
-        if many.endswith(end):
-            return many.removesuffix(end) + to, many
-    return many, many
-
 
 def _in_text(name: str) -> str:
     """A type's name inside a sentence: ``interfaces``, but ``IP addresses``."""
@@ -202,6 +201,49 @@ def _ids_in(value, out: set[str]) -> set[str]:
     return out
 
 
+def counts_ids(model) -> bool:
+    """Tags are numbered; everything else a set takes has a UUID."""
+    return isinstance(model._meta.pk, IntegerField)
+
+
+def id_in(model, pk) -> uuid.UUID:
+    """``pk`` as a set keeps it: a UUID, a numbered row's number inside one."""
+    return uuid.UUID(int=int(pk)) if counts_ids(model) else uuid.UUID(str(pk))
+
+
+def pk_in(model, object_id):
+    """The id the table knows, from what :func:`id_in` made of it."""
+    object_id = uuid.UUID(str(object_id))
+    return object_id.int if model is not None and counts_ids(model) else object_id
+
+
+def new_id(model) -> uuid.UUID:
+    if not counts_ids(model):
+        return uuid.uuid4()
+    # Taken from the table's own counter, which never goes back: no live save
+    # can get this number before the merge.
+    with connection.cursor() as cur:
+        cur.execute("SELECT nextval(pg_get_serial_sequence(%s, %s))",
+                    [model._meta.db_table, model._meta.pk.column])
+        return uuid.UUID(int=cur.fetchone()[0])
+
+
+def _points_at(model, payload) -> set[str]:
+    """The ids in a payload, numbered ones included, and the custom fields it
+    fills in by their key."""
+    out = _ids_in(payload, set())
+    for key, value in (payload or {}).items():
+        if key == "custom_fields" and isinstance(value, dict):
+            out |= {f"cf:{name}" for name in value}
+        elif model is not None and key.endswith(("_id", "_ids")) and value:
+            related = getattr(_model_field(model, key), "related_model", None)
+            if related is not None and counts_ids(related):
+                out |= {str(id_in(related, v))
+                        for v in (value if isinstance(value, list) else [value])
+                        if str(v).isdigit()}
+    return out
+
+
 def made_ids(pc) -> set[str]:
     """The ids ``pc`` brings into being: its object's and those of the parts
     that come with it."""
@@ -217,17 +259,28 @@ class Graph:
     def __init__(self, changes):
         self.changes = list(changes)
         self.maker: dict[str, PlannedChange] = {}
+        self._known: dict = {}
         for pc in self.changes:
             for i in made_ids(pc):
                 self.maker[i] = pc
+            if (pc.object_type == "customization.customfield"
+                    and pc.kind == PlannedChangeKind.CREATE):
+                self.maker[f"cf:{pc.payload.get('key')}"] = pc
 
     def needs(self, pc) -> list[PlannedChange]:
-        ids = _ids_in(pc.payload, set())
+        # Kept per payload: ordering a large set asks for each change often.
+        known = self._known.get(id(pc))
+        if known is not None and known[0] is pc.payload:
+            return known[1]
+        ids = _points_at(model_for_label(pc.object_type), pc.payload)
         if pc.kind != PlannedChangeKind.CREATE and pc.object_id:
             ids.add(str(pc.object_id))
         found = {self.maker[i].pk: self.maker[i] for i in ids if i in self.maker}
         found.pop(pc.pk, None)
-        return list(found.values())
+        out = list(found.values())
+        # With the change itself, so its id is not given to another object.
+        self._known[id(pc)] = (pc.payload, out, pc)
+        return out
 
     def closure(self, roots) -> list[PlannedChange]:
         """``roots`` and everything they build on, in order."""
@@ -243,17 +296,25 @@ class Graph:
 
     def ordered(self, changes=None) -> list[PlannedChange]:
         """By position, but never before something it needs."""
-        todo = sorted(self.changes if changes is None else changes,
-                      key=lambda c: (c.position or 0, str(c.pk)))
+        def place(c):
+            return (c.position or 0, str(c.pk))
+
+        todo = sorted(self.changes if changes is None else changes, key=place)
         inside = {c.pk for c in todo}
-        out, done = [], set()
-        while todo:
-            ready = next((c for c in todo
-                          if all(n.pk in done or n.pk not in inside for n in self.needs(c))),
-                         todo[0])  # a loop: run it, and the write says what is missing
-            todo.remove(ready)
-            out.append(ready)
-            done.add(ready.pk)
+        out, seen = [], set()
+        for first in todo:
+            # Depth first without recursion: what a change needs, then itself.
+            # In a loop the write says what is missing.
+            stack = [(first, False)]
+            while stack:
+                pc, ready = stack.pop()
+                if ready:
+                    out.append(pc)
+                elif pc.pk not in seen:
+                    seen.add(pc.pk)
+                    stack.append((pc, True))
+                    stack += [(n, False) for n in sorted(self.needs(pc), key=place, reverse=True)
+                              if n.pk in inside and n.pk not in seen]
         return out
 
 
@@ -480,24 +541,26 @@ class Run:
         if model is None:
             raise ValidationError("This object type no longer exists.")
         if pc.kind == PlannedChangeKind.CREATE:
-            with transaction.atomic(), reserve(model, pc.object_id) as res:
+            with transaction.atomic(), reserve(
+                    model, pk_in(model, pc.object_id), pc.object_id) as res:
                 obj, data = write_response(self.tenant, self.user, model, CREATE,
                                            data=dict(pc.payload), outer=self.outer)
             return obj, data, res.made
         if pc.kind == PlannedChangeKind.DELETE:
             with transaction.atomic():
                 write_response(self.tenant, self.user, model, DELETE,
-                               pk=pc.object_id, outer=self.outer)
+                               pk=pk_in(model, pc.object_id), outer=self.outer)
             return None, None, []
         payload = dict(pc.payload)
         if isinstance(payload.get("custom_fields"), dict):
             # The object keeps its other custom fields: only ours change.
-            obj = model._base_manager.filter(pk=pc.object_id).first()
+            obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
             payload["custom_fields"] = {
                 **(getattr(obj, "custom_fields", None) or {}), **payload["custom_fields"]}
         with transaction.atomic(), reserve(None, pc.pk) as res:
             obj, data = write_response(self.tenant, self.user, model, UPDATE,
-                                       data=payload, pk=pc.object_id, outer=self.outer)
+                                       data=payload, pk=pk_in(model, pc.object_id),
+                                       outer=self.outer)
         return obj, data, res.made
 
 
@@ -584,7 +647,7 @@ def lock_open(change_set) -> ChangeSet:
     cs = ChangeSet.objects.select_for_update().filter(pk=change_set.pk).first()
     if cs is None:
         raise ValidationError("This change set no longer exists.")
-    if cs.state != ChangeSetState.OPEN:
+    if cs.state not in ChangeSetState.live():
         raise ValidationError({
             "detail": f"{cs.name} is {cs.get_state_display().lower()} and takes no more changes.",
             "code": "change_set_not_open",
@@ -592,11 +655,15 @@ def lock_open(change_set) -> ChangeSet:
     return cs
 
 
-def _touch(cs):
-    """A change was added, edited or taken out: the last review is history."""
+def _touch(cs, user):
+    """``user`` added, edited or took out a change: the last review is history,
+    and so is an approval, which they can't give themselves any more."""
     cs.revision += 1
     with suspended():
         cs.save(update_fields=["revision", "updated_at"])
+        cs.editors.add(user)
+    if cs.state != ChangeSetState.OPEN:
+        approval.withdraw(cs, user)
 
 
 @transaction.atomic
@@ -616,18 +683,18 @@ def collect(tenant, user, change_set, model, action, *, payload=None, pk=None, o
             raise ValidationError(f"A change set holds at most {MAX_CHANGES} changes.")
         pc = PlannedChange(
             tenant=tenant, change_set=cs, kind=PlannedChangeKind.CREATE, object_type=label,
-            object_id=uuid.uuid4(), payload=json_safe(_check_secrets(model, dict(payload))),
+            object_id=new_id(model), payload=json_safe(_check_secrets(model, dict(payload))),
             created_by=user, position=_next_position(changes))
         return _save_create(run, cs, graph, pc, model)
 
-    pk = str(pk)
+    pk = str(id_in(model, pk))
     maker = graph.maker.get(pk)
     own = next((c for c in changes if str(c.object_id) == pk and c.object_type == label
                 and c.kind != PlannedChangeKind.CREATE), None)
     is_new = maker is not None and str(maker.object_id) == pk
     if action == DELETE:
         if is_new:
-            remove(cs, graph, maker)
+            remove(cs, graph, maker, user)
             return Collected(None, None)
         return _collect_delete(run, cs, graph, changes, model, pk, own)
     if own is not None and own.kind == PlannedChangeKind.DELETE:
@@ -739,7 +806,7 @@ def _save_creates(run, cs, graph, new, model) -> list:
         with suspended():
             for pc in new:
                 pc.save()
-        _touch(cs)
+        _touch(cs, run.user)
     return out
 
 
@@ -757,7 +824,7 @@ def collect_many(tenant, user, change_set, model, payloads, *, outer=None) -> li
     first = _next_position(changes)
     new = [PlannedChange(
         tenant=tenant, change_set=cs, kind=PlannedChangeKind.CREATE,
-        object_type=model._meta.label_lower, object_id=uuid.uuid4(),
+        object_type=model._meta.label_lower, object_id=new_id(model),
         payload=json_safe(_check_secrets(model, dict(payload))), created_by=user,
         position=first + i) for i, payload in enumerate(payloads)]
     return _save_creates(Run(tenant, user, outer), cs, Graph(changes), new, model)
@@ -797,7 +864,7 @@ def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> 
             *others.needs(pc), *others.needs(asked), *_may_clash(others, asked)]))
         obj = _viewable(run, model, pk)
         vs = view_for(viewset_for(model), UPDATE, request_for(
-            run.tenant, run.user, method="PATCH", outer=run.outer), pk=pk)
+            run.tenant, run.user, method="PATCH", outer=run.outer), pk=pk_in(model, pk))
         changed, before = diff_live(obj, payload, vs.get_serializer(obj))
         merged, was = _merge_edit(pc, changed, before,
                                   payload if maker is not None else None)
@@ -816,12 +883,12 @@ def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> 
     if emptied:
         with suspended():
             own.delete()
-        _touch(cs)
+        _touch(cs, run.user)
         return Collected(maker, out["data"])
     pc.title, pc.display, pc.object_site_id = out["title"], out["display"], out["site"]
     with suspended():
         pc.save()
-    _touch(cs)
+    _touch(cs, run.user)
     return Collected(pc, out["data"])
 
 
@@ -849,6 +916,7 @@ def _merge_edit(pc, changed, before, submitted=None) -> tuple[dict, dict]:
 
 def _viewable(run, model, pk):
     """The live object, through the queryset its page uses for this person."""
+    pk = pk_in(model, pk)
     vs = view_for(viewset_for(model), "retrieve", request_for(
         run.tenant, run.user, method="GET", outer=run.outer), pk=pk)
     obj = vs.get_queryset().filter(pk=pk).first()
@@ -879,11 +947,11 @@ def _collect_delete(run, cs, graph, changes, model, pk, own) -> Collected:
         if own is not None:
             own.delete()
         pc.save()
-    _touch(cs)
+    _touch(cs, run.user)
     return Collected(pc, None)
 
 
-def remove(cs, graph, pc) -> None:
+def remove(cs, graph, pc, user) -> None:
     """Take one change out. Refused while another change needs what it makes."""
     # Edits of what it makes, a port's description say, go with it.
     mine = made_ids(pc)
@@ -899,21 +967,21 @@ def remove(cs, graph, pc) -> None:
                               "Take out what depends on it first.")
     with suspended():
         PlannedChange.in_sets.filter(pk__in=gone).delete()
-    _touch(cs)
+    _touch(cs, user)
 
 
 @transaction.atomic
-def take_out(change_set, change_id) -> None:
+def take_out(change_set, change_id, user) -> None:
     cs = lock_open(change_set)
     graph = Graph(cs.changes())
     pc = next((c for c in graph.changes if str(c.pk) == str(change_id)), None)
     if pc is None:
         raise ValidationError("This change is no longer in the change set.")
-    remove(cs, graph, pc)
+    remove(cs, graph, pc, user)
 
 
 @transaction.atomic
-def settle(change_set, change_id, field, keep) -> None:
+def settle(change_set, change_id, field, keep, user) -> None:
     """Settle one field of an edit: ``mine`` keeps the set's value over the
     live one, ``live`` drops it from the set."""
     if keep not in ("mine", "live"):
@@ -924,7 +992,7 @@ def settle(change_set, change_id, field, keep) -> None:
     if pc is None or key not in pc.payload or (name and name not in (pc.payload[key] or {})):
         raise ValidationError("This change is no longer in the change set.")
     model = model_for_label(pc.object_type)
-    obj = model._base_manager.filter(pk=pc.object_id).first()
+    obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
     if keep == "mine":
         if obj is None:
             raise ValidationError("The object no longer exists.")
@@ -951,7 +1019,7 @@ def settle(change_set, change_id, field, keep) -> None:
             pc.save(update_fields=["payload", "before", "display", "updated_at"])
         else:
             pc.delete()
-    _touch(cs)
+    _touch(cs, user)
 
 
 # ─── Review and merge ────────────────────────────────────────────────────────
@@ -968,7 +1036,7 @@ def _run_all(run, cs, deadline) -> dict:
         if pc.kind == PlannedChangeKind.CREATE or str(pc.object_id) in graph.maker:
             continue
         model = model_for_label(pc.object_type)
-        obj = lock_target(model, pc.object_id) if model is not None else None
+        obj = lock_target(model, pk_in(model, pc.object_id)) if model is not None else None
         if obj is None:
             gone.add(pc.pk)
         elif pc.kind == PlannedChangeKind.UPDATE:
@@ -979,7 +1047,8 @@ def _run_all(run, cs, deadline) -> dict:
             raise TooLong
         row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
                "type_label": label_of_type(pc.object_type), "name": pc.title,
-               "object_id": str(pc.object_id), "display": pc.display, "status": "ok",
+               "object_id": str(pk_in(model_for_label(pc.object_type), pc.object_id)),
+               "display": pc.display, "status": "ok",
                "errors": [], "conflicts": [], "also": (pc.made or {}).get("also", [])}
         rows.append(row)
         waits = [n for n in graph.needs(pc) if n.pk in failed]
@@ -997,7 +1066,7 @@ def _run_all(run, cs, deadline) -> dict:
         model = model_for_label(pc.object_type)
         try:
             if pc.kind == PlannedChangeKind.DELETE:
-                obj = model._base_manager.filter(pk=pc.object_id).first()
+                obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
                 if obj is None:
                     continue  # went along with an earlier delete of the set
                 row["also"] = goes_with(obj)
@@ -1038,46 +1107,72 @@ def _token(cs, rows) -> str:
     return hashlib.sha256(raw).hexdigest()[:40]
 
 
-def review(tenant, user, change_set, *, outer=None) -> dict:
-    """Run the whole set, keep the report on it, change nothing else."""
+def run_undone(tenant, user, change_set, *, outer=None) -> tuple[dict, int]:
+    """``(report, revision)`` of running the whole set and undoing it."""
     report = {}
     started = time.monotonic()
     with _undone():
         cs = lock_open(change_set)
         report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS)
     report["seconds"] = round(time.monotonic() - started, 1)
-    _keep(change_set, user, report, cs.revision)
+    return report, cs.revision
+
+
+def review(tenant, user, change_set, *, outer=None) -> dict:
+    """Run the whole set, keep the report on it, change nothing else."""
+    report, revision = run_undone(tenant, user, change_set, outer=outer)
+    _keep(change_set, user, report, revision)
     return report
 
 
 def _keep(change_set, user, report, revision) -> None:
+    now = timezone.now()
     ChangeSet.objects.filter(pk=change_set.pk).update(
-        review=json_safe(report), review_revision=revision, reviewed_at=timezone.now(),
-        reviewed_by=user)
+        review=json_safe(report), review_revision=revision, reviewed_at=now,
+        reviewed_by=user, updated_at=now)
 
 
-def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
+def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) -> dict:
     """Put the whole set live, or nothing of it.
+
+    Needs ``merge`` on change sets. Where the tenant asks for a second person,
+    only an approved set goes live (:class:`NotApproved`), unless
+    ``unapproved`` gives the reason to go without and ``user`` holds
+    ``merge_unapproved``.
 
     ``token`` is the one the review gave; with it, a run that comes out
     differently from what was reviewed is undone (:class:`NotReviewed`).
     Returns the report; ``merged`` says whether it went live. On a problem the
     report is kept as the set's review, so its page shows what is in the way.
     """
+    if not rbac.has_action(user, tenant, SLUG, "merge"):
+        raise PermissionDenied("You need the right to merge change sets.")
     report: dict = {}
     deadline = time.monotonic() + RUN_SECONDS
-    moved = False
+    moved = outdated = False
+    must = approval.required(tenant)
     try:
         with transaction.atomic():
             _limit_locks()
             cs = lock_open(change_set)
             if token and cs.review_revision != cs.revision:
                 raise NotReviewed
+            approved = cs.state == ChangeSetState.APPROVED
+            skipped = must and not approved
+            if skipped:
+                unapproved = _reason_to_skip(tenant, user, unapproved)
             author = cs.created_by.username if cs.created_by_id else "somebody"
-            with cause(f"Change set {cs.name}, prepared by {author}"):
+            why = f"Change set {cs.name}, prepared by {author}"
+            if approved:
+                why += f", approved by {cs.approved_by.username if cs.approved_by_id else '?'}"
+            elif skipped:
+                why += f", merged without approval: {unapproved}"
+            with cause(why):
                 report = _run_all(Run(tenant, user, outer), cs, deadline)
             moved = bool(token) and report["ok"] and report["token"] != token
-            if not report["ok"] or moved:
+            outdated = must and approved and report["ok"] and (
+                report["token"] != cs.approved_token)
+            if not report["ok"] or moved or outdated:
                 raise _Rollback
             now = timezone.now()
             mine = PlannedChange.in_sets.filter(change_set=cs)
@@ -1087,9 +1182,24 @@ def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
             # Read back, so the change log has the merge and not the report.
             cs.refresh_from_db()
             cs.state, cs.merged_at, cs.merged_by = ChangeSetState.MERGED, now, user
-            cs.save(update_fields=["state", "merged_at", "merged_by", "updated_at"])
+            cs.merge_reason = unapproved if skipped else ""
+            cs.save(update_fields=["state", "merged_at", "merged_by", "merge_reason",
+                                   "updated_at"])
+            kinds = ChangeSetEvent.Kind
+            approval.note(cs, kinds.MERGED_UNAPPROVED if skipped else kinds.MERGED, user,
+                          cs.merge_reason)
+            if skipped:
+                approval._tell(approval.told_unapproved, cs, user)
     except _Rollback:
         _keep(cs, user, report, cs.revision)
+        if outdated:
+            with transaction.atomic():
+                fresh = lock_open(change_set)
+                if fresh.state != ChangeSetState.OPEN:
+                    approval.withdraw(
+                        fresh, None, "Live data changed since the approval, so the set "
+                        "comes out differently now.")
+            raise ApprovalOutdated from None
         if moved:
             raise NotReviewed from None
         return {**report, "merged": False}
@@ -1098,7 +1208,17 @@ def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
     return {**report, "merged": True}
 
 
+def _reason_to_skip(tenant, user, reason) -> str:
+    reason = str(reason or "").strip()
+    if not reason:
+        raise NotApproved
+    if not rbac.has_action(user, tenant, SLUG, "merge_unapproved"):
+        raise PermissionDenied("You need the right to merge without approval.")
+    return reason[:500]
+
+
 __all__ = [
+    "ApprovalOutdated", "NotApproved", "run_undone",
     "Busy", "COLLECTABLE", "Collected", "Graph", "NotReviewed", "TooLong", "collect",
     "collect_many",
     "merge", "review", "settle", "take_out",

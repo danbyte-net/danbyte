@@ -377,6 +377,12 @@ function TaskEmailsCard() {
         onChange={(v) => d.set("notify_task_due", v)}
       />
       <FormCheckbox
+        label="Change sets"
+        hint="One waits for your approval, or yours was approved or sent back"
+        checked={on("notify_change_sets")}
+        onChange={(v) => d.set("notify_change_sets", v)}
+      />
+      <FormCheckbox
         label="Deliveries"
         hint="Sent to, late at, or answered by a site you look after"
         checked={on("notify_deliveries")}

@@ -25,7 +25,10 @@ from django.db.models.signals import pre_save
 @dataclass
 class Reservation:
     model: type | None
-    pk: uuid.UUID
+    #: The id of the row itself: a UUID, or a number where the table counts.
+    pk: uuid.UUID | int
+    #: What the ids of the rows that come along are derived from.
+    seed: uuid.UUID
     used: bool = False
     #: The rows made along with it that carry a derived id.
     made: list = field(default_factory=list)
@@ -40,10 +43,10 @@ def child_id(pk, label: str, name: str) -> uuid.UUID:
 
 
 @contextlib.contextmanager
-def reserve(model, pk):
+def reserve(model, pk, seed=None):
     """Give the new ``model`` row of this block the id ``pk``. ``model`` None
-    only derives the ids of what a change brings along."""
-    res = Reservation(model, uuid.UUID(str(pk)))
+    only derives the ids of what a change brings along, from ``seed`` or ``pk``."""
+    res = Reservation(model, pk, uuid.UUID(str(seed or pk)))
     token = _current.set(res)
     try:
         yield res
@@ -57,7 +60,7 @@ def stamp(rows):
     res = _current.get()
     if res is not None:
         for row in rows:
-            row.pk = child_id(res.pk, row._meta.label_lower, row.name)
+            row.pk = child_id(res.seed, row._meta.label_lower, row.name)
             res.made.append(row)
     return rows
 
@@ -84,7 +87,7 @@ def _before_save(sender, instance, raw=False, **kwargs):
         name = str(getattr(instance, "name", "") or len(res.made))
     else:
         return
-    instance.pk = child_id(res.pk, label, name)
+    instance.pk = child_id(res.seed, label, name)
     res.made.append(instance)
 
 

@@ -22,6 +22,7 @@ from django.db import models
 from rest_framework.exceptions import ValidationError
 
 from api.editable_fields import field_for, serializer_for
+from api.field_labels import label_for_field, label_for_name
 
 # Sentinel: the object has no such attribute (so we cannot diff that key).
 _ABSENT = object()
@@ -111,9 +112,8 @@ def _label_of(model, key: str) -> str:
         return spec.label
     field = _model_field(model, key)
     if field is None:
-        return key.replace("_", " ").capitalize()
-    verbose = str(getattr(field, "verbose_name", "") or field.name)
-    return verbose[:1].upper() + verbose[1:]
+        return label_for_name(key)
+    return label_for_field(model._meta.label_lower, field)
 
 
 def current_write_value(obj, key: str):

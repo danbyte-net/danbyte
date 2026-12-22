@@ -118,7 +118,7 @@ describe("what comes back", () => {
 })
 
 describe("pageCollects", () => {
-  const types = new Set(["api.device", "api.rack"])
+  const types = new Set(["api.device", "api.rack", "core.tag"])
   it.each([
     ["/devices", true],
     ["/devices/new", true],
@@ -126,9 +126,10 @@ describe("pageCollects", () => {
     [`/devices/${LIVE}`, true],
     ["/", true],
     ["/topology", true],
-    ["/tags/new", false],
-    [`/tags/${LIVE}`, false],
-    ["/tags", false],
+    ["/tags/42/edit", true],
+    ["/custom-fields/new", false],
+    [`/custom-fields/${LIVE}`, false],
+    ["/custom-fields", false],
     ["/settings/admin", false],
     ["/users/new", false],
     ["/ips/bulk-edit", false],

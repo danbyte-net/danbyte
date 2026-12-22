@@ -75,6 +75,8 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "allow_site_editor_delegation",
             # deliveries between sites
             "sites_may_send",
+            # a second person approves a change set
+            "change_sets_need_approval",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",
