@@ -7,7 +7,7 @@ class IntegrationsConfig(AppConfig):
 
     def ready(self):
         from . import (
-            catalyst_runs,  # noqa: F401 - registers the accept run
+            accept_runs,  # noqa: F401 - registers the accept run
             dispatch,
             drift_history,
             script_targets,

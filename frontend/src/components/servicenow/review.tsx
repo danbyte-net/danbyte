@@ -1,15 +1,16 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import type { ServiceNowBulkResult, ServiceNowChange } from "@/lib/api"
+import type { ServiceNowChange } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { batches } from "@/lib/bulk-batches"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
+import { useReviewAccept } from "@/components/integrations/accepting"
+import type { ReviewAccepting } from "@/components/integrations/accepting"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -34,17 +35,16 @@ export function useServiceNowChangeCounts(id: string, enabled = true) {
   })
 }
 
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`
-
 /** The changes a run proposed. Nothing reaches the inventory before it is
  * accepted here. */
 export function ServiceNowReview({
   id,
   canChange,
+  accepting = {},
 }: {
   id: string
   canChange: boolean
+  accepting?: ReviewAccepting
 }) {
   const qc = useQueryClient()
   const [view, setView] = useState<"open" | "ignored">("open")
@@ -59,62 +59,28 @@ export function ServiceNowReview({
         `/api/servicenow-changes/?connection=${id}${ignored ? "&ignored=1" : ""}`
       ),
   })
+  const { accept, rows, pending, only, onlyChip, progress } = useReviewAccept(
+    "servicenow",
+    id,
+    q.data?.results,
+    accepting
+  )
   const columns = useMemo(
-    () => buildServiceNowChangeColumns({ selectable: canChange }),
-    [canChange]
+    () =>
+      buildServiceNowChangeColumns({
+        selectable: canChange,
+        accepting: pending,
+      }),
+    [canChange, pending]
   )
   const done = () => {
     setSelected([])
     refreshServiceNow(qc)
   }
 
-  const accept = useMutation({
-    mutationFn: async (rows: ServiceNowChange[]) => {
-      // New sites first: the devices in later batches may wait for them.
-      const ordered = [...rows].sort(
-        (a, b) => Number(b.kind === "site") - Number(a.kind === "site")
-      )
-      const sum: ServiceNowBulkResult = {
-        accepted: 0,
-        needs_choice: 0,
-        failed: [],
-      }
-      for (const batch of batches(ordered, PER_CALL)) {
-        const r = await api<ServiceNowBulkResult>(
-          "/api/servicenow-changes/accept-selected/",
-          {
-            method: "POST",
-            body: JSON.stringify({ ids: batch.map((c) => c.id) }),
-          }
-        )
-        sum.accepted += r.accepted
-        sum.needs_choice += r.needs_choice
-        sum.failed.push(...r.failed)
-      }
-      return sum
-    },
-    onSuccess: (r) => {
-      if (r.accepted) toast.success(`Accepted ${r.accepted}.`)
-      if (r.needs_choice)
-        toast.warning(
-          `${plural(r.needs_choice, "record needs", "records need")} a choice.`,
-          { action: show("Needs a choice") }
-        )
-      for (const f of r.failed.slice(0, 3))
-        toast.error(`${f.name}: ${f.detail}`)
-      if (r.failed.length > 3)
-        toast.error(`${r.failed.length - 3} more could not be accepted.`, {
-          action: show("Failed"),
-        })
-      if (!r.accepted && !r.needs_choice && !r.failed.length)
-        toast.info("Nothing to accept.")
-    },
-    onError: (e) => apiErrorToast(e),
-    onSettled: done,
-  })
   const move = useMutation({
-    mutationFn: async (rows: ServiceNowChange[]) => {
-      for (const batch of batches(rows, PER_CALL))
+    mutationFn: async (picked: ServiceNowChange[]) => {
+      for (const batch of batches(picked, PER_CALL))
         await api(
           `/api/servicenow-changes/${ignored ? "restore" : "ignore"}-selected/`,
           {
@@ -127,21 +93,19 @@ export function ServiceNowReview({
     onSettled: done,
   })
   const busy = accept.isPending || move.isPending
-  const rows = q.data?.results ?? []
   const {
     rail,
     columns: wiredColumns,
     filteredRows,
     restore,
   } = useTableFilters(columns, rows)
-  // Only the rows in one state, from a message that counts them.
-  const show = (state: string) => ({
-    label: "Show",
-    onClick: () => {
-      setSelected([])
-      restore({ what: [state] })
-    },
-  })
+  // Other rows were asked for: nothing may hide them.
+  useEffect(() => {
+    if (!only) return
+    setView("open")
+    setSelected([])
+    restore({})
+  }, [only, restore])
 
   return (
     <div className="space-y-3">
@@ -158,7 +122,11 @@ export function ServiceNowReview({
             { value: "ignored", label: "Ignored", count: counts.data?.ignored },
           ]}
         />
-        {canChange && selected.length > 0 && (
+        {onlyChip}
+        {progress && (
+          <div className="ml-auto flex items-center gap-2">{progress}</div>
+        )}
+        {!progress && canChange && selected.length > 0 && (
           <div className="ml-auto flex items-center gap-2">
             <span className="text-xs text-muted-foreground">
               {selected.length} selected
@@ -183,9 +151,12 @@ export function ServiceNowReview({
                 writes="POST /api/servicenow-changes/accept-selected/"
                 size="sm"
                 disabled={busy}
-                onClick={() => accept.mutate(selected)}
+                onClick={() => {
+                  setSelected([])
+                  accept.mutate({ ids: selected.map((c) => c.id) })
+                }}
               >
-                {accept.isPending ? "Accepting…" : "Accept"}
+                Accept
               </Button>
             )}
           </div>
@@ -197,7 +168,13 @@ export function ServiceNowReview({
         <QueryError error={q.error} />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={ignored ? "Nothing ignored." : "Nothing to review."}
+          title={
+            ignored
+              ? "Nothing ignored."
+              : only
+                ? "None of them is open any more."
+                : "Nothing to review."
+          }
         />
       ) : (
         <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
@@ -215,6 +192,9 @@ export function ServiceNowReview({
               selectedRows={selected}
               onSelectedRowsChange={canChange ? setSelected : undefined}
               onRowClick={(r) => setOpenId(r.id)}
+              rowClassName={(r) =>
+                pending.has(r.id) ? "text-muted-foreground" : undefined
+              }
             />
           </div>
         </div>
@@ -222,7 +202,7 @@ export function ServiceNowReview({
       {openId && (
         <ServiceNowChangeDialog
           id={openId}
-          canChange={canChange}
+          canChange={canChange && !pending.has(openId)}
           onClose={() => setOpenId(null)}
         />
       )}

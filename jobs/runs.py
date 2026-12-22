@@ -66,6 +66,12 @@ class Stop(Exception):
     """The run cannot go on; the message is for the person who started it."""
 
 
+class Later(Exception):
+    """Something else has to finish first. Raised by :meth:`Handler.open`: the
+    worker is given back, and the run waits until it is asked for again
+    (:func:`nudge`, or the minute sweep)."""
+
+
 class Busy(Exception):
     """A lock was not to be had in time; the batch is tried again."""
 
@@ -101,7 +107,8 @@ class Handler:
 
     def open(self, run, beat):
         """Load what the work needs, once per pickup. May set ``run.total``
-        and ``run.params``; call ``beat()`` when it takes long."""
+        and ``run.params``; call ``beat()`` when it takes long. :class:`Later`
+        gives the worker back."""
         return None
 
     def cause(self, run) -> str:
@@ -385,6 +392,10 @@ def work(run_id) -> str:
                 return "handed back"
         else:
             _whole(run, holder, handler, opened)
+    except Later:
+        BackgroundRun.objects.filter(pk=run_id, holder=holder).update(
+            state=BackgroundRun.QUEUED, holder=None, attempts=0)
+        return "waits"
     except _Lost:
         return "lost"
     except _Cancelled:

@@ -26,13 +26,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import catalyst_client as api
+from .accept_runs import alone, going
 from .catalyst_apply import NeedsChoice, Refused, accept
 from .catalyst_client import CatalystClient, CatalystError
 from .catalyst_diagnostics import CallLog
 from .catalyst_fields import SiteTree, device_row, digest, member_rows, port_row, site_row, text
 from .catalyst_modules import MAX_PARTS, part_row
 from .catalyst_plan import Config, Inventory, Planner
-from .catalyst_runs import give_compare, going, take_compare
 from .models import (
     CatalystChange,
     CatalystConnection,
@@ -522,7 +522,9 @@ def _run(conn) -> dict:
     store = Stored(conn, calls, now)
     try:
         read, version = fetch(conn, store, calls)
-        with _comparing(conn.pk):
+        with alone(conn.pk) as free:
+            if not free:
+                raise Waits
             counts = scan(conn, store, calls, read, version, now=now)
             problems = counts.pop("problems_list")
             if conn.sync_mode == "auto":
@@ -602,24 +604,16 @@ def remember(conn, part: str, calls: CallLog, **about) -> None:
             diagnostics={**(row.diagnostics or {}), part: body})
 
 
-@contextmanager
-def _comparing(conn_id):
-    """The part of a run that no accept may overlap. The lock first and then
-    the look: an accept that starts in between sees the lock and waits."""
-    if not take_compare(conn_id):
-        raise Waits
-    try:
-        if going(conn_id):
-            raise Waits
-        yield
-    finally:
-        give_compare(conn_id)
-
-
 def waits_for_accept(conn) -> bool:
     """Everything is read and only the comparison is due."""
     return (_resumable(conn, timezone.now())
             and (conn.progress or {}).get("step", 0) >= len(STEPS))
+
+
+def go_on(conn) -> None:
+    """The accept a run waited for is through."""
+    if waits_for_accept(conn):
+        enqueue(conn.pk, asked=True)
 
 
 def fetch(conn, store: Stored, calls: CallLog) -> tuple[Inventory, str]:

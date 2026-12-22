@@ -1,31 +1,26 @@
 // @vitest-environment jsdom
-import { useState } from "react"
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
-  CatalystAccepting,
   CatalystBayLine,
   CatalystChange,
   CatalystConnection,
   CatalystLink,
   CatalystPlace,
   CatalystPlaces,
+  ImportAccepting,
 } from "@/lib/api"
 import { catalystSummary } from "@/components/columns/catalyst-columns"
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
+import { useConnectionAccepting } from "@/components/integrations/accepting"
 import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import { CatalystConnectionDetail } from "@/routes/catalyst.$id"
 import { CatalystAcceptDialog } from "./accept-dialog"
 import { CatalystChangeDialog } from "./change-dialog"
 import { CatalystConnectionDialog } from "./connection-dialog"
 import { choicesBody, startChoices } from "./module-choices"
-import {
-  AcceptingDialog,
-  useAcceptingWatch,
-  useCatalystAccepting,
-} from "./accepting"
 import { CatalystLinksPanel } from "./panels"
 import { CatalystReview } from "./review"
 import { defaultSpots } from "./setup-steps"
@@ -43,7 +38,7 @@ vi.mock("@/lib/use-me", () => ({
 Element.prototype.scrollIntoView = () => {}
 Element.prototype.hasPointerCapture = () => false
 
-const RUN: CatalystAccepting = {
+const RUN: ImportAccepting = {
   id: "r1",
   state: "queued",
   waiting: "",
@@ -197,7 +192,6 @@ describe("the import setup", () => {
 
 describe("the review", () => {
   it("hands many to the server, which counts along until the end", async () => {
-    const said = vi.spyOn(toast, "success")
     const warned = vi.spyOn(toast, "warning").mockClear()
     let rows = [
       ...Array.from({ length: 12 }, (_, n) => change(n)),
@@ -205,7 +199,7 @@ describe("the review", () => {
       change(102, { kind: "missing" }),
     ]
     const ids = Array.from({ length: 12 }, (_, n) => `x${n}`)
-    let run: CatalystAccepting | null = null
+    let run: ImportAccepting | null = null
     apiMock.mockImplementation((path = "") => {
       if (path.includes("ids=1")) return Promise.resolve({ run, ids })
       if (path.includes("/accepting/")) return Promise.resolve({ run })
@@ -219,19 +213,14 @@ describe("the review", () => {
       return Promise.resolve({ count: rows.length, next: null, results: rows })
     })
     function Page() {
-      const now = useCatalystAccepting("c1")
-      useAcceptingWatch("c1", now, vi.fn())
-      const [open, setOpen] = useState(false)
+      const accepting = useConnectionAccepting("catalyst", "c1", {
+        enabled: true,
+        onReview: true,
+      })
       return (
         <>
-          <CatalystReview id="c1" canChange onDetails={() => setOpen(true)} />
-          {open && now && (
-            <AcceptingDialog
-              run={now}
-              onClose={() => setOpen(false)}
-              onShow={vi.fn()}
-            />
-          )}
+          <CatalystReview id="c1" canChange accepting={accepting.review} />
+          {accepting.dialog}
         </>
       )
     }
@@ -272,10 +261,13 @@ describe("the review", () => {
       counts: { accepted: 11, needs_choice: 1 },
       may_stop: false,
     }
-    await waitFor(() => expect(said).toHaveBeenCalledWith("Accepted 11."), {
-      timeout: 4000,
-    })
-    expect(warned.mock.calls[0][0]).toBe("1 needs a choice.")
+    await waitFor(
+      () =>
+        expect(warned.mock.calls[0]?.[0]).toBe(
+          "Accepted 11. 1 needs a choice."
+        ),
+      { timeout: 4000 }
+    )
     expect(screen.queryByText("Accepting…")).toBeNull()
   }, 15_000)
 
@@ -303,30 +295,34 @@ describe("the review", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
 
-  it("filters to what a link names", async () => {
-    const shown = vi.fn()
+  it("shows only what an accept left, and everything again", async () => {
+    const onLeft = vi.fn()
     const rows = [
-      change(1, { name: "sw-ready" }),
-      change(2, { name: "sw-failed", error: "The name is taken." }),
+      change(1, { name: "sw-new" }),
+      // Compared again since: no longer failed.
+      change(2, { name: "sw-left", needs_choice: true }),
     ]
     apiMock.mockImplementation((path = "") =>
       Promise.resolve(
-        path.includes("/accepting/")
-          ? { run: null }
-          : { count: rows.length, next: null, results: rows }
+        path.includes("left=r1")
+          ? { left: ["x2", "x9"] }
+          : path.includes("/accepting/")
+            ? { run: null }
+            : { count: rows.length, next: null, results: rows }
       )
     )
     mountWithRouter(() => (
-      <CatalystReview id="c1" canChange rest="failed" onRestShown={shown} />
+      <CatalystReview id="c1" canChange accepting={{ left: "r1", onLeft }} />
     ))
-    expect(await screen.findByText("sw-failed")).toBeTruthy()
-    expect(screen.queryByText("sw-ready")).toBeNull()
-    expect(shown).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText("sw-left")).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText("sw-new")).toBeNull())
+    fireEvent.click(await screen.findByRole("button", { name: /Not accepted/ }))
+    expect(onLeft).toHaveBeenCalledWith(undefined)
   })
 
   it("leads from the message to the rows that need a choice", async () => {
     const warned = vi.spyOn(toast, "warning").mockClear()
-    const rows = [
+    let rows = [
       change(1, { name: "sw-ready" }),
       change(2, { name: "sw-no-site", needs_choice: true }),
     ]
@@ -345,6 +341,7 @@ describe("the review", () => {
     )
     const confirm = await screen.findByRole("button", { name: "Accept" })
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+    rows = [change(1, { name: "sw-ready", needs_choice: true }), rows[1]]
     fireEvent.click(confirm)
     await waitFor(() => expect(warned).toHaveBeenCalled())
     const { action } = warned.mock.calls[0][1] as {
@@ -352,8 +349,9 @@ describe("the review", () => {
     }
     expect(action.label).toBe("Show")
     action.onClick()
-    await waitFor(() => expect(screen.queryByText("sw-ready")).toBeNull())
-    expect(screen.getByText("sw-no-site")).toBeTruthy()
+    // What was asked for and is still there, not all that need a choice.
+    await waitFor(() => expect(screen.queryByText("sw-no-site")).toBeNull())
+    expect(screen.getByText("sw-ready")).toBeTruthy()
   })
 
   it("sends the status picked for a missing device", async () => {

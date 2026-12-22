@@ -12,13 +12,6 @@ import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
-import {
-  AcceptingButton,
-  AcceptingDialog,
-  useAcceptingWatch,
-  useCatalystAccepting,
-} from "@/components/catalyst/accepting"
-import type { CatalystRest } from "@/components/catalyst/accepting"
 import { CatalystConnectionDialog } from "@/components/catalyst/connection-dialog"
 import { CatalystDeleteDialog } from "@/components/catalyst/delete-dialog"
 import { CatalystImportSetupDialog } from "@/components/catalyst/import-setup-dialog"
@@ -35,7 +28,6 @@ import {
   useCatalystChangeCounts,
 } from "@/components/catalyst/review"
 import { useCatalystTest } from "@/components/catalyst/use-connection-test"
-import { isRunActive } from "@/components/background-run"
 import { TimeCell } from "@/components/cells/time-ago"
 import {
   CATALYST_MODE,
@@ -47,6 +39,7 @@ import {
 import { DataTable } from "@/components/data-table"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { EmptyState } from "@/components/empty-state"
+import { useConnectionAccepting } from "@/components/integrations/accepting"
 import { KvCard, dash, mono } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
@@ -109,21 +102,10 @@ export function CatalystConnectionDetail({
   const counts = useCatalystChangeCounts(conn.id, canReview)
   const linked = useCatalystLinkCount(conn.id, canLinks)
   const models = useCatalystModels(conn.id, !!conn.setup_at)
-  const accepting = useCatalystAccepting(conn.id, canReview)
-  const [details, setDetails] = useState(false)
-  // What an accept left: the review list, filtered to it.
-  const rest = (["choice", "failed"] as const).find((r) => r === search.state)
-  const goRest = (state: CatalystRest | undefined) =>
-    void nav({
-      to: ".",
-      search: (prev: Record<string, unknown>) => ({
-        ...prev,
-        ...(state && { tab: "review" }),
-        state,
-      }),
-      replace: !state,
-    })
-  useAcceptingWatch(conn.id, accepting, goRest)
+  const accepting = useConnectionAccepting("catalyst", conn.id, {
+    enabled: canReview,
+    onReview: tab === "review",
+  })
   const test = useCatalystTest()
   const sync = useMutation({
     mutationFn: () =>
@@ -248,13 +230,7 @@ export function CatalystConnectionDetail({
               )}
               <CatalystTestBadge conn={conn} />
               <PreviewBadge product="Catalyst Center" />
-              {accepting && isRunActive(accepting) && tab !== "review" && (
-                <AcceptingButton
-                  run={accepting}
-                  size="xs"
-                  onOpen={() => setDetails(true)}
-                />
-              )}
+              {accepting.badge}
             </>
           }
           subtitle={
@@ -303,9 +279,7 @@ export function CatalystConnectionDetail({
             <CatalystReview
               id={conn.id}
               canChange={canDo("catalystchange", "change")}
-              rest={rest}
-              onRestShown={() => goRest(undefined)}
-              onDetails={() => setDetails(true)}
+              accepting={accepting.review}
             />
           )}
         </DetailTab>
@@ -329,13 +303,7 @@ export function CatalystConnectionDetail({
       <DetailTab value="history">
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={conn.id} />
       </DetailTab>
-      {details && accepting && (
-        <AcceptingDialog
-          run={accepting}
-          onClose={() => setDetails(false)}
-          onShow={goRest}
-        />
-      )}
+      {accepting.dialog}
       {editing && (
         <CatalystConnectionDialog connection={conn} onOpenChange={setEditing} />
       )}
