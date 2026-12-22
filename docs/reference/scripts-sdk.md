@@ -21,13 +21,55 @@ work.
 
 | Call | Does |
 |---|---|
-| `db.list(type, **filters)` | Every matching object, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.list(type, **filters)` | Every matching object, in the list's own order, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.each(type, **filters)` | Every matching object, one at a time, in order of id. Use this for a sync. |
 | `db.get(type, id)` | One object by id. |
 | `db.create(type, data)` | Create, returning the new object. |
-| `db.update(type, id, data)` | Partial update, returning the object. |
-| `db.delete(type, id)` | Delete. |
+| `db.update(type, id, data, version=)` | Partial update, returning the object. |
+| `db.delete(type, id, version=)` | Delete. |
 | `db.search(q, type=, limit=)` | The global search, same ranking as the palette. |
 | `db.request(method, path, params=, data=)` | Any other endpoint, for the things the helpers do not cover. |
+
+### Reading everything for a sync {#each}
+
+Use `db.each` when the script must have every object: a sync to another system,
+a comparison, anything that acts on what is missing.
+
+```python
+here = {device["name"] for device in db.each("devices")}
+gone = known_elsewhere - here
+```
+
+`db.list` counts pages by number. If objects are deleted while it reads, the
+later ones move up a page and it misses some; if objects are added, it can
+return one twice. A sync then sees a device that is there as removed. `db.each`
+reads with a [cursor](api.md#cursor) and continues after the last object it got,
+so every object that was there the whole time comes exactly once. It also holds
+one page in memory instead of the whole list.
+
+`db.each` returns objects in order of id and takes no `ordering`. For a report
+where the order matters, use `db.list`. Against an install older than 0.22, and
+on the few lists that have no cursor, `db.each` reads by page number too.
+
+### Not overwriting someone else's change {#versions}
+
+`db.get` and `db.update` answer a dict with a `version`. Pass it
+back, and a write to an object that changed since is refused:
+
+```python
+device = db.get("devices", device_id)
+try:
+    db.update("devices", device_id, {"serial_number": serial}, version=device.version)
+except ApiError as exc:
+    if exc.status != 412:
+        raise
+    run.log("changed meanwhile:", [f["label"] for f in exc.detail["fields"]])
+```
+
+`exc.version` is the version the object is at now. Rows of a list have no
+version. See [the API reference](api.md#edit-versions).
+
+### Errors
 
 A failed call raises `ApiError` with `status` and `detail`:
 

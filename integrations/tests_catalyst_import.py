@@ -13,6 +13,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from api.models import (
+    VRF,
     Device,
     DeviceRole,
     DeviceType,
@@ -38,6 +39,7 @@ from .catalyst_apply import (
     Refused,
     accept,
     ignore,
+    pick,
     restore,
     shown_version,
 )
@@ -139,7 +141,7 @@ class MatchTests(Base):
     def test_serial_then_address_then_name_at_the_site(self):
         Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/8")
         a = self.device("a", serial_number="s1")
-        b, c = self.device("b"), self.device("sw3")
+        b, c = self.device("b", device_type=self.type), self.device("sw3")
         ip = IPAddress.objects.create(
             tenant=self.tenant, ip_address="10.20.0.9", assigned_device=b,
             prefix=Prefix.objects.get())
@@ -153,6 +155,142 @@ class MatchTests(Base):
                for n in ("x1", "x2", "sw3.example.com")}
         self.assertEqual(got, {"x1": (a, "serial"), "x2": (b, "address"),
                                "sw3.example.com": (c, "name")})
+
+    def at(self, name, ip="10.20.0.9", vrf=None, **kw):
+        """A device with a management address and no serial number."""
+        d = self.device(name, **kw)
+        prefix, _new = Prefix.objects.get_or_create(
+            tenant=self.tenant, cidr="10.0.0.0/8", vrf=vrf)
+        d.primary_ip = IPAddress.objects.create(
+            tenant=self.tenant, ip_address=ip, assigned_device=d, prefix=prefix)
+        d.save()
+        return d
+
+    def router(self):
+        return DeviceType.objects.create(
+            tenant=self.tenant, name="ISR 4331", model="ISR 4331", part_number="ISR4331/K9",
+            manufacturer=self.maker)
+
+    def unclear(self, name, reason, device):
+        """Asked, never matched, and out of reach of a bulk or automatic accept."""
+        c = self.change(name)
+        self.assertEqual((c.kind, c.device, c.needs_choice), ("ambiguous", None, True))
+        self.assertEqual(c.detail["reason"], f"A device has this management address, but {reason}")
+        self.assertEqual(c.detail["candidates"], [str(device.pk)])
+        with self.assertRaises(NeedsChoice):
+            accept(c.pk, tenant=self.tenant)
+
+    def test_a_router_that_only_shares_the_address(self):
+        router = self.at("ESB01-RTR01", device_type=self.router())
+        for shape in ({"serialNumber": "S1"}, {"serialNumber": None}):
+            C.objects.all().delete()
+            self.fake.devices.clear()
+            self.fake.add("sw-aar-001", "", self.floor, managementIpAddress="10.20.0.9", **shape)
+            self.run_sync()
+            self.unclear("sw-aar-001", "another name and another type.", router)
+        CatalystConnection.objects.update(sync_mode="auto")
+        self.run_sync()
+        router.refresh_from_db()
+        self.assertEqual((router.name, router.serial_number), ("ESB01-RTR01", ""))
+
+    def test_a_stack_member_that_only_shares_the_address(self):
+        for name, kw, reason in (
+            ("ESB01-RTR01", {"device_type": self.router()}, "another name and another type."),
+            ("closet-9", {"device_type": self.type}, "another name."),
+        ):
+            Device.objects.all().delete()
+            IPAddress.objects.all().delete()
+            C.objects.all().delete()
+            d = self.at(name, **kw)
+            fake = self.controller()
+            fake.add("sw-aar-001", "A1,B2", self.floor, managementIpAddress="10.20.0.9",
+                     members=[member(1, "A1", role="MASTER"), member(2, "B2")])
+            self.run_sync(fake)
+            self.unclear("sw-aar-001-1", reason, d)
+            self.assertEqual(self.change("sw-aar-001-2").kind, "new")
+
+    def test_overlapping_addresses_at_two_sites(self):
+        north = Site.objects.create(tenant=self.tenant, name="North")
+        far = self.at("sw", device_type=self.type, site=north)
+        self.fake.add("other", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        self.unclear("other", "at another site.", far)
+        # A building that is still to become a site is another site too.
+        CatalystSiteMap.objects.update(site=None, create=True)
+        self.run_sync()
+        self.unclear("other", "at another site.", far)
+        # The one here is found by name, whoever has the address elsewhere.
+        CatalystSiteMap.objects.update(site=self.site, create=False)
+        here = self.device("other")
+        self.run_sync()
+        self.assertEqual((self.change("other").device,
+                          self.change("other").detail["matched_by"]), (here, "name"))
+
+    def test_the_same_address_in_another_vrf(self):
+        vrf = VRF.objects.create(tenant=self.tenant, name="Lab")
+        d = self.at("lab", vrf=vrf, device_type=self.type)
+        self.fake.add("sw", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        self.assertEqual(self.change("sw").kind, "new")  # not looked at outside the VRF
+        CatalystConnection.objects.update(vrf_mode="search")
+        self.run_sync()
+        self.unclear("sw", "in another VRF.", d)
+
+    def test_no_serial_but_the_name_agrees(self):
+        d = self.at("sw1")
+        self.fake.add("sw1.example.com", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        c = self.change("sw1.example.com")
+        self.assertEqual((c.device, c.detail["matched_by"]), (d, "address"))
+
+    def test_renamed_with_the_same_type_and_address(self):
+        d = self.at("old-name", device_type=self.type)
+        self.fake.add("new-name", None, self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        self.assertEqual((self.change("new-name").device,
+                          self.change("new-name").detail["matched_by"]), (d, "address"))
+        # Unless another device already has the new name.
+        self.device("new-name", site=Site.objects.create(tenant=self.tenant, name="North"))
+        self.run_sync()
+        self.assertEqual(self.change("new-name").kind, "ambiguous")
+
+    def test_a_mac_address_agrees_and_an_address_alone_does_not(self):
+        d = self.at("old-name")
+        self.fake.add("new-name", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        self.unclear("new-name", "nothing else agrees.", d)
+        Interface.objects.create(
+            device=d, name="Vlan1", mac_address=self.fake.devices[0]["macAddress"].upper())
+        self.run_sync()
+        self.assertEqual(self.change("new-name").device, d)
+
+    def test_a_local_copy_of_the_type_is_the_type(self):
+        copy = DeviceType.objects.create(
+            tenant=self.tenant, name="Ours", model="Ours", manufacturer=self.maker,
+            copied_from=self.type)
+        d = self.at("old-name", device_type=copy)
+        self.fake.add("new-name", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        c = self.change("new-name")
+        self.assertEqual(c.device, d)
+        self.assertNotIn("device_type", {e["field"] for e in c.detail["entries"]})
+
+    def test_an_unclear_one_can_be_added_as_new(self):
+        CatalystSiteMap.objects.update(site=None, create=True)
+        self.at("ESB01-RTR01", device_type=self.router(), site=None)
+        self.fake.add("sw", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        self.assertEqual(self.change("sw").kind, "ambiguous")
+        root = User.objects.create_superuser("root", password="x")
+        c = pick(self.change("sw").pk, None, tenant=self.tenant, user=root)
+        self.assertEqual((c.kind, c.needs_choice, c.detail["waits_for_name"]),
+                         ("new", False, "HQ"))
+        self.accept("HQ")
+        self.accept("sw")
+        d = Device.objects.get(name="sw")
+        self.assertEqual((d.site.name, d.primary_ip), ("HQ", None))
+        self.run_sync()
+        self.assertEqual(self.kinds(), {})
 
     def test_an_address_that_moved_on_is_no_match(self):
         Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/8")
@@ -904,6 +1042,23 @@ class ApiTests(Setup, APITestCase):
                              {"version": got["version"]}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(CatalystLink.objects.get().device, d)
+
+    def test_an_unclear_match_is_never_accepted_in_bulk(self):
+        d = self.device("ESB01-RTR01")
+        d.primary_ip = IPAddress.objects.create(
+            tenant=self.tenant, ip_address="10.20.0.9", assigned_device=d,
+            prefix=Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/8"))
+        d.save()
+        self.fake.add("sw", "S1", self.floor, managementIpAddress="10.20.0.9")
+        self.run_sync()
+        c = self.change("sw")
+        got = self.client.post("/api/catalyst-changes/accept-selected/",
+                               {"ids": [str(c.pk)]}, format="json").json()
+        self.assertEqual((got["accepted"], got["needs_choice"]), (0, 1))
+        self.assertFalse(CatalystLink.objects.exists())
+        got = self.client.post(f"/api/catalyst-changes/{c.pk}/pick/",
+                               {"device_id": None}, format="json").json()
+        self.assertEqual((got["kind"], got["site"]["name"]), ("new", "Aarhus"))
 
     def test_a_site_limited_user(self):
         north = Site.objects.create(tenant=self.tenant, name="North")

@@ -17,7 +17,9 @@ from api.models import (
     Cable,
     CableTermination,
     Device,
+    DeviceType,
     Interface,
+    InterfaceTemplate,
     IPAddress,
     Manufacturer,
     Prefix,
@@ -204,6 +206,20 @@ class ConflictTests(_TwoPeople):
             {"name": "ssh", "protocol_ports": shown, "description": "x"}, tag, url)
         self.assertEqual({k: v["changed"] for k, v in f.items()},
                          {"name": "theirs", "description": "yours"})
+
+    def test_a_link_the_type_never_answers_with_is_not_yours(self):
+        """A port template's form sends its device type, which no answer holds."""
+        maker = Manufacturer.objects.create(tenant=self.tenant, name="Moxa", slug="moxa")
+        dtype = DeviceType.objects.create(tenant=self.tenant, manufacturer=maker, model="M1")
+        t = InterfaceTemplate.objects.create(device_type=dtype, name="e1")
+        url = f"/api/interface-templates/{t.pk}/"
+        tag = self.tag(url=url)
+        self.assertNotIn("device_type", self.b.get(url).json())
+        self.patch(self.a, {"mgmt_only": True}, url=url)
+        _, _, f = self.conflict({"device_type_id": str(dtype.pk), "mgmt_only": False,
+                                 "description": "uplink"}, tag, url)
+        self.assertEqual({k: v["changed"] for k, v in f.items()},
+                         {"mgmt_only": "theirs", "description": "yours"})
 
     def test_a_time_without_its_seconds_is_not_yours(self):
         """A date and time field in a form drops the seconds."""

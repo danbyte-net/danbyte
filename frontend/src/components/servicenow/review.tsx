@@ -97,12 +97,15 @@ export function ServiceNowReview({
       if (r.accepted) toast.success(`Accepted ${r.accepted}.`)
       if (r.needs_choice)
         toast.warning(
-          `${plural(r.needs_choice, "record needs", "records need")} a choice.`
+          `${plural(r.needs_choice, "record needs", "records need")} a choice.`,
+          { action: show("Needs a choice") }
         )
       for (const f of r.failed.slice(0, 3))
         toast.error(`${f.name}: ${f.detail}`)
       if (r.failed.length > 3)
-        toast.error(`${r.failed.length - 3} more could not be accepted.`)
+        toast.error(`${r.failed.length - 3} more could not be accepted.`, {
+          action: show("Failed"),
+        })
       if (!r.accepted && !r.needs_choice && !r.failed.length)
         toast.info("Nothing to accept.")
     },
@@ -129,7 +132,16 @@ export function ServiceNowReview({
     rail,
     columns: wiredColumns,
     filteredRows,
+    restore,
   } = useTableFilters(columns, rows)
+  // Only the rows in one state, from a message that counts them.
+  const show = (state: string) => ({
+    label: "Show",
+    onClick: () => {
+      setSelected([])
+      restore({ what: [state] })
+    },
+  })
 
   return (
     <div className="space-y-3">

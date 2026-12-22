@@ -55,6 +55,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from .natural import natural
+from .pagination import by_cursor, refuse_ordering
 
 NONE = "__none__"
 #: Buckets one facet returns at most - most used first, the selected always.
@@ -971,6 +972,9 @@ class TableListMixin:
         return _catalog_sort(self.get_queryset_model(), column, self.get_serializer_class())
 
     def apply_table_ordering(self, qs):
+        if getattr(self, "action", None) == "list" and by_cursor(self.request):
+            refuse_ordering(self.request)
+            return qs
         raw = (self._params().get("ordering") or "").strip()
         if not raw:
             default = self.table_spec.default_sort
@@ -994,7 +998,8 @@ class TableListMixin:
     page_ids_first = True
 
     def paginate_queryset(self, queryset):
-        if not self.page_ids_first or getattr(self, "action", None) != "list":
+        if not self.page_ids_first or getattr(self, "action", None) != "list" \
+                or by_cursor(self.request):
             return super().paginate_queryset(queryset)
         rows = page_by_ids(queryset, super().paginate_queryset)
         # The paginator's page holds the rows rather than the ids it was cut

@@ -237,10 +237,13 @@ class _Counted:
 
 
 def _paginate(request, qs, rows):
+    from api.pagination import by_cursor
     from api.viewsets import StandardPagination
 
     pager = StandardPagination()
-    if isinstance(qs, _Counted):
+    if isinstance(qs, _Counted) and by_cursor(request):
+        page = pager.paginate_queryset(qs.qs, request)
+    elif isinstance(qs, _Counted):
         page = _counted_page(pager, request, qs)
     else:
         page = pager.paginate_queryset(qs, request)
