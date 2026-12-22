@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { toast } from "sonner"
 
 // What every drawing's Export menu shares - the topology map's
@@ -52,7 +53,7 @@ export function exportFileName(
 export function saveUrl(url: string, fileName: string) {
   const a = window.document.createElement("a")
   a.href = url
-  a.download = fileName
+  a.download = savedName(fileName)
   a.click()
 }
 

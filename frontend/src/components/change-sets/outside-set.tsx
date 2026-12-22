@@ -2,6 +2,7 @@ import { createContext, useContext } from "react"
 
 import {
   useCollectable,
+  useView,
   useWorkingSet,
   whyOutside,
   whyPageOutside,
@@ -30,7 +31,8 @@ export function OutsideSet({
   children: (blocked: boolean) => React.ReactNode
 }) {
   const set = useWorkingSet()
-  if (!set) return children(false)
+  const view = useView()
+  if (!set && !view?.readOnly) return children(false)
   return (
     <Tooltip>
       {/* A disabled control hears no pointer, so the wrapper does. */}
@@ -62,9 +64,10 @@ export function OfType({
  * by the part of the page this is in - or null. */
 export function useOutside(to?: string): string | null {
   const set = useWorkingSet()
+  const view = useView()
   useCollectable()
   const type = useContext(OutsideType)
-  if (!set) return null
+  if (!set && !view?.readOnly) return null
   if (to) return whyPageOutside(to)
   return type ? whyOutside(type) : whyPageOutside(window.location.pathname)
 }

@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     "drf_spectacular_sidecar",  # local Swagger UI / ReDoc assets (airgapped-safe)
     "django_filters",
     "corsheaders",
+    # Before django_rq: its rqworker-pool command takes django-rq's place.
+    "jobs.apps.JobsConfig",
     "django_rq",
     "taggit",
     # Local apps
@@ -81,7 +83,6 @@ INSTALLED_APPS = [
     "planning.apps.PlanningConfig",
     "deliveries.apps.DeliveriesConfig",
     "blueprints.apps.BlueprintsConfig",
-    "jobs.apps.JobsConfig",
     "backups.apps.BackupsConfig",
     "scripting.apps.ScriptingConfig",
     "agents.apps.AgentsConfig",
@@ -212,6 +213,8 @@ MIDDLEWARE = [
     # A list says which query parameters it ignored, or answers 400 in strict
     # mode (core/query_params.py).
     "core.middleware.UnknownQueryParamsMiddleware",
+    # A read that asks for live data plus a change set gets exactly that.
+    "planning.viewing.ViewMiddleware",
     # A write by a token that may only propose goes into a change set of its own,
     # or is refused. Before the next one: it decides which set.
     "planning.proposing.ProposeMiddleware",

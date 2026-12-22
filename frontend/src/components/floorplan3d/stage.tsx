@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useEffect, useLayoutEffect, useMemo, useState } from "react"
 import type { ComponentProps, MutableRefObject, ReactNode } from "react"
 import { Canvas, useThree } from "@react-three/fiber"
@@ -406,7 +407,7 @@ export function downloadStagePng(
     if (!url) throw new Error("No canvas to read")
     const a = document.createElement("a")
     a.href = url
-    a.download = fileName
+    a.download = savedName(fileName)
     a.click()
   } catch {
     toast.error("Couldn't make the PNG")

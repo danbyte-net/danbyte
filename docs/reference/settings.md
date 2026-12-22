@@ -150,6 +150,7 @@ from these variables (`danbyte/redis_conf.py`):
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | The server when neither of the above is set. |
 | `REDIS_USERNAME` | - | An ACL user (Redis 6+). Without it the password is the `default` user's (`requirepass`). |
 | `REDIS_PASSWORD` | - | The password. Unset: no `AUTH`, as before. |
+| `RQ_WORKERS` | `8` (Docker: `4`) | Worker processes. A quarter of them, at least one from two workers up, never takes background work; see [Jobs](../features/jobs.md#workers-that-are-kept-free). **Settings → Updates → Services** sets it on a systemd install. |
 | `RQ_REDIS_DB` | `0` | The database the job queues use; a second install on the same Redis picks a spare one. |
 
 **Which wins.** The server comes from `REDIS_URL`, else `REDIS_SOCKET`, else
@@ -459,7 +460,7 @@ loop steps, output joins); no thread or signal is used.
 ## PDF reports (`DANBYTE_REPORT_JOB_TIMEOUT`)
 
 A [PDF report](../features/reports.md) too large to render within a request
-renders in the background, as a job on the `low` queue.
+renders in the background, as a job on the `default` queue.
 `DANBYTE_REPORT_JOB_TIMEOUT` is that render's deadline in seconds (default
 `300`); a report estimated past about 70% of it is refused.
 `DANBYTE_REPORT_JOB_KEEP` is how long the finished PDF is kept for the user

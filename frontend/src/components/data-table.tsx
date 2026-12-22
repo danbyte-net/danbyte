@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useSetMarks } from "@/lib/change-set"
 import { cn } from "@/lib/utils"
 import { useDateFormat } from "@/lib/datetime"
 import {
@@ -323,6 +324,7 @@ export function DataTable<T>({
   autoColumns,
   pinnable = true,
 }: DataTableProps<T>) {
+  const setMark = useSetMarks()
   const pagerWords = useContext(PagerWords)
   const [localSorting, setLocalSorting] = useState<SortingState>([])
   const sorting = serverSorting ? serverSorting.sorting : localSorting
@@ -1389,6 +1391,9 @@ export function DataTable<T>({
                   <TableRow
                     key={row.id}
                     data-state={row.getIsSelected() ? "selected" : undefined}
+                    data-set-mark={setMark(
+                      (row.original as { id?: unknown } | null)?.id
+                    )}
                     className={cn(
                       rowClassName?.(row.original as T),
                       onRowClick && "cursor-pointer"

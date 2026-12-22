@@ -100,7 +100,7 @@ class RedisConf:
     def cache(self) -> dict:
         """``CACHES["default"]`` for django-redis."""
         return {
-            "BACKEND": "django_redis.cache.RedisCache",
+            "BACKEND": "core.looking.SharedCache",
             "LOCATION": self.url(),
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",

@@ -12,6 +12,7 @@ import {
   whyOutside,
   whyPageOutside,
   setMade,
+  showLiveData,
   workIn,
 } from "./change-set"
 import { CHANGE_SET_HEADER } from "./change-set-request"
@@ -67,6 +68,7 @@ describe("what a request says while working in a change set", () => {
 
   it("asks for the set's objects in pickers, on forms and by id", async () => {
     workIn(SET)
+    showLiveData(true)
     setMade(SET.id, { [NEW]: "c1" })
     await api("/api/sites/?picker=1")
     expect(named()).toBe(SET.id)

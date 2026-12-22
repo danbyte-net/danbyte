@@ -809,7 +809,7 @@ class BackgroundTests(_Report):
         queue = _Queue()
         r = self.post({"filters": {}, "options": {"title": "All switches"}}, queue)
         self.assertEqual(r.status_code, 202, r.content)
-        self.assertEqual(queue.name, "low")
+        self.assertEqual(queue.name, "default")
         job = r.json()
         self.assertEqual(job["state"], "queued")
         self.assertTrue(job["status"].startswith("/api/devices/report/job/"))

@@ -33,6 +33,8 @@ nightly search-reindex unit (and the end of every upgrade) runs it too.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import threading
 from collections.abc import Callable, Iterable
@@ -42,7 +44,7 @@ from dataclasses import dataclass
 from django.db import connection, transaction
 from django.utils import timezone
 
-from core import batch_memo
+from core import batch_memo, looking
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +100,8 @@ def _kind(name: str) -> Kind:
 
 
 _local = threading.local()
+_heard: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "list_summary_marks", default=None)
 
 
 @contextmanager
@@ -132,6 +136,8 @@ def touch(kind: str, tenant_id, keys: Iterable) -> None:
     if buf is not None:
         buf.setdefault((kind, tenant_id), set()).update(wanted)
         return
+    if (heard := _heard.get()) is not None:
+        heard.setdefault((kind, str(tenant_id)), set()).update(k[:64] for k in wanted)
     ListSummaryDirty.objects.bulk_create(
         [ListSummaryDirty(tenant_id=tenant_id, kind=kind, key=k[:64]) for k in sorted(wanted)],
         ignore_conflicts=True, batch_size=2000,
@@ -152,6 +158,9 @@ def touch_query(kind: str, tenant_id, keys_qs) -> None:
         sql, params = keys_qs.query.sql_with_params()
     except EmptyResultSet:
         return
+    if (heard := _heard.get()) is not None:
+        heard.setdefault((kind, str(tenant_id)), set()).update(
+            str(k)[:64] for k in keys_qs if k not in (None, ""))
     table = connection.ops.quote_name(ListSummaryDirty._meta.db_table)
     with connection.cursor() as cur:
         cur.execute(
@@ -204,6 +213,25 @@ def flush(kind: str, tenant, limit: int | None = None) -> int:
         if len(marks) < size:
             break
     return done
+
+
+@contextlib.contextmanager
+def hearing():
+    """``{(kind, tenant id): keys}`` of what the block marks, also of what was
+    marked already. For a trial that needs the rows of its own changes, and
+    must not pay for the tenant's other marks."""
+    heard: dict = {}
+    token = _heard.set(heard)
+    try:
+        yield heard
+    finally:
+        _heard.reset(token)
+
+
+def refresh_heard(kind: str, tenant, heard: dict) -> None:
+    keys = sorted(heard.get((kind, str(tenant.pk)), ()))
+    for at in range(0, len(keys), FLUSH_BATCH):
+        _kind(kind).refresh(tenant, keys[at:at + FLUSH_BATCH])
 
 
 # ─── builds ──────────────────────────────────────────────────────────────────
@@ -260,6 +288,10 @@ def ensure(kind: str, tenant) -> dict:
     to :data:`READ_FLUSH` marks, builds a small tenant on the spot, queues
     the build of a big one. ``{"building": bool, "updating": bool}``."""
     building = not is_built(kind, tenant)
+    if looking.active():  # it reads what is there, with the change set's
+        if building:  # nothing is there: live, which builds it
+            raise looking.NotHere(f"The {kind} summary is not built yet.")
+        return {"building": building, "updating": pending(kind, tenant.pk) > 0}
     if building and _kind(kind).small(tenant):
         build(kind, tenant, restart=True)
         building = False

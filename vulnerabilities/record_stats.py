@@ -88,11 +88,13 @@ def compute(tenant_id, cve_ids: Iterable | None = None, *, match_model=None):
     return stats, groups
 
 
-def refresh(tenant_id, cve_ids: Iterable | None = None, *, models=None) -> int:
+def refresh(tenant_id, cve_ids: Iterable | None = None, *, models=None,
+            hosts: dict | None = None) -> int:
     """Bring the tenant's rows (of ``cve_ids`` only, when given) in line
     with the matches; only rows that differ are written. Returns how many
     rows were written or deleted. The caller holds the tenant's recompute
     lock (``matching._lock``) or runs in one transaction with the writes.
+    ``hosts``: the only hosts whose matches were written, when known.
     ``models``: ``(match, stat, group)`` models for a migration."""
     from .models import VulnerabilityMatch, VulnerabilityMatchGroup, VulnerabilityRecordStat
 
@@ -147,7 +149,7 @@ def refresh(tenant_id, cve_ids: Iterable | None = None, *, models=None) -> int:
         # older than their table refreshes only these.
         from . import host_stats
 
-        written += host_stats.refresh(tenant_id, cve_ids)
+        written += host_stats.refresh(tenant_id, cve_ids, hosts=hosts)
     return written
 
 

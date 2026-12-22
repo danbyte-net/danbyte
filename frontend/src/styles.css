@@ -252,6 +252,19 @@
     }
   }
 
+  /* What a change set does, on a page that shows it (lib/change-set.ts
+     useSetMarks): one mark in every list, rack, map and plan. */
+  [data-set-mark] {
+    outline: 2px solid var(--color-amber-500);
+    outline-offset: -1px;
+  }
+  tr[data-set-mark] {
+    outline: none;
+  }
+  tr[data-set-mark] > td:first-child {
+    box-shadow: inset 2px 0 0 var(--color-amber-500);
+  }
+
   /* Pinned columns (DataTable, lib/column-pins.ts). A stuck body cell is
      opaque - the page background with the row's own tint laid over it, the
      same stripe / hover / selected tint the row has - so cells scrolling

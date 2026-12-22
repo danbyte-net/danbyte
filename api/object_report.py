@@ -2229,7 +2229,7 @@ def start_job(request, rt: ReportType, tenant, data: dict, seconds: float) -> Re
         return detail("The report could not be queued. Try again in a minute.", 503)
     auth = request.auth
     try:
-        django_rq.get_queue("low").enqueue(
+        django_rq.get_queue("default").enqueue(
             run_report_job,
             token,
             rt.slug,

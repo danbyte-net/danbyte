@@ -1524,6 +1524,10 @@ class TenantSettings(TimestampedModel):
 
     @classmethod
     def for_tenant(cls, tenant) -> "TenantSettings":
+        from . import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(tenant=tenant).first() or cls(tenant=tenant)
         obj, _ = cls.objects.get_or_create(tenant=tenant)
         return obj
 
@@ -1574,6 +1578,10 @@ class SiteSettings(TimestampedModel):
 
     @classmethod
     def for_site(cls, site) -> "SiteSettings":
+        from . import looking
+
+        if looking.active():  # a read that must not write
+            return cls.objects.filter(site=site).first() or cls(site=site)
         obj, _ = cls.objects.get_or_create(site=site)
         return obj
 

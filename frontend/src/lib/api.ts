@@ -6,8 +6,12 @@
 // compile time.
 import {
   CHANGE_SET_HEADER,
+  VIEW_HEADER,
+  assertLiveFile,
   changeSetFor,
   noteAnswer,
+  noteView,
+  viewFor,
 } from "./change-set-request"
 // The faceplate doc types live beside their algorithms in faceplate-layout.ts.
 import type { RackMountBlock, RackMountInfo } from "./rack-mount"
@@ -115,9 +119,13 @@ export async function apiStatus<T>(
   // Working in a change set: a write goes there, not live.
   const changeSet = changeSetFor(path, !!isMutation)
   if (changeSet) headers.set(CHANGE_SET_HEADER, changeSet)
+  // Pages that show the set's changes as if they were live.
+  const view = viewFor(path, !!isMutation)
+  if (view) headers.set(VIEW_HEADER, view)
   const res = isMutation
     ? await fetch(path, { credentials: "include", ...init, headers })
     : await fetchRead(path, { credentials: "include", ...init, headers })
+  noteView((res.headers as Headers | undefined)?.get(VIEW_HEADER))
   // Skip the global handler ONLY for the /api/me/ auth probe - a 401 there is
   // the normal "logged out" signal, not a session that just expired. Match the
   // exact path (query string stripped); `includes("/api/me")` wrongly swallowed
@@ -219,6 +227,7 @@ async function apiErrorOf(res: Response, path: string): Promise<ApiError> {
 /** A file's own bytes as text, for previewing what an endpoint serves as a
  * download (a script run's CSV, say). `api()` always parses JSON. */
 export async function apiText(path: string): Promise<string> {
+  assertLiveFile()
   const res = await fetch(path, {
     credentials: "include",
     headers: { Accept: "text/plain, */*" },
@@ -13251,6 +13260,23 @@ export interface RuleChecks {
   may_override?: boolean
 }
 
+/** What two change sets both change (`/api/change-sets/<id>/compare/`). */
+export interface ChangeSetCompare {
+  with: { id: string; name: string }
+  objects: {
+    object_type: string
+    object_id: string
+    name: string
+    here: "update" | "delete"
+    there: "update" | "delete"
+    /** The fields both change. */
+    fields: { name: string; label: string }[]
+    /** Merging both ends in a conflict. */
+    clash: boolean
+  }[]
+  hidden: number
+}
+
 export interface ChangeSetChanges {
   changes: ChangeSetChange[]
   /** Changes on objects the reader can't see. */
@@ -13303,6 +13329,8 @@ export interface ChangeSetChanges {
     state: BackgroundRun["state"]
   } | null
   events: ChangeSetEvent[]
+  /** Other open sets that change objects this one changes too. */
+  others: { id: string; name: string; objects: number }[]
 }
 
 export interface ChangeSetEvent {
@@ -14799,6 +14827,7 @@ export async function ioExportFile(
   slug: string,
   opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> }
 ): Promise<{ blob: Blob; filename: string } | { run: BackgroundRun }> {
+  assertLiveFile()
   const path = `/api/io/${slug}/export/`
   const filter = Object.fromEntries(
     Object.entries(opts.filter ?? {}).filter(([, v]) => v)
@@ -14854,6 +14883,7 @@ export function sbomUrl(filter: SbomFilter = {}): string {
 export async function sbomFile(
   filter: SbomFilter
 ): Promise<{ blob: Blob; filename: string }> {
+  assertLiveFile()
   const path = "/api/sbom/"
   const res = await fetch(path, {
     method: "POST",
@@ -15320,7 +15350,13 @@ export interface EditConflictBody {
 // ---- Background jobs (RQ queue admin) -------------------------------------
 
 export type JobState =
-  "queued" | "started" | "deferred" | "scheduled" | "finished" | "failed"
+  | "queued"
+  | "rate_limited"
+  | "started"
+  | "deferred"
+  | "scheduled"
+  | "finished"
+  | "failed"
 
 // ─── NetBox import (GET/POST /api/netbox-import/) ───────────────────────────
 export interface NetBoxTestResult {
@@ -15404,7 +15440,10 @@ export interface JobWorker {
   pid: number | null
   state: string
   queues: string[]
+  /** Never takes the background queues. */
+  reserved: boolean
   current_job_id: string | null
+  current_job: string | null
   successful_jobs: number | null
   failed_jobs: number | null
   last_heartbeat: string | null

@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useMemo, useRef, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { Link } from "@tanstack/react-router"
@@ -118,7 +119,7 @@ function SnmpSensorCatalogPage() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = "danbyte-snmp-sensors.json"
+      a.download = savedName("danbyte-snmp-sensors.json")
       a.click()
       URL.revokeObjectURL(url)
       toast.success(

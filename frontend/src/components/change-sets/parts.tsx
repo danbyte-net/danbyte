@@ -73,15 +73,25 @@ export function invalidateChangeSets(qc: QueryClient): void {
 /** Start or stop working in a set. Lists and pickers read before the switch
  * hold the other side's answers, so all of them are read again. */
 export function useWorkIn() {
-  const qc = useQueryClient()
+  const refresh = useFreshPages()
   return (set: { id: string; name: string } | null) => {
     workIn(set ? { id: set.id, name: set.name } : null)
-    qc.removeQueries({ type: "inactive", predicate: isData })
-    void qc.invalidateQueries({ predicate: isData })
+    refresh()
   }
 }
 
-const isData = (q: { queryKey: readonly unknown[] }) =>
+/** After what the pages show has changed. The open page starts over, so no
+ * number of the other side stays on it while the new ones come. */
+export function useFreshPages() {
+  const qc = useQueryClient()
+  return () => {
+    qc.removeQueries({ type: "inactive", predicate: isData })
+    void qc.resetQueries({ predicate: isData })
+  }
+}
+
+/** All but what is about the person or the app itself. */
+export const isData = (q: { queryKey: readonly unknown[] }) =>
   q.queryKey[0] !== "me" && q.queryKey[0] !== "change-set-types"
 
 /** Name a new set and start working in it, or edit one's name and text. */

@@ -1,4 +1,5 @@
 import "@xyflow/react/dist/style.css"
+import { useSetMarks } from "@/lib/change-set"
 import {
   forwardRef,
   useCallback,
@@ -1673,7 +1674,8 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
   // Built off the main thread, the search dims here (the in-place build
   // dims in the build).
   const searchSet = offThread ? (matchedIds ?? null) : null
-  const shownNodes = useMemo(() => {
+  const setMark = useSetMarks()
+  const markedNodes = useMemo(() => {
     if (!spotSet && !monitor && !searchSet && !impact) return nodes
     const memo = monMemo.current
     return nodes.map((n) => {
@@ -1711,6 +1713,16 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
         : { ...out, data: { ...out.data, dimmed: true } }
     })
   }, [nodes, spotSet, monitor, searchSet, impact])
+  // What the change set on show adds or changes.
+  const shownNodes = useMemo(() => {
+    if (!markedNodes.some((n) => setMark(markedId(n)))) return markedNodes
+    return markedNodes.map((n) => {
+      const mark = setMark(markedId(n))
+      return mark
+        ? { ...n, domAttributes: { ...n.domAttributes, "data-set-mark": mark } }
+        : n
+    })
+  }, [markedNodes, setMark])
   // Built off the main thread, a newly focused card is selected here (the
   // in-place build selects it).
   useEffect(() => {
@@ -2862,3 +2874,8 @@ export const TopologyCanvas = forwardRef<CanvasHandle, TopologyCanvasProps>(
     )
   }
 )
+
+/** The object behind a card. */
+function markedId(n: Node): string | undefined {
+  return (n.data as { device_id?: string }).device_id
+}
