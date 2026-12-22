@@ -92,22 +92,25 @@ def prune_mac_sightings(now=None) -> dict:
     from core.models import Tenant
 
     from .mac_tables import MAC_SETTING_DEFAULTS
-    from .models import ArpSighting, MacSighting, MonitoringSettings
+    from .models import ArpSighting, MacSighting, MonitoringSettings, NetworkNeighbor
 
     now = now or timezone.now()
     days_by_tenant = dict(
         MonitoringSettings.objects.values_list("tenant_id", "mac_retention_days")
     )
     default_days = MAC_SETTING_DEFAULTS["mac_retention_days"]
-    out = {"mac_closed": 0, "mac_deleted": 0, "arp_closed": 0, "arp_deleted": 0}
+    out = {"mac_closed": 0, "mac_deleted": 0, "arp_closed": 0, "arp_deleted": 0,
+           "neighbor_closed": 0, "neighbor_deleted": 0}
     for tenant_id in Tenant.objects.values_list("pk", flat=True):
         days = max(1, int(days_by_tenant.get(tenant_id) or default_days))
         cutoff = now - timedelta(days=days)
-        for model, key in ((MacSighting, "mac"), (ArpSighting, "arp")):
+        for model, key in ((MacSighting, "mac"), (ArpSighting, "arp"),
+                           (NetworkNeighbor, "neighbor")):
             out[f"{key}_closed"] += _close_unseen(model, tenant_id, cutoff)
-            out[f"{key}_deleted"] += _prune_older_than(
-                model, "gone_at", cutoff, qs=model.objects.filter(tenant_id=tenant_id)
-            )
+            qs = model.objects.filter(tenant_id=tenant_id)
+            if model is NetworkNeighbor:
+                qs = qs.filter(ignored=False)  # ignored stays ignored
+            out[f"{key}_deleted"] += _prune_older_than(model, "gone_at", cutoff, qs=qs)
     return out
 
 

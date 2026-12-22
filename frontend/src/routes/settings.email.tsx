@@ -13,7 +13,7 @@ import { openingScope } from "@/lib/settings-catalog"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Field, FormCombobox } from "@/components/forms"
+import { Field, FormCombobox, useFieldErrors } from "@/components/forms"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { QueryError } from "@/components/query-error"
 import {
@@ -93,7 +93,7 @@ function EmailPage() {
 /* ── deployment ──────────────────────────────────────────────────────── */
 
 function DeploymentEmail() {
-  const { data, save, savingKey } = useDeploymentSettings()
+  const { data, save, savingKey, fieldErrors } = useDeploymentSettings()
   const [password, setPassword] = useState("")
   const [form, setForm] = useState<typeof data>(undefined)
 
@@ -143,6 +143,7 @@ function DeploymentEmail() {
             onChange={(k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))}
             password={password}
             onPasswordChange={setPassword}
+            passwordError={fieldErrors.smtp_password}
           />
         </SettingsCard>
 
@@ -258,6 +259,7 @@ function TenantEmail() {
     if (q.data) setForm(q.data)
   }, [q.data])
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<TenantSettings>("/api/tenant-settings/", {
@@ -276,10 +278,14 @@ function TenantEmail() {
     onSuccess: (data) => {
       setForm(data)
       setPassword("")
+      reset()
       qc.setQueryData(["tenant-settings"], data)
       toast.success("Tenant email saved")
     },
-    onError: (err) => apiErrorToast(err),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   if (q.isError) return <QueryError error={q.error} />
@@ -313,6 +319,7 @@ function TenantEmail() {
           onChange={(k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))}
           password={password}
           onPasswordChange={setPassword}
+          passwordError={fieldErrors.smtp_password}
         />
       </SettingsCard>
 
@@ -359,6 +366,7 @@ function SiteEmail() {
     setPassword("")
   }, [q.data])
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<SiteSettingsPayload>(`/api/sites/${siteId}/settings/`, {
@@ -377,10 +385,14 @@ function SiteEmail() {
     onSuccess: (data) => {
       setForm(data)
       setPassword("")
+      reset()
       qc.setQueryData(["site-settings", siteId], data)
       toast.success(`Saved email for ${data.site.name}`)
     },
-    onError: (err) => apiErrorToast(err),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   if (sites.length === 0)
@@ -437,6 +449,7 @@ function SiteEmail() {
               onChange={(k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))}
               password={password}
               onPasswordChange={setPassword}
+              passwordError={fieldErrors.smtp_password}
             />
           </SettingsCard>
 

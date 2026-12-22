@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
+from core.stored_secret import MOVED, moved, origin, require_again
 
 from . import status as st
 from .models import (
@@ -24,11 +25,6 @@ from .models import (
 
 def _host(url: str) -> str:
     return (urlparse(url or "").hostname or "").lower()
-
-
-def _origin(url: str) -> tuple:
-    p = urlparse(url or "")
-    return (p.scheme, (p.hostname or "").lower(), p.port)
 
 
 def _clean_url(value: str, what: str) -> str:
@@ -262,8 +258,15 @@ class PrtgConnectionSerializer(TenantScopedModelSerializer):
             # A stored key is for the server it was typed for. Moving the URL
             # to another origin without retyping it would hand the key to
             # whatever answers there - so it is dropped instead.
-            if "url" in attrs and _origin(attrs["url"]) != _origin(self.instance.url):
+            if moved(self.instance, attrs, urls=("url",)):
                 creds.pop("api_key", None)
+            stored = creds.get("api_key")
+            if stored and v2 and origin(v2) != origin(self.instance.v2_base):
+                raise serializers.ValidationError({"api_key": MOVED})
+            require_again(
+                "api_key", self.instance, attrs, given=None, stored=stored,
+                checks=("verify_tls",),
+            )
         attrs["credentials"] = creds
         return attrs
 

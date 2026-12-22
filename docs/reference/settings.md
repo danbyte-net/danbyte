@@ -817,6 +817,28 @@ credential Danbyte keeps in its own database:
 It is also the secret [backup archives](../getting-started/backup-restore.md#the-key-rule)
 are encrypted under. `DJANGO_SECRET_KEY` (sessions, signed tokens) is separate.
 
+### A stored secret stays with its server
+
+An edit form leaves the secret blank to keep the stored one. That holds only
+while the connection keeps its address. The API answers 400 on the secret's
+field, and the form asks for it again, when an edit
+
+- changes the host, the port or the scheme;
+- turns certificate checks off;
+- turns encryption off (WinRM *Use TLS*, mail *Security*, LDAP *StartTLS*).
+
+The path of a URL may change freely. This covers Windows servers,
+virtualization sources, ServiceNow, Zabbix, PRTG, Oxidized, webhook headers,
+automation targets, SSH Outposts with a password, BMC endpoints, the mail
+servers and directories of the deployment, a tenant and a site, single sign-on
+providers, the secret stores, the assistant's model, the NVD mirror and SFTP
+backup targets with a password. PRTG and Oxidized drop the stored secret
+instead when the server moves. So does a mail server or a directory that is
+moved and no longer has a login.
+
+Secrets that only sign are not sent and need no retyping: a webhook's signing
+secret, S3 keys and SSH private keys.
+
 ### Rotating the monitoring key
 
 `MONITORING_SECRET_KEY` takes a comma-separated list, newest first. New values

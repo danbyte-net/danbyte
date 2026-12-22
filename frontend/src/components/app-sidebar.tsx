@@ -1362,6 +1362,12 @@ export const sections: NavSection[] = [
             objectType: "inventoryprofile",
             integration: ["discovery"],
           },
+          {
+            title: "Neighbours",
+            url: "/neighbours",
+            icon: Waypoints,
+            objectType: "device",
+          },
         ],
       },
       {

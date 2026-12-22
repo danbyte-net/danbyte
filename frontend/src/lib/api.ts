@@ -5799,6 +5799,7 @@ export interface TopoNode {
     | "rear_port"
     | "group"
     | "provider_network"
+    | "unknown_neighbor"
   data: {
     name: string
     device_id?: string
@@ -5922,6 +5923,32 @@ export interface TopoCircuitEnd {
 }
 
 /** A provider network node's data (#466): the hub its circuits meet at. */
+/** An undocumented neighbour on the map (#581): one box, or a switch's many
+ * as one card. */
+export interface TopoUnknownNeighborData {
+  kind: "unknown_neighbor"
+  name: string
+  count: number
+  kinds: { kind: KnownNeighbor["kind"]; count: number }[]
+  neighbors: Pick<
+    KnownNeighbor,
+    | "id"
+    | "label"
+    | "address"
+    | "mac"
+    | "vendor"
+    | "remote_port"
+    | "platform"
+    | "kind"
+    | "kind_label"
+    | "port_name"
+    | "device"
+    | "state"
+    | "last_seen"
+  >[]
+  dimmed?: boolean
+}
+
 export interface TopoProviderNetworkData {
   kind: "provider_network"
   provider_network_id: string
@@ -6170,6 +6197,9 @@ export interface GhostEdgeData {
   local_port: string
   remote_port: string
   pairs: { a: string; b: string }[]
+  /** The other end is an undocumented neighbour's card, not a device. */
+  neighbor?: boolean
+  target_node?: string
 }
 
 export interface DevicePathRun {
@@ -11828,9 +11858,79 @@ type SnmpDriftItemShape =
  * something other than the device itself said it. */
 export type SnmpDriftItem = SnmpDriftItemShape & { source?: string }
 
+/** Which device a neighbour is: none, more than one fits, one, or one the
+ * reader may not view. */
+export type NeighborState = "unknown" | "ambiguous" | "known" | "hidden"
+
+interface NeighborBase {
+  id: string
+  /** The switch that reports it and its port. */
+  device: { id: string; name: string }
+  interface: { id: string; name: string } | null
+  port_name: string
+  first_seen: string
+  last_seen: string
+  gone_at: string | null
+  ignored: boolean
+}
+
+export interface KnownNeighbor extends NeighborBase {
+  state: "unknown" | "ambiguous" | "known"
+  /** Its name, else its address or MAC. */
+  label: string
+  name: string
+  mac: string
+  vendor: MacVendor | null
+  address: string | null
+  addresses: string[]
+  remote_port: string
+  platform: string
+  serial: string
+  description: string
+  capabilities: string[]
+  kind: "switch" | "ap" | "phone" | "other"
+  kind_label: string
+  protocols: ("lldp" | "cdp")[]
+  matched_device: { id: string; name: string } | null
+  matched_by: "" | "mac" | "address" | "name" | "user"
+  candidates: { id: string; name: string }[]
+}
+
+/** One neighbour on one port (`GET /api/monitoring/neighbors/`, #581). A
+ * hidden one is a device the reader can't view: its port, and no more. */
+export type Neighbor = KnownNeighbor | (NeighborBase & { state: "hidden" })
+
+export interface NeighborPage {
+  count: number
+  page: number
+  page_size: number
+  num_pages: number
+  results: Neighbor[]
+}
+
+/** What the device form starts from. */
+export interface NeighborPrefill {
+  name: string
+  site_id: string | null
+  device_type_id: string | null
+  serial: string
+  address: string
+  address_note: string
+  local_port: { name: string; exists: boolean }
+  port: string
+  cable: boolean
+  cable_note: string
+}
+
+export type NeighborDetail = Neighbor & { prefill?: NeighborPrefill }
+
 export interface SnmpNeighbor {
   local_port: string
   remote_device: string
+  state?: NeighborState
+  matched_device?: { id: string; name: string } | null
+  /** The row that remembers it, once a poll has stored one. */
+  neighbor_id?: string | null
   remote_port: string
   /** The local port as an ifIndex, from an agent that resolved it (#284). */
   local_if_index?: string

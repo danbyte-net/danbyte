@@ -82,7 +82,7 @@ function storedValue(
 }
 
 function SecretStoreCard() {
-  const { data, save, savingKey } = useDeploymentSettings()
+  const { data, save, savingKey, fieldErrors } = useDeploymentSettings()
   const providers = useQuery({
     queryKey: ["secret-store-providers"],
     queryFn: () =>
@@ -221,6 +221,7 @@ function SecretStoreCard() {
                 value={typeof v === "string" ? v : ""}
                 onChange={(t) => setValue(f.name, t)}
                 type={f.type === "password" ? "password" : undefined}
+                error={fieldErrors[f.name]}
                 hint={
                   f.type === "password" && isSet
                     ? "set - blank keeps current"

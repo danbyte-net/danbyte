@@ -29,11 +29,13 @@ export function SmtpFields({
   onChange,
   password,
   onPasswordChange,
+  passwordError,
 }: {
   value: SmtpValues
   onChange: <K extends keyof SmtpValues>(key: K, v: SmtpValues[K]) => void
   password: string
   onPasswordChange: (v: string) => void
+  passwordError?: string
 }) {
   return (
     <div className="space-y-4">
@@ -85,6 +87,7 @@ export function SmtpFields({
         </Field>
         <Field
           label="Password"
+          error={passwordError}
           hint={
             value.smtp_password_set ? "saved - leave blank to keep" : undefined
           }

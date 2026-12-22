@@ -1,3 +1,4 @@
+import { HIDDEN_NEIGHBOR } from "@/components/columns/neighbor-columns"
 import { useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
@@ -56,7 +57,8 @@ export function VmSnmpCard({ vmId }: { vmId: string }) {
     const ips = new Map<string, string>()
     for (const i of nics.data?.results ?? []) {
       byName.set(i.name.toLowerCase(), { id: i.id, name: i.name })
-      if (i.snmp_name) byName.set(i.snmp_name.toLowerCase(), { id: i.id, name: i.name })
+      if (i.snmp_name)
+        byName.set(i.snmp_name.toLowerCase(), { id: i.id, name: i.name })
       for (const ip of i.ip_addresses) ips.set(ip.ip_address, ip.id)
     }
     return { ifaceByName: byName, ipIdByAddr: ips }
@@ -267,12 +269,15 @@ export function VmSnmpCard({ vmId }: { vmId: string }) {
       {state.neighbors.length > 0 && (
         <section>
           <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
-            LLDP neighbours
+            Neighbours
           </h2>
           <ul className="space-y-1 text-xs">
             {state.neighbors.map((n, i) => (
               <li key={i} className="font-mono">
-                {n.local_port} → {n.remote_device} ({n.remote_port})
+                {n.local_port} →{" "}
+                {n.state === "hidden"
+                  ? HIDDEN_NEIGHBOR
+                  : `${n.remote_device} (${n.remote_port})`}
               </li>
             ))}
           </ul>

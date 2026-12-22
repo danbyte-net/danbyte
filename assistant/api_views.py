@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_deployment
 from core.models import DeploymentSettings
+from core.stored_secret import MOVED, origin, require_again
 from integrations.toggles import integration_enabled
 
 from . import providers
@@ -135,6 +136,7 @@ def assistant_connection(request):
         ser.is_valid(raise_exception=True)
         data = dict(ser.validated_data)
         key = data.pop("ai_api_key", None)
+        _require_key_again(dep, data, key)
         if key:  # blank leaves the stored key alone
             dep.secrets = {**(dep.secrets or {}), "ai_api_key": key}
         for field, value in data.items():
@@ -142,6 +144,26 @@ def assistant_connection(request):
         dep.save()
         dep = DeploymentSettings.load()
     return Response(_connection_payload(dep))
+
+
+def _require_key_again(dep, data, key) -> None:
+    """A stored key is for the service it was typed for. Another provider or
+    another address needs it again, and so does turning certificate checks off."""
+    def address(provider, base):
+        return provider, origin((base or "").strip() or providers.DEFAULT_BASE_URLS.get(provider, ""))
+
+    stored = (dep.secrets or {}).get("ai_api_key")
+    if key or not stored:
+        return
+    provider = data.get("ai_provider", dep.ai_provider)
+    now = address(provider, data.get("ai_base_url", dep.ai_base_url))
+    if now != address(dep.ai_provider, dep.ai_base_url):
+        if provider in ("", "local"):
+            # A local model needs no key: forget it instead of asking.
+            dep.secrets = {k: v for k, v in dep.secrets.items() if k != "ai_api_key"}
+            return
+        raise serializers.ValidationError({"ai_api_key": MOVED})
+    require_again("ai_api_key", dep, data, given=key, stored=stored, checks=("ai_verify_tls",))
 
 
 def _connection_payload(dep) -> dict:

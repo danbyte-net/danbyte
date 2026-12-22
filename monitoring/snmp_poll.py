@@ -177,6 +177,13 @@ def persist_snmp_result(tenant, profile, result, *, device=None, vm=None) -> Dev
             record_mac_tables(state, result)
         except Exception:  # noqa: BLE001
             log.exception("Recording MAC tables failed for %s", state.target)
+        # Who is on the other end of each port (#581).
+        from .neighbors import record_neighbors
+
+        try:
+            record_neighbors(state, result)
+        except Exception:  # noqa: BLE001
+            log.exception("Recording neighbours failed for %s", state.target)
         # The running version from sysDescr (#451); a fault there must not
         # cost the poll either.
         from api.software_versions import apply_snmp_facts

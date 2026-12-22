@@ -12,6 +12,7 @@ fields and never overwrites them (reconciliation is a later phase).
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
 import time
 
@@ -400,6 +401,23 @@ _LLDP_REM_SYSNAME = "1.0.8802.1.1.2.1.4.1.1.9"
 _LLDP_REM_PORT_DESC = "1.0.8802.1.1.2.1.4.1.1.8"
 _LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
 _LLDP_REM_SYS_CAP_ENABLED = "1.0.8802.1.1.2.1.4.1.1.12"
+_LLDP_REM_CHASSIS_SUBTYPE = "1.0.8802.1.1.2.1.4.1.1.4"
+_LLDP_REM_CHASSIS_ID = "1.0.8802.1.1.2.1.4.1.1.5"
+_LLDP_REM_PORT_ID_SUBTYPE = "1.0.8802.1.1.2.1.4.1.1.6"
+_LLDP_REM_SYS_DESC = "1.0.8802.1.1.2.1.4.1.1.10"
+# lldpRemManAddrIfSubtype: the address itself is in the index,
+# timeMark.localPort.remIndex.subtype.length.octets…
+_LLDP_REM_MAN_ADDR = "1.0.8802.1.1.2.1.4.2.1.3"
+_LLDP_LOC_CHASSIS_SUBTYPE = "1.0.8802.1.1.2.1.3.1"
+_LLDP_LOC_CHASSIS_ID = "1.0.8802.1.1.2.1.3.2"
+# CISCO-CDP-MIB cdpCacheTable, indexed by ifIndex.deviceIndex.
+_CDP_CACHE = "1.3.6.1.4.1.9.9.23.1.2.1.1"
+_CDP_COLUMNS = {
+    "addr_type": f"{_CDP_CACHE}.3", "addr": f"{_CDP_CACHE}.4",
+    "version": f"{_CDP_CACHE}.5", "device_id": f"{_CDP_CACHE}.6",
+    "port": f"{_CDP_CACHE}.7", "platform": f"{_CDP_CACHE}.8",
+    "caps": f"{_CDP_CACHE}.9",
+}
 # ipNetToMediaPhysAddress / ipNetToMediaType, indexed by ifIndex.a.b.c.d
 _ARP_PHYS = "1.3.6.1.2.1.4.22.1.2"
 _ARP_TYPE = "1.3.6.1.2.1.4.22.1.4"
@@ -421,6 +439,16 @@ _LLDP_CAPS = (
     "docsisCableDevice", "stationOnly", "cVlanComponent", "sVlanComponent",
     "twoPortMacRelay",
 )
+# LldpChassisIdSubtype / LldpPortIdSubtype that hold a MAC or an address.
+_CHASSIS_MAC, _CHASSIS_ADDRESS = 4, 5
+_PORT_MAC, _PORT_NAME = 3, 5
+# CDP capability bits, under the names LLDP uses for the same thing.
+_CDP_CAPS = (
+    (0x01, "router"), (0x02 | 0x04 | 0x08, "bridge"), (0x10, "stationOnly"),
+    (0x40, "repeater"), (0x80, "telephone"),
+)
+#: A system description is free text, and some agents put a page in it.
+_MAX_DESCR = 512
 # ipNetToMediaType. invalid(2) entries are dropped.
 _ARP_TYPES = {"1": "other", "2": "invalid", "3": "dynamic", "4": "static"}
 
@@ -465,7 +493,8 @@ def _column(rows: dict, key: str) -> dict:
 
 def parse_lldp(loc_ports: dict, rem_sysname: dict, rem_port_desc: dict,
                rem_port_id: dict, rem_caps: dict | None = None,
-               local_if_index: dict | None = None) -> list[dict]:
+               local_if_index: dict | None = None,
+               details: dict | None = None) -> list[dict]:
     """Pure LLDP join: rem-table rows (keyed timeMark.localPort.remIndex) +
     local-port names → ``[{local_port, remote_device, remote_port}]``.
 
@@ -473,24 +502,186 @@ def parse_lldp(loc_ports: dict, rem_sysname: dict, rem_port_desc: dict,
     :func:`resolve_lldp_local_ports`) every row also carries ``local_if_index``,
     ``""`` when unresolved. Given ``rem_caps`` (lldpRemSysCapEnabled on the rem
     index) every row carries ``remote_caps``, the capability names it enables.
+    Given ``details`` (:func:`describe_lldp`) every row carries those too, and a
+    neighbour without a system name is kept, ``remote_device`` blank, when
+    something else says which box it is.
     """
     out = []
-    for index, sysname in rem_sysname.items():
-        if not sysname:
+    details = details or {}
+    for index in dict.fromkeys([*rem_sysname, *details]):
+        sysname, more = _text(rem_sysname.get(index)), details.get(index)
+        if not sysname and not (more and (
+                more["remote_mac"] or more["chassis_id"] or more["mgmt_addresses"])):
             continue
         parts = index.split(".")
         local_port_num = parts[1] if len(parts) >= 2 else ""
         row = {
             "local_port": loc_ports.get(local_port_num) or f"port {local_port_num}",
             "remote_device": sysname,
-            "remote_port": rem_port_desc.get(index) or rem_port_id.get(index) or "",
+            "remote_port": (
+                rem_port_desc.get(index) or (more or {}).get("port_text")
+                or rem_port_id.get(index) or ""
+            ),
         }
         if local_if_index is not None:
             row["local_if_index"] = local_if_index.get(local_port_num, "")
         if rem_caps is not None:
             row["remote_caps"] = parse_lldp_caps(rem_caps.get(index, ""))
+        if more is not None:
+            row.update({k: v for k, v in more.items() if k != "port_text"})
         out.append(row)
     return out
+
+
+def _address(octets: bytes) -> str:
+    """4 or 16 raw octets → an IP address, else ``""``."""
+    if len(octets) not in (4, 16):
+        return ""
+    try:
+        return str(ipaddress.ip_address(octets))
+    except ValueError:
+        return ""
+
+
+def _mac_text(text: str) -> str:
+    """The MAC in an id like ``001122334455:P1`` or ``SEP001122334455``, the two
+    ways an IP phone names itself."""
+    found = re.fullmatch(r"(?:SEP|ATA)?([0-9A-Fa-f]{12})(?::P\d+)?", text.strip())
+    return _norm_mac(found.group(1)) if found else ""
+
+
+def _lldp_id(subtype, value, mac_type: int, address_type: int) -> tuple[str, str, str]:
+    """An LLDP chassis or port id → ``(text, mac, address)``."""
+    kind, octets = _int(subtype), _octets(value)
+    if kind == mac_type and len(octets) == 6:
+        mac = _norm_mac(octets.hex())
+        return mac, mac, ""
+    if kind == address_type:
+        # An IANA address family number leads: 1 is IPv4, 2 is IPv6.
+        address = _address(octets[1:]) or _address(octets)
+        if address:
+            return address, "", address
+    text = _text(value)
+    return text, _mac_text(text), ""
+
+
+def parse_lldp_addresses(rows: dict) -> dict[str, list[str]]:
+    """lldpRemManAddrTable (the address is in the index) → ``{remote index:
+    [addresses]}``, IPv4 first."""
+    out: dict[str, list[str]] = {}
+    for index in rows:
+        parts = [_int(p) for p in index.split(".")]
+        if len(parts) < 8 or None in parts:
+            continue
+        remote, rest = ".".join(index.split(".")[:3]), parts[4:]
+        if rest[0] == len(rest) - 1:
+            rest = rest[1:]  # the length some agents leave out
+        try:
+            address = _address(bytes(rest))
+        except ValueError:
+            continue
+        if address and address not in out.setdefault(remote, []):
+            out[remote].append(address)
+    return {k: sorted(v, key=lambda a: ":" in a) for k, v in out.items() if v}
+
+
+def describe_lldp(more: dict, port_ids: dict, addresses: dict) -> dict[str, dict]:
+    """What a remote entry says about the box behind it, per remote index:
+    ``chassis_id``, ``remote_mac``, ``remote_port_id``, ``mgmt_addresses``,
+    ``remote_descr``, and ``port_text`` for the join."""
+    out = {}
+    for index in set(more) | set(port_ids):
+        row = more.get(index, {})
+        chassis, mac, at = _lldp_id(
+            row.get("chassis_subtype"), row.get("chassis_id"), _CHASSIS_MAC, _CHASSIS_ADDRESS)
+        port_type = _int(row.get("port_subtype"))
+        port, port_mac, _ = _lldp_id(port_type, port_ids.get(index), _PORT_MAC, 4)
+        found = list(addresses.get(index, ()))
+        if at and at not in found:
+            found.append(at)
+        out[index] = {
+            "chassis_id": chassis,
+            "remote_mac": mac or port_mac,
+            # Only an id that names the port, so it can be looked up by name.
+            "remote_port_id": port if port_type == _PORT_NAME else "",
+            "port_text": port,
+            "mgmt_addresses": [a for a in found if _usable(a)],
+            "remote_descr": _text(row.get("sys_desc"))[:_MAX_DESCR],
+        }
+    return out
+
+
+def _usable(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    return not (ip.is_unspecified or ip.is_loopback or ip.is_multicast or ip.is_link_local)
+
+
+def parse_cdp(rows: dict, interfaces=None) -> list[dict]:
+    """cdpCacheTable rows (index ifIndex.deviceIndex) → neighbour rows in the
+    shape :func:`parse_lldp` gives, ``protocols: ["cdp"]``."""
+    names = {
+        str(r.get("if_index")): r.get("name") or r.get("descr") or "" for r in interfaces or ()
+    }
+    out = []
+    for index, row in rows.items():
+        if_index = index.split(".")[0]
+        # NX-OS and CatOS put the serial number behind the name.
+        found = re.fullmatch(r"(.*?)(?:\(([^()]*)\))?", _text(row.get("device_id")), re.S)
+        name, serial = found.group(1).strip(), (found.group(2) or "").strip()
+        if not name:
+            continue
+        address = _address(_octets(row.get("addr"))) if _int(row.get("addr_type")) == 1 else ""
+        bits = int.from_bytes(_octets(row.get("caps"))[-4:], "big")
+        mac = _mac_text(name)
+        out.append({
+            "local_port": names.get(if_index) or f"port {if_index}",
+            "remote_device": name,
+            "remote_port": _text(row.get("port")),
+            "local_if_index": if_index,
+            "remote_caps": [label for bit, label in _CDP_CAPS if bits & bit],
+            "chassis_id": mac,
+            "remote_mac": mac,
+            "remote_port_id": _text(row.get("port")),
+            "mgmt_addresses": [address] if address and _usable(address) else [],
+            "remote_descr": _text(row.get("version"))[:_MAX_DESCR],
+            "platform": _text(row.get("platform")),
+            "serial": serial,
+            "protocols": ["cdp"],
+        })
+    return out
+
+
+def merge_neighbors(lldp: list[dict], cdp: list[dict]) -> list[dict]:
+    """One row per box on a port: a CDP row about a neighbour LLDP reported on
+    the same port fills in what LLDP left out; the rest are added."""
+    def short(name):
+        return (name or "").split(".")[0].casefold()
+
+    out = [dict(row, protocols=["lldp"]) for row in lldp]
+    for row in cdp:
+        for other in out:
+            if "cdp" in other["protocols"] or not _same_port(other, row):
+                continue
+            if (
+                (short(row["remote_device"]) and
+                 short(row["remote_device"]) == short(other.get("remote_device")))
+                or (row["remote_mac"] and row["remote_mac"] == other.get("remote_mac"))
+                or set(row["mgmt_addresses"]) & set(other.get("mgmt_addresses") or ())
+            ):
+                for key, value in row.items():
+                    if value and not other.get(key):
+                        other[key] = value
+                other["protocols"] = ["lldp", "cdp"]
+                break
+        else:
+            out.append(row)
+    return out
+
+
+def _same_port(a: dict, b: dict) -> bool:
+    if a.get("local_if_index") and b.get("local_if_index"):
+        return a["local_if_index"] == b["local_if_index"]
+    return (a.get("local_port") or "").casefold() == (b.get("local_port") or "").casefold()
 
 
 def parse_lldp_caps(value) -> list[str]:
@@ -812,13 +1003,20 @@ async def fetch_topology(
     target: str, version: str, params: dict, secret_params: dict, timeout_ms: int = 4000,
     interfaces: list | None = None,
 ) -> dict:
-    """Discover LLDP neighbours + the ARP table → ``{neighbors, arp, arp_meta}``.
+    """Discover LLDP and CDP neighbours + the ARP table → ``{neighbors,
+    neighbors_meta, chassis_mac, arp, arp_meta}``.
 
     Each neighbour also names its local port as an ifIndex (``local_if_index``,
     ``""`` when unresolved) and lists the capabilities it advertises
     (``remote_caps``); each ARP row carries its ``type``. ``interfaces`` - the
     same poll's interface rows - lets the local port resolve by name. The MAC
     table is read by :func:`fetch_mac_table`.
+
+    A row says what the neighbour reports about itself: ``chassis_id``,
+    ``remote_mac``, ``mgmt_addresses``, ``remote_descr``, ``remote_port_id``,
+    ``protocols`` and, from CDP, ``platform`` and ``serial``. ``chassis_mac`` is
+    this device's own chassis id, what its neighbours know it by.
+    ``neighbors_meta`` is ``{complete}``: whether every table was read to its end.
 
     ``arp_meta`` is ``{complete, rows, error}``: ``complete`` only when the ARP
     walk ran to its end, so a table cut short by an error or a timeout never
@@ -841,10 +1039,14 @@ async def fetch_topology(
 
     engine = mod.SnmpEngine()
 
-    async def walk(columns: dict, max_rep: int) -> dict:
-        rows, _complete = await _walk_columns(
+    cut_short = []
+
+    async def walk(columns: dict, max_rep: int, *, count: bool = False) -> dict:
+        rows, complete = await _walk_columns(
             mod, engine, auth, transport, columns, max_rep=max_rep, retries=0
         )
+        if count and not complete:
+            cut_short.append(True)
         return rows
 
     try:
@@ -855,7 +1057,23 @@ async def fetch_topology(
         rem = await walk({
             "sysname": _LLDP_REM_SYSNAME, "port_desc": _LLDP_REM_PORT_DESC,
             "port_id": _LLDP_REM_PORT_ID, "caps": _LLDP_REM_SYS_CAP_ENABLED,
-        }, _LLDP_REPETITIONS)
+        }, _LLDP_REPETITIONS, count=True)
+        # Apart from the first read: an agent that chokes on one of these
+        # still gives the names and ports.
+        more, addresses, own = {}, {}, {}
+        if rem:
+            more = await walk({
+                "chassis_subtype": _LLDP_REM_CHASSIS_SUBTYPE,
+                "chassis_id": _LLDP_REM_CHASSIS_ID,
+                "port_subtype": _LLDP_REM_PORT_ID_SUBTYPE,
+                "sys_desc": _LLDP_REM_SYS_DESC,
+            }, _LLDP_REPETITIONS, count=True)
+            addresses = parse_lldp_addresses(
+                await walk({"if": _LLDP_REM_MAN_ADDR}, _ARP_REPETITIONS))
+        if rem or loc:
+            own = await walk(
+                {"subtype": _LLDP_LOC_CHASSIS_SUBTYPE, "id": _LLDP_LOC_CHASSIS_ID}, 1)
+        cdp = await walk(_CDP_COLUMNS, _LLDP_REPETITIONS, count=True)
         base = {}
         if rem:
             base = _column(
@@ -870,18 +1088,23 @@ async def fetch_topology(
     finally:
         _close_engine(engine)
 
-    ports = {index.split(".")[1] for index in rem if index.count(".") >= 2}
+    ports = {index.split(".")[1] for index in [*rem, *more] if index.count(".") >= 2}
+    chassis = own.get("0", {})
     local = resolve_lldp_local_ports(
         ports, _column(loc, "subtype"), _column(loc, "id"), _column(loc, "desc"),
         interfaces, base,
     )
     arp_rows = parse_arp(_column(arp, "mac"), _column(arp, "type"))
+    neighbors = parse_lldp(
+        _column(loc, "desc"), _column(rem, "sysname"), _column(rem, "port_desc"),
+        _column(rem, "port_id"), rem_caps=_column(rem, "caps"), local_if_index=local,
+        details=describe_lldp(more, _column(rem, "port_id"), addresses),
+    )
     return {
-        "neighbors": parse_lldp(
-            _column(loc, "desc"), _column(rem, "sysname"), _column(rem, "port_desc"),
-            _column(rem, "port_id"), rem_caps=_column(rem, "caps"),
-            local_if_index=local,
-        ),
+        "neighbors": merge_neighbors(neighbors, parse_cdp(cdp, interfaces)),
+        "neighbors_meta": {"complete": not cut_short},
+        "chassis_mac": _lldp_id(
+            chassis.get("subtype"), chassis.get("id"), _CHASSIS_MAC, _CHASSIS_ADDRESS)[1],
         "arp": arp_rows,
         "arp_meta": _arp_meta(
             complete=arp_complete, rows=len(arp_rows),
@@ -1709,7 +1932,7 @@ def fetch_mac_table_sync(
 def fetch_snmp(target, version, params, secret_params, timeout_ms, *,
                mac_mode: str = "full") -> dict:
     """Fetch a device's full observed SNMP state → ``{data, interfaces,
-    neighbors, arp, arp_meta, fdb, fdb_meta, reachable, error}``. Pure (no ORM)
+    neighbors, neighbors_meta, arp, arp_meta, fdb, fdb_meta, reachable, error}``. Pure (no ORM)
     - the **same** function the core (``poll_device``) and a remote Outpost
     both run, so discovery gives identical results wherever it happens. Facts
     are required (their failure = unreachable); interfaces, the MAC table and
@@ -1723,7 +1946,8 @@ def fetch_snmp(target, version, params, secret_params, timeout_ms, *,
     """
     args = (target, version, params or {}, secret_params or {}, timeout_ms)
     out = {
-        "data": {}, "interfaces": [], "neighbors": [], "arp": [],
+        "data": {}, "interfaces": [], "neighbors": [],
+        "neighbors_meta": {"complete": False}, "arp": [],
         "arp_meta": _arp_meta(error="not read"), "fdb": [],
         "fdb_meta": _mac_meta(error="not read"), "reachable": False, "error": "",
     }
@@ -1743,6 +1967,9 @@ def fetch_snmp(target, version, params, secret_params, timeout_ms, *,
         try:
             topo = fetch_topology_sync(*args, interfaces=out["interfaces"])
             out["neighbors"] = topo.get("neighbors", [])
+            out["neighbors_meta"] = topo.get("neighbors_meta") or {"complete": False}
+            if topo.get("chassis_mac"):
+                out["data"]["chassis_mac"] = topo["chassis_mac"]
             out["arp"] = topo.get("arp", [])
             out["arp_meta"] = topo.get("arp_meta") or _arp_meta(error="not read")
         except SnmpFactsError as exc:

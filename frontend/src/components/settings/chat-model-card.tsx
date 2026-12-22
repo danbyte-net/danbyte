@@ -10,6 +10,7 @@ import { SettingsCard } from "@/components/settings/settings-card"
 import { FormCheckbox } from "@/components/forms/checkbox"
 import { FormSelect } from "@/components/forms/select"
 import { FormText } from "@/components/forms/text"
+import { useFieldErrors } from "@/components/forms/use-field-errors"
 
 /** Where the in-app chat sends a conversation. Deployment tier: it decides
  * what leaves the network and where the key lives. */
@@ -35,6 +36,7 @@ export function ChatModelCard() {
 
   const chosen = q.data?.providers.find((p) => p.kind === provider)
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<ChatConnection>("/api/assistant/connection/", {
@@ -50,10 +52,14 @@ export function ChatModelCard() {
     onSuccess: () => {
       toast.success("Saved")
       setKey("")
+      reset()
       void qc.invalidateQueries({ queryKey: ["chat-connection"] })
       void qc.invalidateQueries({ queryKey: ["chat-status"] })
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   const test = useMutation({
@@ -128,6 +134,7 @@ export function ChatModelCard() {
           {chosen?.needs_key && (
             <FormText
               label="API key"
+              error={fieldErrors.ai_api_key}
               type="password"
               value={key}
               onChange={setKey}

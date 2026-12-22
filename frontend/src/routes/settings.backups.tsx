@@ -83,6 +83,7 @@ import { FormCombobox } from "@/components/forms/combobox"
 import { FormSelect } from "@/components/forms/select"
 import { FormText } from "@/components/forms/text"
 import { FormTextarea } from "@/components/forms/textarea"
+import { useFieldErrors } from "@/components/forms/use-field-errors"
 import { CheckList } from "@/components/forms/check-list"
 
 export const Route = createFileRoute("/settings/backups")({
@@ -430,6 +431,7 @@ function TargetDialog({
   const [config, setConfig] = useState<Record<string, unknown>>(
     target?.config ?? {}
   )
+  const { fieldErrors, handleApiError } = useFieldErrors()
   const [creds, setCreds] = useState<Record<string, string>>({})
   const [isDefault, setIsDefault] = useState(target?.is_default ?? false)
   const [enabled, setEnabled] = useState(target?.enabled ?? true)
@@ -459,7 +461,10 @@ function TargetDialog({
       onSaved()
       onClose()
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   return (
@@ -518,6 +523,9 @@ function TargetDialog({
                 info={f.info}
                 mono={f.mono}
                 type={f.type}
+                error={
+                  f.name === "password" ? fieldErrors.credentials : undefined
+                }
                 value={
                   f.secret
                     ? (creds[f.name] ?? "")

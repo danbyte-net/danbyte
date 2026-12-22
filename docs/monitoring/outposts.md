@@ -188,6 +188,15 @@ key is there**: an agent that looked must send `lag_if_index` on every row
 simply show no membership drift. Additive - no protocol bump; re-sync
 `danbyte_checks` into the agent to pick it up.
 
+## Neighbours from an Outpost {#neighbours}
+
+A current agent also sends what a [neighbour](../features/neighbours.md) says
+about itself (`chassis_id`, `remote_mac`, `mgmt_addresses`, `remote_descr`,
+`remote_port_id`, `platform`, `serial`, `protocols`), reads CDP, and says in
+`neighbors_meta` whether the read was complete. An older agent sends the LLDP
+name and port only and keeps working: neighbours are matched by name, and one
+counts as gone after a day without it.
+
 ## MAC tables from an Outpost {#mac-tables}
 
 An SNMP result may carry the [MAC table](../features/snmp-discovery.md#mac-tables)

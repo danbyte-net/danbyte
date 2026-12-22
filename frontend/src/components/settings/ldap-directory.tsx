@@ -25,6 +25,7 @@ import {
   FormSelect,
   FormCheckbox,
   FormCombobox,
+  useFieldErrors,
 } from "@/components/forms"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
@@ -91,6 +92,7 @@ export function LdapDirectory({
     if (q.data) setForm(q.data)
   }, [q.data])
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () =>
       api<AnyLdap>(endpoints.settings, {
@@ -103,10 +105,14 @@ export function LdapDirectory({
     onSuccess: (data) => {
       setForm(data)
       setPassword("")
+      reset()
       qc.setQueryData([endpoints.cacheKey], data)
       toast.success("Directory settings saved")
     },
-    onError: (err) => apiErrorToast(err),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   const test = useMutation({
@@ -249,6 +255,7 @@ export function LdapDirectory({
           </Field>
           <Field
             label="Bind password"
+            error={fieldErrors.ldap_bind_password}
             hint={
               form.bind_password_set ? "Saved - leave blank to keep" : undefined
             }

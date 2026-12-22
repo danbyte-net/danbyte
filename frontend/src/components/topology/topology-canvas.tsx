@@ -181,8 +181,7 @@ const MENU_SEMS = new Set(["cable", "bundle", "lagbundle", "ghost", "bgp"])
 /** What a drawn line is, for its menu; null for one that has none. */
 export function lineTarget(e: Edge, graph: TopologyGraph): LineTarget | null {
   const d = e.data as
-    | { sem?: string; cableId?: string; raw?: { cable_id?: string } }
-    | undefined
+    { sem?: string; cableId?: string; raw?: { cable_id?: string } } | undefined
   if (!d?.sem || !MENU_SEMS.has(d.sem)) return null
   const edgeIds = drawnEdgeIds(e, graph)
   if (!edgeIds.length) return null
@@ -1246,7 +1245,7 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
   // the server, tests and a worker that fails build it here instead.
   const [workerFailed, setWorkerFailed] = useState(false)
   // The worker sizes devices, site/location cards and provider networks
-  // (the kinds the topology API sends, the last two a site card's box);
+  // (the kinds the topology API sends, all but devices a site card's box);
   // anything else is sized by the node registry here.
   const plainGraph = useMemo(
     () =>
@@ -1254,7 +1253,8 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
         (n) =>
           n.type === "device" ||
           n.type === "group" ||
-          n.type === "provider_network"
+          n.type === "provider_network" ||
+          n.type === "unknown_neighbor"
       ),
     [graph]
   )
@@ -1514,9 +1514,7 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
       onRename: (id, label) => patch(id, { label }),
       onRecolor: (id, color) => patch(id, { color }),
       onDelete: (id) =>
-        onZonesChangeRef.current?.(
-          zonesRef.current.filter((z) => z.id !== id)
-        ),
+        onZonesChangeRef.current?.(zonesRef.current.filter((z) => z.id !== id)),
       onResizeEnd: () => emitZonesRef.current(),
       onMove: (id, dir) => onBandEditRef.current?.({ type: "move", id, dir }),
       onBandResize: (id, rect) => {
@@ -2217,7 +2215,11 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
           if (n.type === "chassis") {
             frames.set(
               n.id,
-              n.data as { orient: ChassisOrient; side?: Side; members: string[] }
+              n.data as {
+                orient: ChassisOrient
+                side?: Side
+                members: string[]
+              }
             )
             continue
           }
@@ -2390,7 +2392,13 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
       next.length === zonesRef.current.length &&
       next.every((z, i) => {
         const p = zonesRef.current[i]
-        return z.id === p.id && z.x === p.x && z.y === p.y && z.w === p.w && z.h === p.h
+        return (
+          z.id === p.id &&
+          z.x === p.x &&
+          z.y === p.y &&
+          z.w === p.w &&
+          z.h === p.h
+        )
       })
     if (!same) onZonesChangeRef.current(next)
   }, [flow])
@@ -2453,7 +2461,11 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
         // Selected cards already move with the drag.
         if (isOverlayNode(n) || n.type === "junction" || n.hidden) continue
         if (n.type === "chassis") {
-          const d = n.data as { orient: ChassisOrient; side?: Side; members: string[] }
+          const d = n.data as {
+            orient: ChassisOrient
+            side?: Side
+            members: string[]
+          }
           frames.set(n.id, d)
           continue
         }
@@ -2626,7 +2638,11 @@ const Inner = forwardRef<CanvasHandle, TopologyCanvasProps>(function Inner(
         })
         const next = cur.map((e) => {
           const d = e.data as { sem?: string; baseS?: string; baseT?: string }
-          if ((d.sem !== "cable" && d.sem !== "lagbundle") || !d.baseS || !d.baseT)
+          if (
+            (d.sem !== "cable" && d.sem !== "lagbundle") ||
+            !d.baseS ||
+            !d.baseT
+          )
             return e
           const sS = res.sides.get(e.source)?.[d.baseS] ?? "R"
           const tS = res.sides.get(e.target)?.[d.baseT] ?? "L"

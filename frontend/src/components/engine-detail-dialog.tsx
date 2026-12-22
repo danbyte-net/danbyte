@@ -14,8 +14,12 @@ import { Badge } from "@/components/ui/badge"
 import { OutpostRootBadge } from "@/components/outpost-root-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { FormCheckbox, FormText } from "@/components/forms"
-import { apiErrorToast } from "@/lib/api-toast"
+import {
+  Field,
+  FormCheckbox,
+  FormText,
+  useFieldErrors,
+} from "@/components/forms"
 import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
 
@@ -77,6 +81,7 @@ export function EngineDetailDialog({
     enabled: open,
   })
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () => {
       const body: Record<string, unknown> = {
@@ -105,9 +110,13 @@ export function EngineDetailDialog({
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["monitoring-engines"] })
+      reset()
       toast.success("Outpost updated")
     },
-    onError: (e: unknown) => apiErrorToast(e, "Save failed"),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   return (
@@ -350,9 +359,11 @@ export function EngineDetailDialog({
                     className="h-8 font-mono text-sm"
                   />
                 </label>
-                <label className="space-y-1 text-[11px] text-muted-foreground">
-                  Private key{" "}
-                  {engine.ssh_configured && "(blank = keep current)"}
+                <Field
+                  label="Private key"
+                  hint={engine.ssh_configured ? "Blank keeps it." : undefined}
+                  error={fieldErrors.ssh_credential}
+                >
                   <textarea
                     value={sshKey}
                     onChange={(e) => setSshKey(e.target.value)}
@@ -360,7 +371,7 @@ export function EngineDetailDialog({
                     rows={3}
                     className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
                   />
-                </label>
+                </Field>
                 <label className="space-y-1 text-[11px] text-muted-foreground">
                   Host key - pins the server (blank = trust on first use)
                   <textarea

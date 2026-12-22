@@ -19,6 +19,7 @@ from api.models import VRF
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from auth_api.permissions import can_manage_admin
+from core.stored_secret import require_again
 
 from .models import (
     DhcpLease,
@@ -136,6 +137,11 @@ class WindowsServerConnectionSerializer(
 
     def validate(self, attrs):
         pw = attrs.pop("password", None)
+        require_again(
+            "password", self.instance, attrs, given=pw,
+            stored=self.instance and (self.instance.credentials or {}).get("password"),
+            address=("host", "port"), tls=("use_tls",), checks=("verify_ssl",),
+        )
         if pw:
             attrs["credentials"] = {"password": pw}
         elif self.instance is None:
@@ -285,6 +291,13 @@ class VirtualizationSourceSerializer(
             )
 
         existing = (self.instance.credentials or {}) if self.instance else {}
+        field = "password" if kind in ("vcenter", "vcloud") else "secret"
+        require_again(
+            field, self.instance, attrs,
+            given=password if field == "password" else secret,
+            stored=existing.get("secret") or existing.get("password"),
+            address=("kind", "host", "port"), checks=("verify_ssl",),
+        )
 
         if kind in ("vcenter", "vcloud"):
             if password:

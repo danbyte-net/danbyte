@@ -36,7 +36,9 @@ import type { Rect } from "../diagram/types"
 import type { BundleMember } from "../edge-semantics"
 import type { GroupEdgeInfo, TopoGroupData } from "../group-node"
 import { sizeOf } from "../node-registry"
+import { groupNote } from "../group-size"
 import { isProviderNetwork } from "../provider-network-node"
+import { isUnknownNeighbor } from "../unknown-neighbor-node"
 
 // The Hierarchy tab as an export document, in the Diagram's Simple look:
 // each device a compact role-coloured card centred where its card sits on
@@ -116,7 +118,12 @@ export function fromFlow(
   for (const n of flowNodes) {
     if (n.hidden) continue
     const device = DEVICE_KINDS.has(n.type ?? "")
-    if (!device && n.type !== "sitegroup" && n.type !== "provider_network")
+    if (
+      !device &&
+      n.type !== "sitegroup" &&
+      n.type !== "provider_network" &&
+      n.type !== "unknown_neighbor"
+    )
       continue
     // Hierarchy cards are placed by their top-left corner; each export card is
     // centred on the card it stands for.
@@ -158,12 +165,14 @@ export function fromFlow(
         ...(pn?.color ? { color: pn.color } : {}),
         lines: pn
           ? [{ key: "provider", text: pn.provider.name }]
-          : [
-              {
-                key: "count",
-                text: `${g.device_count} device${g.device_count === 1 ? "" : "s"}`,
-              },
-            ],
+          : isUnknownNeighbor(n.data)
+            ? [{ key: "unknown", text: groupNote(n.data) }]
+            : [
+                {
+                  key: "count",
+                  text: `${g.device_count} device${g.device_count === 1 ? "" : "s"}`,
+                },
+              ],
       }
       rects.set(n.id, r)
       nodes.push(

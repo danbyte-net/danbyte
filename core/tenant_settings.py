@@ -30,6 +30,7 @@ from auth_api.permissions import can_manage_admin
 from .deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 from .effective_settings import effective_device_fields, effective_email
 from .models import DeploymentSettings, TenantSettings
+from .stored_secret import require_smtp_password
 
 
 class TenantSettingsSerializer(serializers.ModelSerializer):
@@ -178,6 +179,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         attrs = super().validate(attrs)
         inst = self.instance
+        require_smtp_password(inst, attrs)
         warn = attrs.get("capacity_warn_pct", getattr(inst, "capacity_warn_pct", 80))
         crit = attrs.get("capacity_critical_pct", getattr(inst, "capacity_critical_pct", 95))
         if warn >= crit:

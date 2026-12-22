@@ -20,6 +20,14 @@ from .history_views import (
     transitions_view,
 )
 from .iface_live_api import interfaces_live_view
+from .neighbor_api import (
+    neighbor_add_view,
+    neighbor_ignore_view,
+    neighbor_match_view,
+    neighbor_view,
+    neighbors_view,
+    unknown_neighbors_topology_view,
+)
 from .mac_api import (
     device_mac_refresh_view,
     device_macs_view,
@@ -244,6 +252,15 @@ urlpatterns = [
     path("interfaces/live/", interfaces_live_view, name="monitoring-interfaces-live"),
     path("interfaces/<uuid:interface_id>/macs/", interface_macs_view,
          name="monitoring-interface-macs"),
+    path("neighbors/", neighbors_view, name="monitoring-neighbors"),
+    path("neighbors/ignore/", neighbor_ignore_view, name="monitoring-neighbors-ignore"),
+    path("neighbors/<uuid:neighbor_id>/", neighbor_view, name="monitoring-neighbor"),
+    path("neighbors/<uuid:neighbor_id>/match/", neighbor_match_view,
+         name="monitoring-neighbor-match"),
+    path("neighbors/<uuid:neighbor_id>/add/", neighbor_add_view,
+         name="monitoring-neighbor-add"),
+    path("topology/unknown-neighbors/", unknown_neighbors_topology_view,
+         name="monitoring-topology-unknown-neighbors"),
     path("mac-sightings/", mac_sightings_view, name="monitoring-mac-sightings"),
     path("mac-refresh/<str:run_id>/", mac_refresh_run_view, name="monitoring-mac-refresh-run"),
     path("virtual-chassis/<uuid:vc_id>/snmp-poll/", vc_snmp_poll_view, name="monitoring-vc-snmp-poll"),

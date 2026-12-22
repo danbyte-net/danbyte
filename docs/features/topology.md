@@ -1192,6 +1192,23 @@ You see the line only with view on circuits and on **both** devices: when
 one end's device is outside your `device.view` scope the line is left out,
 so the far device is never named.
 
+## Unknown neighbours {#unknown-neighbours}
+
+**Display ▸ Unknown neighbours** draws what your switches report over LLDP and
+CDP and nobody documented (`?unknown=on` in the URL; a saved view keeps the
+setting). Off by default: phones and access points can make hundreds.
+
+- Each is a dashed grey card with its name and type, joined to its switch by
+  the dashed LLDP line. A box two switches report is one card with two lines.
+- A switch with more than four gets one card that counts them, such as
+  *14 phones · 3 access points*. Its panel lists them by port.
+- Click a card for its address, MAC and ports, and **Add this device**:
+  the device form opens filled in, and saving adds the ports and the cable
+  too. See [Neighbours](neighbours.md#add).
+- They come and go with **LLDP** in the Objects sidebar, and leave the map when
+  you ignore them. A grouped map has none. Neighbours that are devices you
+  can't view are not drawn.
+
 ## Dependencies {#dependencies}
 
 **Display ▸ Dependencies** draws the
@@ -2008,6 +2025,7 @@ back button and a reload all keep it.
 | `lag` | `on` (default) bundles aggregate members, `off` |
 | `portname` | Diagram and Hierarchy: what a port prints by - `name` (default), `label`, `description`; see [Port names](#port-names) |
 | `deps` | `on` draws the [dependencies](#dependencies), `off` (default) |
+| `unknown` | `on` draws the [unknown neighbours](#unknown-neighbours), `off` (default) |
 | `clusters` | Diagram: `on` draws each cluster's hosts as one card - see [Grouped clusters](#grouped-clusters) - `off` (default) |
 | `levels` | the level order - see below |
 | `device` `depth` | focus on one device, 1-6 hops |
