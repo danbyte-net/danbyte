@@ -60,7 +60,9 @@ Open it from the top bar or press ⌘J (Ctrl+J). Type a question, Enter to
 send, Shift+Enter for a new line.
 
 - **Lookups are shown.** Each answer lists what it read - `list · 12 rows` -
-  and expanding one shows exactly what was asked.
+  and expanding one shows exactly what was asked. A password or key in it
+  reads `•••`, on screen and in the stored conversation; the change itself uses
+  the real value. A key you type into a question stays in your own text.
 - **New conversation** starts a fresh thread. **Past conversations** lists
   the ones you have had.
 - Conversations are **private to you**. Nobody else sees them, not other
@@ -119,7 +121,9 @@ deploys**: you review and deploy from the blueprint's page.
 - It **cannot change anything** unless *Agent access: allow writes* is on.
   With writes off it says so plainly. With writes on, a change follows your
   own permissions and lands in the change log with **Via: Assistant** and
-  your own name in the User column.
+  your own name in the User column. There is no separate approval step: it
+  asks first when it would be guessing, and otherwise makes the change you
+  asked for. It can't save `•••` as a password or key.
 - Every lookup is recorded on **Integrations → Agent access → Recent
   calls**, with the client shown as `chat`.
 - It stops after several rounds of looking things up, so a confused model

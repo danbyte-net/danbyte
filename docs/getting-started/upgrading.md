@@ -605,7 +605,10 @@ The upgrade can't reach copies outside the database:
   got the plan with every save;
 - change log or list exports that somebody downloaded.
 
-Text in assistant conversations isn't searched either.
+The upgrade also masks passwords and keys in the lookups and changes stored
+with [assistant](../features/assistant.md) conversations. What a person or the
+assistant wrote as text stays as it was, so delete a conversation in which
+somebody typed a key.
 
 ## Unknown list parameters are refused (0.20)
 

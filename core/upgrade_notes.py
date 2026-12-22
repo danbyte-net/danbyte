@@ -674,7 +674,8 @@ NOTES: tuple[UpgradeNote, ...] = (
             "Some planned changes held a password or key, such as a Wi-Fi or "
             "IPsec pre-shared key, that people who could see the plan may have "
             "been able to read. The upgrade removed them from the plans and the "
-            "change log; change a key if somebody saw it who shouldn't have."
+            "change log; change a key if somebody saw it who shouldn't have. "
+            "Text in assistant conversations is left as it was."
         ),
         docs="getting-started/upgrading/#keys-in-planned-changes-022",
         check=_no_plan_secrets_cleaned,

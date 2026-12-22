@@ -15,8 +15,9 @@ from django.contrib.auth import get_user_model
 from integrations.models import IntegrationSettings
 
 from .models import AgentCall
+from .redact import digest as _digest
+from .redact import scrub
 from .tests_mcp import _Base
-from .views import _digest
 
 SECRET = "S3cret!xyz-777"
 REMASK = importlib.import_module("agents.migrations.0002_mask_call_arguments")
@@ -106,6 +107,40 @@ class NestedMaskingTests(_Base):
         body = self.client.get("/api/agent/calls/").json()
         self.assertNotIn(SECRET, json.dumps(body))
         self.assertEqual(body["results"][0]["arguments"]["payload"]["password"], "•••")
+
+
+class MaskAsValueTests(_Base):
+    """"•••" read somewhere must not come back as somebody's key."""
+
+    def setUp(self):
+        super().setUp()
+        IntegrationSettings.objects.filter(tenant=self.tenant).update(ai_writes_enabled=True)
+
+    def test_the_mask_is_refused_as_a_secret(self):
+        for payload in ({"ssid": "x", "psk": "•••"}, {"ssid": "x", "psk": " •••••••• "}):
+            got = self.tool("create", {"type": "wirelesslan", "payload": payload})
+            self.assertIn("psk: ••• stands for a hidden value", got["error"])
+        got = self.tool("update", {"type": "site", "id": str(self.site.id),
+                                   "payload": {"ends": [{"api_token": "•••"}]}})
+        self.assertIn("api_token", got["error"])
+
+    def test_the_mask_in_plain_text_is_fine(self):
+        got = self.tool("update", {"type": "site", "id": str(self.site.id),
+                                   "payload": {"description": "•••"}})
+        self.assertNotIn("error", got)
+
+    def test_an_empty_secret_is_shown_as_empty(self):
+        stored = _digest({"type": "site", "payload": {"psk": None, "password": ""}})
+        self.assertEqual(stored["payload"], {"psk": None, "password": ""})
+
+    def test_broken_json_is_masked_whole(self):
+        self.assertEqual(_digest({"payload": '{"psk": "' + SECRET})["payload"], "•••")
+
+    def test_an_error_that_quotes_the_secret_is_scrubbed(self):
+        args = {"type": "customfield", "payload": {"key": "serial", "psk": SECRET}}
+        self.assertEqual(
+            scrub(f"'{SECRET}' is too short for serial.", args),
+            "'•••' is too short for serial.")
 
 
 class RemaskMigrationTests(_Base):
