@@ -1,16 +1,10 @@
 import { toast } from "sonner"
 
-import {
-  backgroundRun,
-  backgroundRunAction,
-  backgroundRunFile,
-  ioExportFile,
-} from "@/lib/api"
+import { backgroundRunAction, backgroundRunFile, ioExportFile } from "@/lib/api"
 import type { BackgroundRun } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { followRun } from "@/lib/follow-run"
 import { downloadBlob } from "@/lib/table-export"
-
-const POLL_MS = 1500
 
 /**
  * Export rows to a file and save it. A large export is made in the background:
@@ -34,8 +28,7 @@ export async function saveExport(
 }
 
 async function follow(run: BackgroundRun, id: string | number) {
-  let now = run
-  while (now.state === "queued" || now.state === "running") {
+  const tell = (now: BackgroundRun) =>
     toast.loading(exportNote(now), {
       id,
       action: {
@@ -43,9 +36,8 @@ async function follow(run: BackgroundRun, id: string | number) {
         onClick: () => void backgroundRunAction(run.id, "cancel"),
       },
     })
-    await new Promise((done) => setTimeout(done, POLL_MS))
-    now = await backgroundRun(run.id)
-  }
+  tell(run)
+  const now = await followRun(run, tell)
   if (now.state === "done") saveLink(backgroundRunFile(run.id, "download"))
   else if (now.state === "failed") toast.error(now.detail || "Export stopped.")
 }

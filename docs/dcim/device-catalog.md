@@ -361,10 +361,10 @@ markers.
 
 Deletion runs through `POST /api/device-types/bulk-delete/` (`{ids}`) and
 returns `{"deleted": n}` - a count of **types**, not of the templates that
-cascaded with them. The bar sends 100 types per call, one call after another -
-a library's worth of templates in one request outruns the request timeout -
-and the button counts the calls (*Deleting… 3 / 8*). A call that fails stops
-the run and the message says how many types went; the rest stay selected (see
+cascaded with them. More than 100 types go to a background run - a library's
+worth of templates in one request outruns the request timeout - and the button
+counts along in hundreds (*Deleting… 3 / 8*). If one is refused the run stops
+and the message says how many types went; the rest stay selected (see
 [Large selections](../features/table-preferences.md#large-selections)). The
 submitted ids are re-checked server-side against your
 tenant and, where the deployment scopes catalogs per site, your site scope: an

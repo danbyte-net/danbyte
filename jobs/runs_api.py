@@ -69,7 +69,7 @@ def waiting_for(run) -> str:
 def run_json(run, request=None) -> dict:
     files = run.files_until is None or run.files_until > timezone.now()
     mine = request is None or run.user_id == request.user.pk
-    failed = run.counts.get("failed", 0)
+    failed = run.counts.get("failed", 0) or run.counts.get("skipped", 0)
     return {
         "id": str(run.pk),
         "url": f"/api/background-runs/{run.pk}/",
@@ -145,8 +145,10 @@ def run_detail(request, run_id):
     run = _get(request, run_id)
     if run is None:
         return _gone()
-    issues = [{"row": i.number, "error": i.message}
-              for i in run.issues.defer("data")[:ISSUES_SHOWN]]
+    named = run.kind != "import"
+    issues = [{"row": i.number, "error": i.message,
+               "name": str(i.data.get("name", "")) if named else ""}
+              for i in run.issues.all()[:ISSUES_SHOWN]]
     return Response({**run_json(run, request), "issues": issues})
 
 
@@ -218,5 +220,5 @@ def run_failed_rows(request, run_id):
         return _gone()
     fh, fmt = runs.HANDLERS[run.kind].issues_file(run)
     fh.seek(0)
-    stem = run.input_name.rsplit(".", 1)[0] or run.object_type
+    stem = run.input_name.rsplit(".", 1)[0] or f"{run.object_type}-{run.kind}"
     return _attachment(fh, f"{stem}-failed.{fmt}", fmt)

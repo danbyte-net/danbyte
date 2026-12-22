@@ -40,7 +40,13 @@ export const isRunActive = (run: BackgroundRun) =>
 
 /** What a run does, in a word. */
 export const runKind = (run: BackgroundRun) =>
-  run.kind === "export" ? "Export" : run.dry_run ? "Check" : "Import"
+  run.dry_run ? "Check" : (KIND[run.kind] ?? "Import")
+
+const KIND: Partial<Record<string, string>> = {
+  export: "Export",
+  edit: "Edit",
+  delete: "Delete",
+}
 
 type Outcomes = BackgroundRun["counts"]
 
@@ -49,7 +55,9 @@ export function tally(counts: Outcomes, dryRun = false): string {
   const words: [string, string][] = [
     ["created", dryRun ? "new" : "created"],
     ["updated", dryRun ? "to update" : "updated"],
+    ["deleted", "deleted"],
     ["exported", "rows"],
+    ["skipped", "kept"],
     ["failed", dryRun ? "with errors" : "failed"],
   ]
   return words
@@ -112,7 +120,7 @@ export function RowErrors({
   total,
   whole = false,
 }: {
-  errors: ImportResult["errors"]
+  errors: (ImportResult["errors"][number] & { name?: string })[]
   /** All of them, when `errors` is only the first page. */
   total?: number
   /** As long as it is, on a page of its own, rather than scrolling inside. */
@@ -120,17 +128,22 @@ export function RowErrors({
 }) {
   if (!errors.length) return null
   const more = (total ?? errors.length) - errors.length
+  const named = errors.some((e) => e.name)
   return (
     <div className="grid gap-1.5">
       <div className={whole ? undefined : "max-h-72 overflow-auto"}>
         <SimpleTable
           columns={[
+            // An object by its name, a row of a file by its number.
             {
               id: "row",
-              header: "Row",
-              cell: (e) => (
-                <span className="num">{e.row.toLocaleString()}</span>
-              ),
+              header: named ? "Object" : "Row",
+              cell: (e) =>
+                named ? (
+                  <span className="whitespace-nowrap">{e.name}</span>
+                ) : (
+                  <span className="num">{e.row.toLocaleString()}</span>
+                ),
             },
             { id: "error", header: "Error", flex: true, cell: (e) => e.error },
           ]}
@@ -140,7 +153,8 @@ export function RowErrors({
       </div>
       {more > 0 && (
         <p className="text-xs text-muted-foreground">
-          {more.toLocaleString()} more in the failed rows file
+          {more.toLocaleString()} more in the{" "}
+          {named ? "file" : "failed rows file"}
         </p>
       )}
     </div>
@@ -173,7 +187,7 @@ export function RunPanel({
   if (!run) return <Loading />
 
   const active = isRunActive(run)
-  const failed = run.counts.failed ?? 0
+  const failed = run.counts.failed ?? run.counts.skipped ?? 0
   const stopping = run.cancelling || (act.isPending && active)
   const said = tally(run.counts, run.dry_run || run.checking)
   return (
@@ -191,14 +205,15 @@ export function RunPanel({
                       run.checking
                         ? `Checking ${progressText(run)}`
                         : progressText(run),
-                      failed && `${failed.toLocaleString()} failed`,
+                      failed &&
+                        `${failed.toLocaleString()} ${run.kind === "import" ? "failed" : "kept"}`,
                     ]
                       .filter(Boolean)
                       .join(", ")
                   : run.state === "failed"
                     ? run.stopped_at || run.detail
                     : run.state === "cancelled"
-                      ? `${progressText(run)} rows done${failed ? `, ${failed.toLocaleString()} failed` : ""}`
+                      ? `${progressText(run)} done${said ? `: ${said}` : ""}`
                       : said || "Nothing done"}
           </span>
           {active ? (
@@ -232,7 +247,8 @@ export function RunPanel({
           {run.can_download_failed && (
             <Button asChild variant="outline" size="sm">
               <a href={backgroundRunFile(id, "failed-rows")} download>
-                <Download /> Failed rows
+                <Download />{" "}
+                {run.kind === "import" ? "Failed rows" : "Kept objects"}
               </a>
             </Button>
           )}

@@ -14368,7 +14368,7 @@ export interface ImportResult {
   continue_from?: number | null
 }
 
-/** Long work the server does by itself: an import, an export. */
+/** Long work the server does by itself: an import, a bulk delete. */
 export interface BackgroundRun {
   id: string
   kind: string
@@ -14382,7 +14382,7 @@ export interface BackgroundRun {
   waiting: string
   total: number | null
   done: number
-  /** Rows by outcome: created, updated, failed, exported. */
+  /** Rows by outcome: created, updated, deleted, failed, skipped, exported. */
   counts: Record<string, number | undefined>
   /** "Stopped at row 3,398", with `detail` saying why. */
   stopped_at: string
@@ -14403,8 +14403,8 @@ export interface BackgroundRun {
 }
 
 export interface BackgroundRunDetail extends BackgroundRun {
-  /** The first failed rows. */
-  issues: { row: number; error: string }[]
+  /** The first failed rows; a bulk edit or delete names the object it left. */
+  issues: { row: number; error: string; name?: string }[]
 }
 
 const RUNS = "/api/background-runs/"

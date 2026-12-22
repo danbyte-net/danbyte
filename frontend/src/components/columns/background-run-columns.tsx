@@ -23,7 +23,7 @@ export function runResult(run: BackgroundRun): string {
     return failed ? `${at}, ${failed.toLocaleString()} failed` : at
   }
   if (run.state === "failed") return run.stopped_at || run.detail
-  if (run.state === "cancelled") return `${progressText(run)} rows done`
+  if (run.state === "cancelled") return `${progressText(run)} done`
   return tally(run.counts, run.dry_run) || "Nothing to do"
 }
 
