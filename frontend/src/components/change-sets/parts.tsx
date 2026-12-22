@@ -44,8 +44,8 @@ export function isLive(state: ChangeSetState): boolean {
 }
 
 export function changeCount(set: Pick<ChangeSet, "counts">): number {
-  const { create, update, delete: gone, restore } = set.counts
-  return create + update + gone + restore
+  const { create, update, delete: gone, restore, kept } = set.counts
+  return create + update + gone + restore + kept
 }
 
 /** "65 added · 3 changed · 1 deleted". */
@@ -56,6 +56,7 @@ export function countsText(counts: ChangeSet["counts"]): string {
       counts.update ? `${counts.update} changed` : "",
       counts.delete ? `${counts.delete} deleted` : "",
       counts.restore ? `${counts.restore} brought back` : "",
+      counts.kept ? `${counts.kept} kept` : "",
     ]
       .filter(Boolean)
       .join(" · ") || "No changes yet"

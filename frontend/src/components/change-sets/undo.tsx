@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { Redo2, Undo2 } from "lucide-react"
 
 import { api } from "@/lib/api"
-import type { ChangeSet, ChangeSetChange, ChangeSetConflict } from "@/lib/api"
+import type { ChangeSet, ChangeSetChange } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
 import { useMe } from "@/lib/use-me"
@@ -157,65 +157,80 @@ export function UndoWord({
   )
 }
 
+export type Settle = (field: string, keep: "mine" | "live" | "ask") => void
+
+/** What stays because of a choice, in a line. */
+export function keptText(c: Pick<ChangeSetChange, "kept">): string {
+  if (!c.kept) return ""
+  if (!c.kept.chosen) return `Kept for ${c.kept.for}`
+  return c.kept.also ? `Also keeps ${c.kept.also}` : "Stays as it is"
+}
+
 /** A new object the undo would delete, though somebody edited it since or uses
- * it now: what they did, and the choice. */
+ * it now: what they did, and the choice. Once it is kept, what stays with it
+ * and the way back. */
 export function KeepOrDelete({
-  conflicts,
+  c,
   settle,
   pending,
 }: {
-  conflicts: ChangeSetConflict[]
-  settle?: (field: string, keep: "mine" | "live") => void
+  c: Pick<ChangeSetChange, "conflicts" | "kept" | "errors" | "status">
+  settle?: Settle
   pending: boolean
 }) {
   const value = (v: string) =>
     v || <span className="text-muted-foreground">Empty</span>
-  const used = conflicts.filter((c) => c.label === "Used by")
-  const edited = conflicts.filter((c) => c.label !== "Used by")
+  // Kept, or against another choice: the edits are no longer the question.
+  const open = !c.kept && !c.errors.length
+  const used = c.conflicts.filter((x) => open && x.label === "Used by")
+  const edited = c.conflicts.filter((x) => open && x.label !== "Used by")
+  const choice = (
+    label: string,
+    keep: "mine" | "live" | "ask",
+    variant: "outline" | "destructive" = "outline"
+  ) => (
+    <Button
+      size="sm"
+      variant={variant}
+      className="h-7"
+      disabled={pending}
+      onClick={() => settle?.("object", keep)}
+    >
+      {label}
+    </Button>
+  )
   return (
     <div className="grid gap-3 text-[13px]">
-      {used.map((c) => (
-        <p key={c.live}>
-          Used by {c.live}. Deleting it takes these along or leaves them without
+      {c.errors.map((e) => (
+        <p key={e}>{e}</p>
+      ))}
+      {c.kept && <p>{keptText(c)}.</p>}
+      {used.map((x) => (
+        <p key={x.live}>
+          Used by {x.live}. Deleting it takes these along or leaves them without
           it.
         </p>
       ))}
       {edited.length > 0 && (
         <SimpleTable
           columns={[
-            { id: "field", header: "Edited since", cell: (c) => c.label },
-            { id: "was", header: "As merged", cell: (c) => value(c.was) },
+            { id: "field", header: "Edited since", cell: (x) => x.label },
+            { id: "was", header: "As merged", cell: (x) => value(x.was) },
             {
               id: "now",
               header: "Now",
               flex: true,
-              cell: (c) => value(c.live),
+              cell: (x) => value(x.live),
             },
           ]}
           data={edited}
-          getRowKey={(c) => c.label}
+          getRowKey={(x) => x.label}
         />
       )}
-      {settle && (
+      {settle && (!c.kept || c.kept.chosen) && (
         <div className="flex gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7"
-            disabled={pending}
-            onClick={() => settle("object", "live")}
-          >
-            Keep it
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            className="h-7"
-            disabled={pending}
-            onClick={() => settle("object", "mine")}
-          >
-            Delete it anyway
-          </Button>
+          {c.kept ? choice("Don’t keep it", "ask") : choice("Keep it", "live")}
+          {open && choice("Delete it anyway", "mine", "destructive")}
         </div>
       )}
     </div>
