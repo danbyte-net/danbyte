@@ -483,6 +483,11 @@ class ChangeSet(TimestampedModel):
     rollback = models.TextField(blank=True, default="", db_default="")
     change_number = models.CharField(max_length=64, blank=True, default="", db_default="")
     change_url = models.URLField(max_length=500, blank=True, default="", db_default="")
+    # Told when it is approved besides the people at its sites
+    # (planning.affected), and what they were told last.
+    tell_users = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    tell_groups = models.ManyToManyField("auth.Group", related_name="+", blank=True)
+    announced = models.JSONField(null=True, blank=True)
     # The approvals that were asked for when it was submitted and when it was
     # merged, with the rules that asked: kept with the set, whatever becomes
     # of the rules.

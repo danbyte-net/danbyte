@@ -485,11 +485,12 @@ audited except the per-user overdue dismissal, which is personal display state.
 **Planning → Calendar** lays the month out with everything scheduled inside
 it: tasks (spanning start → due), milestones, planned changes on their
 implementation date, open [deliveries](deliveries.md) on their expected day,
-and [maintenance & outage events](maintenance.md). The
+[change sets](change-sets.md#who-hears-of-it) at their planned time, and
+[maintenance & outage events](maintenance.md). The
 header counts each kind for the visible month - hover a counter for what it
 means - and a board picker narrows tasks/milestones/changes to one board.
 Events ignore the board filter on purpose: provider maintenance matters to
-every board's schedule; deliveries belong to no board and leave with one. Dates render in your profile's timezone (the badge in
+every board's schedule, and so do change sets; deliveries belong to no board and leave with one. Dates render in your profile's timezone (the badge in
 the header names it).
 
 Every week row carries its **ISO week number**, marked in the corner of the

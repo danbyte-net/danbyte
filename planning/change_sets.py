@@ -56,7 +56,7 @@ from compliance.whatif import safely
 from core.reserved_ids import reserve
 from core.trial import inside_only
 
-from . import approval, approval_rules, looking, undo
+from . import affected, approval, approval_rules, looking, undo
 from .change_set_access import SLUG
 from .change_set_types import TAKEN, refuse_server, why_not
 from .diffing import (
@@ -134,6 +134,12 @@ def _in_text(name: str) -> str:
 def label_of_type(object_type: str) -> str:
     model = model_for_label(object_type)
     return object_type if model is None else type_names(model)[0]
+
+
+def many_of_type(object_type: str) -> str:
+    """"cables", for a count of them in a sentence."""
+    model = model_for_label(object_type)
+    return _in_text(type_names(model)[1]) if model is not None else "objects"
 
 
 def errors_of(exc, name: str = "", model=None) -> list[str]:
@@ -1531,6 +1537,8 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
                 approval._tell(approval.told_outside, cs, user, outside)
             approval.note(cs, kinds.MERGED_UNAPPROVED if skipped else kinds.MERGED, user,
                           unapproved if skipped else "")
+            if approved or skipped:
+                approval._tell(affected.told_live, cs, None)
             if past:
                 approval._tell(approval.told_past_rule, cs, user,
                                whatif.blocking_names(seen), past,

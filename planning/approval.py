@@ -33,6 +33,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from auth_api import rbac
 
+from . import affected
 from . import approval_rules as rules_
 from .approval_rules import BUSINESS, TECHNICAL
 from .change_set_access import SLUG
@@ -155,7 +156,7 @@ def rules_changed(tenant, user) -> None:
             if was not in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED):
                 continue
             if _settle(cs):
-                _tell(told_approved, cs, user)
+                _now_approved(cs, user)
             elif cs.state != was:
                 note(cs, Kind.WITHDRAWN, user, "The approval rules changed, and it needs "
                      "more approvals now.")
@@ -176,10 +177,13 @@ def clear(cs) -> None:
     cs.approved_token = ""
     if cs.pk:
         cs.approvals.all().delete()
+    if cs.announced and not cs.announced.get("off"):
+        cs.announced = {**cs.announced, "off": True}
+        _tell(affected.told_off, cs, None)
 
 
 CLEARED = ["state", "submitted_at", "submitted_by", "approved_at", "approved_by",
-           "approved_token", "updated_at"]
+           "approved_token", "announced", "updated_at"]
 
 
 def withdraw(cs, user, why="") -> None:
@@ -240,6 +244,9 @@ def edited(cs, user, before: dict) -> None:
         withdraw(locked, user, "The risk was lowered after it was submitted.")
     else:
         withdraw_business(locked, user, DECIDED[changed[0]])
+        if locked.state == ChangeSetState.APPROVED:
+            # Nobody has to decide on the time, and others go by it.
+            _tell(affected.told_approved, locked, None)
 
 
 def check_fields(cs, had: list) -> None:
@@ -363,6 +370,11 @@ def _waiting(change_set, revision, token):
     return cs
 
 
+def _now_approved(cs, user) -> None:
+    _tell(told_approved, cs, user)
+    _tell(affected.told_approved, cs, None)
+
+
 def _give(cs, user, kind, token, comment) -> ChangeSet:
     ChangeSetApproval.objects.create(
         change_set=cs, kind=kind, user=user, user_name=user.get_username(), token=token,
@@ -377,7 +389,7 @@ def _give(cs, user, kind, token, comment) -> ChangeSet:
     if cs.state != ChangeSetState.APPROVED and now.met:
         cs.state = ChangeSetState.APPROVED
         cs.save(update_fields=["state", "updated_at"])
-        _tell(told_approved, cs, user)
+        _now_approved(cs, user)
     return cs
 
 

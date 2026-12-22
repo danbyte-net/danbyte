@@ -29,6 +29,7 @@ TEMPLATES = [
     ("alert_group", "Grouped alerts"),
     ("status_change", "Status-change notice"),
     ("flapping", "Flapping notice"),
+    ("site_change", "Change at a site"),
 ]
 TEMPLATE_KEYS = [k for k, _ in TEMPLATES]
 
@@ -260,5 +261,14 @@ def render_sample(key: str) -> tuple[str, str, str]:
         )
         return (f"{name} - {len(events)} monitoring status change(s)", html,
                 "2 monitoring status change(s)\n")
+
+    if key == "site_change":
+        from planning.affected import message, render
+
+        title, facts = message("approved", "New management network", ["South"], False,
+                               "23 Dec 2026 23:00 to 00:00", "No interruption")
+        html, text = render(title, facts,
+                            "https://danbyte.example.net/planning/calendar?set=SAMPLE", name)
+        return title, html, text
 
     raise ValueError(f"unknown email template: {key}")
