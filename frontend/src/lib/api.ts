@@ -12432,6 +12432,8 @@ export interface DeploymentSettings {
   outbound_proxy: string
   deployment_name: string
   changelog_retention_days: number
+  /** Of the entries about who may do what. */
+  access_log_retention_days: number
   /** Before-upgrade backups and code rollback archives kept, each. */
   upgrade_backups_keep: number
   /** Days rotated log files are kept; 0 = forever. */

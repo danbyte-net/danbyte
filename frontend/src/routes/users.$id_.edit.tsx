@@ -5,6 +5,7 @@ import { api, type RBACUser, type UserAccessSummary } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { UserForm } from "@/components/user-form"
+import { AccessLogTabs } from "@/components/audit/access-log-tabs"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
@@ -114,7 +115,7 @@ function EditUserPage() {
       {q.isLoading && <Loading />}
       {q.isError && <QueryError error={q.error} />}
       {q.data && (
-        <>
+        <AccessLogTabs objectType="auth.user" objectId={id}>
           <AccessSummary id={id} />
           <PictureRow user={q.data} />
           <UserForm
@@ -122,7 +123,7 @@ function EditUserPage() {
             onSaved={() => nav({ to: "/users" })}
             onCancel={() => nav({ to: "/users" })}
           />
-        </>
+        </AccessLogTabs>
       )}
     </EditPageShell>
   )

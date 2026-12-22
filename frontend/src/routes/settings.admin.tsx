@@ -95,11 +95,13 @@ function IdentityCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const [name, setName] = useState<string | null>(null)
   const [days, setDays] = useState<string | null>(null)
+  const [accessDays, setAccessDays] = useState<string | null>(null)
 
   useEffect(() => {
     if (data) {
       setName(data.deployment_name)
       setDays(String(data.changelog_retention_days))
+      setAccessDays(String(data.access_log_retention_days))
     }
   }, [data])
 
@@ -114,12 +116,14 @@ function IdentityCard() {
           patch: {
             deployment_name: name ?? "",
             changelog_retention_days: Math.max(0, Number(days) || 0),
+            access_log_retention_days: Math.max(0, Number(accessDays) || 0),
           },
         })
       }
       dirty={
         name !== data.deployment_name ||
-        days !== String(data.changelog_retention_days)
+        days !== String(data.changelog_retention_days) ||
+        accessDays !== String(data.access_log_retention_days)
       }
       saving={savingKey === "identity"}
       saveLabel="Save identity"
@@ -146,6 +150,18 @@ function IdentityCard() {
           min={0}
           value={days ?? ""}
           onChange={(e) => setDays(e.target.value)}
+          className="w-40"
+        />
+      </Field>
+      <Field
+        label="Access log retention (days)"
+        info="Change-log entries about users, groups, permissions and API tokens. Never kept shorter than the others. 0 = keep forever."
+      >
+        <Input
+          type="number"
+          min={0}
+          value={accessDays ?? ""}
+          onChange={(e) => setAccessDays(e.target.value)}
           className="w-40"
         />
       </Field>

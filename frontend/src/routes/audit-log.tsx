@@ -22,7 +22,8 @@ import { FilterRail } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TimeCell } from "@/components/cells/time-ago"
-import { objectDetailRoute, objectListRoute } from "@/lib/object-routes"
+import { changeLogRoute, objectListRoute } from "@/lib/object-routes"
+import { useMe } from "@/lib/use-me"
 import { useCurrentHref } from "@/lib/return-to"
 import {
   useUrlEnum,
@@ -92,12 +93,27 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.prefixrole", label: "Prefix role" },
 ]
 
+/** Read by administrators only. "Access" is all of them, with the separation,
+ * directory and approval settings. */
+const ACCESS_OPTIONS: { value: string; label: string }[] = [
+  { value: "access", label: "Access" },
+  { value: "auth.user", label: "User" },
+  { value: "auth.group", label: "Group" },
+  { value: "auth_api.objectpermission", label: "Permission" },
+  { value: "auth_api.apitoken", label: "API token" },
+]
+
 function AuditLogPage() {
   // Filters and the page live in the URL (#109): navigate into an entry, hit
   // back, and the view is exactly where it was - like every other list. A
   // filter change and the page-1 reset go through ONE patch call; two setters
   // in the same tick would drop one (see useUrlPatch).
   const patch = useUrlPatch()
+  const { canManage, canManageDeployment } = useMe()
+  const types =
+    canManage || canManageDeployment
+      ? [TYPE_OPTIONS[0], ...ACCESS_OPTIONS, ...TYPE_OPTIONS.slice(1)]
+      : TYPE_OPTIONS
   const [action] = useUrlEnum<ChangeAction | "all">("action", "all", [
     "all",
     "create",
@@ -127,7 +143,8 @@ function AuditLogPage() {
     page_size: String(pageSize),
   })
   if (action !== "all") params.set("action", action)
-  if (type !== "all") params.set("object_type", type)
+  if (type === "access") params.set("access", "1")
+  else if (type !== "all") params.set("object_type", type)
   if (via !== "all") params.set("via", via)
   if (user.trim()) params.set("user", user.trim())
   if (search.trim()) params.set("search", search.trim())
@@ -198,7 +215,7 @@ function AuditLogPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TYPE_OPTIONS.map((o) => (
+                  {types.map((o) => (
                     <SelectItem key={o.value} value={o.value}>
                       {o.label}
                     </SelectItem>
@@ -353,7 +370,7 @@ function buildColumns(href: string): ColumnDef<ChangeLogEntry>[] {
       cell: ({ row }) => {
         const e = row.original
         const alive = e.action !== "delete" && e.object_exists
-        const route = alive ? objectDetailRoute(e.object_type) : undefined
+        const route = alive ? changeLogRoute(e.object_type) : undefined
         // Types without a detail page (e.g. port reservations) link to the
         // list page that shows them instead of rendering plain text.
         const listRoute =
@@ -396,10 +413,14 @@ function buildColumns(href: string): ColumnDef<ChangeLogEntry>[] {
 function ChangesCell({ e }: { e: ChangeLogEntry }) {
   const [open, setOpen] = useState(false)
   const fields = Object.entries(e.changes)
+  const cause = e.cause ? (
+    <div className="text-xs text-muted-foreground">{e.cause}</div>
+  ) : null
   if (fields.length === 0)
-    return <span className="text-muted-foreground">-</span>
+    return cause ?? <span className="text-muted-foreground">-</span>
   return (
     <div className="space-y-1.5">
+      {cause}
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -414,7 +435,7 @@ function ChangesCell({ e }: { e: ChangeLogEntry }) {
         // Values can be whole JSON blobs; wrap them and cap the columns so a
         // long one can't push the diff past the container (#83). Anything
         // still too wide scrolls inside its own box, never the page.
-        <div className="max-w-full overflow-x-auto">
+        <div className="max-w-full min-w-80 overflow-x-auto">
           <table className="w-full text-[12px]">
             <tbody>
               {fields.map(([f, c]) => (
