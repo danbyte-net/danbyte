@@ -587,7 +587,8 @@ class HelperTests(APITestCase):
     def test_size_label(self):
         self.assertEqual(size_label(8192, 32), "/19")
         self.assertEqual(size_label(8192 + 4096, 32), "/19 + /20")
-        self.assertEqual(size_label(8192 + 4096 + 256, 32), "≈/19")
+        self.assertEqual(size_label(8192 + 2048 + 256, 32), "≈/19")
+        self.assertEqual(size_label(8192 - 256, 32), "≈/19")
         self.assertEqual(size_label(0, 32), "")
 
     def test_nest(self):

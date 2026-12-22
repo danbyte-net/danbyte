@@ -68,13 +68,16 @@ def nest(rows):
 
 def size_label(size: int, width: int) -> str:
     """An address count as prefix lengths: ``/19``, ``/19 + /20``, or the
-    nearest length below it as ``≈/18``."""
+    nearest length as ``≈/18`` - a /19 less a /24 reads ``≈/19``."""
     if size <= 0:
         return ""
     bits = [b for b in range(size.bit_length() - 1, -1, -1) if size >> b & 1]
     if len(bits) <= 2:
         return " + ".join(f"/{width - b}" for b in bits)
-    return f"≈/{width - bits[0]}"
+    top = bits[0]
+    if 2 * size >= 3 << top:  # nearer the next length up
+        top += 1
+    return f"≈/{width - top}"
 
 
 def _union(intervals) -> int:
