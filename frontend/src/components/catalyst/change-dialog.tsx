@@ -149,7 +149,8 @@ function ChangeBody({
     onError: (e) => apiErrorToast(e),
   })
   const pick = useMutation({
-    mutationFn: (device: string) =>
+    // Null: none of the devices, it is a new one.
+    mutationFn: (device: string | null) =>
       api<CatalystChange>(`/api/catalyst-changes/${c.id}/pick/`, {
         method: "POST",
         body: JSON.stringify({ device_id: device }),
@@ -528,12 +529,12 @@ function PickDevice({
 }: {
   change: CatalystChange
   busy: boolean
-  onPick: (id: string) => void
+  onPick: (id: string | null) => void
 }) {
   const [device, setDevice] = useState<string | null>(null)
   return (
     <div className="space-y-2">
-      {c.candidates.length > 0 && (
+      {(c.candidates.length > 0 || c.kind === "ambiguous") && (
         <div className="flex flex-wrap gap-2">
           {c.candidates.map((d) => (
             <Button
@@ -546,6 +547,16 @@ function PickDevice({
               Link to {d.name}
             </Button>
           ))}
+          {c.kind === "ambiguous" && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onPick(null)}
+            >
+              Add as new device
+            </Button>
+          )}
         </div>
       )}
       <div className="flex items-end gap-2">

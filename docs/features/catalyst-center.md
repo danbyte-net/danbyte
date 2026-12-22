@@ -121,11 +121,27 @@ clients and health.
 
 1. The link from an earlier run.
 2. Serial number.
-3. Management address, unless both sides have a serial number and they differ.
+3. Management address, when something else agrees.
 4. Name at the same site, with or without the domain.
 
+An address alone proves nothing: private ones are used again at other sites, in
+other VRFs and in labs. So for a match by address:
+
+| Besides the address | Result |
+| --- | --- |
+| The name agrees, or a MAC address on the device's interfaces | Matched |
+| Only the type agrees | Matched, as a renamed device. Not for a stack member: a whole closet has the same type. |
+| Nothing agrees, or another device has the name | **Unclear match** |
+| Another site, another VRF, or another name and another type together | **Unclear match**, whatever else agrees |
+| Both have a serial number and they differ | No match: the address moved on |
+
+A device with the right name at the right site is preferred over one that only
+has the address.
+
 When several devices fit, or the name fits but the serial number does not, the
-row is an **Unclear match** and you pick the device. Danbyte does not guess.
+row is an **Unclear match** too. Pick the device, or press **Add as new
+device** when it is none of them. An unclear match is never part of **Accept …
+ready** or the automatic mode.
 
 The serial number also recognises a device that was renamed, or removed and
 added again, in Catalyst Center. New hardware behind the same entry shows up as
@@ -160,7 +176,7 @@ that site. It runs in batches and can be stopped; what was accepted stays.
 | **New device** | Adds the device with its interfaces, address and stack. |
 | **Matched** | Links the device, fills blanks and sets the fields Catalyst Center owns. |
 | **Changed** | The same, for a device that is linked. |
-| **Unclear match** | Pick the device first. |
+| **Unclear match** | Pick the device, or add it as new, first. |
 | **Missing** | Sets the status you choose, *Offline* unless you change it, and unlinks. The device stays. |
 
 **Ignore** hides a row until Catalyst Center's side changes.
@@ -230,7 +246,7 @@ site roles do not include these types; grant them separately.
 | `POST /api/catalyst-connections/<id>/preview/` | What a setup would propose. |
 | `POST /api/catalyst-connections/<id>/sync/` | Queue a run. |
 | `GET /api/catalyst-connections/<id>/runs/`, `…/models/` | Runs, and models without a type. |
-| `/api/catalyst-changes/` | The review list: `accept`, `pick`, and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. |
+| `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. |
 | `/api/catalyst-links/` | Linked devices. `DELETE` unlinks. |
 
 Every change an accept makes is in the change log with the cause *Catalyst Center

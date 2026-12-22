@@ -187,6 +187,7 @@ def device_row(row: dict) -> dict:
         "version": text(row, "softwareVersion", limit=64), "os": text(row, "softwareType"),
         "ip": ip, "family": family, "role": role, "group": group_of(family, kind, role),
         "status": text(row, "collectionStatus", "managementState"),
+        "mac": mac(text(row, "macAddress")),
     }
 
 
@@ -205,7 +206,8 @@ def member_rows(answer) -> list[dict]:
         out.append({"serial": text(m, "serialNumber"), "model": text(m, "platformId"),
                     "number": _int(m.get("stackMemberNumber"), 0, 255),
                     "priority": _int(m.get("switchPriority"), 0, 255),
-                    "master": text(m, "role").upper() == "MASTER"})
+                    "master": text(m, "role").upper() == "MASTER",
+                    "mac": mac(text(m, "macAddress"))})
     return out
 
 
@@ -231,6 +233,7 @@ class Unit:
     model: str
     group: str
     ip: str = ""
+    mac: str = ""
     version: str = ""
     os: str = ""
     family: str = ""
@@ -262,7 +265,8 @@ def units_of(d: dict, members: list[dict] | None) -> list[Unit]:
                   for i, s in enumerate(dict.fromkeys(serials))]
     if len(listed) < 2:
         return [Unit(name=d["name"], serial=serials[0] if serials else "",
-                     model=models[0] if models else d["type"], ip=d["ip"], **base)]
+                     model=models[0] if models else d["type"], ip=d["ip"],
+                     mac=d.get("mac", ""), **base)]
     numbers = [m["number"] for m in listed]
     if None in numbers or 0 in numbers or len(set(numbers)) != len(numbers):
         numbers = list(range(1, len(listed) + 1))
@@ -273,7 +277,7 @@ def units_of(d: dict, members: list[dict] | None) -> list[Unit]:
         out.append(Unit(
             name=f"{d['name']}-{number}" if d["name"] else "", serial=m["serial"],
             model=m["model"] or (models[0] if models else d["type"]),
-            ip=d["ip"] if m["master"] else "", member=number,
+            ip=d["ip"] if m["master"] else "", mac=m.get("mac", ""), member=number,
             stack={"size": len(listed), "priority": m["priority"], "master": m["master"]},
             **base))
     return out
@@ -416,7 +420,8 @@ def ports_label(changes: dict) -> str:
 #: The columns :func:`device_sides` needs, as ``Device.values()`` names.
 DEVICE_COLUMNS = (
     "id", "name", "serial_number", "site_id", "site__name", "device_type_id",
-    "device_type__name", "role_id", "role__name", "primary_ip_id", "primary_ip__ip_address",
+    "device_type__name", "device_type__model", "device_type__part_number",
+    "device_type__copied_from_id", "role_id", "role__name", "primary_ip_id", "primary_ip__ip_address",
     "software_version", "software_version_source", "software_version_seen_at",
     "virtual_chassis_id", "virtual_chassis__name", "vc_position",
 )
@@ -471,6 +476,8 @@ def compare(theirs: dict, row: dict, rules: dict, *, have=None, ports=None,
         their, our = theirs.get(name), ours_all[name]
         if not their or not their["value"] or _same(name, their["value"], our["value"]):
             continue
+        if name == "device_type" and their["value"] == str(row["device_type__copied_from_id"]):
+            continue  # a site's local copy of that type
         if name == "software_version" and not version_fields(row, their["value"]):
             continue
         entry = {"field": name, "label": label, "danbyte": our, "catalyst": their}
