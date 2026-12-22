@@ -6948,6 +6948,23 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
             cache.update(for_bays(batch))
         return cache.get(obj.id, [])
 
+    # The module type only the device's own interfaces explain, on the bays of
+    # one device (api.module_fit): what the Modules pane offers to install.
+    suggested_type = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_suggested_type(self, obj):
+        request = self.context.get("request")
+        if request is None or request.query_params.get("device") != str(obj.device_id):
+            return None
+        cache = self.context.setdefault("_bay_types", {})
+        if obj.device_id not in cache:
+            from .module_fit import suggest_for_device
+
+            cache[obj.device_id] = suggest_for_device(obj.device)
+        found = cache[obj.device_id].get(obj.id)
+        return {"id": found.id, "name": found.name} if found else None
+
     # The chassis' manufacturer: without suggestions, its module types are
     # offered first.
     chassis_manufacturer = serializers.SerializerMethodField()
@@ -6963,7 +6980,7 @@ class ModuleBaySerializer(CustomFieldsSerializerMixin, TaggableSerializerMixin, 
     class Meta:
         model = ModuleBay
         fields = ["id", "device", "device_id", "name", "label", "position",
-                  "description", "module", "suggested_modules",
+                  "description", "module", "suggested_modules", "suggested_type",
                   "chassis_manufacturer", "tags", "tag_ids",
                   "custom_fields",
                   "created_at", "updated_at"]

@@ -109,6 +109,7 @@ function Wizard({
   const [step, setStep] = useState(0)
   const [groups, setGroups] = useState(setup.groups)
   const [interfaces, setInterfaces] = useState(setup.read_interfaces)
+  const [modules, setModules] = useState(setup.read_modules)
   // Null until edited: a first setup starts from the sites of the same name.
   const [edited, setEdited] = useState<CatalystSpots | null>(null)
   const [rules, setRules] = useState<Record<string, CatalystRule>>(() =>
@@ -150,6 +151,7 @@ function Wizard({
     places: Object.entries(spots).map(([ext, p]) => ({ id: ext, ...p })),
     rules,
     read_interfaces: interfaces,
+    read_modules: modules,
   })
   const preview = useMutation({
     mutationFn: () =>
@@ -226,6 +228,8 @@ function Wizard({
                 onGroups={setGroups}
                 interfaces={interfaces}
                 onInterfaces={setInterfaces}
+                modules={modules}
+                onModules={setModules}
               />
             )}
             {step === SITES &&
@@ -253,7 +257,10 @@ function Wizard({
               <FieldsStep
                 fields={setup.fields}
                 rules={rules}
-                interfaces={interfaces}
+                off={[
+                  ...(interfaces ? [] : ["interfaces"]),
+                  ...(modules ? [] : ["modules"]),
+                ]}
                 onChange={setRules}
               />
             )}

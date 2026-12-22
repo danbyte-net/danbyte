@@ -97,6 +97,7 @@ from .port_state import (
     interface_state,
     snmp_observed,
 )
+from .module_fit import align_ports
 from .models import (
     _TEMPLATE_MARKER_KIND,
     normalise_ip_term,
@@ -7791,6 +7792,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         # Stamp the module's interfaces and power ports onto the host device;
         # with adopt_components, take over same-named components it has.
         adopt = self._flag("adopt_components")
+        if adopt:
+            align_ports(serializer.instance)  # Te1/1/1 is TenGigabitEthernet1/1/1
         self._install_report = self._install(
             lambda m: install_module_report(m, adopt=adopt), serializer.instance
         )

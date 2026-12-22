@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('integrations', '0062_catalyst'),
+        ('integrations', '0063_catalyst_modules'),
     ]
 
     operations = [

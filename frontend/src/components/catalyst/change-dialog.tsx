@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Section } from "@/components/ui/section"
+import { BayPicks, startBays } from "./module-choices"
 import { refreshCatalyst } from "./refresh"
 
 type Side = "danbyte" | "catalyst"
@@ -87,9 +88,10 @@ function ChangeBody({
 }) {
   const qc = useQueryClient()
   const choose = c.entries.filter((e) => e.mode === "choose")
-  // The interfaces have a list of their own below.
+  // The interfaces and modules have lists of their own below.
   const apply = c.entries.filter(
-    (e) => e.mode !== "choose" && e.field !== "interfaces"
+    (e) =>
+      e.mode !== "choose" && e.field !== "interfaces" && e.field !== "modules"
   )
   const [sides, setSides] = useState<Record<string, Side>>(() =>
     Object.fromEntries(choose.map((e) => [e.field, "danbyte"]))
@@ -99,6 +101,12 @@ function ChangeBody({
   const [type, setType] = useState(c.values.device_type?.value ?? null)
   const [status, setStatus] = useState(c.proposed_status?.id ?? null)
   const isNew = c.kind === "new"
+  const [modules, setModules] = useState(() => startBays(c.modules ?? []))
+  // They are the bays of the type found: another type has its own.
+  const bays =
+    isNew && type !== (c.values.device_type?.value ?? null)
+      ? []
+      : (c.modules ?? [])
   const open = canChange && !c.ignored
 
   const show = (row: CatalystChange) =>
@@ -119,6 +127,7 @@ function ChangeBody({
                 device_type_id: type,
               }
             : {}),
+          ...(bays.length > 0 ? { modules } : {}),
           ...(c.kind === "missing" ? { status_id: status } : {}),
         }),
       }),
@@ -194,6 +203,14 @@ function ChangeBody({
       {c.interfaces && (c.interfaces.add_count || c.interfaces.set_count) ? (
         <Ports ports={c.interfaces} />
       ) : null}
+      {bays.length > 0 && (
+        <BayPicks
+          bays={bays}
+          value={modules}
+          disabled={!open}
+          onChange={setModules}
+        />
+      )}
       {isNew && open && (
         <NewDevicePicks
           waitsFor={c.waits_for}

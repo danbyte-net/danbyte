@@ -1468,6 +1468,15 @@ marker), and it was created no earlier than the module. Anything else stays
 the device's own - it survives removing the module, and you delete it by hand
 if it was the module's.
 
+A port under its short name counts as the same port: `Te1/1/1` is adopted and
+takes the module's spelling, `TenGigabitEthernet1/1/1`.
+
+An empty bay may say **Suggested**: a module that fits the bay has all the ports
+in that slot and no others. **Install** beside it installs that one and adopts
+the ports; **Other…** opens the dialog. Power supplies and fans are never
+suggested this way. In the API it is `suggested_type` on
+`/api/module-bays/?device=<id>`.
+
 ### A module type's 3D model {#module-3d-model}
 
 A module type can carry a **3D model** of its own, on the **3D model** card
