@@ -47,7 +47,7 @@ right, and every number on it is the length of a list you may read yourself.
 
 ## Working hours
 
-You state them yourself, under **Settings → Preferences → Working hours**, with
+You state them yourself, under **Settings → Your preferences → Working hours**, with
 the time zone they are in. A night shift is written as it is said, *22:00 to
 06:00*. Your page then says **Available now** and until when, or when you are
 back, on the reader's own clock.
