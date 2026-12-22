@@ -24,6 +24,7 @@ import {
 import {
   RuleLink,
   RuleResult,
+  isFailing,
   offenderColumns,
 } from "@/components/columns/compliance-columns"
 
@@ -276,15 +277,19 @@ function RuleCard({ rule: r }: { rule: RuleRow }) {
         <span className="min-w-0 truncate">
           <RuleLink id={r.id} name={r.name} />
         </span>
-        <SeverityBadge severity={r.severity} />
+        <span className="shrink-0">
+          <RuleResult rule={r} part="badge" />
+        </span>
       </div>
       <p className="truncate text-xs text-muted-foreground">
         {r.object_type_label}
         <span className="mx-1">·</span>
         {drift ? "live config matches intended" : ruleSummary(r)}
       </p>
-      <div className="mt-auto pt-1">
-        <RuleResult rule={r} />
+      {/* How bad it is matters once something fails. */}
+      <div className="mt-auto flex min-w-0 items-center gap-2 pt-1">
+        <SeverityBadge severity={r.severity} quiet={!isFailing(r)} />
+        <RuleResult rule={r} part="note" />
       </div>
     </div>
   )

@@ -74,13 +74,23 @@ export function RuleLink({
   )
 }
 
+/** Whether a rule has open failures: only then does its severity count. */
+export function isFailing(
+  r: Pick<ComplianceRuleResult, "open" | "violations"> | undefined
+): boolean {
+  return !!r && (r.open ?? r.violations) > 0
+}
+
 /** The rule's current result: an OK badge, or its open failures counted in
  * its object type and tinted by its severity, linked to the Violations tab
- * filtered to it. Triaged failures follow, muted. */
+ * filtered to it. Triaged failures follow, muted. `part` draws the badge or
+ * the words after it alone, for a card that sets them apart. */
 export function RuleResult({
   rule,
   enabled = true,
+  part,
 }: {
+  part?: "badge" | "note"
   rule?: Pick<
     ComplianceRuleResult,
     | "id"
@@ -98,17 +108,33 @@ export function RuleResult({
   >
   enabled?: boolean
 }) {
-  if (!enabled) return <Badge variant="outline">Disabled</Badge>
-  if (!rule) return <span className="text-muted-foreground">-</span>
+  const badge = part !== "note"
+  const note = part !== "badge"
+  if (!enabled) return badge && <Badge variant="outline">Disabled</Badge>
+  if (!rule) return badge && <span className="text-muted-foreground">-</span>
   // A rule that could not be judged never reads as passing.
-  if (rule.error) return <Badge variant="destructive">Broken</Badge>
-  if (rule.not_checked) return <NotChecked reason={rule.not_checked} />
+  if (rule.error) return badge && <Badge variant="destructive">Broken</Badge>
+  if (rule.not_checked)
+    return !note ? (
+      <Badge variant="outline">Not checked</Badge>
+    ) : badge ? (
+      <NotChecked reason={rule.not_checked} />
+    ) : (
+      <span className="block truncate text-xs text-muted-foreground">
+        {rule.not_checked}
+      </span>
+    )
   const short = rule.judged != null && (
     <span className="text-xs whitespace-nowrap text-muted-foreground">
       First {rule.judged.toLocaleString()} checked
     </span>
   )
-  if (rule.violations === 0) return short || <Badge variant="success">OK</Badge>
+  if (rule.violations === 0)
+    return short
+      ? part
+        ? note && short
+        : short
+      : badge && <Badge variant="success">OK</Badge>
   const open = rule.open ?? rule.violations
   const triaged = rule.violations - open
   const multi = (rule.object_types?.length ?? 1) > 1
@@ -120,7 +146,7 @@ export function RuleResult({
       : `${open.toLocaleString()} ${open === 1 ? "object" : "objects"}`
   return (
     <span className="inline-flex items-center gap-2">
-      {open > 0 ? (
+      {!badge ? null : open > 0 ? (
         <Link
           to="/compliance"
           search={{ tab: "violations", rule: rule.id, state: "open" }}
@@ -131,7 +157,7 @@ export function RuleResult({
       ) : (
         <Badge variant="secondary">All triaged</Badge>
       )}
-      {triaged > 0 && (
+      {note && triaged > 0 && (
         <Link
           to="/compliance"
           search={{
@@ -144,7 +170,7 @@ export function RuleResult({
           {triaged.toLocaleString()} triaged
         </Link>
       )}
-      {short}
+      {note && short}
     </span>
   )
 }
@@ -499,7 +525,12 @@ export function ruleColumns({
       id: "severity",
       accessorFn: (r) => sevSort(r.severity),
       header: ({ column }) => <SortHeader column={column} label="Severity" />,
-      cell: ({ row }) => <SeverityBadge severity={row.original.severity} />,
+      cell: ({ row }) => (
+        <SeverityBadge
+          severity={row.original.severity}
+          quiet={!isFailing(results.get(row.original.id))}
+        />
+      ),
     },
     {
       id: "result",

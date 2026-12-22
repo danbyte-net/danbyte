@@ -94,13 +94,19 @@ export const OBJECT_TYPE_LABEL: Record<string, string> = {
 
 export function SeverityBadge({
   severity,
+  quiet,
   className,
 }: {
   severity: ComplianceSeverity
+  /** Without its colour: how bad a rule would be, while nothing fails it. */
+  quiet?: boolean
   className?: string
 }) {
   return (
-    <Badge variant={SEV_VARIANT[severity]} className={className}>
+    <Badge
+      variant={quiet ? "secondary" : SEV_VARIANT[severity]}
+      className={className}
+    >
       {SEVERITY_LABEL[severity]}
     </Badge>
   )

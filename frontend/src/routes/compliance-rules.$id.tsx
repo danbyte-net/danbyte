@@ -31,7 +31,11 @@ import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { useMe } from "@/lib/use-me"
-import { ObjectLink, RuleResult } from "@/components/columns/compliance-columns"
+import {
+  ObjectLink,
+  RuleResult,
+  isFailing,
+} from "@/components/columns/compliance-columns"
 import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
 import {
   OBJECT_TYPE_LABEL,
@@ -106,7 +110,6 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           title={r.name}
           badges={
             <>
-              <SeverityBadge severity={r.severity} />
               {violations.data ? (
                 <RuleResult
                   rule={violations.data.result ?? undefined}
@@ -115,6 +118,10 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
               ) : (
                 !r.enabled && <Badge variant="outline">Disabled</Badge>
               )}
+              <SeverityBadge
+                severity={r.severity}
+                quiet={!isFailing(violations.data?.result ?? undefined)}
+              />
             </>
           }
           subtitle={
