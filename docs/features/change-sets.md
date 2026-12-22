@@ -111,6 +111,45 @@ Until it is through, others can't create objects of the types it makes. Such a
 merge can be cancelled from **Integrations → Import**, and then nothing of it
 goes live.
 
+## Undo a merge {#undo}
+
+**Undo merge** on a merged set's page prepares a new change set, *Undo Office
+Utrecht*, and reviews it. Nothing is put back yet. The table shows what will
+happen: what the merge added is deleted, what it changed goes back, and what it
+deleted comes back with its ids, its ports, cables, tags and custom fields.
+**Put back** does all of it in one step, or nothing.
+
+It is a change set like any other. The same rights, compliance rules and
+approval apply, checked for the person who undoes it, and a large one runs in
+the background. The two sets link to each other, and an undo can be undone. It
+takes no other changes.
+
+**Work done since the merge is kept**, unless you choose otherwise:
+
+| Since the merge | The review says |
+| --- | --- |
+| Somebody changed a field the merge had changed | **Conflict**, with both values: **Keep live** or **Keep this set's** |
+| Somebody edited an object the merge added | **Conflict**, with each edit: **Keep it** or **Delete it anyway** |
+| Something else uses an object the merge added | **Conflict**, naming what uses it, with the same choice |
+| The place of a deleted object was taken: its name, its rack position | **Can't merge**, until you free it or take the change out |
+| Something a deleted object pointed at is gone | It comes back without that link, and the row says so |
+
+Other fields of a changed object are left alone.
+
+**Some things can't be brought back.** The page lists them before you put
+anything back, for each deleted object:
+
+- Stored passwords and keys. They are never copied: enter them again.
+- Rights somebody had on the object.
+- Its links to PRTG, Zabbix, Oxidized and other connections.
+- What monitoring and discovery had recorded about it.
+
+A merge can be undone for 30 days, and its page says until when. By then others
+have built on it, and what was deleted should be gone at some point, so the copy
+of the old state is removed. In place of the button, the page says why when a
+merge can't be undone: it is too long ago, it was merged before this existed
+(0.22), or it deleted more than is kept.
+
 ## Approval
 
 A tenant can ask for a second person: **Settings → Tenant policy → Change sets →
@@ -163,6 +202,7 @@ the approvers too when it waits for them. Merge it, or close it.
 | Start one | **add** on change sets |
 | Add to it, review, submit, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
 | Merge | **merge** on change sets, and those same rights |
+| Undo a merge | **add** and **change** on change sets to prepare it, **merge** to put it back, and for each object the right it takes: **delete** what was added, **change** what was changed, **add** what comes back |
 | Approve, send back | **approve** on change sets; to approve, those same rights |
 | Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
 | Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
@@ -193,7 +233,8 @@ should review.
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
 | `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
-| `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live` |
+| `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it, `mine` deletes it |
+| `POST /api/change-sets/{id}/undo/` | Of a merged set: prepare and review its undo. `201` with that change set, to be merged like any other. A set's own `undo` has `until`, or `blocked` with the reason; `undone_by` and `undoes` link the two |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
 | `GET /api/change-sets/types/` | The object types a set takes |
 

@@ -312,6 +312,13 @@ class PlannedChangeKind(models.TextChoices):
     UPGRADE = "upgrade", "Upgrade a deployment"
     #: Only in a change set: a task never plans a delete.
     DELETE = "delete", "Delete an object"
+    #: Only in the undo of a change set: a deleted object, back with its id.
+    RESTORE = "restore", "Bring an object back"
+
+    @classmethod
+    def born(cls) -> tuple[str, ...]:
+        """The kinds whose object is not live before the change runs."""
+        return (cls.CREATE, cls.RESTORE)
 
 
 class ChangeSetState(models.TextChoices):
@@ -394,6 +401,9 @@ class ChangeSet(TimestampedModel):
     # out any other way needs approval again.
     approved_token = models.CharField(
         max_length=40, blank=True, default="", db_default="")
+    # The merged set this one undoes (planning.undo).
+    undoes = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="undos")
     # When its people were last told that nothing happens to it.
     reminded_at = models.DateTimeField(null=True, blank=True)
 
@@ -411,6 +421,24 @@ class ChangeSet(TimestampedModel):
         return PlannedChange.in_sets.filter(change_set=self).order_by("position", "created_at")
 
 
+class MergeCopy(models.Model):
+    """What was there before a change set was merged, kept with the merge so it
+    can be undone (planning.undo). Written in the merge's transaction, never
+    shown, and forgotten after ``until``."""
+
+    change_set = models.OneToOneField(
+        ChangeSet, on_delete=models.CASCADE, primary_key=True, related_name="copy")
+    data = models.JSONField(null=True)
+    # Why there is no usable copy, in a line for the set's page.
+    why_not = models.CharField(max_length=200, blank=True, default="")
+    until = models.DateTimeField(db_index=True)
+    dropped = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"copy of {self.change_set_id}"
+
+
 class ChangeSetEvent(models.Model):
     """What happened to a change set on its way: submitted, approved, sent back
     with a comment. Written with the state it leads to and never edited."""
@@ -425,6 +453,7 @@ class ChangeSetEvent(models.Model):
         PAST_RULE = "past_rule", "Past a blocking rule"
         CLOSED = "closed", "Closed"
         REOPENED = "reopened", "Reopened"
+        UNDONE = "undone", "Undone"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     change_set = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="events")

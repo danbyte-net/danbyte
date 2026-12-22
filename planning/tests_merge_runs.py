@@ -58,6 +58,23 @@ class MergeRunTests(_Sets):
         self.assertEqual((note.title, note.url),
                          ("Office Utrecht: merged", f"/change-sets/{self.set.pk}"))
 
+    def test_a_large_undo_runs_the_same_way(self):
+        self.office()
+        self.assertEqual(runs.work(self.start()), "done")
+        r = self.client.post(f"/api/change-sets/{self.set.pk}/undo/")
+        self.assertEqual(r.status_code, 201, r.content)
+        undo = r.json()["id"]
+        token = self.client.get(f"/api/change-sets/{undo}/changes/").json()["review"]["token"]
+        r = self.client.post(f"/api/change-sets/{undo}/merge/",
+                             {"token": token, "background": True}, format="json")
+        self.assertEqual(r.status_code, 202, r.content)
+        self.assertEqual(Device.objects.count(), 2)
+        self.assertEqual(runs.work(r.json()["run"]["id"]), "done")
+        self.assertEqual((Device.objects.count(), Cable.objects.count(),
+                          Site.objects.filter(name="Utrecht").count()), (0, 0, 0))
+        by = self.client.get(f"/api/change-sets/{self.set.pk}/").json()["undone_by"]
+        self.assertEqual((by["id"], by["state"]), (undo, "merged"))
+
     def test_a_small_set_merges_directly(self):
         with mock.patch.object(merge_runs, "LARGE", 100):
             self.office()
@@ -70,12 +87,12 @@ class MergeRunTests(_Sets):
         run_id = self.start(token)
         real = engine._run_all
 
-        def cancelled(run, cs, deadline, watch=None, tick=None):
+        def cancelled(run, cs, deadline, watch=None, tick=None, keep=None):
             def stop(n):
                 if n == 3:
                     raise runs._Cancelled
                 tick(n)
-            return real(run, cs, deadline, watch, stop)
+            return real(run, cs, deadline, watch, stop, keep)
 
         with mock.patch.object(engine, "_run_all", cancelled):
             self.assertEqual(runs.work(run_id), "cancelled")

@@ -10,16 +10,18 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
+from auth_api import rbac
 from compliance import whatif
 
 from . import approval
 from . import change_set_access as access
 from . import change_sets as engine
+from . import undo as undoing
 from .models import ChangeSet, ChangeSetEvent, ChangeSetState, PlannedChange, PlannedChangeKind
 from .planned_changes import model_for_label
 
@@ -35,12 +37,18 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     approved_by_username = serializers.CharField(
         source="approved_by.username", read_only=True, default=None)
     counts = serializers.SerializerMethodField()
+    #: The set this one undoes, the set that undoes this one, and for a merged
+    #: set until when it can be undone or why it can't. On its own page only.
+    undoes = serializers.SerializerMethodField()
+    undone_by = serializers.SerializerMethodField()
+    undo = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
 
     class Meta:
         model = ChangeSet
         fields = [
+            "undoes", "undone_by", "undo",
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
             "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
@@ -59,8 +67,28 @@ class ChangeSetSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Give the change set a name.")
         return value
 
+    def _alone(self) -> bool:
+        return getattr(self.context.get("view"), "action", None) != "list"
+
+    def get_undoes(self, obj) -> dict | None:
+        return obj.undoes and {"id": str(obj.undoes_id), "name": obj.undoes.name}
+
+    def get_undone_by(self, obj) -> dict | None:
+        other = undoing.undone_by(obj) if (
+            self._alone() and obj.state == ChangeSetState.MERGED) else None
+        return other and {
+            "id": str(other.pk), "name": other.name, "state": other.state,
+            "at": other.merged_at,
+            "by": other.merged_by.username if other.merged_by_id else None}
+
+    def get_undo(self, obj) -> dict | None:
+        if not self._alone() or obj.state != ChangeSetState.MERGED:
+            return None
+        blocked = undoing.why_not(obj)
+        return {"blocked": blocked, "until": None if blocked else obj.copy.until}
+
     def get_counts(self, obj) -> dict:
-        n = {k: getattr(obj, f"{k}_n", None) for k in ("create", "update", "delete")}
+        n = {k: getattr(obj, f"{k}_n", None) for k in ("create", "update", "delete", "restore")}
         if n["create"] is None:
             n = {k: 0 for k in n}
             for kind in obj.changes().values_list("kind", flat=True):
@@ -72,7 +100,7 @@ class ChangeSetSerializer(serializers.ModelSerializer):
 
 
 def _with_counts(qs):
-    """The three counts in one read: the planned changes hang off no reverse
+    """The counts in one read: the planned changes hang off no reverse
     name, so they are counted from their side."""
     from django.db.models import OuterRef, Subquery
     from django.db.models.functions import Coalesce
@@ -82,7 +110,8 @@ def _with_counts(qs):
                 .order_by().values("change_set").annotate(n=Count("pk")).values("n"))
         return Coalesce(Subquery(rows), 0)
 
-    return qs.annotate(create_n=n("create"), update_n=n("update"), delete_n=n("delete"))
+    return qs.annotate(create_n=n("create"), update_n=n("update"), delete_n=n("delete"),
+                       restore_n=n("restore"))
 
 
 def change_row(pc, result=None) -> dict:
@@ -100,6 +129,9 @@ def change_row(pc, result=None) -> dict:
         "status": (result or {}).get("status"),
         "errors": (result or {}).get("errors", []),
         "conflicts": (result or {}).get("conflicts", []),
+        "notes": (result or {}).get("notes", []),
+        # Of a deleted object that comes back: what does not.
+        "lost": (pc.made or {}).get("lost", []),
         "also": (result or {}).get("also") or (pc.made or {}).get("also", []),
     }
 
@@ -108,14 +140,14 @@ class ChangeSetViewSet(TenantScopedViewSet):
     """Changes prepared together, reviewed, and merged in one transaction."""
 
     queryset = ChangeSet.objects.select_related(
-        "created_by", "merged_by", "submitted_by", "approved_by").order_by("-updated_at")
+        "created_by", "merged_by", "submitted_by", "approved_by", "undoes").order_by("-updated_at")
     serializer_class = ChangeSetSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
     rbac_action_map = {
         "changes": "view", "types": "view", "marks": "view", "touched": "view",
         "review": "change", "submit": "change", "approve": "approve",
         "send_back": "approve", "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
-        "settle": "change",
+        "settle": "change", "undo": "add",
     }
     extra_query_params = ("state",)
 
@@ -208,7 +240,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         return Response({
             "new": {i: str(pc.pk) for pc in rows for i in engine.made_ids(pc)},
             "edited": {change_row(pc)["object_id"]: str(pc.pk) for pc in rows
-                       if pc.kind != PlannedChangeKind.CREATE},
+                       if pc.kind not in PlannedChangeKind.born()},
         })
 
     def _whole(self, request):
@@ -227,6 +259,24 @@ class ChangeSetViewSet(TenantScopedViewSet):
         except (engine.Busy, engine.TooLong) as exc:
             return _come_back(exc)
         return self.changes(request, pk=pk)
+
+    @extend_schema(request=None)
+    @action(detail=True, methods=["post"], url_path="undo")
+    def undo(self, request, pk=None):
+        """Prepare the undo of a merged set and review it: a change set of its
+        own, which is merged like any other. Answers that set; the one already
+        being prepared when there is one. Nothing is put back yet."""
+        cs = self._whole(request)
+        if not rbac.has_action(request.user, cs.tenant, access.SLUG, "change"):
+            raise PermissionDenied("You need the right to change change sets.")
+        undo = undoing.prepare(cs.tenant, request.user, cs)
+        if undo.state == ChangeSetState.OPEN:  # not under an approver's hands
+            try:
+                engine.review(cs.tenant, request.user, undo, outer=request)
+            except (engine.Busy, engine.TooLong):
+                pass  # its page offers Review
+        undo = self.queryset.get(pk=undo.pk)
+        return Response(self.get_serializer(undo).data, status=201)
 
     def _answer(self):
         return Response(self.get_serializer(self.get_object()).data)
