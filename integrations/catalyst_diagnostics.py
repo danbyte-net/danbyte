@@ -112,7 +112,14 @@ def _type(value, name: str = "") -> str:
 
 
 class CallLog:
-    """What one pass asked and how it was answered. No values."""
+    """What one pass asked and how it was answered. No values. Another
+    integration sets its own field names and vocabulary."""
+
+    documented = DOCUMENTED
+    vocabulary = VOCABULARY
+    #: An undocumented name of this form is shown.
+    name_form = _CAMEL
+    type_of = staticmethod(_type)
 
     def __init__(self, stored: dict | None = None):
         stored = stored or {}
@@ -151,7 +158,7 @@ class CallLog:
         """Record the shape of one answer."""
         call = _short(template)
         seen = self.fields.setdefault(call, {})
-        self._shape(seen, DOCUMENTED.get(call, frozenset()), "", data, call)
+        self._shape(seen, self.documented.get(call, frozenset()), "", data, call)
 
     def _shape(self, seen, known, where, value, call) -> None:
         if isinstance(value, list):
@@ -159,19 +166,19 @@ class CallLog:
                 if isinstance(item, (dict, list)):
                     self._shape(seen, known, f"{where}[]", item, call)
                 else:
-                    self._count(seen, f"{where}[]", _type(item))
+                    self._count(seen, f"{where}[]", self.type_of(item))
             return
         if not isinstance(value, dict):
-            self._count(seen, where or "(answer)", _type(value))
+            self._count(seen, where or "(answer)", self.type_of(value))
             return
         for name, inner in value.items():
-            if name not in known and not _CAMEL.fullmatch(str(name)[:60]):
+            if name not in known and not self.name_form.fullmatch(str(name)[:60]):
                 # It may be a value used as a key, a host name for one.
-                self._count(seen, f"{where}.(other name)", _type(inner))
+                self._count(seen, f"{where}.(other name)", self.type_of(inner))
                 continue
             path = f"{where}.{name}" if where else str(name)
-            self._count(seen, path, _type(inner, name))
-            if name in VOCABULARY and isinstance(inner, str):
+            self._count(seen, path, self.type_of(inner, name))
+            if name in self.vocabulary and isinstance(inner, str):
                 word = inner if _WORDS.fullmatch(inner) else "(other)"
                 words = self.words.setdefault(f"{call}: {name}", Counter())
                 if word in words or len(words) < 40:

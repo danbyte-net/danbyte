@@ -5557,7 +5557,8 @@ class DeviceViewSet(
             virt_source = self.request.query_params.get("virt_source")
             if virt_source:
                 qs = qs.filter(
-                    Q(virtual_machines__virt_guests__source_id=virt_source)
+                    Q(virt_guests__source_id=virt_source)
+                    | Q(virtual_machines__virt_guests__source_id=virt_source)
                     | Q(
                         cluster__virtual_machines__virt_guests__source_id=(
                             virt_source

@@ -15,7 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
-from api.models import VRF
+from api.models import VRF, Site
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from auth_api.permissions import can_manage_admin
@@ -250,6 +250,14 @@ class VirtualizationSourceSerializer(
     credentials_set = serializers.SerializerMethodField()
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
     pending_count = serializers.SerializerMethodField()
+    #: Where servers go when no placement rule matches.
+    site_id = TenantScopedPrimaryKeyRelatedField(
+        source="site", queryset=Site.objects.all(), required=False, allow_null=True)
+    site_name = serializers.CharField(source="site.name", read_only=True, default=None)
+    #: A background run is queued or going.
+    syncing = serializers.SerializerMethodField()
+    services_chosen = serializers.SerializerMethodField()
+    services_new = serializers.SerializerMethodField()
     #: The newest API this release was tested against, so the source page can
     #: say whether an appliance is inside that window without duplicating the
     #: number in the frontend.
@@ -261,6 +269,18 @@ class VirtualizationSourceSerializer(
         from .vcloud_client import TESTED_API_VERSION, format_version
 
         return format_version(TESTED_API_VERSION)
+
+    def get_services_chosen(self, obj) -> int:
+        return sum(1 for s in obj.services if s.get("chosen"))
+
+    def get_services_new(self, obj) -> int:
+        """Servers nobody has said yes or no to."""
+        return sum(1 for s in obj.services if s["kind"] and s.get("chosen") is None)
+
+    def get_syncing(self, obj) -> bool:
+        from .sync_tasks import background_run_going
+
+        return background_run_going(obj)
 
     def get_credentials_set(self, obj) -> bool:
         creds = obj.credentials or {}
@@ -291,6 +311,14 @@ class VirtualizationSourceSerializer(
                 {"kind": f"{label} sync is off for this tenant. Turn it on under "
                          f"Settings \u2192 Integrations first."}
             )
+
+        if self.instance is not None and kind != self.instance.kind and "datalix" in (
+                kind, self.instance.kind):
+            raise serializers.ValidationError({"kind": "Add a new source instead."})
+        if kind == "datalix":
+            return self._datalix(attrs, secret)
+        if not (attrs.get("host") or self.instance):
+            raise serializers.ValidationError({"host": "This field is required."})
 
         existing = (self.instance.credentials or {}) if self.instance else {}
         field = "password" if kind in ("vcenter", "vcloud") else "secret"
@@ -331,6 +359,25 @@ class VirtualizationSourceSerializer(
                     {"secret": "An API token (id + secret) is required."}
                 )
         return attrs
+
+    def _datalix(self, attrs, key):
+        """An API key and nothing else: the address is Datalix' own, always
+        verified, and nothing that is gone there is deleted here."""
+        from .datalix_client import HOST, PORT, valid_key
+
+        if attrs.get("host", HOST) not in ("", HOST) or attrs.get("port", PORT) != PORT:
+            raise serializers.ValidationError(
+                {"host": "The address of Datalix can't be changed."})
+        key = (key or "").strip()
+        if key:
+            if not valid_key(key):
+                raise serializers.ValidationError(
+                    {"secret": "This is not an API key. Copy it again from Datalix."})
+            attrs["credentials"] = {"secret": key}
+        elif self.instance is None:
+            raise serializers.ValidationError({"secret": "An API key is required."})
+        return {**attrs, "host": HOST, "port": PORT, "verify_ssl": True, "auto_prune": False,
+                "skip_offline_vms": False, "sync_networks": False}
 
     def validate_auto_prune_after_days(self, value):
         # A year of grace is not a grace period, it is "off" written the long
@@ -416,7 +463,8 @@ class VirtualizationSourceSerializer(
                   "cables_from_vnets", "vnet_zone", "vnet_name_pattern",
                   "vnet_tag_range",
                   "auto_prune", "auto_prune_after_days",
-                  "sync_allowed_networks",
+                  "sync_allowed_networks", "site_id", "site_name", "syncing",
+                  "services_chosen", "services_new",
                   *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
                   "enabled", "pending_count", "last_sync_at", "last_sync_status",
                   "last_sync_error", "last_sync_log",
@@ -427,6 +475,8 @@ class VirtualizationSourceSerializer(
                             "last_sync_log",
                             "last_sync_error", "created_at", "updated_at",
                             *AddressPlacementSerializerMixin.PLACEMENT_READ_ONLY]
+        # Fixed for Datalix; :meth:`validate` asks for it on the others.
+        extra_kwargs = {"host": {"required": False}}
 
 
 def _is_uuid(value) -> bool:
@@ -443,6 +493,7 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
     integration_keys = ("virtualization",)
     queryset = VirtualizationSource.objects.all().order_by("name")
     serializer_class = VirtualizationSourceSerializer
+    rbac_action_map = {**BulkEditMixin.rbac_action_map, "diagnostics": "change"}
     # The switch, the mode and the poll interval; the API, login and sync scope
     # stay per source.
     bulk_edit = BulkEditSpec(
@@ -465,6 +516,8 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         source = self.get_object()
         if source.kind == "vcloud":
             return self._test_vcloud(source)
+        if source.kind == "datalix":
+            return self._test_datalix(source)
         if source.kind == "vcenter":
             client = VCenterClient(source)
             try:
@@ -500,6 +553,69 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
             "nodes": len(nodes),
             "online_nodes": sum(1 for n in nodes if n.get("status") == "online"),
         })
+
+    def _test_datalix(self, source):
+        """List the account's services: what the person then chooses from."""
+        from .datalix_client import DatalixClient
+        from .datalix_diagnostics import keep_log
+        from .datalix_sync import remember_services
+        from .virt_client import VirtAPIError
+
+        with DatalixClient(source) as client:
+            try:
+                rows = client.services()
+            except VirtAPIError as exc:
+                return Response({"ok": False, "error": str(exc)}, status=502)
+            finally:
+                keep_log(source, "test", client.log)
+        remember_services(source.pk, rows)
+        kinds = [r["kind"] for r in rows]
+        servers, others = kinds.count("dedicated"), kinds.count("")
+        said = [f"{servers} dedicated server{'' if servers == 1 else 's'}"]
+        if others:
+            said.append(f"{others} other service{'' if others == 1 else 's'}")
+        return Response({"ok": True, "product": "Datalix", "version": "", "nodes": 0,
+                         "online_nodes": 0, "vms": kinds.count("kvm"),
+                         "detail": ", ".join(said)})
+
+    @action(detail=True, methods=["get", "post"])
+    def services(self, request, pk=None):
+        """The services of a Datalix account as last listed. Nothing is read
+        about one until it is chosen: POST ``{"chosen": [ids], "seen": [ids]}``, where
+        ``seen`` are the ones the person had in front of them."""
+        from . import datalix_sync
+
+        source = self.get_object()
+        if source.kind != "datalix":
+            raise serializers.ValidationError({"detail": "Only for Datalix sources."})
+        rows = source.services
+        if request.method == "POST":
+            given = {}
+            for key in ("chosen", "seen"):
+                ids = request.data.get(key)
+                if key == "seen" and ids is None:
+                    given[key] = None
+                    continue
+                if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
+                    raise serializers.ValidationError({key: "Give a list of service ids."})
+                given[key] = set(ids)
+            try:
+                rows = datalix_sync.choose_services(source.pk, given["chosen"], given["seen"])
+            except datalix_sync.Refused as exc:
+                raise serializers.ValidationError({"chosen": str(exc)}) from None
+        return Response({"results": rows, "count": len(rows)})
+
+    @action(detail=True, methods=["get"])
+    def diagnostics(self, request, pk=None):
+        """How Datalix answered, by field names and types: no values."""
+        from .datalix_diagnostics import report
+
+        source = self.get_object()
+        if source.kind != "datalix":
+            raise serializers.ValidationError({"detail": "Only for Datalix sources."})
+        resp = Response(report(source))
+        resp["Content-Disposition"] = 'attachment; filename="danbyte-datalix-diagnostics.json"'
+        return resp
 
     def _test_vcloud(self, source):
         """Reach Cloud Director, and report which API version it agreed on.
@@ -556,6 +672,12 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         try:
             if source.kind == "vcloud":
                 return Response({"ok": True, **self._discovered_vcloud(source)})
+            if source.kind == "datalix":
+                # From the last sync: reading the account can take minutes.
+                out["cluster"] = [source.name]
+                out["host"] = sorted(set(source.guests.exclude(node="").values_list(
+                    "node", flat=True)))
+                return Response({"ok": True, **out})
             if source.kind == "vcenter":
                 client = VCenterClient(source)
                 try:
@@ -662,10 +784,16 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
 
     @action(detail=True, methods=["post"])
     def sync(self, request, pk=None):
-        """Sync now, synchronously."""
-        from .sync_tasks import run_virt_sync
+        """Sync now, synchronously. A Datalix account is read in the
+        background, since its request limit makes that take minutes."""
+        from .sync_tasks import enqueue_background_run, run_virt_sync
 
         source = self.get_object()
+        if source.kind == "datalix":
+            if not source.enabled:
+                return Response({"detail": "This source is off."}, status=400)
+            started = enqueue_background_run(source.pk)
+            return Response({"ok": True, "queued": True, "already": not started}, status=202)
         result = run_virt_sync(str(source.id))
         if "error" in result:
             # 502 says "the hypervisor failed us"; a fault in Danbyte itself
