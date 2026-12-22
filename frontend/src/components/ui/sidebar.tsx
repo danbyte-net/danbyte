@@ -137,7 +137,9 @@ function SidebarProvider({
           } as React.CSSProperties
         }
         className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+          // No has-* here: this wraps the whole app, and a `:has()` on it makes
+          // the browser restyle every element for any change on the page.
+          "group/sidebar-wrapper flex min-h-svh w-full",
           className
         )}
         {...props}
