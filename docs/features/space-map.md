@@ -111,7 +111,7 @@ without leaving the map you started on. Blocks too small to split further
 (IPv4 `/31`, IPv6 `/128`) only offer **Open**.
 
 **New prefix …** opens the new-prefix form with that block pre-filled
-and the site and VRF inherited from the smallest prefix containing it, so you
+and the site and VRF of the smallest prefix containing it, so you
 only confirm and save. Saving (or cancelling) brings you back to the map, zoomed
 where you were, with the new prefix drawn - so the next block is one click away.
 **Register an IP here** does the same.

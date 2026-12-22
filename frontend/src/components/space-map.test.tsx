@@ -399,19 +399,24 @@ describe("SpaceMap", () => {
   })
 
   it("sends the create forms back to the map", async () => {
+    const maps = apiMock.getMockImplementation()!
+    apiMock.mockImplementation((path) =>
+      path.includes("space-map")
+        ? maps(path)
+        : Promise.resolve({ id: "p18", site: { id: "north" } })
+    )
     renderMap("10.196.192.0/18", { returnTo: "/prefixes/p18?tab=map" })
     openMenu(
       await screen.findByRole("button", { name: /^10\.196\.238\.64\/26/ })
     )
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: /New prefix/ })
-    )
+    fireEvent.click(await screen.findByRole("menuitem", { name: /New prefix/ }))
+    await waitFor(() => expect(navMock).toHaveBeenCalled())
     expect(navMock).toHaveBeenCalledWith({
       to: "/prefixes/new",
       search: {
         cidr: "10.196.238.64/26",
         vrf: undefined,
-        site: undefined,
+        site: "north",
         location: undefined,
         from: "/prefixes/p18?tab=map",
       },

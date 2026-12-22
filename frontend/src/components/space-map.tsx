@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactElement } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowUpRight,
   Check,
@@ -14,6 +14,7 @@ import {
 
 import { api } from "@/lib/api"
 import type {
+  Prefix,
   PrefixRoleRef,
   SpaceMap as SpaceMapData,
   SpaceMapCell,
@@ -124,6 +125,7 @@ export function SpaceMap({
   focus,
 }: SpaceMapProps) {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const { values, setPref } = useUserPrefs()
   const layout: SpaceMapLayout =
     values.space_map_layout === "aligned" ? "aligned" : "grid"
@@ -198,13 +200,21 @@ export function SpaceMap({
   // Reserved space is held for later: no prefix is offered in it.
   const mayAddPrefix = canAddPrefix && !data?.reserved
 
-  function gotoCreatePrefix(cidr: string) {
+  /** The new-prefix form, with the site of the prefix the block is in. */
+  async function gotoCreatePrefix(cidr: string, holderId: string) {
+    const holder = await qc
+      .fetchQuery({
+        queryKey: ["prefix", holderId],
+        queryFn: () => api<Prefix>(`/api/prefixes/${holderId}/`),
+        staleTime: 30_000,
+      })
+      .catch(() => null)
     nav({
       to: "/prefixes/new",
       search: {
         cidr,
         vrf: vrfId ?? undefined,
-        site: undefined,
+        site: holder?.site?.id,
         location: undefined,
         ...(returnTo ? { from: returnTo } : {}),
       },
@@ -305,7 +315,13 @@ export function SpaceMap({
                     onFocusSelect={
                       focus?.cidr === cell.cidr ? focus.onSelect : undefined
                     }
-                    onCreatePrefix={() => gotoCreatePrefix(cell.cidr)}
+                    onCreatePrefix={() =>
+                      void gotoCreatePrefix(
+                        cell.cidr,
+                        (cell.room && cell.prefix_id) ||
+                          (context?.id ?? prefixId)
+                      )
+                    }
                     onCreateIp={() => gotoCreateIp(cell.cidr)}
                   />
                 ))}
