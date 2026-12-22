@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import uuid
 from pathlib import Path
 
 from django.conf import settings
@@ -169,6 +170,16 @@ class PrivateCacheTests(SimpleTestCase):
         self.assertEqual(cache.get(self.KEY), "live")
         with looking.private():
             self.assertIsNone(cache.get(self.KEY))
+
+    def test_clearing_the_cache_leaves_the_queues_alone(self):
+        redis = cache.client.get_client(write=True)
+        theirs = f"rq:test:{uuid.uuid4().hex}"
+        redis.set(theirs, "1", ex=60)
+        cache.set("mine", 1)
+        cache.clear()
+        self.assertIsNone(cache.get("mine"))
+        self.assertTrue(redis.exists(theirs))
+        redis.delete(theirs)
 
     def test_a_refusal_ends_it_whoever_caught_it(self):
         with self.assertRaises(looking.NotHere), looking.private():

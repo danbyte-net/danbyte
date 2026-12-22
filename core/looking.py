@@ -24,6 +24,7 @@ import fnmatch
 import time
 
 from django_redis.cache import RedisCache
+from django_redis.client.default import glob_escape
 
 from .trial import inside_only
 
@@ -169,6 +170,23 @@ class SharedCache(RedisCache):
     def client(self):
         kept = _private.get()
         return super().client if kept is None else _Client(kept)
+
+    def clear(self, client=None):
+        """Only what this cache put there. django-redis empties the whole
+        database, and the job queues and the workers' names are in it too."""
+        if _private.get() is not None:
+            return self.client.clear()
+        client = self.client.get_client(write=True)
+        mine = f"{glob_escape(self.key_prefix)}:{self.version}:*"
+        gone = []
+        for key in client.scan_iter(match=mine, count=1000):
+            gone.append(key)
+            if len(gone) == 1000:
+                client.delete(*gone)
+                gone = []
+        if gone:
+            client.delete(*gone)
+        return True
 
 
 __all__ = ["NotHere", "SharedCache", "active", "private"]
