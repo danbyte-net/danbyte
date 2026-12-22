@@ -258,6 +258,7 @@ export function ConfirmDeliveryDialog({
             )}
           </div>
           <FormFooter
+            writes="POST /api/deliveries/{}/confirm/"
             onCancel={onClose}
             submitting={save.isPending}
             submitLabel={`Confirm ${rows.length}`}

@@ -1,3 +1,4 @@
+import { PageGate } from "@/components/change-sets/write-gate"
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import type { LinkProps } from "@tanstack/react-router"
@@ -80,15 +81,17 @@ export function DeleteButton({
   disabled?: boolean
 }) {
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="text-destructive hover:text-destructive"
-      onClick={onClick}
-      disabled={disabled}
-    >
-      <Trash2 className="h-3.5 w-3.5" /> {label}
-    </Button>
+    <PageGate>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="text-destructive hover:text-destructive"
+        onClick={onClick}
+        disabled={disabled}
+      >
+        <Trash2 className="h-3.5 w-3.5" /> {label}
+      </Button>
+    </PageGate>
   )
 }
 

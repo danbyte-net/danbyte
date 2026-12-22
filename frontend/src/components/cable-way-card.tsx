@@ -219,6 +219,7 @@ export function CableWayCard({ cableId }: { cableId: string }) {
               <div className="flex items-center gap-1">
                 {s.state === "proposed" && canWrite && (
                   <Button
+                    writes="POST /api/cable-ways/{}/"
                     size="sm"
                     disabled={pending}
                     onClick={() =>
@@ -242,6 +243,7 @@ export function CableWayCard({ cableId }: { cableId: string }) {
                   )}
                 {(s.state === "proposed" || s.state === "none") && canWrite && (
                   <Button
+                    writes="POST /api/cable-ways/{}/"
                     size="sm"
                     variant="ghost"
                     disabled={pending}

@@ -244,6 +244,7 @@ export function CableRoutingCard({ cableId }: { cableId: string }) {
       {canEdit && dirty && (
         <div className="mt-3 flex gap-2">
           <Button
+            writes="PUT /api/cables/{}/routing/"
             size="sm"
             disabled={save.isPending}
             onClick={() => save.mutate(chosen.map((t) => t.id))}

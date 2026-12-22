@@ -214,7 +214,11 @@ export function ResetAvailabilityDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!ready || save.isPending}>
+            <Button
+              writes="POST /api/monitoring/ips/{}/reset-availability/"
+              type="submit"
+              disabled={!ready || save.isPending}
+            >
               {mode === "clear"
                 ? save.isPending
                   ? "Clearing…"

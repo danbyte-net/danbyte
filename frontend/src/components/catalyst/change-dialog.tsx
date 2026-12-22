@@ -241,6 +241,7 @@ function ChangeBody({
         </Button>
         {canChange && (
           <Button
+            writes="POST /api/catalyst-changes/{}-selected/"
             variant="outline"
             size="sm"
             disabled={busy}
@@ -256,7 +257,12 @@ function ChangeBody({
           </Button>
         )}
         {open && c.kind !== "ambiguous" && (
-          <Button size="sm" disabled={busy} onClick={() => accept.mutate()}>
+          <Button
+            writes="POST /api/catalyst-changes/{}/accept/"
+            size="sm"
+            disabled={busy}
+            onClick={() => accept.mutate()}
+          >
             {accept.isPending
               ? "Accepting…"
               : c.kind === "missing"
@@ -555,6 +561,7 @@ function PickDevice({
         <div className="flex flex-wrap gap-2">
           {c.candidates.map((d) => (
             <Button
+              writes="POST /api/catalyst-changes/{}/pick/"
               key={d.id}
               size="sm"
               variant="outline"
@@ -566,6 +573,7 @@ function PickDevice({
           ))}
           {c.kind === "ambiguous" && (
             <Button
+              writes="POST /api/catalyst-changes/{}/pick/"
               size="sm"
               variant="outline"
               disabled={busy}
@@ -586,6 +594,7 @@ function PickDevice({
           />
         </div>
         <Button
+          writes="POST /api/catalyst-changes/{}/pick/"
           variant="outline"
           disabled={!device || busy}
           onClick={() => device && onPick(device)}

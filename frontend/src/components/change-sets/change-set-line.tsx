@@ -14,6 +14,7 @@ import {
   setMade,
   useWorkingSet,
 } from "@/lib/change-set"
+import type { WriteRules } from "@/lib/change-set"
 import { isFormPage } from "@/lib/change-set-request"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,14 +52,19 @@ export function ChangeSetLine() {
   const types = useQuery({
     queryKey: ["change-set-types"],
     queryFn: () =>
-      api<{ types: string[]; refused: Record<string, string> }>(
-        "/api/change-sets/types/"
-      ),
+      api<{
+        types: string[]
+        refused: Record<string, string>
+        writes: WriteRules
+      }>("/api/change-sets/types/"),
     enabled: !!id,
     staleTime: Infinity,
   })
   useEffect(() => {
-    if (types.data) setCollectable(types.data.types, types.data.refused)
+    if (types.data) {
+      const { types: takes, refused, writes } = types.data
+      setCollectable(takes, refused, writes)
+    }
   }, [types.data])
 
   // Each collected write makes the set's page, the counts and every picker

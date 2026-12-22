@@ -84,7 +84,11 @@ function WindowsServersPage() {
       search={{ value: q, onChange: setQ, placeholder: "Filter servers…" }}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button
+            writes="POST /api/windows-connections/"
+            size="sm"
+            onClick={() => setCreating(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add server
           </Button>
         )
@@ -142,6 +146,7 @@ function WindowsServersPage() {
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/windows-connections/{}/"
               variant="destructive"
               disabled={del.isPending}
               onClick={(e) => {

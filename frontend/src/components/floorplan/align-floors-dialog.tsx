@@ -359,6 +359,7 @@ export function AlignFloorsDialog({
             Cancel
           </Button>
           <Button
+            writes="PATCH /api/floor-plans/{}/"
             disabled={!moving || save.isPending}
             onClick={() => save.mutate()}
           >

@@ -96,6 +96,7 @@ function Body({ job }: { job: JobDetail }) {
           <StateBadge state={job.state} />
           {canRequeue && (
             <Button
+              writes="POST /api/jobs/{}/requeue/"
               variant="secondary"
               size="sm"
               disabled={requeue.isPending}
@@ -106,6 +107,7 @@ function Body({ job }: { job: JobDetail }) {
           )}
           {canCancel && (
             <Button
+              writes="DELETE /api/jobs/{}/cancel/"
               variant="secondary"
               size="sm"
               disabled={cancel.isPending}

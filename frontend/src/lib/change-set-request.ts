@@ -42,6 +42,11 @@ export function isFormPage(pathname: string): boolean {
   return /\/(new|edit)\/?$/.test(pathname)
 }
 
+/** A link that ends in a form: also the bulk edit of the ticked rows. */
+export function opensForm(to: string): boolean {
+  return isFormPage(to) || /\/bulk(-edit)?$/.test(to)
+}
+
 /** The set a request must name, or null. */
 export function changeSetFor(path: string, isMutation: boolean): string | null {
   if (!working || !path.startsWith("/api/")) return null

@@ -226,6 +226,7 @@ function SnmpProfilesPage() {
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
                   <Button
+                    writes="DELETE /api/monitoring/snmp-profiles/{}/"
                     size="icon"
                     variant="ghost"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
@@ -396,7 +397,12 @@ function SnmpProfilesPage() {
                 Cancel
               </Button>
             )}
-            <Button type="submit" size="sm" disabled={save.isPending || !name}>
+            <Button
+              writes="POST /api/monitoring/snmp-profiles/"
+              type="submit"
+              size="sm"
+              disabled={save.isPending || !name}
+            >
               {save.isPending
                 ? "Saving…"
                 : editingId

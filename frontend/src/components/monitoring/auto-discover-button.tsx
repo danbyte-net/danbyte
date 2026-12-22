@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Play, ScanSearch } from "lucide-react"
@@ -331,6 +332,7 @@ export function DiscoverNowButton({
     )
   return (
     <Button
+      writes="POST /api/monitoring/prefixes/{}/discover/"
       variant="outline"
       size="sm"
       disabled={scan.isPending}
@@ -412,35 +414,39 @@ export function PrefixScanGroup({
       {checkRun.run ? (
         <CheckProgress run={checkRun.run} />
       ) : (
-        <button
-          type="button"
-          disabled={checkNow.isPending}
-          onClick={() => checkNow.mutate()}
-          className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          title="Re-run this prefix's monitoring checks now"
-        >
-          {checkNow.isPending ? (
-            <Spinner className="h-3.5 w-3.5" />
-          ) : (
-            <Play className="h-3.5 w-3.5" />
-          )}
-          {checkNow.isPending ? "Checking…" : "Check now"}
-        </button>
+        <WriteGate writes="POST /api/monitoring/bulk-check-now/">
+          <button
+            type="button"
+            disabled={checkNow.isPending}
+            onClick={() => checkNow.mutate()}
+            className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            title="Re-run this prefix's monitoring checks now"
+          >
+            {checkNow.isPending ? (
+              <Spinner className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            {checkNow.isPending ? "Checking…" : "Check now"}
+          </button>
+        </WriteGate>
       )}
       <span className="w-px self-stretch bg-border" />
       {run ? (
         <DiscoverProgress run={run} />
       ) : (
-        <button
-          type="button"
-          disabled={discover.isPending}
-          onClick={() => discover.mutate()}
-          className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          title="ICMP-sweep this prefix now and create IPs for new responders"
-        >
-          <ScanSearch className="h-3.5 w-3.5" />
-          {discover.isPending ? "Scanning…" : "Discover now"}
-        </button>
+        <WriteGate writes="POST /api/monitoring/prefixes/{}/discover/">
+          <button
+            type="button"
+            disabled={discover.isPending}
+            onClick={() => discover.mutate()}
+            className="inline-flex h-8 items-center gap-1.5 px-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            title="ICMP-sweep this prefix now and create IPs for new responders"
+          >
+            <ScanSearch className="h-3.5 w-3.5" />
+            {discover.isPending ? "Scanning…" : "Discover now"}
+          </button>
+        </WriteGate>
       )}
     </div>
   )
@@ -477,6 +483,7 @@ export function AutoDiscoverButton({
   })
   return (
     <Button
+      writes="POST /api/monitoring/policies/"
       variant={on ? "default" : "outline"}
       size="sm"
       disabled={m.isPending}

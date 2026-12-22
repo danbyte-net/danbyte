@@ -300,6 +300,7 @@ function RowAction({
   const busy = apply.isPending && apply.variables === row.change_id
   return (
     <Button
+      writes="POST /api/prtg/changes/{}/apply/"
       size="xs"
       variant={row.status === "failed" ? "outline" : "default"}
       disabled={apply.isPending}
@@ -388,6 +389,7 @@ function WantedRow({
               <TooltipTrigger asChild>
                 <span className="inline-flex">
                   <Switch
+                    writes="DELETE /api/prtg/sensor-overrides/"
                     checked={!isOff && !asking}
                     disabled={busy}
                     aria-label="Use on this device"
@@ -425,7 +427,12 @@ function WantedRow({
             aria-label="Note"
             className="h-7 text-xs"
           />
-          <Button type="submit" size="xs" disabled={busy}>
+          <Button
+            writes="PUT /api/prtg/sensor-overrides/"
+            type="submit"
+            size="xs"
+            disabled={busy}
+          >
             {busy ? "Saving…" : "Turn off"}
           </Button>
           <Button

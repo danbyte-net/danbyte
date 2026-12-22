@@ -275,6 +275,7 @@ function MonitoringEnginesPage() {
     actionsColumn<MonitoringEngine>({
       canDelete: (e) => canManage && !e.is_local,
       onDelete: (e) => remove.mutate(e),
+      removes: "DELETE /api/monitoring/engines/{}/",
       deleteLabel: "Remove engine",
       extra: (e) =>
         e.is_local || !canManage ? null : (
@@ -288,6 +289,7 @@ function MonitoringEnginesPage() {
             )}
             {!driverOf(e) && e.transport === "pull" && (
               <Button
+                writes="POST /api/monitoring/engines/{}/enroll/"
                 size="sm"
                 variant="ghost"
                 className="h-7 gap-1 text-xs"
@@ -299,6 +301,7 @@ function MonitoringEnginesPage() {
               </Button>
             )}
             <Button
+              writes="PATCH /api/monitoring/engines/{}/"
               size="sm"
               variant="ghost"
               className="h-7 text-xs"
@@ -322,7 +325,11 @@ function MonitoringEnginesPage() {
       }}
       add={
         canManage ? (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/engines/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             Add Outpost
           </Button>
         ) : undefined
@@ -414,6 +421,7 @@ function MonitoringEnginesPage() {
                   onChange={(e) => setRepoToken(e.target.value)}
                 />
                 <Button
+                  writes="PATCH /api/monitoring/settings/"
                   type="submit"
                   size="sm"
                   variant="outline"
@@ -518,6 +526,7 @@ function AddOutpostDialog({
             ]}
           />
           <FormFooter
+            writes="POST /api/monitoring/engines/"
             onCancel={() => onOpenChange(false)}
             submitting={create.isPending}
             submitLabel="Add Outpost"

@@ -117,6 +117,7 @@ export function AddSensorButtons({
     <>
       <OutsideGate type="prtg.prtgsensorprofile">
         <Button
+          writes="POST /api/prtg/links/{}/scan/"
           size="sm"
           variant="outline"
           className="h-7"
@@ -128,6 +129,7 @@ export function AddSensorButtons({
       </OutsideGate>
       <OutsideGate type="prtg.prtgsensorprofile">
         <Button
+          writes="POST /api/prtg/links/{}/discover/"
           size="sm"
           variant="outline"
           className="h-7"
@@ -779,6 +781,7 @@ export function AddSensorDialog({
               </Button>
             ) : (
               <Button
+                writes="POST /api/prtg/links/{}/sensors/"
                 type="button"
                 disabled={busy || picked.length === 0}
                 onClick={() => save.mutate()}

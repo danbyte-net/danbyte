@@ -223,6 +223,7 @@ export function WindowsConnectionDialog({
             />
           </div>
           <FormFooter
+            writes="POST /api/windows-connections/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Add server"}

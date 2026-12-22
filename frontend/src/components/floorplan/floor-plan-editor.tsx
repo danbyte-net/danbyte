@@ -1,3 +1,4 @@
+import { useWhyWrite } from "@/components/change-sets/write-gate"
 import { useNavigate } from "@tanstack/react-router"
 import { toPng } from "html-to-image"
 import { Sheet } from "lucide-react"
@@ -187,7 +188,11 @@ export function FloorPlanEditor({
   const nav = useNavigate()
   const { canDo, humanIds } = useMe()
   const { theme } = useTheme()
-  const canEdit = canDo("floorplan", "change")
+  // Drawn with many small saves, none of which a change set takes: in one the
+  // plan is to look at, and its Edit button says so.
+  const outside = !!useWhyWrite("PATCH /api/floor-plans/{}/")
+  const mayEdit = canDo("floorplan", "change")
+  const canEdit = mayEdit && !outside
   // View by default; Edit (E) for those who may change the plan.
   const { editing, setEdit } = useEditMode(canEdit)
 
@@ -1366,7 +1371,7 @@ export function FloorPlanEditor({
         plan={plan}
         stack={data.stack.data}
         isDirty={isDirty}
-        canEdit={canEdit}
+        canEdit={mayEdit}
         canAdd={canDo("floorplan", "add")}
         view3d={view3d}
         editing={editing}

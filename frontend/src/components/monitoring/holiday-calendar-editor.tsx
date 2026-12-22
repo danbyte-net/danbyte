@@ -532,6 +532,7 @@ export function HolidayCalendarEditor({
             </DialogFooter>
           ) : (
             <FormFooter
+              writes="POST /api/monitoring/holiday-calendars/"
               className="shrink-0"
               onCancel={requestClose}
               submitting={save.isPending}

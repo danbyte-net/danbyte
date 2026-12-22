@@ -61,6 +61,7 @@ export function DeliveryContactsCard({
       />
       {c.can_change && (
         <Button
+          writes="PUT /api/deliveries/contacts/{}/"
           size="icon"
           variant="ghost"
           className="absolute top-0 right-0 h-6 w-6"
@@ -196,7 +197,11 @@ function ContactsDialog({
             error={fieldErrors.mailbox}
             info="Gets the facts only: no serials, addresses or links."
           />
-          <FormFooter onCancel={onClose} submitting={save.isPending} />
+          <FormFooter
+            writes="PUT /api/deliveries/contacts/{}/"
+            onCancel={onClose}
+            submitting={save.isPending}
+          />
         </form>
       </DialogContent>
     </Dialog>

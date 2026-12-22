@@ -158,6 +158,7 @@ function VirtualizationSourcesPage() {
             return (
               <>
                 <Button
+                  writes="POST /api/virtualization-sources/{}/test/"
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2 text-xs"
@@ -169,6 +170,7 @@ function VirtualizationSourcesPage() {
                 </Button>
                 {canEdit && (
                   <Button
+                    writes="POST /api/virtualization-sources/{}/sync/"
                     variant="ghost"
                     size="sm"
                     className="h-7 px-2 text-xs"
@@ -195,7 +197,11 @@ function VirtualizationSourcesPage() {
       search={{ value: q, onChange: setQ, placeholder: "Filter sources…" }}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button
+            writes="POST /api/virtualization-sources/"
+            size="sm"
+            onClick={() => setCreating(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add source
           </Button>
         )
@@ -259,6 +265,7 @@ function VirtualizationSourcesPage() {
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/virtualization-sources/{}/"
               variant="destructive"
               disabled={del.isPending}
               onClick={(e) => {
@@ -821,6 +828,7 @@ export function SourceDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/virtualization-sources/"
             disabled={!valid || save.isPending}
             onClick={() => save.mutate()}
           >

@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -255,6 +256,7 @@ export function IpMonitoring({
           <>
             {flapping > 0 && (
               <Button
+                writes="POST /api/monitoring/ips/{}/flapping/clear/"
                 variant="outline"
                 size="sm"
                 onClick={() => confirmCalm.mutate(undefined)}
@@ -279,24 +281,27 @@ export function IpMonitoring({
               </InfoTip>
             </label>
             {canChange && mon && (
-              <label className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-muted-foreground">
-                <Checkbox
-                  checked={excluded}
-                  disabled={exclude.isPending}
-                  onCheckedChange={(v) => {
-                    setSwitchTo(v ? "exclude" : "include")
-                    setSwitching(true)
-                  }}
-                />
-                Exclude from monitoring
-                <InfoTip>
-                  Stops every check on this address, closes its open alerts, and
-                  leaves it out of availability, SLA figures and counts until it
-                  is included again.
-                </InfoTip>
-              </label>
+              <WriteGate writes="POST /api/monitoring/ips/{}/exclude/">
+                <label className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-muted-foreground">
+                  <Checkbox
+                    checked={excluded}
+                    disabled={exclude.isPending}
+                    onCheckedChange={(v) => {
+                      setSwitchTo(v ? "exclude" : "include")
+                      setSwitching(true)
+                    }}
+                  />
+                  Exclude from monitoring
+                  <InfoTip>
+                    Stops every check on this address, closes its open alerts,
+                    and leaves it out of availability, SLA figures and counts
+                    until it is included again.
+                  </InfoTip>
+                </label>
+              </WriteGate>
             )}
             <Button
+              writes="POST /api/monitoring/ips/{}/check-now/"
               variant="outline"
               size="sm"
               onClick={() => checkNow.mutate()}
@@ -307,7 +312,11 @@ export function IpMonitoring({
             </Button>
             <NotifyMeButton ip={ip.id} />
             <OutsideGate type="monitoring.checkassignment">
-              <Button size="sm" onClick={() => setAdding(true)}>
+              <Button
+                writes="POST /api/monitoring/templates/"
+                size="sm"
+                onClick={() => setAdding(true)}
+              >
                 <Plus className="h-3.5 w-3.5" /> Add check
               </Button>
             </OutsideGate>
@@ -320,11 +329,17 @@ export function IpMonitoring({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => openReset("reset")}>
+                  <DropdownMenuItem
+                    writes="POST /api/monitoring/ips/{}/reset-availability/"
+                    onSelect={() => openReset("reset")}
+                  >
                     Reset availability…
                   </DropdownMenuItem>
                   {mon.counts_from && (
-                    <DropdownMenuItem onSelect={() => openReset("clear")}>
+                    <DropdownMenuItem
+                      writes="POST /api/monitoring/ips/{}/reset-availability/"
+                      onSelect={() => openReset("clear")}
+                    >
                       Clear reset…
                     </DropdownMenuItem>
                   )}
@@ -536,6 +551,7 @@ function CheckRow({
         </span>
         {check.source === "direct" && (
           <Button
+            writes="DELETE /api/monitoring/assignments/{}/"
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-muted-foreground hover:text-destructive"
@@ -625,60 +641,62 @@ function OverridePanel({
   const td = check.template_defaults
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2 text-[12px]">
-          <Checkbox
-            checked={check.enabled}
-            onCheckedChange={(v) => patch.mutate({ enabled: !!v })}
+    <WriteGate writes="PATCH /api/monitoring/assignments/{}/" className="block">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-[12px]">
+            <Checkbox
+              checked={check.enabled}
+              onCheckedChange={(v) => patch.mutate({ enabled: !!v })}
+            />
+            Enabled
+          </label>
+          <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            Schedule
+            <Select
+              value={check.schedule_mode ?? "custom_on"}
+              onValueChange={(v) =>
+                patch.mutate({ schedule_mode: v as ScheduleMode })
+              }
+            >
+              <SelectTrigger aria-label="Schedule" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SCHEDULE_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <OverrideNumber
+            label="Interval (s)"
+            placeholder={td.interval_seconds}
+            value={check.overrides.interval_seconds}
+            onCommit={(v) => setOverride("interval_seconds", v)}
           />
-          Enabled
-        </label>
-        <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
-          Schedule
-          <Select
-            value={check.schedule_mode ?? "custom_on"}
-            onValueChange={(v) =>
-              patch.mutate({ schedule_mode: v as ScheduleMode })
-            }
-          >
-            <SelectTrigger aria-label="Schedule" className="h-7 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SCHEDULE_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
+          <OverrideNumber
+            label="Rise"
+            placeholder={td.rise}
+            value={check.overrides.rise}
+            onCommit={(v) => setOverride("rise", v)}
+          />
+          <OverrideNumber
+            label="Fall"
+            placeholder={td.fall}
+            value={check.overrides.fall}
+            onCommit={(v) => setOverride("fall", v)}
+          />
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Blank = inherit the template default.
+        </p>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <OverrideNumber
-          label="Interval (s)"
-          placeholder={td.interval_seconds}
-          value={check.overrides.interval_seconds}
-          onCommit={(v) => setOverride("interval_seconds", v)}
-        />
-        <OverrideNumber
-          label="Rise"
-          placeholder={td.rise}
-          value={check.overrides.rise}
-          onCommit={(v) => setOverride("rise", v)}
-        />
-        <OverrideNumber
-          label="Fall"
-          placeholder={td.fall}
-          value={check.overrides.fall}
-          onCommit={(v) => setOverride("fall", v)}
-        />
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        Blank = inherit the template default.
-      </p>
-    </div>
+    </WriteGate>
   )
 }
 

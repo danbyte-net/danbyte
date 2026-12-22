@@ -81,6 +81,7 @@ function PictureRow({ user }: { user: RBACUser }) {
         size="lg"
       />
       <Button
+        writes="DELETE /api/users/{}/avatar/"
         type="button"
         variant="outline"
         size="sm"

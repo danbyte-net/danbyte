@@ -114,6 +114,7 @@ export function TagMergeDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/tags/{}/merge/"
             variant="destructive"
             onClick={() => m.mutate()}
             disabled={!into || m.isPending}

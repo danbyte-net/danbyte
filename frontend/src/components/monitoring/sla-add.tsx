@@ -220,7 +220,11 @@ export function AddToSlaDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!pickedGroup || add.isPending}>
+            <Button
+              writes="POST /api/monitoring/sla-members/bulk-add/"
+              type="submit"
+              disabled={!pickedGroup || add.isPending}
+            >
               <PendingLabel
                 label="Add"
                 verb="Adding…"
@@ -253,6 +257,7 @@ export function AddToSlaButton({
     <>
       <OutsideGate type="monitoring.slamember">
         <Button
+          writes="POST /api/monitoring/sla-members/bulk-add/"
           size="sm"
           variant="ghost"
           className="h-7 px-2"
@@ -303,7 +308,12 @@ export function ObjectSlaPanel({
       actions={
         canDo("slaagreement", "add") && (
           <OutsideGate type="monitoring.slamember">
-            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+            <Button
+              writes="POST /api/monitoring/sla-members/bulk-add/"
+              size="sm"
+              variant="outline"
+              onClick={() => setOpen(true)}
+            >
               <BadgeCheck className="h-3.5 w-3.5" /> Add to SLA
             </Button>
           </OutsideGate>

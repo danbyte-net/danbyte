@@ -67,6 +67,7 @@ function IssuersPage() {
             setEditing(r)
             setFormOpen(true)
           },
+          edits: "POST /api/monitoring/issuers/",
           canEdit: () => canManage,
           onDelete: setDeleting,
           canDelete: () => canDelete,
@@ -89,6 +90,7 @@ function IssuersPage() {
       actions={
         canDo("issuer", "add") ? (
           <Button
+            writes="POST /api/monitoring/issuers/"
             size="sm"
             onClick={() => {
               setEditing(null)
@@ -157,6 +159,7 @@ function RegisterButton({ issuer }: { issuer: Issuer }) {
   })
   return (
     <Button
+      writes="POST /api/monitoring/issuers/{}/register-account/"
       size="sm"
       variant="outline"
       disabled={m.isPending}
@@ -204,6 +207,7 @@ function IssuerDeleteDialog({
             Cancel
           </Button>
           <Button
+            writes="DELETE /api/monitoring/issuers/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={() => issuer && m.mutate(issuer)}
@@ -463,6 +467,7 @@ function IssuerFormDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/issuers/"
             disabled={!name.trim() || !directoryUrl.trim() || save.isPending}
             onClick={() => save.mutate()}
           >

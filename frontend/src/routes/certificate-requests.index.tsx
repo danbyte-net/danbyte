@@ -64,7 +64,11 @@ function CertificateRequestsPage() {
       }}
       actions={
         canDo("certificaterequest", "add") ? (
-          <Button size="sm" onClick={() => setRequestOpen(true)}>
+          <Button
+            writes="POST /api/monitoring/certificate-requests/"
+            size="sm"
+            onClick={() => setRequestOpen(true)}
+          >
             <FileSignature className="h-3.5 w-3.5" /> Request certificate
           </Button>
         ) : undefined

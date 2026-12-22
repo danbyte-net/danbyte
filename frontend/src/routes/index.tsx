@@ -267,7 +267,12 @@ function OwnDashboard() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             {editing && canManage && (
-              <Button variant="ghost" size="sm" onClick={saveAsDefault}>
+              <Button
+                writes="PUT /api/tenant-settings/"
+                variant="ghost"
+                size="sm"
+                onClick={saveAsDefault}
+              >
                 <LayoutGrid className="h-3.5 w-3.5" /> Set as new-user default
               </Button>
             )}

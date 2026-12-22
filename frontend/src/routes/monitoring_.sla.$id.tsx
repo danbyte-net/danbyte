@@ -206,6 +206,7 @@ function Body({ a }: { a: SlaAgreement }) {
         <>
           {canDo("slaagreement", "change") && a.status === "active" && (
             <Button
+              writes="POST /api/monitoring/sla-agreements/{}/recompute/"
               size="sm"
               variant="outline"
               disabled={recompute.isPending}
@@ -401,6 +402,7 @@ function Body({ a }: { a: SlaAgreement }) {
       </DetailTab>
 
       <ConfirmDialog
+        writes="DELETE /api/monitoring/sla-agreements/{}/"
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${a.name}?`}
@@ -474,6 +476,7 @@ function Members({
           const ids = removableRowIds(row.original, current)
           return ids.length ? (
             <Button
+              writes="DELETE /api/monitoring/sla-members/{}/"
               size="icon-sm"
               variant="ghost"
               aria-label={`Remove ${row.original.name}`}
@@ -497,6 +500,7 @@ function Members({
       {canEdit && (
         <div className="flex justify-end">
           <Button
+            writes="POST /api/monitoring/sla-members/bulk-add/"
             size="sm"
             onClick={() => setAdding(true)}
             disabled={groups.length === 0}
@@ -557,7 +561,11 @@ function Groups({
     <div className="space-y-4">
       {canEdit && (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => setEditing("new")}>
+          <Button
+            writes="POST /api/monitoring/sla-check-groups/"
+            size="sm"
+            onClick={() => setEditing("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> New group
           </Button>
         </div>
@@ -574,7 +582,12 @@ function Groups({
           count={g.member_count}
           actions={
             canEdit && (
-              <Button size="sm" variant="outline" onClick={() => setEditing(g)}>
+              <Button
+                writes="POST /api/monitoring/sla-check-groups/"
+                size="sm"
+                variant="outline"
+                onClick={() => setEditing(g)}
+              >
                 <Pencil className="h-3.5 w-3.5" /> Edit
               </Button>
             )
@@ -772,6 +785,7 @@ function Exclusions({
             header: "",
             cell: ({ row }) => (
               <Button
+                writes="DELETE /api/monitoring/sla-exclusions/{}/"
                 size="icon-sm"
                 variant="ghost"
                 aria-label="Remove exclusion"
@@ -788,7 +802,11 @@ function Exclusions({
     <div className="space-y-4">
       {canEdit && (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/sla-members/bulk-add/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Exclude time
           </Button>
         </div>

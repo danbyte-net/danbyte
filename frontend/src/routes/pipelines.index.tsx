@@ -123,6 +123,7 @@ function PipelinesPage() {
           {canAdd && (
             <>
               <Button
+                writes="POST /api/deploy-pipelines/import/"
                 variant="outline"
                 size="sm"
                 onClick={() => setImporting(true)}
@@ -254,6 +255,7 @@ function ImportDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/deploy-pipelines/import/"
             disabled={!text.trim() || m.isPending}
             onClick={() => m.mutate()}
           >

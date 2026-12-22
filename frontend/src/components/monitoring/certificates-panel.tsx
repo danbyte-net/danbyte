@@ -283,6 +283,7 @@ export function CertificatesPanel({
             </div>
             <OutsideGate type="monitoring.certificate">
               <Button
+                writes="POST /api/monitoring/certificate-assignments/"
                 type="button"
                 size="sm"
                 disabled={!pick || assign.isPending}
@@ -293,6 +294,7 @@ export function CertificatesPanel({
             </OutsideGate>
             <OutsideGate type="monitoring.certificate">
               <Button
+                writes="POST /api/monitoring/certificates/"
                 type="button"
                 size="sm"
                 variant="outline"
@@ -361,6 +363,7 @@ export function CertificatesPanel({
             </span>
             {canAssign && m.detail?.binding_id && (
               <Button
+                writes="POST /api/monitoring/certificate-assignments/accept-served/"
                 type="button"
                 size="sm"
                 variant="outline"

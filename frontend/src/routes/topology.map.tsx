@@ -3977,6 +3977,7 @@ function TopologyPage() {
             <BarIconButton
               label={isDefault ? "Clear default" : "Set as default"}
               disabled={setDefault.isPending || !appliedView}
+              writes="PUT /api/topology-views/default/"
               onClick={() => setDefault.mutate(isDefault ? null : viewId)}
             >
               <Star className={cn(isDefault && "fill-current")} />
@@ -3985,6 +3986,7 @@ function TopologyPage() {
           {canAddViews && (
             <BarIconButton
               label="New view"
+              writes="POST /api/topology-views/"
               onClick={() => setNewViewOpen(true)}
             >
               <FilePlus />
@@ -3999,6 +4001,7 @@ function TopologyPage() {
             <BarTip tip="Save" shortcut={`${modKey()}S`}>
               <BarButton
                 variant="default"
+                writes="PATCH /api/topology-views/{}/"
                 onClick={() => save(viewId)}
                 disabled={saveView.isPending || !docReady}
               >
@@ -4007,13 +4010,17 @@ function TopologyPage() {
             </BarTip>
           )}
           {canAddViews && (
-            <BarButton onClick={() => openSaveAs()}>
+            <BarButton
+              writes="POST /api/topology-views/"
+              onClick={() => openSaveAs()}
+            >
               <CopyPlus /> Save as…
             </BarButton>
           )}
           {viewId !== "none" && canDeleteViews && (
             <BarIconButton
               label="Delete view"
+              writes="DELETE /api/topology-views/{}/"
               destructive
               onClick={() => setConfirmDelete(true)}
             >
@@ -4885,6 +4892,7 @@ function TopologyPage() {
       />
 
       <ConfirmDialog
+        writes="DELETE /api/topology-views/{}/"
         open={confirmDelete}
         onOpenChange={(open) => {
           if (!deleteView.isPending) setConfirmDelete(open)

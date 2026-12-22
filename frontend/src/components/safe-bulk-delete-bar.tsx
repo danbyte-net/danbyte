@@ -18,6 +18,7 @@ import {
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
 import { bulkWrite } from "@/lib/bulk-write"
+import { useWorkingSet } from "@/lib/change-set"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -169,6 +170,7 @@ export function SafeBulkDeleteBar<T extends { id: string }>({
           {actions}
           {canDelete && (
             <Button
+              writes={`POST ${endpoint}bulk-delete/`}
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-destructive hover:text-destructive"
@@ -227,6 +229,8 @@ export function SafeBulkDeleteDialog({
 }) {
   const qc = useQueryClient()
   const url = `${endpoint}bulk-delete/`
+  // In a change set only the rows themselves go: PRTG is changed at once.
+  const collecting = !!useWorkingSet()
   const [progress, setProgress] = useState<BatchProgress | null>(null)
   // The option is offered once a preview keeps a row, and stays offered.
   const [offered, setOffered] = useState(false)
@@ -319,7 +323,9 @@ export function SafeBulkDeleteDialog({
             Delete {plural(ids.length, noun)}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            This can&apos;t be undone.
+            {collecting
+              ? "It is added to the change set. Nothing is deleted before the merge."
+              : "This can't be undone."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {!p ? (
@@ -383,7 +389,7 @@ export function SafeBulkDeleteDialog({
             ))}
           </div>
         )}
-        {option && (offered || optionOn) && (
+        {option && !collecting && (offered || optionOn) && (
           <FormCheckbox
             label={option.label}
             checked={optionOn}
@@ -391,7 +397,7 @@ export function SafeBulkDeleteDialog({
             disabled={preview.isPending || run.isPending}
           />
         )}
-        {prtg && !!p?.prtg?.linked && (
+        {prtg && !collecting && !!p?.prtg?.linked && (
           <div className="space-y-1 text-xs">
             <FormCheckbox
               label="Also remove from PRTG"
@@ -417,7 +423,9 @@ export function SafeBulkDeleteDialog({
             }}
           >
             <PendingLabel
-              label={`Delete ${free || ""}`.trim()}
+              label={
+                collecting ? "Add to change set" : `Delete ${free || ""}`.trim()
+              }
               verb="Deleting…"
               pending={run.isPending}
               progress={progress}

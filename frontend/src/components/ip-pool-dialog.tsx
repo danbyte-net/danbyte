@@ -47,7 +47,11 @@ export function IpPoolDialog({
   dhcpRanges?: DhcpScopeRange[]
   /** The prefix allocates only from these ranges: they replace the
    * whole-prefix preset. */
-  allocationRanges?: { id: string; start_address: string; end_address: string }[]
+  allocationRanges?: {
+    id: string
+    start_address: string
+    end_address: string
+  }[]
   /** Addresses already registered in the prefix - for the live skip count. */
   existingAddresses: string[]
   onOpenChange: (open: boolean) => void
@@ -84,7 +88,8 @@ export function IpPoolDialog({
 
   const statuses = useQuery({
     queryKey: ["statuses", "ipaddress"],
-    queryFn: () => apiAll<StatusOption>("/api/statuses/?available_to=ipaddress"),
+    queryFn: () =>
+      apiAll<StatusOption>("/api/statuses/?available_to=ipaddress"),
     staleTime: 10 * 60_000,
   })
   const roles = useQuery({
@@ -95,7 +100,8 @@ export function IpPoolDialog({
 
   // Range presets: each DHCP scope pool, then the whole usable prefix.
   const presets = useMemo(() => {
-    const out: { value: string; label: string; start: string; end: string }[] = []
+    const out: { value: string; label: string; start: string; end: string }[] =
+      []
     for (const r of dhcpRanges ?? [])
       out.push({
         value: `dhcp:${r.scope_id}`,
@@ -256,8 +262,10 @@ export function IpPoolDialog({
               <>
                 Will add <strong>{toCreate.toLocaleString()}</strong> address
                 {toCreate === 1 ? "" : "es"}
-                {skip > 0 && ` (${skip.toLocaleString()} already exist, skipped)`}
-                . The prefix's network and broadcast addresses are never created.
+                {skip > 0 &&
+                  ` (${skip.toLocaleString()} already exist, skipped)`}
+                . The prefix's network and broadcast addresses are never
+                created.
               </>
             )}
           </p>
@@ -267,10 +275,13 @@ export function IpPoolDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/prefixes/{}/populate/"
             disabled={save.isPending || !rangeValid || overCap || toCreate < 1}
             onClick={() => save.mutate()}
           >
-            {save.isPending ? "Adding…" : `Add ${toCreate.toLocaleString()} IPs`}
+            {save.isPending
+              ? "Adding…"
+              : `Add ${toCreate.toLocaleString()} IPs`}
           </Button>
         </DialogFooter>
       </DialogContent>

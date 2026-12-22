@@ -82,6 +82,7 @@ export function ChatModelCard() {
       dirty
       footer={
         <Button
+          writes="POST /api/assistant/connection/test/"
           size="sm"
           variant="outline"
           onClick={() => test.mutate()}

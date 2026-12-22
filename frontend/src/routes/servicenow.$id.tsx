@@ -173,6 +173,7 @@ export function ServiceNowConnectionDetail({
           <>
             {conn.setup_at && (
               <Button
+                writes="POST /api/servicenow-connections/{}/sync/"
                 size="sm"
                 disabled={syncing || !conn.enabled}
                 onClick={() => sync.mutate()}
@@ -182,6 +183,7 @@ export function ServiceNowConnectionDetail({
               </Button>
             )}
             <Button
+              writes="PUT /api/servicenow-connections/{}/setup/"
               variant={conn.setup_at ? "outline" : "default"}
               size="sm"
               onClick={() => setImporting(true)}
@@ -189,6 +191,7 @@ export function ServiceNowConnectionDetail({
               <ListChecks className="h-3.5 w-3.5" /> Import setup
             </Button>
             <Button
+              writes="POST /api/servicenow-connections/{}/test/"
               variant="outline"
               size="sm"
               disabled={test.isPending}

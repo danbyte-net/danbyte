@@ -246,6 +246,7 @@ export function LibraryAddDialog({
                 Cancel
               </Button>
               <Button
+                writes="POST /api/model-packs/library/add/"
                 size="sm"
                 onClick={() => add.mutate()}
                 disabled={add.isPending}

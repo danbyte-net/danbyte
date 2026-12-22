@@ -163,7 +163,12 @@ function ConnectProtocolsSettingsPage() {
         layout="plain"
         footer={
           canAdd ? (
-            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <Button
+              writes="POST /api/monitoring/connect-protocols/"
+              size="sm"
+              variant="outline"
+              onClick={() => setAdding(true)}
+            >
               <Plug className="h-3.5 w-3.5" /> Add protocol
             </Button>
           ) : undefined
@@ -491,6 +496,7 @@ function ProtocolDialog({
             onChange={setEnabled}
           />
           <FormFooter
+            writes="POST /api/monitoring/connect-protocols/"
             onCancel={() => onOpenChange(false)}
             submitting={mutation.isPending}
             submitLabel={isEdit ? "Save changes" : "Create protocol"}
@@ -534,6 +540,7 @@ function DeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/connect-protocols/{}/"
             className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
             disabled={m.isPending}
             onClick={(e) => {

@@ -367,7 +367,11 @@ function GroupForm({
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button
+          writes="POST /api/monitoring/sla-check-groups/"
+          type="submit"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>

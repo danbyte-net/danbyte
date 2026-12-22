@@ -164,6 +164,7 @@ export function ServiceNowReview({
               {selected.length} selected
             </span>
             <Button
+              writes="POST /api/servicenow-changes/{}-selected/"
               size="sm"
               variant="outline"
               disabled={busy}
@@ -179,6 +180,7 @@ export function ServiceNowReview({
             </Button>
             {!ignored && (
               <Button
+                writes="POST /api/servicenow-changes/accept-selected/"
                 size="sm"
                 disabled={busy}
                 onClick={() => accept.mutate(selected)}

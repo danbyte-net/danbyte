@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -113,32 +114,34 @@ export function SnmpBindingControl({
   const offered = new Set([INHERIT, ...profileList.map((p) => p.id)])
 
   const select = (
-    <Select
-      value={picked.value ?? INHERIT}
-      onValueChange={(v) => {
-        // Only a pick of an offered row, under a real gesture, is a change
-        // worth keeping. The hidden native select reports its own changes -
-        // autofill on load (#125), or "" when the stored profile is no longer
-        // offered (#324) - and neither is a user clearing the binding.
-        if (!v || !offered.has(v) || !isUserInitiated()) return
-        picked.pick(v === INHERIT ? null : v)
-      }}
-      disabled={!canEdit || set.isPending}
-    >
-      <SelectTrigger aria-label={ariaLabel} className="h-8 w-60 text-xs">
-        <SelectValue placeholder="-" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={INHERIT}>
-          {scope === "device" ? "Inherit / tenant default" : "None"}
-        </SelectItem>
-        {profileList.map((p) => (
-          <SelectItem key={p.id} value={p.id}>
-            {p.name} · {p.version}
+    <WriteGate writes="PUT /api/monitoring/snmp-binding/{}/{}/">
+      <Select
+        value={picked.value ?? INHERIT}
+        onValueChange={(v) => {
+          // Only a pick of an offered row, under a real gesture, is a change
+          // worth keeping. The hidden native select reports its own changes -
+          // autofill on load (#125), or "" when the stored profile is no longer
+          // offered (#324) - and neither is a user clearing the binding.
+          if (!v || !offered.has(v) || !isUserInitiated()) return
+          picked.pick(v === INHERIT ? null : v)
+        }}
+        disabled={!canEdit || set.isPending}
+      >
+        <SelectTrigger aria-label={ariaLabel} className="h-8 w-60 text-xs">
+          <SelectValue placeholder="-" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={INHERIT}>
+            {scope === "device" ? "Inherit / tenant default" : "None"}
           </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+          {profileList.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              {p.name} · {p.version}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </WriteGate>
   )
 
   if (inline) return select

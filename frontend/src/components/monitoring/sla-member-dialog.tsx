@@ -342,6 +342,7 @@ export function SlaMemberDialog({
               Cancel
             </Button>
             <Button
+              writes="POST /api/monitoring/sla-members/bulk-add/"
               type="submit"
               disabled={
                 (multi ? !chosen.length : !objectId) || !group || add.isPending
@@ -469,7 +470,11 @@ export function SlaExclusionDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button
+              writes="POST /api/monitoring/sla-exclusions/"
+              type="submit"
+              disabled={save.isPending}
+            >
               {save.isPending ? "Saving…" : "Exclude"}
             </Button>
           </DialogFooter>

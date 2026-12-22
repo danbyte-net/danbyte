@@ -242,6 +242,7 @@ function ChangeBody({
         </Button>
         {canChange && (
           <Button
+            writes="POST /api/servicenow-changes/{}-selected/"
             variant="outline"
             size="sm"
             disabled={busy}
@@ -257,7 +258,12 @@ function ChangeBody({
           </Button>
         )}
         {canChange && !c.ignored && c.kind !== "ambiguous" && (
-          <Button size="sm" disabled={busy} onClick={() => accept.mutate()}>
+          <Button
+            writes="POST /api/servicenow-changes/{}/accept/"
+            size="sm"
+            disabled={busy}
+            onClick={() => accept.mutate()}
+          >
             {accept.isPending
               ? "Accepting…"
               : c.kind === "missing"
@@ -508,6 +514,7 @@ function PickDevice({
         <div className="flex flex-wrap gap-2">
           {c.candidates.map((d) => (
             <Button
+              writes="POST /api/servicenow-changes/{}/pick/"
               key={d.id}
               size="sm"
               variant="outline"
@@ -529,6 +536,7 @@ function PickDevice({
           />
         </div>
         <Button
+          writes="POST /api/servicenow-changes/{}/pick/"
           variant="outline"
           disabled={!device || busy}
           onClick={() => device && onPick(device)}

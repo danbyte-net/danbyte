@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTimezoneOptions } from "@/lib/use-timezones"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -493,12 +494,17 @@ export function SiteForm({
 
           {offerLocalIt && (
             <FormSection title="Access" card>
-              <SiteAccessNew
-                name={name}
-                see={see}
-                checked={localIt}
-                onChange={setLocalIt}
-              />
+              <WriteGate
+                writes="POST /api/rbac/site-access/"
+                className="flex [&>*]:w-full"
+              >
+                <SiteAccessNew
+                  name={name}
+                  see={see}
+                  checked={localIt}
+                  onChange={setLocalIt}
+                />
+              </WriteGate>
             </FormSection>
           )}
 

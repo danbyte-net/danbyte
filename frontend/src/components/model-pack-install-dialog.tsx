@@ -330,6 +330,7 @@ export function ModelPackInstallDialog({
           ) : null}
           {!p && (
             <Button
+              writes="POST /api/model-packs/"
               size="sm"
               disabled={!canAdd || add.isPending}
               onClick={() => add.mutate()}
@@ -339,6 +340,7 @@ export function ModelPackInstallDialog({
           )}
           {p && !done && (
             <Button
+              writes="POST /api/model-packs/{}/install/"
               size="sm"
               disabled={!canInstall || busy || install.isPending}
               onClick={() => install.mutate()}

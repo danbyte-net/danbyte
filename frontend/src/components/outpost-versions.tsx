@@ -218,6 +218,7 @@ export function OutpostVersions() {
       align: "right",
       cell: (r) => (
         <RowActions
+          removes="DELETE /api/monitoring/outpost-releases/{}/"
           deleteLabel="Remove version"
           onDelete={() => remove.mutate(r)}
         />
@@ -258,6 +259,7 @@ export function OutpostVersions() {
             </SelectContent>
           </Select>
           <Button
+            writes="POST /api/monitoring/outpost-releases/fetch_binary/"
             size="sm"
             className="h-8 text-xs"
             disabled={!pickedTag || importFromRepo.isPending}
@@ -306,6 +308,7 @@ export function OutpostVersions() {
             className="w-full text-xs file:mr-2 file:rounded file:border file:border-border file:bg-muted file:px-2 file:py-1 file:text-xs"
           />
           <Button
+            writes="POST /api/monitoring/outpost-releases/"
             type="submit"
             size="sm"
             className="h-8 text-xs"
@@ -362,6 +365,7 @@ export function OutpostVersions() {
           />
           <div className="flex gap-2">
             <Button
+              writes="POST /api/monitoring/outpost-releases/fetch_binary/"
               type="button"
               size="sm"
               className="h-8 text-xs"
@@ -374,6 +378,7 @@ export function OutpostVersions() {
               Fetch built binary
             </Button>
             <Button
+              writes="POST /api/monitoring/outpost-releases/"
               type="submit"
               size="sm"
               variant="outline"

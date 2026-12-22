@@ -183,6 +183,7 @@ export function ZabbixLinkedHosts({
       )}
 
       <ConfirmDialog
+        writes="DELETE /api/zabbix/links/{}/"
         open={!!unlinking}
         onOpenChange={(o) => !o && setUnlinking(null)}
         title={`Unlink ${unlinking?.device?.name ?? "this device"}?`}

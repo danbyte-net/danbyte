@@ -881,7 +881,12 @@ export function MonitoringSettingsForm() {
         <span className="text-[11px] text-muted-foreground">
           Saves every monitoring group on this page.
         </span>
-        <Button type="submit" className="ml-auto" disabled={save.isPending}>
+        <Button
+          writes="PATCH /api/monitoring/settings/"
+          type="submit"
+          className="ml-auto"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : "Save monitoring settings"}
         </Button>
       </div>

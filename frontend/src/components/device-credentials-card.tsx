@@ -113,6 +113,7 @@ export function DeviceCredentialsCard({
         {canAdd && (
           <OutsideGate type="monitoring.devicecredential">
             <Button
+              writes="POST /api/monitoring/device-credentials/"
               size="sm"
               className="ml-auto"
               onClick={() => setAdding(true)}
@@ -216,6 +217,7 @@ function RevealButton({ id }: { id: string }) {
   return (
     <>
       <Button
+        writes="POST /api/monitoring/device-credentials/{}/reveal/"
         size="icon"
         variant="ghost"
         className="h-8 w-8"
@@ -494,6 +496,7 @@ function CredentialForm({
           )}
 
           <FormFooter
+            writes="POST /api/monitoring/device-credentials/"
             onCancel={onClose}
             submitting={mutation.isPending}
             submitLabel={isEdit ? "Save changes" : "Add credential"}
@@ -540,6 +543,7 @@ function DeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/device-credentials/{}/"
             onClick={(e) => {
               e.preventDefault()
               del.mutate()

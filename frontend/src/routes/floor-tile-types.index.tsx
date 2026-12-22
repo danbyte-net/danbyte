@@ -244,6 +244,7 @@ export function FloorTileTypeDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/floor-tile-types/{}/"
             variant="destructive"
             disabled={m.isPending || placed > 0}
             onClick={(e) => {

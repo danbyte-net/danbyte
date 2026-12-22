@@ -219,6 +219,7 @@ export function ZabbixProvisionRules({
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/zabbix/template-rules/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this rule?"

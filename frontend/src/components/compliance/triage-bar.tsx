@@ -172,6 +172,7 @@ export function TriageBar({
         />
         <div className="flex">
           <Button
+            writes="POST /api/compliance/triage/"
             size="sm"
             variant="ghost"
             className="h-7 rounded-r-none px-2"
@@ -220,6 +221,7 @@ export function TriageBar({
         </UntilPopover>
         {anyTriaged && (
           <Button
+            writes="POST /api/compliance/triage/"
             size="sm"
             variant="ghost"
             className="h-7 px-2"

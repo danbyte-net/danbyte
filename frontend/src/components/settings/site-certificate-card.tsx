@@ -318,7 +318,11 @@ export function SiteCertificateCard() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => setDialog("acme")}>
+        <Button
+          writes="POST /api/system/site-certificate/upload/"
+          size="sm"
+          onClick={() => setDialog("acme")}
+        >
           Let's Encrypt / ACME
         </Button>
         <ConfirmButton
@@ -335,16 +339,23 @@ export function SiteCertificateCard() {
           small
         />
         <Button
+          writes="POST /api/system/site-certificate/upload/"
           size="sm"
           variant="ghost"
           onClick={() => setDialog("self-signed")}
         >
           Self-signed with other names
         </Button>
-        <Button size="sm" variant="outline" onClick={() => setDialog("upload")}>
+        <Button
+          writes="POST /api/system/site-certificate/upload/"
+          size="sm"
+          variant="outline"
+          onClick={() => setDialog("upload")}
+        >
           Upload a pair
         </Button>
         <Button
+          writes="POST /api/system/site-certificate/watch/"
           size="sm"
           variant="ghost"
           onClick={() => watch.mutate()}
@@ -355,6 +366,7 @@ export function SiteCertificateCard() {
         {(d.source === "self-signed" || s?.self_signed) && (
           <label className="ml-auto flex items-center gap-2 text-sm">
             <Switch
+              writes="PATCH /api/system/site-certificate/"
               checked={d.auto_renew}
               onCheckedChange={(on) => autoRenew.mutate(on)}
             />
@@ -440,6 +452,7 @@ function UploadDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/system/site-certificate/upload/"
             onClick={() => m.mutate()}
             disabled={m.isPending || !cert.trim() || !key.trim()}
           >
@@ -542,6 +555,7 @@ function SelfSignedDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/system/site-certificate/self-signed/"
             onClick={() => m.mutate()}
             disabled={m.isPending || !text.trim()}
           >
@@ -721,6 +735,7 @@ function AcmeDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/system/site-certificate/acme/"
             onClick={() => m.mutate()}
             disabled={
               m.isPending ||

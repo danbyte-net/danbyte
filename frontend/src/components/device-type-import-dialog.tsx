@@ -468,6 +468,7 @@ export function DeviceTypeImportDialog({
               Close
             </Button>
             <Button
+              writes="POST /api/device-types/import-folder/"
               onClick={() =>
                 folderUrl ? startBg.mutate(folderUrl) : run.mutate()
               }

@@ -97,6 +97,7 @@ function DeviceDependenciesPage() {
         <>
           {canAdd && (
             <Button
+              writes="POST /api/device-dependencies/suggest/"
               size="sm"
               variant="outline"
               onClick={() => setSuggesting(true)}

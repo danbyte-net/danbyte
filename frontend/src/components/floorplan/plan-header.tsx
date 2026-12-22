@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, ChevronDown, Plus } from "lucide-react"
@@ -129,37 +130,54 @@ export function PlanHeader({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => setOpen("manage")}>
+              <DropdownMenuItem
+                writes="POST /api/floor-plan-stacks/{}/floors/"
+                onSelect={() => setOpen("manage")}
+              >
                 Manage floors…
               </DropdownMenuItem>
               {levels > 1 && (
                 <DropdownMenuItem
+                  writes="POST /api/floor-plan-stacks/{}/floors/"
                   disabled={isDirty}
                   onSelect={() => setOpen("align")}
                 >
                   Align floors…
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => setOpen("merge")}>
+              <DropdownMenuItem
+                writes="POST /api/floor-plan-stacks/{}/floors/"
+                onSelect={() => setOpen("merge")}
+              >
                 Merge floor plans…
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setOpen("rename")}>
+              <DropdownMenuItem
+                writes="POST /api/floor-plan-stacks/{}/floors/"
+                onSelect={() => setOpen("rename")}
+              >
                 Edit…
               </DropdownMenuItem>
               {view && (
-                <DropdownMenuItem onSelect={() => setOpen("unlink")}>
+                <DropdownMenuItem
+                  writes="POST /api/floor-plan-stacks/{}/floors/"
+                  onSelect={() => setOpen("unlink")}
+                >
                   Unlink…
                 </DropdownMenuItem>
               )}
               {geo && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setOpen("refresh-map")}>
+                  <DropdownMenuItem
+                    writes="POST /api/floor-plan-stacks/{}/floors/"
+                    onSelect={() => setOpen("refresh-map")}
+                  >
                     Refresh map…
                   </DropdownMenuItem>
                   {/* Expand moves what is drawn: save the edits in hand
                       first. */}
                   <DropdownMenuItem
+                    writes="POST /api/floor-plan-stacks/{}/floors/"
                     disabled={isDirty}
                     onSelect={() => setOpen("expand")}
                   >
@@ -171,6 +189,7 @@ export function PlanHeader({
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
+                    writes="POST /api/floor-plans/{}/clone/"
                     disabled={clone.isPending}
                     onSelect={() => clone.mutate()}
                   >
@@ -207,6 +226,7 @@ export function PlanHeader({
           {canAdd && stack && (
             <BarTip tip="Add floor">
               <Button
+                writes="POST /api/floor-plan-stacks/{}/floors/"
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Add floor"
@@ -220,14 +240,16 @@ export function PlanHeader({
       )}
       <div className={MAP_HEADER_CONTROLS}>
         {canEdit && !view3d && onEditingChange && (
-          <SegmentedTabs<"view" | "edit">
-            value={editing ? "edit" : "view"}
-            onValueChange={(v) => onEditingChange(v === "edit")}
-            items={[
-              { value: "view", label: "View" },
-              { value: "edit", label: "Edit" },
-            ]}
-          />
+          <WriteGate writes="PATCH /api/floor-plans/{}/">
+            <SegmentedTabs<"view" | "edit">
+              value={editing ? "edit" : "view"}
+              onValueChange={(v) => onEditingChange(v === "edit")}
+              items={[
+                { value: "view", label: "View" },
+                { value: "edit", label: "Edit" },
+              ]}
+            />
+          </WriteGate>
         )}
         <SegmentedViz plan={plan} view3d={view3d} />
       </div>

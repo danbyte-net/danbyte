@@ -102,7 +102,11 @@ export function SiteEquipmentTab({
           onChange={(ids) => setReadyPick(new Set(ids))}
         />
         {data.can_add && data.planned_devices_marked && (
-          <Button size="sm" onClick={() => setDialog("add")}>
+          <Button
+            writes="POST /api/sites/{}/equipment/add/"
+            size="sm"
+            onClick={() => setDialog("add")}
+          >
             <Plus className="h-3.5 w-3.5" /> Add planned
           </Button>
         )}
@@ -176,6 +180,7 @@ export function SiteEquipmentTab({
             <span className="h-4 w-px bg-border" />
             {receivable.length > 0 && (
               <Button
+                writes="POST /api/sites/{}/equipment/add/"
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2"
@@ -187,6 +192,7 @@ export function SiteEquipmentTab({
             )}
             {installable.length > 0 && (
               <Button
+                writes="POST /api/sites/{}/equipment/add/"
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2"
@@ -198,6 +204,7 @@ export function SiteEquipmentTab({
             )}
             {sendable.length > 0 && (
               <Button
+                writes="POST /api/sites/{}/equipment/add/"
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2"

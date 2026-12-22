@@ -138,6 +138,8 @@ export function PortRulesList() {
       header: "",
       cell: ({ row }) => (
         <RowActions
+          removes="DELETE /api/monitoring/port-utilization-rules/{}/"
+          edits="POST /api/monitoring/port-utilization-rules/"
           onEdit={canEdit ? () => setEditing(row.original) : undefined}
           onDelete={canDelete ? () => del.mutate(row.original.id) : undefined}
         />
@@ -157,6 +159,7 @@ export function PortRulesList() {
         </div>
         {canAdd && (
           <Button
+            writes="POST /api/monitoring/port-utilization-rules/"
             size="sm"
             className="ml-auto"
             onClick={() => setEditing("new")}
@@ -361,6 +364,7 @@ function PortRuleForm({
       </div>
       <FormCheckbox label="Enabled" checked={enabled} onChange={setEnabled} />
       <FormFooter
+        writes="POST /api/monitoring/port-utilization-rules/"
         onCancel={onDone}
         submitting={save.isPending}
         submitLabel={rule ? "Save changes" : "Create rule"}

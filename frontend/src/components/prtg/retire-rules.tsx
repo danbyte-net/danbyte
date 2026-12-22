@@ -259,6 +259,7 @@ export function PrtgRetireRules({
         </DialogContent>
       </Dialog>
       <ConfirmDialog
+        writes="DELETE /api/prtg/retire-rules/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete rule ${deleting?.name ?? ""}?`}

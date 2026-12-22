@@ -74,6 +74,7 @@ export function JobBulkBar({
           </span>
           <span className="h-4 w-px bg-border" />
           <Button
+            writes="POST /api/jobs/bulk-{}/"
             size="sm"
             variant="ghost"
             className="h-7 px-2"
@@ -104,6 +105,7 @@ export function JobBulkBar({
         </div>
       </div>
       <ConfirmDialog
+        writes="POST /api/jobs/bulk-{}/"
         open={confirming}
         onOpenChange={setConfirming}
         title={`Cancel ${plural(ids.length)}?`}

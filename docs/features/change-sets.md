@@ -52,8 +52,9 @@ tunnels and L2VPNs, wireless, virtual machines, routing, applications and
 installed software, support contracts, contacts and who is responsible for what,
 templates, catalogs, tags, custom fields and compliance rules.
 
-What it does not take says so before you start: the page has a line under the top
-bar, and its Add and Edit buttons are off with the reason in the tooltip.
+What it does not take says so before you start: every button, menu item, switch
+and settings card that would be refused is off, with the reason in the tooltip. A
+page that can save nothing into a set has a line under the top bar too.
 Whatever a page does, the server refuses a write it cannot collect; it never
 saves it live.
 
@@ -67,6 +68,10 @@ saves it live.
 | Floor plans, documents, images, notes | Not yet |
 | Monitoring settings, device profiles, deliveries, blueprints, exceptions for vulnerabilities | Not yet |
 | Bulk edits, imports, and actions such as *Sync from type* | Not yet |
+
+Ticked rows can be deleted together, up to 200 at a time: one delete each, and
+what is still in use is kept and named, as it is live. A range of names, such as
+*Gi1/0/[1-48]*, becomes one change per name.
 
 **DHCP and DNS.** Scopes, reservations, zones and records kept in Danbyte go into
 a set. Those on a server do not: Danbyte writes a DHCP scope or reservation to
@@ -451,7 +456,7 @@ them to the people who should review and decide.
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |
 | `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
-| `GET /api/change-sets/types/` | `types`: the object types a set takes. `refused`: for each other type, why not |
+| `GET /api/change-sets/types/` | `types`: the object types a set takes. `refused`: for each other type, why not. `writes`: the rules by which a request is taken or refused, per path |
 
 To add a change, send the ordinary request with the set in a header:
 

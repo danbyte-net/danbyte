@@ -189,6 +189,7 @@ function DeleteSilence({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/silences/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

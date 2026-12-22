@@ -65,6 +65,7 @@ export function DeviceBulkBar({
           )}
           {canSend && (
             <Button
+              writes="POST /api/deliveries/send/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

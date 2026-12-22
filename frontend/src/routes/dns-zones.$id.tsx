@@ -228,6 +228,7 @@ function Body({ zone }: { zone: DnsZone }) {
               </h3>
               {canImport && (
                 <Button
+                  writes="POST /api/dns-records/import_unmatched/"
                   size="sm"
                   variant="outline"
                   disabled={importAll.isPending}

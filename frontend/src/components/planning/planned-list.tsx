@@ -180,6 +180,7 @@ export function RejectLinkDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/planning/planned-changes/{}/reject/"
             type="submit"
             form="reject-link"
             variant="destructive"
@@ -322,6 +323,7 @@ export function ApplyChangesDialog({
           </Button>
           {!done && (
             <Button
+              writes="POST /api/planning/planned-changes/apply-many/"
               disabled={ready === 0 || run.isPending || preview.isLoading}
               onClick={() => run.mutate()}
             >
@@ -406,7 +408,11 @@ export function PlannedTable({
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
           {changeIds.length > 0 && (
-            <Button size="sm" onClick={() => setApplying(changeIds)}>
+            <Button
+              writes="POST /api/planning/planned-changes/apply-many/"
+              size="sm"
+              onClick={() => setApplying(changeIds)}
+            >
               Apply {changeIds.length}
             </Button>
           )}

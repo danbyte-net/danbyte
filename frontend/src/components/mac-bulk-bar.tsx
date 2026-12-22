@@ -154,6 +154,7 @@ export function MacBulkBar({ selected, onCleared }: MacBulkBarProps) {
           </span>
           <span className="h-4 w-px bg-border" />
           <Button
+            writes="POST /api/macs/bulk-remove/"
             size="sm"
             variant="ghost"
             className="h-7 px-2 text-destructive hover:text-destructive"
@@ -313,6 +314,7 @@ export function MacBulkRemoveDialog({
 
   return (
     <ConfirmDialog
+      writes="POST /api/macs/bulk-remove/"
       open={open}
       onOpenChange={close}
       title={`Remove ${plural(values.length, "MAC")}?`}

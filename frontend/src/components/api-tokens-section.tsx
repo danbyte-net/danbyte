@@ -148,6 +148,7 @@ export function ApiTokensSection() {
       align: "right",
       cell: (t) => (
         <RowActions
+          removes="DELETE /api/api-tokens/{}/"
           deleteLabel="Revoke"
           // Guard in the handler rather than disabling the button: one
           // in-flight revoke shouldn't make the row's action jump.
@@ -226,6 +227,7 @@ export function ApiTokensSection() {
             emptyText="No tenants."
           />
           <Button
+            writes="POST /api/api-tokens/"
             onClick={() => create.mutate()}
             disabled={!name.trim() || !tenantId || create.isPending}
           >

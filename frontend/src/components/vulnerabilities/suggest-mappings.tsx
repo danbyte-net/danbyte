@@ -86,6 +86,7 @@ export function SuggestMappingsButton({
   return (
     <>
       <Button
+        writes="POST /api/vulnerabilities/mappings/bulk-create/"
         type="button"
         variant={variant}
         size="sm"
@@ -300,6 +301,7 @@ export function SuggestMappingsDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/vulnerabilities/mappings/bulk-create/"
             disabled={!n || create.isPending}
             onClick={() => {
               setErrors({})
