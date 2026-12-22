@@ -235,6 +235,7 @@ import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
 import { canStartCable } from "@/lib/cable-rights"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import { Switch } from "@/components/ui/switch"
+import { ProviderFactsCard } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { deviceConnectHost } from "@/lib/connect-host"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
@@ -1744,6 +1745,7 @@ function DeviceOverview({
       <KvCard title="Device" rows={deviceRows} />
       <KvCard title="Management" rows={managementRows} />
       <KvCard title="Hardware" rows={hardwareRows} />
+      <ProviderFactsCard target={{ device: d.id }} />
       <DeviceCoverageCard
         deviceId={d.id}
         expected={(d.coverage?.contracts ?? 0) > 0}

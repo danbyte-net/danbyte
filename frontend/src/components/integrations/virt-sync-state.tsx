@@ -1,0 +1,57 @@
+import type { VirtualizationSource } from "@/lib/api"
+import { TimeCell } from "@/components/cells/time-ago"
+
+/** What a sync that waits or runs is doing, in a few words. */
+export function syncStateText(
+  syncing: VirtualizationSource["syncing"]
+): string {
+  if (!syncing) return ""
+  if (syncing.state === "waiting") return "Waiting to start…"
+  if (syncing.of) return `Reading ${syncing.done} of ${syncing.of}…`
+  return "Reading…"
+}
+
+const n = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`
+
+/** The result of the last Datalix sync in one sentence. */
+export function syncResult(source: VirtualizationSource): string {
+  const c = source.last_sync_counts
+  const read = (c.vms ?? 0) + (c.hosts ?? 0)
+  if (!source.services_chosen) return "No server is chosen yet."
+  const parts = [`${n(read, "server")} read`]
+  const added = (c.vms_created ?? 0) + (c.devices_created ?? 0)
+  if (added) parts.push(`${added} added`)
+  if (source.pending_count) parts.push(`${source.pending_count} to review`)
+  const waiting = source.unplaced.reduce((sum, p) => sum + p.count, 0)
+  if (waiting) parts.push(`${n(waiting, "waits", "wait")} for a site`)
+  return `${parts.join(", ")}.`
+}
+
+/** The line under the tabs of a Datalix source: going on, went wrong, done. */
+export function DatalixSyncLine({ source }: { source: VirtualizationSource }) {
+  if (source.syncing)
+    return (
+      <p className="text-sm" role="status">
+        {syncStateText(source.syncing)}
+      </p>
+    )
+  if (source.last_sync_status === "failed")
+    return (
+      <p className="text-sm text-destructive" role="status">
+        The last sync failed: {source.last_sync_error}
+        {source.resting && (
+          <>
+            {" "}
+            Next try <TimeCell iso={source.resting.until} />.
+          </>
+        )}
+      </p>
+    )
+  if (!source.last_sync_at) return null
+  return (
+    <p className="text-sm text-muted-foreground" role="status">
+      {syncResult(source)}
+    </p>
+  )
+}

@@ -8,6 +8,7 @@ tenant-admin-only and always reachable - it's how you turn things on.
 """
 from __future__ import annotations
 
+from django.db import transaction
 from django.db.models import Count
 from rest_framework import serializers
 from rest_framework.decorators import action, api_view, permission_classes
@@ -19,6 +20,7 @@ from api.models import VRF, Site
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from auth_api.permissions import can_manage_admin
+from core import sync_lanes
 from core.stored_secret import require_again
 
 from .models import (
@@ -171,6 +173,13 @@ class WindowsServerConnectionViewSet(
     integration_keys = ("dhcp", "dns")
     queryset = WindowsServerConnection.objects.all().order_by("name")
     serializer_class = WindowsServerConnectionSerializer
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        from .sync_tasks import windows_lane
+
+        sync_lanes.forget(windows_lane(serializer.instance.pk))
+
     # The switches and the poll interval; host, login and VRF stay per server.
     bulk_edit = BulkEditSpec(
         fields=("enabled", "dhcp_enabled", "dns_enabled", "poll_interval_minutes"),
@@ -220,10 +229,11 @@ class WindowsServerConnectionViewSet(
     @action(detail=True, methods=["post"])
     def sync(self, request, pk=None):
         """Sync now, synchronously - the button behind the sync log."""
-        from .sync_tasks import run_windows_sync
+        from .sync_tasks import run_windows_sync, windows_lane
 
         conn = self.get_object()
         result = run_windows_sync(str(conn.id))
+        sync_lanes.outcome(windows_lane(conn.id), result)
         if "error" in result:
             return Response({"ok": False, **result}, status=502)
         return Response({"ok": True, **result})
@@ -254,8 +264,10 @@ class VirtualizationSourceSerializer(
     site_id = TenantScopedPrimaryKeyRelatedField(
         source="site", queryset=Site.objects.all(), required=False, allow_null=True)
     site_name = serializers.CharField(source="site.name", read_only=True, default=None)
-    #: A background run is queued or going.
+    #: ``{state, done, of}`` while a sync waits or runs.
     syncing = serializers.SerializerMethodField()
+    resting = serializers.SerializerMethodField()
+    unplaced = serializers.SerializerMethodField()
     services_chosen = serializers.SerializerMethodField()
     services_new = serializers.SerializerMethodField()
     #: The newest API this release was tested against, so the source page can
@@ -277,10 +289,19 @@ class VirtualizationSourceSerializer(
         """Servers nobody has said yes or no to."""
         return sum(1 for s in obj.services if s["kind"] and s.get("chosen") is None)
 
-    def get_syncing(self, obj) -> bool:
-        from .sync_tasks import background_run_going
+    def get_syncing(self, obj) -> dict | None:
+        from .sync_tasks import virt_lane
 
-        return background_run_going(obj)
+        return sync_lanes.state(virt_lane(obj.pk))
+
+    def get_resting(self, obj) -> dict | None:
+        """Scheduled syncs that wait after failures in a row."""
+        from .sync_tasks import virt_lane
+
+        return sync_lanes.resting(virt_lane(obj.pk)) if obj.last_sync_error else None
+
+    def get_unplaced(self, obj) -> list[dict]:
+        return [u for u in obj.unplaced if u.get("name")]
 
     def get_credentials_set(self, obj) -> bool:
         creds = obj.credentials or {}
@@ -464,7 +485,8 @@ class VirtualizationSourceSerializer(
                   "vnet_tag_range",
                   "auto_prune", "auto_prune_after_days",
                   "sync_allowed_networks", "site_id", "site_name", "syncing",
-                  "services_chosen", "services_new",
+                  "services_chosen", "services_new", "unplaced", "resting",
+                  "last_sync_counts",
                   *AddressPlacementSerializerMixin.PLACEMENT_FIELDS,
                   "enabled", "pending_count", "last_sync_at", "last_sync_status",
                   "last_sync_error", "last_sync_log",
@@ -473,7 +495,8 @@ class VirtualizationSourceSerializer(
                             "api_version_used", "api_version_tested",
                             "pending_count", "last_sync_at", "last_sync_status",
                             "last_sync_log",
-                            "last_sync_error", "created_at", "updated_at",
+                            "last_sync_error", "last_sync_counts",
+                            "created_at", "updated_at",
                             *AddressPlacementSerializerMixin.PLACEMENT_READ_ONLY]
         # Fixed for Datalix; :meth:`validate` asks for it on the others.
         extra_kwargs = {"host": {"required": False}}
@@ -493,6 +516,13 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
     integration_keys = ("virtualization",)
     queryset = VirtualizationSource.objects.all().order_by("name")
     serializer_class = VirtualizationSourceSerializer
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        from .sync_tasks import virt_lane
+
+        # What was changed may be just what it failed on.
+        sync_lanes.forget(virt_lane(serializer.instance.pk))
     rbac_action_map = {**BulkEditMixin.rbac_action_map, "diagnostics": "change"}
     # The switch, the mode and the poll interval; the API, login and sync scope
     # stay per source.
@@ -588,7 +618,6 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         source = self.get_object()
         if source.kind != "datalix":
             raise serializers.ValidationError({"detail": "Only for Datalix sources."})
-        rows = source.services
         if request.method == "POST":
             given = {}
             for key in ("chosen", "seen"):
@@ -600,10 +629,62 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
                     raise serializers.ValidationError({key: "Give a list of service ids."})
                 given[key] = set(ids)
             try:
-                rows = datalix_sync.choose_services(source.pk, given["chosen"], given["seen"])
+                datalix_sync.choose_services(source.pk, given["chosen"], given["seen"])
             except datalix_sync.Refused as exc:
                 raise serializers.ValidationError({"chosen": str(exc)}) from None
+            source.refresh_from_db()
+        rows = datalix_sync.service_rows(source, user=request.user)
         return Response({"results": rows, "count": len(rows)})
+
+    @action(detail=True, methods=["get", "post"])
+    def places(self, request, pk=None):
+        """The places nobody said the site of, each with the sites it may be.
+        POST ``{scope, name, site_id, location_id}`` answers one: that becomes
+        a placement rule, and the servers that waited go on."""
+        from api.models import Site
+        from api.views import _get_active_tenant
+        from auth_api import rbac
+
+        from . import placement
+        from .models import VirtPlacementRule
+        from .sync_tasks import ask_for_virt_sync
+        from .virt_api import VirtPlacementRuleSerializer
+
+        source, tenant = self.get_object(), _get_active_tenant(request)
+        if request.method == "POST":
+            scope, name = request.data.get("scope"), request.data.get("name")
+            if not any(u["scope"] == scope and u["name"] == name for u in source.unplaced):
+                raise serializers.ValidationError(
+                    {"name": "This place is answered already."})
+            if not rbac.has_action(request.user, tenant, "virtplacementrule", "add"):
+                raise serializers.ValidationError(
+                    {"detail": "You may not add placement rules."})
+            rule = VirtPlacementRuleSerializer(data={
+                "source": source.pk, "scope": scope, "pattern": placement.literal(name),
+                "site_id": request.data.get("site_id"),
+                "location_id": request.data.get("location_id"),
+            }, context=self.get_serializer_context())
+            rule.is_valid(raise_exception=True)
+            rule.save()
+            with transaction.atomic():
+                row = VirtualizationSource.objects.select_for_update().get(pk=source.pk)
+                row.unplaced = [u for u in row.unplaced
+                                if (u["scope"], u["name"]) != (scope, name)]
+                VirtualizationSource.objects.filter(pk=row.pk).update(unplaced=row.unplaced)
+            source.unplaced = row.unplaced
+            if source.enabled:
+                ask_for_virt_sync(source.pk)
+        sites = list(rbac.restrict_queryset(
+            Site.objects.filter(tenant=tenant), request.user, tenant, "site", "view",
+        ).only("id", "name", "code"))
+        return Response({
+            "results": [{**u, "similar": [
+                {"id": str(s.pk), "name": s.name}
+                for s in placement.similar_sites(u["name"], sites)[:3]]}
+                for u in source.unplaced if u.get("name")],
+            "may_answer": rbac.has_action(request.user, tenant, "virtualizationsource", "change")
+            and rbac.has_action(request.user, tenant, "virtplacementrule", "add"),
+            "may_create": rbac.has_action(request.user, tenant, "site", "add")})
 
     @action(detail=True, methods=["get"])
     def diagnostics(self, request, pk=None):
@@ -674,10 +755,9 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
                 return Response({"ok": True, **self._discovered_vcloud(source)})
             if source.kind == "datalix":
                 # From the last sync: reading the account can take minutes.
-                out["cluster"] = [source.name]
-                out["host"] = sorted(set(source.guests.exclude(node="").values_list(
-                    "node", flat=True)))
-                return Response({"ok": True, **out})
+                found = self._found(source)["found"]
+                return Response({"ok": True, **{
+                    scope: sorted(r["name"] for r in found.get(scope, [])) for scope in out}})
             if source.kind == "vcenter":
                 client = VCenterClient(source)
                 try:
@@ -714,6 +794,49 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
         except VirtAPIError as exc:
             return Response({"ok": False, "error": str(exc)}, status=502)
         return Response({"ok": True, **out})
+
+    def _found(self, source) -> dict:
+        from .placement import StoredPath, found_names
+
+        paths = [StoredPath(p) for p in source.guests.exclude(place={}).values_list(
+            "place", flat=True)]
+        rules = list(source.placement_rules.select_related("site", "location"))
+        return {"found": found_names(paths, rules), "total": len(paths)}
+
+    @action(detail=True, methods=["get"])
+    def names(self, request, pk=None):
+        """The names a placement rule can use, from the last sync, each with
+        the machines it covers; those no rule reaches yet come first. With
+        ``?scope=&pattern=`` also what that rule would match now."""
+        from api.models import Device, VirtualMachine
+        from auth_api import rbac
+
+        from .models import VirtPlacementRule
+        from .placement import StoredPath
+
+        source = self.get_object()
+        out = self._found(source)
+        scope, pattern = (request.query_params.get(k, "").strip() for k in ("scope", "pattern"))
+        if not pattern:
+            return Response(out)
+        if len(pattern) > 255 or not any(
+                rbac.has_action(request.user, source.tenant, "virtplacementrule", a)
+                for a in ("add", "change")):
+            raise serializers.ValidationError({"pattern": "You may not write rules."})
+        if scope not in dict(VirtPlacementRule.SCOPE_CHOICES):
+            raise serializers.ValidationError({"scope": "Unknown."})
+        hits = [g for g in source.guests.exclude(place={})
+                if StoredPath(g.place).matches(scope, pattern)]
+        listed = {s["id"]: s["name"] for s in source.services}
+        names = {}
+        for field, model in (("vm_id", VirtualMachine), ("device_id", Device)):
+            ids = {getattr(g, field) for g in hits} - {None}
+            names |= dict(rbac.restrict_queryset(
+                model.objects.filter(tenant=source.tenant, pk__in=ids), request.user,
+                source.tenant, model._meta.model_name, "view").values_list("pk", "name"))
+        said = [names.get(g.vm_id or g.device_id) or listed.get(g.ext_id) for g in hits]
+        return Response({**out, "matches": {
+            "count": len(hits), "names": sorted(n for n in said if n)[:5]}})
 
     def _discovered_vcloud(self, source):
         """Org / Org VDC / vApp names, read off the VM query.
@@ -785,16 +908,18 @@ class VirtualizationSourceViewSet(BulkEditMixin, IntegrationToggleMixin, TenantS
     @action(detail=True, methods=["post"])
     def sync(self, request, pk=None):
         """Sync now, synchronously. A Datalix account is read in the
-        background, since its request limit makes that take minutes."""
-        from .sync_tasks import enqueue_background_run, run_virt_sync
+        background, since its request limit makes that take minutes: ahead of
+        all scheduled work, and once more after a sync that is running."""
+        from .sync_tasks import ask_for_virt_sync, run_virt_sync, virt_lane
 
         source = self.get_object()
         if source.kind == "datalix":
             if not source.enabled:
                 return Response({"detail": "This source is off."}, status=400)
-            started = enqueue_background_run(source.pk)
-            return Response({"ok": True, "queued": True, "already": not started}, status=202)
+            return Response({"ok": True, "queued": True, "state": ask_for_virt_sync(source.pk)},
+                            status=202)
         result = run_virt_sync(str(source.id))
+        sync_lanes.outcome(virt_lane(source.id), result)
         if "error" in result:
             # 502 says "the hypervisor failed us"; a fault in Danbyte itself
             # is a 500, or the operator goes looking in the wrong place (#232).

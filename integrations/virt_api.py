@@ -3,7 +3,8 @@ resolved by accept (apply) or ignore (dismiss)."""
 from __future__ import annotations
 
 from rest_framework import serializers
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.models import VRF, Device, Location, Site
@@ -407,3 +408,40 @@ class VirtPlacementRuleViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         qs = super().get_queryset()
         src = self.request.query_params.get("source") if self.request else None
         return qs.filter(source_id=src) if src else qs
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def provider_facts(request):
+    """What the provider's own page says about a rented server:
+    ``?virtual_machine=<id>`` or ``?device=<id>``. For whoever may see that
+    record; empty for one that no provider rents out."""
+    import uuid
+
+    from api.models import VirtualMachine
+    from api.views import _get_active_tenant
+
+    from .models import VirtGuest
+    from .toggles import integration_enabled
+
+    tenant = _get_active_tenant(request)
+    for key, model, field in (("virtual_machine", VirtualMachine, "vm"),
+                              ("device", Device, "device")):
+        try:
+            pk = uuid.UUID(request.query_params.get(key, ""))
+        except ValueError:
+            continue
+        if not integration_enabled(tenant, "virt_datalix"):
+            break
+        seen = rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant), request.user, tenant,
+            model._meta.model_name, "view").filter(pk=pk)
+        guest = VirtGuest.objects.filter(
+            source__tenant=tenant, source__kind="datalix", **{f"{field}__in": seen},
+        ).select_related("source").first()
+        if guest is not None and guest.facts:
+            return Response({
+                "source": {"id": str(guest.source_id), "name": guest.source.name},
+                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": guest.facts})
+        break
+    return Response({"source": None, "service": "", "read_at": None, "facts": {}})

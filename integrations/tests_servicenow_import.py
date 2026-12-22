@@ -792,7 +792,7 @@ class ImportApiTests(APITestCase):
 
     def call(self, fake, method, path, body=None):
         with resolves_to(PUBLIC_IP), fake.patch(), mock.patch(
-            "integrations.servicenow_sync.django_rq") as rq:
+            "core.sync_lanes.django_rq") as rq:
             r = getattr(self.client, method)(
                 self.base + path, body, **({"format": "json"} if body is not None else {}))
         self.enqueued = rq.get_queue.return_value.enqueue

@@ -17963,8 +17963,19 @@ export interface VirtualizationSource {
   /** Where servers go when no placement rule matches. */
   site_id: string | null
   site_name: string | null
-  /** A background run is queued or going (Datalix). */
-  syncing: boolean
+  /** A sync that waits or runs, and how far it is. */
+  syncing: {
+    state: "waiting" | "running"
+    done: number | null
+    of: number | null
+  } | null
+  /** Failed several times in a row: when it is tried again by itself. */
+  resting: { times: number; until: string } | null
+  /** Places nobody said the site of. */
+  unplaced: { scope: string; name: string; count: number }[]
+  last_sync_counts: Partial<
+    Record<"vms" | "hosts" | "vms_created" | "devices_created", number>
+  >
   /** Datalix: services brought in, and servers nobody decided on yet. */
   services_chosen: number
   services_new: number
@@ -17991,6 +18002,23 @@ export interface DatalixService {
   gone: boolean
   /** Null until somebody decides. */
   chosen: boolean | null
+  /** `other` is no server; `place` waits for somebody to say its site. */
+  state: "other" | "off" | "unread" | "place" | "review" | "ignored" | "here"
+  power_state: string
+  record: {
+    type: "vm" | "device"
+    id: string
+    name: string
+    status: StatusMini | null
+  } | null
+}
+
+/** "Where is Frankfurt am Main?", with the sites it may be. */
+export interface VirtPlaceQuestion {
+  scope: string
+  name: string
+  count: number
+  similar: { id: string; name: string }[]
 }
 
 export interface VirtPlacementRule {
