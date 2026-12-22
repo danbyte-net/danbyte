@@ -298,9 +298,13 @@ export function buildServiceNowModelColumns(): ColumnDef<
       header: "",
       enableSorting: false,
       enableHiding: false,
-      cell: () => (
-        <Link to="/settings/device-library/browse" className="link text-xs">
-          Device library
+      cell: ({ row }) => (
+        <Link
+          to="/settings/device-library/browse"
+          search={{ find: row.original.model }}
+          className="link text-xs whitespace-nowrap"
+        >
+          Find in the library
         </Link>
       ),
     },

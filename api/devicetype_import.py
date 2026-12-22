@@ -690,6 +690,31 @@ def allowed_kinds(user, tenant) -> set[str]:
     return {k for k, slug in KIND_RBAC.items() if rbac.has_action(user, tenant, slug, "add")}
 
 
+def import_owning_site(user, tenant):
+    """The site a library import's new types belong to, or None (the whole
+    tenant). Under enhanced site separation a site-limited importer's types
+    are local to their one editable site; with several there is no telling
+    which, so it is refused."""
+    from rest_framework.exceptions import PermissionDenied
+
+    from auth_api import rbac
+    from core.effective_settings import separation_enabled
+
+    from .models import Site
+
+    if user.is_superuser or not separation_enabled(tenant):
+        return None
+    editable = rbac.editable_sites(user, tenant)
+    if not isinstance(editable, set):
+        return None
+    if len(editable) != 1:
+        raise PermissionDenied(
+            "Site-scoped import needs exactly one editable site - yours "
+            "spans several, so imported types have no home."
+        )
+    return Site.objects.filter(tenant=tenant, pk=next(iter(editable))).first()
+
+
 def import_yaml_auto(
     tenant, text: str, *, stack_positions: bool = False, owning_site=None,
     image_inventory: set[str] | None = None, allowed: set[str] | None = None,

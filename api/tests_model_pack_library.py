@@ -20,6 +20,7 @@ from .tests_model_pack_install import FACE, _AppBase, _inline, _Resp, img
 
 CATALOG = "https://lib.example.com/device-library/packs.json"
 INDEX = "https://lib.example.com/device-library/catalog.json"
+COMMUNITY = "https://lib.example.com/device-library/community.json"
 
 
 def _packs(*rows) -> bytes:
@@ -56,14 +57,16 @@ class LibraryTests(_AppBase):
         self._cat = override_settings(MODEL_PACK_CATALOG_URL=CATALOG)
         self._cat.enable()
         self.addCleanup(self._cat.disable)
-        self.addCleanup(cache.delete, lib._cache_key(CATALOG))
-        cache.delete(lib._cache_key(CATALOG))
+        keys = [lib._cache_key(CATALOG), lib._cache_key(CATALOG) + ":community"]
+        self.addCleanup(cache.delete_many, keys)
+        cache.delete_many(keys)
 
     def served(self, packs=None, index=None):
         packs = packs if packs is not None else [_row("acme-test"), _row("other-pack")]
         index = index if index is not None else [_entry("X1", "acme-test"),
                                                  _entry("Y1", "other-pack")]
-        return [_Resp(200, _packs(*packs)), _Resp(200, _index(*index))]
+        # This library is one from before community.json (api.community_library).
+        return [_Resp(200, _packs(*packs)), _Resp(200, _index(*index)), _Resp(404)]
 
     def get(self, responses=(), query=""):
         with mock.patch("core.ssrf.safe_get", side_effect=list(responses)) as g:
@@ -104,7 +107,7 @@ class LibraryTests(_AppBase):
     def test_lists_packs_and_slim_devices(self):
         r, g = self.get(self.served())
         self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual([c.args[0] for c in g.call_args_list], [CATALOG, INDEX])
+        self.assertEqual([c.args[0] for c in g.call_args_list], [CATALOG, INDEX, COMMUNITY])
         body = r.json()
         self.assertFalse(body["offline"])
         self.assertEqual(body["generated"], "2026-12-17")
@@ -134,12 +137,12 @@ class LibraryTests(_AppBase):
 
     def test_cached_until_refreshed(self):
         r, g = self.get(self.served())
-        self.assertEqual(g.call_count, 2)
+        self.assertEqual(g.call_count, 3)
         r, g = self.get()
         g.assert_not_called()
         self.assertEqual(len(r.json()["packs"]), 2)
         r, g = self.get(self.served([_row("acme-test")]), "?refresh=1")
-        self.assertEqual(g.call_count, 2)
+        self.assertEqual(g.call_count, 3)
         self.assertEqual(len(r.json()["packs"]), 1)
 
     def test_refresh_takes_install_rights(self):
@@ -166,7 +169,7 @@ class LibraryTests(_AppBase):
         self.assertEqual(r.status_code, 502)
         self.assertIn("isn't readable", r.json()["detail"])
         r, g = self.get(self.served())
-        self.assertEqual((r.status_code, g.call_count), (200, 2))
+        self.assertEqual((r.status_code, g.call_count), (200, 3))
 
     def test_tenants_see_their_own_installs(self):
         self.install(self.checked().pk)
@@ -242,7 +245,7 @@ class LibraryTests(_AppBase):
 
     def test_install_reads_the_library_when_not_cached(self):
         body = self.p.zip_bytes()
-        r, g = self.post({"id": "acme-test"}, [*self.served(), _Resp(200, body)])
+        r, g = self.post({"id": "acme-test"}, [*self.served()[:2], _Resp(200, body)])
         self.assertEqual(r.status_code, 202, r.content)
         self.assertEqual(g.call_count, 3)
 
@@ -292,8 +295,9 @@ class AutoInstallTests(_AppBase):
         self._cat = override_settings(MODEL_PACK_CATALOG_URL=CATALOG)
         self._cat.enable()
         self.addCleanup(self._cat.disable)
-        self.addCleanup(cache.delete, lib._cache_key(CATALOG))
-        cache.delete(lib._cache_key(CATALOG))
+        keys = [lib._cache_key(CATALOG), lib._cache_key(CATALOG) + ":community"]
+        self.addCleanup(cache.delete_many, keys)
+        cache.delete_many(keys)
 
     served = LibraryTests.served
     get = LibraryTests.get

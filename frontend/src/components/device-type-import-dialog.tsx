@@ -63,43 +63,52 @@ export type LibraryKind = "device-type" | "module-type" | "rack-type"
 // imported as whatever it is; the kind only sets the words and the example.
 const KIND: Record<
   LibraryKind,
-  { one: string; many: string; folder: string; stack: boolean }
+  { one: string; many: string; repo: string; folder: string; stack: boolean }
 > = {
   "device-type": {
     one: "device type",
     many: "device types",
+    repo: "danbyte-net/device-library",
     folder: "device-types/Cisco",
     stack: true,
   },
   "module-type": {
     one: "module type",
     many: "module types",
+    repo: "danbyte-net/device-library",
     folder: "module-types/Cisco",
     stack: false,
   },
   "rack-type": {
     one: "rack type",
     many: "rack types",
+    repo: "danbyte-net/device-library",
     folder: "rack-types/APC",
     stack: false,
   },
 }
 
 /**
- * Import device types from NetBox's community devicetype-library
- * (github.com/netbox-community/devicetype-library - public domain). Accepts
+ * Import device types from the community device type library's files, by link
+ * or by hand (Browse library is the list to pick them from). Accepts
  * pasted YAML, pasted GitHub URLs (one per line; blob links auto-convert to
  * raw), or uploaded .yaml files. The optional stack tick rewrites the leading
- * slot digit to Danbyte's `{position}` token - the library targets NetBox,
- * which has no stack-position concept.
+ * slot digit to Danbyte's `{position}` token: the files name one member's
+ * ports.
  */
 export function DeviceTypeImportDialog({
   open,
   onOpenChange,
   kind = "device-type",
+  onZip,
+  zipPending = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Takes a .zip of types to pick from (Browse library); without it the
+   * dialog reads .yaml files only. */
+  onZip?: (file: File) => void
+  zipPending?: boolean
   /** Which library folder the dialog is for - words and example only. */
   kind?: LibraryKind
 }) {
@@ -258,6 +267,12 @@ export function DeviceTypeImportDialog({
 
   const onFiles = async (list: FileList | null) => {
     if (!list) return
+    const zip = Array.from(list).find((f) => /\.zip$/i.test(f.name))
+    if (zip && onZip) {
+      if (fileRef.current) fileRef.current.value = ""
+      onZip(zip)
+      return
+    }
     const read = await Promise.all(
       Array.from(list).map(async (f) => ({
         name: f.name,
@@ -292,20 +307,8 @@ export function DeviceTypeImportDialog({
         <DialogHeader>
           <DialogTitle>Import {spec.many}</DialogTitle>
           <DialogDescription>
-            Paste YAML from the{" "}
-            <a
-              href="https://github.com/netbox-community/devicetype-library"
-              target="_blank"
-              rel="noreferrer"
-              className="link"
-            >
-              NetBox devicetype-library
-            </a>{" "}
-            (or GitHub links, one per line), or upload the .yaml files. A link
-            to a <span className="font-medium">folder</span> (a{" "}
-            <span className="font-mono">/tree/</span> URL, e.g. one
-            manufacturer) imports every {spec.one} in it. Manufacturers are
-            created as needed.
+            Paste GitHub links, one per line, or the YAML itself. A folder link
+            imports everything in it.
           </DialogDescription>
         </DialogHeader>
 
@@ -313,19 +316,25 @@ export function DeviceTypeImportDialog({
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={`https://github.com/netbox-community/devicetype-library/tree/master/${spec.folder}\n- a single file, or the YAML itself -`}
+            placeholder={`https://github.com/${spec.repo}/tree/master/${spec.folder}`}
             className="min-h-28 font-mono text-[12px]"
           />
           <div className="flex flex-wrap items-center gap-3">
             <input
-              aria-label="YAML files"
+              aria-label={onZip ? "YAML files or a zip" : "YAML files"}
               ref={fileRef}
               type="file"
-              accept=".yaml,.yml"
+              accept={onZip ? ".yaml,.yml,.zip" : ".yaml,.yml"}
               multiple
+              disabled={zipPending}
               onChange={(e) => void onFiles(e.target.files)}
               className="text-[12px] file:mr-2 file:rounded-md file:border file:border-border file:bg-transparent file:px-2 file:py-1 file:text-[12px] file:text-foreground"
             />
+            {zipPending && (
+              <span className="text-[12px] text-muted-foreground">
+                Uploading…
+              </span>
+            )}
             {files.length > 0 && (
               <span className="num text-[11px] text-muted-foreground">
                 {files.length} file{files.length === 1 ? "" : "s"} loaded
