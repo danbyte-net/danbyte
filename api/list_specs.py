@@ -659,6 +659,17 @@ PREFIX_TABLE = TableSpec(
         "vrfName": nat("vrf__name"),
         "tags": _tags_sort(),
         "updated": by("updated_at"),
+        # The page grouped by site: each site by name, the prefixes without
+        # one last, and in a site the page's own order.
+        "by_site": Sort((
+            Case(When(site__isnull=True, then=Value(1)), default=Value(0),
+                 output_field=IntegerField()),
+            natural("site__name"), "site_id",
+            Case(When(vrf__isnull=True, then=Value(0)), default=Value(1),
+                 output_field=IntegerField()),
+            natural("vrf__name"),
+            "_net",
+        )),
     },
     custom_facets=True,
     # The page groups by VRF and nests each VRF's prefixes by address: the

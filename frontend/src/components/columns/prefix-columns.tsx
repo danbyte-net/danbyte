@@ -110,6 +110,8 @@ export interface PrefixColumnOpts<T extends Prefix = Prefix> {
   tagFilter?: { activeSlugs: Set<string>; onToggle: (slug: string) => void }
   /** Hidden VRF column so DataTable can group by "vrfName". */
   vrfGroupColumn?: boolean
+  /** Hidden site column so DataTable can group by "siteGroup". */
+  siteGroupColumn?: boolean
   /** Trailing RowActions column. */
   actions?: ActionsColumnOpts<T>
 }
@@ -416,6 +418,16 @@ export function buildPrefixColumns<T extends Prefix = Prefix>(
           }),
         },
       },
+    })
+  }
+
+  if (opts.siteGroupColumn) {
+    cols.push({
+      id: "siteGroup",
+      accessorFn: (r) => r.site?.id ?? "",
+      header: "Site group",
+      enableHiding: false,
+      cell: () => null,
     })
   }
 

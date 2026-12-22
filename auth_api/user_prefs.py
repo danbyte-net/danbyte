@@ -54,6 +54,10 @@ DEFAULTS: dict[str, Any] = {
     # prefixes and those without a role too.
     "space_map_names": False,
 
+    # ─── Prefix list ─────────────────────────────────────────────────────
+    # What the list is grouped by while it shows all sites: vrf | site.
+    "prefix_group": "vrf",
+
     # ─── Site map ────────────────────────────────────────────────────────
     # Label language of the vector basemap (#467). "auto" = the deployment
     # default (DeploymentSettings.map_label_language); else one of its keys.

@@ -58,6 +58,15 @@ within each VRF. What this means in practice:
 Children carry a faint `└` guide and indent one level per depth, so you can read
 the hierarchy at a glance.
 
+## Sections per site
+
+While the site switcher is on **All sites** and there is more than one, the
+filter rail has **Group by**: *VRF* or *Site*. By site, each section is one
+site, by name, with the prefixes that have no site last. A prefix nests under
+the prefixes of its own site only, and the table shows its VRF as a column
+instead of its site. Your choice is kept (`prefix_group`), and applies again
+whenever you go back to all sites.
+
 ## What filters do to the tree
 
 When you apply a filter and a parent prefix is filtered out but its children
