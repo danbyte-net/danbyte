@@ -17900,7 +17900,7 @@ export interface DnsLiveRecord {
 export interface VirtualizationSource {
   id: string
   name: string
-  kind: "proxmox" | "vcenter" | "vcloud"
+  kind: "proxmox" | "vcenter" | "vcloud" | "datalix"
   kind_display: string
   host: string
   port: number
@@ -17960,6 +17960,14 @@ export interface VirtualizationSource {
   /** What the last run saw but couldn't record - an address with no
    * prefix, a host with no matching site. Not errors. */
   last_sync_skipped: string[]
+  /** Where servers go when no placement rule matches. */
+  site_id: string | null
+  site_name: string | null
+  /** A background run is queued or going (Datalix). */
+  syncing: boolean
+  /** Datalix: services brought in, and servers nobody decided on yet. */
+  services_chosen: number
+  services_new: number
   enabled: boolean
   pending_count: number
   last_sync_at: string | null
@@ -17969,6 +17977,20 @@ export interface VirtualizationSource {
   last_sync_log: string
   created_at: string
   updated_at: string
+}
+
+/** A service of a Datalix account. Only chosen ones are ever read. */
+export interface DatalixService {
+  id: string
+  name: string
+  product: string
+  /** Blank for a service that is no server. */
+  kind: "kvm" | "dedicated" | ""
+  /** Unix seconds; 0 when Datalix gives none. */
+  expires: number
+  gone: boolean
+  /** Null until somebody decides. */
+  chosen: boolean | null
 }
 
 export interface VirtPlacementRule {
@@ -17995,6 +18017,10 @@ export interface VirtChange {
     | "removed_guest"
     | "iface_extra"
     | "iface_change"
+    | "new_device"
+    | "match_device"
+    | "new_prefix"
+    | "gone"
   kind_display: string
   /** Null on a hypervisor that keys guests by string. */
   vmid: number | null
@@ -18002,8 +18028,12 @@ export interface VirtChange {
   guest_key: string
   node: string
   vm: string | null
+  device: string | null
+  /** The VM's or the device's name. */
   vm_name: string
   detail: Record<string, unknown>
+  /** match_device: the devices it may be, those you may see. */
+  candidates: { id: string; name: string }[]
   ignored: boolean
   last_seen_at: string | null
 }
