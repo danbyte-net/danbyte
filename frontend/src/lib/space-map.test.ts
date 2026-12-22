@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import type { SpaceMapCell } from "@/lib/api"
 import {
+  bandLines,
   cellActions,
   cellKind,
   cellNote,
   formatUsed,
   blockAt,
   isDescendable,
+  labelBands,
   outerLevels,
   parseOutView,
   parseZoomPath,
@@ -208,7 +210,7 @@ describe("cellActions permissions", () => {
 
 describe("cellNote", () => {
   it("names what uses the block", () => {
-    expect(cellNote(partial26)).toBe("25% used · 10.196.238.128/28")
+    expect(cellNote(partial26)).toBe("Overlaps 10.196.238.128/28 · 25% used")
     expect(cellNote(exact28)).toBe("Prefix")
     expect(cellNote(covered)).toBe("Available in 10.196.200.0/24")
     expect(
@@ -228,12 +230,12 @@ describe("cellNote", () => {
     ).toBe("Available · 1 IP inside · range 10.196.196.10–50")
     expect(
       cellNote({ ...partial26, range_count: 4, ranges: ["a", "b", "c"] })
-    ).toBe("25% used · 10.196.238.128/28 · 4 ranges")
+    ).toBe("Overlaps 10.196.238.128/28 · 25% used · 4 ranges")
   })
 
   it("names nothing it was not given", () => {
     expect(cellNote({ ...partial26, overlap_with: [], overlap_count: 0 })).toBe(
-      "25% used"
+      "Overlaps a prefix · 25% used"
     )
     expect(
       cellNote({
@@ -253,7 +255,7 @@ describe("cellNote", () => {
         overlap_with: ["a/28", "b/28", "c/28"],
         overlap_count: 5,
       })
-    ).toBe("25% used · a/28, b/28, c/28 +2")
+    ).toBe("Overlaps a/28, b/28, c/28 +2 · 25% used")
   })
 })
 
@@ -362,8 +364,8 @@ describe("cellKind", () => {
     expect(cellKind(cell({ cidr: "10.0.0.0/24" }))).toBe("available")
     expect(cellKind({ ...inside, room: true })).toBe("available")
     expect(cellKind({ ...inside, room: true, role: "it" })).toBe("available")
-    expect(cellKind(inside)).toBe("partly")
-    expect(cellKind(partial26)).toBe("partly")
+    expect(cellKind(inside)).toBe("overlaps")
+    expect(cellKind(partial26)).toBe("overlaps")
     expect(cellKind(exact28)).toBe("prefix")
     expect(cellKind({ ...inside, closed: "reserved" })).toBe("reserved")
     expect(cellKind({ ...inside, closed: "hidden" })).toBe("unavailable")
@@ -374,5 +376,27 @@ describe("cellKind", () => {
         (a) => a.kind
       )
     ).toEqual(["new-ip", "open", "zoom"])
+  })
+})
+
+describe("bandLines", () => {
+  const bands = labelBands("10.20.128.0/18", {
+    it: { cidr: "10.20.128.0/20" },
+    lab: { cidr: "10.20.144.0/20" },
+    one: { cidr: "10.20.176.0/24" },
+    two: { cidr: "10.20.177.0/25" },
+    in: { cidr: "10.20.128.0/24" },
+    last: { cidr: "10.20.191.0/24" },
+  })
+  const at = bandLines(bands, () => 100, 1000)
+  it("puts names that would collide on lines of their own", () => {
+    expect([at.it.line, at.lab.line, at.one.line]).toEqual([0, 0, 0])
+    expect(at.two.line).toBe(1)
+  })
+  it("puts a prefix below the one it is in", () => {
+    expect(at.in.line).toBe(1)
+  })
+  it("keeps a name at the right edge on the map", () => {
+    expect(at.last.left).toBe(900)
   })
 })

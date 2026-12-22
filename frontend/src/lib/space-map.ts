@@ -150,17 +150,17 @@ export function cellPrefix(cell: SpaceMapCell): SpaceMapPrefixRef | null {
  * - available: a prefix can be made here, in free space or in an empty part
  *   of a prefix.
  * - prefix: the cell is a prefix.
- * - partly: smaller prefixes sit in it.
+ * - overlaps: smaller prefixes sit in it, so it can't become one itself.
  * - reserved: held for later. unavailable: a prefix the reader may not view.
  */
 export type SpaceMapCellKind =
-  "available" | "prefix" | "partly" | "reserved" | "unavailable"
+  "available" | "prefix" | "overlaps" | "reserved" | "unavailable"
 
 export function cellKind(cell: SpaceMapCell): SpaceMapCellKind {
   if (cell.closed === "hidden") return "unavailable"
   if (cell.closed === "reserved") return "reserved"
   if (cell.exact) return "prefix"
-  return cell.state === "free" || cell.room ? "available" : "partly"
+  return cell.state === "free" || cell.room ? "available" : "overlaps"
 }
 
 /**
@@ -170,7 +170,7 @@ export function cellKind(cell: SpaceMapCell): SpaceMapCellKind {
  * - available: a new prefix, an IP, the prefix it is in, zoom in.
  * - prefix: open it, zoom in.
  * - reserved space: the same without a new prefix.
- * - partly used: zoom in - its room is one level down. In a prefix, open
+ * - overlaps: zoom in - its room is one level down. In a prefix, open
  *   that one too.
  */
 export function cellActions(
@@ -236,18 +236,18 @@ export function cellNote(cell: SpaceMapCell, label?: SpaceMapLabel): string {
       return `Reserved${inside}`
     case "prefix":
       return label?.cidr === cell.cidr ? insideNote(label) : "Prefix"
-    case "partly": {
-      if (cell.state !== "partial") return `Partly used${inside}`
+    case "overlaps": {
+      if (cell.state !== "partial") return `Overlaps smaller prefixes${inside}`
       const more =
         cell.overlap_count > cell.overlap_with.length
           ? ` +${cell.overlap_count - cell.overlap_with.length}`
           : ""
       // A prefix the reader may not view takes space unnamed.
-      return `${formatUsed(cell.used_fraction)} used${
+      return `Overlaps ${
         cell.overlap_with.length
-          ? ` · ${cell.overlap_with.join(", ")}${more}`
-          : ""
-      }${rangeNote(cell)}`
+          ? `${cell.overlap_with.join(", ")}${more}`
+          : "a prefix"
+      } · ${formatUsed(cell.used_fraction)} used${rangeNote(cell)}`
     }
     default:
       return `Available${inside}${
@@ -265,6 +265,31 @@ export interface LabelBand {
   end: number
   /** How many labelled prefixes hold it: its line, from the top. */
   depth: number
+  /** The one right around it. */
+  parent: string | null
+}
+
+/**
+ * A line per band so no two names collide: each goes on the first line, below
+ * the prefix it is in, where its block or its name - whichever is wider - is
+ * clear. `need` is the name's width.
+ */
+export function bandLines(
+  bands: readonly LabelBand[],
+  need: (id: string) => number,
+  width: number
+): Record<string, { line: number; left: number }> {
+  const out: Record<string, { line: number; left: number }> = {}
+  const taken: [number, number][][] = []
+  for (const b of bands) {
+    const wide = Math.max((b.end - b.start) * width, need(b.id))
+    const left = Math.max(0, Math.min(b.start * width, width - wide))
+    let line = b.parent ? out[b.parent].line + 1 : 0
+    while (taken[line]?.some(([x, y]) => left < y && x < left + wide)) line++
+    ;(taken[line] ??= []).push([left, left + wide])
+    out[b.id] = { line, left }
+  }
+  return out
 }
 
 /** Where the labelled prefixes inside `root` sit, outermost first. */
@@ -287,7 +312,7 @@ export function labelBands(
           ? 1
           : a.c.prefixlen - b.c.prefixlen
     )
-  const open: { end: bigint }[] = []
+  const open: { id: string; end: bigint }[] = []
   return rows.map(({ id, c }) => {
     while (open.length && open[open.length - 1].end < c.start) open.pop()
     const band = {
@@ -295,8 +320,9 @@ export function labelBands(
       start: Number(c.start - r.start) / total,
       end: Number(c.end + 1n - r.start) / total,
       depth: open.length,
+      parent: open.at(-1)?.id ?? null,
     }
-    open.push(c)
+    open.push({ id, end: c.end })
     return band
   })
 }

@@ -417,12 +417,15 @@ def _space_map_run_row(net, prefixlen, *, tops, kids, ip_ints, ranges, hidden=fr
 #: Labelled prefixes the map names at most, largest first. Cells and runs past
 #: it still carry their role.
 SPACE_MAP_MAX_LABELS = 256
+#: Up to this many prefixes in all, those without a role are named too.
+SPACE_MAP_MAX_NAMES = 24
 
 
 def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):
-    """What takes the cells of a deep row, as ``[first, last, role id, closed]``
-    runs: a prefix that size or smaller sits in the cell, or the cell is in
-    space that is ``"reserved"`` or, for the reader, ``"hidden"``. A prefix can
+    """What takes the cells of a deep row, as ``[first, last, role id, closed,
+    exact]`` runs: a prefix that size (``exact``) or smaller sits in the cell,
+    or the cell is in space that is ``"reserved"`` or, for the reader,
+    ``"hidden"``. A prefix can
     be made in every other cell."""
     first = int(net.network_address)
     shift = net.max_prefixlen - prefixlen
@@ -434,20 +437,19 @@ def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):
         if kid.prefixlen >= prefixlen:
             role = labels[kid][1] if kid in labels else None
             # The largest prefix in a cell names it; kids come larger first.
-            cells.setdefault(lo, (role, closed))
+            cells.setdefault(lo, (role, closed, kid.prefixlen == prefixlen))
         elif closed and (not closed_runs or closed_runs[-1][1] < lo):
             hi = (int(kid.broadcast_address) - first) >> shift
             closed_runs.append((lo, hi, closed))
-    out = [[a, b, None, c] for a, b, c in closed_runs]
+    out = [[a, b, None, c, False] for a, b, c in closed_runs]
     at = 0
     for i in sorted(cells):
         while at < len(closed_runs) and closed_runs[at][1] < i:
             at += 1
         if at < len(closed_runs) and closed_runs[at][0] <= i:
             continue  # in closed space already
-        role, closed = cells[i]
-        out.append([i, i, role, closed])
-    out.sort()
+        out.append([i, i, *cells[i]])
+    out.sort(key=lambda run: run[0])
     runs = []
     for run in out:
         if runs and runs[-1][1] == run[0] - 1 and runs[-1][2:] == run[2:]:
@@ -826,7 +828,7 @@ def _build_space_map(
             ranges=ranges, hidden=hidden,
         ))
         filled = (
-            [[0, rows[-1]["count"] - 1, None, "reserved"]] if held
+            [[0, rows[-1]["count"] - 1, None, "reserved", False]] if held
             else _space_map_filled(net, nxt["prefixlen"], kids=kids, labels=labels,
                                    hidden=hidden, reserved=reserved))
         rows[-1]["filled"] = filled

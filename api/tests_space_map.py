@@ -597,6 +597,22 @@ class LabelTests(SpaceMapCase):
         self.assertTrue(above["10.20.33.0/24"]["exact"])
         self.assertIsNone(above["10.20.33.0/24"]["closed"])
 
+    def test_prefixes_without_a_role_are_named_while_few(self):
+        hidden = self._label("10.20.48.0/24", None, site=self.far, description="Secret")
+        self._reader()
+        data = self._get(self.root)
+        self.assertEqual([p["cidr"] for p in data["plain"]], ["10.20.32.0/20"])
+        self.assertNotIn(str(hidden.pk), str(data))
+        for i in range(24):
+            self._label(f"10.20.{50 + i // 8}.{i % 8 * 32}/27", None)
+        self.assertEqual(self._get(self.root)["plain"], [])
+
+    def test_a_deep_row_tells_a_prefix_from_what_it_blocks(self):
+        self._label("10.20.4.0/27", None)
+        self._label("10.20.5.0/28", None)
+        filled = self._get(self.root, deeper=1)["rows"][-1]["filled"]
+        self.assertEqual([f[4] for f in filled], [True, False])
+
     def test_deep_rows_count_like_the_cells(self):
         """A strip's available count and fills match what cells would say."""
         self._label("10.20.4.0/28", self.mgmt)

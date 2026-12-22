@@ -517,6 +517,7 @@ from .views import (
     _build_space_map,
     _get_active_tenant,
     _next_available_ips,
+    SPACE_MAP_MAX_NAMES,
     _space_map_next_row,
     _subnet_details,
     reparent_ips_out_of_batch,
@@ -1752,6 +1753,7 @@ class PrefixViewSet(
         label_nets: dict = {}
         reserved_nets = set()
         plain_names: dict[str, str] = {}
+        plain: list[dict] = []
         roles: dict[str, dict] = {}
         context = None
         zoomed = map_net != net
@@ -1787,8 +1789,14 @@ class PrefixViewSet(
                         reserved_nets.add(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
-                        if not sib.role_id and sib.description:
-                            plain_names[str(sn)] = sib.description
+                        if not sib.role_id:
+                            if sib.description:
+                                plain_names[str(sn)] = sib.description
+                            if sn != map_net:
+                                plain.append({
+                                    "id": str(sib.id), "cidr": str(sn),
+                                    "description": sib.description[:120],
+                                })
                         if sib.role_id:
                             role_id = str(sib.role_id)
                             label_nets[sn] = (str(sib.id), role_id)
@@ -1846,6 +1854,9 @@ class PrefixViewSet(
             "roles": roles,
             "labels": {k: {**labelled[k], **v} for k, v in facts.items()},
             "labels_more": len(labelled) - len(facts),
+            # The prefixes without a role, named beside the labels while there
+            # are few enough to name them all.
+            "plain": plain if len(plain) + len(facts) <= SPACE_MAP_MAX_NAMES else [],
             **_details(),
             "rows": rows,
             # The row a deeper=+1 request would add, or None.

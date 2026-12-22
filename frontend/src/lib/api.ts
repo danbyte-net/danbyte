@@ -966,6 +966,8 @@ export type SpaceMapFilled = [
   last: number,
   role: string | null,
   closed: "reserved" | "hidden" | null,
+  /** A prefix of the row's own size; else one sits inside the cell. */
+  exact: boolean,
 ]
 
 /** Cells `first`-`last` of a deep row; `prefix` is the outermost child
@@ -1001,6 +1003,8 @@ export interface SpaceMap {
   labels?: Record<string, SpaceMapLabel>
   /** Labelled prefixes left out of `labels`. */
   labels_more?: number
+  /** The prefixes without a role, while there are few enough to name all. */
+  plain?: { id: string; cidr: string; description: string }[]
   subnet_details: SubnetDetailRow[] | null
   next_available: string[]
   rows: SpaceMapRow[]

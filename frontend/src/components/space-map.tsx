@@ -24,6 +24,7 @@ import type {
   SpaceMapSpan,
 } from "@/lib/api"
 import {
+  bandLines,
   blockAt,
   cellActions,
   cellKind,
@@ -100,11 +101,13 @@ export interface TrailBlock {
 //
 //   green        → available: a prefix can be made here, in free space or in
 //                  an empty part of a prefix.
-//   filled       → a prefix, in its role's colour or grey. A chip smaller
-//                  prefixes sit in is green with filled parts.
+//   filled       → a prefix, in its role's colour or grey.
+//   empty, grey  → overlaps: smaller prefixes sit in it, shown faintly where
+//                  they are, so it can't become a prefix itself.
 //   faded + word → reserved, or unavailable (a prefix the reader may not view).
 //
-// A role's line along the top says whose space a chip is in. A chip with one
+// A line along the top says whose space a chip is in: its role's colour, grey
+// for a prefix without one. A chip with one
 // action runs it on click; one with several opens a menu. The zoom path
 // re-roots the map at a chip, which is also how it goes past the +8-bit row
 // cap: a /18 draws down to /26, and zooming carries on from there.
@@ -194,7 +197,11 @@ export function SpaceMap({
   // The most specific prefix holding the view: free blocks belong to it.
   const context = data?.context ?? null
   const marks: Marks = useMemo(
-    () => ({ roles: data?.roles ?? {}, labels: data?.labels ?? {} }),
+    () => ({
+      roles: data?.roles ?? {},
+      labels: data?.labels ?? {},
+      plain: data?.plain ?? [],
+    }),
     [data]
   )
   /** The new-prefix form, with the site of the prefix the block is in. */
@@ -475,7 +482,9 @@ function RunRow({
               {taker
                 ? taker[3]
                   ? CLOSED[taker[3]].toLowerCase()
-                  : "holds a prefix"
+                  : taker[4]
+                    ? "a prefix"
+                    : "overlaps a prefix"
                 : "available"}
               {run?.[3] ? ", stray IPs" : ""}
               {run?.[4] ? ", IP range" : ""}
@@ -521,9 +530,19 @@ function RunRow({
               minWidth: 1,
               background: f[3]
                 ? "color-mix(in oklab, var(--muted) 35%, var(--background))"
-                : prefixFill(f[2] ? marks.roles[f[2]] : undefined),
+                : "var(--background)",
             }}
-          />
+          >
+            {!f[3] && (
+              <span
+                className="absolute inset-0"
+                style={{
+                  background: prefixFill(f[2] ? marks.roles[f[2]] : undefined),
+                  opacity: f[4] ? 1 : 0.5,
+                }}
+              />
+            )}
+          </span>
         ))}
         {roleRuns.map((r) =>
           r[2] in marks.roles ? (
@@ -770,8 +789,8 @@ export const FREE_FILL = "bg-emerald-100 dark:bg-emerald-950/40"
 /** A prefix's fill: its role's colour, quiet enough to read on, or grey. */
 const prefixFill = (role?: PrefixRoleRef) =>
   role
-    ? `color-mix(in oklab, ${cssColor(role.color) ?? "var(--foreground)"} 32%, var(--background))`
-    : "color-mix(in oklab, var(--foreground) 20%, var(--background))"
+    ? `color-mix(in oklab, ${cssColor(role.color) ?? "var(--foreground)"} 38%, var(--background))`
+    : "color-mix(in oklab, var(--foreground) 24%, var(--background))"
 
 /** Space no prefix can go in, in words. */
 const CLOSED = { reserved: "Reserved", hidden: "Unavailable" } as const
@@ -781,7 +800,7 @@ function RoleLine({
   role,
   style,
 }: {
-  role: PrefixRoleRef
+  role?: PrefixRoleRef
   style?: React.CSSProperties
 }) {
   return (
@@ -790,9 +809,9 @@ function RoleLine({
       data-slot="role-line"
       className={cn(
         "pointer-events-none absolute inset-x-0 top-0 h-0.5",
-        !role.color && "bg-foreground/50"
+        !role?.color && "bg-foreground/45"
       )}
-      style={{ backgroundColor: cssColor(role.color), ...style }}
+      style={{ backgroundColor: cssColor(role?.color ?? ""), ...style }}
     />
   )
 }
@@ -802,9 +821,9 @@ const FADED = "bg-muted/35 text-muted-foreground ring-border"
 
 const TONE: Record<SpaceMapCellKind, string> = {
   available: `${GREEN} text-emerald-700 dark:text-emerald-300`,
-  partly: `${GREEN} text-foreground`,
-  prefix:
-    "text-foreground ring-foreground/40 hover:ring-foreground/70 font-semibold",
+  overlaps:
+    "bg-background text-muted-foreground/80 ring-border hover:ring-foreground/40",
+  prefix: "text-foreground ring-transparent hover:brightness-110 font-semibold",
   reserved: `${FADED} hover:ring-foreground/40`,
   unavailable: FADED,
 }
@@ -851,6 +870,8 @@ function CellFace({
         : (cell.inner_spans ?? [])
       : []
   const own = cell.exact && cell.label === cell.prefix_id
+  // What sits in a chip is a shadow there: the prefix itself is on its own row.
+  const faint = kind === "prefix" ? 1 : 0.5
   return (
     <>
       {kind === "prefix" && (
@@ -870,7 +891,7 @@ function CellFace({
           style={{
             ...spanStyle(span),
             background: prefixFill(),
-            opacity: span[2] < 1 ? 0.55 : undefined,
+            opacity: faint * (span[2] < 1 ? 0.6 : 1),
           }}
         />
       ))}
@@ -883,10 +904,23 @@ function CellFace({
           style={{
             ...spanStyle([a, b, 1]),
             background: prefixFill(marks.roles[id]),
+            opacity: faint,
           }}
         />
       ))}
-      {role && <RoleLine role={role} />}
+      {kind === "prefix" && (
+        <span
+          aria-hidden
+          data-slot="prefix-edge"
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset",
+            fit === "bare" ? "ring-foreground/45" : "ring-foreground/60"
+          )}
+        />
+      )}
+      {(role || (cell.state === "full" && !cell.closed)) && (
+        <RoleLine role={role} />
+      )}
       {roleSpans.map(([a, b, id], i) => (
         <RoleLine
           key={`r${i}`}
@@ -1141,6 +1175,8 @@ function MenuLabel({ verb, cidr }: { verb: string; cidr: string }) {
 interface Marks {
   roles: Readonly<Record<string, PrefixRoleRef>>
   labels: Readonly<Record<string, SpaceMapLabel>>
+  /** Prefixes without a role, when all can be named. */
+  plain: NonNullable<SpaceMapData["plain"]>
 }
 
 /** The roles on screen, the bands' first. */
@@ -1197,12 +1233,14 @@ function RolePills({ roles: all }: { roles: readonly PrefixRoleRef[] }) {
 }
 
 const LABEL_H = 42
+/** Up to this many, every prefix is named above the rows. */
+const MAX_NAMED = 24
 
 /**
- * The labelled prefixes over the aligned rows, each once: a line in the
- * role's colour across the block it is, its name under it as far as the next
- * one leaves room. A label inside another is on the line below, over its own
- * part.
+ * The prefixes over the aligned rows, each once: a line in the role's colour,
+ * grey without one, across the block it is, and its name under it. One inside
+ * another is on a line below, over its own part; so is one whose name would
+ * run into the next.
  */
 function LabelBands({
   root,
@@ -1217,20 +1255,52 @@ function LabelBands({
   width: number
   onZoom: (cidr: string) => void
 }) {
-  const { labels, roles } = marks
-  const bands = labelBands(root, labels)
+  const { labels, roles, plain } = marks
+  const all: Record<
+    string,
+    { cidr: string; name: string; description: string; role?: PrefixRoleRef }
+  > = {}
+  for (const [id, l] of Object.entries(labels))
+    all[id] = {
+      cidr: l.cidr,
+      name: roles[l.role].name,
+      description: l.description,
+      role: roles[l.role],
+    }
+  for (const p of plain)
+    all[p.id] = { cidr: p.cidr, name: p.description || p.cidr, description: "" }
+  const bands = labelBands(root, all)
   if (!bands.length) return null
-  const depth = Math.max(...bands.map((b) => b.depth)) + 1
+  const need = (id: string) =>
+    Math.min(
+      300,
+      16 +
+        Math.max(
+          (all[id].name.length + all[id].description.length + 1) * 7,
+          all[id].cidr.length * 6.8
+        )
+    )
+  // Few enough to name them all; past that, a name shows where it fits.
+  const lines = bands.length <= MAX_NAMED ? bandLines(bands, need, width) : null
+  const line = (b: (typeof bands)[number]) => lines?.[b.id].line ?? b.depth
+  const depth = Math.max(...bands.map(line)) + 1
   return (
-    <section aria-label="Labels">
+    <section aria-label="Prefixes">
       <div className="relative" style={{ height: depth * LABEL_H }}>
         {bands.map((b, i) => {
-          const { cidr, description } = labels[b.id]
-          const role = roles[labels[b.id].role]
+          const { cidr, name, description, role } = all[b.id]
+          const start = b.start * width
+          const block = (b.end - b.start) * width
           const next = bands.slice(i + 1).find((o) => o.depth === b.depth)
-          const room = ((next?.start ?? 1) - b.start) * width
-          const fits = room >= role.name.length * 7.5 + 4
-          const note = insideNote(labels[b.id])
+          // As wide as its block, or its name when that is wider - never on
+          // into the space after it.
+          const room = Math.min(
+            lines ? Infinity : ((next?.start ?? 1) - b.start) * width,
+            Math.max(block, need(b.id))
+          )
+          const fits = !!lines || room >= name.length * 7.5 + 4
+          const left = lines?.[b.id].left ?? start
+          const note = b.id in labels ? insideNote(labels[b.id]) : "Prefix"
           return (
             <DropdownMenu key={b.id}>
               <Tooltip disableHoverableContent>
@@ -1239,36 +1309,41 @@ function LabelBands({
                     <button
                       type="button"
                       data-holder={b.id}
-                      aria-label={[cidr, role.name, description, note]
+                      aria-label={[
+                        cidr,
+                        name === cidr ? "" : name,
+                        description,
+                        note,
+                      ]
                         .filter(Boolean)
                         .join(", ")}
                       className="absolute cursor-pointer overflow-hidden rounded-[2px] pt-1 text-left text-xs leading-4 whitespace-nowrap outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
                       style={{
-                        left: b.start * width,
-                        width: Math.max(
-                          6,
-                          (fits ? room : (b.end - b.start) * width) - 4
-                        ),
-                        top: b.depth * LABEL_H,
+                        left,
+                        width: Math.max(6, (fits ? room : block) - 4),
+                        top: line(b) * LABEL_H,
                         height: LABEL_H - 2,
                       }}
                     >
                       <RoleLine
                         role={role}
                         style={{
+                          left: start - left,
                           right: "auto",
-                          width: Math.max(3, (b.end - b.start) * width - 1),
+                          width: Math.max(3, block - 1),
                         }}
                       />
                       {fits && (
                         <>
                           <span className="flex gap-2">
-                            <span>{role.name}</span>
+                            <span className={cn(name === cidr && "font-mono")}>
+                              {name}
+                            </span>
                             <span className="truncate text-muted-foreground">
                               {description}
                             </span>
                           </span>
-                          {room >= cidr.length * 6.8 + 4 && (
+                          {name !== cidr && room >= cidr.length * 6.8 + 4 && (
                             <span className="block font-mono text-[11px] text-muted-foreground">
                               {cidr}
                             </span>
@@ -1284,10 +1359,12 @@ function LabelBands({
                 >
                   <span className="flex items-center gap-2">
                     <span className="font-mono font-medium">{cidr}</span>
-                    <RolePills roles={[role]} />
+                    {role && <RolePills roles={[role]} />}
                   </span>
-                  {description && (
-                    <span className="max-w-72 truncate">{description}</span>
+                  {(role ? description : name !== cidr && name) && (
+                    <span className="max-w-72 truncate">
+                      {role ? description : name}
+                    </span>
                   )}
                   <span className="text-muted-foreground">{note}</span>
                 </TooltipContent>
@@ -1312,7 +1389,7 @@ function LabelBands({
       </div>
       {more > 0 && (
         <p className="mt-1 text-xs text-muted-foreground">
-          {more.toLocaleString()} more labels
+          {more.toLocaleString()} more
         </p>
       )}
     </section>
@@ -1329,10 +1406,9 @@ function Legend({ data }: { data?: SpaceMapData }) {
     available:
       kinds.has("available") ||
       !!data?.rows.some((r) => r.runs && r.available_count),
-    prefix:
-      kinds.has("prefix") ||
-      kinds.has("partly") ||
-      filled.some((f) => f[3] === null),
+    prefix: kinds.has("prefix") || filled.some((f) => f[3] === null && f[4]),
+    overlaps:
+      kinds.has("overlaps") || filled.some((f) => f[3] === null && !f[4]),
     reserved: kinds.has("reserved") || filled.some((f) => f[3] === "reserved"),
     unavailable:
       kinds.has("unavailable") || filled.some((f) => f[3] === "hidden"),
@@ -1357,8 +1433,19 @@ function Legend({ data }: { data?: SpaceMapData }) {
       {has.prefix &&
         item(
           "prefix",
-          <span className={cn(swatch, USED_FILL, "ring-foreground/40")} />,
+          <span className={cn(swatch, USED_FILL, "ring-foreground/60")} />,
           "Prefix"
+        )}
+      {has.overlaps &&
+        item(
+          "overlaps",
+          <span className={cn(swatch, "bg-background ring-border")}>
+            <span
+              className={cn("absolute inset-y-0 left-1 w-1.5", USED_FILL)}
+              style={{ opacity: 0.5 }}
+            />
+          </span>,
+          "Overlaps a prefix"
         )}
       {(has.reserved || has.unavailable) &&
         item(

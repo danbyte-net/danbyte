@@ -16,9 +16,13 @@ prefix roles:
 
 - **Green** - available. You can make a prefix here, in free space or in an
   empty part of an existing prefix.
-- **Filled** - a prefix, in its [role's](prefix-crud.md#prefix-roles) colour, or
-  grey without one, with its role or description where that fits. A chip that
-  smaller prefixes sit in is green with those parts filled.
+- **Filled, with an edge** - a prefix, in its
+  [role's](prefix-crud.md#prefix-roles) colour, or grey without one, with its
+  role or description where that fits. Each prefix is drawn like this once, in
+  the row of its own size.
+- **Empty and grey** - overlaps a prefix. Something smaller sits in the block,
+  shown faintly where it is, so the block can't be made as a whole. Zoom in for
+  the room around it.
 - **Faded, with the word** - *Reserved* for
   [reserved space](prefix-crud.md#reserved-space), *Unavailable* for a prefix you
   may not view. No prefix can be made there.
@@ -27,7 +31,7 @@ A small number marks [stray IPs](#stray-ips), an amber line an
 [IP range](#ip-ranges). The legend lists only what is on the map in front of
 you.
 
-The map never paints available space as taken: prefixes at most a pixel apart
+The faint parts are never drawn larger than they are: prefixes at most a pixel apart
 are drawn as one stretch, fainter when there are gaps in it, and when a block
 holds many small ones scattered across it (more than 16 separate runs), each
 sixteenth of the block that holds any gets one thin bar, as wide as what it
@@ -42,13 +46,14 @@ does the same: Tab to a chip.
 
 ## Roles on the map
 
-A thin line in the role's colour runs along the top of everything in a prefix
-with a [prefix role](prefix-crud.md#prefix-roles), so an available `/24` in IT
-still shows whose space it is. The most specific role counts.
+A thin line runs along the top of everything in a prefix: in the colour of its
+[prefix role](prefix-crud.md#prefix-roles), grey without one. So an available
+`/24` in IT still shows whose space it is. The most specific role counts.
 
-- **Aligned** names each such prefix once, above the rows, with its description
-  and CIDR. One inside another - Management inside IT - sits on the line below,
-  over its own part.
+- **Aligned** names each prefix once, above the rows, with its description and
+  CIDR. One inside another - Management inside IT - sits on a line below, over
+  its own part, and so does one whose name would run into the next. With more
+  than 24 prefixes on the map, only those with a role are named there.
 - **Grid** names the role on the first chip of its block in each row.
 
 The roles on screen follow the legend. Without roles the map works the same,
@@ -80,7 +85,7 @@ menu.
 |---|---|
 | Available | Menu: **New prefix …**, **Register an IP here**, **Open …** (the prefix it is in, if any) and **Zoom into …**. |
 | A prefix | Menu: **Open …** and **Zoom into …** (its own space). |
-| Holds smaller prefixes | **Zooms in**. Inside a prefix, a menu with **Open …** and **Zoom into …**. |
+| Overlaps a prefix | **Zooms in**. Inside a prefix, a menu with **Open …** and **Zoom into …**. |
 | Reserved | The same as available, without **New prefix …**. |
 
 Blocks too small to split further (IPv4 `/31`, IPv6 `/128`) have no

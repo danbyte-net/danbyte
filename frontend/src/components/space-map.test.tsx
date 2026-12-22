@@ -224,7 +224,7 @@ describe("SpaceMap", () => {
   it("draws a partly used block with the used part where the child sits", async () => {
     renderMap()
     const block = await screen.findByRole("button", {
-      name: /^10\.196\.238\.128\/26, 25% used/,
+      name: /^10\.196\.238\.128\/26, Overlaps .* 25% used/,
     })
     const bar = block.querySelector<HTMLElement>("[data-slot=used-span]")
     expect(bar).not.toBeNull()
@@ -361,7 +361,7 @@ describe("SpaceMap", () => {
     )
     renderMap("2001:db8::/48")
     const block = await screen.findByRole("button", {
-      name: /^2001:db8:0:100::\/56, <1% used/,
+      name: /^2001:db8:0:100::\/56, Overlaps .* <1% used/,
     })
     fireEvent.click(block)
     await screen.findByRole("button", { name: /^2001:db8:0:100::\/60/ })
@@ -481,8 +481,9 @@ describe("SpaceMap", () => {
     const [gappy, solid] = block.querySelectorAll<HTMLElement>(
       "[data-slot=used-span]"
     )
-    expect(Number(gappy.style.opacity)).toBeLessThan(1)
-    expect(solid.style.opacity).toBe("")
+    expect(Number(gappy.style.opacity)).toBeLessThan(
+      Number(solid.style.opacity)
+    )
     // Both run the cell's full height.
     expect(gappy.classList.contains("inset-y-0")).toBe(true)
   })
@@ -579,9 +580,9 @@ describe("SpaceMap", () => {
     expect(nested.textContent).toContain("Management")
     // Under it, the role is a line on the cell, and what is taken is filled.
     const below = screen.getByRole("button", {
-      name: /^10\.20\.0\.0\/20, IT, Offices, Partly used/,
+      name: /^10\.20\.0\.0\/20, IT, Offices, Overlaps/,
     })
-    expect(below.dataset.kind).toBe("partly")
+    expect(below.dataset.kind).toBe("overlaps")
     expect(below.querySelectorAll("[data-slot=role-line]")).toHaveLength(2)
     expect(below.querySelectorAll("[data-slot=used-span]")).toHaveLength(1)
     // Room is available, inside a label as outside every prefix.
@@ -679,7 +680,7 @@ describe("SpaceMap", () => {
             [11, 511, "free", false, false, null],
           ],
           available_count: 511,
-          filled: [[10, 10, null, null]],
+          filled: [[10, 10, null, null, true]],
         },
       ],
     }
@@ -730,7 +731,9 @@ describe("SpaceMap", () => {
   it("lists only what is on the map in its legend", async () => {
     renderMap()
     const legend = await screen.findByLabelText("Legend")
-    await waitFor(() => expect(legend.textContent).toBe("AvailablePrefix"))
+    await waitFor(() =>
+      expect(legend.textContent).toBe("AvailableOverlaps a prefix")
+    )
     cleanup()
     const data = map(
       "10.0.0.0/23",
@@ -760,5 +763,33 @@ describe("SpaceMap", () => {
     expect(rule.textContent).toContain('[data-prefix="p24"]')
     fireEvent.blur(inside)
     expect(rule.textContent).toBe("")
+  })
+
+  it("names prefixes without a role too, no wider than they are", async () => {
+    const data = map("10.0.0.0/22", [cell({ cidr: "10.0.0.0/23" })], 23)
+    data.plain = [
+      { id: "a", cidr: "10.0.0.0/23", description: "Servers" },
+      { id: "b", cidr: "10.0.2.0/30", description: "" },
+    ]
+    apiMock.mockResolvedValue(data)
+    prefs.values = { space_map_layout: "aligned" }
+    vi.stubGlobal(
+      "ResizeObserver",
+      class extends ResizeObserverStub {
+        constructor(done: (e: { contentRect: { width: number } }[]) => void) {
+          super()
+          done([{ contentRect: { width: 1000 } }])
+        }
+      }
+    )
+    renderMap("10.0.0.0/22")
+    vi.unstubAllGlobals()
+    const servers = await screen.findByRole("button", {
+      name: "10.0.0.0/23, Servers, Prefix",
+    })
+    // Its own half of the map, not on to the next name.
+    expect(parseFloat(servers.style.width)).toBeLessThanOrEqual(500)
+    expect(parseFloat(servers.style.width)).toBeGreaterThan(490)
+    screen.getByRole("button", { name: "10.0.2.0/30, Prefix" })
   })
 })
