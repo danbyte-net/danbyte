@@ -163,6 +163,9 @@ def _named_set(request, named):
     if cs.state not in ChangeSetState.live():
         raise NotOpen(f"{cs.name} is {cs.get_state_display().lower()} and takes no more "
                       "changes. Nothing was saved.")
+    if cs.undoes_id:
+        raise NotOpen(f"{cs.name} puts back what was there and takes no other changes. "
+                      "Nothing was saved.")
     access.require_all(drf, tenant, cs)
     return user, tenant, cs
 

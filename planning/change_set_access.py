@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from auth_api import rbac
 
 from .access import plan_scope
-from .models import PlannedChange, PlannedChangeKind
+from .models import ChangeSetState, PlannedChange, PlannedChangeKind
 
 SLUG = "changeset"
 
@@ -42,7 +42,10 @@ def visible_changes(request, tenant, change_set):
     scope = plan_scope(user, tenant, "view", SLUG)
     made = {i for pc in every for i in _made(pc)}
     live = [pc.pk for pc in every
-            if pc.kind != PlannedChangeKind.CREATE and str(pc.object_id) not in made]
+            if pc.kind not in PlannedChangeKind.born() and str(pc.object_id) not in made
+            # What a merge deleted is judged by where it was: it is not there.
+            and not (pc.kind == PlannedChangeKind.DELETE
+                     and change_set.state == ChangeSetState.MERGED)]
     counted, rest = _numbered(qs.filter(pk__in=live))
     seen_live = set(scope_generic_links(request, rest).values_list("pk", flat=True))
     seen_live |= {pc.pk for pc in counted if _may_view_row(user, tenant, pc)}
@@ -62,7 +65,7 @@ def marks(request, tenant, sets) -> dict:
 
     user = request.user
     qs = (PlannedChange.in_sets.filter(change_set__in=sets)
-          .exclude(kind=PlannedChangeKind.CREATE).select_related("change_set"))
+          .exclude(kind__in=PlannedChangeKind.born()).select_related("change_set"))
     scope = plan_scope(user, tenant, "view", SLUG)
     if scope is not None:
         qs = qs.filter(Q(object_site_id__in=list(scope)) | Q(created_by=user))

@@ -23,6 +23,7 @@ class Command(BaseCommand):
             from deliveries.notify import tell_late
             from planning.approval import tell_quiet
             from planning.notifications import send_due_reminders, tell_late_changes
+            from planning.undo import clean_up
 
             # Late deliveries are told once, then listed in the daily mail.
             late = tell_late()
@@ -37,6 +38,10 @@ class Command(BaseCommand):
             quiet = tell_quiet()
             if quiet:
                 run.note(f"told about {quiet} quiet change sets", count=quiet)
+            # A merge can be undone for a month; then its copy goes.
+            dropped = clean_up()
+            if dropped:
+                run.note(f"forgot {dropped} copies of merged change sets", count=dropped)
             sent = send_due_reminders()
             if sent:
                 run.note(f"sent {sent} reminder(s)", count=sent)
