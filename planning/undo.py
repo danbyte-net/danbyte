@@ -36,10 +36,8 @@ from datetime import timedelta
 from functools import wraps
 
 from django.apps import apps
-from django.core.exceptions import FieldDoesNotExist
 from django.db import connection, transaction
 from django.db.models import FileField, ForeignKey, Q
-from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.db.models.signals import post_save, pre_save
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -54,6 +52,7 @@ from core.row_journal import RowJournal, columns, decode, encode, row_of
 from core.secret_fields import CREDENTIAL_ACCESSORS, is_secret_field
 
 from .diffing import _ABSENT, _SECRET_KEY, _model_field, json_safe
+from .hanging import Hanging
 from .models import (
     ChangeSet,
     ChangeSetState,
@@ -404,7 +403,7 @@ def prepare(tenant, user, origin) -> ChangeSet:
     with suspended():
         for i, pc in enumerate(out, 1):
             pc.change_set, pc.position = undo, i
-            pc.save()
+        PlannedChange.objects.bulk_create(out, batch_size=500)
     return undo
 
 
@@ -445,9 +444,14 @@ def _backwards(entry) -> PlannedChange | None:
 
 # ─── Running it ──────────────────────────────────────────────────────────────
 
-#: What can hang on an object by its type and id, without a foreign key.
-_ATTACHED = ("api.document", "api.contactassignment", "api.imageattachment",
-             "monitoring.certificateassignment")
+#: How many objects a sentence names before it counts the rest.
+_NAMED = 6
+
+
+def _in_text_of(pc) -> str:
+    from .change_sets import _in_text, label_of_type
+
+    return _in_text(label_of_type(pc.object_type))
 
 
 class Undoing:
@@ -461,6 +465,8 @@ class Undoing:
                 "What was there before the merge is no longer kept, so this can't be undone.")
         self.run = run
         self.entries = {e["change"]: e for e in kept.data["entries"]}
+        self.kept: dict = {}
+        self.against: dict = {}
 
     @classmethod
     def of(cls, cs, run):
@@ -473,9 +479,15 @@ class Undoing:
 
     def look(self, order) -> dict:
         """Per delete of this undo, what changed since the merge and what hangs
-        on the object now. Asked before anything is written."""
+        on the object now. Asked before anything is written. Decides
+        :attr:`kept` and :attr:`against` on the way."""
+        deletes = [pc for pc in order if pc.kind == Kind.DELETE]
+        objs = self._objects(deletes)
+        self.decide(deletes, objs)
         going, coming_back, kept_refs = set(), set(), {}
         for pc in order:
+            if pc.pk in self.kept:
+                continue
             if pc.kind == Kind.DELETE:
                 going.add((pc.object_type, str(pc.object_id)))
                 for e in self._steps(pc):
@@ -484,97 +496,173 @@ class Undoing:
                 kept_refs[(pc.object_type, str(pc.object_id))] = json.dumps(pc.before)
             for e in self._steps(pc):
                 coming_back |= {(label, str(pk)) for label, pk, _d in e["beside"]}
+        edited = self._edited([pc for pc in deletes if pc.pk in objs], objs)
         out = {}
-        for pc in order:
-            if pc.kind != Kind.DELETE:
-                continue
-            obj = self._object(pc)
+        for pc in deletes:
+            obj = objs.get(pc.pk)
             if obj is None:
                 continue
-            found = self._edited(pc, obj)
-            users = [u for u in self._used_by(pc, obj)
-                     if (key := _key(u)) not in going and key not in coming_back
-                     and str(obj.pk) not in kept_refs.get(key, "")]
-            if users:
+            found = edited[pc.pk]
+            users = [] if pc.pk in self.kept else [
+                key for key in self.hanging.users[pc.pk]
+                if key not in going and key not in coming_back
+                and key != (pc.object_type, str(pc.object_id))
+                and str(obj.pk) not in kept_refs.get(key, "")
+                # What a kept object needs is kept with it, or said as such.
+                and not self.hanging.owners.get(key, set()) & self.kept.keys()]
+            if users and (names := self._names(users)):
                 found.append({"field": "object", "label": "Used by", "was": "",
-                              "live": self._names(users), "yours": ""})
+                              "live": names, "yours": ""})
             if found and _digest(found) != (pc.made or {}).get("accepted"):
                 out[pc.pk] = found
         return out
 
-    def _object(self, pc):
-        from .change_sets import pk_in
+    def decide(self, deletes, objs=None) -> None:
+        """What stays. :attr:`kept` has a delete the person took back, with
+        what stays because of it, and everything such an object needs to exist,
+        through any number of links: ``{"chosen": bool, "also" or "for": text}``.
+        :attr:`against` has both sides where something it needs is one the
+        person chose to delete all the same."""
+        objs = self._objects(deletes) if objs is None else objs
+        there = [pc for pc in deletes if pc.pk in objs]
+        self.hanging = Hanging({pc.pk: [
+            (type(objs[pc.pk]), objs[pc.pk].pk),
+            *((m, m._meta.pk.to_python(pk)) for e in self._steps(pc)
+              for m, pk in ((apps.get_model(label), pk) for label, pk in e["parts"]))]
+            for pc in there})
+        self.kept, self.against = {}, {}
+        chosen = [pc for pc in there if (pc.made or {}).get("keep")]
+        if not chosen:
+            return
+        needs = self._needs(there, objs)
+        accepted = {pc.pk for pc in there if (pc.made or {}).get("accepted")}
+        because: dict = defaultdict(set)
+        refused: dict = defaultdict(set)
+        for root in chosen:
+            seen, todo = {root.pk}, [root.pk]
+            while todo:
+                for pk in needs[todo.pop()] - seen:
+                    seen.add(pk)
+                    if pk in accepted:
+                        refused[pk].add(root.pk)
+                        continue
+                    because[pk].add(root.pk)
+                    todo.append(pk)
+        mine = {pc.pk for pc in chosen}
 
-        model = model_for_label(pc.object_type)
-        return model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
+        def names(pks):
+            found = [pc for pc in deletes if pc.pk in pks]
+            said = [f"{_in_text_of(pc)} {pc.title}" for pc in found[:_NAMED]]
+            if len(found) > _NAMED:
+                said.append(f"{len(found) - _NAMED} more")
+            return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
-    def _edited(self, pc, obj) -> list[dict]:
-        from .change_sets import _label, _same, _show
+        for pc in there:
+            if pc.pk in mine:
+                also = {pk for pk, roots in because.items() if pc.pk in roots} - mine
+                self.kept[pc.pk] = {"chosen": True, "also": names(also) if also else ""}
+                lost = {pk for pk, roots in refused.items() if pc.pk in roots}
+                if lost:
+                    self.against[pc.pk] = f"It needs {names(lost)}, which you chose to delete."
+            elif pc.pk in because:
+                self.kept[pc.pk] = {"chosen": False, "for": names(because[pc.pk])}
+            elif pc.pk in refused:
+                many = len(refused[pc.pk]) > 1
+                self.against[pc.pk] = (
+                    f"You chose to delete it, but {names(refused[pc.pk])} "
+                    f"{'need' if many else 'needs'} it and you keep "
+                    f"{'them' if many else 'that'}.")
 
-        entry = next((e for e in self._steps(pc) if e["id"] == str(pc.object_id)
-                      and "left" in e), None)
-        if entry is None:
-            return []
-        model, out = type(obj), []
-
-        def differs(label, was, live):
-            out.append({"field": "object", "label": label, "was": was, "live": live, "yours": ""})
-
-        now = written_values(obj)
-        for key, was in entry["left"].items():
-            if key not in now or _same(now[key], was):
-                continue
-            if key == "custom_fields":
-                for name in {**(was or {}), **(now[key] or {})}:
-                    a, b = (was or {}).get(name), (now[key] or {}).get(name)
-                    if not _same(b, a):
-                        differs(label_for_name(name), str(a or ""), str(b or ""))
-                continue
-            differs(_label(model, key), _show(model, key, was), _show(model, key, now[key]))
-        for label, table in entry["left_parts"].items():
-            part = apps.get_model(label)
-            cols = [part._meta.get_field(c) for c in _names_of(part, table["columns"])]
-            for o in part._base_manager.filter(pk__in=list(table["rows"])):
-                was = dict(zip(table["columns"], table["rows"][encode(o.pk)], strict=True))
-                live = row_of(o, cols)
-                for f in cols:
-                    if live[f.attname] != was[f.attname]:
-                        differs(f"{getattr(o, 'name', '') or o} {_label(part, f.name).lower()}",
-                                _show(part, f.name, was[f.attname]),
-                                _show(part, f.name, live[f.attname]))
+    def _needs(self, there, objs) -> dict:
+        """Per delete, the other deletes whose objects it can't do without:
+        those it or a part of it points at, and the addresses on it."""
+        hang, out = self.hanging, defaultdict(set)
+        by_key = {(pc.object_type, str(pc.object_id)): pc.pk for pc in there}
+        for pc in there:
+            for key in hang.users[pc.pk]:
+                for owner in hang.owners.get(key, ()):
+                    out[owner].add(pc.pk)
+            out[pc.pk] |= {by_key[k] for k in hang.addresses[pc.pk] if k in by_key}
+            if pc.object_type == "customization.customfield":
+                for pk, obj in objs.items():
+                    if (getattr(obj, "custom_fields", None) or {}).get(
+                            objs[pc.pk].key) not in (None, "", []):
+                        out[pk].add(pc.pk)
+        for pk, found in out.items():
+            found.discard(pk)
         return out
 
-    def _used_by(self, pc, obj) -> list:
-        """The objects that would go with ``obj`` or lose their link to it."""
-        rows = []
-        collector = Collector(using="default", origin=obj)
-        try:
-            collector.collect([obj])
-        except ProtectedError as exc:
-            rows += list(exc.protected_objects)
-        except RestrictedError as exc:
-            rows += list(exc.restricted_objects)
-        # Filled in before it refuses, so what would only lose its link is
-        # known as well.
-        if collector.data or collector.fast_deletes or collector.field_updates:
-            for found in collector.data.values():
-                rows += found
-            for qs in collector.fast_deletes:
-                rows += list(qs) if _may_name(qs.model) else []
-            for (_f, _v), groups in collector.field_updates.items():
-                for group in groups:
-                    rows += list(group) if _may_name(getattr(group, "model", None) or (
-                        type(group[0]) if group else None)) else []
-        ids = [str(obj.pk), *(str(pk) for e in self._steps(pc) for _l, pk in e["parts"])]
-        for label in _ATTACHED:
-            if hasattr(obj.pk, "hex"):
-                rows += list(apps.get_model(label)._base_manager.filter(object_id__in=ids))
-        users = {}
-        for row in rows:
-            user = _user_of(row)
-            if user is not None and _key(user) != _key(obj):
-                users[_key(user)] = user
-        return list(users.values())
+    def also(self, pc) -> list[dict]:
+        """What goes along with a delete, counted by type."""
+        from .change_sets import _counted
+
+        n: dict = defaultdict(int)
+        for label, pk in self.hanging.parts[pc.pk]:
+            if (label, pk) != (pc.object_type, str(pc.object_id)):
+                n[apps.get_model(label)] += 1
+        return _counted(n)
+
+    def _objects(self, changes) -> dict:
+        """``{change: its live object}``, without those that are gone."""
+        from .change_sets import pk_in
+
+        by_model = defaultdict(dict)
+        for pc in changes:
+            model = model_for_label(pc.object_type)
+            by_model[model][pk_in(model, pc.object_id)] = pc.pk
+        return {pcs[o.pk]: o for model, pcs in by_model.items()
+                for o in model._base_manager.filter(pk__in=list(pcs))}
+
+    def _edited(self, deletes, objs) -> dict:
+        """Per delete, what somebody changed of the object or its parts since
+        the merge left them."""
+        from .change_sets import _label, _same, _show
+
+        out = {pc.pk: [] for pc in deletes}
+        parts: dict = defaultdict(list)
+        for pc in deletes:
+            entry = next((e for e in self._steps(pc) if e["id"] == str(pc.object_id)
+                          and "left" in e), None)
+            if entry is None:
+                continue
+            obj = objs[pc.pk]
+            model, now = type(obj), written_values(obj)
+
+            def differs(label, was, live, to=out[pc.pk]):
+                to.append({"field": "object", "label": label, "was": was, "live": live,
+                           "yours": ""})
+
+            for key, was in entry["left"].items():
+                if key not in now or _same(now[key], was):
+                    continue
+                if key == "custom_fields":
+                    for name in {**(was or {}), **(now[key] or {})}:
+                        a, b = (was or {}).get(name), (now[key] or {}).get(name)
+                        if not _same(b, a):
+                            differs(label_for_name(name), str(a or ""), str(b or ""))
+                    continue
+                differs(_label(model, key), _show(model, key, was),
+                        _show(model, key, now[key]))
+            for label, table in entry["left_parts"].items():
+                parts[label].append((table, differs))
+        for label, tables in parts.items():
+            part = apps.get_model(label)
+            live = {encode(o.pk): o for o in part._base_manager.filter(
+                pk__in=[pk for table, _d in tables for pk in table["rows"]])}
+            for table, differs in tables:
+                cols = [part._meta.get_field(c) for c in _names_of(part, table["columns"])]
+                for pk, left in table["rows"].items():
+                    o = live.get(pk)
+                    if o is None:
+                        continue
+                    was, row = dict(zip(table["columns"], left, strict=True)), row_of(o, cols)
+                    for f in cols:
+                        if row[f.attname] != was[f.attname]:
+                            differs(f"{getattr(o, 'name', '') or o} "
+                                    f"{_label(part, f.name).lower()}",
+                                    _show(part, f.name, was[f.attname]),
+                                    _show(part, f.name, row[f.attname]))
+        return out
 
     def waits_for(self, pc, failed) -> list:
         """The deletes of ``failed`` whose object sits in the one ``pc``
@@ -582,20 +670,25 @@ class Undoing:
         return [f for f in failed if f.kind == pc.kind == Kind.DELETE and any(
             str(pc.object_id) in json.dumps(e.get("left")) for e in self._steps(f))]
 
-    def _names(self, users) -> str:
-        from .change_sets import _in_text, name_of
+    def _names(self, keys) -> str:
+        """The users behind ``keys`` in words, those this person may see."""
+        from .change_sets import _in_text, name_of, pk_in
 
-        shown, hidden = [], 0
-        for u in users:
-            slug = u._meta.model_name
-            if rbac.restrict_queryset(type(u)._base_manager.filter(pk=u.pk), self.run.user,
-                                      self.run.tenant, slug, "view").exists():
-                shown.append(f"{_in_text(type_names(type(u))[0])} {name_of(u)}")
-            else:
-                hidden += 1
+        by_model = defaultdict(list)
+        for label, pk in keys:
+            model = apps.get_model(label)
+            by_model[model].append(pk_in(model, pk))
+        shown, seen, hidden = [], 0, 0
+        for model, pks in by_model.items():
+            rows = model._base_manager.filter(pk__in=pks)
+            may = rbac.restrict_queryset(rows, self.run.user, self.run.tenant,
+                                         model._meta.model_name, "view").order_by("pk")
+            n = may.count()
+            seen, hidden = seen + n, hidden + rows.count() - n
+            shown += [f"{_in_text(type_names(model)[0])} {name_of(u)}" for u in may[:50]]
         shown.sort()
-        more = len(shown) - 6
-        text = ", ".join(shown[:6]) + (f" and {more} more" if more > 0 else "")
+        more = seen - _NAMED
+        text = ", ".join(shown[:_NAMED]) + (f" and {more} more" if more > 0 else "")
         if hidden:
             text += f"{' and ' if text else ''}{hidden} you can't see"
         return text
@@ -732,7 +825,8 @@ class Undoing:
     def put_back(self, pc, order) -> list:
         """What the merged change did beside its own object, back as it was
         where it still is as the merge left it. The rows it wrote."""
-        going = {(c.object_type, str(c.object_id)) for c in order if c.kind == Kind.DELETE}
+        going = {(c.object_type, str(c.object_id)) for c in order
+                 if c.kind == Kind.DELETE and c.pk not in self.kept}
         wrote = []
         if pc.kind == Kind.DELETE:
             self._delete_what_came_along(pc)
@@ -798,44 +892,71 @@ def _digest(found) -> str:
     return hashlib.sha256(raw).hexdigest()[:32]
 
 
-def _key(obj) -> tuple[str, str]:
-    from .change_sets import counts_ids, id_in
-
-    pk = id_in(type(obj), obj.pk) if counts_ids(type(obj)) else obj.pk
-    return obj._meta.label_lower, str(pk)
-
-
-def _may_name(model) -> bool:
-    return model is not None and (
-        model._meta.auto_created or is_registered(model._meta.model_name)
-        or model._meta.label_lower in ("api.cabletermination", "core.taggeditem"))
+def choose(pc, keep, conflicts=()) -> None:
+    """What the person decided about a new object this undo would delete:
+    ``live`` keeps it, ``mine`` deletes it although they saw ``conflicts``
+    (what comes up later is asked again), ``ask`` takes the choice back."""
+    pc.made = {k: v for k, v in (pc.made or {}).items() if k not in ("keep", "accepted")}
+    if keep == "live":
+        pc.made["keep"] = True
+    elif keep == "mine":
+        pc.made["accepted"] = _digest(conflicts)
 
 
-def _user_of(row):
-    """The object a person knows behind a row that points at another one: a
-    cable for its end, the port for a VLAN on it. None when there is none."""
-    label = row._meta.label_lower
-    if label == "api.cabletermination":
-        return row.cable
-    if label == "core.taggeditem":
-        user = row.content_object
-        return user if user is not None and is_registered(user._meta.model_name) else None
-    if row._meta.auto_created:
-        owner = row._meta.auto_created
-        try:
-            f = next(f for f in row._meta.concrete_fields
-                     if isinstance(f, ForeignKey) and f.related_model is owner)
-        except StopIteration:  # pragma: no cover - a through table names its owner
-            raise FieldDoesNotExist(label) from None
-        user = getattr(row, f.name)
-        return user if is_registered(user._meta.model_name) else None
-    return row if is_registered(row._meta.model_name) else None
+def settled(cs, review, change_id, field) -> None:
+    """Somebody just decided ``field`` of one change of ``cs``: say at once
+    what else that keeps, and strike it from ``review``, the current one. It
+    stays to work down, marked as outdated: nothing goes live before the
+    next one."""
+    from .change_sets import Run
+
+    changes = list(cs.changes())
+    deletes = [pc for pc in changes if pc.kind == Kind.DELETE]
+    undoing = Undoing(cs, Run(cs.tenant, None))
+    undoing.decide(deletes)
+    note_kept(deletes, undoing.kept, undoing.against)
+    if review is None:
+        return
+    rows, by_id = [], {str(pc.pk): pc for pc in changes}
+    for r in review["rows"]:
+        pc = by_id.get(r["change"])
+        if pc is None:
+            continue
+        made = pc.made or {}
+        r = {**r, "display": pc.display, "kept": made.get("kept")}
+        if r["change"] == str(change_id) and pc.kind == Kind.UPDATE:
+            r["conflicts"] = [c for c in r["conflicts"] if c["field"] != field]
+        left = r["conflicts"]
+        if made.get("against"):
+            r.update(status="conflict", errors=[made["against"]])
+        elif made.get("kept"):
+            r.update(status="kept", errors=[])
+        elif left and _digest(left) != made.get("accepted"):
+            r.update(status="conflict", errors=[])
+        elif r["status"] != "error":
+            # Ready, or waiting for something: the next review knows.
+            r.update(status=None, errors=[])
+        rows.append(r)
+    cs.review = {**review, "rows": rows, "ok": False, "stale": True, "token": "",
+                 "errors": [], "checks": None}
+    cs.review_revision = cs.revision
+    ChangeSet.objects.filter(pk=cs.pk).update(
+        review=cs.review, review_revision=cs.review_revision)
 
 
-def accept(pc, conflicts) -> None:
-    """The person saw ``conflicts`` and deletes the object all the same. What
-    comes up later is asked again."""
-    pc.made = {**(pc.made or {}), "accepted": _digest(conflicts)}
+def note_kept(changes, kept, against) -> None:
+    """Write what stays, and why, on the rows it is about."""
+    out = []
+    for pc in changes:
+        made = {k: v for k, v in (pc.made or {}).items() if k not in ("kept", "against")}
+        if pc.pk in kept:
+            made["kept"] = kept[pc.pk]
+        if pc.pk in against:
+            made["against"] = against[pc.pk]
+        if made != (pc.made or {}):
+            pc.made = made
+            out.append(pc)
+    PlannedChange.in_sets.bulk_update(out, ["made"], batch_size=500)
 
 
 # ─── After it ────────────────────────────────────────────────────────────────

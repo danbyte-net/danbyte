@@ -95,11 +95,12 @@ class ChangeSetSerializer(serializers.ModelSerializer):
                                    "state_label": there.get_state_display()}}
 
     def get_counts(self, obj) -> dict:
-        n = {k: getattr(obj, f"{k}_n", None) for k in ("create", "update", "delete", "restore")}
+        n = {k: getattr(obj, f"{k}_n", None)
+             for k in ("create", "update", "delete", "restore", "kept")}
         if n["create"] is None:
             n = {k: 0 for k in n}
-            for kind in obj.changes().values_list("kind", flat=True):
-                n[kind] += 1
+            for kind, kept in obj.changes().values_list("kind", "made__kept"):
+                n["kept" if kept else kind] += 1
         return n
 
     def get_reviewed(self, obj) -> bool:
@@ -112,13 +113,17 @@ def _with_counts(qs):
     from django.db.models import OuterRef, Subquery
     from django.db.models.functions import Coalesce
 
+    every = PlannedChange.in_sets.filter(change_set=OuterRef("pk"))
+    kept = every.filter(made__has_key="kept")  # by an undo
+
     def n(kind):
-        rows = (PlannedChange.in_sets.filter(change_set=OuterRef("pk"), kind=kind)
-                .order_by().values("change_set").annotate(n=Count("pk")).values("n"))
+        rows = (kept if kind == "kept" else
+                every.filter(kind=kind).exclude(made__has_key="kept"))
+        rows = (rows.order_by().values("change_set").annotate(n=Count("pk")).values("n"))
         return Coalesce(Subquery(rows), 0)
 
     return qs.annotate(create_n=n("create"), update_n=n("update"), delete_n=n("delete"),
-                       restore_n=n("restore"))
+                       restore_n=n("restore"), kept_n=n("kept"))
 
 
 def change_row(pc, result=None) -> dict:
@@ -133,6 +138,8 @@ def change_row(pc, result=None) -> dict:
         "display": (result or {}).get("display") or pc.display,
         "added_by": pc.created_by.username if pc.created_by_id else None,
         "added_at": pc.created_at,
+        # What an undo leaves: ``{"chosen", "also" or "for"}``.
+        "kept": (pc.made or {}).get("kept"),
         "status": (result or {}).get("status"),
         "errors": (result or {}).get("errors", []),
         "conflicts": (result or {}).get("conflicts", []),
@@ -239,6 +246,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "ok": review["ok"], "errors": review["errors"], "counts": review["counts"],
                 "token": review["token"] if not hidden else None,
                 "seconds": review.get("seconds"),
+                # A choice was made since: nothing goes live before the next.
+                "stale": bool(review.get("stale")),
                 "at": cs.reviewed_at,
                 "by": cs.reviewed_by.username if cs.reviewed_by_id else None,
                 # The compliance rules it would newly fail or meet; null when
