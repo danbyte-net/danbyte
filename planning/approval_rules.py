@@ -427,30 +427,6 @@ def asks(rules, facts, risk) -> tuple[list[Ask], bool]:
     return found, later
 
 
-def problem(rule, pools=None) -> str:
-    """Why nobody can meet ``rule`` as things are, or ""."""
-    from django.contrib.auth.models import Group
-
-    from .approval import able
-
-    for kind in (TECHNICAL, BUSINESS):
-        people, group = getattr(rule, kind), getattr(rule, f"{kind}_group")
-        if not people:
-            continue
-        what = "technical" if kind == TECHNICAL else "business"
-        if group is not None and not Group.objects.filter(pk=group).exists():
-            return f"The group {group_name(rule, kind)} is deleted, so nobody can give the " \
-                   f"{what} approval."
-        n = len(able(rule.tenant, kind, group))
-        where = f" in {group_name(rule, kind)}" if group is not None else ""
-        if not n:
-            return f"Nobody{where} can give the {what} approval."
-        if n < people:
-            return f"Only {n} {'person' if n == 1 else 'people'}{where} can give the {what} " \
-                   f"approval, and it asks for {people}."
-    return ""
-
-
 def fields_of(tenant) -> list[str]:
     """What a set must say before a business approval."""
     from core.models import TenantSettings

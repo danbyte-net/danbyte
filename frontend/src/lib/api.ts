@@ -13126,8 +13126,20 @@ export interface ChangeSetAsk {
   group: string
   why: string[]
   given: { by: string; at: string; comment: string }[]
-  /** Why nobody is left to give it, or "". */
-  problem: string
+  /** Nobody is left to give it: why, and what the reader can do. */
+  stuck: ApprovalStuck | null
+}
+
+/** Why an approval can't be given by enough people. */
+export interface ApprovalStuck {
+  text: string
+  kind: ApprovalKind | null
+  group: { id: number; name: string } | null
+  /** What the reader may do about it: give the group the right to approve,
+   * its first rights here, or add people. */
+  fixes: ("allow" | "rights" | "people")[]
+  /** Who can, when the reader may not. */
+  ask: string
 }
 
 /** What a set has to say before a business approval. */
@@ -13146,14 +13158,30 @@ export interface ApprovalRule {
   condition: string
   technical_group_name: string
   business_group_name: string
+  /** What it is about that is gone, so that it counts for every set. */
   problem: string
+  stuck: ApprovalStuck[]
+}
+
+/** How many people can give each approval. */
+export interface ApprovalAble {
+  technical: number
+  business: number
+  /** The approvals nobody but the reader can give. */
+  only_you: ApprovalKind[]
 }
 
 export interface ApprovalRuleOptions {
   types: { value: string; label: string }[]
-  /** Per group, how many of its members can give each approval. */
-  groups: { id: number; name: string; technical: number; business: number }[]
-  anybody: { technical: number; business: number }
+  groups: (ApprovalAble & {
+    id: number
+    name: string
+    /** It has a right of any kind in this tenant. */
+    here: boolean
+    /** The other tenant the local IT setup made it for, or "". */
+    made_for: string
+  })[]
+  anybody: ApprovalAble
   /** The group the caller may have made for those who only decide. */
   group_to_make: string | null
 }

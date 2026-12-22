@@ -284,6 +284,30 @@ A rule is never dropped without a word:
   does each set it holds up. Everybody who worked on the set is left out of that
   count.
 
+#### Nobody can approve {#nobody-can-approve}
+
+Groups belong to the installation, and rights are given per tenant. A group with
+the right name can be another tenant's, and have no rights here. The rule's form
+lists this tenant's groups first, with how many of their members can approve.
+Groups without any right in this tenant come under a heading of their own, for one
+you are about to give rights. Only people who manage the whole installation see
+those.
+
+Only members of the group count. A superuser who isn't in it doesn't.
+
+Where nobody, or too few people, can give an approval, the form, the list of rules
+and the page of each set it holds up say why, and offer the way out:
+
+| Why | Way out |
+| --- | --- |
+| Nobody is in the group, or everybody in it worked on the set | **Add people** picks from the people of this tenant. They get every right the group has |
+| The group may not approve | **Let this group approve** shows the right it would get, then gives it: for this tenant, at the sites the group's own rights are limited to |
+| The local IT setup made the group for another tenant | Pick one of this tenant in the rule |
+| The group may change nothing here, and a technical approval is asked for | **Give it rights** opens a new permission: who approves technically must be able to make the changes |
+
+Both take what the Users and Permissions pages take, a person who is signed in,
+and are written in the change log. Whoever may not do it reads who can.
+
 Changing a rule reaches the sets under way: one that is approved and needs more
 now waits again.
 
@@ -449,7 +473,7 @@ them to the people who should review and decide.
 | `POST /api/change-sets/{id}/approve/` | `{token}`: give the technical approval to what was reviewed, with an optional `comment` |
 | `POST /api/change-sets/{id}/approve-business/` | `{token, plan}`: give the business approval, with an optional `comment`. `plan` is `approval.plan` of `changes/`: a mark of the risk, time and texts you were shown |
 | `GET /api/change-sets/{id}/report/` | The report, as PDF |
-| `GET`, `POST /api/change-sets/rules/`, `PATCH`, `DELETE …/{id}/` | The approval rules: `when` (`always`, `sites`, `types`, `tags`, `roles`, `risk`, `deletes`), `match` (ids, type labels or one risk), `technical` and `business` (how many people), `technical_group` and `business_group`. `change_sets_need_approval` in the tenant settings is whether there are any |
+| `GET`, `POST /api/change-sets/rules/`, `PATCH`, `DELETE …/{id}/` | The approval rules: `when` (`always`, `sites`, `types`, `tags`, `roles`, `risk`, `deletes`), `match` (ids, type labels or one risk), `technical` and `business` (how many people), `technical_group` and `business_group`. `stuck` says why an approval can't be given. `why/`, `allow/` and `people/` under it are what the form uses to say and solve that; an API token may not `change_sets_need_approval` in the tenant settings is whether there are any |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
 | `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated`, `outside_window` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks, `{outside_window}` the one to merge outside the planned time. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
