@@ -1,12 +1,16 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
-import type { CatalystBulkResult, CatalystChange } from "@/lib/api"
+import type {
+  CatalystAccepting,
+  CatalystBulkResult,
+  CatalystChange,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { batches } from "@/lib/bulk-batches"
+import { isRunActive } from "@/components/background-run"
 import { buildCatalystChangeColumns } from "@/components/columns/catalyst-columns"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -17,11 +21,22 @@ import { useTableFilters } from "@/components/table-filters"
 import { Button } from "@/components/ui/button"
 import { CatalystAcceptDialog } from "./accept-dialog"
 import type { AcceptModules } from "./accept-dialog"
+import {
+  AcceptingButton,
+  StopAccepting,
+  sayAccepted,
+  useAcceptingRows,
+  useAcceptingStarted,
+  useCatalystAccepting,
+} from "./accepting"
+import type { CatalystRest } from "./accepting"
 import { CatalystChangeDialog } from "./change-dialog"
 import { refreshCatalyst } from "./refresh"
 
 /** MAX_BULK in integrations/catalyst_api.py. */
 const PER_CALL = 50
+
+type Failed = CatalystBulkResult["failed"]
 
 export function useCatalystChangeCounts(id: string, enabled = true) {
   return useQuery({
@@ -43,20 +58,27 @@ const isReady = (c: CatalystChange) =>
 export function CatalystReview({
   id,
   canChange,
+  rest,
+  onRestShown,
+  onDetails,
 }: {
   id: string
   canChange: boolean
+  /** Show only what an accept left, as the bell's message links to. */
+  rest?: CatalystRest
+  onRestShown?: () => void
+  /** Opens the details of the accept that is going on. */
+  onDetails?: () => void
 }) {
   const qc = useQueryClient()
   const [view, setView] = useState<"open" | "ignored">("open")
   const [selected, setSelected] = useState<CatalystChange[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
   const [asking, setAsking] = useState<CatalystChange[] | null>(null)
-  const [progress, setProgress] = useState<{ n: number; of: number } | null>(
-    null
-  )
-  const stop = useRef(false)
-  const stopped = () => stop.current
+  const run = useCatalystAccepting(id)
+  const active = !!run && isRunActive(run)
+  const { taken, pending } = useAcceptingRows(id, run)
+  const started = useAcceptingStarted(id)
   const ignored = view === "ignored"
   const counts = useCatalystChangeCounts(id)
   const q = useQuery({
@@ -67,12 +89,17 @@ export function CatalystReview({
       ),
   })
   const columns = useMemo(
-    () => buildCatalystChangeColumns({ selectable: canChange }),
-    [canChange]
+    () =>
+      buildCatalystChangeColumns({
+        selectable: canChange,
+        accepting: new Set(pending),
+      }),
+    // Per step of the run, not per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canChange, pending.length, run?.id]
   )
   const done = () => {
     setSelected([])
-    setProgress(null)
     refreshCatalyst(qc)
   }
 
@@ -84,53 +111,41 @@ export function CatalystReview({
       rows: CatalystChange[]
       modules: AcceptModules
     }) => {
-      // New sites first: the devices in later batches may wait for them.
-      const ids = [...rows]
-        .sort((a, b) => Number(b.kind === "site") - Number(a.kind === "site"))
-        .map((c) => c.id)
-      stop.current = false
-      const sum = { accepted: 0, needs_choice: 0, stopped: false }
-      const failed: CatalystBulkResult["failed"] = []
-      let at = 0
-      while (at < ids.length) {
-        if (stopped()) {
-          sum.stopped = true
-          break
-        }
-        setProgress({ n: at, of: ids.length })
-        const batch = ids.slice(at, at + PER_CALL)
-        const r = await api<CatalystBulkResult>(
+      const sum = { accepted: 0, needs_choice: 0, failed: [] as Failed }
+      let ids = rows.map((c) => c.id)
+      while (ids.length) {
+        const r = await api<CatalystBulkResult | { run: CatalystAccepting }>(
           "/api/catalyst-changes/accept-selected/",
-          { method: "POST", body: JSON.stringify({ ids: batch, modules }) }
+          {
+            method: "POST",
+            body: JSON.stringify({ ids, modules, background: true }),
+          }
         )
+        // More than a few: the server goes on by itself.
+        if ("run" in r) return r.run
         sum.accepted += r.accepted
         sum.needs_choice += r.needs_choice
-        failed.push(...r.failed)
-        at += batch.length
-        // A slow batch hands back what it did not get to.
-        if (r.left.length < batch.length) ids.push(...r.left)
+        sum.failed.push(...r.failed)
+        // A slow call hands back what it did not get to.
+        ids = r.left.length < ids.length ? r.left : []
       }
-      return { ...sum, failed }
+      return sum
     },
     onSuccess: (r) => {
-      if (r.accepted)
-        toast.success(
-          `Accepted ${r.accepted.toLocaleString()}.${r.stopped ? " Stopped." : ""}`
-        )
-      if (r.needs_choice)
-        toast.warning(
-          `${r.needs_choice} ${r.needs_choice === 1 ? "needs" : "need"} a choice.`,
-          { action: show("Needs a choice") }
-        )
-      if (r.failed.length)
-        toast.error(`${r.failed.length} could not be accepted.`, {
-          description: `${r.failed[0].name}: ${r.failed[0].detail}`,
-          action: show("Failed"),
+      if ("state" in r) started(r)
+      else
+        sayAccepted({ ...r, failed: r.failed.length }, show, {
+          why:
+            r.failed.length > 0
+              ? `${r.failed[0].name}: ${r.failed[0].detail}`
+              : undefined,
         })
-      if (!r.accepted && !r.needs_choice && !r.failed.length)
-        toast.info("Nothing to accept.")
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      apiErrorToast(e)
+      // Somebody else was first: show theirs.
+      void qc.invalidateQueries({ queryKey: ["catalyst-accepting", id] })
+    },
     onSettled: done,
   })
   const move = useMutation({
@@ -148,7 +163,15 @@ export function CatalystReview({
     onSettled: done,
   })
   const busy = accept.isPending || move.isPending
-  const rows = q.data?.results ?? []
+  const waiting = new Set(pending)
+  // Taken since the list was read, so on its way out of it.
+  const rows = useMemo(() => {
+    const gone = new Set(taken)
+    return (q.data?.results ?? []).filter(
+      (c) => !gone.has(c.id) || c.needs_choice || c.error
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q.data, taken.length])
   const {
     rail,
     columns: wiredColumns,
@@ -156,13 +179,18 @@ export function CatalystReview({
     restore,
   } = useTableFilters(columns, rows)
   // Only the rows in one state, from a message that counts them.
-  const show = (state: string) => ({
-    label: "Show",
-    onClick: () => {
-      setSelected([])
-      restore({ what: [state] })
-    },
-  })
+  const show = (what: CatalystRest) => {
+    setView("open")
+    setSelected([])
+    restore({ what: [what === "failed" ? "Failed" : "Needs a choice"] })
+  }
+  useEffect(() => {
+    if (!rest) return
+    show(rest)
+    onRestShown?.()
+    // Once per link that names it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rest])
   const ready = useMemo(() => filteredRows.filter(isReady), [filteredRows])
 
   return (
@@ -180,68 +208,65 @@ export function CatalystReview({
             { value: "ignored", label: "Ignored", count: counts.data?.ignored },
           ]}
         />
-        {canChange && (
+        {active ? (
           <div className="ml-auto flex items-center gap-2">
-            {progress ? (
-              <>
-                <span className="num text-xs text-muted-foreground">
-                  Accepting {progress.n.toLocaleString()} of{" "}
-                  {progress.of.toLocaleString()}…
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => (stop.current = true)}
-                >
-                  Stop
-                </Button>
-              </>
-            ) : selected.length > 0 ? (
-              <>
-                <span className="text-xs text-muted-foreground">
-                  {selected.length.toLocaleString()} selected
-                </span>
-                <Button
-                  writes="POST /api/catalyst-changes/{}-selected/"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => move.mutate(selected)}
-                >
-                  {ignored
-                    ? move.isPending
-                      ? "Restoring…"
-                      : "Restore"
-                    : move.isPending
-                      ? "Ignoring…"
-                      : "Ignore"}
-                </Button>
-                {!ignored && (
-                  <Button
-                    writes="POST /api/catalyst-changes/module-models/"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setAsking(selected)}
-                  >
-                    Accept
-                  </Button>
-                )}
-              </>
-            ) : (
-              !ignored &&
-              ready.length > 0 && (
-                <Button
-                  writes="POST /api/catalyst-changes/module-models/"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setAsking(ready)}
-                >
-                  Accept {ready.length.toLocaleString()} ready
-                </Button>
-              )
-            )}
+            <AcceptingButton run={run} onOpen={() => onDetails?.()} />
+            <StopAccepting run={run} />
           </div>
+        ) : (
+          canChange && (
+            <div className="ml-auto flex items-center gap-2">
+              {accept.isPending ? (
+                <Button size="sm" variant="outline" disabled>
+                  Accepting…
+                </Button>
+              ) : selected.length > 0 ? (
+                <>
+                  <span className="text-xs text-muted-foreground">
+                    {selected.length.toLocaleString()} selected
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    writes="POST /api/catalyst-changes/{}-selected/"
+                    onClick={() => move.mutate(selected)}
+                  >
+                    {ignored
+                      ? move.isPending
+                        ? "Restoring…"
+                        : "Restore"
+                      : move.isPending
+                        ? "Ignoring…"
+                        : "Ignore"}
+                  </Button>
+                  {!ignored && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      writes="POST /api/catalyst-changes/module-models/"
+                      onClick={() => setAsking(selected)}
+                    >
+                      Accept
+                    </Button>
+                  )}
+                </>
+              ) : (
+                !ignored &&
+                ready.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    writes="POST /api/catalyst-changes/module-models/"
+                    onClick={() => setAsking(ready)}
+                  >
+                    Accept {ready.length.toLocaleString()} ready
+                  </Button>
+                )
+              )}
+            </div>
+          )
         )}
       </div>
       {q.isPending ? (
@@ -268,6 +293,9 @@ export function CatalystReview({
               selectedRows={selected}
               onSelectedRowsChange={canChange ? setSelected : undefined}
               onRowClick={(r) => setOpenId(r.id)}
+              rowClassName={(r) =>
+                waiting.has(r.id) ? "text-muted-foreground" : undefined
+              }
             />
           </div>
         </div>
@@ -275,7 +303,7 @@ export function CatalystReview({
       {openId && (
         <CatalystChangeDialog
           id={openId}
-          canChange={canChange}
+          canChange={canChange && !waiting.has(openId)}
           onClose={() => setOpenId(null)}
         />
       )}

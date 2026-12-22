@@ -12,6 +12,13 @@ import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton, EditButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import {
+  AcceptingButton,
+  AcceptingDialog,
+  useAcceptingWatch,
+  useCatalystAccepting,
+} from "@/components/catalyst/accepting"
+import type { CatalystRest } from "@/components/catalyst/accepting"
 import { CatalystConnectionDialog } from "@/components/catalyst/connection-dialog"
 import { CatalystDeleteDialog } from "@/components/catalyst/delete-dialog"
 import { CatalystImportSetupDialog } from "@/components/catalyst/import-setup-dialog"
@@ -19,6 +26,8 @@ import {
   CatalystLinksPanel,
   CatalystModelsPanel,
   CatalystRunsPanel,
+  useCatalystLinkCount,
+  useCatalystModels,
 } from "@/components/catalyst/panels"
 import { refreshCatalyst } from "@/components/catalyst/refresh"
 import {
@@ -26,6 +35,7 @@ import {
   useCatalystChangeCounts,
 } from "@/components/catalyst/review"
 import { useCatalystTest } from "@/components/catalyst/use-connection-test"
+import { isRunActive } from "@/components/background-run"
 import { TimeCell } from "@/components/cells/time-ago"
 import {
   CATALYST_MODE,
@@ -88,13 +98,32 @@ export function CatalystConnectionDetail({
   const [tab, setTab] = useUrlTab<Tab>("overview", "tab", TABS)
   const nav = useNavigate()
   const qc = useQueryClient()
+  const search: Record<string, unknown> = useSearch({ strict: false })
   const { canDo } = useMe()
   const canChange = canDo("catalystconnection", "change")
   const canReview = canDo("catalystchange", "view")
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [importing, setImporting] = useState(false)
+  const canLinks = canDo("catalystlink", "view")
   const counts = useCatalystChangeCounts(conn.id, canReview)
+  const linked = useCatalystLinkCount(conn.id, canLinks)
+  const models = useCatalystModels(conn.id, !!conn.setup_at)
+  const accepting = useCatalystAccepting(conn.id, canReview)
+  const [details, setDetails] = useState(false)
+  // What an accept left: the review list, filtered to it.
+  const rest = (["choice", "failed"] as const).find((r) => r === search.state)
+  const goRest = (state: CatalystRest | undefined) =>
+    void nav({
+      to: ".",
+      search: (prev: Record<string, unknown>) => ({
+        ...prev,
+        ...(state && { tab: "review" }),
+        state,
+      }),
+      replace: !state,
+    })
+  useAcceptingWatch(conn.id, accepting, goRest)
   const test = useCatalystTest()
   const sync = useMutation({
     mutationFn: () =>
@@ -111,7 +140,6 @@ export function CatalystConnectionDetail({
   })
   const syncing = sync.isPending || !!conn.queued_at
   // A connection just added arrives with ?test=1: test it once, then drop it.
-  const search: Record<string, unknown> = useSearch({ strict: false })
   const testFlag = search.test
   const autoTested = useRef(false)
   const { mutate: runTest } = test
@@ -220,6 +248,13 @@ export function CatalystConnectionDetail({
               )}
               <CatalystTestBadge conn={conn} />
               <PreviewBadge product="Catalyst Center" />
+              {accepting && isRunActive(accepting) && tab !== "review" && (
+                <AcceptingButton
+                  run={accepting}
+                  size="xs"
+                  onOpen={() => setDetails(true)}
+                />
+              )}
             </>
           }
           subtitle={
@@ -238,13 +273,20 @@ export function CatalystConnectionDetail({
               },
             ]
           : []),
-        ...(canDo("catalystlink", "view")
-          ? [{ value: "linked", label: "Linked" }]
+        ...(canLinks
+          ? [
+              {
+                value: "linked",
+                label: "Linked",
+                count: linked.data || undefined,
+              },
+            ]
           : []),
         { value: "runs", label: "Runs" },
         {
           value: "models",
           label: "Unmatched models",
+          count: models.data?.results.length || undefined,
         },
         { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
@@ -261,11 +303,14 @@ export function CatalystConnectionDetail({
             <CatalystReview
               id={conn.id}
               canChange={canDo("catalystchange", "change")}
+              rest={rest}
+              onRestShown={() => goRest(undefined)}
+              onDetails={() => setDetails(true)}
             />
           )}
         </DetailTab>
       )}
-      {canDo("catalystlink", "view") && (
+      {canLinks && (
         <DetailTab value="linked">
           {setupFirst || <CatalystLinksPanel id={conn.id} />}
         </DetailTab>
@@ -284,6 +329,13 @@ export function CatalystConnectionDetail({
       <DetailTab value="history">
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={conn.id} />
       </DetailTab>
+      {details && accepting && (
+        <AcceptingDialog
+          run={accepting}
+          onClose={() => setDetails(false)}
+          onShow={goRest}
+        />
+      )}
       {editing && (
         <CatalystConnectionDialog connection={conn} onOpenChange={setEditing} />
       )}

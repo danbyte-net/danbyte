@@ -71,7 +71,7 @@ def waiting_for(run) -> str:
 def run_json(run, request=None) -> dict:
     files = run.files_until is None or run.files_until > timezone.now()
     mine = request is None or run.user_id == request.user.pk
-    failed = run.counts.get("failed", 0) or run.counts.get("skipped", 0)
+    failed = any(run.counts.get(k) for k in ("failed", "skipped", "needs_choice"))
     return {
         "id": str(run.pk),
         "url": f"/api/background-runs/{run.pk}/",

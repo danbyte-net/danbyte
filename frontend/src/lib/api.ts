@@ -19820,6 +19820,27 @@ export interface CatalystBulkResult {
   left: string[]
 }
 
+/** GET /api/catalyst-connections/<id>/accepting/: an accept that runs by
+ * itself, as anybody who sees the review list may see it. */
+export interface CatalystAccepting extends Pick<
+  BackgroundRun,
+  | "id"
+  | "state"
+  | "waiting"
+  | "done"
+  | "counts"
+  | "detail"
+  | "cancelling"
+  | "started_by"
+  | "mine"
+  | "created_at"
+  | "started_at"
+  | "finished_at"
+> {
+  total: number
+  may_stop: boolean
+}
+
 export interface CatalystLink {
   id: string
   connection: string
@@ -19827,6 +19848,12 @@ export interface CatalystLink {
   name: string
   member: number
   device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  device_type: { id: string; name: string } | null
+  role: { id: string; name: string; color: string; icon: string } | null
+  stack: { id: string; name: string } | null
+  /** Whether Catalyst Center reached it; "" when it does not say. */
+  reachable: "yes" | "no" | ""
   matched_by: string
   matched_by_display: string
   last_seen_at: string | null
