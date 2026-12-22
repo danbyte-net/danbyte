@@ -109,6 +109,7 @@ export function ConnectionResults({
             </Button>
           )}
           <Button
+            writes="POST /api/compliance/run/"
             size="sm"
             variant="outline"
             onClick={start}

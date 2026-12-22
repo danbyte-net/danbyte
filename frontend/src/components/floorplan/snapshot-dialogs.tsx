@@ -267,7 +267,11 @@ export function SnapshotDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!ready || make.isPending}>
+            <Button
+              writes="POST /api/floor-plans/{}/snapshot/"
+              type="submit"
+              disabled={!ready || make.isPending}
+            >
               {make.isPending ? "Creating…" : "Create snapshot"}
             </Button>
           </div>
@@ -309,6 +313,7 @@ export function UnlinkViewDialog({
   const source = plan.snapshot?.source?.name ?? "its source"
   return (
     <ConfirmDialog
+      writes="POST /api/floor-plans/{}/unlink/"
       open={open}
       onOpenChange={onOpenChange}
       title={`Unlink ${plan.name}?`}

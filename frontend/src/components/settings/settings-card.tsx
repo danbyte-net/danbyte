@@ -1,3 +1,4 @@
+import { PageGate } from "@/components/change-sets/write-gate"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
@@ -176,52 +177,56 @@ export function SettingsCard({
             {inherit.overridden
               ? (inherit.labels?.on ?? "Overriding")
               : (inherit.labels?.off ?? "Using deployment default")}
-            <Switch
-              checked={inherit.overridden}
-              onCheckedChange={inherit.onChange}
-            />
+            <PageGate>
+              <Switch
+                checked={inherit.overridden}
+                onCheckedChange={inherit.onChange}
+              />
+            </PageGate>
           </label>
         )}
       </header>
 
-      {inheriting ? (
-        <div className="p-4 text-sm text-muted-foreground">
-          {inherit.summary}
-        </div>
-      ) : layout === "rows" ? (
-        <div className="divide-y divide-border">{children}</div>
-      ) : layout === "flush" ? (
-        <>{children}</>
-      ) : layout === "plain" ? (
-        <div className="p-4">{children}</div>
-      ) : (
-        <div className="grid gap-3 p-4">{children}</div>
-      )}
+      <PageGate className="block">
+        {inheriting ? (
+          <div className="p-4 text-sm text-muted-foreground">
+            {inherit.summary}
+          </div>
+        ) : layout === "rows" ? (
+          <div className="divide-y divide-border">{children}</div>
+        ) : layout === "flush" ? (
+          <>{children}</>
+        ) : layout === "plain" ? (
+          <div className="p-4">{children}</div>
+        ) : (
+          <div className="grid gap-3 p-4">{children}</div>
+        )}
 
-      {(onSave || footer) && (
-        <footer className="flex items-center gap-2 border-t border-border px-4 py-2.5">
-          {footer}
-          {onSave && (
-            <>
-              {dirty && (
-                <span className="text-[11px] text-muted-foreground">
-                  Unsaved changes
-                </span>
-              )}
-              <Button
-                size="sm"
-                className="ml-auto"
-                disabled={!dirty || saving}
-                onClick={onSave}
-              >
-                {saving
-                  ? "Saving…"
-                  : (saveLabel ?? `Save ${title.toLowerCase()}`)}
-              </Button>
-            </>
-          )}
-        </footer>
-      )}
+        {(onSave || footer) && (
+          <footer className="flex items-center gap-2 border-t border-border px-4 py-2.5">
+            {footer}
+            {onSave && (
+              <>
+                {dirty && (
+                  <span className="text-[11px] text-muted-foreground">
+                    Unsaved changes
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  className="ml-auto"
+                  disabled={!dirty || saving}
+                  onClick={onSave}
+                >
+                  {saving
+                    ? "Saving…"
+                    : (saveLabel ?? `Save ${title.toLowerCase()}`)}
+                </Button>
+              </>
+            )}
+          </footer>
+        )}
+      </PageGate>
     </section>
   )
 }

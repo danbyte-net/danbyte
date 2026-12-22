@@ -286,6 +286,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
         cell: ({ row }) => (
           <span className="flex justify-end gap-1">
             <Button
+              writes="POST /api/virt-changes/{}/{}/"
               size="sm"
               variant={
                 DESTRUCTIVE.includes(row.original.kind)
@@ -307,6 +308,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
               {ACCEPT_LABEL[row.original.kind]}
             </Button>
             <Button
+              writes="POST /api/virt-changes/{}/{}/"
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-xs"
@@ -367,6 +369,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/virt-changes/{}/{}/"
               variant={
                 confirm && OVERWRITES.includes(confirm.kind)
                   ? "default"

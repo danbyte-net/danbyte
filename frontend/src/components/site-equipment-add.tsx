@@ -181,12 +181,17 @@ export function AddPlannedDialog({
             </div>
             {blocked ? (
               <div className="flex justify-end">
-                <Button type="submit" variant="outline">
+                <Button
+                  writes="POST /api/sites/{}/equipment/add/"
+                  type="submit"
+                  variant="outline"
+                >
                   Back
                 </Button>
               </div>
             ) : (
               <FormFooter
+                writes="POST /api/sites/{}/equipment/add/"
                 onCancel={() => setPreview(null)}
                 cancelLabel="Back"
                 submitting={add.isPending}
@@ -315,6 +320,7 @@ export function AddPlannedDialog({
               </Field>
             </div>
             <FormFooter
+              writes="POST /api/sites/{}/equipment/add/"
               onCancel={onClose}
               submitting={check.isPending}
               submitLabel="Preview"

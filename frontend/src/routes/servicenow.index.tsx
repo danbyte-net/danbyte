@@ -55,6 +55,7 @@ export function ServiceNowPage() {
             const testing = isPending && testingId === r.id
             return (
               <Button
+                writes="POST /api/servicenow-connections/{}/test/"
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs"

@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -105,12 +106,14 @@ export function ScanExemptField({
   if (!draft.show) return null
   return (
     <div className="flex flex-col gap-1">
-      <FormCheckbox
-        label="Do not scan"
-        checked={draft.value}
-        onChange={draft.setValue}
-        info="Built-in discovery never contacts it, whatever a profile's scope says. A prefix covers every address inside it."
-      />
+      <WriteGate writes="POST /api/discovery/exempt/">
+        <FormCheckbox
+          label="Do not scan"
+          checked={draft.value}
+          onChange={draft.setValue}
+          info="Built-in discovery never contacts it, whatever a profile's scope says. A prefix covers every address inside it."
+        />
+      </WriteGate>
       {via && <ExemptThrough via={via} />}
     </div>
   )

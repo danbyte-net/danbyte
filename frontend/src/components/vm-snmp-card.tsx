@@ -192,6 +192,7 @@ export function VmSnmpCard({ vmId }: { vmId: string }) {
 
   const PollButton = canPoll && (
     <Button
+      writes="POST /api/monitoring/virtual-machines/{}/snmp-poll/"
       size="sm"
       variant="outline"
       disabled={poll.isPending}

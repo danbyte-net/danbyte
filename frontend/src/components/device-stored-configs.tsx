@@ -115,7 +115,12 @@ function StoredConfigs({
       count={rows.length || undefined}
       actions={
         canAdd && (
-          <Button size="sm" variant="outline" onClick={() => setAdding("new")}>
+          <Button
+            writes="POST /api/devices/{}/stored-configs/"
+            size="sm"
+            variant="outline"
+            onClick={() => setAdding("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> Add config
           </Button>
         )
@@ -540,6 +545,7 @@ function AddConfigDialog({
             error={fieldErrors.note}
           />
           <FormFooter
+            writes="POST /api/devices/{}/stored-configs/"
             onCancel={onClose}
             submitting={save.isPending}
             submitLabel="Save"

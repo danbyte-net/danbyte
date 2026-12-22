@@ -90,6 +90,7 @@ export function BlueprintsPage() {
           {canAdd && <ImportBlueprintButton />}
           {canAdd && (
             <Button
+              writes="POST /api/blueprints/capture/"
               size="sm"
               variant="outline"
               onClick={() => setCapturing(true)}

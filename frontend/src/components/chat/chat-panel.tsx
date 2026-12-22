@@ -320,6 +320,7 @@ function HistoryList({
                   </div>
                 </button>
                 <Button
+                  writes="DELETE /api/assistant/conversations/{}/"
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Delete conversation"
@@ -331,6 +332,7 @@ function HistoryList({
             ))}
           </ul>
           <Button
+            writes="DELETE /api/assistant/conversations/"
             variant="outline"
             size="sm"
             className="mt-3"

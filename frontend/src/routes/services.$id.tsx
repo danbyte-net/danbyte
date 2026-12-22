@@ -335,7 +335,13 @@ function MonitorButton({
 }) {
   const disabled = pending || busy || !!disabledReason
   const btn = (
-    <Button variant="outline" size="sm" onClick={onClick} disabled={disabled}>
+    <Button
+      writes="POST /api/services/{}/monitor/"
+      variant="outline"
+      size="sm"
+      onClick={onClick}
+      disabled={disabled}
+    >
       <Activity className="h-3.5 w-3.5" />
       {pending ? "Monitoring…" : "Monitor"}
     </Button>

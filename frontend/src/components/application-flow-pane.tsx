@@ -450,6 +450,7 @@ export function ApplicationFlowDialog({
               <span className="ml-auto flex gap-2">
                 {flow.overridden_fields.length > 0 && (
                   <Button
+                    writes="POST /api/application-flows/{}/{}/"
                     type="button"
                     size="sm"
                     variant="outline"
@@ -460,6 +461,7 @@ export function ApplicationFlowDialog({
                   </Button>
                 )}
                 <Button
+                  writes="POST /api/application-flows/{}/{}/"
                   type="button"
                   size="sm"
                   variant="outline"

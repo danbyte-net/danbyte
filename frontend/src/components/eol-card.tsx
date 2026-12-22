@@ -127,11 +127,17 @@ export function EolCard({
       <KvCard title="End of life" rows={rows} />
       {canEdit && (
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Button
+            writes="PUT /api/eol/platforms/{}/"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen(true)}
+          >
             <Pencil className="h-3.5 w-3.5" /> {mapped ? "Change" : "Map"}
           </Button>
           {mapped && (
             <Button
+              writes="DELETE /api/eol/platforms/{}/"
               variant="ghost"
               size="sm"
               disabled={unmap.isPending}
@@ -252,6 +258,7 @@ function EolMappingDialog({
             emptyText="No cycles."
           />
           <FormFooter
+            writes="PUT /api/eol/platforms/{}/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel="Save mapping"
@@ -433,13 +440,19 @@ export function ApplicationEolCard({
       )}
       <div className="flex flex-wrap gap-2">
         {canEdit && (
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Button
+            writes="PUT /api/eol/platforms/{}/"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen(true)}
+          >
             <Pencil className="h-3.5 w-3.5" />
             {mapped ? "Change product" : "Map"}
           </Button>
         )}
         {canEdit && mapped && (
           <Button
+            writes="DELETE /api/applications/{}/eol/"
             variant="ghost"
             size="sm"
             disabled={unmap.isPending}
@@ -451,6 +464,7 @@ export function ApplicationEolCard({
         )}
         {canManageDeployment && mapped && !d?.custom && (
           <Button
+            writes="POST /api/eol/refresh/"
             variant="ghost"
             size="sm"
             disabled={refresh.isPending}
@@ -694,6 +708,7 @@ function ApplicationEolDialog({
             emptyText="No products - refresh or import the catalog."
           />
           <FormFooter
+            writes="PUT /api/applications/{}/eol/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel="Save mapping"

@@ -59,6 +59,7 @@ export function DeviceLocateButton({
     if (!canChange) return null
     return (
       <Button
+        writes="POST /api/devices/{}/locate/"
         variant="outline"
         size="sm"
         disabled={set.isPending}
@@ -91,10 +92,16 @@ export function DeviceLocateButton({
         {canChange && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => set.mutate(true)}>
+            <DropdownMenuItem
+              writes="POST /api/devices/{}/locate/"
+              onSelect={() => set.mutate(true)}
+            >
               <RefreshCw className="h-3.5 w-3.5" /> Renew 30 min
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => set.mutate(false)}>
+            <DropdownMenuItem
+              writes="POST /api/devices/{}/locate/"
+              onSelect={() => set.mutate(false)}
+            >
               <LightbulbOff className="h-3.5 w-3.5" /> Locate off
             </DropdownMenuItem>
           </>

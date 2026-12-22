@@ -336,6 +336,7 @@ function SourceDetailPage() {
       actions={
         <>
           <Button
+            writes="POST /api/virtualization-sources/{}/test/"
             variant="outline"
             size="sm"
             disabled={test.isPending}
@@ -346,6 +347,7 @@ function SourceDetailPage() {
           </Button>
           {canDo("virtualizationsource", "change") && (
             <Button
+              writes="POST /api/virtualization-sources/{}/sync/"
               size="sm"
               disabled={syncNow.isPending}
               onClick={() => syncNow.mutate()}
@@ -846,6 +848,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         enableHiding: false,
         cell: ({ row }) => (
           <RowActions
+            removes="DELETE /api/virt-placement-rules/{}/"
             onEdit={canEdit ? () => startEdit(row.original) : undefined}
             onDelete={canEdit ? () => del.mutate(row.original) : undefined}
             deleteLabel="Remove"
@@ -966,7 +969,11 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
             />
           </div>
           <div className="flex items-center gap-2">
-            <Button disabled={!canSave} onClick={() => save.mutate()}>
+            <Button
+              writes="POST /api/virt-placement-rules/"
+              disabled={!canSave}
+              onClick={() => save.mutate()}
+            >
               {save.isPending
                 ? "Saving…"
                 : editingId

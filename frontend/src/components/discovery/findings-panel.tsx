@@ -46,10 +46,12 @@ type Scope = { run?: string; profile?: string }
 function RowAction({
   label,
   disabled,
+  writes,
   onClick,
   children,
 }: {
   label: string
+  writes: string
   disabled?: boolean
   onClick: () => void
   children: React.ReactNode
@@ -58,6 +60,7 @@ function RowAction({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          writes={writes}
           size="icon"
           variant="ghost"
           className="size-7"
@@ -188,6 +191,7 @@ export function FindingsPanel({
             <span className="flex justify-end gap-0.5">
               {!f.ignored && (
                 <RowAction
+                  writes="POST /api/vulnerabilities/mappings/bulk-create/"
                   label="Accept"
                   disabled={busy}
                   onClick={() => accept.mutate([f])}
@@ -196,6 +200,7 @@ export function FindingsPanel({
                 </RowAction>
               )}
               <RowAction
+                writes="POST /api/discovery/findings/ignore/"
                 label={f.ignored ? "Show" : "Ignore"}
                 disabled={busy}
                 onClick={() => ignore.mutate({ rows: [f], on: !f.ignored })}
@@ -227,6 +232,7 @@ export function FindingsPanel({
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            writes="POST /api/discovery/findings/accept/"
             size="sm"
             disabled={!sameKind || !openRows.length || busy || !may(sameKind)}
             onClick={() => accept.mutate(openRows)}
@@ -238,6 +244,7 @@ export function FindingsPanel({
                 : "Accept"}
           </Button>
           <Button
+            writes="POST /api/discovery/findings/ignore/"
             size="sm"
             variant="outline"
             disabled={!n || busy || [...kinds].some((k) => !may(k))}

@@ -25,6 +25,7 @@ export function DeployBlueprintButton({
       <OutsideSet what="Blueprint deployments">
         {(blocked) => (
           <Button
+            writes="POST /api/blueprints/{}/stage/"
             disabled={blocked}
             size="sm"
             variant={variant}

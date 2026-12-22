@@ -179,6 +179,7 @@ function BulkInterfacesPage() {
             Cancel
           </Button>
           <Button
+            writes="POST /api/interfaces/bulk-create/"
             type="submit"
             disabled={mutation.isPending || !deviceId || names.length === 0}
           >

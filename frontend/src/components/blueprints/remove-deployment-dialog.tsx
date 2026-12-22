@@ -132,6 +132,7 @@ function Body({ d, onClose }: { d: BlueprintDeployment; onClose: () => void }) {
           Cancel
         </Button>
         <Button
+          writes="POST /api/blueprint-deployments/{}/remove/"
           variant="destructive"
           disabled={!r?.ok || review.isFetching || remove.isPending}
           onClick={() => {

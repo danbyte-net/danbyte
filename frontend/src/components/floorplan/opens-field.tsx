@@ -295,6 +295,7 @@ export function BackLabelDeleteDialog({
             Keep it
           </Button>
           <Button
+            writes="POST /api/floor-plans/{}/back-link/"
             variant="destructive"
             disabled={back.isPending}
             onClick={() => {
@@ -383,6 +384,7 @@ export function OpensEditor({
       : null
   const toggle = (
     <Switch
+      writes="POST /api/floor-plans/{}/back-link/"
       id={`back-${shape.id}`}
       checked={!!bl}
       disabled={!!switchTip || back.isPending}
@@ -474,6 +476,7 @@ export function OpensEditor({
         </div>
       )}
       <ConfirmDialog
+        writes="POST /api/floor-plans/{}/back-link/"
         open={pending !== null}
         onOpenChange={(o) => !o && setPending(null)}
         title={

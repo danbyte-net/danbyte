@@ -87,8 +87,7 @@ export function DeviceTypeSyncDialog({
   // Poll while the run is in flight; stop as soon as it settles.
   const run = useQuery({
     queryKey: ["device-type-sync-run", runId],
-    queryFn: () =>
-      api<Run>(`/api/device-types/import-runs/${runId}/`),
+    queryFn: () => api<Run>(`/api/device-types/import-runs/${runId}/`),
     enabled: !!runId,
     refetchInterval: (q) => {
       const s = q.state.data?.status
@@ -135,8 +134,8 @@ export function DeviceTypeSyncDialog({
         <DialogHeader>
           <DialogTitle>Sync devices from {name}</DialogTitle>
           <DialogDescription>
-            Adds the components this type defines to every device built from
-            it. Devices already matching are left alone.
+            Adds the components this type defines to every device built from it.
+            Devices already matching are left alone.
           </DialogDescription>
         </DialogHeader>
 
@@ -201,8 +200,8 @@ export function DeviceTypeSyncDialog({
                 : "This edits every device of this type"}
             </p>
             <p className="text-[13px]">
-              <span className="num font-medium">{t?.changing ?? 0}</span>{" "}
-              device{t?.changing === 1 ? "" : "s"} will be brought in line with{" "}
+              <span className="num font-medium">{t?.changing ?? 0}</span> device
+              {t?.changing === 1 ? "" : "s"} will be brought in line with{" "}
               <span className="font-medium">{name}</span>.
             </p>
             {removeExtra && (
@@ -313,6 +312,7 @@ export function DeviceTypeSyncDialog({
           )}
           {confirming && !runId && (
             <Button
+              writes="POST /api/device-types/{}/sync-devices/"
               variant={removeExtra ? "destructive" : "default"}
               disabled={start.isPending}
               onClick={() => start.mutate()}
@@ -344,7 +344,12 @@ export function SyncDevicesButton({
   if (!deviceCount) return null
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/device-types/{}/sync-devices/"
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+      >
         <RefreshCw className="h-3.5 w-3.5" /> Sync devices
       </Button>
       <DeviceTypeSyncDialog

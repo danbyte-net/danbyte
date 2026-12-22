@@ -161,6 +161,7 @@ export function DeviceRedfishCard({ deviceId }: { deviceId: string }) {
       actions={
         canWrite && configured ? (
           <Button
+            writes="POST /api/monitoring/devices/{}/redfish-poll/"
             size="sm"
             variant="outline"
             onClick={() => poll.mutate()}
@@ -269,6 +270,7 @@ export function DeviceRedfishCard({ deviceId }: { deviceId: string }) {
             />
             <div>
               <Button
+                writes="PUT /api/monitoring/devices/{}/redfish/"
                 size="sm"
                 onClick={() => save.mutate()}
                 disabled={!host.trim() || save.isPending}

@@ -128,6 +128,7 @@ function useRulePack(key: string, onDone?: () => void) {
     save,
     submit: (
       <Button
+        writes="POST /api/compliance/packs/{}/"
         disabled={save.isPending || (!picked.size && !updates)}
         onClick={() => save.mutate()}
       >

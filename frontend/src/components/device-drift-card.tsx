@@ -225,6 +225,7 @@ export function DeviceDriftCard({ deviceId }: { deviceId: string }) {
             )}
             {canAccept && (
               <Button
+                writes="POST /api/monitoring/devices/{}/snmp/reconcile/"
                 size="icon"
                 variant="ghost"
                 className="h-7 w-7 text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
@@ -263,6 +264,7 @@ export function DeviceDriftCard({ deviceId }: { deviceId: string }) {
       actions={
         canApply && (
           <Button
+            writes="POST /api/monitoring/devices/{}/snmp/sync/"
             size="sm"
             variant="outline"
             disabled={busy}
@@ -348,6 +350,7 @@ function LinkInterfaceButton({
     <Popover open={open} onOpenChange={setOpen} modal>
       <PopoverTrigger asChild>
         <Button
+          writes="POST /api/monitoring/devices/{}/snmp/link-interface/"
           size="sm"
           variant="outline"
           className="h-7"

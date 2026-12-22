@@ -87,6 +87,7 @@ export function BulkFlagActions({
         return (
           <Button
             key={w.label}
+            writes={`POST ${endpoint}bulk-update/`}
             size="sm"
             variant="ghost"
             className="h-7 px-2"

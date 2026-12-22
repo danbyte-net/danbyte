@@ -22,10 +22,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { cardAnchor } from "@/components/settings/settings-card"
-import {
-  ToggleCard,
-  ToggleCardGrid,
-} from "@/components/settings/toggle-card"
+import { ToggleCard, ToggleCardGrid } from "@/components/settings/toggle-card"
 
 /**
  * Installed plugins, as switchable cards on the Integrations page.
@@ -259,6 +256,7 @@ function UploadPlugin({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
         }}
       />
       <Button
+        writes="POST /api/plugins/upload/"
         variant="outline"
         size="sm"
         disabled={upload.isPending}
@@ -298,6 +296,7 @@ export function ConfirmButton({
     <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button
+          writes="POST /api/plugins/apply/"
           size="sm"
           variant={destructive ? "ghost" : "outline"}
           className={destructive ? "text-destructive" : undefined}

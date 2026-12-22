@@ -158,6 +158,7 @@ export function ScriptSettingsPanel({
               {script.trusted ? "Trusted" : "Sandboxed"}
             </Badge>
             <Button
+              writes="POST /api/scripts/{}/trust/"
               size="sm"
               variant="outline"
               onClick={() => trust.mutate(!script.trusted)}

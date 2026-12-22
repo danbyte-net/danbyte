@@ -462,6 +462,7 @@ export function AssignedObjects({
                 extra: canReapply
                   ? (a) => (
                       <Button
+                        writes="POST /api/device-profile-assignments/{}/reapply/"
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7 text-muted-foreground hover:text-foreground"

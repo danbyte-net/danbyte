@@ -217,6 +217,7 @@ function MapLayer({
           <div className="flex flex-wrap items-center gap-2">
             {plan.geo && (
               <Button
+                writes="POST /api/floor-plans/{}/map/"
                 variant="outline"
                 size="sm"
                 disabled={!!busy}
@@ -227,6 +228,7 @@ function MapLayer({
             )}
             {plan.geo && (
               <Button
+                writes="POST /api/floor-plans/{}/map/"
                 variant="outline"
                 size="sm"
                 disabled={!!busy}
@@ -254,7 +256,12 @@ function MapLayer({
         </>
       ) : (
         <div>
-          <Button variant="outline" size="sm" onClick={() => setPick(true)}>
+          <Button
+            writes="POST /api/floor-plans/{}/map/"
+            variant="outline"
+            size="sm"
+            onClick={() => setPick(true)}
+          >
             From site map…
           </Button>
         </div>
@@ -267,6 +274,7 @@ function MapLayer({
         onOpenChange={setEditArea}
       />
       <ConfirmDialog
+        writes="DELETE /api/floor-plans/{}/map/"
         open={confirm}
         onOpenChange={setConfirm}
         title="Remove map"

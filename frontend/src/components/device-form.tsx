@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import {
   useEffect,
   useImperativeHandle,
@@ -1696,16 +1697,26 @@ export function DeviceForm({
       </FormColumns>
 
       {groupsDraft.show && (
-        <ApplicationGroupsField
-          value={groupsDraft.ids}
-          onChange={groupsDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/application-group-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <ApplicationGroupsField
+            value={groupsDraft.ids}
+            onChange={groupsDraft.setIds}
+          />
+        </WriteGate>
       )}
       {profilesDraft.show && (
-        <DeviceProfilesField
-          value={profilesDraft.ids}
-          onChange={profilesDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/device-profile-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <DeviceProfilesField
+            value={profilesDraft.ids}
+            onChange={profilesDraft.setIds}
+          />
+        </WriteGate>
       )}
 
       <Field label="Tags" error={fieldErrors.tag_ids}>
@@ -1730,6 +1741,7 @@ export function DeviceForm({
         />
       )}
       <FormFooter
+        writes={neighbor ? "POST /api/monitoring/neighbors/{}/add/" : undefined}
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={

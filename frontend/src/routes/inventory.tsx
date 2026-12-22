@@ -139,6 +139,7 @@ function InventoryItems({
             </span>
             <span className="h-4 w-px bg-border" />
             <Button
+              writes="POST /api/deliveries/send/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

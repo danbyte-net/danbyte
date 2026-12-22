@@ -88,6 +88,7 @@ export function ScriptCreateDialog({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
           <Button
+            writes="POST /api/scripts/"
             onClick={() => create.mutate()}
             disabled={create.isPending || !name.trim()}
           >
@@ -128,7 +129,10 @@ export function ScriptDeleteDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={() => item && remove.mutate(item)}>
+          <AlertDialogAction
+            writes="DELETE /api/scripts/{}/"
+            onClick={() => item && remove.mutate(item)}
+          >
             {remove.isPending ? "Deleting..." : "Delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -257,7 +261,11 @@ export function ScriptRunDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => start.mutate()} disabled={start.isPending}>
+          <Button
+            writes="POST /api/scripts/{}/run/"
+            onClick={() => start.mutate()}
+            disabled={start.isPending}
+          >
             {start.isPending ? "Starting..." : "Run"}
           </Button>
         </DialogFooter>

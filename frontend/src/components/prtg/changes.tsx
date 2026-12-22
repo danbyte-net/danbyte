@@ -368,6 +368,7 @@ export function PrtgChanges({
                   >
                     {canRun && (
                       <Button
+                        writes="POST /api/prtg/changes/{}/{}/"
                         size="sm"
                         variant={c.destructive ? "outline" : "default"}
                         disabled={act.isPending}
@@ -393,6 +394,7 @@ export function PrtgChanges({
                       )}
                     {status === "failed" ? (
                       <Button
+                        writes="POST /api/prtg/changes/{}/{}/"
                         size="sm"
                         variant="outline"
                         disabled={act.isPending}
@@ -446,6 +448,7 @@ export function PrtgChanges({
         canApply &&
         applicable.length > 0 && (
           <Button
+            writes="POST /api/prtg/changes/apply-all/"
             size="sm"
             variant="outline"
             disabled={applyAll.isPending}
@@ -531,6 +534,7 @@ export function PrtgChanges({
         />
       )}
       <ConfirmDialog
+        writes="POST /api/prtg/changes/apply-all/"
         open={confirmAll}
         onOpenChange={setConfirmAll}
         title={`Apply ${applicable.length} change${applicable.length === 1 ? "" : "s"}?`}
@@ -547,6 +551,7 @@ export function PrtgChanges({
         onConfirm={() => applyAll.mutate()}
       />
       <ConfirmDialog
+        writes="POST /api/prtg/changes/{}/{}/"
         open={confirmRemove !== null}
         onOpenChange={(o) => !o && setConfirmRemove(null)}
         title={confirmRemove?.kind_display ?? "Remove from PRTG"}
@@ -670,10 +675,17 @@ export function SelectionBar({
           {count} selected
         </span>
         <span className="h-4 w-px bg-border" />
-        <Button size="sm" className="h-7" disabled={busy} onClick={onApply}>
+        <Button
+          writes="POST /api/prtg/changes/apply-selected/"
+          size="sm"
+          className="h-7"
+          disabled={busy}
+          onClick={onApply}
+        >
           {applying ? "Applying…" : "Apply selected"}
         </Button>
         <Button
+          writes="POST /api/prtg/changes/dismiss-selected/"
           size="sm"
           variant="ghost"
           className="h-7"
@@ -1279,6 +1291,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
       {remote &&
         candidates.map((o) => (
           <Button
+            writes="POST /api/prtg/changes/{}/decide/"
             key={o.id}
             size="sm"
             variant="outline"
@@ -1290,6 +1303,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
         ))}
       {remotes.map((r) => (
         <Button
+          writes="POST /api/prtg/changes/{}/decide/"
           key={r.objid}
           size="sm"
           variant="outline"
@@ -1301,6 +1315,7 @@ function DecisionActions({ change: c }: { change: PrtgChange }) {
       ))}
       {c.decision?.can_create && (
         <Button
+          writes="POST /api/prtg/changes/{}/decide/"
           size="sm"
           variant="outline"
           disabled={busy}

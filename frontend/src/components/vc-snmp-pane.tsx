@@ -125,6 +125,7 @@ export function VcSnmpPane({ vcId }: { vcId: string }) {
         {canChange && (
           <span className="ml-auto flex items-center gap-1.5">
             <Button
+              writes="POST /api/monitoring/virtual-chassis/{}/snmp-poll/"
               size="sm"
               variant="outline"
               disabled={poll.isPending || !owner}
@@ -138,6 +139,7 @@ export function VcSnmpPane({ vcId }: { vcId: string }) {
               Poll stack
             </Button>
             <Button
+              writes="POST /api/monitoring/virtual-chassis/{}/snmp/sync/"
               size="sm"
               disabled={sync.isPending || !state}
               onClick={() => sync.mutate()}

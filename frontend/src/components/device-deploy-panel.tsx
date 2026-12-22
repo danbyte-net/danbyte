@@ -89,7 +89,10 @@ export function DeviceDeployPanel({
       <div className="space-y-3 rounded-lg border border-border p-4">
         <div className="flex flex-wrap items-center gap-2">
           <OutsideGate type="integrations.deployrun">
-            <Button onClick={() => setOpen(true)}>
+            <Button
+              writes="POST /api/devices/{}/deploy/"
+              onClick={() => setOpen(true)}
+            >
               <Rocket className="size-4" />
               Deploy
             </Button>

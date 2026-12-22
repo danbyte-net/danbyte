@@ -50,6 +50,7 @@ export function GroupDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/groups/{}/"
             variant="destructive"
             disabled={m.isPending || blocked}
             onClick={(e) => {

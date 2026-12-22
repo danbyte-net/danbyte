@@ -157,6 +157,7 @@ function SnmpSensorCatalogPage() {
         </span>
         <div className="ml-auto flex flex-wrap gap-1.5">
           <Button
+            writes="POST /api/monitoring/snmp-sensors/import/"
             size="sm"
             variant="outline"
             onClick={() => setImportOpen(true)}
@@ -171,7 +172,12 @@ function SnmpSensorCatalogPage() {
           >
             <Download className="h-3.5 w-3.5" /> Export pack
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/snmp-sensors/"
+            size="sm"
+            variant="outline"
+            onClick={() => setAdding(true)}
+          >
             Add sensor
           </Button>
         </div>
@@ -242,6 +248,7 @@ function SnmpSensorCatalogPage() {
                 )}
                 <span className="ml-auto flex shrink-0 items-center gap-1">
                   <Button
+                    writes="POST /api/monitoring/snmp-sensors/"
                     size="icon"
                     variant="ghost"
                     className="h-7 w-7"
@@ -253,6 +260,7 @@ function SnmpSensorCatalogPage() {
                   </Button>
                   <IconTip label="Edit">
                     <Button
+                      writes="POST /api/monitoring/snmp-sensors/"
                       size="icon"
                       variant="ghost"
                       className="h-7 w-7"
@@ -442,6 +450,7 @@ function ImportDialog({
             Close
           </Button>
           <Button
+            writes="POST /api/monitoring/snmp-sensors/import/"
             onClick={() => run.mutate()}
             disabled={!text.trim() || run.isPending}
           >

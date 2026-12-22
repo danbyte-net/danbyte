@@ -57,6 +57,7 @@ export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
           </span>
           <span className="h-4 w-px bg-border" />
           <Button
+            writes="POST /api/tenants/bulk-update/"
             size="sm"
             variant="ghost"
             className="h-7 px-2"
@@ -65,6 +66,7 @@ export function TenantBulkBar({ selected, onCleared }: TenantBulkBarProps) {
             <Pencil className="mr-1 h-3 w-3" /> Edit
           </Button>
           <Button
+            writes="POST /api/tenants/bulk-delete/"
             size="sm"
             variant="ghost"
             className="h-7 px-2 text-destructive hover:text-destructive"
@@ -190,7 +192,11 @@ function BulkEditDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={nothing || m.isPending} onClick={() => m.mutate()}>
+          <Button
+            writes="POST /api/tenants/bulk-update/"
+            disabled={nothing || m.isPending}
+            onClick={() => m.mutate()}
+          >
             {m.isPending ? "Saving…" : "Apply"}
           </Button>
         </DialogFooter>
@@ -268,6 +274,7 @@ function BulkDeleteConfirm({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="POST /api/tenants/bulk-delete/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

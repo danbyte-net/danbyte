@@ -247,6 +247,7 @@ function NetBoxImportPage() {
           </label>
           <div className="flex items-center gap-3">
             <Button
+              writes="POST /api/netbox-import/test/"
               variant="outline"
               onClick={() => testMut.mutate()}
               disabled={!ready || testMut.isPending}
@@ -330,6 +331,7 @@ function NetBoxImportPage() {
           </label>
           <div>
             <Button
+              writes="POST /api/netbox-import/"
               onClick={() => launch.mutate()}
               disabled={!ready || launch.isPending || !!running}
             >

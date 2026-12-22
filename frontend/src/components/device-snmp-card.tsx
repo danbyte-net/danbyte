@@ -310,6 +310,7 @@ export function DeviceSnmpCard({ deviceId }: { deviceId: string }) {
             />
             {canPoll && (
               <Button
+                writes="POST /api/monitoring/devices/{}/snmp-poll/"
                 size="sm"
                 variant="outline"
                 disabled={poll.isPending}

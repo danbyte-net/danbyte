@@ -465,7 +465,11 @@ export function AutomationTargetWizard() {
             <ArrowRight className="size-4" />
           </Button>
         ) : (
-          <Button onClick={() => create.mutate()} disabled={create.isPending}>
+          <Button
+            writes="POST /api/automation-targets/"
+            onClick={() => create.mutate()}
+            disabled={create.isPending}
+          >
             {create.isPending && <Spinner className="size-4" />}
             Create target
           </Button>

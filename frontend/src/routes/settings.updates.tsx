@@ -407,6 +407,7 @@ docker compose -f docker-compose.prod.yml up -d`}
             description="Blank uses the official Danbyte repo. Set a custom repo - a fork or private mirror - and a token for a private one."
             footer={
               <Button
+                writes="PUT /api/deployment/email/"
                 size="sm"
                 variant="outline"
                 disabled={save.isPending}
@@ -637,6 +638,7 @@ docker compose -f docker-compose.prod.yml up -d`}
             </p>
             <div className="flex items-center gap-3 border-t border-border pt-3">
               <Button
+                writes="POST /api/system/upgrade/cancel/"
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs"
@@ -732,6 +734,7 @@ docker compose -f docker-compose.prod.yml up -d`}
                 Cancel
               </Button>
               <Button
+                writes="POST /api/system/upgrade/"
                 size="sm"
                 // Also on isPending: this takes a database backup, migrates and
                 // restarts the service, and was re-firable by double-clicking.

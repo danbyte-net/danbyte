@@ -70,6 +70,7 @@ export function CatalystLinksPanel({ id }: { id: string }) {
         searchPlaceholder="Filter devices…"
       />
       <ConfirmDialog
+        writes="DELETE /api/catalyst-links/{}/"
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Unlink ${removing?.name ?? ""}?`}

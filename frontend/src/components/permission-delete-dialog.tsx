@@ -51,6 +51,7 @@ export function PermissionDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/object-permissions/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

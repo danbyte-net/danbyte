@@ -510,7 +510,10 @@ function Body({ device: d }: { device: Device }) {
           canAddIo) && (
           <>
             {canFollow && (
-              <DropdownMenuItem onSelect={() => setFollowing(true)}>
+              <DropdownMenuItem
+                writes="POST /api/discovery/follow/"
+                onSelect={() => setFollowing(true)}
+              >
                 <Waypoints className="h-3.5 w-3.5" /> Follow neighbours
               </DropdownMenuItem>
             )}
@@ -532,7 +535,10 @@ function Body({ device: d }: { device: Device }) {
                   <Truck className="h-3.5 w-3.5" /> Open delivery
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem onSelect={() => setSending(true)}>
+                <DropdownMenuItem
+                  writes="POST /api/deliveries/send/"
+                  onSelect={() => setSending(true)}
+                >
                   <Truck className="h-3.5 w-3.5" /> Send to site
                 </DropdownMenuItem>
               ))}
@@ -547,6 +553,7 @@ function Body({ device: d }: { device: Device }) {
               >
                 {(blocked) => (
                   <DropdownMenuItem
+                    writes="POST /api/devices/{}/sync-from-type/"
                     disabled={blocked}
                     onSelect={() => setSyncingType(true)}
                   >
@@ -2423,6 +2430,7 @@ function DeviceInterfacesPane({
             )}
             {canSync && (
               <Button
+                writes="POST /api/monitoring/devices/{}/snmp/sync/"
                 size="sm"
                 variant="outline"
                 disabled={sync.isPending}

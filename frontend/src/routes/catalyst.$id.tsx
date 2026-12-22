@@ -141,7 +141,12 @@ export function CatalystConnectionDetail({
   const setupFirst = !conn.setup_at && (
     <EmptyState title="Set up the import first">
       {canChange && (
-        <Button size="sm" className="mt-2" onClick={() => setImporting(true)}>
+        <Button
+          writes="PUT /api/catalyst-connections/{}/setup/"
+          size="sm"
+          className="mt-2"
+          onClick={() => setImporting(true)}
+        >
           <ListChecks className="h-3.5 w-3.5" /> Set up import
         </Button>
       )}
@@ -159,6 +164,7 @@ export function CatalystConnectionDetail({
           <>
             {conn.setup_at && (
               <Button
+                writes="POST /api/catalyst-connections/{}/sync/"
                 size="sm"
                 disabled={syncing || !conn.enabled}
                 onClick={() => sync.mutate()}
@@ -168,6 +174,7 @@ export function CatalystConnectionDetail({
               </Button>
             )}
             <Button
+              writes="PUT /api/catalyst-connections/{}/setup/"
               variant={conn.setup_at ? "outline" : "default"}
               size="sm"
               onClick={() => setImporting(true)}
@@ -175,6 +182,7 @@ export function CatalystConnectionDetail({
               <ListChecks className="h-3.5 w-3.5" /> Import setup
             </Button>
             <Button
+              writes="POST /api/catalyst-connections/{}/test/"
               variant="outline"
               size="sm"
               disabled={test.isPending}

@@ -207,6 +207,7 @@ export function ZabbixAdoptionRules({
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/zabbix/adoption-rules/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this rule?"

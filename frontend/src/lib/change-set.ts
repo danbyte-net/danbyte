@@ -29,6 +29,19 @@ let made = new Map<string, string>()
 let types: ReadonlySet<string> | null = null
 /** Per type it doesn't take, the server's reason. */
 let refused: Readonly<Record<string, string>> = {}
+/** What the server says of each write (planning/change_set_writes.py). */
+export interface WriteRules {
+  /** Each list endpoint and the type behind it. */
+  lists: Record<string, string>
+  /** Those that also collect a create of many. */
+  many: string[]
+  /** Bulk deletes that are not the list's own, and refused. */
+  apart: string[]
+  /** Patterns of writes that are the person's own, or only ask. */
+  free: string[]
+  at_once: string
+}
+let rules: (Omit<WriteRules, "free"> & { free: RegExp[] }) | null = null
 let lastCollected = 0
 /** The change a form just added, until the app has moved on to it. */
 let landing: string | null = null
@@ -102,10 +115,14 @@ export function useCollectable(): ReadonlySet<string> | null {
 
 export function setCollectable(
   labels: string[],
-  reasons: Record<string, string> = {}
+  reasons: Record<string, string> = {},
+  writes?: WriteRules
 ): void {
   types = new Set(labels)
   refused = reasons
+  rules = writes
+    ? { ...writes, free: writes.free.map((f) => new RegExp(f)) }
+    : null
   listeners.forEach((l) => l())
 }
 
@@ -143,7 +160,7 @@ export function justCollected(): boolean {
 
 /** Pages that only save what a change set never takes. */
 const NEVER =
-  /^\/(settings|users|groups|permissions|jobs|scripts|plugins)(\/|$)/
+  /^\/(settings(?!\/preferences)|users|groups|permissions|jobs|scripts|plugins|agent-access|monitoring-engines|setup)(\/|$)/
 
 const TYPE_OF_PAGE = new Map([
   ...Object.entries(OBJECT_DETAIL_ROUTES).map(
@@ -185,7 +202,7 @@ export function pageCollects(
   pathname: string,
   takes: ReadonlySet<string>
 ): boolean {
-  if (NEVER.test(pathname) || pathname.endsWith("/bulk-edit")) return false
+  if (NEVER.test(pathname) || /\/bulk(-edit)?$/.test(pathname)) return false
   const label = typeOfPage(pathname)
   return label ? takes.has(label) : !FORM.test(pathname)
 }
@@ -211,9 +228,48 @@ export function whyOutside(label: string): string | null {
   return refused[label] ?? REASON
 }
 
+/** Why a write can't go into the set this tab works in, or null. `write` is
+ * the request, its ids left open: "POST /api/devices/{}/sync-from-type/". */
+export function whyWrite(write: string): string | null {
+  if (!current || !types || !rules) return null
+  return refusedWrite(write, types, refused, rules)
+}
+
+/** The server's decision, from its own rules. */
+export function refusedWrite(
+  write: string,
+  takes: ReadonlySet<string>,
+  reasons: Readonly<Record<string, string>>,
+  r: Omit<WriteRules, "free"> & { free: RegExp[] }
+): string | null {
+  const [method, asked] = write.split(" ")
+  const path = asked.split("?")[0].replaceAll("{}", NO_ID)
+  if (r.free.some((f) => f.test(path))) return null
+  // Lists nest: the longest prefix is the one.
+  let base = ""
+  for (let end = path.length; !base && end > 0;) {
+    end = path.lastIndexOf("/", end - 1)
+    if (path.slice(0, end + 1) in r.lists) base = path.slice(0, end + 1)
+  }
+  if (!base) return r.at_once
+  const label = r.lists[base]
+  if (!takes.has(label)) return reasons[label] ?? r.at_once
+  const rest = path.slice(base.length)
+  const ok =
+    method === "POST"
+      ? rest === "" ||
+        (rest === "bulk-delete/" && !r.apart.includes(path)) ||
+        (rest === "bulk-create/" && r.many.includes(base))
+      : /^[^/]+\/$/.test(rest)
+  return ok ? null : r.at_once
+}
+const NO_ID = "00000000-0000-0000-0000-000000000000"
+
 /** The same for what a page saves. */
 export function whyPageOutside(pathname: string): string | null {
   if (!current || !types || pageCollects(pathname, types)) return null
+  if (/\/bulk(-edit)?$/.test(pathname))
+    return "Bulk edits can’t go into a change set yet"
   const label = typeOfPage(pathname)
   return (label && whyOutside(label)) ?? REASON
 }

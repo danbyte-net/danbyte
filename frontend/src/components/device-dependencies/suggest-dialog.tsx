@@ -177,7 +177,12 @@ export function SuggestDependenciesDialog({
             onChange={setLldp}
             className="items-center pb-2"
           />
-          <Button type="submit" size="sm" disabled={!core || find.isPending}>
+          <Button
+            writes="POST /api/device-dependencies/suggest/"
+            type="submit"
+            size="sm"
+            disabled={!core || find.isPending}
+          >
             {find.isPending ? "Finding…" : "Find"}
           </Button>
         </form>
@@ -214,6 +219,7 @@ export function SuggestDependenciesDialog({
                 Close
               </Button>
               <Button
+                writes="POST /api/device-dependencies/suggest/confirm/"
                 size="sm"
                 disabled={selected.length === 0 || create.isPending}
                 onClick={() => create.mutate(selected)}

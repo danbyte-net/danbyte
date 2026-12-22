@@ -262,6 +262,7 @@ function Body({ run: r }: { run: InventoryRun }) {
           )}
           {follow && canScan && isRunActive(r.status) && (
             <Button
+              writes="POST /api/discovery/runs/{}/cancel/"
               size="sm"
               variant="outline"
               disabled={cancel.isPending}

@@ -269,6 +269,7 @@ function CurrentConfig({
             {q.isFetching ? "Reloading…" : "Reload"}
           </Button>
           <Button
+            writes="POST /api/oxidized/{}/{}/fetch-now/"
             size="sm"
             variant="outline"
             disabled={fetchNow.isPending}

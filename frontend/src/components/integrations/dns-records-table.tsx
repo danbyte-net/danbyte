@@ -271,6 +271,7 @@ export function DnsRecordsTable({
         cell: ({ row }) =>
           row.original.ip_address ? null : (
             <Button
+              writes="POST /api/dns-records/{}/import/"
               size="sm"
               variant="outline"
               className="h-7 px-2 text-xs"
@@ -362,6 +363,7 @@ export function DnsRecordsTable({
             </span>
             <span className="h-4 w-px bg-border" />
             <Button
+              writes="POST /api/dns-records/import_unmatched/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

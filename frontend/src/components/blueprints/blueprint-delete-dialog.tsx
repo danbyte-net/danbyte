@@ -54,6 +54,7 @@ export function BlueprintDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/blueprints/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

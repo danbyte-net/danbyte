@@ -111,6 +111,7 @@ export function TemplatesList() {
       header: "",
       cell: ({ row }) => (
         <RowActions
+          edits="POST /api/monitoring/templates/"
           onEdit={() => setEditing(row.original)}
           onDelete={() => setDeleting(row.original)}
         />
@@ -129,7 +130,11 @@ export function TemplatesList() {
         placeholder: "Name or type…",
       }}
       actions={
-        <Button size="sm" onClick={() => setCreating(true)}>
+        <Button
+          writes="POST /api/monitoring/templates/"
+          size="sm"
+          onClick={() => setCreating(true)}
+        >
           Add template
         </Button>
       }
@@ -201,6 +206,7 @@ function DeleteTemplate({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/monitoring/templates/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

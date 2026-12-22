@@ -79,6 +79,7 @@ function ScriptRunPage() {
       actions={
         isRunActive(run.status) ? (
           <Button
+            writes="POST /api/scripts/runs/{}/cancel/"
             size="sm"
             variant="outline"
             onClick={() => cancel.mutate()}

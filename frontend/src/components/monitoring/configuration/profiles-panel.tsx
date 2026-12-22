@@ -164,7 +164,11 @@ export function ProfilesPanel() {
               onChange={setSelected}
             />
             <DialogFooter>
-              <Button type="submit" disabled={create.isPending}>
+              <Button
+                writes="POST /api/monitoring/profiles/"
+                type="submit"
+                disabled={create.isPending}
+              >
                 Create profile
               </Button>
             </DialogFooter>

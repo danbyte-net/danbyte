@@ -335,6 +335,7 @@ export function SendToSiteDialog({
             </div>
           )}
           <FormFooter
+            writes="POST /api/deliveries/send/"
             onCancel={onClose}
             secondary={
               result && (

@@ -137,6 +137,7 @@ function SitesList({ viewSwitch }: { viewSwitch: ReactNode }) {
           <AvailabilityFramePicker value={sla.frame} onChange={sla.setFrame} />
           {maySetUp && allRows.length > 0 && (
             <Button
+              writes="POST /api/rbac/site-access/"
               size="sm"
               variant="outline"
               onClick={() => setLocalIt(true)}

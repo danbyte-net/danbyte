@@ -193,6 +193,7 @@ function Body({ cert }: { cert: Certificate }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificates/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}
@@ -276,6 +277,7 @@ function EditMetadataDialog({
             Cancel
           </Button>
           <Button
+            writes="PATCH /api/monitoring/certificates/{}/"
             type="button"
             disabled={save.isPending}
             onClick={() => save.mutate()}
@@ -598,6 +600,7 @@ function AssignmentsTab({ cert }: { cert: Certificate }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificate-assignments/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}

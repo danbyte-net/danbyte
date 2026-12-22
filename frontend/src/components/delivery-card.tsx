@@ -66,6 +66,7 @@ export function IncomingDeliveriesCard() {
           </Link>
         </div>
         <Button
+          writes="POST /api/deliveries/card/close/"
           size="icon"
           variant="ghost"
           className="h-6 w-6"
