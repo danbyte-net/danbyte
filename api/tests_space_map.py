@@ -551,12 +551,35 @@ class LabelTests(SpaceMapCase):
         rows = self._get(self.root)["rows"]
         c24 = _cells(rows, 24)
         self.assertTrue(c24["10.20.2.0/24"]["room"])  # in IT, empty
-        self.assertTrue(c24["10.20.33.0/24"]["room"])  # in one without a role
+        # In a leaf: a subnet in use, not free space.
+        self.assertFalse(c24["10.20.33.0/24"]["room"])
+        self.assertEqual(c24["10.20.33.0/24"]["closed"], "used")
         self.assertFalse(c24["10.20.1.0/24"]["room"])  # is a prefix
         self.assertFalse(c24["10.20.48.0/24"]["room"])  # free: in no prefix
         self.assertFalse(_cells(rows, 23)["10.20.0.0/23"]["room"])  # holds one
-        # All 64 but Management: in a prefix or outside, it is all available.
-        self.assertEqual(next(r for r in rows if r["prefixlen"] == 24)["available_count"], 63)
+        # All 64 but Management and the 16 of the plain /20, which is in use.
+        self.assertEqual(next(r for r in rows if r["prefixlen"] == 24)["available_count"], 47)
+
+    def test_a_leaf_is_in_use_until_split_or_a_container(self):
+        def cell():
+            return _cells(self._get(self.root)["rows"], 24)["10.20.33.0/24"]
+
+        self.assertEqual((cell()["closed"], cell()["room"]), ("used", False))
+        # The leaf itself is a prefix like any other.
+        row20 = _cells(self._get(self.root)["rows"], 20)
+        self.assertIsNone(row20["10.20.32.0/20"]["closed"])
+        # On its own map, or zoomed into it, it can be split.
+        own = _cells(self._get(self.plain)["rows"], 24)["10.20.33.0/24"]
+        self.assertEqual((own["state"], own["closed"]), ("free", None))
+        zoom = _cells(self._get(self.root, within="10.20.32.0/20")["rows"], 24)
+        self.assertIsNone(zoom["10.20.33.0/24"]["closed"])
+        # A container has room; so has a prefix that is split already.
+        Prefix.objects.filter(pk=self.plain.pk).update(
+            status=status_for(self.tenant, "container"))
+        self.assertEqual((cell()["closed"], cell()["room"]), (None, True))
+        Prefix.objects.filter(pk=self.plain.pk).update(status=status_for(self.tenant))
+        self._label("10.20.40.0/24", None)
+        self.assertEqual((cell()["closed"], cell()["room"]), (None, True))
 
     def test_no_room_in_reserved_or_hidden_space(self):
         Prefix.objects.filter(pk=self.plain.pk).update(
@@ -616,7 +639,7 @@ class LabelTests(SpaceMapCase):
         self._label("10.20.4.0/27", None)
         self._label("10.20.5.0/28", None)
         filled = self._get(self.root, deeper=1)["rows"][-1]["filled"]
-        self.assertEqual([f[4] for f in filled], [True, False])
+        self.assertEqual([f[4] for f in filled if f[3] is None], [True, False])
 
     def test_deep_rows_count_like_the_cells(self):
         """A strip's available count and fills match what cells would say."""

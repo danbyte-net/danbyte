@@ -558,7 +558,7 @@ describe("SpaceMap", () => {
       },
     }
     apiMock.mockResolvedValue(data)
-    prefs.values = { space_map_layout: "aligned" }
+    prefs.values = { space_map_layout: "aligned", space_map_names: true }
     vi.stubGlobal(
       "ResizeObserver",
       class extends ResizeObserverStub {
@@ -752,7 +752,7 @@ describe("SpaceMap", () => {
     renderMap("10.0.0.0/23")
     await waitFor(() =>
       expect(screen.getByLabelText("Legend").textContent).toBe(
-        "Reserved or unavailable"
+        "Unavailable"
       )
     )
   })
@@ -777,6 +777,16 @@ describe("SpaceMap", () => {
       { id: "b", cidr: "10.0.2.0/30", description: "" },
     ]
     apiMock.mockResolvedValue(data)
+    data.roles = { r: { id: "r", name: "IT", color: "" } }
+    data.labels = {
+      it: {
+        cidr: "10.0.3.0/24",
+        role: "r",
+        description: "Offices",
+        prefixes: 0,
+        empty: true,
+      },
+    }
     prefs.values = { space_map_layout: "aligned" }
     vi.stubGlobal(
       "ResizeObserver",
@@ -787,6 +797,14 @@ describe("SpaceMap", () => {
         }
       }
     )
+    const first = renderMap("10.0.0.0/22")
+    // Only the main roles until asked for more.
+    await screen.findByRole("button", { name: /^10\.0\.3\.0\/24, IT/ })
+    expect(screen.queryByRole("button", { name: /Servers/ })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Show more names" }))
+    expect(prefs.setPref).toHaveBeenCalledWith("space_map_names", true)
+    first.unmount()
+    prefs.values = { space_map_layout: "aligned", space_map_names: true }
     renderMap("10.0.0.0/22")
     vi.unstubAllGlobals()
     const servers = await screen.findByRole("button", {

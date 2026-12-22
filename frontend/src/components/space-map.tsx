@@ -279,6 +279,8 @@ export function SpaceMap({
             root={data.root ?? current ?? rootCidr}
             marks={marks}
             width={width}
+            expanded={values.space_map_names === true}
+            onExpand={(on) => setPref("space_map_names", on)}
             onZoom={(cidr) => zoomTo([...zoom, cidr])}
           />
         )}
@@ -810,7 +812,11 @@ const prefixFill = (role?: PrefixRoleRef) =>
     : "color-mix(in oklab, var(--foreground) 24%, var(--background))"
 
 /** Space no prefix can go in, in words. */
-const CLOSED = { reserved: "Reserved", hidden: "Unavailable" } as const
+const CLOSED = {
+  reserved: "Reserved",
+  used: "In use",
+  hidden: "Unavailable",
+} as const
 
 /** A role's line along the top edge of what it labels. */
 function RoleLine({
@@ -842,6 +848,7 @@ const TONE: Record<SpaceMapCellKind, string> = {
     "bg-background text-muted-foreground/80 ring-border hover:ring-foreground/40",
   prefix: "text-foreground ring-transparent hover:brightness-110 font-semibold",
   reserved: `${FADED} hover:ring-foreground/40`,
+  used: `${FADED} hover:ring-foreground/40`,
   unavailable: FADED,
 }
 
@@ -883,7 +890,7 @@ function CellFace({
   const roleSpans = (cell.role_spans ?? []).filter((s) => s[2] in marks.roles)
   // The smaller prefixes in the chip: grey, their role's colour over it.
   const spans =
-    kind !== "available" && kind !== "unavailable"
+    kind !== "available" && kind !== "unavailable" && kind !== "used"
       ? cell.state === "partial"
         ? cell.used_spans
         : (cell.inner_spans ?? [])
@@ -937,7 +944,9 @@ function CellFace({
           )}
         />
       )}
-      {(role || (cell.state === "full" && !cell.closed)) && (
+      {(role ||
+        (cell.state === "full" &&
+          (!cell.closed || cell.closed === "used"))) && (
         <RoleLine role={role} />
       )}
       {roleSpans.map(([a, b, id], i) => (
@@ -1242,17 +1251,19 @@ function cellName(
   const own = cell.exact && cell.label === cell.prefix_id
   const role =
     cell.role && cell.role in roles ? roles[cell.role].name : undefined
-  const name = cell.closed
-    ? [cell.exact ? (own ? role : cell.name) : null, CLOSED[cell.closed]]
-        .filter(Boolean)
-        .join(" · ")
-    : cell.exact
-      ? own
-        ? role
-        : cell.name
-      : layout === "grid" && cell.label !== before?.label
-        ? role
-        : undefined
+  // In use is said by the chip above it; every one would repeat it.
+  const name =
+    cell.closed && cell.closed !== "used"
+      ? [cell.exact ? (own ? role : cell.name) : null, CLOSED[cell.closed]]
+          .filter(Boolean)
+          .join(" · ")
+      : cell.exact
+        ? own
+          ? role
+          : cell.name
+        : layout === "grid" && cell.label !== before?.label
+          ? role
+          : undefined
   if (!name || !width) return null
   const room = (width - (columns - 1) * 4) / columns - cell.cidr.length * 6.8
   return room >= name.length * 7 + 34 ? name : null
@@ -1301,9 +1312,9 @@ const MAX_LISTED = 12
 
 /**
  * The prefixes over the aligned rows: a line in the role's colour, grey without
- * one, across the block each is, with its name under it. While there are few,
- * all of them, one inside another on a line below. Past that only the
- * outermost, small neighbours of one role under one name - the rows show the
+ * one, across the block each is, with its name under it. Only the main roles,
+ * until expanded: then all of them while there are few, one inside another on
+ * a line below, and past that the outermost, small neighbours of one role under one name - the rows show the
  * rest. A name always shows whole; one that would run into the next goes a
  * line down.
  */
@@ -1311,11 +1322,16 @@ function LabelBands({
   root,
   marks,
   width,
+  expanded,
+  onExpand,
   onZoom,
 }: {
   root: string
   marks: Marks
   width: number
+  /** Name the smaller prefixes and those without a role too. */
+  expanded: boolean
+  onExpand: (on: boolean) => void
   onZoom: (cidr: string) => void
 }) {
   const { labels, roles, plain } = marks
@@ -1333,8 +1349,12 @@ function LabelBands({
   for (const p of plain)
     all[p.id] = { cidr: p.cidr, name: p.description || p.cidr, description: "" }
 
-  const bands = labelBands(root, all)
-  if (!bands.length || !width) return null
+  const every = labelBands(root, all)
+  if (!every.length || !width) return null
+  // The main roles: those in no other prefix with a role.
+  const bands = expanded
+    ? every
+    : labelBands(root, labels).filter((b) => b.depth === 0)
   const textWidth = (name: string, description: string, cidr = "") =>
     Math.min(
       320,
@@ -1343,7 +1363,7 @@ function LabelBands({
     )
   const need = (id: string) =>
     textWidth(all[id].name, all[id].description, all[id].cidr)
-  const few = bands.length <= MAX_NAMED
+  const few = expanded && bands.length <= MAX_NAMED
   const groups: BandGroup[] = few
     ? bands.map((b) => ({ ...b, members: [b] }))
     : bandGroups(bands, (id) => all[id].role?.id ?? "", need, width)
@@ -1364,11 +1384,12 @@ function LabelBands({
     },
     width
   )
-  // A full map keeps its names to a few lines; the rows show the rest.
+  // Names keep to a few lines; the rows show the rest.
   const shown = few
     ? groups
-    : groups.filter((g) => lines[g.id].line < MAX_LINES)
-  const depth = Math.max(...shown.map((g) => lines[g.id].line)) + 1
+    : groups.filter((g) => lines[g.id].line < (expanded ? MAX_LINES : 2))
+  const depth = Math.max(-1, ...shown.map((g) => lines[g.id].line)) + 1
+  const named = shown.reduce((n, g) => n + g.members.length, 0)
   return (
     <section aria-label="Prefixes">
       <div className="relative" style={{ height: depth * LABEL_H }}>
@@ -1503,6 +1524,19 @@ function LabelBands({
           )
         })}
       </div>
+      {(expanded || every.length > named) && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-expanded={expanded}
+          className="-ml-2 text-muted-foreground"
+          onClick={() => onExpand(!expanded)}
+        >
+          <ChevronDown className={cn("size-3", expanded && "rotate-180")} />
+          {expanded ? "Only main roles" : "Show more names"}
+        </Button>
+      )}
     </section>
   )
 }
@@ -1522,7 +1556,9 @@ function Legend({ data }: { data?: SpaceMapData }) {
       kinds.has("overlaps") || filled.some((f) => f[3] === null && !f[4]),
     reserved: kinds.has("reserved") || filled.some((f) => f[3] === "reserved"),
     unavailable:
-      kinds.has("unavailable") || filled.some((f) => f[3] === "hidden"),
+      kinds.has("unavailable") ||
+      kinds.has("used") ||
+      filled.some((f) => f[3] === "hidden" || f[3] === "used"),
     stray: !!data?.rows.some((r) => r.dirty_count > 0),
     range: !!data?.rows.some((r) => r.ranged_count > 0),
   }
@@ -1562,11 +1598,7 @@ function Legend({ data }: { data?: SpaceMapData }) {
         item(
           "closed",
           <span className={cn(swatch, "bg-muted/35 ring-border")} />,
-          has.reserved && has.unavailable
-            ? "Reserved or unavailable"
-            : has.reserved
-              ? "Reserved"
-              : "Unavailable"
+          has.unavailable ? "Unavailable" : "Reserved"
         )}
       {has.stray &&
         item(

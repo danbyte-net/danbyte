@@ -15,7 +15,7 @@ aligned subnet at that size. The same rule holds everywhere, with or without
 prefix roles:
 
 - **Green** - available. You can make a prefix here, in free space or in an
-  empty part of an existing prefix.
+  empty part of a container or a prefix that is already split.
 - **Filled, with an edge** - a prefix, in its
   [role's](prefix-crud.md#prefix-roles) colour, or grey without one, with its
   role or description where that fits. Each prefix is drawn like this once, in
@@ -23,9 +23,16 @@ prefix roles:
 - **Empty and grey** - overlaps a prefix. Something smaller sits in the block,
   shown faintly where it is, so the block can't be made as a whole. Zoom in for
   the room around it.
-- **Faded, with the word** - *Reserved* for
-  [reserved space](prefix-crud.md#reserved-space), *Unavailable* for a prefix you
-  may not view. No prefix can be made there.
+- **Faded** - unavailable; point at it for the reason. *In use by
+  10.20.136.0/24*: that prefix is a subnet in use, neither a container nor
+  split into smaller ones, so its space is not offered - the same rule as the
+  [free rows in the list](prefix-crud.md#free-space-in-the-list). *Reserved*:
+  [held for later](prefix-crud.md#reserved-space). *Unavailable*: a prefix you
+  may not view.
+
+To split a subnet that is in use, open its own map or zoom into it. There its
+space is available. A prefix that only holds others should have the *Container*
+status; its space is available everywhere.
 
 A small number marks [stray IPs](#stray-ips), an amber line an
 [IP range](#ip-ranges). The legend lists only what is on the map in front of
@@ -50,12 +57,12 @@ A thin line runs along the top of everything in a prefix: in the colour of its
 [prefix role](prefix-crud.md#prefix-roles), grey without one. So an available
 `/24` in IT still shows whose space it is. The most specific role counts.
 
-- **Aligned** names each prefix once, above the rows, with its description and
-  CIDR. One inside another - Management inside IT - sits on a line below, over
-  its own part, and so does one whose name would run into the next. With more
-  than 24 prefixes on the map, only the outermost are named there, and small
-  neighbours with the same role share one name (*OT 7 prefixes*); point at it
-  for the list.
+- **Aligned** names the main roles above the rows - IT, OT, Lab - each once,
+  with its description and CIDR. **Show more names** adds the prefixes inside
+  them and those without a role; one inside another sits on a line below. With
+  more than 24 prefixes on the map only the outermost are named. Small
+  neighbours with the same role can share one name (*OT 7 prefixes*); point at
+  it for the list. Your choice is kept.
 - **Grid** writes a prefix's role and description over its address. For the
   space inside, it names the role on the first chip of its block in each row.
 
@@ -89,7 +96,7 @@ menu.
 | Available | Menu: **New prefix …**, **Register an IP here**, **Open …** (the prefix it is in, if any) and **Zoom into …**. |
 | A prefix | Menu: **Open …** and **Zoom into …** (its own space). |
 | Overlaps a prefix | **Zooms in**. Inside a prefix, a menu with **Open …** and **Zoom into …**. |
-| Reserved | The same as available, without **New prefix …**. |
+| In use, or reserved | The same as available, without **New prefix …**. |
 
 Blocks too small to split further (IPv4 `/31`, IPv6 `/128`) have no
 **Zoom into …**.

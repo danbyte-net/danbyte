@@ -427,3 +427,23 @@ describe("bandGroups", () => {
     expect(groups[1].end).toBeCloseTo(35 / 64)
   })
 })
+
+describe("a subnet in use", () => {
+  const part = cell({
+    cidr: "10.20.136.0/25",
+    state: "full",
+    used: true,
+    closed: "used",
+    overlap_with: ["10.20.136.0/24"],
+    prefix_id: "servers",
+  })
+  it("says what uses the space and offers no prefix in it", () => {
+    expect(cellKind(part)).toBe("used")
+    expect(cellNote(part)).toBe("In use by 10.20.136.0/24")
+    expect(cellActions(part).map((a) => a.kind)).toEqual([
+      "new-ip",
+      "open",
+      "zoom",
+    ])
+  })
+})

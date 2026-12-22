@@ -50,6 +50,9 @@ DEFAULTS: dict[str, Any] = {
     # grid = up to 8 cells a line, every cell labelled; aligned = one line
     # per row, each cell under the block it splits.
     "space_map_layout": "grid",
+    # The aligned map names the main roles over its rows; on = the smaller
+    # prefixes and those without a role too.
+    "space_map_names": False,
 
     # ─── Site map ────────────────────────────────────────────────────────
     # Label language of the vector basemap (#467). "auto" = the deployment

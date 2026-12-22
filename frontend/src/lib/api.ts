@@ -896,9 +896,9 @@ export interface SpaceMapCell {
   taken?: boolean
   /** In a prefix, with nothing in it: a prefix can be made here. */
   room?: boolean
-  /** No prefix can go here: held for later, or taken by one the reader may
-   * not view. */
-  closed?: "reserved" | "hidden" | null
+  /** No prefix can go here: held for later, in a subnet that is in use, or
+   * taken by a prefix the reader may not view. */
+  closed?: "reserved" | "used" | "hidden" | null
   /** An existing prefix without a role: its description. */
   name?: string
   /** In a prefix: where smaller prefixes sit. */
@@ -965,7 +965,7 @@ export type SpaceMapFilled = [
   first: number,
   last: number,
   role: string | null,
-  closed: "reserved" | "hidden" | null,
+  closed: "reserved" | "used" | "hidden" | null,
   /** A prefix of the row's own size; else one sits inside the cell. */
   exact: boolean,
 ]

@@ -151,14 +151,15 @@ export function cellPrefix(cell: SpaceMapCell): SpaceMapPrefixRef | null {
  *   of a prefix.
  * - prefix: the cell is a prefix.
  * - overlaps: smaller prefixes sit in it, so it can't become one itself.
+ * - used: in a subnet that is in use - neither a container nor split up.
  * - reserved: held for later. unavailable: a prefix the reader may not view.
  */
 export type SpaceMapCellKind =
-  "available" | "prefix" | "overlaps" | "reserved" | "unavailable"
+  "available" | "prefix" | "overlaps" | "reserved" | "used" | "unavailable"
 
 export function cellKind(cell: SpaceMapCell): SpaceMapCellKind {
   if (cell.closed === "hidden") return "unavailable"
-  if (cell.closed === "reserved") return "reserved"
+  if (cell.closed) return cell.closed
   if (cell.exact) return "prefix"
   return cell.state === "free" || cell.room ? "available" : "overlaps"
 }
@@ -169,7 +170,7 @@ export function cellKind(cell: SpaceMapCell): SpaceMapCellKind {
  *
  * - available: a new prefix, an IP, the prefix it is in, zoom in.
  * - prefix: open it, zoom in.
- * - reserved space: the same without a new prefix.
+ * - used and reserved space: the same without a new prefix.
  * - overlaps: zoom in - its room is one level down. In a prefix, open
  *   that one too.
  */
@@ -187,7 +188,10 @@ export function cellActions(
   const open: SpaceMapAction[] = prefix ? [{ kind: "open", prefix }] : []
   if (cell.state === "partial") return zoom.length ? zoom : open
   const kind = cellKind(cell)
-  if (kind !== "available" && (kind !== "reserved" || cell.exact))
+  if (
+    kind !== "available" &&
+    ((kind !== "reserved" && kind !== "used") || cell.exact)
+  )
     return [...open, ...zoom]
   return [
     ...(allowPrefix && kind === "available"
@@ -232,6 +236,8 @@ export function cellNote(cell: SpaceMapCell, label?: SpaceMapLabel): string {
   switch (cellKind(cell)) {
     case "unavailable":
       return "Unavailable"
+    case "used":
+      return `In use by ${holder ?? "a prefix"}`
     case "reserved":
       return `Reserved${inside}`
     case "prefix":

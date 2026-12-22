@@ -1752,6 +1752,7 @@ class PrefixViewSet(
         labelled: dict[str, dict] = {}
         label_nets: dict = {}
         reserved_nets = set()
+        container_nets = set()
         plain_names: dict[str, str] = {}
         plain: list[dict] = []
         roles: dict[str, dict] = {}
@@ -1787,6 +1788,8 @@ class PrefixViewSet(
                     child_nets.append(sn)
                     if is_reserved(sib.status):
                         reserved_nets.add(sn)
+                    if fs.is_container(sib):
+                        container_nets.add(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
                         if not sib.role_id:
@@ -1830,7 +1833,7 @@ class PrefixViewSet(
             map_net, child_nets=child_nets, tenant=prefix.tenant,
             vrf=prefix.vrf, max_v4=max_v4, max_v6=max_v6, deeper=deeper,
             hidden=hidden_nets, labels=label_nets, label_facts=facts,
-            reserved=reserved_nets, held=held,
+            reserved=reserved_nets, held=held, containers=container_nets,
         )
         # Stamp prefix_id onto every "used" cell so the React map can link
         # the right cell to the right detail page.

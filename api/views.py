@@ -444,12 +444,11 @@ def _space_map_plain(plain, labels, named) -> list[dict]:
     return out[:SPACE_MAP_MAX_PLAIN]
 
 
-def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):
+def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved, leaves):
     """What takes the cells of a deep row, as ``[first, last, role id, closed,
     exact]`` runs: a prefix that size (``exact``) or smaller sits in the cell,
-    or the cell is in space that is ``"reserved"`` or, for the reader,
-    ``"hidden"``. A prefix can
-    be made in every other cell."""
+    or the cell is in space that is ``"reserved"``, in ``"used"`` or, for the
+    reader, ``"hidden"``. A prefix can be made in every other cell."""
     first = int(net.network_address)
     shift = net.max_prefixlen - prefixlen
     cells = {}
@@ -461,7 +460,9 @@ def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):
             role = labels[kid][1] if kid in labels else None
             # The largest prefix in a cell names it; kids come larger first.
             cells.setdefault(lo, (role, closed, kid.prefixlen == prefixlen))
-        elif closed and (not closed_runs or closed_runs[-1][1] < lo):
+        elif (closed := closed or ("used" if kid in leaves else None)) and (
+                not closed_runs
+                or closed_runs[-1][1] < lo):
             hi = (int(kid.broadcast_address) - first) >> shift
             closed_runs.append((lo, hi, closed))
     out = [[a, b, None, c, False] for a, b, c in closed_runs]
@@ -548,7 +549,7 @@ def _space_map_label_facts(kids, labels, hidden, ip_ints) -> dict:
 def _build_space_map(
     net, *, child_nets, tenant, vrf, max_v4=None, max_v6=None, deeper=0,
     hidden=frozenset(), labels=None, label_facts=None, reserved=frozenset(),
-    held=False,
+    held=False, containers=frozenset(),
 ):
     """Build the space-map row list for ``net``.
 
@@ -592,7 +593,11 @@ def _build_space_map(
     inside the cell. ``room`` says a cell sits in a prefix the reader may view
     and no prefix takes any of it, so one can be made there - never inside a
     ``reserved`` one. ``closed`` is ``"reserved"`` or ``"hidden"`` for a cell in
-    such space; ``held`` says ``net`` itself lies in reserved space. ``label_facts`` is filled with what is inside each of the
+    such space; ``held`` says ``net`` itself lies in reserved space.
+    ``"used"`` is a cell in a leaf: a prefix that is no container and holds no
+    other prefix is a subnet in use, and its own space is not free space (the
+    prefix list's rule, prefix_space_views). ``net`` itself is exempt: a map of
+    a leaf, or a zoom into it, is where it gets split. ``label_facts`` is filled with what is inside each of the
     largest labels.
 
     ``max_v4`` / ``max_v6`` are the user's per-family "deepest prefix length to
@@ -637,6 +642,14 @@ def _build_space_map(
     kid_firsts = [int(c.network_address) for c in kids]
     kid_set = set(kids)
     labels = {n: k for n, k in (labels or {}).items() if n in kid_set}
+    # A prefix's children come right after it.
+    from itertools import zip_longest
+
+    leaves = {
+        c for c, after in zip_longest(kids, kids[1:])
+        if c not in containers and c not in hidden and c not in reserved
+        and (after is None or not after.subnet_of(c))
+    }
     label_kids = [c for c in kids if c in labels]
     label_firsts = [int(c.network_address) for c in label_kids]
 
@@ -715,6 +728,8 @@ def _build_space_map(
                 closed = "reserved" if covering[0] in reserved else None
             elif held or any(c in reserved for c in covering):
                 closed = "reserved"
+            elif covering and covering[0] in leaves:
+                closed = "used"
             inside = []
             if not exact and closed != "hidden":
                 end = -1
@@ -853,7 +868,7 @@ def _build_space_map(
         filled = (
             [[0, rows[-1]["count"] - 1, None, "reserved", False]] if held
             else _space_map_filled(net, nxt["prefixlen"], kids=kids, labels=labels,
-                                   hidden=hidden, reserved=reserved))
+                                   hidden=hidden, reserved=reserved, leaves=leaves))
         rows[-1]["filled"] = filled
         rows[-1]["available_count"] = rows[-1]["count"] - sum(b - a + 1 for a, b, *_ in filled)
         if labels:
