@@ -1929,7 +1929,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 {cluster.label && (
                   <div
                     className={cn(
-                      "px-2 pb-1 text-[10px] font-medium tracking-[0.06em] text-muted-foreground uppercase group-data-[collapsible=icon]:hidden",
+                      "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-foreground/75 uppercase group-data-[collapsible=icon]:hidden",
                       i === 0 ? "pt-1" : "pt-3"
                     )}
                   >
