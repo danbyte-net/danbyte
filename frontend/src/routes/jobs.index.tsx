@@ -293,6 +293,7 @@ function JobsPage() {
   const busyWorkers = workers.filter((w) => w.state === "busy").length
   const queued = counts.queued ?? 0
   const total = counts.total ?? 0
+  const open = queued + (counts.rate_limited ?? 0) + (counts.started ?? 0)
 
   // Only surface deferred/scheduled facets when there's something in them.
   // Counts come from the server's aggregates, not the visible page - no "All"
@@ -371,7 +372,8 @@ function JobsPage() {
               label: "Workers",
               count: workers.length || null,
             },
-            { value: "queue", label: "Queue", count: total || null },
+            // What waits or runs; the list below also keeps finished ones.
+            { value: "queue", label: "Queue", count: open || null },
           ]}
         />
       </div>
