@@ -422,6 +422,7 @@ class ChangeSetEvent(models.Model):
         WITHDRAWN = "withdrawn", "Approval withdrawn"
         MERGED = "merged", "Merged"
         MERGED_UNAPPROVED = "merged_unapproved", "Merged without approval"
+        PAST_RULE = "past_rule", "Past a blocking rule"
         CLOSED = "closed", "Closed"
         REOPENED = "reopened", "Reopened"
 

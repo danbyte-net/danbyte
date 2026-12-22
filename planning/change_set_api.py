@@ -14,6 +14,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from api.viewsets import TenantScopedViewSet
+from compliance import whatif
 
 from . import approval
 from . import change_set_access as access
@@ -165,6 +166,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         cs = self.get_object()
         rows, hidden = access.visible_changes(request, cs.tenant, cs)
         review = cs.review if cs.review_revision == cs.revision else None
+        checks = (review or {}).get("checks")
         found = {r["change"]: r for r in (review or {}).get("rows", [])}
         return Response({
             "changes": [change_row(pc, found.get(str(pc.pk))) for pc in rows],
@@ -175,6 +177,13 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "seconds": review.get("seconds"),
                 "at": cs.reviewed_at,
                 "by": cs.reviewed_by.username if cs.reviewed_by_id else None,
+                # The compliance rules it would newly fail or meet; null when
+                # there are none, or they could not be checked.
+                "rules": checks and {
+                    **whatif.read(cs.tenant, request.user, checks,
+                                  {i for pc in rows for i in engine.made_ids(pc)}
+                                  if cs.state != ChangeSetState.MERGED else frozenset()),
+                    "may_override": whatif.may_override(request.user, cs.tenant)},
             },
             "approval": {
                 "required": approval.required(cs.tenant),
@@ -267,12 +276,22 @@ class ChangeSetViewSet(TenantScopedViewSet):
         """Put every change live in one transaction, or none. ``{token}`` is
         the review's; without a current review the answer is 409, and so it is
         when a second person must approve and nobody has. ``{reason}`` merges
-        without one, for whoever holds ``merge_unapproved``."""
+        without one, for whoever holds ``merge_unapproved``.
+
+        A compliance rule set to block that would newly fail answers 409 with
+        ``code`` ``rule_blocked``; ``{past_rule}``, a reason, goes past it for
+        whoever holds ``override_block`` on compliance rules."""
         cs = self._whole(request)
         try:
             report = engine.merge(
                 cs.tenant, request.user, cs, token=self._token(request), outer=request,
-                unapproved=(request.data or {}).get("reason"))
+                unapproved=(request.data or {}).get("reason"),
+                past_rule=(request.data or {}).get("past_rule"))
+        except whatif.Blocked as exc:
+            return Response({
+                "detail": "Nothing was merged. "
+                          + whatif.summary(cs.tenant, request.user, exc.found, exc.new),
+                "code": "rule_blocked"}, status=409)
         except engine.NotReviewed:
             return _review_again()
         except engine.NotApproved:

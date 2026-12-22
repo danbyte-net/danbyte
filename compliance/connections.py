@@ -96,17 +96,56 @@ class _Port:
         self.uplink = uplink
 
 
-class Network:
-    """Which device each cabled interface leads to."""
+#: Patch panels one cable run is followed through when only part of the
+#: cabling is read.
+MAX_HOPS = 12
 
-    def __init__(self, tenant):
+
+def _cables_from(tenant, devices, ports) -> set:
+    """The ids of the cables on ``devices``' interfaces and on ``ports``
+    (``{"interface": ids, "front_port": ids, "rear_port": ids}``), and of
+    those behind the patch panels they lead to: a few queries per panel
+    crossed, whatever else the tenant has cabled."""
+    from api.models import CableTermination, FrontPort
+
+    terms = CableTermination.objects.filter(cable__tenant=tenant)
+    kinds = ("interface", "front_port", "rear_port")
+    start = Q(interface__device_id__in=devices)
+    for kind in kinds:
+        start |= Q(**{f"{kind}_id__in": ports.get(kind) or ()})
+    cables = set(terms.filter(start).values_list("cable_id", flat=True))
+    rears = set(ports.get("rear_port") or ()) | set(FrontPort.objects.filter(
+        pk__in=ports.get("front_port") or ()).values_list("rear_port_id", flat=True))
+    found: set = set()
+    seen: set = set()
+    for _hop in range(MAX_HOPS):
+        found |= cables
+        rears |= {front_rear or rear for front_rear, rear in terms.filter(
+            Q(front_port__isnull=False) | Q(rear_port__isnull=False), cable_id__in=cables,
+        ).values_list("front_port__rear_port_id", "rear_port_id")}
+        fresh = rears - seen
+        if not fresh:
+            break
+        seen |= fresh
+        # Both sides of each panel port: its rear, and the fronts on it.
+        cables = set(terms.filter(
+            Q(rear_port_id__in=fresh) | Q(front_port__rear_port_id__in=fresh)
+        ).values_list("cable_id", flat=True)) - found
+    return found
+
+
+class Network:
+    """Which device each cabled interface leads to: in the whole tenant, or
+    just around some ``devices`` and ``ports``, complete for those."""
+
+    def __init__(self, tenant, devices=None, ports=None):
         #: device id → [(far device id, port)], a panel end left out.
         self.ends: dict = defaultdict(list)
         #: device id → ports whose cable was not followed to a device.
         self.open: dict = defaultdict(list)
-        self._load(tenant)
+        self._load(tenant, devices, ports)
 
-    def _load(self, tenant):
+    def _load(self, tenant, devices, ports):
         from api.models import CableTermination, FrontPort
         from api.topology_views import _collapse
 
@@ -132,7 +171,10 @@ class Network:
             Q(interface__isnull=False) | Q(front_port__isnull=False)
             | Q(rear_port__isnull=False),
             _laid("cable__"), cable__tenant=tenant,
-        ).order_by("cable_id", "end", "created_at", "id").values_list(
+        )
+        if devices is not None or ports is not None:
+            rows = rows.filter(cable__in=_cables_from(tenant, devices or (), ports or {}))
+        rows = rows.order_by("cable_id", "end", "created_at", "id").values_list(
             "cable_id", "end",
             "interface_id", "interface__device_id", "interface__type",
             "interface__is_uplink", "interface__never_uplink",
@@ -166,9 +208,9 @@ class Network:
         behind: dict = defaultdict(list)
         crossed = {pk for pk, p in rears.items() if not p.is_splitter}
         if crossed:
-            for pk, d, r, start, npos in FrontPort.objects.filter(
-                device__tenant=tenant
-            ).order_by("-rear_port_position").values_list(
+            on = (Q(device__tenant=tenant) if devices is None and ports is None
+                  else Q(rear_port_id__in=crossed))
+            for pk, d, r, start, npos in FrontPort.objects.filter(on).order_by("-rear_port_position").values_list(
                 "id", "device_id", "rear_port_id", "rear_port_position", "positions"
             ).iterator(chunk_size=5000):
                 if r in crossed:
@@ -194,7 +236,9 @@ class Network:
                     self.ends[port.device.id].append((far.id, port))
                     followed.add(port.id)
         circuits = set(CableTermination.objects.filter(
-            cable__tenant=tenant, interface__isnull=False,
+            cable__tenant=tenant,
+            **({"interface__isnull": False} if devices is None and ports is None
+               else {"interface_id__in": list(cabled)}),
             cable__terminations__circuit_termination__isnull=False,
         ).values_list("interface_id", flat=True))
         for pk, port in cabled.items():
@@ -204,16 +248,53 @@ class Network:
         self.cabled = {p.device.id for p in cabled.values()}
 
 
-class Power:
-    """The feeds each device's power supplies lead to."""
+def _powered_through(tenant, devices: set) -> set:
+    """``devices`` and the PDUs they are plugged into, up to the feeds."""
+    from api.models import CableTermination
 
-    def __init__(self, tenant):
+    terms = CableTermination.objects.filter(cable__tenant=tenant)
+    found, new = set(), set(devices)
+    for _hop in range(MAX_HOPS):
+        found |= new
+        new = set(terms.filter(power_outlet__isnull=False, cable__in=terms.filter(
+            power_port__device_id__in=new).values("cable")
+        ).values_list("power_outlet__device_id", flat=True)) - found
+        if not new:
+            break
+    return found
+
+
+def powered_by(tenant, devices: set) -> set:
+    """``devices`` and everything plugged into their outlets, on down."""
+    from api.models import CableTermination
+
+    terms = CableTermination.objects.filter(cable__tenant=tenant)
+    found, new = set(), set(devices)
+    for _hop in range(MAX_HOPS):
+        found |= new
+        new = set(terms.filter(power_port__isnull=False, cable__in=terms.filter(
+            power_outlet__device_id__in=new).values("cable")
+        ).values_list("power_port__device_id", flat=True)) - found
+        if not new:
+            break
+    return found
+
+
+class Power:
+    """The feeds each device's power supplies lead to: all of the tenant's
+    devices, or only ``devices`` with what they are plugged into."""
+
+    def __init__(self, tenant, devices=None):
         from api.models import CableTermination, PowerFeed, PowerOutlet, PowerPort
 
         self.sides = dict(PowerFeed.objects.filter(tenant=tenant).values_list("id", "side"))
+        if devices is not None:
+            devices = _powered_through(tenant, set(devices))
         #: device id → [(power port id, name)]
         self.supplies: dict = defaultdict(list)
-        ports = PowerPort.objects.filter(device__tenant=tenant).order_by().values_list(
+        ports = PowerPort.objects.filter(
+            **({"device__tenant": tenant} if devices is None else {"device_id__in": devices})
+        ).order_by().values_list(
             "id", "device_id", "name")
         for pk, device, name in ports.iterator(chunk_size=5000):
             self.supplies[device].append((pk, name))
@@ -221,7 +302,10 @@ class Power:
         for cable, end, port, outlet, feed in CableTermination.objects.filter(
             Q(power_port__isnull=False) | Q(power_outlet__isnull=False)
             | Q(power_feed__isnull=False),
-            _laid("cable__"), cable__tenant=tenant,
+            _laid("cable__"),
+            *(() if devices is None else (Q(cable__in=CableTermination.objects.filter(
+                power_port__device_id__in=devices).values("cable")),)),
+            cable__tenant=tenant,
         ).order_by("cable_id", "id").values_list(
             "cable_id", "end", "power_port_id", "power_outlet_id", "power_feed_id"
         ).iterator(chunk_size=5000):
@@ -240,7 +324,7 @@ class Power:
         #: fed by its device's only inlet, when there is one.
         self._inlet = {}
         for pk, port, device in PowerOutlet.objects.filter(
-            device__tenant=tenant
+            **({"device__tenant": tenant} if devices is None else {"pk__in": outlets})
         ).values_list("id", "power_port_id", "device_id").iterator(chunk_size=5000):
             if pk in outlets:
                 inlets = self.supplies.get(device, ())
@@ -293,6 +377,13 @@ class _Context:
             Device.objects.filter(tenant=self.tenant).order_by().values_list(
                 "id", "role_id", "virtual_chassis_id", "vc_position")
         })
+
+    @property
+    def graph(self):
+        """The dependency graph."""
+        from api.dependencies import load_graph
+
+        return self._get("graph", lambda: load_graph(self.tenant.pk))
 
     @property
     def stacks(self) -> dict:
@@ -410,12 +501,12 @@ def _power_feeds(ctx: _Context, rule, judged: set) -> dict:
 
 def _single_point(ctx: _Context, rule, judged: set) -> dict:
     from api.arrival import installed_q
-    from api.dependencies import OUTAGE, ancestors, load_graph, walk
+    from api.dependencies import OUTAGE, ancestors, walk
     from api.models import Device
 
     from .fields import _passive_devices
 
-    graph = load_graph(ctx.tenant.pk)
+    graph = ctx.graph
     at: dict = defaultdict(list)
     for pk, site in Device.objects.filter(
         installed_q(), tenant=ctx.tenant, site_id__in=judged
@@ -495,9 +586,10 @@ def _n(count: int, one: str, many: str | None = None) -> str:
 class Namer:
     """Names the devices and feeds a page of results mentions, one query per
     type. ``scope(object type, queryset)`` is what the reader may view (None =
-    all of it); anything else reads ``(restricted)``."""
+    all of it); anything else reads ``(restricted)``. ``also`` names objects
+    that are not live, by id."""
 
-    def __init__(self, tenant, results, scope=None):
+    def __init__(self, tenant, results, scope=None, also=None):
         from api.models import Device, PowerFeed
 
         devices, feeds = set(), set()
@@ -505,7 +597,7 @@ class Namer:
             devices.update(facts.get("up") or ())
             devices.update(facts.get("by") or ())
             feeds.update(facts.get("feeds") or ())
-        self.names: dict = {}
+        self.names: dict = dict(also or {})
         for model, slug, ids in ((Device, "device", devices), (PowerFeed, "powerfeed", feeds)):
             if not ids:
                 continue

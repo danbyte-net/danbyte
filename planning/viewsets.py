@@ -8,9 +8,10 @@ retargeting is rejected outright.
 """
 from __future__ import annotations
 
+import time
 import uuid
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch, ProtectedError, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -656,7 +657,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             )
         instance.delete()
 
-    def _apply_one(self, pc, force):
+    def _apply_one(self, pc, force, **rules):
         from . import site_links
         from .planned_changes import apply_change
 
@@ -666,7 +667,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             site_links.accept(pc, self.request)
             return
         self._check_site(pc, "change")
-        apply_change(pc, self.request, force=force)
+        apply_change(pc, self.request, force=force, **rules)
 
     @extend_schema(
         request=OpenApiTypes.OBJECT,
@@ -728,12 +729,35 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         """Write the planned value into Danbyte's record.
 
         409 when the live value moved since the plan was written; repeat with
-        ``{"force": true}`` to overwrite anyway."""
+        ``{"force": true}`` to overwrite anyway.
+
+        409 with ``code`` ``rule_blocked`` when a compliance rule set to block
+        would newly fail; ``{"past_rule": "<reason>"}`` goes past it with
+        ``override_block`` on compliance rules. With ``{"check": true}`` any rule
+        that would newly fail answers 409 ``would_fail`` first, and ``rules``
+        lists them; nothing is written."""
+        from compliance import whatif
+
         from .planned_changes import StaleValue
 
         pc = self.get_object()
         try:
-            self._apply_one(pc, bool(request.data.get("force")))
+            self._apply_one(pc, bool(request.data.get("force")),
+                            check=bool(request.data.get("check")),
+                            past_rule=request.data.get("past_rule") or "")
+        except whatif.WouldFail as exc:
+            blocked = isinstance(exc, whatif.Blocked)
+            return Response(
+                {
+                    "detail": ("Nothing was applied. " + whatif.summary(
+                        pc.tenant, request.user, exc.found, exc.new)) if blocked
+                    else str(exc),
+                    "code": "rule_blocked" if blocked else "would_fail",
+                    "rules": {**whatif.read(pc.tenant, request.user, exc.found, exc.new),
+                              "may_override": whatif.may_override(request.user, pc.tenant)},
+                },
+                status=drf_status.HTTP_409_CONFLICT,
+            )
         except StaleValue as stale:
             return Response(
                 {
@@ -758,6 +782,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
     @action(detail=False, methods=["post"], url_path="apply-many")
     def apply_many(self, request):
         from audit.api import _can_act_on_object
+        from compliance import whatif
 
         from . import access
         from .planned_changes import StaleValue, is_stale
@@ -774,6 +799,10 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         tenant = self._tenant_or_403()
         found = {str(pc.pk): pc for pc in self.get_queryset().filter(pk__in=wanted)}
         out = []
+        # A preview tries each change on the compliance rules, for as long as
+        # somebody can be expected to look at a dialog loading.
+        rules = whatif.rules_for(tenant) if preview else []
+        until = time.monotonic() + 8
         for pid in dict.fromkeys(wanted):
             pc = found.get(pid)
             if pc is None:
@@ -808,6 +837,8 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                     except PermissionDenied as e:
                         problem = str(e.detail)
                 row.update(ok=not problem, error=problem, stale=is_stale(pc))
+                if rules and not problem:
+                    row["rules"] = self._rules_of(pc, rules, until)
                 out.append(row)
                 continue
             try:
@@ -817,6 +848,9 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             except StaleValue:
                 row.update(ok=False, stale=True,
                            error="Changed since it was planned.")
+            except whatif.Blocked as exc:
+                row.update(ok=False, error=whatif.summary(
+                    tenant, request.user, exc.found, exc.new))
             except (ValidationError, PermissionDenied) as e:
                 row.update(ok=False, error=_first_error(e.detail))
             out.append(row)
@@ -825,6 +859,22 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             "results": out,
             "applied": sum(1 for r in out if r.get("ok")) if not preview else 0,
         })
+
+    def _rules_of(self, pc, rules, until):
+        """What applying ``pc`` would do to the rules, for the preview; None
+        when there was no time or it can't be told."""
+        from compliance import whatif
+
+        from .planned_changes import StaleValue, probe
+
+        if time.monotonic() > until:
+            return None
+        try:
+            with transaction.atomic():
+                got = probe(pc, self.request, force=True, rules=rules)
+        except (ValidationError, PermissionDenied, StaleValue, IntegrityError):
+            return None  # applying it gives the reason
+        return got and whatif.read(pc.tenant, self.request.user, *got)
 
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request, pk=None):
