@@ -113,7 +113,7 @@ describe("Field labels name their control (#428)", () => {
     [
       "FormDate",
       <FormDate key="d" label="Install date" value="" onChange={noop} />,
-      "BUTTON",
+      "INPUT",
     ],
     [
       "Switch in a Field",

@@ -130,14 +130,47 @@ browser's own widget, ignores the theme, and drifts the moment tokens change.
 | Long / searchable option list, and any field whose options are rows of another table (site, location, VRF, role, tenant, interface) | `FormCombobox` / `Combobox`; `FormStatusSelect` for a status | `FormSelect` or `<select>` fed with query rows |
 | Searchable picker in a popover | `Popover` + `Command` (see `ui/combobox.tsx`) | a hand-built input + `<button>` list |
 | Free text with common values | `FormText` with `suggestions` (or `SuggestInput` directly) | `<datalist>`, or a `<select>` that locks out other values |
+| A day, a time of day, a moment | `FormDate`, `FormTime`, `FormDateTime`; `FormFromTo` for a start and an end (see **Dates and times** below) | `<input type="date">`, `"time"` or `"datetime-local"` - a test fails on one |
 | Object reference | `ObjectPicker` or an existing domain picker preset (`onPickMany` when a list collects several at once) | a bespoke fetch + list |
 | A long read-only text: a rendered config, JSON, a log, a diff | `FileViewer` (`components/file-viewer/`): read-only CodeMirror on the semantic tokens, line numbers, search (`hotkey` for ++slash++), wrap, copy, download, syntax colours on the `--syntax-*` tokens (`language`: `json`, `xml`, `yaml`, `ini`, `netconf`, `log`, `text`; the default `config`, or `auto`, picks from the file name then the first lines), outline and folding for config and JSON, a diff view (unified or side by side), resizable with the height kept per user (`storageKey`), full screen | a `<pre className="max-h-96 overflow-auto">` |
 | PRTG sensor kind | `SensorKindPicker` (button + dialog) or `SensorKindBrowser` (inline) from `components/prtg/sensor-kind-picker.tsx`: search, category rail, sortable columns, Standard kinds pinned | a `FormSelect` of kinds, or another kind list |
 
+**Dates and times.** The browser's own fields follow the browser's language,
+not the person's *Date & time* settings, so Danbyte has three of its own, made
+from the same parts (`ui/picker-field.tsx`):
+
+| For | In a form | On its own | Value |
+| --- | --- | --- | --- |
+| A day: a due date, an expiry | `FormDate` | `DatePicker` | `YYYY-MM-DD` |
+| A time of day, on any day: working hours, a daily window | `FormTime` | `TimePicker` | 24-hour `HH:MM` |
+| A moment: when a change starts, when a silence ends | `FormDateTime` | `DateTimePicker` | ISO, in UTC |
+| A start and an end of any of these | `FormFromTo kind="…"` | `FromTo kind="…"` | two of the above |
+
+![The date and time picker, light on a 24-hour clock and dark on a 12-hour one in another time zone](../assets/design/pickers.webp)
+
+They take the same props: `value` and `onChange` ("" for none), `min`, `max`,
+`step` (minutes to pick from, 5; any minute can be typed), `clearable`,
+`disabled`, `error`. They read and write the person's date format, clock and
+time zone (`lib/date-input.ts`), and name the zone under the box when it is not
+the browser's. Weeks start on Monday, as in the calendar. A time of day has no
+zone; say whose it is beside it.
+
+Typing works as well as picking: `23:00`, `2300`, `11pm`, `tomorrow 22:00`, a
+pasted ISO moment. Text that can't be read stays in the box with a message
+under it and holds the form; nothing is guessed or moved. A time the clocks
+skip in spring is refused, and one they say twice in autumn offers both. Up and
+Down step the part the caret is in, Alt+Down opens the popover, Escape closes
+it and leaves the dialog open.
+
+In a pair, picking the start moves the end along by the same length
+(`keepLength`, on for days and moments) and an end before the start is said at
+once; `overnight` allows 22:00 to 06:00. A filter over a period passes
+`keepLength={false}`.
+
 **Labels name their control.** `Field` (and every `Form*` built on it) gives
 its `<label>` an id and hands it to the control through context: `Input`,
 `Textarea`, `SelectTrigger`, `Combobox`, `MultiCombobox`, `Checkbox`,
-`Switch`, `DatePicker`, `TimePicker`, `IdMultiSelect` and `TagMultiSelect`
+`Switch`, `DatePicker`, `TimePicker`, `DateTimePicker`, `IdMultiSelect` and `TagMultiSelect`
 take the id, `aria-labelledby`, `aria-describedby` for the hint and error,
 and `aria-invalid` on an error. A child of `<Field>` built from these needs no
 wiring. A field that sits in a page header beside the other filters (a
@@ -446,13 +479,29 @@ part of the saved layout (`pinned` beside `order` and `hidden` in
 `/api/prefs/columns/<table>/`; the list's order does not matter, and older
 layouts without the key load unchanged). Guardrails: the stuck band is
 capped at 60% of the frame (later pins scroll), and pins are ignored in a
-frame under 640 px. A stuck cell is opaque - `--background` with the row's
-stripe / hover / selected tint over it (styles.css) - and the right-most
+frame under 640 px. A stuck cell - the row actions too - is opaque:
+`--background` with the row's stripe / `rowStyle` / hover / selected tint
+over it (styles.css) - and the right-most
 column that is actually stuck carries a 1 px `--border` hairline; no shadow.
 Nothing is reordered, so exports and prints keep the table's order. A
-table where pinning makes no sense passes `pinnable={false}`. Known limit: a
-page's own `rowClassName` tint does not reach the stuck cells, which show
-the plain row colour.
+table where pinning makes no sense passes `pinnable={false}`. A page's
+own row colour goes in `rowStyle`, which reaches the stuck cells; a background
+in `rowClassName` does not.
+
+**What makes a row render again.** A table row (`components/data-table-row.tsx`)
+renders only when its own data, the columns, its tick, its class or its style
+changed, so a tick on a page of a thousand rows renders one. Per-row state
+therefore reaches a row in one of three ways: in the row's data, in columns
+built again when what they close over changed (list it in their `useMemo`), or
+through `rowClassName` / `rowStyle`, which are read for every row on each
+render of the table. A ref changed in place is not seen. A column's `cell` is
+called as a function and uses no hooks itself; one that needs a hook returns a
+component. Build a list's columns in one `useMemo` and wire them to the filter
+rail in another (`wireFacetColumns`), so a filter ticked leaves the rows alone.
+A new page of rows is drawn behind the old one; `refreshing` (set by `useServerList`)
+dims the old rows while the server answers. Never put a `has-*` class on an
+element that wraps the page: the browser then restyles everything in it for
+any change anywhere.
 
 ## The action ribbon
 

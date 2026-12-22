@@ -5,13 +5,14 @@ import { toast } from "sonner"
 import { api, type CheckStatus, type Silence, type TagOption } from "@/lib/api"
 import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { apiAll } from "@/lib/api-all"
+import { fromNow } from "@/lib/date-input"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { IpPicker } from "@/components/ip-picker"
-import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
   FormFooter,
+  FormFromTo,
   FormSection,
   FormTags,
   FormText,
@@ -21,16 +22,6 @@ import { useCheckKinds } from "./check-fields"
 import { apiErrorToast } from "@/lib/api-toast"
 
 const TRIGGER_STATUSES: CheckStatus[] = ["down", "stale", "degraded"]
-
-// ISO ↔ <input type="datetime-local"> (which is local, no timezone suffix).
-function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  const off = d.getTimezoneOffset() * 60000
-  return new Date(d.getTime() - off).toISOString().slice(0, 16)
-}
-function fromLocalInput(v: string): string {
-  return new Date(v).toISOString()
-}
 
 export function SilenceForm({
   silence,
@@ -45,16 +36,9 @@ export function SilenceForm({
   const isEdit = !!silence
   const opened = useOpened(silence)
 
-  const nowLocal = toLocalInput(new Date().toISOString())
-  const plus1h = toLocalInput(new Date(Date.now() + 3600_000).toISOString())
-
   const [reason, setReason] = useState(silence?.reason ?? "")
-  const [startsAt, setStartsAt] = useState(
-    silence ? toLocalInput(silence.starts_at) : nowLocal
-  )
-  const [endsAt, setEndsAt] = useState(
-    silence ? toLocalInput(silence.ends_at) : plus1h
-  )
+  const [startsAt, setStartsAt] = useState(silence?.starts_at ?? fromNow(0))
+  const [endsAt, setEndsAt] = useState(silence?.ends_at ?? fromNow(60))
   const kindOptions = useCheckKinds()
   const [kinds, setKinds] = useState<string[]>(silence?.match_kinds ?? [])
   const [statuses, setStatuses] = useState<CheckStatus[]>(
@@ -89,8 +73,8 @@ export function SilenceForm({
       )
       const body = {
         reason: reason.trim(),
-        starts_at: fromLocalInput(startsAt),
-        ends_at: fromLocalInput(endsAt),
+        starts_at: startsAt,
+        ends_at: endsAt,
         match_kinds: kinds,
         match_statuses: statuses,
         match_tag_slugs: tagIds
@@ -141,22 +125,18 @@ export function SilenceForm({
         />
 
         <div className="grid gap-3 @md:grid-cols-2">
-          <Field label="Starts" required>
-            <Input
-              type="datetime-local"
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Ends" required>
-            <Input
-              type="datetime-local"
-              value={endsAt}
-              onChange={(e) => setEndsAt(e.target.value)}
-              required
-            />
-          </Field>
+          <FormFromTo
+            kind="datetime"
+            fromLabel="Starts"
+            toLabel="Ends"
+            from={startsAt}
+            to={endsAt}
+            onChange={(from, to) => {
+              setStartsAt(from)
+              setEndsAt(to)
+            }}
+            required
+          />
         </div>
       </FormSection>
 

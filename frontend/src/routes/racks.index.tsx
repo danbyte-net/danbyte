@@ -60,25 +60,26 @@ function RacksPage() {
   const { query, rows, selectedValues, toggleValue } = list
 
   const handleDelete = useCallback((r: Rack) => setDeleting(r), [])
-  const columns = useMemo<ColumnDef<Rack>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Rack>[]>(
     () =>
-      wireFacetColumns(
-        buildRackColumns<Rack>({
-          omit: [...OMIT],
-          selection: true,
-          humanIds,
-          actions: {
-            editTo: "/racks/$id/edit",
-            editParams: (r) => ({ id: r.id }),
-            canEdit: () => canEdit,
-            onDelete: handleDelete,
-            canDelete: () => canDelete,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [handleDelete, canEdit, canDelete, humanIds, selectedValues, toggleValue]
+      buildRackColumns<Rack>({
+        omit: [...OMIT],
+        selection: true,
+        humanIds,
+        actions: {
+          editTo: "/racks/$id/edit",
+          editParams: (r) => ({ id: r.id }),
+          canEdit: () => canEdit,
+          onDelete: handleDelete,
+          canDelete: () => canDelete,
+        },
+      }),
+    [handleDelete, canEdit, canDelete, humanIds]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
   // A rack ticked on another page comes up as its id alone (Select all):
   // every bulk action reads the ids.
