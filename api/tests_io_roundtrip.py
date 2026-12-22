@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from unittest import mock
 
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
@@ -554,6 +555,11 @@ class EveryTypeRoundTripTests(APITestCase):
         profile = UserProfile.objects.create(user=cls.admin)
         profile.tenants.set(Tenant.objects.all())
         cls._extras(Tenant.objects.get(slug="acme"))
+
+    def setUp(self):
+        # A slow machine would run out of a request's time in the middle of a
+        # file, which the answer says but this test does not follow.
+        self.enterContext(mock.patch("api.io_views._export_seconds", return_value=None))
 
     @classmethod
     def _extras(cls, t):
