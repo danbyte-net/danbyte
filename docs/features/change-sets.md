@@ -82,7 +82,8 @@ is not listed.
 This is a warning, and approvers see it too. A rule with **Block merging** on
 stops the merge: take the change out, complete it, or go past it with **More →
 Merge past the rule…**. That takes a reason and the right *override_block* on
-compliance rules; merging without approval does not include it.
+compliance rules; merging without approval does not include it. Everybody who can
+approve is told, once, also when the set goes without approval too.
 
 Everybody sees the objects they may view; the rest is counted.
 

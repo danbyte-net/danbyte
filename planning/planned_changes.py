@@ -167,11 +167,16 @@ def apply_change(pc, request, *, force=False, check=False, past_rule=""):
         from blueprints import staging
 
         return staging.apply_staged(pc, request)
-    past = _ask_rules(pc, request, force, check, str(past_rule or "").strip()[:500])
+    past, rules = _ask_rules(pc, request, force, check, str(past_rule or "").strip()[:500])
     if not past:
         return _write_planned(pc, request, force=force)
     with cause(f"Planned change {pc.label}, past a rule that blocks it: {past}"):
-        return _write_planned(pc, request, force=force, past=past)
+        done = _write_planned(pc, request, force=force, past=past)
+    from .notifications import enqueue, send_past_rule
+
+    args = (str(pc.pk), request.user.pk, rules, past)
+    transaction.on_commit(lambda: enqueue(send_past_rule, *args))
+    return done
 
 
 def _write_planned(pc, request, *, force=False, past=""):
@@ -180,12 +185,13 @@ def _write_planned(pc, request, *, force=False, past=""):
     return _apply_update(pc, request, force=force, past=past)
 
 
-def _ask_rules(pc, request, force, check, reason) -> str:
-    """The reason to go past a blocking rule, "" when none is in the way."""
+def _ask_rules(pc, request, force, check, reason) -> tuple[str, list]:
+    """The reason to go past blocking rules and those (``[id, name]``), "" and
+    none when none is in the way."""
     rules = whatif.rules_for(pc.tenant, blocking=not check)
     got = probe(pc, request, force=force, rules=rules) if rules else None
     if got is None:
-        return ""
+        return "", []
     found, new = got
     if whatif.blocking(found):
         if not reason:
@@ -193,10 +199,11 @@ def _ask_rules(pc, request, force, check, reason) -> str:
         if not whatif.may_override(request.user, pc.tenant):
             raise PermissionDenied(
                 "You need the right to put a change live past a blocking rule.")
-        return reason
+        return reason, [list(r) for r in dict.fromkeys(
+            (e["rule_id"], e["rule"]) for e in whatif.blocking(found))]
     if check and found["failing"]:
         raise whatif.WouldFail(found, new)
-    return ""
+    return "", []
 
 
 def _target_gate(request, pc, action):

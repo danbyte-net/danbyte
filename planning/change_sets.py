@@ -1231,7 +1231,11 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
                 approval.note(cs, kinds.PAST_RULE, user, past)
             approval.note(cs, kinds.MERGED_UNAPPROVED if skipped else kinds.MERGED, user,
                           unapproved if skipped else "")
-            if skipped:
+            if past:
+                approval._tell(approval.told_past_rule, cs, user,
+                               whatif.blocking_names(seen), past,
+                               unapproved if skipped else "")
+            elif skipped:
                 approval._tell(approval.told_unapproved, cs, user)
     except _Rollback:
         _keep(cs, user, report, cs.revision)

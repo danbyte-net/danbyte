@@ -136,6 +136,11 @@ set's **Steps** or in the object's journal. The right to merge without approval
 does not include it, no built-in role has it, and a grant on *All object types*
 never carries it. Superusers have it.
 
+Whoever can approve change sets gets the bell and a mail, as
+when a set is merged without approval, with the rule, the reason and who did it;
+one message when a set does both. For a planned change the bell rings for the
+task's assignees and for the people who can edit compliance rules.
+
 ## Create a rule
 
 1. Go to **Governance → Compliance** and open the **Rules** tab.

@@ -389,6 +389,11 @@ def blocking(found: dict | None) -> list[dict]:
     return [e for e in (found or {}).get("failing", ()) if e["blocks"]]
 
 
+def blocking_names(found: dict | None) -> list[str]:
+    """The rules that block, each once."""
+    return list(dict.fromkeys(e["rule"] for e in blocking(found)))
+
+
 def read(tenant, user, found: dict | None, new: set[str] = frozenset()) -> dict | None:
     """``found`` in words for ``user``: the objects they may view, and those in
     ``new`` - ids of objects of a set they may see, which are not live. The
@@ -461,5 +466,5 @@ def may_override(user, tenant) -> bool:
     return rbac.has_action(user, tenant, "compliancerule", "override_block")
 
 
-__all__ = ["Blocked", "Watch", "WouldFail", "blocking", "may_override", "read", "rules_for",
+__all__ = ["Blocked", "Watch", "WouldFail", "blocking", "blocking_names", "may_override", "read", "rules_for",
            "safely", "summary"]

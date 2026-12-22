@@ -322,6 +322,48 @@ def send_change_responsible(change_id, actor_id):
     )
 
 
+def send_past_rule(change_id, actor_id, rules, reason):
+    """A planned change was applied past compliance rules that block: the bell
+    for its task's assignees (or whoever is responsible for it) and for the
+    people who keep the rules, never for who did it. A rule keeper who may not
+    see the change hears of the rule only. ``rules``: ``[[id, name], ...]``."""
+    from django.contrib.auth import get_user_model
+
+    from core.models import Notification
+
+    from .approval import holders
+    from .models import PlannedChange
+    from .planned_changes import resolve_target
+
+    pc = PlannedChange.objects.filter(pk=change_id).select_related(
+        "task", "tenant", "responsible").first()
+    if pc is None:
+        return
+    User = get_user_model()
+    actor = User.objects.filter(pk=actor_id).first()
+    who = actor.get_username() if actor else "someone"
+    mine = list(pc.task.assignees.all()) if pc.task else [pc.responsible]
+    keepers = list(holders(pc.tenant, "compliancerule", "change"))
+    if not keepers:
+        keepers = list(User.objects.filter(is_active=True, is_superuser=True))
+    # An edit's label is its fields; the bell says whose.
+    obj = resolve_target(pc)
+    what = str(obj) if obj is not None else pc.label
+    title = f"Applied past a rule: {', '.join(name for _id, name in rules)}"
+    people = {u.pk: u for u in [*mine, *keepers] if u is not None and u.pk != actor_id}
+    for user in people.values():
+        sees = _change_eligible(user, pc)
+        if not sees and user not in keepers:
+            continue
+        url = f"/compliance-rules/{rules[0][0]}"
+        if sees and pc.task:
+            url = f"/planning/{pc.task.board_id}/tasks/{pc.task.pk}"
+        Notification.push(
+            [user], kind="change_past_rule", title=title,
+            body=f"{who} on {what}: {reason}" if sees else f"{who}: {reason}",
+            url=url, tenant=pc.tenant, actor=actor)
+
+
 def tell_late_changes(today=None) -> int:
     """Open changes without a task past their date: the responsible person
     is told once (bell, and mail by the ``notify_task_due`` preference).

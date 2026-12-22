@@ -772,7 +772,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           note={
             waits
               ? "It goes in the change log, and everybody who can approve is told that nobody did."
-              : "It goes in the change log and on the set."
+              : "It goes in the change log and on the set, and everybody who can approve is told."
           }
           confirmLabel="Merge anyway"
           pendingLabel="Merging…"

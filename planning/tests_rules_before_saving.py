@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest import mock
 
+from django.core import mail
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -24,9 +25,9 @@ from api.models import (
 from audit.models import ChangeLogEntry
 from compliance import whatif
 from compliance.models import ComplianceRule
-from core.models import TenantSettings
+from core.models import Notification, TenantSettings
 
-from .models import PlannedChange
+from .models import Board, PlannedChange, Task, TaskStatus
 from .tests_change_sets import _Sets
 
 ALL = ["view", "add", "change", "delete"]
@@ -254,6 +255,27 @@ class MergeTests(_Rules):
         entry = ChangeLogEntry.objects.get(object_type="api.cable", action="delete")
         self.assertIn("past a rule that blocks it: moving the switch", str(vars(entry)))
 
+    def told(self, user):
+        return list(Notification.objects.filter(user=user).values_list("title", "body"))
+
+    def test_approvers_are_told_once(self):
+        bob = self.member("bob", OWN, [*ALL, "approve"])
+        bob.email = "bob@x.com"
+        bob.save()
+        row = TenantSettings.for_tenant(self.tenant)
+        row.change_sets_need_approval = True
+        row.save()
+        got = self.review()["review"]
+        with self.captureOnCommitCallbacks(execute=True), mock.patch(
+                "django_rq.get_queue", side_effect=ConnectionError):
+            self.go(got["token"], 200, reason="urgent", past_rule="known")
+        me = self.admin.username
+        self.assertEqual(self.told(bob), [(
+            "Merged without approval and past a rule: Office Utrecht",
+            f"{me}, past Two uplinks: known\nWithout approval: urgent")])
+        self.assertEqual([m.to for m in mail.outbox], [["bob@x.com"]])
+        self.assertEqual(self.told(self.admin), [])
+
     def test_merging_without_approval_does_not_skip_it(self):
         row = TenantSettings.for_tenant(self.tenant)
         row.change_sets_need_approval = True
@@ -337,6 +359,36 @@ class PlannedChangeTests(_Rules):
         entry = ChangeLogEntry.objects.filter(
             object_type="api.device", object_id=str(self.d2.pk), action="update").first()
         self.assertIn("agreed", str(vars(entry)))
+
+    def test_who_hears_of_it(self):
+        """The task's assignee and the people who keep the rules, not who did
+        it, and no name for a keeper who may not see the change."""
+        self.uplinks(blocks=True)
+        site = Site.objects.create(tenant=self.tenant, name="AMS")
+        Device.objects.filter(pk=self.d2.pk).update(site=site)
+        pk = self.plan(role_id=str(self.spare.pk))
+        board = Board.objects.create(tenant=self.tenant, name="B", slug="b")
+        status = TaskStatus.objects.create(tenant=self.tenant, board=board, name="To do")
+        task = Task.objects.create(tenant=self.tenant, board=board, status=status, title="T")
+        PlannedChange.objects.filter(pk=pk).update(task=task)
+        anna = self.member("anna", ["plannedchange", "task", "board"], ["view"])
+        task.assignees.add(anna, self.admin)
+        rules = self.member("rules", ["compliancerule"], ["view", "change"])
+        other = self.member("other", ["plannedchange"], ["view", "change"])
+        with self.captureOnCommitCallbacks(execute=True), mock.patch(
+                "django_rq.get_queue", side_effect=ConnectionError):
+            self.apply(pk, 200, past_rule="agreed")
+
+        def told(user):
+            return list(Notification.objects.filter(
+                user=user, kind="change_past_rule").values_list("title", "body"))
+
+        title = "Applied past a rule: Two uplinks"
+        me = self.admin.username
+        self.assertEqual([t for t, _b in told(anna)], [title])
+        self.assertIn("d2", told(anna)[0][1])
+        self.assertEqual(told(rules), [(title, f"{me}: agreed")])
+        self.assertEqual((told(self.admin), told(other), mail.outbox), ([], [], []))
 
     def test_preview_of_several(self):
         self.uplinks()
