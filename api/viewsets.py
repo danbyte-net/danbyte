@@ -1251,6 +1251,10 @@ def _bulk_check_prefix_roles(qs, updates) -> None:
             raise ValidationError({key: f"{cidr}: {prefix_role_error(role, role.tenant_id, None)}"})
 
 
+def _role_mini(role) -> dict:
+    return {"id": str(role.pk), "name": role.name, "color": role.color}
+
+
 class PrefixViewSet(
     TableListMixin, PrefixSpaceMixin, FieldWriteAllowList, CloneableMixin, TenantScopedViewSet,
 ):
@@ -1748,6 +1752,9 @@ class PrefixViewSet(
         child_nets = []
         hidden_nets = set()
         cidr_to_pk: dict[str, str] = {}
+        # The role and description of the visible prefixes that carry a role.
+        labelled: dict[str, dict] = {}
+        label_nets: dict = {}
         context = None
         zoomed = map_net != net
         # Every prefix inside this one takes space, as in the list's free
@@ -1760,7 +1767,9 @@ class PrefixViewSet(
             rbac.restrict_queryset(inside, request.user, prefix.tenant, "prefix", "view")
             .values_list("pk", flat=True)
         )
-        for sib in inside.only("id", "cidr"):
+        for sib in inside.select_related("role").only(
+            "id", "cidr", "description", "role__id", "role__name", "role__color",
+        ):
             sn = sib.network
             if sn is None:
                 continue
@@ -1777,12 +1786,19 @@ class PrefixViewSet(
                     child_nets.append(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
+                        if sib.role_id:
+                            label_nets[sn] = str(sib.id)
+                            labelled[str(sib.id)] = {
+                                "cidr": str(sn), "role": _role_mini(sib.role),
+                                "description": sib.description,
+                            }
                     else:
                         hidden_nets.add(sn)
                 if seen and zoomed and map_net.subnet_of(sn) and (
                     context is None or sn.prefixlen > context[0]
                 ):
-                    context = (sn.prefixlen, str(sib.id), str(sn))
+                    context = (sn.prefixlen, str(sib.id), str(sn),
+                               _role_mini(sib.role) if sib.role_id else None)
             except (TypeError, ValueError):
                 continue
         # The depth preference trims the overview. Once a zoom has gone past
@@ -1794,10 +1810,11 @@ class PrefixViewSet(
                 max_v4 = max_v6 = None
 
         hidden_nets -= {n for n in child_nets if str(n) in cidr_to_pk}
+        facts: dict[str, dict] = {}
         rows = _build_space_map(
             map_net, child_nets=child_nets, tenant=prefix.tenant,
             vrf=prefix.vrf, max_v4=max_v4, max_v6=max_v6, deeper=deeper,
-            hidden=hidden_nets,
+            hidden=hidden_nets, labels=label_nets, label_facts=facts,
         )
         # Stamp prefix_id onto every "used" cell so the React map can link
         # the right cell to the right detail page.
@@ -1809,8 +1826,13 @@ class PrefixViewSet(
             "supported": True,
             "root": str(map_net),
             "context": (
-                {"id": context[1], "cidr": context[2]} if context else None
+                {"id": context[1], "cidr": context[2], "role": context[3]}
+                if context else None
             ),
+            # The labelled prefixes by id, what each is for and what is in it:
+            # the bands of the aligned layout and what the cells refer to.
+            "labels": {k: {**labelled[k], **v} for k, v in facts.items()},
+            "labels_more": len(labelled) - len(facts),
             **_details(),
             "rows": rows,
             # The row a deeper=+1 request would add, or None.

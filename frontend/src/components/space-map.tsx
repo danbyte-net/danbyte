@@ -12,13 +12,12 @@ import {
   ZoomOut,
 } from "lucide-react"
 
-import { SegmentedTabs } from "@/components/segmented-tabs"
-
 import { api } from "@/lib/api"
 import type {
   SpaceMap as SpaceMapData,
   SpaceMapCell,
   SpaceMapCellState,
+  SpaceMapLabel,
   SpaceMapRow,
   SpaceMapRun,
   SpaceMapSpan,
@@ -28,15 +27,33 @@ import {
   cellActions,
   cellNote,
   holdsBlock,
+  isDescendable,
+  labelBands,
+  labelNote,
   runAt,
   supernetOf,
 } from "@/lib/space-map"
 import type { SpaceMapAction } from "@/lib/space-map"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { cn } from "@/lib/utils"
+import { insideNote } from "@/lib/address-map"
+import {
+  BesideName,
+  BlockTip,
+  FREE_FILL,
+  LegendSwatch,
+  MapBand,
+  RoleLegend,
+  USED_FILL,
+  besideNames,
+  rolePaint,
+  roleTint,
+} from "@/components/address-bands"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -185,6 +202,7 @@ export function SpaceMap({
   const data = space.data
   // The most specific prefix holding the view: free blocks belong to it.
   const context = data?.context ?? null
+  const labels = data?.labels ?? NO_LABELS
 
   function gotoCreatePrefix(cidr: string) {
     nav({
@@ -223,12 +241,22 @@ export function SpaceMap({
   else if (data)
     body = (
       <>
+        {layout === "aligned" && (
+          <LabelBands
+            root={data.root ?? current ?? rootCidr}
+            labels={labels}
+            more={data.labels_more ?? 0}
+            width={width}
+            onZoom={(cidr) => zoomTo([...zoom, cidr])}
+          />
+        )}
         {data.rows.map((row) =>
           row.runs ? (
             <RunRow
               key={row.prefixlen}
               row={row}
               runs={row.runs}
+              labels={labels}
               root={data.root ?? current ?? rootCidr}
               onZoom={(cidr) => zoomTo([...zoom, cidr])}
             />
@@ -248,6 +276,18 @@ export function SpaceMap({
                   <Cell
                     key={cell.cidr}
                     cell={cell}
+                    labels={labels}
+                    // Aligned: the bands above name the labels.
+                    named={
+                      layout === "grid" && !!cell.label
+                        ? nameFits(
+                            labels[cell.label],
+                            cell.cidr,
+                            width,
+                            rowColumns(layout, row.count)
+                          )
+                        : false
+                    }
                     fit={cellFit(
                       layout,
                       row.count,
@@ -308,11 +348,11 @@ export function SpaceMap({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
           <SegmentedTabs
-            items={LAYOUTS}
+            items={SPACE_MAP_LAYOUTS}
             value={layout}
             onValueChange={(v) => setPref("space_map_layout", v)}
           />
-          <Legend />
+          <Legend labels={labels} />
         </div>
         {(zoom.length > 0 || lead.length > 0 || levels.length > 1) && (
           <ZoomTrail
@@ -385,11 +425,13 @@ const RUN_NOTE: Record<SpaceMapCellState, string> = {
 function RunRow({
   row,
   runs,
+  labels,
   root,
   onZoom,
 }: {
   row: SpaceMapRow
   runs: SpaceMapRun[]
+  labels: Labels
   root: string
   onZoom: (cidr: string) => void
 }) {
@@ -409,6 +451,9 @@ function RunRow({
     if (target) onZoom(target)
   }
   const run = at === null ? null : runAt(runs, at)
+  const roleRuns = row.role_runs ?? []
+  const under = at === null ? null : runAt(roleRuns, at)
+  const label = under ? labels[under[2]] : undefined
   const step = Math.max(1, Math.round(row.count / 64))
   return (
     <section>
@@ -425,6 +470,13 @@ function RunRow({
               {run?.[5] && run[2] === "full" ? ` in ${run[5]}` : ""}
               {run?.[3] ? ", stray IPs" : ""}
               {run?.[4] ? ", IP range" : ""}
+              {label && (
+                <>
+                  {" "}
+                  · <span className="text-foreground">{label.role.name}</span>
+                  {label.description && ` ${label.description}`}
+                </>
+              )}
             </span>
           )
         }
@@ -478,6 +530,28 @@ function RunRow({
             </span>
           )
         )}
+        {roleRuns.map((r) => {
+          if (!(r[2] in labels)) return null
+          const { role } = labels[r[2]]
+          const paint = r[3] ? rolePaint(role) : roleTint(role)
+          return (
+            <span
+              key={`l${r[0]}`}
+              aria-hidden
+              data-slot="role-run"
+              className={cn(
+                "pointer-events-none absolute inset-y-0",
+                paint.className
+              )}
+              style={{
+                ...paint.style,
+                left: pct(r[0]),
+                width: pct(r[1] - r[0] + 1),
+                minWidth: 1,
+              }}
+            />
+          )
+        })}
         {at !== null && (
           <span
             aria-hidden
@@ -504,7 +578,7 @@ function ZoomTrail({
 }: {
   root: string
   steps: string[]
-  holder: { id: string; cidr: string } | null
+  holder: SpaceMapData["context"]
   lead: TrailBlock[]
   levels: (TrailBlock & { current: boolean; label?: string })[]
   onZoomOut?: () => void
@@ -621,6 +695,13 @@ function ZoomTrail({
           </Link>
         </span>
       )}
+      {holder?.role && (
+        <ColorBadge
+          name={holder.role.name}
+          color={holder.role.color || undefined}
+          className="ml-1"
+        />
+      )}
     </div>
   )
 }
@@ -634,7 +715,7 @@ function firstHost(cidr: string): string {
 
 type SpaceMapLayout = "grid" | "aligned"
 
-const LAYOUTS = [
+export const SPACE_MAP_LAYOUTS = [
   { value: "grid", label: "Grid" },
   { value: "aligned", label: "Aligned" },
 ] as const
@@ -679,11 +760,9 @@ const CELL_FIT: Record<CellFit, string> = {
   bare: `${CELL_BASE} h-7 min-w-0 rounded-[2px]`,
 }
 
-// One fill for "used", shared by full cells, the used part of a partly used
-// cell and the legend, so a bar reads exactly as much used as a used cell.
-export const USED_FILL = "bg-rose-100 dark:bg-rose-950/40"
-export const FREE_FILL = "bg-emerald-100 dark:bg-emerald-950/40"
-
+// USED_FILL is one fill for "used", shared by full cells, the used part of a
+// partly used cell and the legend, so a bar reads exactly as much used as a
+// used cell.
 const TONE: Record<SpaceMapCellState, string> = {
   free: `cursor-pointer ${FREE_FILL} text-emerald-700 ring-emerald-200 hover:bg-emerald-200 hover:ring-emerald-400 dark:text-emerald-300 dark:ring-emerald-900 dark:hover:bg-emerald-900/50 dark:hover:ring-emerald-700`,
   partial: `cursor-pointer ${FREE_FILL} text-foreground ring-rose-300 hover:bg-emerald-200 hover:ring-rose-400 dark:ring-rose-800 dark:hover:bg-emerald-900/50 dark:hover:ring-rose-600`,
@@ -717,9 +796,41 @@ const HATCH_STYLE = {
 const PARTIAL_EDGE =
   "pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-rose-400 ring-inset dark:ring-rose-600"
 
-function CellFace({ cell, fit }: { cell: SpaceMapCell; fit: CellFit }) {
+function CellFace({
+  cell,
+  fit,
+  labels,
+  named,
+}: {
+  cell: SpaceMapCell
+  fit: CellFit
+  labels: Labels
+  named: boolean
+}) {
+  const label = cell.label ? labels[cell.label] : undefined
+  const roleSpans = (cell.role_spans ?? []).filter((s) => s[2] in labels)
+  const inner = (label && cell.inner_spans) || []
+  // Over a block of another colour the text gets its own ground.
+  const chip = roleSpans.length > 0 || inner.length > 0
   return (
     <>
+      {label &&
+        inner.map((span, i) => (
+          <span
+            key={`i${i}`}
+            aria-hidden
+            data-slot="inner-span"
+            className={cn(
+              "pointer-events-none absolute inset-y-0",
+              rolePaint(label.role).className
+            )}
+            style={{
+              ...rolePaint(label.role).style,
+              ...spanStyle(span),
+              opacity: 0.3 + 0.7 * span[2],
+            }}
+          />
+        ))}
       {cell.state === "partial" &&
         cell.used_spans.map((span, i) =>
           span[2] >= 1 ? (
@@ -744,6 +855,21 @@ function CellFace({ cell, fit }: { cell: SpaceMapCell; fit: CellFit }) {
             />
           )
         )}
+      {roleSpans.map(([a, b, id]) => {
+        const paint = rolePaint(labels[id].role)
+        return (
+          <span
+            key={id}
+            aria-hidden
+            data-slot="role-span"
+            className={cn(
+              "pointer-events-none absolute inset-y-0",
+              paint.className
+            )}
+            style={{ ...paint.style, ...spanStyle([a, b, 1]) }}
+          />
+        )
+      })}
       {cell.state === "partial" && (
         <span aria-hidden className={PARTIAL_EDGE} />
       )}
@@ -762,10 +888,17 @@ function CellFace({ cell, fit }: { cell: SpaceMapCell; fit: CellFit }) {
         <span
           className={cn(
             "relative",
-            cell.state === "partial" &&
-              "[text-shadow:0_0_3px_var(--background),0_0_2px_var(--background)]"
+            chip
+              ? "rounded-[3px] bg-background/85 px-1 text-foreground"
+              : cell.state === "partial" &&
+                  "[text-shadow:0_0_3px_var(--background),0_0_2px_var(--background)]"
           )}
         >
+          {named && label && (
+            <span className="mr-1.5 font-sans font-semibold">
+              {label.role.name}
+            </span>
+          )}
           {cell.cidr}
         </span>
       )}
@@ -781,6 +914,8 @@ function CellFace({ cell, fit }: { cell: SpaceMapCell; fit: CellFit }) {
 function Cell({
   cell,
   fit,
+  labels,
+  named,
   actions,
   onZoom,
   focused = false,
@@ -790,6 +925,9 @@ function Cell({
 }: {
   cell: SpaceMapCell
   fit: CellFit
+  labels: Labels
+  /** Show the role's name before the CIDR. */
+  named: boolean
   actions: SpaceMapAction[]
   onZoom: () => void
   /** The page's own prefix ("self": outlined, and "Open" returns to it), or
@@ -799,17 +937,35 @@ function Cell({
   onCreatePrefix: () => void
   onCreateIp: () => void
 }) {
-  const note = cellNote(cell)
-  const label = `${cell.cidr}, ${note}`
+  const under = cell.label ? labels[cell.label] : undefined
+  const inside = [
+    ...new Set(
+      (cell.role_spans ?? []).flatMap(([, , id]) =>
+        id in labels ? [labels[id].role] : []
+      )
+    ),
+  ]
+  const note = under ? labelNote(cell, under) : cellNote(cell)
+  const label = [cell.cidr, under?.role.name, under?.description, note]
+    .filter(Boolean)
+    .join(", ")
+  const paint =
+    under && (cell.taken ? rolePaint(under.role) : roleTint(under.role))
   const cls = cn(
     CELL_FIT[fit],
-    TONE[cell.state],
+    paint
+      ? cn(
+          "cursor-pointer ring-black/15 hover:brightness-110 dark:ring-white/20",
+          paint.className
+        )
+      : TONE[cell.state],
     focused === "self" &&
       "outline-2 outline-offset-2 outline-primary outline-solid",
     focused === "holder" &&
       "outline-1 outline-offset-1 outline-primary/70 outline-dashed"
   )
-  const face = <CellFace cell={cell} fit={fit} />
+  const style = paint?.style
+  const face = <CellFace cell={cell} fit={fit} labels={labels} named={named} />
   const run = (action: SpaceMapAction) => {
     if (action.kind === "zoom") onZoom()
     else if (action.kind === "new-prefix") onCreatePrefix()
@@ -818,10 +974,30 @@ function Cell({
   const tip = (trigger: ReactElement) => (
     <Tooltip>
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-      <TooltipContent className="max-w-none flex-col items-start gap-0.5 whitespace-nowrap">
-        <span className="font-mono font-medium">{cell.cidr}</span>
-        <span>{note}</span>
-      </TooltipContent>
+      {under || inside.length ? (
+        <TooltipContent
+          variant="panel"
+          className="max-w-none flex-col items-start gap-1 whitespace-nowrap"
+        >
+          <BlockTip
+            title={cell.cidr}
+            role={under?.role}
+            description={under?.description}
+            lines={[note]}
+          />
+          {inside.length > 0 && (
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              Holds
+              <RoleLegend roles={inside.slice(0, 6)} />
+            </span>
+          )}
+        </TooltipContent>
+      ) : (
+        <TooltipContent className="max-w-none flex-col items-start gap-0.5 whitespace-nowrap">
+          <span className="font-mono font-medium">{cell.cidr}</span>
+          <span>{note}</span>
+        </TooltipContent>
+      )}
     </Tooltip>
   )
 
@@ -831,6 +1007,7 @@ function Cell({
         tabIndex={0}
         aria-label={label}
         className={cn(cls, "cursor-default")}
+        style={style}
       >
         {face}
       </span>
@@ -845,6 +1022,7 @@ function Cell({
           type="button"
           aria-label={label}
           className={cls}
+          style={style}
           onClick={onFocusSelect}
         >
           {face}
@@ -858,6 +1036,7 @@ function Cell({
           params={{ id: only.prefix.id }}
           aria-label={label}
           className={cls}
+          style={style}
         >
           {face}
         </Link>
@@ -868,6 +1047,7 @@ function Cell({
         type="button"
         aria-label={label}
         className={cls}
+        style={style}
         onClick={() => run(only)}
       >
         {face}
@@ -879,7 +1059,12 @@ function Cell({
     <DropdownMenu>
       {tip(
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={label} className={cls}>
+          <button
+            type="button"
+            aria-label={label}
+            className={cls}
+            style={style}
+          >
             {face}
           </button>
         </DropdownMenuTrigger>
@@ -931,7 +1116,139 @@ function MenuLabel({ verb, cidr }: { verb: string; cidr: string }) {
   )
 }
 
-function Legend() {
+type Labels = Readonly<Record<string, SpaceMapLabel>>
+const NO_LABELS: Labels = {}
+
+/** Does a labelled grid cell have room for its role's name too? */
+function nameFits(
+  label: SpaceMapLabel | undefined,
+  cidr: string,
+  width: number,
+  columns: number
+) {
+  if (!label || !width) return false
+  const cell = (width - (columns - 1) * 4) / columns
+  return cell >= label.role.name.length * 7 + cidr.length * 6.8 + 34
+}
+
+const BAND_H = 40
+const BAND_GAP = 2
+/** A label's band is never thinner: something to point at. */
+const MIN_LABEL = 6
+
+/**
+ * The labelled prefixes over the aligned rows, each once: a band across the
+ * block it is, in its role's colour, over the cells that carry the colour
+ * down. A label inside another sits on the line below, over its own part.
+ */
+function LabelBands({
+  root,
+  labels,
+  more,
+  width,
+  onZoom,
+}: {
+  root: string
+  labels: Labels
+  more: number
+  width: number
+  onZoom: (cidr: string) => void
+}) {
+  const bands = labelBands(root, labels)
+  if (!bands.length) return null
+  const depth = Math.max(...bands.map((b) => b.depth)) + 1
+  return (
+    <section aria-label="Labels">
+      <div
+        className="relative"
+        style={{ height: depth * (BAND_H + BAND_GAP) - BAND_GAP }}
+      >
+        {bands.map((b) => {
+          const { cidr, role, description } = labels[b.id]
+          const inside = insideNote(labels[b.id])
+          return (
+            <MapBand
+              key={b.id}
+              name={role.name}
+              cidr={cidr}
+              description={description}
+              width={(b.end - b.start) * width}
+              paint={rolePaint(role)}
+              label={[cidr, role.name, description, inside]
+                .filter(Boolean)
+                .join(", ")}
+              tip={
+                <BlockTip
+                  title={cidr}
+                  role={role}
+                  description={description}
+                  lines={[inside]}
+                />
+              }
+              actions={[
+                {
+                  key: "open",
+                  label: <MenuLabel verb="Open" cidr={cidr} />,
+                  icon: <ArrowUpRight className="h-3.5 w-3.5" />,
+                  to: "/prefixes/$id",
+                  params: { id: b.id },
+                },
+                ...(isDescendable(cidr)
+                  ? [
+                      {
+                        key: "zoom",
+                        label: <MenuLabel verb="Zoom into" cidr={cidr} />,
+                        icon: <ZoomIn className="h-3.5 w-3.5" />,
+                        onSelect: () => onZoom(cidr),
+                      },
+                    ]
+                  : []),
+              ]}
+              style={{
+                position: "absolute",
+                top: b.depth * (BAND_H + BAND_GAP),
+                height: BAND_H,
+                ...spanStyle([b.start, b.end, 1]),
+                minWidth: MIN_LABEL,
+              }}
+            />
+          )
+        })}
+        {Array.from({ length: depth }, (_, d) =>
+          besideNames(
+            bands
+              .filter((b) => b.depth === d)
+              .map((b) => ({
+                id: b.id,
+                name: labels[b.id].role.name,
+                from: b.start * width,
+                to: Math.max(b.end * width, b.start * width + MIN_LABEL),
+              })),
+            width
+          ).map((b) => (
+            <BesideName
+              key={b.id}
+              name={b.name}
+              style={{
+                left: b.left,
+                top: d * (BAND_H + BAND_GAP),
+                height: BAND_H,
+              }}
+            />
+          ))
+        )}
+      </div>
+      {more > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {more.toLocaleString()} more labels
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Legend({ labels }: { labels: Labels }) {
+  const roles = Object.values(labels).map((l) => l.role)
   const swatch = "relative h-3 w-5 overflow-hidden rounded-sm ring-1 ring-inset"
   return (
     <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
@@ -988,6 +1305,12 @@ function Legend() {
         />
         used
       </span>
+      {roles.length > 0 && (
+        <>
+          <RoleLegend roles={roles} />
+          <LegendSwatch paint={roleTint(roles[0])}>lighter: room</LegendSwatch>
+        </>
+      )}
     </div>
   )
 }

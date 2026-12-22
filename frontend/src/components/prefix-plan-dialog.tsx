@@ -4,8 +4,8 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Plus, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api  } from "@/lib/api"
-import type {Status} from "@/lib/api";
+import { api } from "@/lib/api"
+import type { Status } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { parseSize, scopeError } from "@/lib/prefix-free"
@@ -18,7 +18,7 @@ import {
   FormStatusSelect,
   FormText,
 } from "@/components/forms"
-import { FREE_FILL, USED_FILL } from "@/components/space-map"
+import { FREE_FILL, USED_FILL } from "@/components/address-bands"
 import { VlanPicker } from "@/components/vlan-picker"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

@@ -414,9 +414,79 @@ def _space_map_run_row(net, prefixlen, *, tops, kids, ip_ints, ranges, hidden=fr
     }
 
 
+#: Labelled prefixes the map names at most, besides the ones its cells carry.
+SPACE_MAP_MAX_LABELS = 256
+
+
+def _space_map_role_runs(net, prefixlen, *, kids, labels, hidden):
+    """The labelled stretches of a deep row as ``[first, last, label,
+    taken]`` runs, beside its state runs: the label of the most specific
+    labelled child covering the cells, and whether a prefix inside that child
+    (or the child itself, one cell wide) takes them. What a hidden prefix
+    takes carries no label."""
+    first = int(net.network_address)
+    shift = net.max_prefixlen - prefixlen
+    runs = []
+    stack = []  # (last cell, label, taken), outermost first
+    at = 0
+
+    def paint(upto):
+        nonlocal at
+        if stack and upto >= at:
+            _end, label, taken = stack[-1]
+            if label is not None:
+                if runs and runs[-1][1] == at - 1 and runs[-1][2:] == [label, taken]:
+                    runs[-1][1] = upto
+                else:
+                    runs.append([at, upto, label, taken])
+        at = max(at, upto + 1)
+
+    for kid in kids:
+        if kid.prefixlen > prefixlen:
+            continue
+        lo = (int(kid.network_address) - first) >> shift
+        hi = (int(kid.broadcast_address) - first) >> shift
+        while stack and stack[-1][0] < lo:
+            paint(stack[-1][0])
+            stack.pop()
+        paint(lo - 1)
+        if kid in hidden:
+            stack.append((hi, None, True))
+        elif kid in labels:
+            stack.append((hi, labels[kid], kid.prefixlen == prefixlen))
+        else:
+            stack.append((hi, stack[-1][1] if stack else None, True))
+    while stack:
+        paint(stack[-1][0])
+        stack.pop()
+    return runs
+
+
+def _space_map_label_facts(kids, labels, hidden, ip_ints, used) -> dict:
+    """``{label: {prefixes, empty}}`` for the ``used`` labels and the largest
+    others: how many prefixes the reader may view sit inside, and whether
+    nothing at all does (a hidden prefix or an address is not nothing)."""
+    from bisect import bisect_left, bisect_right
+
+    firsts = [int(k.network_address) for k in kids]
+    by_size = sorted(labels.items(), key=lambda r: (r[0].prefixlen, int(r[0].network_address)))
+    out = {}
+    for i, (net, label) in enumerate(by_size):
+        if i >= SPACE_MAP_MAX_LABELS and label not in used:
+            continue
+        a, b = int(net.network_address), int(net.broadcast_address)
+        inside = [k for k in kids[bisect_left(firsts, a):bisect_right(firsts, b)]
+                  if k.prefixlen > net.prefixlen]
+        out[label] = {
+            "prefixes": sum(1 for k in inside if k not in hidden),
+            "empty": not inside and bisect_left(ip_ints, a) == bisect_right(ip_ints, b),
+        }
+    return out
+
+
 def _build_space_map(
     net, *, child_nets, tenant, vrf, max_v4=None, max_v6=None, deeper=0,
-    hidden=frozenset(),
+    hidden=frozenset(), labels=None, label_facts=None,
 ):
     """Build the space-map row list for ``net``.
 
@@ -449,6 +519,14 @@ def _build_space_map(
     prefixes_inside, the free-space rule), so a free cell is really free.
     ``hidden`` are those the reader may not view: they take their cells but
     are never named in ``overlap_with`` or a run.
+
+    ``labels`` is ``{network: key}`` for the children that carry a prefix role
+    and may be named. A cell gets ``label``, the key of the most specific one
+    covering it - none where a hidden prefix takes the cell - and ``taken``,
+    whether something inside that prefix (or the prefix itself) fills it;
+    ``inner_spans`` say where smaller prefixes sit in a cell that is not.
+    ``role_spans`` are ``[start, end, key]`` of the labelled prefixes inside
+    the cell. ``label_facts`` is filled with what is inside each label.
 
     ``max_v4`` / ``max_v6`` are the user's per-family "deepest prefix length to
     show" preference. They can only make the map *shallower* - clamped after the
@@ -490,6 +568,11 @@ def _build_space_map(
     )
     by_block = {(int(c.network_address), c.prefixlen): c for c in kids}
     kid_firsts = [int(c.network_address) for c in kids]
+    kid_set = set(kids)
+    labels = {n: k for n, k in (labels or {}).items() if n in kid_set}
+    label_kids = [c for c in kids if c in labels]
+    label_firsts = [int(c.network_address) for c in label_kids]
+    labels_used = set()
 
     # IP ranges not wholly inside a child prefix. The outermost children are
     # disjoint, so the one that could hold a range is the last starting at or
@@ -551,17 +634,42 @@ def _build_space_map(
 
             # Children inside the cell, outermost only (a grandchild inside
             # a child adds nothing to what is used).
+            label = None
+            if covering and covering[0] not in hidden:
+                label = next((labels[c] for c in covering if c in labels), None)
+            taken = label is not None and (
+                covering[0] not in labels or covering[0].prefixlen == new_prefixlen)
             inside = []
-            if not covering:
+            if not covering or (label is not None and not taken):
                 end = -1
                 lo = bisect_left(kid_firsts, cell_first)
                 upto = bisect_right(kid_firsts, cell_last)
                 for kid in kids[lo:upto]:
                     k_first = int(kid.network_address)
-                    if k_first <= end:
-                        continue
+                    if k_first <= end or kid.prefixlen <= new_prefixlen:
+                        continue  # inside one listed, or what covers the cell
                     inside.append(kid)
                     end = int(kid.broadcast_address)
+            inner_spans = []
+            if covering and inside:
+                inner_spans = _space_map_spans(
+                    [(int(k.network_address), int(k.broadcast_address)) for k in inside],
+                    cell_first, size,
+                )
+            role_spans = []
+            if label_kids:
+                lo = bisect_left(label_firsts, cell_first)
+                upto = bisect_right(label_firsts, cell_last)
+                found = [k for k in label_kids[lo:upto] if k.prefixlen > new_prefixlen]
+                if len(found) > SPACE_MAP_MAX_SPANS:
+                    found = sorted(found, key=lambda k: k.prefixlen)[:SPACE_MAP_MAX_SPANS]
+                # Larger first, so a nested label is drawn over its holder.
+                for k in sorted(found, key=lambda k: k.prefixlen):
+                    a = int(k.network_address) - cell_first
+                    role_spans.append([a / size, (a + k.num_addresses) / size, labels[k]])
+                    labels_used.add(labels[k])
+            if label is not None:
+                labels_used.add(label)
 
             if covering:
                 state = "full"
@@ -617,6 +725,10 @@ def _build_space_map(
                 "overlap_count": len(named),
                 "used_fraction": used_fraction,
                 "used_spans": spans,
+                "label": label,
+                "taken": taken,
+                "inner_spans": inner_spans,
+                "role_spans": role_spans,
                 # "dirty" = free but the address range already holds IPs.
                 # Creating a new prefix here would have to re-parent them.
                 "dirty": (not used) and (ip_count > 0),
@@ -649,7 +761,14 @@ def _build_space_map(
             net, nxt["prefixlen"], tops=tops, kids=kids, ip_ints=ip_ints,
             ranges=ranges, hidden=hidden,
         ))
+        if labels:
+            rows[-1]["role_runs"] = _space_map_role_runs(
+                net, nxt["prefixlen"], kids=kids, labels=labels, hidden=hidden)
+            labels_used.update(r[2] for r in rows[-1]["role_runs"])
         last = nxt["prefixlen"]
+    if label_facts is not None:
+        label_facts.update(
+            _space_map_label_facts(kids, labels, hidden, ip_ints, labels_used))
     return rows
 
 

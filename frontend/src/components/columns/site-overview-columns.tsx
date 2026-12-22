@@ -1,5 +1,7 @@
+import { useState } from "react"
 import type { ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
+import { Map as MapIcon } from "lucide-react"
 import type { ColumnDef } from "@tanstack/react-table"
 
 import type { RiskLevel, SiteOverview, SiteOverviewRow } from "@/lib/api"
@@ -16,12 +18,19 @@ import { CapacityBar } from "@/components/cells/capacity-bar"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
+import { SiteAddressMapDialog } from "@/components/site-address-map"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 // The Sites page's Overview: one row per site, its risk and what it holds
 // (docs/features/site-overview.md). "-" is a number the reader may not view;
@@ -145,13 +154,28 @@ export function ArrivingCell({ row }: { row: SiteOverviewRow }) {
 }
 
 /** The site's blocks, how much of them is split, and what for: links to the
- * site's address plan. */
+ * site's address plan, with its map a press away. */
 export function AddressSpaceCell({ row }: { row: SiteOverviewRow }) {
+  const [map, setMap] = useState(false)
   const a = row.address_space
   if (!a) return dash
   if (!a.blocks) return <span className="text-muted-foreground">None</span>
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Address map of ${row.name}`}
+            onClick={() => setMap(true)}
+          >
+            <MapIcon />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Address map</TooltipContent>
+      </Tooltip>
       <Link
         to="/sites/$id"
         params={{ id: row.id }}
@@ -177,6 +201,8 @@ export function AddressSpaceCell({ row }: { row: SiteOverviewRow }) {
           color={r.color || undefined}
         />
       ))}
+      {a.reserved && <Badge variant="outline">Reserved {a.reserved}</Badge>}
+      {map && <SiteAddressMapDialog site={row} onClose={() => setMap(false)} />}
     </span>
   )
 }
@@ -388,6 +414,7 @@ export function buildSiteOverviewColumns(
               a.first,
               a.blocks > 1 ? `+${a.blocks - 1}` : "",
               ...a.roles.map((x) => `${x.name} ${x.size}`),
+              a.reserved ? `Reserved ${a.reserved}` : "",
             ]
               .filter(Boolean)
               .join(" ")

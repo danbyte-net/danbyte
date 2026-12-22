@@ -6,7 +6,9 @@ PrefixViewSet:
 * ``GET /api/prefixes/available/`` - free blocks inside one parent or across
   every parent the reader may view;
 * ``POST /api/prefixes/<id>/allocate/`` - create the next free child;
-* ``POST /api/prefixes/<id>/plan/`` - place a set of subnets, dry run first.
+* ``POST /api/prefixes/<id>/plan/`` - place a set of subnets, dry run first;
+* ``POST /api/prefixes/site-space/`` - give a site a block or a from-to range,
+  dry run first.
 
 Who may see what: free rows and blocks appear only under prefixes the reader
 may view. The gaps themselves are computed against every prefix of the
@@ -24,7 +26,7 @@ from types import SimpleNamespace
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import BooleanField
+from django.db.models import BooleanField, Q
 from django.db.models.expressions import RawSQL
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -90,7 +92,9 @@ def _refuse(exc: fs.SpaceError):
 class PrefixSpaceMixin:
     """Free space on PrefixViewSet. See the module docstring."""
 
-    space_rbac_actions = {"available": "view", "allocate": "add", "plan": "add"}
+    space_rbac_actions = {
+        "available": "view", "allocate": "add", "plan": "add", "site_space": "add",
+    }
 
     # ── helpers ─────────────────────────────────────────────────────────
 
@@ -342,6 +346,111 @@ class PrefixSpaceMixin:
         except fs.SpaceError as exc:
             return _refuse(exc)
         return Response(serializer.data, status=201)
+
+    # ── a site's address space ──────────────────────────────────────────
+
+    def _site_space_check(self, tenant, site, vrf_id, nets) -> None:
+        """Refuse what the create would: a prefix that is there already, a
+        site outside the caller's, or space that is not their sites'. Nothing
+        hidden is named."""
+        from auth_api import rbac
+
+        taken = list(
+            Prefix.objects.filter(tenant=tenant, cidr__in=[str(n) for n in nets])
+            .filter(fs._vrf_q({vrf_id})).values_list("cidr", flat=True)
+        )
+        user = self.request.user
+        sites = None if user.is_superuser else rbac.site_scope(user, tenant, "prefix", "add")
+        if sites is not None:
+            if site.pk not in sites:
+                raise fs.SpaceError("You can't add prefixes at this site.", status=403)
+            foreign = (
+                Prefix.objects.filter(tenant=tenant).filter(fs._vrf_q({vrf_id}))
+                .filter(Q(site__isnull=True) | ~Q(site_id__in=sites))
+                .annotate(_fs_ov=RawSQL(
+                    '"api_prefix"."cidr"::inet && ANY(%s::inet[])', ([str(n) for n in nets],),
+                    output_field=BooleanField()))
+                .filter(_fs_ov=True)
+            )
+            if foreign.exists():
+                raise fs.SpaceError("That overlaps space outside your sites.", status=403)
+        if taken:
+            raise fs.SpaceError(f"{', '.join(sorted(taken))} already exists.",
+                                field_name="space")
+
+    @action(detail=False, methods=["post"], url_path="site-space")
+    def site_space(self, request):
+        """Give ``site_id`` the address space ``space``: a CIDR, or a from-to
+        range that becomes the fewest aligned prefixes (at most
+        ``MAX_RANGE_BLOCKS``). ``vrf_id``, ``status_id``, ``role_id`` and
+        ``description`` go on every one. ``dry_run`` (default true) returns
+        the prefixes; false creates them all or none, each through the normal
+        create."""
+        from audit import context as audit_context
+
+        from .address_plan import size_label
+        from .models import VRF, Site
+
+        tenant = self._tenant_or_403()
+        body = request.data if isinstance(request.data, dict) else {}
+
+        def own(model, key, required=False):
+            raw = body.get(key)
+            if not raw:
+                if required:
+                    raise ValidationError({key: ["Required."]})
+                return None
+            try:
+                row = model.objects.filter(pk=raw, tenant=tenant).first()
+            except (TypeError, ValueError, DjangoValidationError):
+                row = None
+            if row is None:
+                raise ValidationError({key: ["Not found in this tenant."]})
+            return row
+
+        site, vrf = own(Site, "site_id", required=True), own(VRF, "vrf_id")
+        vrf_id = vrf.pk if vrf else None
+        raw_dry = body.get("dry_run", True)
+        dry_run = raw_dry if isinstance(raw_dry, bool) else str(raw_dry).lower() not in (
+            "false", "0", "no")
+        fields = {k: body[k] for k in ("status_id", "role_id", "description")
+                  if body.get(k) not in (None, "")}
+        created = []
+        try:
+            nets = fs.parse_space(body.get("space"))
+            if dry_run:
+                self._site_space_check(tenant, site, vrf_id, nets)
+            else:
+                with transaction.atomic():
+                    lock_holders(tenant.pk, vrf_id, *nets)
+                    self._site_space_check(tenant, site, vrf_id, nets)
+                    with audit_context.cause("Added as address space"):
+                        for net in nets:
+                            created.append(self._site_space_create(
+                                {**fields, "cidr": str(net), "site_id": str(site.pk),
+                                 "vrf_id": str(vrf_id) if vrf_id else None}))
+        except fs.SpaceError as exc:
+            return _refuse(exc)
+        return Response({
+            "cidrs": [str(n) for n in nets],
+            "family": nets[0].version,
+            "first": str(nets[0].network_address),
+            "last": str(nets[-1].broadcast_address),
+            "size": size_label(sum(n.num_addresses for n in nets), nets[0].max_prefixlen),
+            "dry_run": dry_run,
+            "created": created,
+        }, status=200 if dry_run else 201)
+
+    def _site_space_create(self, data) -> dict:
+        try:
+            serializer = self._space_create(data)
+        except ValidationError as exc:
+            detail = exc.detail
+            if isinstance(detail, dict) and set(detail) <= {"status_id", "role_id",
+                                                            "description"}:
+                raise  # the same for every block: the form shows it on its field
+            raise ValidationError({"space": [f"{data['cidr']}: {_flat(detail)}"]}) from None
+        return {"id": str(serializer.instance.pk), "cidr": data["cidr"]}
 
     # ── plan ────────────────────────────────────────────────────────────
 

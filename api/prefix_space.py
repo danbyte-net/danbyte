@@ -33,6 +33,8 @@ SIZE_LIMIT = 16
 MAX_LIMIT = 256
 #: The most subnets one plan may create.
 MAX_PLAN_ITEMS = 1024
+#: The most prefixes one from-to range may become.
+MAX_RANGE_BLOCKS = 32
 #: IPv6 free space is offered in whole /64s under a /64 or shorter.
 V6_FLOOR = 64
 #: Spans the planner's strip draws at most; closer ones are merged.
@@ -64,6 +66,32 @@ def parse_network(raw, field_name: str = "scope"):
         return ipaddress.ip_network(text, strict=True)
     except ValueError as exc:
         raise SpaceError(f"Not a valid prefix: {exc}.", field_name=field_name) from None
+
+
+def parse_space(raw, field_name: str = "space") -> list:
+    """A CIDR or a from-to range (``10.0.0.0 - 10.0.47.255``) as the fewest
+    aligned networks covering it exactly, or SpaceError."""
+    text = str(raw or "").strip()
+    if "-" not in text and "\u2013" not in text:
+        return [parse_network(text, field_name)]
+    parts = [p.strip() for p in text.replace("\u2013", "-").split("-")]
+    try:
+        first, last = (ipaddress.ip_address(p) for p in parts)
+    except ValueError:
+        raise SpaceError("A prefix or a range, e.g. 10.20.64.0 - 10.20.111.255.",
+                         field_name=field_name) from None
+    if first.version != last.version:
+        raise SpaceError("Both ends are IPv4 or both IPv6.", field_name=field_name)
+    if last < first:
+        raise SpaceError(f"{last} is before {first}.", field_name=field_name)
+    width = first.max_prefixlen
+    blocks = aligned_blocks(int(first), int(last), width)
+    if len(blocks) > MAX_RANGE_BLOCKS:
+        raise SpaceError(
+            f"That range is {len(blocks)} prefixes; the most is {MAX_RANGE_BLOCKS}. "
+            "Start and end it on larger boundaries, or add it in parts.",
+            field_name=field_name)
+    return [ipaddress.ip_network(cidr_of(a, ln, first.version)) for a, ln in blocks]
 
 
 def parse_length(raw, version: int | None = None, *, required: bool = True):

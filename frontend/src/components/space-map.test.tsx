@@ -492,6 +492,77 @@ describe("SpaceMap", () => {
     expect(prefs.setPref).toHaveBeenCalledWith("space_map_layout", "grid")
   })
 
+  it("names each label once, on a band, and carries its colour down", async () => {
+    const role = { id: "r1", name: "IT", color: "#2563eb" }
+    const data = map(
+      "10.20.0.0/18",
+      [
+        cell({
+          cidr: "10.20.0.0/20",
+          state: "full",
+          used: true,
+          overlap_with: ["10.20.0.0/19"],
+          prefix_id: "it",
+          label: "it",
+          taken: false,
+          inner_spans: [[0.0625, 0.125, 1]],
+          role_spans: [[0.0625, 0.125, "m"]],
+        }),
+        cell({
+          cidr: "10.20.16.0/20",
+          state: "full",
+          used: true,
+          overlap_with: ["10.20.0.0/19"],
+          prefix_id: "it",
+          label: "it",
+          taken: false,
+        }),
+        cell({ cidr: "10.20.32.0/20" }),
+        cell({ cidr: "10.20.48.0/20" }),
+      ],
+      20
+    )
+    data.labels = {
+      it: {
+        cidr: "10.20.0.0/19",
+        role,
+        description: "Offices",
+        prefixes: 1,
+        empty: false,
+      },
+      m: {
+        cidr: "10.20.1.0/24",
+        role: { id: "r2", name: "Management", color: "#fde047" },
+        description: "",
+        prefixes: 0,
+        empty: true,
+      },
+    }
+    apiMock.mockResolvedValue(data)
+    prefs.values = { space_map_layout: "aligned" }
+    renderMap("10.20.0.0/18")
+    const it_ = await screen.findByRole("button", {
+      name: "10.20.0.0/19, IT, Offices, 1 prefix inside",
+    })
+    const nested = screen.getByRole("button", {
+      name: "10.20.1.0/24, Management, Nothing in it yet",
+    })
+    // The nested label sits a line below, over its own part only.
+    expect(nested.style.top).not.toBe(it_.style.top)
+    expect(it_.style.width).toBe("50%")
+    expect(parseFloat(nested.style.width)).toBeCloseTo(100 / 64)
+    const below = screen.getByRole("button", {
+      name: /^10\.20\.0\.0\/20, IT, Offices, .*partly used/,
+    })
+    expect(below.style.backgroundColor).toContain("color-mix")
+    expect(below.querySelectorAll("[data-slot=role-span]")).toHaveLength(1)
+    // Room inside a label says so; outside every prefix stays free.
+    screen.getByRole("button", {
+      name: /^10\.20\.16\.0\/20.*nothing in it yet/,
+    })
+    screen.getByRole("button", { name: "10.20.32.0/20, Free" })
+  })
+
   it("zooms out of a prefix one bit at a time and outlines it", async () => {
     const out = vi.fn()
     const back = vi.fn()

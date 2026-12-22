@@ -20,6 +20,8 @@ from rest_framework.test import APITestCase
 from api import address_plan
 from api.address_plan import nest, size_label
 from api.models import VRF, IPAddress, Location, Prefix, PrefixRole, Site
+from api.test_utils import status_for
+from audit.models import ChangeLogEntry
 from auth_api.api import assemble_site_role
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import DeploymentSettings, Organization, Tenant
@@ -465,6 +467,278 @@ class SitePlanTests(_Base):
         nobody = self.user("n")
         self.login(nobody)
         self.assertEqual(self.client.get(PLAN, {"site": str(self.a.pk)}).status_code, 403)
+
+
+class SiteMapTests(_Base):
+    """What the site map draws from the plan: joined blocks, the labels below
+    the children, what is in each, reserved space and the totals."""
+
+    def setUp(self):
+        super().setUp()
+        self.reserved = status_for(self.tenant, "reserved")
+
+    def plan(self):
+        cache.clear()
+        res = self.client.get(PLAN, {"site": str(self.a.pk)})
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def test_touching_blocks_join_in_their_vrf(self):
+        v = VRF.objects.create(tenant=self.tenant, name="V")
+        a = self.prefix("10.20.64.0/19", self.a)
+        b = self.prefix("10.20.96.0/20", self.a)
+        c = self.prefix("10.40.0.0/20", self.a)
+        d = self.prefix("10.20.112.0/20", self.a, vrf=v)
+        six = [self.prefix(f"2001:db8:{i}::/48", self.a) for i in (0, 1)]
+        got = [(g["first"], g["last"], g["blocks"], g["size"], g["vrf"] and g["vrf"]["name"])
+               for g in self.plan()["groups"]]
+        self.assertEqual(got, [
+            ("10.20.64.0", "10.20.111.255", [str(a.pk), str(b.pk)], "/19 + /20", None),
+            ("10.40.0.0", "10.40.15.255", [str(c.pk)], "/20", None),
+            ("2001:db8::", "2001:db8:1:ffff:ffff:ffff:ffff:ffff",
+             [str(p.pk) for p in six], "/47", None),
+            ("10.20.112.0", "10.20.127.255", [str(d.pk)], "/20", "V"),
+        ])
+
+    def test_labels_below_the_children(self):
+        self.prefix("10.20.0.0/18", self.a)
+        it = self.prefix("10.20.0.0/19", self.a, self.it)
+        mgmt = self.prefix("10.20.1.0/24", self.a, self.ot, description="Switches")
+        self.prefix("10.20.2.0/24", self.a)
+        self.prefix("10.20.32.0/19", self.a, self.ot)
+        block = self.plan()["blocks"][0]
+        self.assertEqual([(n["id"], n["role"]["name"]) for n in block["nested"]],
+                         [(str(mgmt.pk), "OT")])
+        got = {c["cidr"]: c for c in block["children"]}
+        self.assertEqual(got["10.20.0.0/19"]["id"], str(it.pk))
+        self.assertEqual((got["10.20.0.0/19"]["prefixes"], got["10.20.0.0/19"]["empty"]),
+                         (2, False))
+        self.assertEqual(got["10.20.0.0/19"]["spans"], [[1 / 32, 3 / 32, 1.0]])
+        self.assertEqual((got["10.20.32.0/19"]["prefixes"], got["10.20.32.0/19"]["empty"]),
+                         (0, True))
+        self.assertEqual(block["prefixes"], 4)
+
+    def test_reserved_space_is_out_of_the_figures(self):
+        self.prefix("10.20.0.0/18", self.a)
+        self.prefix("10.20.0.0/19", self.a, self.it)
+        # Inside a block, and a block of its own with a prefix in it.
+        self.prefix("10.20.32.0/20", self.a, self.ot, status=self.reserved)
+        far = self.prefix("10.99.0.0/20", self.a, self.ot, status=self.reserved)
+        self.prefix("10.99.0.0/24", self.a, self.it)
+        data = self.plan()
+        self.assertEqual(data["totals"], [{
+            "family": 4, "size": "/19 + /20", "split_pct": 66.7, "free": "/20",
+            "reserved": "/19"}])
+        self.assertEqual([(r["name"], r["size"]) for r in data["roles"]], [("IT", "/19")])
+        block, ext = data["blocks"]
+        self.assertEqual((block["used_pct"], block["largest_free"]), (66.7, "/20"))
+        self.assertEqual(ext["id"], str(far.pk))
+        self.assertTrue(ext["reserved"])
+        self.assertFalse(ext["permissions"]["add_child"])
+        self.assertTrue(ext["permissions"]["change"])
+        self.assertEqual((ext["used_pct"], ext["largest_free"]), (None, None))
+        self.assertEqual([c["kind"] for c in ext["children"]], ["prefix"])
+        # The overview reads the same.
+        rows = {r["name"]: r for r in self.client.get(OVERVIEW).json()["results"]}
+        got = rows["A"]["address_space"]
+        self.assertEqual((got["first"], got["blocks"], got["used_pct"], got["reserved"]),
+                         ("10.20.0.0/18", 2, 66.7, "/19"))
+        self.assertEqual([(r["name"], r["size"]) for r in got["roles"]], [("IT", "/19")])
+
+    def test_reserved_is_the_status_not_its_name(self):
+        self.prefix("10.20.0.0/18", self.a, status=status_for(self.tenant, "active"))
+        self.reserved.name = "Later"
+        self.reserved.save()
+        self.prefix("10.30.0.0/18", self.a, status=self.reserved)
+        look = status_for(self.tenant, "held")
+        look.name = "Reserved!"
+        look.save()
+        self.prefix("10.40.0.0/18", self.a, status=look)
+        self.assertEqual([b["reserved"] for b in self.plan()["blocks"]], [False, True, False])
+
+    def test_only_reserved_space_needs_no_label(self):
+        self.prefix("10.30.0.0/18", self.a, status=self.reserved)
+        data = self.plan()
+        self.assertFalse(data["unlabelled"])
+        self.assertEqual(data["totals"][0]["split_pct"], None)
+
+    def test_a_block_full_of_addresses_is_not_free(self):
+        p = self.prefix("10.20.0.0/24", self.a)
+        self.assertEqual(self.plan()["totals"][0]["free"], "/24")
+        IPAddress.objects.create(tenant=self.tenant, ip_address="10.20.0.9", prefix=p)
+        data = self.plan()
+        self.assertEqual(data["totals"][0]["free"], "")
+        self.assertFalse(data["blocks"][0]["empty"])
+
+    def test_totals_cover_the_blocks_past_the_cap(self):
+        self.prefix("10.20.0.0/18", self.a)
+        self.prefix("10.20.0.0/19", self.a, self.it)
+        self.prefix("10.30.0.0/18", self.a)
+        self.prefix("10.30.0.0/19", self.a)
+        self.prefix("10.40.0.0/18", self.a)
+        self.prefix("10.40.0.0/19", self.a, status=self.reserved)
+        whole = self.plan()["totals"]
+        with mock.patch.object(address_plan, "MAX_BLOCKS", 1):
+            data = self.plan()
+        self.assertEqual((len(data["blocks"]), data["blocks_more"]), (1, 2))
+        self.assertEqual(data["totals"], whole)
+
+    def test_nested_rows_keep_to_the_caps(self):
+        self.prefix("10.20.0.0/18", self.a)
+        self.prefix("10.20.0.0/19", self.a)
+        for i in range(6):
+            self.prefix(f"10.20.{i}.0/24", self.a, self.it)
+        with mock.patch.object(address_plan, "MAX_NESTED", 2):
+            self.assertEqual(len(self.plan()["blocks"][0]["nested"]), 2)
+        with mock.patch.object(address_plan, "MAX_ROWS", 4):
+            self.assertEqual(len(self.plan()["blocks"][0]["nested"]), 3)
+
+    def test_hidden_prefixes_take_space_unnamed(self):
+        self.prefix("10.20.0.0/18", self.a)
+        self.prefix("10.20.0.0/19", self.a, self.it)
+        hidden = self.prefix("10.20.32.0/20", self.b, self.lab_b, description="Secret")
+        below = self.prefix("10.20.4.0/24", self.b, self.lab_b, description="Secret")
+        viewer = self.user("v")
+        grant = ObjectPermission.objects.create(name="v", object_types=["prefix"],
+                                                actions=["view"])
+        grant.users.add(viewer)
+        grant.tenants.set([self.tenant])
+        grant.sites.set([self.a])
+        self.login(viewer)
+        res = self.client.get(PLAN, {"site": str(self.a.pk)})
+        data = res.json()
+        text = res.content.decode()
+        for word in ("Secret", "Hall", str(hidden.pk), str(below.pk), "10.20.32.0/20"):
+            self.assertNotIn(word, text)
+        block = data["blocks"][0]
+        self.assertEqual([c["cidr"] for c in block["children"]],
+                         ["10.20.0.0/19", "10.20.48.0/20"])
+        self.assertEqual(block["prefixes"], 1)
+        it = block["children"][0]
+        # Not counted, but not "nothing in it" either.
+        self.assertEqual((it["prefixes"], it["empty"]), (0, False))
+        self.assertEqual([r["name"] for r in data["roles"]], ["IT"])
+        # The whole /18 less what is taken, seen or not.
+        self.assertEqual((data["totals"][0]["split_pct"], data["totals"][0]["free"]),
+                         (75.0, "/20"))
+
+    def test_same_queries_for_a_small_and_a_large_site(self):
+        def measure():
+            cache.clear()
+            with CaptureQueriesContext(connection) as ctx:
+                self.plan()
+            return len(ctx)
+
+        def fill(start, n):
+            for i in range(start, start + n):
+                self.prefix(f"10.{i}.0.0/18", self.a)
+                self.prefix(f"10.{i}.0.0/19", self.a, self.it)
+                self.prefix(f"10.{i}.1.0/24", self.a, self.ot)
+                self.prefix(f"10.{i}.32.0/20", self.a, status=self.reserved)
+
+        fill(0, 1)
+        measure()
+        few = measure()
+        fill(1, 20)
+        self.assertEqual(measure(), few)
+
+
+SPACE = "/api/prefixes/site-space/"
+
+
+class SiteSpaceTests(_Base):
+    def post(self, space, status=None, **body):
+        res = self.client.post(SPACE, {"site_id": str(self.a.pk), "space": space, **body},
+                               format="json")
+        if status:
+            self.assertEqual(res.status_code, status, res.content)
+        return res.json()
+
+    def test_a_range_becomes_the_fewest_aligned_prefixes(self):
+        got = self.post("10.20.64.0 - 10.20.111.255", 200)
+        self.assertEqual(got["cidrs"], ["10.20.64.0/19", "10.20.96.0/20"])
+        self.assertEqual((got["size"], got["dry_run"]), ("/19 + /20", True))
+        self.assertFalse(Prefix.objects.exists())
+        self.assertEqual(self.post("10.20.0.0/18", 200)["cidrs"], ["10.20.0.0/18"])
+        self.assertEqual(self.post("10.0.0.1-10.0.0.4", 200)["cidrs"],
+                         ["10.0.0.1/32", "10.0.0.2/31", "10.0.0.4/32"])
+        self.assertEqual(self.post("2001:db8:: \u2013 2001:db8:2:ffff:ffff:ffff:ffff:ffff",
+                                   200)["cidrs"], ["2001:db8::/47", "2001:db8:2::/48"])
+
+    def test_bad_input(self):
+        for space in ("", "10.20.64.0", "10.20.64.1/19", "10.2.0.0 - 10.1.0.0",
+                      "10.0.0.0 - 2001:db8::", "10.0.0.0 - 10.0.0.9 - 10.0.0.12", "a - b"):
+            self.assertIn("space", self.post(space, 400), space)
+        far = Site.objects.create(tenant=self.other, name="Far")
+        v = VRF.objects.create(tenant=self.other, name="V")
+        self.assertIn("site_id", self.post("10.0.0.0/8", 400, site_id=str(far.pk)))
+        self.assertIn("vrf_id", self.post("10.0.0.0/8", 400, vrf_id=str(v.pk)))
+
+    def test_the_cap_names_both_numbers(self):
+        got = self.post("10.0.0.1 - 10.255.255.254", 400)
+        self.assertIn("46 prefixes; the most is 32", got["space"][0])
+
+    def test_creates_them_all_with_the_fields_and_an_audit_row(self):
+        v = VRF.objects.create(tenant=self.tenant, name="V")
+        held = status_for(self.tenant, "reserved")
+        got = self.post("10.20.64.0 - 10.20.111.255", 201, dry_run=False, vrf_id=str(v.pk),
+                        status_id=str(held.pk), role_id=str(self.lab_a.pk), description="Later")
+        rows = Prefix.objects.filter(site=self.a, vrf=v, status=held, role=self.lab_a,
+                                     description="Later", tenant=self.tenant)
+        self.assertEqual({str(p.pk) for p in rows}, {c["id"] for c in got["created"]})
+        self.assertEqual(rows.count(), 2)
+        self.assertEqual(ChangeLogEntry.objects.filter(
+            object_id__in=[c["id"] for c in got["created"]], action="create").count(), 2)
+
+    def test_one_refused_block_creates_none(self):
+        self.prefix("10.20.96.0/20", self.b)
+        for dry in (True, False):
+            got = self.post("10.20.64.0 - 10.20.111.255", 400, dry_run=dry)
+            self.assertEqual(got["space"], ["10.20.96.0/20 already exists."])
+        # Another site's local role: refused on its field, nothing written.
+        got = self.post("10.30.64.0 - 10.30.111.255", 400, dry_run=False,
+                        role_id=str(self.lab_b.pk))
+        self.assertIn("role_id", got)
+        self.assertEqual(Prefix.objects.count(), 1)
+
+    def test_a_late_refusal_rolls_back(self):
+        from api.viewsets import PrefixViewSet
+
+        real, seen = PrefixViewSet._space_create, []
+
+        def second_fails(view, data):
+            seen.append(data["cidr"])
+            if len(seen) == 2:
+                from rest_framework.exceptions import ValidationError as Refused
+                raise Refused({"cidr": ["No."]})
+            return real(view, data)
+
+        with mock.patch.object(PrefixViewSet, "_space_create", second_fails):
+            got = self.post("10.20.64.0 - 10.20.111.255", 400, dry_run=False)
+        self.assertEqual(got["space"], ["10.20.96.0/20: cidr: No."])
+        self.assertFalse(Prefix.objects.exists())
+
+    def test_a_site_editor_stays_in_their_scope(self):
+        self.prefix("10.50.0.0/16", self.b, description="B")
+        self.prefix("10.60.0.0/16", None)
+        self.login(self.editor)
+        for dry in (True, False):
+            self.post("10.70.0.0/18", 403, site_id=str(self.b.pk), dry_run=dry)
+            for space in ("10.50.0.0/18", "10.60.0.0/18", "10.48.0.0 - 10.51.255.255"):
+                got = self.post(space, 403, dry_run=dry)
+                self.assertNotIn("10.50.0.0/16", str(got))
+        self.assertEqual(Prefix.objects.count(), 2)
+        self.post("10.70.0.0/18", 201, dry_run=False)
+        self.assertEqual(Prefix.objects.get(cidr="10.70.0.0/18").site, self.a)
+
+    def test_needs_add(self):
+        reader = self.user("r")
+        grant = ObjectPermission.objects.create(name="r", object_types=["prefix"],
+                                                actions=["view"])
+        grant.users.add(reader)
+        grant.tenants.set([self.tenant])
+        self.login(reader)
+        self.post("10.70.0.0/18", 403)
 
 
 class OverviewColumnTests(_Base):

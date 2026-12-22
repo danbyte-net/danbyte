@@ -34,6 +34,7 @@ import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { useViolationMap } from "@/components/compliance/violation-badge"
 import { PrefixBulkBar } from "@/components/prefix-bulk-bar"
 import { reportExport, useObjectReport } from "@/components/object-report"
+import { isReserved } from "@/lib/address-map"
 import { useMe, objCan } from "@/lib/use-me"
 import {
   decodeText,
@@ -300,7 +301,11 @@ function PrefixesPage() {
   const canCreateIn = useCallback(
     (parentId: string) => {
       const parent = pageRows.find((r) => r.id === parentId)
-      return canAdd && objCan(parent, "add_child", true)
+      return (
+        canAdd &&
+        !isReserved(parent?.status) &&
+        objCan(parent, "add_child", true)
+      )
     },
     [pageRows, canAdd]
   )

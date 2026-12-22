@@ -52,6 +52,8 @@ import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { ContactsPanel } from "@/components/contacts-panel"
 import { SiteRoleDialog } from "@/components/site-role-dialog"
+import { SiteAddSpaceDialog } from "@/components/site-add-space-dialog"
+import { SiteAddressMap } from "@/components/site-address-map"
 import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
 import { SiteAddressPlan } from "@/components/site-address-plan"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -523,12 +525,16 @@ function SitePrefixesTable({
 }) {
   const { canDoAt } = useMe()
   const [assigning, setAssigning] = useState(false)
+  const [adding, setAdding] = useState(false)
   // List, or the site's address plan (its blocks and what they are for).
-  const [view, setView] = useUrlTab<"list" | "plan">("list", "view", [
+  // The map draws the same plan on one scale.
+  const [view, setView] = useUrlTab<"list" | "plan" | "map">("list", "view", [
     "list",
     "plan",
+    "map",
   ])
   const q = useQuery({
+    enabled: view === "list",
     queryKey: ["site-prefixes", siteId],
     queryFn: () =>
       api<Paginated<Prefix>>(`/api/prefixes/?site=${siteId}&page_size=500`),
@@ -538,8 +544,6 @@ function SitePrefixesTable({
     []
   )
 
-  if (q.isLoading) return <Loading />
-  if (q.isError) return <QueryError error={q.error} />
   const rows = q.data?.results ?? []
   return (
     <div className="space-y-3">
@@ -549,6 +553,7 @@ function SitePrefixesTable({
           items={[
             { value: "list", label: "List" },
             { value: "plan", label: "Plan" },
+            { value: "map", label: "Map" },
           ]}
           value={view}
           onValueChange={setView}
@@ -571,24 +576,20 @@ function SitePrefixesTable({
           <Button
             size="sm"
             className={canDoAt("prefix", "change", siteId) ? "" : "ml-auto"}
-            asChild
+            onClick={() => setAdding(true)}
           >
-            <Link
-              to="/prefixes/new"
-              search={{
-                cidr: undefined,
-                vrf: undefined,
-                site: siteId,
-                location: undefined,
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" /> Add prefix range
-            </Link>
+            <Plus className="h-3.5 w-3.5" /> Add address space
           </Button>
         )}
       </div>
       {view === "plan" ? (
         <SiteAddressPlan siteId={siteId} />
+      ) : view === "map" ? (
+        <SiteAddressMap siteId={siteId} />
+      ) : q.isError ? (
+        <QueryError error={q.error} />
+      ) : q.isLoading ? (
+        <Loading />
       ) : rows.length === 0 ? (
         <EmptyState title="No prefixes yet.">
           No address ranges assigned to this site yet.
@@ -603,6 +604,9 @@ function SitePrefixesTable({
           searchable
           searchPlaceholder="Search prefixes…"
         />
+      )}
+      {adding && (
+        <SiteAddSpaceDialog siteId={siteId} onClose={() => setAdding(false)} />
       )}
       <SiteAssignPrefixDialog
         siteId={siteId}

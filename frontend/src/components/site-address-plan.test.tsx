@@ -49,11 +49,18 @@ const row = (
   used_pct: 50,
   used_by: "prefixes",
   largest_free: "/19",
+  reserved: false,
+  prefixes: 0,
+  empty: true,
+  spans: [],
   permissions: { change: may, add_child: may },
   ...patch,
 })
 
 const plan = (may: boolean): SitePlan => ({
+  groups: [],
+  totals: [],
+  roles: [],
   site: { id: "s1", name: "Aarhus" },
   unlabelled: true,
   blocks_more: more,
@@ -77,6 +84,7 @@ const plan = (may: boolean): SitePlan => ({
           whole: false,
         },
       ],
+      nested: [],
       children_more: 0,
       gaps_more: 0,
     },

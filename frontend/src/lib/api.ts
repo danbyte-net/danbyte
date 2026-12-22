@@ -886,6 +886,37 @@ export interface SpaceMapCell {
   /** Only populated for used cells - UUID of `overlap_with[0]`, so the map
    * can deep-link to its detail page. */
   prefix_id?: string | null
+  /** The labelled prefix the cell sits in (or is), a key of the map's
+   * `labels`: the most specific one with a role. */
+  label?: string | null
+  /** Under a label: the prefix itself, or a prefix inside it, takes the
+   * cell. False: there is room here. */
+  taken?: boolean
+  /** Under a label with room: where smaller prefixes sit. */
+  inner_spans?: SpaceMapSpan[]
+  /** The labelled prefixes inside the cell, larger first. */
+  role_spans?: SpaceMapRoleSpan[]
+}
+
+/** A labelled prefix inside a cell, as `[start, end)` fractions of it. */
+export type SpaceMapRoleSpan = [start: number, end: number, label: string]
+
+/** A prefix with a role, as the map names it. */
+export interface SpaceMapLabel {
+  cidr: string
+  role: PrefixRoleRef
+  description: string
+  /** Prefixes inside it the reader may view. */
+  prefixes: number
+  /** Nothing at all is in it: no prefix, no address. */
+  empty: boolean
+}
+
+/** The part of a prefix role a map paints with. */
+export interface PrefixRoleRef {
+  id: string
+  name: string
+  color: string
 }
 
 export interface SpaceMapRow {
@@ -901,7 +932,18 @@ export interface SpaceMapRow {
   /** A row past the +8 window (`?deeper=`): runs of cells sharing a state,
    * as cell indexes, instead of thousands of cells. */
   runs?: SpaceMapRun[]
+  /** The labelled stretches of such a row. */
+  role_runs?: SpaceMapRoleRun[]
 }
+
+/** Cells `first`-`last` of a deep row under one label; see
+ * `SpaceMapCell.taken`. */
+export type SpaceMapRoleRun = [
+  first: number,
+  last: number,
+  label: string,
+  taken: boolean,
+]
 
 /** Cells `first`-`last` of a deep row; `prefix` is the outermost child
  * prefix a used run sits in. */
@@ -927,7 +969,11 @@ export interface SpaceMap {
   root?: string | null
   /** The most specific child prefix holding a zoomed view (null = the map's
    * own prefix) - free blocks on screen belong to it. */
-  context?: { id: string; cidr: string } | null
+  context?: { id: string; cidr: string; role?: PrefixRoleRef | null } | null
+  /** The labelled prefixes on the map, by prefix id. */
+  labels?: Record<string, SpaceMapLabel>
+  /** Labelled prefixes left out of `labels`. */
+  labels_more?: number
   subnet_details: SubnetDetailRow[] | null
   next_available: string[]
   rows: SpaceMapRow[]
@@ -1420,6 +1466,14 @@ export interface SitePlanPrefixRow {
   used_by: "prefixes" | "addresses" | null
   /** The largest free block inside it, e.g. "/20". */
   largest_free: string | null
+  /** The built-in Reserved status: held for later, out of every figure. */
+  reserved: boolean
+  /** Prefixes inside it the reader may view. */
+  prefixes: number
+  /** Nothing at all is in it: no prefix, no address. */
+  empty: boolean
+  /** Where what is in it sits. */
+  spans: SpaceMapSpan[]
   permissions: { change: boolean; add_child: boolean }
 }
 
@@ -1436,12 +1490,39 @@ export type SitePlanChild = SitePlanPrefixRow | SitePlanGapRow
 
 export interface SitePlanBlock extends SitePlanPrefixRow {
   children: SitePlanChild[]
+  /** Labelled and reserved prefixes below the children. */
+  nested: SitePlanPrefixRow[]
   children_more: number
   gaps_more: number
 }
 
+/** Blocks that touch, in one VRF. */
+export interface SitePlanGroup {
+  vrf: { id: string; name: string } | null
+  family: 4 | 6
+  first: string
+  last: string
+  /** As prefix lengths: "/19 + /20". */
+  size: string
+  /** Block ids, in address order. */
+  blocks: string[]
+}
+
+/** One family of a site's space, blocks past the listed ones included. */
+export interface SitePlanTotal {
+  family: 4 | 6
+  size: string
+  split_pct: number | null
+  free: string
+  reserved: string
+}
+
 export interface SitePlan {
   site: { id: string; name: string }
+  groups: SitePlanGroup[]
+  totals: SitePlanTotal[]
+  /** Each role's share, largest first. */
+  roles: { id: string; name: string; color: string; size: string }[]
   blocks: SitePlanBlock[]
   /** Blocks past the ones listed. */
   blocks_more: number
@@ -21564,6 +21645,8 @@ export interface SiteAddressSpace {
   used_pct: number | null
   /** Each role's share, largest first; `size` as prefix lengths ("/19"). */
   roles: { id: string; name: string; color: string; size: string }[]
+  /** Space held for later, as prefix lengths; out of the other figures. */
+  reserved?: string
   /** Some of the blocks carry no role. */
   unlabelled: boolean
 }
@@ -22071,11 +22154,7 @@ export interface BlueprintDeploymentRevision {
 }
 
 export type BlueprintUpgradeState =
-  | "new"
-  | "changed"
-  | "conflict"
-  | "gone"
-  | "same"
+  "new" | "changed" | "conflict" | "gone" | "same"
 
 /** One field an upgrade writes: what is there and what the new version
  * says; `was` is what the old version said (a conflict only). */
