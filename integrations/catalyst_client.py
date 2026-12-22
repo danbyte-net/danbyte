@@ -161,7 +161,7 @@ def count_of(payload) -> int | None:
     value = payload.get("response") if isinstance(payload, dict) else payload
     if isinstance(value, dict):
         value = value.get("count")
-    if isinstance(value, str) and value.strip().isdigit():
+    if isinstance(value, str) and value.strip().isdecimal():
         value = int(value)
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 

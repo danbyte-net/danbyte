@@ -39,6 +39,75 @@ def refuse_redirect(r, product: str) -> None:
         )
 
 
+def not_from(product: str) -> VirtAPIError:
+    """JSON, but not this API's: a wrong address, or a proxy or gateway
+    answering in the hypervisor's place (#584)."""
+    return VirtAPIError(
+        f"The server's answer isn't from a {product} API. Check the address."
+    )
+
+
+#: Fields the sync reads as text. A hypervisor may send a name that is all
+#: digits as a number.
+_TEXT = frozenset((
+    "name", "node", "iface", "type", "status", "pool", "bridge_ports", "ovs_ports",
+    "vm", "host", "cluster", "folder", "datacenter", "network", "power_state",
+    "connection_state", "href", "container", "containerName", "vdcName", "orgName",
+    "guestOs",
+))
+
+
+_NUMBERS = frozenset(("maxcpu", "maxmem", "maxdisk", "cpu_count", "memory_size_MiB"))
+
+
+def _number(value):
+    """``value`` when it is a number, else 0: a size nobody stated."""
+    return value if isinstance(value, int | float) else 0
+
+
+def _plain(key: str, value):
+    if key in _NUMBERS:
+        return _number(value)
+    if key in _TEXT and value is not None:
+        return str(value)
+    return value
+
+
+def flat_rows(value, product: str) -> list[dict]:
+    """The objects of a list answer, their fields plain values.
+
+    A stray entry that is no object is left out (#232). An answer that is no
+    list is an error, never an empty list: "no guests" would mark every guest
+    as gone."""
+    if not isinstance(value, list):
+        raise not_from(product)
+    rows = [
+        {k: _plain(k, v) for k, v in row.items() if not isinstance(v, dict | list)}
+        for row in value if isinstance(row, dict)
+    ]
+    if value and not rows:
+        raise not_from(product)
+    return rows
+
+
+#: Proxmox paths that answer with a list, by their last part.
+_PROXMOX_LISTS = ("nodes", "status", "resources", "network", "zones", "vnets")
+
+
+def _proxmox_data(path: str, data):
+    """``data`` in the shape ``path`` is documented to have."""
+    name = path.partition("?")[0].strip("/").rsplit("/", 1)[-1]
+    if name in _PROXMOX_LISTS:
+        return flat_rows(data, "Proxmox")
+    if name == "network-get-interfaces":
+        return data  # the guest agent's own shapes: virt_sync._agent_interfaces
+    if data is not None and not isinstance(data, dict):
+        raise not_from("Proxmox")
+    if name == "version" and not isinstance((data or {}).get("version"), str):
+        raise not_from("Proxmox")
+    return data
+
+
 def proxmox_get(source, path: str):
     """GET ``/api2/json/<path>`` on a Proxmox source and return ``data``."""
     try:
@@ -66,12 +135,82 @@ def proxmox_get(source, path: str):
     if not r.ok:
         raise VirtAPIError(f"Proxmox API returned {r.status_code} for {path}.")
     try:
-        return r.json().get("data")
+        payload = r.json()
     except ValueError as exc:
-        raise VirtAPIError("Proxmox API returned non-JSON output.") from exc
+        raise not_from("Proxmox") from exc
+    if not isinstance(payload, dict) or "data" not in payload:
+        raise not_from("Proxmox")
+    return _proxmox_data(path, payload["data"])
 
 
 # ─── VMware vCenter (vSphere Automation REST) ────────────────────────────────
+
+
+#: vCenter paths that answer with a list of plain objects, by their last part.
+_VCENTER_LISTS = ("vm", "host", "cluster", "datacenter", "folder", "network")
+
+
+def _objects(value) -> dict:
+    """A keyed map of objects (NICs, disks), without entries that are none."""
+    if not isinstance(value, dict):
+        return {}
+    return {k: v for k, v in value.items() if isinstance(v, dict)}
+
+
+def _device(raw: dict) -> dict:
+    """One NIC or disk: text labels, a number for the size, its backing."""
+    backing = raw.get("backing")
+    return {
+        **raw,
+        **{k: str(raw[k]) for k in ("label", "type", "mac_address") if raw.get(k) is not None},
+        "capacity": _number(raw.get("capacity")),
+        "backing": {
+            k: v for k, v in (backing if isinstance(backing, dict) else {}).items()
+            if not isinstance(v, dict | list)
+        },
+    }
+
+
+def _part(data: dict, part: str, key: str):
+    found = data.get(part)
+    return _number(found.get(key)) if isinstance(found, dict) else 0
+
+
+def _vcenter_data(path: str, data):
+    """``data`` in the shape ``path`` is documented to have."""
+    name = path.partition("?")[0].strip("/").rsplit("/", 1)[-1]
+    if name in _VCENTER_LISTS:
+        return flat_rows(data, "vCenter")
+    if name == "interfaces":
+        if not isinstance(data, list):
+            raise not_from("vCenter")
+        out = []
+        for row in data:
+            if not isinstance(row, dict):
+                continue
+            ip = row.get("ip")
+            found = ip.get("ip_addresses") if isinstance(ip, dict) else None
+            out.append({
+                "mac_address": str(row.get("mac_address") or ""),
+                "ip": {"ip_addresses": [
+                    a for a in (found if isinstance(found, list) else [])
+                    if isinstance(a, dict) and isinstance(a.get("ip_address"), str)
+                ]},
+            })
+        return out
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise not_from("vCenter")
+    if name == "identity":
+        return data
+    return {
+        **data,
+        "cpu": {"count": _part(data, "cpu", "count")},
+        "memory": {"size_MiB": _part(data, "memory", "size_MiB")},
+        "nics": {k: _device(v) for k, v in _objects(data.get("nics")).items()},
+        "disks": {k: _device(v) for k, v in _objects(data.get("disks")).items()},
+    }
 
 
 class VCenterClient:
@@ -121,9 +260,12 @@ class VCenterClient:
         if not r.ok:
             raise VirtAPIError(f"vCenter login returned {r.status_code}.")
         try:
-            self._session_id = r.json()
+            session = r.json()
         except ValueError as exc:
-            raise VirtAPIError("vCenter login returned non-JSON output.") from exc
+            raise not_from("vCenter") from exc
+        if not isinstance(session, str) or not session:
+            raise not_from("vCenter")
+        self._session_id = session
         return self
 
     def get(self, path: str):
@@ -148,9 +290,9 @@ class VCenterClient:
         if not r.ok:
             raise VirtAPIError(f"vCenter API returned {r.status_code} for {path}.")
         try:
-            return r.json()
+            return _vcenter_data(path, r.json())
         except ValueError as exc:
-            raise VirtAPIError("vCenter API returned non-JSON output.") from exc
+            raise not_from("vCenter") from exc
 
     def close(self) -> None:
         if self._session_id is None:

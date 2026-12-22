@@ -193,7 +193,7 @@ class WindowsServerConnectionViewSet(
     @action(detail=True, methods=["post"])
     def test(self, request, pk=None):
         """Reachability + per-role probe: PS version, scope/zone counts."""
-        from .winrm_client import WinRMError, run_json
+        from .winrm_client import NOT_POWERSHELL, WinRMError, run_json
 
         conn = self.get_object()
         parts = ["$r = [ordered]@{ ps_version = $PSVersionTable.PSVersion.ToString() }"]
@@ -209,7 +209,9 @@ class WindowsServerConnectionViewSet(
             )
         parts.append("$r | ConvertTo-Json")
         try:
-            data = run_json(conn, "\n".join(parts)) or {}
+            data = run_json(conn, "\n".join(parts))
+            if not isinstance(data, dict) or not isinstance(data.get("ps_version"), str):
+                raise WinRMError(NOT_POWERSHELL)
         except WinRMError as exc:
             return Response({"ok": False, "error": str(exc)}, status=502)
         data["ok"] = "dhcp_error" not in data and "dns_error" not in data

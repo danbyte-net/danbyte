@@ -74,10 +74,11 @@ def _parse_net(value: str) -> dict:
     """
     out = {"mac": "", "name": "", "bridge": "", "tag": None, "mtu": None,
            "model": "", "firewall": None}
-    m = _MAC_RE.search(value or "")
+    value = str(value or "")
+    m = _MAC_RE.search(value)
     if m:
         out["mac"] = m.group(1).lower()
-    for part in (value or "").split(","):
+    for part in value.split(","):
         k, _, v = part.partition("=")
         k, v = k.strip(), v.strip()
         if k in _NIC_MODELS:
@@ -176,7 +177,7 @@ def _apply_notes(vm, notes) -> None:
     """Blank-fill the VM description from the hypervisor's notes - only when the
     operator hasn't written one (a sync-created VM's «Synced from …» placeholder
     counts as empty). Never overwrites a real description."""
-    notes = (notes or "").strip()
+    notes = str(notes or "").strip()
     if not notes:
         return
     cur = (vm.description or "").strip()
@@ -592,7 +593,7 @@ def sync_proxmox(source) -> dict:
     except VirtAPIError:
         status = []
     cluster_name = next(
-        (s.get("name") for s in status if s.get("type") == "cluster"),
+        (s["name"] for s in status if s.get("type") == "cluster" and s.get("name")),
         source.name,
     )
     node_rows = [
@@ -2380,7 +2381,9 @@ def sync_vcenter(source) -> dict:
                 soap_nets.close()
 
         # Fallback name for guests that belong to no cluster (standalone hosts).
-        cluster_name = clusters[0]["name"] if len(clusters) == 1 else source.name
+        cluster_name = (
+            clusters[0].get("name") if len(clusters) == 1 else ""
+        ) or source.name
 
         # Map each VM to the cluster it runs on. The VM summary doesn't carry
         # it, but `?clusters=` filters by it - the same trick the host mapping
@@ -2736,7 +2739,7 @@ def _vcloud_ext_id(record: dict) -> str:
     """
     from urllib.parse import urlsplit
 
-    tail = urlsplit(record.get("href") or "").path.rstrip("/").rsplit("/", 1)[-1]
+    tail = urlsplit(str(record.get("href") or "")).path.rstrip("/").rsplit("/", 1)[-1]
     if tail.startswith("vm-"):
         return tail[:128]
     raw = record.get("id")
@@ -2791,17 +2794,14 @@ def _vcloud_nics(detail: dict) -> list:
     """
     from .vcloud_client import _int, _truthy
 
-    sections = (detail or {}).get("section") or []
     section = next(
-        (s for s in sections
-         if (s or {}).get("_type") == "NetworkConnectionSectionType"),
-        None,
+        (s for s in _dict_rows((detail or {}).get("section"))
+         if s.get("_type") == "NetworkConnectionSectionType"),
+        {},
     )
     out = []
-    for index, conn in enumerate(
-        (section or {}).get("networkConnection") or []
-    ):
-        conn = conn or {}
+    for index, raw in enumerate(_dict_rows(section.get("networkConnection"))):
+        conn = {k: v if v is None else str(v) for k, v in raw.items()}
         idx = _int(conn.get("networkConnectionIndex"), index)
         out.append({
             "index": idx,
@@ -3096,15 +3096,13 @@ def _vcloud_fetch_details(client, wanted: list) -> tuple[dict, dict]:
             continue
         failed_in_a_row = 0
         stats["vapps"] += 1
-        children = ((vapp or {}).get("children") or {}).get("vm") or []
-        if isinstance(children, dict):
-            children = [children]  # a single child can arrive unwrapped
+        children = (vapp or {}).get("children")
         listed = {}
-        for child in children:
-            if isinstance(child, dict):
-                cid = _vcloud_ext_id(child)
-                if cid:
-                    listed[cid] = child
+        # A single child can arrive unwrapped; _dict_rows takes both.
+        for child in _dict_rows(children.get("vm") if isinstance(children, dict) else None):
+            cid = _vcloud_ext_id(child)
+            if cid:
+                listed[cid] = child
         for ext_id, rec in members:
             child = listed.get(ext_id)
             if child is None:
