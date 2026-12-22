@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import {
   api,
-  ioExportUrl,
+  ioExportFile,
   ioImport,
   type IOFormat,
   type IOTypeMeta,
@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { apiErrorToast } from "@/lib/api-toast"
+import { downloadBlob } from "@/lib/table-export"
 
 /** A further export in the menu, under the round-trip formats - e.g. the
  * device list's SBOM. */
@@ -75,6 +76,22 @@ export function useTableIO({
   const meta = types.data?.find((t) => t.slug === slug)
   const available = !!meta && (meta.can_export || meta.can_import)
   const ids = selectedIds.length ? selectedIds : undefined
+  // The menu closes on a choice, so a toast says the file is being made.
+  const save = async (fmt: IOFormat) => {
+    const id = toast.loading("Exporting…")
+    try {
+      const { blob, filename } = await ioExportFile(slug, {
+        fmt,
+        ids,
+        filter: exportFilter,
+      })
+      downloadBlob(filename, blob.type, blob)
+    } catch (e) {
+      apiErrorToast(e)
+    } finally {
+      toast.dismiss(id)
+    }
+  }
   const fmts: [IOFormat, string][] = [
     ["csv", "CSV (.csv)"],
     ["xlsx", "Excel (.xlsx)"],
@@ -89,13 +106,8 @@ export function useTableIO({
             Export {ids ? `${ids.length} selected` : "all rows"}
           </DropdownMenuLabel>
           {fmts.map(([fmt, label]) => (
-            <DropdownMenuItem key={fmt} asChild>
-              <a
-                href={ioExportUrl(slug, { fmt, ids, filter: exportFilter })}
-                download
-              >
-                {label}
-              </a>
+            <DropdownMenuItem key={fmt} onSelect={() => void save(fmt)}>
+              {label}
             </DropdownMenuItem>
           ))}
           {extraExports.length > 0 && <DropdownMenuSeparator />}

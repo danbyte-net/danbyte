@@ -17,9 +17,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import uuid
 
 from django.core.exceptions import FieldError, ValidationError
 from django.db import DatabaseError, transaction
+from django.db.models import UniqueConstraint
 
 # Field names never set from import input (managed by the system).
 _SKIP = {"id", "created_at", "updated_at", "tenant"}
@@ -149,16 +151,20 @@ def scope_fields(field) -> list:
 
 
 def _candidates(field, value, tenant, user=None):
-    """The objects ``value`` names, by the first lookup that matches any."""
+    """``(queryset, its first two rows)`` of the objects ``value`` names, by
+    the first lookup that matches any; ``(None, [])`` when none does.
+    Unordered: two are enough to tell one from many, and a model's
+    natural-name order would sort every match first."""
     base = fk_base_queryset(field, tenant, user)
     for lookup in _FK_LOOKUPS:
         try:
             qs = base.filter(**{lookup: value})
-            if qs.exists():
-                return qs
+            rows = list(qs.order_by()[:2])
+            if rows:
+                return qs, rows
         except (ValueError, TypeError, ValidationError, FieldError):
             continue
-    return None
+    return None, []
 
 
 # More same-named objects than this are not ranked in Python; the reference
@@ -166,7 +172,45 @@ def _candidates(field, value, tenant, user=None):
 _MAX_RANKED = 100
 
 
-def _resolve_fk(field, value, tenant, user=None, scope=None):
+def _only_match(related, obj, value, tenant, scope) -> bool:
+    """Whether the database's own constraints make ``obj`` the one row named
+    ``value`` in ``scope``: an interface's name is unique on its device, so
+    asking which one is meant would be a query per row of an export."""
+    names = {f.name for f in related._meta.concrete_fields}
+    if "name" not in names or "slug" in names or obj.name != value:
+        return False  # another lookup may come first (_FK_LOOKUPS)
+    try:
+        uuid.UUID(value)
+        return False  # read as an id
+    except ValueError:
+        pass
+    if "tenant" in names:
+        if str(obj.tenant_id) != str(getattr(tenant, "pk", tenant)):
+            return False
+    else:
+        from .serializers import _PARENT_TENANT_PATH
+
+        if _PARENT_TENANT_PATH.get(related.__name__, "").split("__")[0] not in scope:
+            return False
+    for name, val in scope.items():
+        have = getattr(obj, related._meta.get_field(name).attname)
+        if have is None or have != getattr(val, "pk", val):
+            return False
+    fixed = {"name", "tenant", *scope}
+    return any(s and set(s) <= fixed for s in _unique_sets(related))
+
+
+def _unique_sets(model) -> list[tuple[str, ...]]:
+    """The model's unconditional unique field sets."""
+    sets = [tuple(ut) for ut in model._meta.unique_together or ()]
+    sets += [
+        tuple(c.fields) for c in model._meta.constraints
+        if isinstance(c, UniqueConstraint) and c.fields and c.condition is None
+    ]
+    return sets
+
+
+def _resolve_fk(field, value, tenant, user=None, scope=None, memo=None, known=None):
     """The related object a cell names, or a ``ValidationError`` in plain
     words.
 
@@ -176,23 +220,35 @@ def _resolve_fk(field, value, tenant, user=None, scope=None):
     the row on the most of them wins, and a nullable one left empty counts as
     a near match, so a global VLAN still fits a site's prefix. A tie is an
     error, never a guess (#330).
+
+    ``memo`` is a dict kept over many calls that write nothing (an export):
+    what a name matches before the scope is then looked up once, not once per
+    device that has an ``eth0``. ``known`` is the object the caller expects,
+    returned without a query when no other could match.
     """
     related = field.related_model
     noun = related._meta.verbose_name
-    qs = _candidates(field, value, tenant, user)
+    memo_key = (field, str(value), str(getattr(tenant, "pk", tenant)))
+    if memo is not None and memo_key in memo:
+        qs, rows = memo[memo_key]
+    else:
+        qs, rows = _candidates(field, value, tenant, user)
+        if memo is not None:
+            memo[memo_key] = (qs, rows)
     if qs is None:
         raise ValidationError(f"{field.name}: no {noun} matching '{value}'.")
     scope = scope or {}
-    rows = list(qs[:2])
     if len(rows) == 1:
         return rows[0]
+    if known is not None and scope and _only_match(related, known, value, tenant, scope):
+        return known
     if scope:
         exact = {}
         for name, val in scope.items():
             exact[name if val is not None else f"{name}__isnull"] = (
                 val if val is not None else True
             )
-        rows = list(qs.filter(**exact)[:2])
+        rows = list(qs.filter(**exact).order_by()[:2])
         if len(rows) == 1:
             return rows[0]
         if not rows:

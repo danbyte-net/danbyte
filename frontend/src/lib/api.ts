@@ -14075,36 +14075,24 @@ export interface IOFields {
 
 export type IOFormat = "csv" | "xlsx" | "json"
 
-/** Server round-trip export URL (downloadable anchor). `filter` narrows by
- * model field, e.g. `{ prefix: prefixId }` to export only a prefix's IPs.
- * A selection of rows goes through `ioExportFile` instead. */
-export function ioExportUrl(
-  slug: string,
-  opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> } = {
-    fmt: "csv",
-  }
-): string {
-  const p = new URLSearchParams({ fmt: opts.fmt })
-  if (opts.ids && opts.ids.length) p.set("ids", opts.ids.join(","))
-  for (const [k, v] of Object.entries(opts.filter ?? {})) {
-    if (v) p.set(k, v)
-  }
-  return `/api/io/${slug}/export/?${p.toString()}`
-}
-
-/** Round-trip export of chosen rows, as a file to save. POSTed: a bulk bar's
+/** Round-trip export as a file to save: `ids` for chosen rows, `filter` by
+ * model field (`{ prefix: prefixId }` for a prefix's IPs), neither for every
+ * row. Fetched, not linked: a failed export then shows its reason. POSTed: a
  * selection can run to more ids than a URL holds (a few hundred UUIDs pass
  * the proxy's 8 KB request-line limit). */
 export async function ioExportFile(
   slug: string,
-  opts: { fmt: IOFormat; ids: string[] }
+  opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> }
 ): Promise<{ blob: Blob; filename: string }> {
   const path = `/api/io/${slug}/export/`
+  const filter = Object.fromEntries(
+    Object.entries(opts.filter ?? {}).filter(([, v]) => v)
+  )
   const res = await fetch(path, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrf() },
-    body: JSON.stringify({ fmt: opts.fmt, ids: opts.ids }),
+    body: JSON.stringify({ ...filter, fmt: opts.fmt, ids: opts.ids }),
   })
   if (res.status === 401) onUnauthorized?.()
   if (!res.ok) throw await apiErrorOf(res, path)

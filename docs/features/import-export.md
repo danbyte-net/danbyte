@@ -83,6 +83,14 @@ a minute, so a new role or a switched integration can take up to a minute to
 change which types are offered. The import and export themselves check access
 on every request.
 
+**An export holds every row, or it is an error.** The file is built in full
+before the download starts, so you never get one with rows missing. An export
+that would take longer than a request may run (about 40 seconds by default,
+see `GUNICORN_TIMEOUT` in
+[installation](../getting-started/installation.md)) is refused with a
+`413` and the reason, and an Excel file is refused above 50,000 rows. Export
+as CSV, or select fewer rows.
+
 **An unchanged export imports back as a no-op.** Re-uploading a file you didn't
 edit changes nothing, for every type.
 

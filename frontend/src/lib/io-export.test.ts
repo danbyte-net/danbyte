@@ -41,6 +41,18 @@ describe("ioExportFile", () => {
     expect(await out.blob.text()).toBe("id\n")
   })
 
+  it("exports every row, or a filter's, without ids", async () => {
+    const fetchMock = stubFetch(new Response("id\n"))
+    await ioExportFile("ipaddress", {
+      fmt: "csv",
+      filter: { prefix: "p1", vrf: "" },
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      fmt: "csv",
+      prefix: "p1",
+    })
+  })
+
   it("falls back to slug.fmt without a Content-Disposition", async () => {
     stubFetch(new Response("[]"))
     const out = await ioExportFile("prefix", { fmt: "json", ids: ["a"] })

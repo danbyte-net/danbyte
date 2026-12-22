@@ -2,7 +2,7 @@
 
 * ``GET  /api/io/types/``            - types the user may export/import.
 * ``GET  /api/io/<slug>/fields/``    - columns + field metadata for a type.
-* ``GET  /api/io/<slug>/export/``    - stream the (RBAC-scoped) rows as CSV/JSON/XLSX.
+* ``GET  /api/io/<slug>/export/``    - the (RBAC-scoped) rows as CSV/JSON/XLSX.
 * ``POST /api/io/<slug>/export/``    - the same, with the ids in the body.
 * ``POST /api/io/<slug>/import/``    - upsert rows (dry-run preview + commit).
 
@@ -16,13 +16,16 @@ from __future__ import annotations
 import csv
 import io as _io
 import json
+import os
 import re
+import tempfile
+import time
 import zipfile
 
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, transaction
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import FileResponse, HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -71,6 +74,8 @@ class TooManyRows(ValueError):
 class FileTooLarge(TooManyRows):
     """The workbook would unpack past a limit; raised before it is opened."""
 MAX_XLSX_EXPORT_ROWS = 50000
+#: An export larger than this is built on disk instead of in memory.
+EXPORT_IN_MEMORY = 8 * 1024 * 1024
 #: Ids one export may name. A long selection is POSTed: in a GET's query
 #: string ~200 UUIDs already pass the proxy's and gunicorn's 8 KB line limit.
 MAX_EXPORT_IDS = MAX_XLSX_EXPORT_ROWS
@@ -237,7 +242,7 @@ def _scoped_qs(request, tenant, handler, model, action):
 
 
 @extend_schema(
-    summary="Stream RBAC-scoped rows of an object type as CSV, JSON, or XLSX",
+    summary="Export RBAC-scoped rows of an object type as CSV, JSON, or XLSX",
     tags=["import-export"],
     request=None,
     parameters=[
@@ -263,10 +268,13 @@ def _scoped_qs(request, tenant, handler, model, action):
             ),
         ),
     ],
-    responses=OpenApiResponse(
-        response=OpenApiTypes.BINARY,
-        description="An attachment file download (CSV, JSON, or XLSX).",
-    ),
+    responses={
+        200: OpenApiResponse(
+            response=OpenApiTypes.BINARY,
+            description="An attachment file download (CSV, JSON, or XLSX), with every row.",
+        ),
+        413: OpenApiResponse(description="Too large to export whole; no file is sent."),
+    },
     methods=["GET"],
 )
 @extend_schema(
@@ -289,10 +297,13 @@ def _scoped_qs(request, tenant, handler, model, action):
             ),
         },
     ),
-    responses=OpenApiResponse(
-        response=OpenApiTypes.BINARY,
-        description="An attachment file download (CSV, JSON, or XLSX).",
-    ),
+    responses={
+        200: OpenApiResponse(
+            response=OpenApiTypes.BINARY,
+            description="An attachment file download (CSV, JSON, or XLSX), with every row.",
+        ),
+        413: OpenApiResponse(description="Too large to export whole; no file is sent."),
+    },
     methods=["POST"],
 )
 @api_view(["GET", "POST"])
@@ -354,6 +365,7 @@ def io_export_view(request, slug):
     # only stays empty on that row (#387).
     hidden = handler.hidden_columns(visibility, tenant)
     cols = [c for c in handler.column_names() if c not in hidden]
+    qs = handler.with_references(qs, cols)
     # One reference cache per export: a site or VRF named on a thousand rows
     # is checked for ambiguity once.
     refs: dict = {}
@@ -362,38 +374,74 @@ def io_export_view(request, slug):
     def to_row(obj):
         return handler.to_row(obj, refs=refs, columns=cols, visibility=visibility)
 
-    if fmt == "json":
-        def gen():
-            yield "["
-            first = True
-            for obj in qs.iterator(chunk_size=500):
-                yield ("" if first else ",") + json.dumps(to_row(obj))
-                first = False
-            yield "]"
-        resp = StreamingHttpResponse(gen(), content_type="application/json")
-        resp["Content-Disposition"] = f'attachment; filename="{fname}"'
-        return resp
+    rows = _within_time(qs.iterator(chunk_size=500), to_row)
+    try:
+        if fmt == "xlsx":
+            if qs.count() > MAX_XLSX_EXPORT_ROWS:
+                raise ExportTooLarge(
+                    f"An Excel file holds at most {MAX_XLSX_EXPORT_ROWS:,} rows here. "
+                    "Export as CSV, or select fewer rows."
+                )
+            return _export_xlsx(rows, cols, slug)
+        return _export_file(rows, cols, fmt, fname)
+    except ExportTooLarge as e:
+        return Response({"detail": str(e)}, status=413)
 
-    if fmt == "xlsx":
-        return _export_xlsx(qs, to_row, cols, slug)
 
-    # CSV (default), streamed.
-    class _Echo:
-        def write(self, value):
-            return value
+class ExportTooLarge(Exception):
+    """The export can't be made whole; nothing of it is sent."""
 
-    writer = csv.DictWriter(_Echo(), fieldnames=cols, extrasaction="ignore")
 
+def _export_seconds() -> float | None:
+    """How long building an export may take: well inside the time gunicorn
+    gives a request, so a slow one ends in an error and not a cut-off file.
+    ``None`` = no limit."""
+    try:
+        limit = float(os.getenv("GUNICORN_TIMEOUT") or 60)
+    except ValueError:
+        limit = 60
+    return limit * 0.7 if limit > 0 else None
+
+
+def _within_time(objs, to_row):
+    seconds = _export_seconds()
+    end = None if seconds is None else time.monotonic() + seconds
+    for n, obj in enumerate(objs):
+        if end is not None and n % 50 == 0 and time.monotonic() > end:
+            raise ExportTooLarge(
+                "This export takes too long to build in one go, so no file was made. "
+                "Select fewer rows, or raise GUNICORN_TIMEOUT."
+            )
+        yield to_row(obj)
+
+
+def _export_file(rows, cols, fmt, fname):
+    """The CSV or JSON download. The whole file is built before any of it is
+    sent: once a 200 is on the wire, a failure can only cut it off (#575)."""
     from .spreadsheet import csv_cell
 
-    def gen():
-        yield writer.writerow(dict(zip(cols, cols)))  # header
-        for obj in qs.iterator(chunk_size=500):
-            yield writer.writerow(
-                {k: csv_cell(v) for k, v in to_row(obj).items()}
-            )
-
-    resp = StreamingHttpResponse(gen(), content_type="text/csv; charset=utf-8")
+    raw = tempfile.SpooledTemporaryFile(max_size=EXPORT_IN_MEMORY)  # noqa: SIM115 - the response closes it
+    try:
+        out = _io.TextIOWrapper(raw, encoding="utf-8", newline="", write_through=True)
+        if fmt == "json":
+            out.write("[")
+            for n, row in enumerate(rows):
+                out.write(("," if n else "") + json.dumps(row))
+            out.write("]")
+        else:
+            writer = csv.DictWriter(out, fieldnames=cols, extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({k: csv_cell(v) for k, v in row.items()})
+        out.detach()
+        size = raw.tell()
+        raw.seek(0)
+    except BaseException:
+        raw.close()
+        raise
+    resp = FileResponse(
+        raw, content_type="application/json" if fmt == "json" else "text/csv; charset=utf-8")
+    resp["Content-Length"] = str(size)
     resp["Content-Disposition"] = f'attachment; filename="{fname}"'
     return resp
 
@@ -420,7 +468,7 @@ def _export_ids(raw, model):
         raise ValueError("One of the ids is not valid.") from None
 
 
-def _export_xlsx(qs, to_row, cols, slug):
+def _export_xlsx(rows, cols, slug):
     from openpyxl import Workbook
     from openpyxl.utils import get_column_letter
 
@@ -432,14 +480,9 @@ def _export_xlsx(qs, to_row, cols, slug):
     ws.append(cols)
     for cell in ws[1]:
         cell.font = cell.font.copy(bold=True)
-    n = 0
-    for obj in qs.iterator(chunk_size=500):
-        if n >= MAX_XLSX_EXPORT_ROWS:
-            break
-        row = to_row(obj)
+    for row in rows:
         ws.append([row.get(c, "") for c in cols])
         xlsx_text_row(ws)
-        n += 1
     for i in range(1, len(cols) + 1):
         ws.column_dimensions[get_column_letter(i)].width = 20
     ws.freeze_panes = "A2"

@@ -46,6 +46,10 @@ from .bulk_import import (
 )
 
 
+#: Where an export's reference cache keeps what each name matches.
+_MEMO = "memo"
+
+
 def _is_tenant_scoped(model) -> bool:
     return any(f.name == "tenant" for f in model._meta.concrete_fields)
 
@@ -408,7 +412,10 @@ class ModelIOHandler:
         if cache_key not in refs:
             try:
                 tenant = getattr(obj, "tenant_id", None)
-                refs[cache_key] = _resolve_fk(f, key, tenant, None, scope=scope).pk
+                refs[cache_key] = _resolve_fk(
+                    f, key, tenant, None, scope=scope,
+                    memo=refs.setdefault(_MEMO, {}), known=rel,
+                ).pk
             except ValidationError:
                 refs[cache_key] = None
         return key if refs[cache_key] == rel.pk else str(rel.pk)
@@ -430,6 +437,15 @@ class ModelIOHandler:
         if _is_taggable(self.model):
             qs = qs.prefetch_related(TAGS)
         return qs
+
+    def with_references(self, qs, columns=None):
+        """``qs`` with the objects its reference columns name loaded along,
+        instead of one query per cell (#575)."""
+        names = [
+            f.name for f in _exportable_fields(self.model)
+            if f.is_relation and (columns is None or f.name in columns)
+        ]
+        return qs.select_related(*names) if names else qs
 
     def _export_value(self, obj, f, refs=None) -> str:
         from core.secret_fields import is_secret_field
