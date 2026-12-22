@@ -48,13 +48,14 @@ KEPT = {
     "danbyte_checks/fingerprints.py": CODE, "danbyte_checks/netguard.py": "the server's settings",
     "deliveries/services.py": WRITES, "discovery/nmap.py": "the program on this server",
     "integrations/providers.py": WIRED, "integrations/vcloud_client.py": CODE,
+    "jobs/followups.py": "how many workers there are",
     "jobs/runs.py": WIRED, "monitoring/acme_trust.py": "a folder on this server",
     "monitoring/engine_drivers.py": WIRED, "monitoring/external/beat.py": WIRED,
     "monitoring/external/hooks.py": WIRED, "monitoring/observations.py": WIRED,
     "monitoring/secret_store.py": WIRED, "monitoring/secret_store_azure.py":
         "a sign-in at the secret store, which is not asked while looking",
     "monitoring/secrets.py": "the server's settings",
-    "planning/change_set_writes.py": CODE, "planning/change_sets.py": CODE,
+    "planning/approval_rules.py": CODE, "planning/change_set_writes.py": CODE, "planning/change_sets.py": CODE,
     "planning/hanging.py": CODE, "planning/looking.py": "the tables' columns and the views",
     "planning/undo.py": CODE, "plugins/ui_registry.py": WIRED,
     "scripting/sandbox.py": "what this server supports",
@@ -65,12 +66,14 @@ KEPT = {
 
 #: Who talks to Redis without going through Django's cache, and when.
 RAW = {
+    "core/sync_lanes.py": "whether a sync waits or runs, always live",
     "core/management/commands/run_scheduler.py": "a service", "core/presence.py":
         "through the cache's client: refused", "monitoring/fastlane.py":
         "through the cache's client: refused", "monitoring/live.py":
         "through the cache's client: refused", "core/version.py": "the release",
     "api/list_summaries.py": "queues work after a write; a look skips it",
     "danbyte/redis_conf.py": "the settings", "jobs/rq_introspect.py": "the Jobs page, always live",
+    "jobs/followups.py": "after a write",
     "jobs/runs.py": "after a write", "monitoring/discovery.py": "the scan's own lock",
     "monitoring/mac_jobs.py": "a job", "monitoring/snmp_bulk.py": "a job",
     "monitoring/snmp_schedule.py": "a job", "monitoring/views.py": "a run of checks, by its id",

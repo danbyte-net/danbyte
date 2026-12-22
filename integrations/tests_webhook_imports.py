@@ -24,7 +24,9 @@ class ImportWebhookTests(RunCase):
         with mock.patch.object(webhooks, "_enqueue") as queue, \
                 self.captureOnCommitCallbacks(execute=True):
             work()
-        return [c.args for c in queue.call_args_list]
+        for c in queue.call_args_list:
+            self.assertEqual(str(c.args[5]), str(self.t1.pk))
+        return [c.args[:5] for c in queue.call_args_list]
 
     def test_one_message_for_a_run(self):
         hook = self.hook(on_import=True)
