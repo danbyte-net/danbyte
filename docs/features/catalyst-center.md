@@ -65,12 +65,13 @@ controller's own answer where it refused:
 | Sites | Nothing can be imported. |
 | Devices per site | New devices wait in review for a site. |
 | Interfaces | Devices are imported without interfaces from the controller. |
+| Modules | Module bays are filled from the ports and your own choice alone. |
 
 ## Import setup
 
 | Step | What you choose |
 | --- | --- |
-| **Devices** | Which kinds to read, and the role new ones get. The kind is the role Catalyst Center gives a device: access, distribution, core, border router. Wireless controllers and access points are kinds of their own. Also whether to read interfaces. |
+| **Devices** | Which kinds to read, and the role new ones get. The kind is the role Catalyst Center gives a device: access, distribution, core, border router. Wireless controllers and access points are kinds of their own. Also whether to read interfaces and modules. |
 | **Sites** | Which buildings are sites. A building with the name or short name of a site is matched; the other buildings with devices start as new sites. An area can be the site instead of its buildings. **Not a site** leaves a building out, with every device in it that is not linked yet. |
 | **Fields** | Who is right when both sides have a value. |
 | **Preview** | What a first run would do: new, matched, unclear and skipped, with the reason. Nothing is written. Interfaces and exact stack numbers are only read by the sync. |
@@ -83,7 +84,7 @@ Try one building first: press **Leave all out** and pick a single site.
 | Field | Unless you change it |
 | --- | --- |
 | Serial number, model, software version | Catalyst Center |
-| Name, site, role, management address, stack, interfaces | Danbyte |
+| Name, site, role, management address, stack, interfaces, modules | Danbyte |
 
 A blank in Danbyte is filled either way. **Ask** puts the choice in front of a
 person each time. Choosing Danbyte's value keeps that difference quiet until
@@ -113,8 +114,9 @@ replaced.
 | Assigned building or floor | Site |
 | Stack members | One device each, in a virtual chassis |
 | Interface name, description, admin state, MAC address, MTU | Interface |
+| Part and serial number of modules, power supplies and fans | Module in its bay |
 
-Not read: speed, VLANs, addresses on interfaces, neighbours, configurations,
+Not read: transceivers, speed, VLANs, addresses on interfaces, neighbours, configurations,
 clients and health.
 
 ### How a device is matched
@@ -164,6 +166,52 @@ serial numbers.
 already has, from its type or by hand, keeps its name and gets the missing
 values. Only ports it lacks are added. None is ever removed.
 
+### Modules, power supplies and fans
+
+A device type from a [3D pack](../dcim/model-packs.md) or the device library has
+module bays: a network module, power supplies, fans, line cards. The import fills
+the empty ones. What it knows about a bay comes from one of these, the first that
+applies:
+
+| Shown as | Means | Installed |
+| --- | --- | --- |
+| **Controller** | Catalyst Center reports the part, usually with its serial number. | Always |
+| **Ports** | Exactly one module that fits the bay, of the device's own family, has the ports that were read, all of them and no others. | Always |
+| **Remembered** | Somebody chose it for this device model before. | When confirmed, and in Automatic |
+| **Likely** | The ports fit, with a doubt: several modules have them and this one is of the device's family, or only another family's module does. | When confirmed |
+| **Only fit** | A fan bay that takes one type of fan. | When confirmed |
+
+Power supplies are never guessed. A bay nothing is known about stays empty, and
+that never holds up an accept.
+
+**Accepting asks once per device model.** The dialog lists the models in this
+accept that have empty bays, those with most devices first. Each line says what
+is known, such as *C9300-NM-8X on 96*, and a picker with the types that fit sets
+the rest. It never changes what the controller reported or the ports proved. What
+you pick is offered again next time. A single change shows the same per bay, and
+there you may overrule everything.
+
+A module goes in as on the [device page](../dcim/devices.md), and is removed
+there. Its ports are the ports already there: they keep their settings, and
+`Te1/1/1` takes the module's spelling, `TenGigabitEthernet1/1/1`. A module that
+does not go in, because a port has another type for one, leaves its bay empty and
+says why; the device is accepted.
+
+For devices already in Danbyte the empty bays are a change called **Modules**, so
+switches accepted earlier can be done in one go. A module somebody put in is
+never removed or replaced. A missing serial number is filled in. Another serial
+number in the same bay is a change of its own, **Swapped modules**, that asks
+unless Catalyst Center owns the modules. A bay you leave empty is not offered
+again until the controller names something for it.
+
+Catalyst Center has no call for the modules of all devices, so reading them takes
+one or two per device. Danbyte asks only for devices whose type has bays: first
+the new and changed ones, then those not read for a week, at most 300 in one
+run. The first syncs of a large network therefore bring the modules in portions.
+
+On the device page, an empty bay that the device's own ports explain says
+**Suggested**, with **Install** beside it.
+
 ## Review
 
 Filter on the left by change, site, kind and state. **Accept … ready** accepts
@@ -184,7 +232,8 @@ that site. It runs in batches and can be stopped; what was accepted stays.
 A device is **Missing** after it was gone for the number of days in the schedule.
 The clock only runs on a sync that got every device the controller counts.
 
-**Unmatched models** lists each model without a device type once. **Find in the
+**Unmatched models** lists each model without a device type once, and each
+reported module, power supply or fan without a module type. **Find in the
 library** searches the device library for it. After importing the type, the next
 sync proposes it.
 
@@ -228,7 +277,7 @@ file is written. Still read it before you share it.
 | See connections | `view` on *Catalyst Center connections* |
 | Test, set up, sync, download diagnostics | `change` on it |
 | See the review list | `view` on *Catalyst Center changes*, and on the devices in it |
-| Accept | `change` on it, and the right to add or change the device, site, address, virtual chassis or interface it touches |
+| Accept | `change` on it, and the right to add or change the device, site, address, virtual chassis, interface or module it touches |
 | See links | `view` on *Catalyst Center linked devices* |
 
 People limited to some sites see and accept only the rows of those sites. The
@@ -246,7 +295,7 @@ site roles do not include these types; grant them separately.
 | `POST /api/catalyst-connections/<id>/preview/` | What a setup would propose. |
 | `POST /api/catalyst-connections/<id>/sync/` | Queue a run. |
 | `GET /api/catalyst-connections/<id>/runs/`, `…/models/` | Runs, and models without a type. |
-| `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. |
+| `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. `module-models` answers what an accept of some ids asks about modules; `modules` on an accept is the answer. |
 | `/api/catalyst-links/` | Linked devices. `DELETE` unlinks. |
 
 Every change an accept makes is in the change log with the cause *Catalyst Center

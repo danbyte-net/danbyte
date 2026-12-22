@@ -37,6 +37,9 @@ DEVICES = f"{BASE}/network-device"
 DEVICE_COUNT = f"{BASE}/network-device/count"
 STACK = f"{BASE}/network-device/{{id}}/stack"
 INTERFACES = f"{BASE}/interface"
+#: Both take one device at a time; there is no bulk call.
+EQUIPMENT = f"{BASE}/network-device/{{id}}/equipment"
+MODULES = f"{BASE}/network-device/module"
 INTERFACE_COUNT = f"{BASE}/interface/count"
 #: From 2.3.7.6 on.
 SITES = f"{BASE}/sites"
@@ -58,7 +61,9 @@ PASS_BUDGET = 45
 #: A token is documented to last an hour.
 TOKEN_SECONDS = 50 * 60
 #: Documented at 100 calls a minute, each.
-LIMITED = frozenset({RELEASE, SITES, ASSIGNED, OLD_SITES, OLD_MEMBERS})
+LIMITED = frozenset({RELEASE, SITES, ASSIGNED, OLD_SITES, OLD_MEMBERS,
+                     # Not documented for these two: one call per device adds up.
+                     EQUIPMENT, MODULES})
 PER_MINUTE = 90
 #: Without a Retry-After the window is taken to be a minute.
 LIMIT_WAIT = 60
@@ -477,7 +482,7 @@ def test_connection(conn) -> dict:
     """Sign in and try every kind of data the import reads.
     ``{"status", "error", "version", "checks", "log"}``."""
     checks: list[Check] = []
-    found: dict = {"version": "", "sites": [], "api": SITES}
+    found: dict = {"version": "", "sites": [], "api": SITES, "device": ""}
     error = ""
 
     def version(client):
@@ -489,6 +494,9 @@ def test_connection(conn) -> dict:
         rows = client.page(DEVICES).rows
         if not rows:
             return 0, "The account sees no devices."
+        # Tried on a switch or router: an access point has no modules.
+        found["device"] = next((_id(r) for r in rows if _id(r) and "ap" not in str(
+            r.get("family") or "").casefold().split()), "")
         return total if total is not None else len(rows), ""
 
     def sites(client):
@@ -523,6 +531,17 @@ def test_connection(conn) -> dict:
         return (total if total is not None else (len(rows) if len(rows) < PAGE_SIZE else None),
                 "" if rows else "The account sees no interfaces.")
 
+    def modules(client):
+        if not found["device"]:
+            return None, "No switch or router to try it on."
+        try:
+            client.get(EQUIPMENT, ext_id=found["device"])
+        except CatalystError as exc:
+            if exc.code != "refused":
+                raise
+            client.get(EQUIPMENT, ext_id=found["device"], params={"type": "PowerSupply"})
+        return None, ""
+
     client = None
     try:
         client = CatalystClient(conn)
@@ -531,7 +550,7 @@ def test_connection(conn) -> dict:
             for key, label, read in (
                 ("version", "Version", version), ("devices", "Devices", devices),
                 ("sites", "Sites", sites), ("assigned", "Devices per site", assigned),
-                ("interfaces", "Interfaces", interfaces),
+                ("interfaces", "Interfaces", interfaces), ("modules", "Modules", modules),
             ):
                 try:
                     rows, detail = read(client)
