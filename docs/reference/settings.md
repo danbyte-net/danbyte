@@ -194,7 +194,7 @@ REDIS_PASSWORD=…
 CORS_ALLOWED_ORIGINS = os.getenv(
     "CORS_ALLOWED_ORIGINS", "http://localhost:3000"
 ).split(",")
-CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "Warning"]
+CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "X-Danbyte-Unknown-Fields", "Warning"]
 ```
 
 A cross-origin client can read the two headers a list sets for query

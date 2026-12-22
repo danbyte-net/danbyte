@@ -377,6 +377,7 @@ each under `<folder>/<record id>` in the tenant's namespace:
 | Shared credential (managed) | `shared-credentials/` |
 | Wireless LAN PSK | `wireless-lans/` |
 | IPsec profile PSK | `ipsec-profiles/` |
+| IPsec profile PPK | `ipsec-ppks/` |
 | FHRP group auth key | `fhrp-groups/` |
 | Routing keychain key | `routing-keychains/` |
 | RPKI cache SSH key | `routing-rpki-caches/` |

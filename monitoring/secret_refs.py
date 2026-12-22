@@ -85,6 +85,7 @@ MANAGED_SECRETS: tuple[ManagedSecret, ...] = (
                   "secret_provider", (("secret_managed", True),)),
     ManagedSecret("api.WirelessLAN", "wireless-lans", "psk_secret_path", "psk_secret_provider"),
     ManagedSecret("api.IPSecProfile", "ipsec-profiles", "psk_secret_path", "psk_secret_provider"),
+    ManagedSecret("api.IPSecProfile", "ipsec-ppks", "ppk_secret_path", "ppk_secret_provider"),
     ManagedSecret("api.FHRPGroup", "fhrp-groups", "psk_secret_path", "psk_secret_provider"),
     ManagedSecret("routing.RoutingKeychain", "routing-keychains", "psk_secret_path",
                   "psk_secret_provider"),
@@ -217,5 +218,6 @@ def connect() -> None:
             partial(_on_delete, spec=spec),
             sender=spec.model_class,
             weak=False,
-            dispatch_uid=f"managed-secret-{spec.model}",
+            # The folder too: an IPsec profile keeps two keys.
+            dispatch_uid=f"managed-secret-{spec.model}-{spec.folder}",
         )

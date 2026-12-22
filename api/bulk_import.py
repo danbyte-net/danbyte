@@ -45,7 +45,10 @@ _NON_SCOPE_MODELS = {"api.status", "auth.user", "auth.group", "contenttypes.cont
 # an ACME account key). Danbyte derives these and the API never shows them; a
 # file that set one could point a row at another row's key, and the reveal
 # would read that one (#365, #383).
-_SECRET_REF_FIELDS = {"psk_secret_path", "psk_secret_provider", "key_ref", "account_ref"}
+_SECRET_REF_FIELDS = {
+    "psk_secret_path", "psk_secret_provider", "ppk_secret_path", "ppk_secret_provider",
+    "key_ref", "account_ref",
+}
 
 
 def _exportable_fields(model):
@@ -327,7 +330,10 @@ def parse_json_cell(field, value):
 
 
 #: JSON list columns whose cell may also be written as ``a, b, c``.
-_CSV_LIST_FIELDS = {("api.tunneltermination", "allowed_ips")}
+_CSV_LIST_FIELDS = {
+    ("api.tunneltermination", "allowed_ips"),
+    ("api.ipsecprofile", "additional_key_exchanges"),
+}
 
 
 def _coerce(field, value, tenant, user=None, scope=None):

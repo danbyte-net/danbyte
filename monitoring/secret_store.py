@@ -56,6 +56,7 @@ MANAGED_REF_PREFIXES = (
     "shared-credentials/",
     "wireless-lans/",
     "ipsec-profiles/",
+    "ipsec-ppks/",
     "routing-keychains/",
     "routing-rpki-caches/",
     "fhrp-groups/",

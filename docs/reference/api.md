@@ -350,6 +350,28 @@ parameter (the `hint` usually names it), send `strict=0`, or set
 requests are checked against the lists in the test suite
 (`api/tests_frontend_query_params.py`).
 
+## Unknown fields in a write
+
+A write drops a body field its type doesn't have. From 0.22
+`/api/ipsec-profiles/` says so. The write goes through as before and the
+answer names what was ignored:
+
+```
+X-Danbyte-Unknown-Fields: ml_kem
+Warning: 299 - "Unknown fields ignored: ml_kem"
+```
+
+With `?strict=1` or `X-Danbyte-Strict: 1` the request is a `400` naming each
+field, and nothing is written:
+
+```json
+{"kem_polcy": ["Unknown field. Did you mean kem_policy?"]}
+```
+
+Read-only fields are known, so sending back what you read is fine. The
+`API_STRICT_QUERY_PARAMS` setting is about lists and doesn't change this. Other
+types still ignore unknown fields without a word.
+
 Some lists also take `<x>_id` as an alias of an id filter `<x>`. Sending
 both with different values is a `400`.
 

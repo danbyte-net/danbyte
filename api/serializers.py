@@ -34,6 +34,8 @@ from routing.models import RoutingKeychain
 from . import raised_floor_geometry as rfg
 from .rooms import reconcile_room
 from .dcim_choices import PLUGGABLE_INTERFACE_TYPES
+from .key_exchange import BY_KEY as KEY_EXCHANGES
+from .key_exchange import assess_profile, assess_tunnel, group_judgement, group_label
 from .models import (
     RackKit,
     Antenna, AntennaTemplate, Application,
@@ -11361,7 +11363,104 @@ class IPSecProfileMiniSerializer(NumIdModelSerializer):
         fields = ["id", "name"]
 
 
+class QuantumSafetySerializer(serializers.Serializer):
+    """The key exchange a profile documents, as one label (api.key_exchange).
+    Worked out on read; documented, not measured."""
+
+    value = serializers.ChoiceField(
+        choices=["quantum_safe", "may_fall_back", "classical", "unknown"])
+    label = serializers.CharField()
+    reason = serializers.CharField()
+
+
 class IPSecProfileSerializer(SecretPSKSerializerMixin, NumIdModelSerializer):
+    ppk = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=True,
+        style={"input_type": "password"},
+        help_text="The post-quantum pre-shared key. Stored in the deployment's secret "
+                  "store, never in this row. Blank keeps the stored key, null clears it.",
+    )
+    ppk_set = serializers.BooleanField(read_only=True)
+    additional_key_exchanges = serializers.JSONField(
+        required=False,
+        help_text="Additional key exchanges in order, IKEv2 only: a list of ml-kem-512, "
+                  "ml-kem-768 and ml-kem-1024.",
+    )
+    ipsec_encryption_display = serializers.CharField(
+        source="get_ipsec_encryption_display", read_only=True
+    )
+    ipsec_authentication_display = serializers.CharField(
+        source="get_ipsec_authentication_display", read_only=True
+    )
+    kem_policy_display = serializers.CharField(
+        source="get_kem_policy_display", read_only=True
+    )
+    ppk_policy_display = serializers.CharField(
+        source="get_ppk_policy_display", read_only=True
+    )
+    dh_group_display = serializers.SerializerMethodField()
+    dh_group_judgement = serializers.SerializerMethodField()
+    pfs_group_display = serializers.SerializerMethodField()
+    pfs_group_judgement = serializers.SerializerMethodField()
+    additional_key_exchanges_display = serializers.SerializerMethodField()
+    quantum_safety = serializers.SerializerMethodField()
+
+    def get_dh_group_display(self, obj) -> str:
+        return group_label(obj.dh_group)
+
+    def get_dh_group_judgement(self, obj) -> str:
+        return group_judgement(obj.dh_group)
+
+    def get_pfs_group_display(self, obj) -> str:
+        return group_label(obj.pfs_group)
+
+    def get_pfs_group_judgement(self, obj) -> str:
+        return group_judgement(obj.pfs_group)
+
+    def get_additional_key_exchanges_display(self, obj) -> list[str]:
+        return [
+            KEY_EXCHANGES[k].name if k in KEY_EXCHANGES else str(k)
+            for k in obj.additional_key_exchanges
+        ]
+
+    @extend_schema_field(QuantumSafetySerializer)
+    def get_quantum_safety(self, obj):
+        return assess_profile(obj)
+
+    def validate_ppk(self, value):
+        return require_store_for_key(value, "a post-quantum pre-shared key")
+
+    def validate(self, attrs):
+        """The model's rules, on the profile as it would be saved. Turning
+        the PPK off clears its stored key, as an FHRP group's does; a key sent
+        with it off is refused."""
+        attrs = super().validate(attrs)
+        names = {f.name for f in IPSecProfile._meta.concrete_fields}
+        values = {k: v for k, v in attrs.items() if k in names}
+        probe = IPSecProfile(**{
+            **({f.name: getattr(self.instance, f.attname) for f in
+                IPSecProfile._meta.concrete_fields if not f.is_relation}
+               if self.instance is not None else {}),
+            **values,
+        })
+        probe._state.adding = self.instance is None
+        try:
+            probe.clean()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        # What clean() tidied, for a create or a change.
+        for name in ("kem_policy", "ppk_id"):
+            if name in attrs or getattr(self.instance, name, "") != getattr(probe, name):
+                attrs[name] = getattr(probe, name)
+        if not probe.ppk_policy:
+            if attrs.get("ppk"):
+                raise serializers.ValidationError({
+                    "ppk": "Set the post-quantum pre-shared key to required or optional first."
+                })
+            if self.instance is not None and self.instance.ppk_set:
+                attrs["ppk"] = None
+        return attrs
+
     ike_version_display = serializers.CharField(
         source="get_ike_version_display", read_only=True
     )
@@ -11382,7 +11481,15 @@ class IPSecProfileSerializer(SecretPSKSerializerMixin, NumIdModelSerializer):
         fields = ["id", "name", "ike_version", "ike_version_display",
                   "encryption", "encryption_display", "authentication",
                   "authentication_display", "dh_group", "pfs_group",
-                  "sa_lifetime", "psk", "psk_set", "description",
+                  "dh_group_display", "dh_group_judgement",
+                  "pfs_group_display", "pfs_group_judgement",
+                  "sa_lifetime", "psk", "psk_set",
+                  "ipsec_encryption", "ipsec_encryption_display",
+                  "ipsec_authentication", "ipsec_authentication_display",
+                  "ipsec_lifetime", "additional_key_exchanges",
+                  "additional_key_exchanges_display", "kem_policy",
+                  "kem_policy_display", "ppk_policy", "ppk_policy_display",
+                  "ppk_id", "ppk", "ppk_set", "quantum_safety", "description",
                   "tunnel_count", "created_at", "updated_at"]
         read_only_fields = ["id", "ike_version_display", "encryption_display",
                             "authentication_display", "psk_set", "tunnel_count",
@@ -11519,7 +11626,19 @@ class TunnelSerializer(StatusSerializerMixin,
     encapsulation_display = serializers.CharField(
         source="get_encapsulation_display", read_only=True
     )
+    quantum_safety = serializers.SerializerMethodField()
+    sign_in = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
+
+    @extend_schema_field(QuantumSafetySerializer)
+    def get_quantum_safety(self, obj):
+        return assess_tunnel(obj)
+
+    def get_sign_in(self, obj) -> str:
+        """How the two ends prove who they are: ``Pre-shared key`` when the
+        profile stores one, empty when nothing says."""
+        profile = obj.ipsec_profile
+        return "Pre-shared key" if profile is not None and profile.psk_set else ""
 
     group_id = TenantScopedPrimaryKeyRelatedField(
         source="group", queryset=TunnelGroup.objects.all(),
@@ -11538,7 +11657,8 @@ class TunnelSerializer(StatusSerializerMixin,
         model = Tunnel
         fields = ["id", "name", "status", "status_id",  "encapsulation",
                   "encapsulation_display", "tunnel_id", "group", "group_id",
-                  "ipsec_profile", "ipsec_profile_id", "terminations",
+                  "ipsec_profile", "ipsec_profile_id", "quantum_safety", "sign_in",
+                  "terminations",
                   "capacity_kbps", "description", "comments",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id",  "encapsulation_display",
