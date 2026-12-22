@@ -24,6 +24,7 @@ from rest_framework.response import Response
 from auth_api.permissions import can_manage_deployment
 
 from .models import DeploymentSettings
+from .stored_secret import require_again, require_smtp_password
 
 
 def clean_display_timezone(value: str) -> str:
@@ -245,6 +246,20 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        require_smtp_password(self.instance, attrs)
+        stored = (self.instance.secrets or {}) if self.instance else {}
+        # The release token only ever goes to api.github.com, whatever the
+        # repository says; these two go to the address beside them.
+        require_again(
+            "vault_token", self.instance, attrs, given=attrs.get("vault_token"),
+            stored=stored.get("vault_token"), urls=("vault_addr",),
+        )
+        require_again(
+            "azure_client_secret", self.instance, attrs,
+            given=attrs.get("azure_client_secret"),
+            stored=stored.get("azure_client_secret"),
+            urls=("azure_authority", "azure_vault_url"),
+        )
         if "vault_addr" in attrs or "vault_allow_http" in attrs:
             from monitoring.secret_store_vault import vault_addr_problem
 

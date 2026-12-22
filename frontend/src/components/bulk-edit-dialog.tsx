@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useWorkingSet } from "@/lib/change-set"
 import {
   BatchFailure,
   IDS_PER_CALL,
@@ -197,6 +198,7 @@ function EditForm({
   const [cfValues, setCfValues] = useState<Record<string, unknown>>({})
   const [progress, setProgress] = useState<BatchProgress | null>(null)
   const options = useFieldEditorOptions(fields, { tags })
+  const collecting = !!useWorkingSet()
 
   const save = useMutation({
     mutationFn: async () => {
@@ -302,12 +304,17 @@ function EditForm({
         )}
       </div>
       <DialogFooter>
+        {collecting && (
+          <p className="mr-auto self-center text-[13px] text-muted-foreground">
+            A change set can’t take bulk edits yet.
+          </p>
+        )}
         <Button variant="outline" onClick={onClose} disabled={save.isPending}>
           Cancel
         </Button>
         <Button
           onClick={() => save.mutate()}
-          disabled={!dirty || save.isPending}
+          disabled={!dirty || save.isPending || collecting}
         >
           <PendingLabel
             label={`Apply to ${ids.length}`}

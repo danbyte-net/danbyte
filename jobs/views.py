@@ -118,6 +118,7 @@ SCHEDULED_TASKS = [
     {"name": "inventory", "label": "Package inventory", "cadence": "every 15 min"},
     {"name": "auto-upgrade", "label": "Auto-upgrade check", "cadence": "every 20 min"},
     {"name": "digest", "label": "Email digest", "cadence": "daily 07:00"},
+    {"name": "compliance-connections", "label": "Connection checks", "cadence": "daily 02:45"},
     {"name": "eol-refresh", "label": "End-of-life data", "cadence": "daily 05:35"},
     {"name": "vuln-refresh", "label": "Vulnerability data", "cadence": "daily 05:50"},
     {"name": "vuln-maintenance", "label": "Vulnerability upkeep", "cadence": "daily 05:50"},

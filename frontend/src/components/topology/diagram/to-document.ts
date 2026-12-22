@@ -36,6 +36,7 @@ import type {
   LinkSem,
   Side as DocSide,
 } from "@/lib/diagram/types"
+import { groupNote } from "../group-size"
 import type { LegendItem } from "../legend"
 import { leadStart, linkEnds } from "./anchors"
 import type { AnchorLink, Nub } from "./anchors"
@@ -1063,6 +1064,7 @@ export function toDocument(
     }
     const count = group.device_count
     const network = group.kind === "provider_network"
+    const unknown = group.kind === "unknown_neighbor"
     const groupCard: CardLayoutInput = {
       name: group.name ?? "",
       // A provider network wears its colour (#540); a site card none.
@@ -1071,9 +1073,16 @@ export function toDocument(
         ? group.provider
           ? [{ key: "provider", text: group.provider.name }]
           : []
-        : count !== undefined
-          ? [{ key: "count", text: `${count} device${count === 1 ? "" : "s"}` }]
-          : [],
+        : unknown
+          ? [{ key: "unknown", text: groupNote(group) }]
+          : count !== undefined
+            ? [
+                {
+                  key: "count",
+                  text: `${count} device${count === 1 ? "" : "s"}`,
+                },
+              ]
+            : [],
     }
     rects.set(n.id, r)
     nodes.push(

@@ -8,6 +8,7 @@ import {
   type PowerFeedWritePayload,
   type PowerPanelOption,
   type PowerPhase,
+  type PowerSide,
   type PowerSupply,
   type RackOption,
   type Status,
@@ -37,6 +38,10 @@ const SUPPLIES: { value: PowerSupply; label: string }[] = [
   { value: "ac", label: "AC" },
   { value: "dc", label: "DC" },
 ]
+const SIDES = [
+  { value: "A", label: "A" },
+  { value: "B", label: "B" },
+]
 const PHASES: { value: PowerPhase; label: string }[] = [
   { value: "single", label: "Single phase" },
   { value: "three", label: "Three phase" },
@@ -65,6 +70,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
   const [type, setType] = useState<PowerFeedType>(feed?.type ?? "primary")
   const [supply, setSupply] = useState<PowerSupply>(feed?.supply ?? "ac")
   const [phase, setPhase] = useState<PowerPhase>(feed?.phase ?? "single")
+  const [side, setSide] = useState<PowerSide>(feed?.side ?? "")
   const [voltage, setVoltage] = useState(
     feed?.voltage != null ? String(feed.voltage) : ""
   )
@@ -91,6 +97,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
     setType(feed.type)
     setSupply(feed.supply)
     setPhase(feed.phase)
+    setSide(feed.side)
     setVoltage(feed.voltage != null ? String(feed.voltage) : "")
     setAmperage(feed.amperage != null ? String(feed.amperage) : "")
     setMaxUtil(
@@ -129,6 +136,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
         type,
         supply,
         phase,
+        side,
         voltage: voltage ? Number(voltage) : null,
         amperage: amperage ? Number(amperage) : null,
         max_utilization: maxUtil ? Number(maxUtil) : 80,
@@ -231,7 +239,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
 
         <FormColumn>
           <FormSection title="Electrical" card>
-            <div className="grid gap-3 @md:grid-cols-3">
+            <div className="grid gap-3 @md:grid-cols-2">
               <FormSelect
                 label="Type"
                 value={type}
@@ -249,6 +257,13 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
                 value={phase}
                 onChange={(v) => setPhase((v as PowerPhase) ?? "single")}
                 options={PHASES}
+              />
+              <FormSelect
+                label="Side"
+                value={side || null}
+                onChange={(v) => setSide((v as PowerSide | null) ?? "")}
+                options={SIDES}
+                noneLabel="Not recorded"
               />
             </div>
             <div className="grid gap-3 @md:grid-cols-3">

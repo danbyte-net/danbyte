@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { api, ApiError, setVersion, versionOf } from "@/lib/api"
+import { workingSet } from "@/lib/change-set"
 import type {
   ChangeAuthor,
   EditConflictBody,
@@ -198,6 +199,10 @@ export async function patchVersioned<T>(
   payload: unknown,
   base?: unknown
 ): Promise<T> {
+  // Into a change set (#582): nothing live is written over, and the merge
+  // compares with what is live by then.
+  if (workingSet())
+    return api<T>(path, { method: "PATCH", body: JSON.stringify(payload) })
   let body = payload
   let version = versionOf(base)
   let merged = false

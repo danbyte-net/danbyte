@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { isSafeReturn } from "@/lib/return-to"
 import { patchVersioned, SaveStopped } from "@/lib/edit-conflict"
@@ -189,7 +190,9 @@ export function usePlanTarget(): {
   const search = useRouterState({
     select: (state) => state.location.search as Record<string, unknown>,
   })
-  const plan = typeof search.plan === "string" ? search.plan : ""
+  // In a change set the save goes there; a change is not planned twice.
+  const collecting = !!useWorkingSet()
+  const plan = !collecting && typeof search.plan === "string" ? search.plan : ""
   const boardId = typeof search.planBoard === "string" ? search.planBoard : ""
   if (!plan) return null
   if (plan === PLAN_NO_TASK) return { taskId: null, boardId: null }

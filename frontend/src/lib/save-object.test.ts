@@ -64,6 +64,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // Saves a connection's import setup and schedule (and may start a sync):
   // integration settings, never planned.
   "components/servicenow/import-setup-dialog.tsx",
+  // The Catalyst Center review and import setup: as the ServiceNow ones.
+  "components/catalyst/change-dialog.tsx",
+  "components/catalyst/import-setup-dialog.tsx",
   // Marks a release's change list as read: a per-user note, not an object.
   "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and
@@ -85,6 +88,7 @@ const UNMIGRATED_FORMS = new Set<string>([
   "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
   "routes/settings.sso.tsx",
+  "routes/settings.email.tsx",
   "routes/settings.backups.tsx",
   // External-sync writes: saving pushes to a live Windows server over WinRM
   // (Add/Set/Remove-DhcpServerv4Reservation, Add-DhcpServerv4Scope) - replaying
@@ -95,6 +99,8 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/integrations/dhcp-scope-dialog.tsx",
   "components/integrations/dns-zone-dialog.tsx",
   "components/integrations/windows-connection-dialog.tsx",
+  // A hypervisor connection: it carries a login, which no plan may hold.
+  "routes/virtualization-sources.index.tsx",
 ])
 
 function walk(dir: string): string[] {

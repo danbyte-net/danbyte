@@ -1,0 +1,161 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import type { QueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+
+import { api } from "@/lib/api"
+import type { ChangeSet, ChangeSetState } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
+import { workIn } from "@/lib/change-set"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { FormText, FormTextarea, useFieldErrors } from "@/components/forms"
+
+const STATE: Record<
+  ChangeSetState,
+  "info" | "warning" | "success" | "secondary"
+> = {
+  open: "info",
+  submitted: "warning",
+  approved: "success",
+  merged: "success",
+  closed: "secondary",
+}
+
+export function ChangeSetStateBadge({ set }: { set: ChangeSet }) {
+  return <Badge variant={STATE[set.state]}>{set.state_label}</Badge>
+}
+
+export function changeCount(set: Pick<ChangeSet, "counts">): number {
+  const { create, update, delete: gone } = set.counts
+  return create + update + gone
+}
+
+/** "65 added · 3 changed · 1 deleted". */
+export function countsText(counts: ChangeSet["counts"]): string {
+  return (
+    [
+      counts.create ? `${counts.create} added` : "",
+      counts.update ? `${counts.update} changed` : "",
+      counts.delete ? `${counts.delete} deleted` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "No changes yet"
+  )
+}
+
+/** Everything a change set's own screens read. */
+export function invalidateChangeSets(qc: QueryClient): void {
+  for (const key of ["change-sets", "change-set", "change-set-marks"])
+    void qc.invalidateQueries({ queryKey: [key] })
+}
+
+/** Start or stop working in a set. Lists and pickers read before the switch
+ * hold the other side's answers, so all of them are read again. */
+export function useWorkIn() {
+  const qc = useQueryClient()
+  return (set: { id: string; name: string } | null) => {
+    workIn(set ? { id: set.id, name: set.name } : null)
+    qc.removeQueries({ type: "inactive", predicate: isData })
+    void qc.invalidateQueries({ predicate: isData })
+  }
+}
+
+const isData = (q: { queryKey: readonly unknown[] }) =>
+  q.queryKey[0] !== "me" && q.queryKey[0] !== "change-set-types"
+
+/** Name a new set and start working in it, or edit one's name and text. */
+export function ChangeSetDialog({
+  set,
+  initialName = "",
+  onOpenChange,
+}: {
+  /** Present = edit. */
+  set?: ChangeSet
+  initialName?: string
+  onOpenChange: (open: boolean) => void
+}) {
+  const qc = useQueryClient()
+  const nav = useNavigate()
+  const work = useWorkIn()
+  const [name, setName] = useState(set?.name ?? initialName)
+  const [description, setDescription] = useState(set?.description ?? "")
+  const { fieldErrors, handleApiError } = useFieldErrors()
+  const save = useMutation({
+    mutationFn: () =>
+      api<ChangeSet>(
+        set ? `/api/change-sets/${set.id}/` : "/api/change-sets/",
+        {
+          method: set ? "PATCH" : "POST",
+          body: JSON.stringify({
+            name: name.trim(),
+            description: description.trim(),
+          }),
+        }
+      ),
+    onSuccess: (saved) => {
+      invalidateChangeSets(qc)
+      onOpenChange(false)
+      if (set) return
+      work(saved)
+      void nav({ to: "/change-sets/$id", params: { id: saved.id } })
+    },
+    onError: (e) => {
+      if (!handleApiError(e)) return
+      apiErrorToast(e)
+    },
+  })
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>
+            {set ? "Edit change set" : "New change set"}
+          </DialogTitle>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim() && !save.isPending) save.mutate()
+          }}
+        >
+          <FormText
+            label="Name"
+            value={name}
+            onChange={setName}
+            required
+            placeholder="Office Utrecht"
+            error={fieldErrors.name}
+          />
+          <FormTextarea
+            label="Description"
+            value={description}
+            onChange={setDescription}
+            error={fieldErrors.description}
+          />
+          {/* Not FormFooter: this saves the set itself, in any mode. */}
+          <div className="mt-2 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              disabled={save.isPending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!name.trim() || save.isPending}>
+              {save.isPending ? "Saving…" : set ? "Save" : "Create"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

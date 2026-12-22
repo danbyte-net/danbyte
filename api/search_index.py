@@ -268,6 +268,8 @@ SPECS: dict[str, IndexSpec] = {
                                       weight=4, site=None, body=("host",)),
     "servicenowconnection": IndexSpec("integrations.ServiceNowConnection", "/servicenow/{id}",
                                       weight=4, site=None, body=("instance",)),
+    "catalystconnection": IndexSpec("integrations.CatalystConnection", "/catalyst/{id}",
+                                    weight=4, site=None, body=("address",)),
     "automationtarget": IndexSpec("integrations.AutomationTarget", "/automation-targets/{id}",
                                   weight=3, site=None),
 }

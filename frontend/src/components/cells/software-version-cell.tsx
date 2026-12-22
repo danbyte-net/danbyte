@@ -55,6 +55,7 @@ export const SOFTWARE_VERSION_SOURCE_LABELS: Record<
   oxidized: "Oxidized",
   import: "Import",
   discovery: "Discovery",
+  catalyst: "Catalyst Center",
 }
 
 const SOURCE_HINTS: Record<KnownVersionSource, string> = {
@@ -64,6 +65,7 @@ const SOURCE_HINTS: Record<KnownVersionSource, string> = {
   oxidized: "Read from the stored configuration",
   import: "Set by a file import",
   discovery: "Read from the host by discovery",
+  catalyst: "Reported by Catalyst Center",
 }
 
 /** The source next to a version: muted, with where it came from (and when

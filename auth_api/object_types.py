@@ -364,6 +364,9 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("monitoring.MonitoringProfile", "Monitoring profiles", "Monitoring"),
     ("monitoring.MonitoringDenySubnet", "Monitoring deny subnets", "Monitoring"),
     ("compliance.ComplianceRule", "Compliance rules", "Governance"),
+    # Which rules of a ready-made pack the tenant added or left out. Written
+    # with the rules' own grant; this one reads its change log.
+    ("compliance.CompliancePack", "Compliance rule packs", "Governance"),
     # Acknowledge, snooze and reopen a rule's violations. Its own grant: rule
     # editing never implies triage, nor triage rule editing. Tenant-wide - a
     # row names its object generically, and the triage endpoint checks that
@@ -410,6 +413,9 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("integrations.ServiceNowConnection", "ServiceNow connections", "Integrations"),
     ("integrations.ServiceNowLink", "ServiceNow linked records", "Integrations"),
     ("integrations.ServiceNowChange", "ServiceNow changes", "Integrations"),
+    ("integrations.CatalystConnection", "Catalyst Center connections", "Integrations"),
+    ("integrations.CatalystLink", "Catalyst Center linked devices", "Integrations"),
+    ("integrations.CatalystChange", "Catalyst Center changes", "Integrations"),
     ("integrations.DhcpScope", "DHCP scopes", "Integrations"),
     ("integrations.DhcpReservation", "DHCP reservations", "Integrations"),
     ("integrations.DhcpLease", "DHCP leases", "Integrations"),
@@ -432,6 +438,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("planning.TaskLink", "Task links", "Planning"),
     ("planning.Milestone", "Milestones", "Planning"),
     ("planning.PlannedChange", "Planned changes", "Planning"),
+    ("planning.ChangeSet", "Change sets", "Planning"),
     # Equipment sent between sites (docs/features/deliveries.md).
     ("deliveries.Delivery", "Deliveries", "Planning"),
     # Blueprints (#542): the catalog, and the record of each deploy.

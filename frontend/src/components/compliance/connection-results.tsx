@@ -1,0 +1,150 @@
+import { useMemo, useState } from "react"
+import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { ListFilter, RefreshCw, Search } from "lucide-react"
+
+import { api } from "@/lib/api"
+import type {
+  ComplianceConnectionResults,
+  ComplianceRule,
+  ConnectionState,
+} from "@/lib/api"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { DataTable } from "@/components/data-table"
+import { EmptyState } from "@/components/empty-state"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { connectionResultColumns } from "@/components/columns/compliance-columns"
+
+import { useConnectionRun } from "./connection-run"
+
+const PAGE = 50
+const EMPTY: Record<ConnectionState, string> = {
+  failed: "Nothing fails this rule.",
+  unknown: "Nothing is unknown.",
+  passed: "Nothing passes yet.",
+}
+
+/** The Results tab of an uplink, power or single-point-of-failure rule: what
+ * the last run found, failed, unknown and passed kept apart. */
+export function ConnectionResults({
+  rule: r,
+  notChecked,
+}: {
+  rule: ComplianceRule
+  notChecked?: string | null
+}) {
+  const search: { state?: unknown } = useSearch({ strict: false })
+  const nav = useNavigate()
+  const state: ConnectionState =
+    search.state === "unknown" || search.state === "passed"
+      ? search.state
+      : "failed"
+  const [page, setPage] = useState(1)
+  const [find, setFind] = useState("")
+  const { run, checking, start } = useConnectionRun()
+  const params = new URLSearchParams({
+    state,
+    page: String(page),
+    page_size: String(PAGE),
+    search: find.trim(),
+  }).toString()
+  const q = useQuery({
+    queryKey: ["compliance-rule-results", r.id, params],
+    queryFn: () =>
+      api<ComplianceConnectionResults>(
+        `/api/compliance-rules/${r.id}/results/?${params}`
+      ),
+    placeholderData: keepPreviousData,
+  })
+  const columns = useMemo(() => connectionResultColumns(), [])
+  const counts = q.data?.counts
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SegmentedTabs<ConnectionState>
+          value={state}
+          onValueChange={(v) => {
+            setPage(1)
+            void nav({
+              to: "/compliance-rules/$id",
+              params: { id: r.id },
+              search: { tab: "results", state: v } as never,
+              replace: true,
+            })
+          }}
+          items={[
+            { value: "failed", label: "Failed", count: counts?.failed },
+            { value: "unknown", label: "Unknown", count: counts?.unknown },
+            { value: "passed", label: "Passed", count: counts?.passed },
+          ]}
+        />
+        <div className="relative w-56">
+          <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={find}
+            onChange={(e) => {
+              setPage(1)
+              setFind(e.target.value)
+            }}
+            placeholder="Search objects…"
+            aria-label="Search objects"
+            className="h-8 pl-8 text-xs"
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {run?.status === "failed" && (
+            <Badge variant="destructive">{run.error}</Badge>
+          )}
+          {!!counts?.failed && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/compliance" search={{ tab: "violations", rule: r.id }}>
+                <ListFilter className="h-3.5 w-3.5" />
+                Triage
+              </Link>
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={start}
+            disabled={checking || !r.enabled}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {checking ? "Checking…" : "Check now"}
+          </Button>
+        </div>
+      </div>
+      {q.isError ? (
+        <QueryError error={q.error} />
+      ) : !q.data ? (
+        <Loading />
+      ) : q.data.count === 0 ? (
+        <EmptyState
+          title={
+            !r.enabled
+              ? "This rule is disabled."
+              : notChecked || (find.trim() ? "No objects match." : EMPTY[state])
+          }
+        />
+      ) : (
+        <DataTable
+          data={q.data.results}
+          columns={columns}
+          flexColumn="result"
+          embedded
+          serverPagination={{
+            page,
+            pageCount: Math.ceil(q.data.count / PAGE),
+            totalRows: q.data.count,
+            onPageChange: setPage,
+          }}
+        />
+      )}
+    </div>
+  )
+}

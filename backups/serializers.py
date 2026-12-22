@@ -4,6 +4,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from core.cadence import Cadence, CadenceError, Retention
+from core.stored_secret import MOVED
 from monitoring.models import NotificationChannel
 
 from .models import COMPONENTS, Backup, BackupSchedule, BackupTarget, RestoreRun
@@ -67,6 +68,13 @@ class BackupTargetSerializer(serializers.ModelSerializer):
         if "config" in attrs:
             attrs["config"] = cleaned
         merged = dict(getattr(self.instance, "credentials", None) or {})
+        # S3 and an SSH key only sign. A password is sent to whoever answers.
+        if merged.get("password") and not (creds or {}).get("password"):
+            old = self.instance.config or {}
+            if self.instance.kind != "sftp" or any(
+                str(old.get(k) or "") != str(cleaned.get(k) or "") for k in ("host", "port")
+            ):
+                raise serializers.ValidationError({"credentials": MOVED})
         for k, v in (creds or {}).items():
             if v not in ("", None):
                 merged[k] = v

@@ -59,6 +59,7 @@ import {
 
 export function ListPageShell({
   title,
+  embedded,
   backTo,
   backLabel,
   count,
@@ -74,6 +75,9 @@ export function ListPageShell({
   children,
 }: {
   title: string
+  /** Inside a page that shows its own heading (a tab): the title is not
+   * drawn a second time. */
+  embedded?: boolean
   /** Sub-list pages (a view *of* another list, e.g. /racks/elevations) get the
    * same breadcrumb back-link DetailShell renders - pass the parent list route
    * and its label. Omit on a top-level list. */
@@ -180,7 +184,7 @@ export function ListPageShell({
                 </h1>
               </nav>
             ) : (
-              <h1 className="text-base font-semibold">{title}</h1>
+              !embedded && <h1 className="text-base font-semibold">{title}</h1>
             )}
             {count !== undefined && (
               <Badge variant={cap ? "warning" : "secondary"}>

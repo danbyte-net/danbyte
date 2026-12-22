@@ -704,6 +704,10 @@ def io_import_view(request, slug):
             reasons=reasons,
         )
     created, updated = counts["created"], counts["updated"]
+    if not dry_run and (created or updated):
+        from compliance.runs import request_run
+
+        request_run(tenant.pk)
 
     return Response({
         "total": len(rows), "created": created, "updated": updated,

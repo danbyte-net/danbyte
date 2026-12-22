@@ -2,7 +2,13 @@
 // Same-origin in production (Django serves the SPA), proxied to :8000 in
 // dev via vite.config.ts. Carries Django's CSRF cookie automatically.
 
-// Type-only import (erased at compile time - api.ts stays runtime-import-free).
+// The one runtime import, itself without imports; the rest are types, erased at
+// compile time.
+import {
+  CHANGE_SET_HEADER,
+  changeSetFor,
+  noteAnswer,
+} from "./change-set-request"
 // The faceplate doc types live beside their algorithms in faceplate-layout.ts.
 import type { RackMountBlock, RackMountInfo } from "./rack-mount"
 import type {
@@ -106,6 +112,9 @@ export async function apiStatus<T>(
       headers.set("Content-Type", "application/json")
     }
   }
+  // Working in a change set: a write goes there, not live.
+  const changeSet = changeSetFor(path, !!isMutation)
+  if (changeSet) headers.set(CHANGE_SET_HEADER, changeSet)
   const res = isMutation
     ? await fetch(path, { credentials: "include", ...init, headers })
     : await fetchRead(path, { credentials: "include", ...init, headers })
@@ -117,10 +126,15 @@ export async function apiStatus<T>(
   if (res.status === 401 && pathname !== "/api/me/") {
     onUnauthorized?.()
   }
-  if (!res.ok) throw await apiErrorOf(res, path)
+  if (!res.ok) {
+    const err = await apiErrorOf(res, path)
+    noteAnswer(res.status, err.body)
+    throw err
+  }
   if (res.status === 204) return { data: undefined as T, status: res.status }
   const data = (await res.json()) as T
   keepVersion(res, data, !!isMutation)
+  noteAnswer(res.status, data)
   return { data, status: res.status }
 }
 
@@ -5835,6 +5849,7 @@ export interface TopoNode {
     | "rear_port"
     | "group"
     | "provider_network"
+    | "unknown_neighbor"
   data: {
     name: string
     device_id?: string
@@ -5958,6 +5973,32 @@ export interface TopoCircuitEnd {
 }
 
 /** A provider network node's data (#466): the hub its circuits meet at. */
+/** An undocumented neighbour on the map (#581): one box, or a switch's many
+ * as one card. */
+export interface TopoUnknownNeighborData {
+  kind: "unknown_neighbor"
+  name: string
+  count: number
+  kinds: { kind: KnownNeighbor["kind"]; count: number }[]
+  neighbors: Pick<
+    KnownNeighbor,
+    | "id"
+    | "label"
+    | "address"
+    | "mac"
+    | "vendor"
+    | "remote_port"
+    | "platform"
+    | "kind"
+    | "kind_label"
+    | "port_name"
+    | "device"
+    | "state"
+    | "last_seen"
+  >[]
+  dimmed?: boolean
+}
+
 export interface TopoProviderNetworkData {
   kind: "provider_network"
   provider_network_id: string
@@ -6206,6 +6247,9 @@ export interface GhostEdgeData {
   local_port: string
   remote_port: string
   pairs: { a: string; b: string }[]
+  /** The other end is an undocumented neighbour's card, not a device. */
+  neighbor?: boolean
+  target_node?: string
 }
 
 export interface DevicePathRun {
@@ -11291,6 +11335,9 @@ export type ComplianceCheck =
   | "coverage"
   | "software_target"
   | "vulnerabilities"
+  | "uplinks"
+  | "power_feeds"
+  | "single_point"
   | "expression"
 export type ComplianceSeverity = "critical" | "warning" | "info"
 
@@ -11334,10 +11381,58 @@ export interface CompliancePreview {
     {
       in_scope: number
       failing: number
+      /** Connection checks: objects too little is documented about. */
+      unknown?: number
       sample: { id: string; repr: string; site_name: string }[]
     }
   >
   error: string | null
+  /** Why there is nothing to judge on yet, or null. */
+  not_checked?: string | null
+}
+
+/** One pack of GET /api/compliance/packs/. */
+export interface CompliancePackMini {
+  key: string
+  name: string
+  description: string
+  /** Rules in the pack, and how many of them are added. */
+  rules: number
+  added: number
+  /** Rules changed in the pack since they were added, or new in it. */
+  updates: number
+}
+
+/** One rule of a pack as the tenant has it. */
+export interface CompliancePackRule {
+  key: string
+  name: string
+  description: string
+  severity: ComplianceSeverity
+  object_types: string[]
+  object_type_label: string
+  /** `skipped`: left out before. `removed`: added once and deleted. */
+  state: "new" | "skipped" | "added" | "removed"
+  /** Ticked when the pack is first shown. */
+  suggested?: boolean
+  rule_id: string | null
+  /** What an update changes, and which edits made here it keeps. */
+  update: { take: string[]; keep: string[] } | null
+  /** Counts over what the reader may view; null once added. */
+  in_scope: number | null
+  failing: number | null
+  unknown?: number | null
+  not_checked: string | null
+  /** Why it cannot be added, or null. */
+  error: string | null
+}
+
+/** Response of GET /api/compliance/packs/<key>/. */
+export interface CompliancePack {
+  key: string
+  name: string
+  description: string
+  rules: CompliancePackRule[]
 }
 
 export interface ComplianceRule {
@@ -11366,8 +11461,8 @@ export interface ComplianceRule {
   cf_key: string
   /** eol_status checks: eol | ending | unknown. */
   eol_fail_on?: "" | "eol" | "ending" | "unknown"
-  /** coverage checks (#421): expired | expiring. */
-  coverage_fail_on?: "" | "expired" | "expiring"
+  /** coverage checks (#421): expired | expiring | lapsed. */
+  coverage_fail_on?: "" | "expired" | "expiring" | "lapsed"
   /** software_target checks (#395): a blank software version fails too. */
   fail_on_unknown?: boolean
   /** eol_status checks (#436): installed software counts too. */
@@ -11376,6 +11471,15 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** uplinks checks: how many devices, of which roles. */
+  min_count?: number | null
+  uplink_roles?: string[]
+  /** uplinks checks: members of one stack count as devices of their own. */
+  count_members?: boolean
+  /** When a connection check last ran. */
+  checked_at?: string | null
+  /** The pack it was added from, and the parts edited since. */
+  pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
   updated_at: string
 }
@@ -11402,6 +11506,8 @@ export interface ComplianceViolation {
   state?: ComplianceTriageState
   acknowledged_at?: string | null
   acknowledged_by?: string
+  /** When the acknowledgement ends; null = no end date. */
+  acknowledged_until?: string | null
   /** Set only while the snooze runs. */
   snoozed_until?: string | null
   note?: string
@@ -11418,6 +11524,15 @@ export interface ComplianceRuleResult {
   by_type?: Record<string, number>
   /** Why the rule could not be judged (Broken), or null. */
   error?: string | null
+  /** Why there is nothing to judge it on: it neither passes nor fails. */
+  not_checked?: string | null
+  /** How many objects the check got through, when not all of them. */
+  judged?: number | null
+  /** Connection checks: objects too little is documented about - neither
+   * failed nor passed. */
+  unknown?: number
+  /** When a connection check last ran. */
+  checked_at?: string | null
   severity: ComplianceSeverity
   violations: number
   open?: number
@@ -11454,6 +11569,10 @@ export interface ComplianceSummary {
     disabled_rules: number
     passing: number
     failing: number
+    not_checked?: number
+    broken?: number
+    /** Rules nothing fails but some objects are unknown for. */
+    unknown?: number
     violations: number
     open: number
     acknowledged: number
@@ -11483,9 +11602,45 @@ export interface ComplianceSummary {
       | "coverage_fail_on"
       | "fail_on_unknown"
     > &
-    Partial<Pick<ComplianceRule, "scope" | "condition" | "refs">>)[]
+    Partial<
+      Pick<
+        ComplianceRule,
+        | "scope"
+        | "condition"
+        | "refs"
+        | "min_count"
+        | "uplink_roles"
+        | "count_members"
+      >
+    >)[]
+  /** The background run of the connection checks; null without such a rule. */
+  run?: ComplianceRunState | null
   /** The visible objects failing the most rules. */
   top_offenders: ComplianceOffender[]
+}
+/** GET /api/compliance/run/. */
+export interface ComplianceRunState {
+  status: "idle" | "queued" | "running" | "ok" | "failed"
+  finished_at: string | null
+  error: string
+}
+export type ConnectionState = "failed" | "unknown" | "passed"
+/** GET /api/compliance-rules/<id>/results/: one page of one state. */
+export interface ComplianceConnectionResults {
+  count: number
+  counts: Record<ConnectionState, number>
+  checked_at: string | null
+  results: ComplianceConnectionResult[]
+}
+export interface ComplianceConnectionResult {
+  object_type: string
+  object_id: string
+  object_repr: string
+  site_id: string | null
+  site_name: string
+  state: ConnectionState
+  detail: string
+  link: string
 }
 export interface ComplianceOffender {
   object_type: string
@@ -11556,6 +11711,10 @@ export interface DeviceComplianceStatus {
   all_clear: boolean
   total: number
   violations: DeviceComplianceViolation[]
+  /** Enabled rules for devices with nothing to judge on yet. */
+  not_checked?: { rule_id: string; rule_name: string; reason: string }[]
+  /** Connection rules too little is documented to answer. */
+  unknown?: { rule_id: string; rule_name: string; detail: string }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */
@@ -11809,9 +11968,79 @@ type SnmpDriftItemShape =
  * something other than the device itself said it. */
 export type SnmpDriftItem = SnmpDriftItemShape & { source?: string }
 
+/** Which device a neighbour is: none, more than one fits, one, or one the
+ * reader may not view. */
+export type NeighborState = "unknown" | "ambiguous" | "known" | "hidden"
+
+interface NeighborBase {
+  id: string
+  /** The switch that reports it and its port. */
+  device: { id: string; name: string }
+  interface: { id: string; name: string } | null
+  port_name: string
+  first_seen: string
+  last_seen: string
+  gone_at: string | null
+  ignored: boolean
+}
+
+export interface KnownNeighbor extends NeighborBase {
+  state: "unknown" | "ambiguous" | "known"
+  /** Its name, else its address or MAC. */
+  label: string
+  name: string
+  mac: string
+  vendor: MacVendor | null
+  address: string | null
+  addresses: string[]
+  remote_port: string
+  platform: string
+  serial: string
+  description: string
+  capabilities: string[]
+  kind: "switch" | "ap" | "phone" | "other"
+  kind_label: string
+  protocols: ("lldp" | "cdp")[]
+  matched_device: { id: string; name: string } | null
+  matched_by: "" | "mac" | "address" | "name" | "user"
+  candidates: { id: string; name: string }[]
+}
+
+/** One neighbour on one port (`GET /api/monitoring/neighbors/`, #581). A
+ * hidden one is a device the reader can't view: its port, and no more. */
+export type Neighbor = KnownNeighbor | (NeighborBase & { state: "hidden" })
+
+export interface NeighborPage {
+  count: number
+  page: number
+  page_size: number
+  num_pages: number
+  results: Neighbor[]
+}
+
+/** What the device form starts from. */
+export interface NeighborPrefill {
+  name: string
+  site_id: string | null
+  device_type_id: string | null
+  serial: string
+  address: string
+  address_note: string
+  local_port: { name: string; exists: boolean }
+  port: string
+  cable: boolean
+  cable_note: string
+}
+
+export type NeighborDetail = Neighbor & { prefill?: NeighborPrefill }
+
 export interface SnmpNeighbor {
   local_port: string
   remote_device: string
+  state?: NeighborState
+  matched_device?: { id: string; name: string } | null
+  /** The row that remembers it, once a poll has stored one. */
+  neighbor_id?: string | null
   remote_port: string
   /** The local port as an ifIndex, from an agent that resolved it (#284). */
   local_if_index?: string
@@ -12784,6 +13013,72 @@ export interface PlanningPlannedChange {
   link?: SiteLinkInfo | null
 }
 
+/** Changes prepared together and merged in one step
+ * (docs/features/change-sets.md). */
+export type ChangeSetState =
+  "open" | "submitted" | "approved" | "merged" | "closed"
+
+export interface ChangeSet {
+  id: string
+  name: string
+  description: string
+  state: ChangeSetState
+  state_label: string
+  counts: { create: number; update: number; delete: number }
+  revision: number
+  /** The last review still describes the set. */
+  reviewed: boolean
+  reviewed_at: string | null
+  created_by: number | null
+  created_by_username: string | null
+  merged_at: string | null
+  merged_by_username: string | null
+  closed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChangeSetConflict {
+  field: string
+  label: string
+  was: string
+  live: string
+  yours: string
+}
+
+export interface ChangeSetChange {
+  id: string
+  kind: "create" | "update" | "delete"
+  object_type: string
+  type_label: string
+  object_id: string | null
+  name: string
+  display: PlanningChangeLine[]
+  added_by: string | null
+  added_at: string
+  /** What the last review said; null while there is no current one. */
+  status: "ok" | "conflict" | "error" | "waiting" | null
+  errors: string[]
+  conflicts: ChangeSetConflict[]
+  /** What comes or goes with it: a switch's interfaces. */
+  also: { label: string; count: number }[]
+}
+
+export interface ChangeSetChanges {
+  changes: ChangeSetChange[]
+  /** Changes on objects the reader can't see. */
+  hidden: number
+  review: {
+    ok: boolean
+    errors: string[]
+    counts: ChangeSet["counts"] & { problems: number; waiting: number }
+    token: string | null
+    seconds: number | null
+    at: string
+    by: string | null
+  } | null
+}
+
 /** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */
 export interface SiteLinkInfo {
   near_site: { id: string; name: string }
@@ -13286,6 +13581,7 @@ export type SoftwareVersionSource =
   | "oxidized"
   | "import"
   | "discovery"
+  | "catalyst"
 
 /** One row of GET /api/lifecycle/versions/ (#451): a platform and version
  * with its device and VM counts. */
@@ -13383,6 +13679,7 @@ export type PowerFeedType = "primary" | "redundant"
 export type PowerSupply = "ac" | "dc"
 export type PowerPhase = "single" | "three"
 
+export type PowerSide = "" | "A" | "B"
 export interface PowerFeed {
   /** Documents attached; detail reads only (#545). */
   document_count?: number
@@ -13398,6 +13695,8 @@ export interface PowerFeed {
   supply_display: string
   phase: PowerPhase
   phase_display: string
+  /** Side of a redundant supply; "" = not recorded. */
+  side: PowerSide
   voltage: number | null
   amperage: number | null
   max_utilization: number
@@ -13418,6 +13717,7 @@ export interface PowerFeedWritePayload {
   type?: PowerFeedType
   supply?: PowerSupply
   phase?: PowerPhase
+  side?: PowerSide
   voltage?: number | null
   amperage?: number | null
   max_utilization?: number
@@ -18830,6 +19130,270 @@ export interface ServiceNowSetupScripts {
   user: string
   setup: string
   undo: string
+}
+
+// ─── Cisco Catalyst Center ──────────────────────────────────────────────────
+
+/** One kind of data the connection test tried to read. */
+export interface CatalystCheck {
+  key: "version" | "devices" | "sites" | "assigned" | "interfaces"
+  label: string
+  status: "readable" | "not_allowed" | "not_found" | "failed"
+  rows: number | null
+  detail: string
+}
+
+export interface CatalystCounts {
+  read?: number
+  devices?: number
+  stacks?: number
+  interfaces?: number
+  new?: number
+  link?: number
+  update?: number
+  ambiguous?: number
+  same?: number
+  skipped?: number
+  not_chosen?: number
+  left_out?: number
+  hidden?: number
+  missing?: number
+  waiting?: number
+  calls?: number
+  complete?: boolean
+  skipped_by?: Record<string, number>
+  /** Step → why it could not be read. */
+  not_read?: Record<string, string>
+  applied?: Record<string, number>
+}
+
+export interface CatalystConnection {
+  id: string
+  name: string
+  address: string
+  credentials_set: boolean
+  verify_ssl: boolean
+  sync_mode: "review" | "auto" | "manual"
+  enabled: boolean
+  open_review: number | null
+  /** The controller's release; blank until a test or run read it. */
+  version: string
+  vrf_mode: "pinned" | "search"
+  vrf_id?: string | null
+  vrf_name: string
+  last_sync_skipped: string[]
+  poll_interval_minutes: number
+  grace_days: number
+  setup_at: string | null
+  groups: { key: string; role: string | null }[]
+  read_interfaces: boolean
+  last_sync_at: string | null
+  last_sync_status: "" | "ok" | "failed"
+  last_sync_error: string
+  last_sync_counts: CatalystCounts
+  last_full_at: string | null
+  queued_at: string | null
+  retry_at: string | null
+  /** A run stopped part way and goes on by itself. */
+  unfinished: boolean
+  last_test_at: string | null
+  last_test_status: "" | "ok" | "partial" | "failed"
+  last_test_error: string
+  last_test_checks: CatalystCheck[]
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/catalyst-connections/<id>/test/ - 200 also when it failed. */
+export interface CatalystTestResult {
+  ok: boolean
+  status: "ok" | "partial" | "failed"
+  error: string
+  version: string
+  checks: CatalystCheck[]
+}
+
+export type CatalystRule = "danbyte" | "catalyst" | "ask"
+
+/** GET and PUT /api/catalyst-connections/<id>/setup/ */
+export interface CatalystSetup {
+  setup_at: string | null
+  groups: { key: string; label: string; read: boolean; role: string | null }[]
+  read_interfaces: boolean
+  places: {
+    id: string
+    name: string
+    create: boolean
+    site: { id: string; name: string } | null
+  }[]
+  fields: { field: string; label: string; rule: CatalystRule }[]
+}
+
+export interface CatalystPlace {
+  id: string
+  name: string
+  path: string
+  parent: string
+  type: string
+  match: { id: string; name: string } | null
+  devices: number
+}
+
+/** GET /api/catalyst-connections/<id>/places/ */
+export interface CatalystPlaces {
+  places: CatalystPlace[]
+  counted: boolean
+  note: string
+  truncated: boolean
+}
+
+export type CatalystChangeKind =
+  "site" | "new" | "link" | "update" | "ambiguous" | "missing"
+
+export interface CatalystPreviewRow {
+  key: string
+  name: string
+  kind: CatalystChangeKind | "skipped"
+  reason: string
+  notes: string[]
+  device: { id: string; name: string } | null
+  site: string
+  device_type: string
+  model: string
+  serial: string
+  stack: string
+  fields: string[]
+}
+
+export interface CatalystUnmatchedModel {
+  manufacturer: string
+  model: string
+  count: number
+}
+
+/** POST /api/catalyst-connections/<id>/preview/ */
+export interface CatalystPreview {
+  counts: Record<
+    | "read"
+    | "new"
+    | "link"
+    | "update"
+    | "ambiguous"
+    | "same"
+    | "skipped"
+    | "not_chosen"
+    | "left_out",
+    number
+  >
+  skipped_by: Record<string, number>
+  sites: number
+  no_site: number
+  stopped: boolean
+  not_read: string[]
+  truncated: boolean
+  unmatched_models: CatalystUnmatchedModel[]
+  rows: CatalystPreviewRow[]
+}
+
+export interface CatalystSide {
+  value: string
+  label: string
+}
+
+export interface CatalystEntry {
+  field: string
+  label: string
+  /** `fill` a blank, `set` the controller's value, or `choose`. */
+  mode: "fill" | "set" | "choose"
+  required?: boolean
+  danbyte: CatalystSide
+  catalyst: CatalystSide
+}
+
+export interface CatalystChange {
+  id: string
+  connection: string
+  kind: CatalystChangeKind
+  kind_display: string
+  name: string
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  info: Partial<
+    Record<
+      | "model"
+      | "hostname"
+      | "family"
+      | "role"
+      | "location"
+      | "status"
+      | "software"
+      | "kind",
+      string
+    >
+  >
+  notes: string[]
+  reason: string
+  matched_by: string
+  waits_for: string
+  missing_since: string | null
+  proposed_status: { id: string; name: string; color: string } | null
+  values: Record<string, CatalystSide | undefined>
+  entries: CatalystEntry[]
+  candidates: { id: string; name: string }[]
+  stack: { size: number; member: number; master: boolean; name: string } | null
+  interface_count: number
+  /** Only on a single change. */
+  interfaces: {
+    add: { name: string; description: string }[]
+    set: { name: string; fields: Record<string, string | number | boolean> }[]
+    add_count: number
+    set_count: number
+  } | null
+  version: string
+  needs_choice: boolean
+  ignored: boolean
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/catalyst-changes/accept-selected/ */
+export interface CatalystBulkResult {
+  accepted: number
+  needs_choice: number
+  failed: { id: string; name: string; detail: string }[]
+  /** Not reached in time: send them again. */
+  left: string[]
+}
+
+export interface CatalystLink {
+  id: string
+  connection: string
+  connection_name: string
+  name: string
+  member: number
+  device: { id: string; name: string } | null
+  matched_by: string
+  matched_by_display: string
+  last_seen_at: string | null
+  missing_since: string | null
+  last_sync_at: string | null
+  created_at: string
+}
+
+export type CatalystRunState =
+  "running" | "ok" | "failed" | "stopped" | "paused"
+
+/** GET /api/catalyst-connections/<id>/runs/ */
+export interface CatalystRun {
+  id: string
+  started_at: string
+  finished_at: string | null
+  state: CatalystRunState
+  counts: CatalystCounts
+  error: string
+  problems: { name: string; reason: string }[]
+  problem_count: number
 }
 
 // ─── Oxidized config backups (#35) ──────────────────────────────────────────

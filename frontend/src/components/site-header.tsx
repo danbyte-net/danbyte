@@ -5,6 +5,7 @@ import { SearchPalette } from "@/components/search-palette"
 import { BookmarkButton } from "@/components/bookmark-button"
 import { NotificationBell } from "@/components/notification-bell"
 import { DocsButton } from "@/components/docs-button"
+import { ChangeSetButton } from "@/components/change-sets/change-set-button"
 import { ChatButton } from "@/components/chat/chat-button"
 import { UpdateBadge } from "@/components/update-badge"
 import { UpgradeNotesBadge } from "@/components/upgrade-notes-badge"
@@ -111,6 +112,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
           </div>
         )}
         <SearchPalette />
+        <ChangeSetButton />
         <DocsButton />
         <ChatButton />
         <NotificationBell />

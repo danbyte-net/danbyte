@@ -14,8 +14,10 @@ serializer the single authority on what a valid write is.
 """
 from __future__ import annotations
 
+import json
 import re
 
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from rest_framework.exceptions import ValidationError
 
@@ -150,6 +152,11 @@ def _normalise(value):
     return str(value)
 
 
+def json_safe(value):
+    """``value`` as a JSON column stores it: dates, decimals and ids as text."""
+    return json.loads(json.dumps(value, cls=DjangoJSONEncoder))
+
+
 def validate_payload(model, payload: dict, instance=None, *, request=None) -> dict:
     """Run the payload through the target's serializer and return it unchanged
     on success. Raises the serializer's own ``ValidationError`` otherwise, so a
@@ -227,7 +234,7 @@ def diff_update(obj, payload: dict) -> tuple[dict, dict, list[dict]]:
         if _normalise(live) == _normalise(new):
             continue
         changed[key] = new
-        before[key] = live if not isinstance(live, (list, tuple)) else list(live)
+        before[key] = json_safe(live)
         display.append({
             "field": key,
             "label": _label_of(model, key),

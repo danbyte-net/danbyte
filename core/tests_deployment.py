@@ -47,17 +47,18 @@ class DeploymentSettingsApiTests(APITestCase):
 
     def test_blank_password_keeps_existing(self):
         obj = DeploymentSettings.load()
+        obj.smtp_host, obj.smtp_username = "smtp.old.com", "bot"
         obj.secrets = {"password": "keepme"}
         obj.save()
         self.client.force_login(self.admin)
         self.client.put(
             "/api/deployment/email/",
-            {"smtp_host": "smtp.new.com", "smtp_password": ""},
+            {"smtp_host": "smtp.old.com", "smtp_password": "", "email_from": "a@old.com"},
             format="json",
         )
         obj = DeploymentSettings.load()
         self.assertEqual(obj.secrets.get("password"), "keepme")
-        self.assertEqual(obj.smtp_host, "smtp.new.com")
+        self.assertEqual(obj.email_from, "a@old.com")
 
     def test_put_sets_session_idle_timeout(self):
         self.client.force_login(self.admin)

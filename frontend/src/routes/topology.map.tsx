@@ -410,6 +410,9 @@ export interface TopologySearch {
   /** The Dependencies layer (#450): device dependencies as arrowed lines
    * ("off" by default). */
   deps?: "on" | "off"
+  /** Undocumented LLDP and CDP neighbours as cards (#581, "off" by
+   * default). */
+  unknown?: "on" | "off"
   /** Diagram tab: each cluster's hosts as one card (#517, "off" by
    * default). */
   clusters?: "on" | "off"
@@ -493,6 +496,8 @@ export const Route = createFileRoute("/topology/map")({
     if (portname) out.portname = portname
     const deps = oneOf(s.deps, DEP_MODES)
     if (deps) out.deps = deps
+    const unknown = oneOf(s.unknown, DEP_MODES)
+    if (unknown) out.unknown = unknown
     const clusters = oneOf(s.clusters, CLUSTER_MODES)
     if (clusters) out.clusters = clusters
     const modules = oneOf(s.modules, MODULE_MODES)
@@ -754,6 +759,8 @@ type ViewFilters = Partial<
     groupBy: GroupBy
     lag: "on" | "off"
     deps: "on" | "off"
+    /** Undocumented neighbours (#581). */
+    unknown: "on" | "off"
     /** Group clusters (#517). */
     clusters: "on" | "off"
     /** PLC station modules drawn, not folded into the controller (#570). */
@@ -1044,6 +1051,12 @@ function TopologyPage() {
   const [depsMode, setDepsMode] = useUrlEnum(
     "deps",
     oneOf(vf.deps, DEP_MODES) ?? "off",
+    DEP_MODES
+  )
+  // Undocumented neighbours (#581): off by default, phones make hundreds.
+  const [unknownMode, setUnknownMode] = useUrlEnum(
+    "unknown",
+    oneOf(vf.unknown, DEP_MODES) ?? "off",
     DEP_MODES
   )
   // Group clusters (#517): each cluster's hosts as one card on the
@@ -2016,6 +2029,19 @@ function TopologyPage() {
       ),
   })
 
+  const unknownOn = unknownMode === "on"
+  const unknown = useQuery({
+    queryKey: ["topology-unknown-neighbours", filters.site],
+    enabled: !canvasless && mapSettled && unknownOn,
+    queryFn: ({ signal }) =>
+      api<{ nodes: TopoNode[]; edges: TopoEdge[] }>(
+        `/api/monitoring/topology/unknown-neighbors/${
+          filters.site !== "all" ? `?site=${filters.site}` : ""
+        }`,
+        { signal }
+      ),
+  })
+
   // ── Routing tab ──
   // Its display (card mode, lines, layers on or off) is part of the view
   // document (`filters.routing`): an undo step, saved with the view. Its
@@ -2115,11 +2141,37 @@ function TopologyPage() {
     const ghostEdges = (ghosts.data?.edges ?? []).filter(between)
     const bgpEdges = (bgp.data?.edges ?? []).filter(between)
     const depEdges = depsOn ? (deps.data?.edges ?? []).filter(between) : []
+    // An undocumented neighbour comes with the switches it is seen on.
+    const unknownEdges = unknownOn
+      ? (unknown.data?.edges ?? []).filter((e) => present.has(e.source))
+      : []
+    const seen = new Set(unknownEdges.map((e) => e.target))
     return {
       ...q.data,
-      edges: [...q.data.edges, ...ghostEdges, ...bgpEdges, ...depEdges],
+      nodes: seen.size
+        ? [
+            ...q.data.nodes,
+            ...(unknown.data?.nodes ?? []).filter((n) => seen.has(n.id)),
+          ]
+        : q.data.nodes,
+      edges: [
+        ...q.data.edges,
+        ...ghostEdges,
+        ...bgpEdges,
+        ...depEdges,
+        ...unknownEdges,
+      ],
     }
-  }, [q.data, ghosts.data, bgp.data, deps.data, depsOn, resolving])
+  }, [
+    q.data,
+    ghosts.data,
+    bgp.data,
+    deps.data,
+    depsOn,
+    unknown.data,
+    unknownOn,
+    resolving,
+  ])
   // Each device's own Card | Photo, Ports | Edge and line, over the view's.
   const nodeFaces = doc.doc.nodes
   /** A device's own line (undefined: Default), one undo step. */
@@ -2413,6 +2465,7 @@ function TopologyPage() {
         groupBy,
         lag: lagMode,
         deps: depsMode,
+        unknown: unknownMode,
         clusters: clustersMode,
         modules: modulesMode,
         portName,
@@ -3076,6 +3129,7 @@ function TopologyPage() {
         groupBy: "none",
         lag: lagMode,
         deps: depsMode,
+        unknown: unknownMode,
         clusters: clustersMode,
         modules: modulesMode,
         portName,
@@ -3794,6 +3848,14 @@ function TopologyPage() {
                         className="items-center pt-1"
                       />
                     )}
+                    {!grouped && (
+                      <FormCheckbox
+                        label="Unknown neighbours"
+                        checked={unknownOn}
+                        onChange={(v) => setUnknownMode(v ? "on" : "off")}
+                        className="items-center pt-1"
+                      />
+                    )}
                     {isDiagram && !grouped && (
                       <div className="border-t border-border pt-3">
                         <PopoverField label="Card lines" group>
@@ -4329,7 +4391,14 @@ function TopologyPage() {
                 matchedIds={matchedIds}
                 impact={impact}
                 selectedEdgeId={selEdgeId}
-                onGhostEdge={setGhost}
+                onGhostEdge={(g) => {
+                  // A line to an undocumented neighbour opens its card.
+                  if (!g.neighbor) return setGhost(g)
+                  const card = graph.nodes.find((n) => n.id === g.target_node)
+                  if (!card) return
+                  clearSel()
+                  setSelNode(card.data)
+                }}
                 onBgpEdge={(d) => {
                   const id = d.sessions?.[0]
                   if (id) nav({ to: "/bgp-sessions/$id", params: { id } })

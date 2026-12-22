@@ -1,10 +1,15 @@
 import { toast } from "sonner"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { DeviceForm } from "@/components/device-form"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { Spinner } from "@/components/ui/spinner"
-import type { Device } from "@/lib/api"
+import { EmptyState } from "@/components/empty-state"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { api } from "@/lib/api"
+import type { Device, NeighborDetail } from "@/lib/api"
 import { useCloneSeed } from "@/lib/use-clone"
 import { planSearch, type PlanSearch } from "@/lib/save-object"
 
@@ -26,6 +31,7 @@ export const Route = createFileRoute("/devices/new")({
     din_offset?: number
     clone?: string
     profile?: string
+    neighbour?: string
   } & PlanSearch => ({
     ...(typeof s.rack === "string" ? { rack: s.rack } : {}),
     ...(s.mount === "side_left" || s.mount === "side_right"
@@ -49,6 +55,8 @@ export const Route = createFileRoute("/devices/new")({
     ...(typeof s.clone === "string" ? { clone: s.clone } : {}),
     // "Add device" on a device profile's page: the profile starts picked.
     ...(typeof s.profile === "string" ? { profile: s.profile } : {}),
+    // "Add this device" on a neighbour nobody documented (#581).
+    ...(typeof s.neighbour === "string" ? { neighbour: s.neighbour } : {}),
     ...planSearch(s),
   }),
 })
@@ -67,7 +75,18 @@ function NewDevicePage() {
     din_offset,
     clone,
     profile,
+    neighbour,
   } = Route.useSearch()
+  const neighborQ = useQuery({
+    queryKey: ["neighbour", neighbour],
+    queryFn: () =>
+      api<NeighborDetail>(`/api/monitoring/neighbors/${neighbour}/`),
+    enabled: !!neighbour,
+    // The form starts from it once: a refetch must not be waited for.
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const seen = neighborQ.data
   const cloneQ = useCloneSeed<Partial<Device>>("devices", clone)
   const cloning = !!clone
 
@@ -80,17 +99,32 @@ function NewDevicePage() {
       ]}
       title={cloning ? "Clone device" : "Add device"}
       subtitle={
-        cloning
-          ? "Pre-filled from an existing device - give it a new name, serial, and rack placement."
-          : "A physical device - its type, site, and status."
+        seen && seen.state !== "hidden"
+          ? `${seen.label}, seen on ${seen.device.name} ${seen.port_name}.`
+          : cloning
+            ? "Pre-filled from an existing device - give it a new name, serial, and rack placement."
+            : "A physical device - its type, site, and status."
       }
     >
-      {cloning && cloneQ.isLoading ? (
+      {neighbour && neighborQ.isError ? (
+        <QueryError error={neighborQ.error} />
+      ) : neighbour && !seen ? (
+        <Loading />
+      ) : seen && !seen.prefill ? (
+        <EmptyState title="This neighbour is documented already.">
+          <Link to="/neighbours" className="link">
+            Neighbours
+          </Link>
+        </EmptyState>
+      ) : cloning && cloneQ.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-4" /> Loading source device…
         </div>
       ) : (
         <DeviceForm
+          neighbor={
+            seen?.prefill ? { ...seen, prefill: seen.prefill } : undefined
+          }
           initial={
             rack || device_type || site || cabinet || profile
               ? {
@@ -128,6 +162,7 @@ function NewDevicePage() {
               return
             }
             nav({ to: "/devices/$id", params: { id: d.id } })
+            if (neighbour) return
             // The moment ports are wanted is right after creating the box.
             toast("Give it ports?", {
               action: {
@@ -137,7 +172,7 @@ function NewDevicePage() {
               },
             })
           }}
-          onCancel={() => nav({ to: "/devices" })}
+          onCancel={() => nav({ to: neighbour ? "/neighbours" : "/devices" })}
         />
       )}
     </EditPageShell>

@@ -55,6 +55,9 @@ Buttons and cells that change one value write that value only, so they leave
 everyone else's fields alone. A dialog opened from a list compares from the
 moment it opened.
 
+While you work in a [change set](change-sets.md) there is no warning either:
+the save goes into the set and nothing live is written over.
+
 A password, key or other secret is not compared: the last one typed wins.
 
 ## For scripts

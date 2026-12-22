@@ -20,7 +20,9 @@ roles. A connection carries:
   opt-in.
 - **Auth** - NTLM (default; needs nothing on the Danbyte host) or Kerberos.
 - **Credentials** - a username and password, encrypted at rest and write-only:
-  the API never returns the password, only whether one is set.
+  the API never returns the password, only whether one is set. Changing the
+  host or port, or turning TLS or certificate checks off, asks for the
+  password again.
 - **Roles** - which of DHCP / DNS to sync from this server.
 - **Address VRF** - the routing context scope prefixes and imported DNS
   addresses land in; see [where synced addresses

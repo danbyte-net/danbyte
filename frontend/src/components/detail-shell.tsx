@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useRegisterPresence } from "@/lib/presence-context"
 import { usePlanFromObject } from "@/components/planning/plan-from-object"
+import { ChangeSetMark } from "@/components/change-sets/change-set-mark"
 import { ObjectSiteNote } from "@/components/object-site-note"
 import { PlannedChangeBadge } from "@/components/planning/planned-change-badge"
 import { ObjectOverdueWarning } from "@/components/planning/object-tasks"
@@ -254,6 +255,7 @@ export function DetailShell({
         </nav>
         <div className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center justify-end gap-1.5">
           <PlannedForRoute />
+          <ChangeSetMark />
           {actions}
           {(exports || io.available) && (
             <ExportMenu>

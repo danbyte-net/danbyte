@@ -300,7 +300,8 @@ class ComplianceApiTests(APITestCase):
 
 
 class GroupedEvaluationTests(TestCase):
-    """Every rule of a type is applied in one scan of that type (#200)."""
+    """Every rule of a type is applied in one scan of that type (#200), and the
+    rows the run lists are read once."""
 
     def test_one_scan_per_object_type(self):
         from django.db import connection
@@ -319,8 +320,8 @@ class GroupedEvaluationTests(TestCase):
         ]
         with CaptureQueriesContext(connection) as ctx:
             res = evaluate(tenant, rules=rules)
-        scans = [q for q in ctx.captured_queries if "api_prefix" in q["sql"]]
-        self.assertEqual(len(scans), 1)
+        reads = [q for q in ctx.captured_queries if "api_prefix" in q["sql"]]
+        self.assertEqual(len(reads), 2)
         self.assertEqual([r["violations"] for r in res["rules"]], [1, 1, 1])
         self.assertEqual(len(res["violations"]), 3)
 

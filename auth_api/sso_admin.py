@@ -7,6 +7,7 @@ from __future__ import annotations
 from rest_framework import permissions, serializers, viewsets
 
 from api.edit_version import EditVersionMixin
+from core.stored_secret import require_again
 
 from .models import IdentityProvider, SsoGroupMapping
 from .permissions import can_manage_deployment
@@ -79,6 +80,14 @@ class IdentityProviderSerializer(serializers.ModelSerializer):
             "acs_url", "metadata_url", "sp_entity_id", "created_at",
             "updated_at",
         ]
+
+    def validate(self, attrs):
+        # The secret is posted to the token endpoint the issuer names.
+        require_again(
+            "client_secret", self.instance, attrs, given=attrs.get("client_secret"),
+            stored=self.instance and self.instance.client_secret, urls=("oidc_issuer",),
+        )
+        return attrs
 
     def _store_secret(self, obj, secret):
         if secret is not None:  # blank on edit → leave the stored one untouched

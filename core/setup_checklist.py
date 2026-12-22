@@ -164,6 +164,12 @@ def _monitored(ctx):
     return CheckAssignment.objects.filter(tenant=ctx.tenant, prefix__isnull=False).exists()
 
 
+def _compliance(ctx):
+    from compliance.models import ComplianceRule
+
+    return ComplianceRule.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _floorplan(ctx):
     from api.models import FloorPlan
 
@@ -248,6 +254,12 @@ def _oxidized(ctx):
     return OxidizedConnection.objects.filter(tenant=ctx.tenant).exists()
 
 
+def _catalyst(ctx):
+    from integrations.models import CatalystConnection
+
+    return CatalystConnection.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _servicenow(ctx):
     from integrations.models import ServiceNowConnection
 
@@ -306,6 +318,10 @@ ITEMS: list[Item] = [
          "/monitoring/checks", "monitoring/",
          visible=lambda c: c.can("checkassignment", "add"), done=_monitored,
          interests=("monitoring",)),
+    Item("compliance", "Check your data quality",
+         "Find missing sites, serial numbers and gateways.",
+         "/compliance", "features/compliance/",
+         visible=lambda c: c.can("compliancerule", "add"), done=_compliance),
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
          "/settings/tenant-email", "architecture/tenant-settings/",
          visible=lambda c: c.tenant_admin, done=_email),
@@ -355,6 +371,9 @@ ITEMS: list[Item] = [
     Item("int-servicenow", "Connect ServiceNow", "The instance and login to read from.",
          "/servicenow", "features/servicenow/",
          visible=lambda c: c.tenant_admin, done=_servicenow, integration="servicenow"),
+    Item("int-catalyst", "Connect Catalyst Center", "The controller and login to read from.",
+         "/catalyst", "features/catalyst-center/",
+         visible=lambda c: c.tenant_admin, done=_catalyst, integration="catalyst"),
     Item("int-discovery", "Create a discovery profile", "What to read, where, and how often.",
          "/discovery", "features/discovery-getting-started/",
          visible=lambda c: c.tenant_admin, done=_discovery, integration="discovery"),

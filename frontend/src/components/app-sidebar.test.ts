@@ -251,6 +251,7 @@ describe("sidebar active entry (#418)", () => {
           "/monitoring/sla",
           "/monitoring/performance",
           "/discovery",
+          "/neighbours",
         ],
       ],
       [

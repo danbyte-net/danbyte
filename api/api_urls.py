@@ -81,6 +81,9 @@ from compliance.api import (
     compliance_evaluate,
     compliance_fields,
     compliance_object_types,
+    compliance_pack,
+    compliance_packs,
+    compliance_run,
     compliance_summary,
     compliance_triage,
 )
@@ -149,6 +152,11 @@ from integrations.netbox_api import (
 )
 from integrations.pipelines_api import DeployPipelineRunViewSet, DeployPipelineViewSet
 from integrations.script_targets import DeployResultView
+from integrations.catalyst_api import (
+    CatalystChangeViewSet,
+    CatalystConnectionViewSet,
+    CatalystLinkViewSet,
+)
 from integrations.servicenow_api import ServiceNowConnectionViewSet
 from integrations.servicenow_import_api import ServiceNowChangeViewSet, ServiceNowLinkViewSet
 from integrations.stored_configs import (
@@ -625,6 +633,10 @@ router.register(r"servicenow-connections", ServiceNowConnectionViewSet,
                 basename="servicenow-connection")
 router.register(r"servicenow-changes", ServiceNowChangeViewSet, basename="servicenow-change")
 router.register(r"servicenow-links", ServiceNowLinkViewSet, basename="servicenow-link")
+router.register(r"catalyst-connections", CatalystConnectionViewSet,
+                basename="catalyst-connection")
+router.register(r"catalyst-changes", CatalystChangeViewSet, basename="catalyst-change")
+router.register(r"catalyst-links", CatalystLinkViewSet, basename="catalyst-link")
 router.register(r"virtualization-sources", VirtualizationSourceViewSet,
                 basename="virtualization-source")
 router.register(r"dhcp-scopes", DhcpScopeViewSet, basename="dhcp-scope")
@@ -678,6 +690,9 @@ urlpatterns = [
     path("compliance/summary/", compliance_summary, name="compliance-summary"),
     path("compliance/triage/", compliance_triage, name="compliance-triage"),
     path("compliance/object-types/", compliance_object_types, name="compliance-object-types"),
+    path("compliance/run/", compliance_run, name="compliance-run"),
+    path("compliance/packs/", compliance_packs, name="compliance-packs"),
+    path("compliance/packs/<slug:key>/", compliance_pack, name="compliance-pack"),
     path("compliance/fields/", compliance_fields, name="compliance-fields"),
     path("compliance/devices/<uuid:device_id>/", compliance_device_status,
          name="compliance-device-status"),
@@ -840,6 +855,7 @@ urlpatterns = [
     path("planning/", include("planning.api_urls")),
     path("deliveries/", include("deliveries.urls")),
     path("", include("blueprints.api_urls")),
+    path("", include("planning.change_set_urls")),
     path("outpost/", include("monitoring.outpost_urls")),
     # Background job queue admin (RQ introspection) - gated on jobs.manage.
     path("jobs/", include("jobs.api_urls")),

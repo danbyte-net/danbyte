@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from core.stored_secret import require_again
 
 from . import servicenow_runs as runs_
 from .connections_api import AddressPlacementSerializerMixin
@@ -97,12 +98,11 @@ class ServiceNowConnectionSerializer(
         if current is not None and current.auth_kind == kind:
             stored = current.credentials or {}
         moved = current is not None and attrs.get("instance", current.instance) != current.instance
-        if moved and not given[secret]:
-            # Otherwise a stored secret could be sent to a host of the
-            # editor's choosing.
-            raise serializers.ValidationError(
-                {secret: "Enter it again: the instance address changed."}
-            )
+        require_again(
+            secret, current, attrs, given=given[secret],
+            stored=current and current.credentials,
+            address=("instance",), checks=("verify_ssl",),
+        )
         creds = {
             identity: given[identity] or stored.get(identity, ""),
             secret: given[secret] or stored.get(secret, ""),

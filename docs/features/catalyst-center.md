@@ -1,0 +1,237 @@
+---
+icon: lucide/network
+---
+
+# Cisco Catalyst Center
+
+Danbyte reads switches, routers, wireless controllers, access points and their
+interfaces from Cisco Catalyst Center (earlier called DNA Center). What it finds
+waits in a review list: nothing enters the inventory until someone accepts it,
+unless you choose the automatic mode.
+
+Danbyte only reads. Its one `POST` asks for a sign-in token.
+
+!!! warning "First version"
+    This integration is written from Cisco's published API documentation and
+    tested against a stand-in built from it. It has **not** been tried on a real
+    Catalyst Center yet. Start with one building, look at the preview, and
+    [send a diagnostics file](#send-a-report) when something is off.
+
+It is written for releases 2.3.5, 2.3.7 and 3.1. The release number decides
+nothing: where a controller lacks a newer call, Danbyte uses the older one.
+
+## Before you start
+
+1. A tenant admin turns on **Catalyst Center** under **Settings →
+   Integrations**. It is off by default.
+2. Most controllers have an internal address. A deployment admin adds it under
+   **Settings → Security → Outbound connections** (or
+   `DANBYTE_SSRF_ALLOWLIST`), as for
+   [the other integrations](external-sync.md#internal-hosts-and-the-outbound-allowlist).
+3. Danbyte must trust the controller's certificate, and the address must be the
+   name in it. Turning off **Verify TLS certificate** also works, but then the
+   password goes to whatever answers at that address.
+
+### The account in Catalyst Center
+
+Make a user for Danbyte alone under **System → Users & Roles**, with the lowest
+role that can read:
+
+- Try the built-in **Observer** role (`OBSERVER-ROLE`). Cisco describes it as
+  view only.
+- If the connection test answers *Role does not have valid permissions to
+  access the API*, make a custom role instead. Set everything to **Read**, or
+  **Deny** where Danbyte needs nothing. It needs the network hierarchy, the
+  inventory and the use of the APIs.
+
+Danbyte never needs a role that can write. A user limited to some sites works
+too: Danbyte then sees only their devices.
+
+## Connecting
+
+**Integrations → Catalyst Center → Add connection** asks for a name, the
+address, and the username and password. The address is a name or an IP, with a
+port if it is not 443. The password is stored encrypted and never shown again;
+when the address changes, Danbyte asks for it again.
+
+**Test connection** signs in and tries each kind of data. The overview then
+shows the controller's release and what the account may read, with the
+controller's own answer where it refused:
+
+| Data | Without it |
+| --- | --- |
+| Version | Nothing changes. |
+| Devices | Nothing can be imported. |
+| Sites | Nothing can be imported. |
+| Devices per site | New devices wait in review for a site. |
+| Interfaces | Devices are imported without interfaces from the controller. |
+
+## Import setup
+
+| Step | What you choose |
+| --- | --- |
+| **Devices** | Which kinds to read, and the role new ones get. The kind is the role Catalyst Center gives a device: access, distribution, core, border router. Wireless controllers and access points are kinds of their own. Also whether to read interfaces. |
+| **Sites** | Which buildings are sites. A building with the name or short name of a site is matched; the other buildings with devices start as new sites. An area can be the site instead of its buildings. **Not a site** leaves a building out, with every device in it that is not linked yet. |
+| **Fields** | Who is right when both sides have a value. |
+| **Preview** | What a first run would do: new, matched, unclear and skipped, with the reason. Nothing is written. Interfaces and exact stack numbers are only read by the sync. |
+| **Schedule** | The mode, how often, and when a device counts as missing. |
+
+Try one building first: press **Leave all out** and pick a single site.
+
+### Who is right
+
+| Field | Unless you change it |
+| --- | --- |
+| Serial number, model, software version | Catalyst Center |
+| Name, site, role, management address, stack, interfaces | Danbyte |
+
+A blank in Danbyte is filled either way. **Ask** puts the choice in front of a
+person each time. Choosing Danbyte's value keeps that difference quiet until
+Catalyst Center says something else.
+
+The software version follows the
+[shared rules](lifecycle.md): a value somebody typed or imported is never
+replaced.
+
+### Modes
+
+- **Review**: each run proposes, a person accepts.
+- **Automatic**: clear changes apply by themselves. Unclear ones wait, and so
+  does everything the first run after a setup proposes.
+- **Manual**: only on **Sync now**.
+
+## What is read
+
+| From Catalyst Center | Becomes |
+| --- | --- |
+| Hostname | Name |
+| Serial number | Serial number |
+| Platform ID | Device type, matched on part number, then model |
+| Software version | Software version, with the source *Catalyst Center* |
+| Management address | Primary IP, when a prefix contains it |
+| Role, family | The kind, and through the setup the role |
+| Assigned building or floor | Site |
+| Stack members | One device each, in a virtual chassis |
+| Interface name, description, admin state, MAC address, MTU | Interface |
+
+Not read: speed, VLANs, addresses on interfaces, neighbours, configurations,
+clients and health.
+
+### How a device is matched
+
+1. The link from an earlier run.
+2. Serial number.
+3. Management address, unless both sides have a serial number and they differ.
+4. Name at the same site, with or without the domain.
+
+When several devices fit, or the name fits but the serial number does not, the
+row is an **Unclear match** and you pick the device. Danbyte does not guess.
+
+The serial number also recognises a device that was renamed, or removed and
+added again, in Catalyst Center. New hardware behind the same entry shows up as
+a changed serial number.
+
+### Stacks
+
+Each member of a stack is a device of its own with its own serial number. New
+ones are named after the stack and their number, `sw-core-2`. The first one
+accepted makes the virtual chassis; the others join it. Ports go to the member
+their number names, and what belongs to the whole stack, such as VLAN
+interfaces, to the active member.
+
+When the controller gives no member details, the numbers follow the order of the
+serial numbers.
+
+### Interfaces
+
+`Gi1/0/1` and `GigabitEthernet1/0/1` are the same port. A port the device
+already has, from its type or by hand, keeps its name and gets the missing
+values. Only ports it lacks are added. None is ever removed.
+
+## Review
+
+Filter on the left by change, site, kind and state. **Accept … ready** accepts
+everything the filters show that needs no choice, so filtering on a site accepts
+that site. It runs in batches and can be stopped; what was accepted stays.
+
+| Change | Accepting it |
+| --- | --- |
+| **New site** | Makes the site. Accept it before its devices; in bulk that happens by itself. |
+| **New device** | Adds the device with its interfaces, address and stack. |
+| **Matched** | Links the device, fills blanks and sets the fields Catalyst Center owns. |
+| **Changed** | The same, for a device that is linked. |
+| **Unclear match** | Pick the device first. |
+| **Missing** | Sets the status you choose, *Offline* unless you change it, and unlinks. The device stays. |
+
+**Ignore** hides a row until Catalyst Center's side changes.
+
+A device is **Missing** after it was gone for the number of days in the schedule.
+The clock only runs on a sync that got every device the controller counts.
+
+**Unmatched models** lists each model without a device type once. **Find in the
+library** searches the device library for it. After importing the type, the next
+sync proposes it.
+
+## Runs
+
+The **Runs** tab lists each run with what it read, found and skipped. One odd
+device never stops a run: it is skipped with a reason.
+
+Cisco documents 100 calls a minute for some of the calls. Danbyte stays under
+that. When the controller still answers that its limit is reached, a short wait
+is sat out; otherwise the run is **Paused** and goes on from the same place by
+itself, also in Manual mode. What was read is kept for 12 hours.
+
+A refused login is not tried again before the next scheduled run, so it does not
+lock the account.
+
+## Send a report
+
+1. Run **Test connection**, and a sync if you got that far.
+2. Press **Download diagnostics** on the connection.
+3. Read the file. It is plain JSON.
+4. Attach it to a [GitHub issue](https://github.com/danbyte-net/danbyte/issues)
+   with what you expected and what you saw.
+
+| In the file | Not in the file |
+| --- | --- |
+| Danbyte's and the controller's version | The controller's address, the username and password |
+| The calls made, with status and time | Tokens |
+| Counts: devices, sites, new, matched, skipped and why | Device, site and interface names |
+| Field names and types in the answers, and which ones were not expected | IP and MAC addresses, serial numbers |
+| Words from fixed lists, such as a role or a state | Descriptions and other free text |
+| Models without a device type | The controller's error texts |
+
+The names Danbyte knows from the connection are taken out once more before the
+file is written. Still read it before you share it.
+
+## Permissions
+
+| To | Needs |
+| --- | --- |
+| See connections | `view` on *Catalyst Center connections* |
+| Test, set up, sync, download diagnostics | `change` on it |
+| See the review list | `view` on *Catalyst Center changes*, and on the devices in it |
+| Accept | `change` on it, and the right to add or change the device, site, address, virtual chassis or interface it touches |
+| See links | `view` on *Catalyst Center linked devices* |
+
+People limited to some sites see and accept only the rows of those sites. The
+site roles do not include these types; grant them separately.
+
+## API
+
+| Call | Purpose |
+| --- | --- |
+| `/api/catalyst-connections/` | Connections. `username` and `password` are write-only. |
+| `POST /api/catalyst-connections/<id>/test/` | Test. Always 200, with `status`, `version` and `checks`. |
+| `GET /api/catalyst-connections/<id>/diagnostics/` | The diagnostics file. |
+| `GET /api/catalyst-connections/<id>/places/` | Areas and buildings with device counts. |
+| `GET, PUT /api/catalyst-connections/<id>/setup/` | The import setup. |
+| `POST /api/catalyst-connections/<id>/preview/` | What a setup would propose. |
+| `POST /api/catalyst-connections/<id>/sync/` | Queue a run. |
+| `GET /api/catalyst-connections/<id>/runs/`, `…/models/` | Runs, and models without a type. |
+| `/api/catalyst-changes/` | The review list: `accept`, `pick`, and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. |
+| `/api/catalyst-links/` | Linked devices. `DELETE` unlinks. |
+
+Every change an accept makes is in the change log with the cause *Catalyst Center
+sync*.

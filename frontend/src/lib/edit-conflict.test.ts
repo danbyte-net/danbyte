@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { setVersion, versionOf } from "@/lib/api"
@@ -12,6 +13,7 @@ import {
   settleConflict,
   withChoices,
 } from "@/lib/edit-conflict"
+import { workIn } from "@/lib/change-set"
 import { shareStructure } from "@/lib/query-versions"
 
 const anna = { id: 2, name: "Anna Holm", you: false }
@@ -141,6 +143,7 @@ describe("patchVersioned", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     setObjectReloader(null)
+    workIn(null)
   })
 
   type Sent = { ifMatch: string | null; body: unknown }
@@ -178,6 +181,26 @@ describe("patchVersioned", () => {
     await patchVersioned("/x/", { a: 1 }, base)
     await patchVersioned("/x/", { a: 2 }, base)
     expect(sent.map((s) => s.ifMatch)).toEqual(['"v1"', '"v2"'])
+  })
+
+  it("asks for no version while saving into a change set", async () => {
+    const base = opened()
+    const sent = server([
+      {
+        status: 202,
+        body: {
+          id: "d1",
+          change_set: { id: "c", name: "C", change: "1", new: {} },
+        },
+      },
+      { status: 200, body: { id: "d1" }, etag: '"v2"' },
+    ])
+    workIn({ id: "c", name: "C" })
+    await patchVersioned("/x/", { a: 1 }, base)
+    workIn(null)
+    // Nothing live was written: the form's version still holds.
+    await patchVersioned("/x/", { a: 1 }, base)
+    expect(sent.map((s) => s.ifMatch)).toEqual([null, '"v1"'])
   })
 
   it("sends no version for a row that has none", async () => {

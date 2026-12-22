@@ -59,6 +59,7 @@ describe("integrationKeysFor", () => {
     ["/oxidized", ["oxidized"]],
     ["/prtg", ["prtg"]],
     ["/servicenow", ["servicenow"]],
+    ["/catalyst", ["catalyst"]],
     ["/servicenow/5f1c", ["servicenow"]],
     ["/dhcp-leases", ["dhcp"]],
     ["/windows-servers", ["dhcp", "dns"]],

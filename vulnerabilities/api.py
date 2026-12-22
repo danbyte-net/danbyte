@@ -24,6 +24,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_deployment
+from core.stored_secret import require_again
 
 from . import imports
 from .models import (
@@ -165,6 +166,10 @@ def vulnerability_settings(request):
     clean, secrets, errors = _validate(request.data)
     if errors:
         return Response(errors, status=400)
+    require_again(
+        "nvd_api_key", row, clean, given="nvd_api_key" in secrets,
+        stored=(row.secrets or {}).get("nvd_api_key"), urls=("nvd_url",),
+    )
     switched_on = clean.get("enabled") is True and not row.enabled
     for k, v in clean.items():
         setattr(row, k, v)

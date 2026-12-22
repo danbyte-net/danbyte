@@ -28,7 +28,9 @@ import {
   LearnedMacsCell,
   RefreshMacsButton,
 } from "@/components/learned-macs-cell"
+import { DeviceCell } from "@/components/cells/device-cell"
 import { timeAgo } from "@/components/cells/time-ago"
+import { HIDDEN_NEIGHBOR } from "@/components/columns/neighbor-columns"
 import { useMe } from "@/lib/use-me"
 import { useDateFormat } from "@/lib/datetime"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -379,7 +381,7 @@ export function DeviceSnmpCard({ deviceId }: { deviceId: string }) {
 }
 
 /**
- * LLDP neighbours the device reports. Three narrow columns, so it's its own
+ * The neighbours the device reports over LLDP and CDP. Three narrow columns, so it's its own
  * card rather than a full-width section under the interface table - the
  * Monitoring tab pairs it with the ARP table. Reads the same observed-state
  * query as {@link DeviceSnmpCard} (one fetch), and renders nothing when the
@@ -388,6 +390,8 @@ export function DeviceSnmpCard({ deviceId }: { deviceId: string }) {
 export function DeviceLldpCard({ deviceId }: { deviceId: string }) {
   const snmp = useDeviceSnmp(deviceId)
   const { ifaceIdByName } = useObservedLinks(deviceId)
+  const { canDo } = useMe()
+  const canAdd = canDo("device", "add") && canDo("device", "change")
 
   const state = snmp.data
   if (!state || state.neighbors.length === 0) return null
@@ -406,9 +410,26 @@ export function DeviceLldpCard({ deviceId }: { deviceId: string }) {
     {
       id: "neighbour",
       header: "Neighbour",
-      cell: (n) => (
-        <span className="font-mono font-medium">{n.remote_device}</span>
-      ),
+      cell: (n) =>
+        n.state === "hidden" ? (
+          <span className="text-muted-foreground">{HIDDEN_NEIGHBOR}</span>
+        ) : n.matched_device ? (
+          <DeviceCell device={n.matched_device} className="font-medium" />
+        ) : (
+          <span className="flex items-center gap-2">
+            <span className="font-mono font-medium">{n.remote_device}</span>
+            {canAdd && n.state === "unknown" && n.neighbor_id && (
+              <Link
+                to="/devices/new"
+                search={{ neighbour: n.neighbor_id }}
+                className="link text-xs"
+                aria-label={`Add ${n.remote_device}`}
+              >
+                Add
+              </Link>
+            )}
+          </span>
+        ),
     },
     {
       id: "remote",
@@ -423,7 +444,7 @@ export function DeviceLldpCard({ deviceId }: { deviceId: string }) {
   ]
 
   return (
-    <Section title="LLDP neighbours" count={state.neighbors.length}>
+    <Section title="Neighbours" count={state.neighbors.length}>
       <SimpleTable
         columns={columns}
         data={state.neighbors}

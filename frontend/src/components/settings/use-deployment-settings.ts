@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api, type DeploymentSettings } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
+import { useFieldErrors } from "@/components/forms/use-field-errors"
 
 /**
  * Shared access to the single deployment-settings object for the split
@@ -19,6 +19,7 @@ export function useDeploymentSettings() {
     queryKey: ["deployment-email"],
     queryFn: () => api<DeploymentSettings>("/api/deployment/email/"),
   })
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: (v: { key: string; patch: Partial<DeploymentSettings> }) =>
@@ -29,11 +30,15 @@ export function useDeploymentSettings() {
     onMutate: (v) => setSavingKey(v.key),
     onSettled: () => setSavingKey(null),
     onSuccess: (d) => {
+      reset()
       qc.setQueryData(["deployment-email"], d)
       qc.invalidateQueries({ queryKey: ["me"] })
       toast.success("Saved")
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
-  return { data, save, savingKey }
+  return { data, save, savingKey, fieldErrors }
 }

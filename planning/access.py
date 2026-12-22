@@ -24,14 +24,14 @@ from rest_framework.exceptions import PermissionDenied
 from auth_api import rbac
 
 
-def plan_scope(user, tenant, action: str):
-    """None when the caller's ``action`` on planned changes reaches every
-    site, else the site ids it is limited to."""
+def plan_scope(user, tenant, action: str, slug: str = "plannedchange"):
+    """None when the caller's ``action`` on planned changes (or change sets,
+    ``slug``) reaches every site, else the site ids it is limited to."""
     if getattr(user, "is_superuser", False):
         return None
     # rbac.site_scope answers None for a type with no site path; here the
     # grant's own sites are what count.
-    perms = rbac._granting_perms(user, tenant, "plannedchange", action)
+    perms = rbac._granting_perms(user, tenant, slug, action)
     if not perms:
         return set()
     ids: set = set()
