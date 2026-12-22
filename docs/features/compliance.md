@@ -38,8 +38,9 @@ your team decides about a violation: acknowledged, or snoozed until a date
 ## Start with the Data quality pack {#rule-packs}
 
 While a tenant has no rules, the Compliance page opens with the **Data
-quality** pack: fourteen rules, each with how many of your objects would fail
-it right now, counted over what you may view. Untick the ones you don't want
+quality** pack: sixteen rules, each with how many of your objects would fail
+it right now, counted over what you may view. Fourteen are ticked; the last two
+lean on your cabling and come unticked. Untick the ones you don't want
 and click **Add**. Nothing is saved until you do. Later, **Rule pack** on the
 Rules tab opens the same list.
 
@@ -57,6 +58,8 @@ Rules tab opens the same list.
 | Subnets with hosts have a site | Info | Active subnets with addresses | No site |
 | Subnets with hosts have a gateway | Info | Active subnets with addresses and *Automatic gateway* on | No gateway |
 | Subnets say what they are for | Info | Active subnets | No description, no role and no VLAN |
+| Access switches have two uplinks | Warning | Active devices in your access switch role | Fewer than two different distribution or core switches ([uplinks](#uplinks)) |
+| Redundant power supplies are on two feeds | Warning | Active devices with two or more power supplies | All on one feed, or on one side ([power](#power-feeds)) |
 
 - **Active** is your *Active* status, whatever its color; if there is none,
   the default status of the object type. Planned, staged, offline and retired
@@ -66,6 +69,10 @@ Rules tab opens the same list.
 - **Subnets** leave out loopback blocks (a prefix with an address in the
   *Loopback* role), host routes and point-to-point links (/30 and longer, /126
   and longer in IPv6). A *Container* prefix is not active.
+- The uplink rule looks for device roles with the slug `access-switch` or
+  `access`, and `distribution-switch`, `distribution`, `core-switch` or `core`.
+  Without them it reads *Not available*: build your own with your roles. With
+  more than 10,000 cables the last two are counted once they are added.
 - A **gateway** is the prefix's own gateway field, an address in it whose IP
   role is a gateway, or an [FHRP group](ipam-objects.md)'s virtual IP. Turn off
   **Automatic gateway** on a prefix that needs none.
@@ -105,7 +112,7 @@ Adding rules needs *add* on compliance rules, and updating them *change*.
    | Remediation | **How to fix** | Optional **Markdown remediation guide** - step-by-step instructions rendered wherever the rule's violations appear (see below). |
    | Applies to | **Object types** | Toggle the types the rule covers; at least one. |
    | Applies to | **Only objects where** | The scope. Leave it empty to judge every object of the chosen types. |
-   | Check | **Check** | **Conditions** (the default), **End-of-life status**, **Support coverage**, **Software target** or **Known vulnerabilities**. |
+   | Check | **Check** | **Conditions** (the default), **End-of-life status**, **Support coverage**, **Software target**, **Known vulnerabilities**, or one of the [connection checks](#connections): **Uplinks**, **Power on two feeds**, **Single point of failure**. |
    | Check | **Must match** | For Conditions: what every object in scope must satisfy. |
 
 4. Watch the **Preview** under the form: how many objects are in scope and how
@@ -127,8 +134,9 @@ description, software version, status, device role, platform, site, region,
 cluster, primary IP, tags, **device profile**, **profile state** and its custom
 fields; a device adds device type, manufacturer, location, rack, serial
 number, asset tag, warranty end, order reference and expected date; a VM adds vCPUs, memory, disk, VM group
-and host device. A device also has three yes/no and presence fields for scopes:
-**Passive gear** and **Stack member** (as in the [pack](#rule-packs)) and
+and host device. A device also has these fields for scopes:
+**Passive gear** and **Stack member** (as in the [pack](#rule-packs)), **Two power
+supplies** (or more) and
 **Out-of-band IP**. A prefix has **Gateway**, **Automatic gateway**, **IP
 addresses** (any in it), **IP roles in it**, **Prefix length**,
 **Point-to-point or host route** and **VLAN's site** (*Same site* or *Another
@@ -171,7 +179,83 @@ suits every chosen type.
 | **Software target** | The object's [software version](lifecycle.md#software-target) equals its platform's target version. Passes when the platform has no target. Devices and virtual machines only. | Optionally **Fail without a version**, so a blank software version fails too (otherwise it passes) |
 | **Known vulnerabilities** | The object has no open [vulnerability match](vulnerabilities.md#compliance-rule) that meets the condition, leaving out matches an [exception](vulnerabilities.md#exceptions) covers. Devices and virtual machines only. | What it fails on (`vuln_fail_on`): *In CISA KEV* (`kev`), *Priority fix first* (`fix_first`), *Priority high or fix first* (`high`), or *CVSS score at or over* (`cvss`, with `cvss_min` from 0.1 to 10) |
 
+| **Uplinks** | The device reaches enough different devices of the roles you pick ([below](#uplinks)). Devices only. | **At least**, the **device roles**, and **Count stack members separately** |
+| **Power on two feeds** | The device's power supplies lead to two feeds ([below](#power-feeds)). Devices only. | - |
+| **Single point of failure** | No single device takes the site down ([below](#single-point)). Sites only. | - |
+
 Every check takes the scope.
+
+## Checks on connections {#connections}
+
+Three checks follow your cables and dependencies instead of a field. Each says
+one of three things about an object:
+
+| Result | Means |
+|---|---|
+| **Failed** | What is documented shows the problem. A violation like any other. |
+| **Unknown** | Too little is documented to say. Not a violation, and never counted as passing. |
+| **Passed** | What is documented shows it is fine. |
+
+Every result says why: *1 uplink (sw-dist-1, 2 cables), needs 2*.
+
+### Uplinks {#uplinks}
+
+*Access switches need two uplinks to distribution switches*: choose **Uplinks**
+as the check, pick *Access switch* under **Only objects where**, leave **At
+least** at 2 and pick *Distribution switch* as the role.
+
+- An uplink is a cable to a device with one of the roles you pick. Cables are
+  followed through patch panels to the far end.
+- Different **devices** count, not cables: two cables to one switch, bundled or
+  not, are one uplink.
+- A [stack](../dcim/devices.md) counts as one device, on both ends, and is
+  judged on its master. **Count stack members separately** counts and judges
+  each member.
+- Cables in a planned status, *Planned* or *Not connected* are left out.
+- **Unknown** when the device has no network cables recorded, or when it has
+  too few uplinks and a cable that could be another one is not documented to
+  its far end. A port could be an uplink when it is of another kind than most
+  of the device's ports, or its **Uplink** is *Always*; not when that is
+  *Never*. So desk ports patched to an undocumented outlet do not matter.
+
+### Power on two feeds {#power-feeds}
+
+Each power supply is followed from the device to its PDU outlet, on to the
+PDU's inlet, and so to the [power feed](power.md).
+
+- **Failed** when every supply is on one feed, when there is only one supply,
+  or when all feeds are recorded as the same **side**, A or B.
+- **Unknown** when a supply does not lead to a feed and the others don't
+  already reach two, or when no power supplies are recorded. An outlet that
+  names no inlet is taken to be fed by its PDU's only one.
+
+### Single point of failure {#single-point}
+
+Reads the [device dependencies](../dcim/dependencies.md) of the site's devices. A site
+fails when losing one device, at the site or elsewhere, takes down everything
+there except what that device itself depends on. Devices that back each other
+in a redundancy group don't count alone.
+
+**Unknown** when fewer than half of the site's devices have dependencies
+recorded. Passive gear and planned devices are not counted.
+
+### When they run {#connection-runs}
+
+These checks read the whole tenant's cabling, so a background job works them
+out and the pages show the stored result with its time. It runs
+
+- every night at 02:45 (the scheduler's `compliance-connections` job),
+- after an import, from a file or from NetBox,
+- when a connection rule is saved,
+- on **Evaluate now** on the Compliance page and **Check now** on the rule.
+
+One run works at a time per tenant; asking during one starts another after it.
+Until a new or changed rule has run it reads *Waiting for the first check*. A
+run that stops without finishing shows as failed after 30 minutes and no longer
+blocks the next.
+
+A rule's **Results** tab lists its objects under **Failed**, **Unknown** and
+**Passed**. A device or feed you may not view reads *(restricted)* in the text.
 
 ### Rules from before conditions
 
@@ -225,7 +309,8 @@ The Overview is the page to keep open. Worst things come first.
   those open violations; click **With violations** to show only failing rule
   cards.
 - A [broken](#broken-rules) rule or one that was [not checked](#not-checked)
-  is not counted as passing.
+  is not counted as passing. Neither is a rule that nothing fails but that is
+  [unknown](#connections) for some objects; its card shows *12 unknown*.
 - **Rule cards**: one per enabled rule, with its object type, condition,
   severity, and result. A passing rule shows **OK**; a failing one shows its
   open violations in its object type - "3 devices", "1 prefix" - tinted by
@@ -429,8 +514,10 @@ compliance rules; triage needs *change* on compliance triage.
 | `GET /api/compliance/packs/` | The rule packs: `{"packs": [{"key", "name", "description", "rules", "added", "updates"}]}`. `updates` counts rules changed in the pack since they were added, and rules new in it. |
 | `GET /api/compliance/packs/<key>/` | One pack's rules, each with `state` (`new`, `skipped`, `added` or `removed`), `rule_id`, `update` (`{"take", "keep"}`: the parts an update changes and the edited ones it keeps, or `null`), and for a rule not added yet `in_scope`, `failing`, `not_checked` and `error`, counted over what you may view. Saves nothing. Needs *add* or *change* on compliance rules. |
 | `POST /api/compliance/packs/<key>/` | Body `{"add": ["<rule key>", …], "update": true}`, both optional: adds the named rules (*add*) and takes the pack's changes on the ones you have (*change*). A rule already added is left alone. Returns `{"added", "updated", "kept", "skipped": [{"key", "reason"}]}`. |
-| `GET /api/compliance/summary/` | The Overview in one response: `evaluated_at`; `totals` (`rules`, `disabled_rules`, `passing`, `failing`, `not_checked`, `broken`, `violations`, `open`, `acknowledged`, `snoozed`, `objects_in_violation`); `by_severity` (per severity: `rules`, `failing_rules`, `violations`, `open`); `rules` (one row per enabled rule and config drift, worst first, with `violations`, `open`, `acknowledged`, `snoozed`, `object_types`, `by_type`, `error` and the rule's check fields, scope, conditions and refs); `top_offenders` (the ten visible objects failing the most rules). |
-| `GET /api/compliance/evaluate/` | The per-rule summary, the flat violation list, `total_violations`, `objects_in_violation`, and `facets` - value counts for `severity`, `state`, `rule`, `object_type`, `site` and `tag` over the violations you may view. Each violation carries its own object's `object_type`, `site_id`, `site_name`, `tags`, `state`, `acknowledged_by`, `acknowledged_at`, `acknowledged_until`, `snoozed_until` and `note`. Each rule row carries `object_types`, `by_type` (failing objects per type) , `error` (why it is Broken, else `null`), `not_checked` (why there is nothing to judge it on, else `null`) and `judged` (how many objects it got through when not all of them, else `null`). The query parameters `severity`, `object_type`, `rule`, `object`, `site`, `tag`, `state` and `q` narrow the list (values within one parameter are ORed) and leave the summary, totals and facets whole. |
+| `GET /api/compliance-rules/<id>/results/?state=failed` | A [connection rule's](#connections) stored results, one page and one state (`failed`, `unknown`, `passed`) at a time: `{"count", "counts": {"failed", "unknown", "passed"}, "checked_at", "results": [{"object_type", "object_id", "object_repr", "site_id", "site_name", "state", "detail", "link"}]}`. `search` narrows by name. Rows and counts are what you may view. |
+| `GET/POST /api/compliance/run/` | Where the background run stands: `{"run": {"status", "finished_at", "error"}}`, with `status` one of `idle`, `queued`, `running`, `ok`, `failed`; `run` is `null` without a connection rule. `POST` asks for a run. |
+| `GET /api/compliance/summary/` | The Overview in one response: `evaluated_at`; `totals` (`rules`, `disabled_rules`, `passing`, `failing`, `not_checked`, `broken`, `unknown`, `violations`, `open`, `acknowledged`, `snoozed`, `objects_in_violation`); `by_severity` (per severity: `rules`, `failing_rules`, `violations`, `open`); `rules` (one row per enabled rule and config drift, worst first, with `violations`, `open`, `acknowledged`, `snoozed`, `object_types`, `by_type`, `error` and the rule's check fields, scope, conditions and refs); `top_offenders` (the ten visible objects failing the most rules). |
+| `GET /api/compliance/evaluate/` | The per-rule summary, the flat violation list, `total_violations`, `objects_in_violation`, and `facets` - value counts for `severity`, `state`, `rule`, `object_type`, `site` and `tag` over the violations you may view. Each violation carries its own object's `object_type`, `site_id`, `site_name`, `tags`, `state`, `acknowledged_by`, `acknowledged_at`, `acknowledged_until`, `snoozed_until` and `note`. Each rule row carries `object_types`, `by_type` (failing objects per type) , `error` (why it is Broken, else `null`), `not_checked` (why there is nothing to judge it on, else `null`) and `judged` (how many objects it got through when not all of them, else `null`), `unknown` and `checked_at` for a connection rule. The query parameters `severity`, `object_type`, `rule`, `object`, `site`, `tag`, `state` and `q` narrow the list (values within one parameter are ORed) and leave the summary, totals and facets whole. |
 | `GET /api/compliance-rules/<id>/violations/` | One rule's violating objects, its `result` counts and `evaluated_at`. `objects_by_type` holds the failing rows per type, serialized as that type's list serializes them; `objects` holds them for a single-type rule. |
 | `POST /api/compliance/triage/` | Body `{"action": …, "items": [{"rule_id", "object_id"}], "until": …, "note": …}` with `action` one of `acknowledge` (with `until` it ends then), `snooze` (needs `until`, an ISO time) or `clear`; up to 1,000 items. Every rule must be the tenant's and every object one you can view, of one of its rule's types, or nothing is written. Returns `{"updated": n}`. |
 

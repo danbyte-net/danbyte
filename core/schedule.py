@@ -241,6 +241,12 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         label="Retire stale discovered IPs; re-resolve application flow requirements",
     ),
     ScheduledTask(
+        unit="danbyte-compliance-connections",
+        commands=("compliance_connections",),
+        at=("02:45",),
+        label="Queue the compliance checks on uplinks, power and single points of failure",
+    ),
+    ScheduledTask(
         unit="danbyte-document-linkcheck",
         commands=("document_linkcheck",),
         at=("05:15",),

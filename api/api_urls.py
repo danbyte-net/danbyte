@@ -83,6 +83,7 @@ from compliance.api import (
     compliance_object_types,
     compliance_pack,
     compliance_packs,
+    compliance_run,
     compliance_summary,
     compliance_triage,
 )
@@ -680,6 +681,7 @@ urlpatterns = [
     path("compliance/summary/", compliance_summary, name="compliance-summary"),
     path("compliance/triage/", compliance_triage, name="compliance-triage"),
     path("compliance/object-types/", compliance_object_types, name="compliance-object-types"),
+    path("compliance/run/", compliance_run, name="compliance-run"),
     path("compliance/packs/", compliance_packs, name="compliance-packs"),
     path("compliance/packs/<slug:key>/", compliance_pack, name="compliance-pack"),
     path("compliance/fields/", compliance_fields, name="compliance-fields"),

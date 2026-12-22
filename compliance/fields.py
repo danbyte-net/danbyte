@@ -186,6 +186,16 @@ def _stack_members():
     )
 
 
+def _dual_supply():
+    """Devices with two or more power supplies."""
+    from django.db.models import Count
+
+    from api.models import Device, PowerPort
+
+    return Device.objects.filter(pk__in=PowerPort.objects.order_by().values("device")
+                                 .annotate(n=Count("pk")).filter(n__gte=2).values("device"))
+
+
 def _links():
     """Prefixes no host subnet fits in: a host route or a point-to-point link
     (/30 and longer in IPv4, /126 and longer in IPv6)."""
@@ -263,6 +273,7 @@ def _static_fields(object_type: str) -> list[FieldDef]:
             _presence("oob_ip", "Out-of-band IP"),
             _computed("passive", "Passive gear", _passive_devices),
             _computed("stack_member", "Stack member", _stack_members),
+            _computed("dual_supply", "Two power supplies", _dual_supply),
             FieldDef(key="warranty_end", label="Warranty end", kind="date",
                      path="warranty_end", text=False),
             FieldDef(key="expected_on", label="Expected on", kind="date",

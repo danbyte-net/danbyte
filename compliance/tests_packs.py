@@ -232,6 +232,7 @@ class PackRulesTests(_Base):
 
     def test_every_rule_passes_the_forms_checks(self):
         """A copy can be opened and saved: the serializer takes it as it is."""
+        DeviceRole.objects.create(tenant=self.tenant, name="Core", slug="core")
         self.add()
         rules = self.client.get("/api/compliance-rules/?page_size=100").json()["results"]
         self.assertEqual(len(rules), len(ALL))
