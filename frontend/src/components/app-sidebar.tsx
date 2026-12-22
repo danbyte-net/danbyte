@@ -1929,7 +1929,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 {cluster.label && (
                   <div
                     className={cn(
-                      "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-foreground/75 uppercase group-data-[collapsible=icon]:hidden",
+                      "px-2 pb-1 text-[11px] font-semibold tracking-[0.05em] text-sidebar-primary uppercase group-data-[collapsible=icon]:hidden",
                       i === 0 ? "pt-1" : "pt-3"
                     )}
                   >
@@ -1942,7 +1942,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       key={item.id}
                       className={cn(
                         isPage(item.url) &&
-                          "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-primary group-data-[collapsible=icon]:before:hidden"
+                          "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-sidebar-primary group-data-[collapsible=icon]:before:hidden"
                       )}
                     >
                       <SidebarMenuButton
