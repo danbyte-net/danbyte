@@ -71,6 +71,8 @@ class RunCase(APITestCase):
         self.addCleanup(shutil.rmtree, media, ignore_errors=True)
         for ctx in (override_settings(MEDIA_ROOT=media),
                     mock.patch.object(io_views, "DIRECT_ROWS", 2),
+                    # Batches of 50 rows, however slow the machine.
+                    mock.patch.object(io_import, "BATCH_SECONDS", 60),
                     mock.patch.object(runs, "queue_up", return_value=True),
                     mock.patch.object(runs, "nudge", side_effect=lambda run: True)):
             ctx.__enter__()

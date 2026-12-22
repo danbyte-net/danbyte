@@ -117,7 +117,7 @@ class RowImporter:
         self.reasons = {a: " ".join(_flat(r.data)) for a, r in refusals.items()}
 
     def batch(self, rows, start: int, *, limit: int = BATCH_ROWS,
-              seconds: float = BATCH_SECONDS) -> Batch:
+              seconds: float | None = None) -> Batch:
         """Save ``rows[start:]`` until ``limit`` rows or ``seconds`` are used,
         at least one. A row that hits a lock someone else holds raises the
         database's error, for the caller to roll back and try again.
@@ -125,7 +125,7 @@ class RowImporter:
         A dry run saves each row too and undoes it, so it refuses what the
         import would."""
         out = Batch(end=start)
-        stop = time.monotonic() + seconds
+        stop = time.monotonic() + (BATCH_SECONDS if seconds is None else seconds)
         with batch_memo.batch_memo():
             with search_index.deferred(flush=False) as pending:
                 while out.end < len(rows) and out.end - start < limit:
