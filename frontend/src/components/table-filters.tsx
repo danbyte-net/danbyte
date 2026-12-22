@@ -632,6 +632,7 @@ function renderFacetRail<TRow>({
   selectedValues,
   toggleValue,
   setRange,
+  noExpression = false,
 }: {
   facets: FacetEntry<TRow>[]
   options: Record<string, FacetOption[]>
@@ -643,25 +644,28 @@ function renderFacetRail<TRow>({
   selectedValues: (id: string) => Set<string>
   toggleValue: (id: string, value: string) => void
   setRange: (id: string, next: RangeState) => void
+  noExpression?: boolean
 }): React.ReactNode {
   if (facets.length === 0 && !railExtras) return null
   return (
     <FilterRail>
       {railExtras}
-      <HideableFacet
-        id={EXPR_FACET_ID}
-        label="Advanced"
-        active={exprText.trim() !== ""}
-      >
-        {(onHide) => (
-          <ExpressionFilter
-            value={exprText}
-            onChange={setExprText}
-            rows={rows}
-            onHide={onHide}
-          />
-        )}
-      </HideableFacet>
+      {!noExpression && (
+        <HideableFacet
+          id={EXPR_FACET_ID}
+          label="Advanced"
+          active={exprText.trim() !== ""}
+        >
+          {(onHide) => (
+            <ExpressionFilter
+              value={exprText}
+              onChange={setExprText}
+              rows={rows}
+              onHide={onHide}
+            />
+          )}
+        </HideableFacet>
+      )}
       {facets.map(({ id, def }) => {
         const label = def.label ?? id
         if (def.kind === "range") {
@@ -785,6 +789,8 @@ export interface ServerTableFilterOpts extends UrlTableFilterOpts {
   extra?: ServerFacetExtra[]
   /** The counts, from `<list>/facets/`. */
   counts?: ServerFacets
+  /** The server's list takes no advanced filter: leave it off the rail. */
+  noExpression?: boolean
 }
 
 export interface UseServerTableFiltersResult<TRow> extends Omit<
@@ -917,9 +923,9 @@ export function useServerTableFilters<TRow>(
       const text = v ? writeFacet(v) : undefined
       if (text) out[`f_${id}`] = text
     }
-    if (exprAst) out.expr = JSON.stringify(exprAst)
+    if (exprAst && !opts.noExpression) out.expr = JSON.stringify(exprAst)
     return out
-  }, [facets, selection, exprAst])
+  }, [facets, selection, exprAst, opts.noExpression])
 
   let activeCount = exprAst ? 1 : 0
   for (const v of Object.values(selection)) {
@@ -938,6 +944,7 @@ export function useServerTableFilters<TRow>(
     selectedValues,
     toggleValue,
     setRange,
+    noExpression: opts.noExpression,
   })
   const { snapshot, restore } = useSnapshot(
     selection,

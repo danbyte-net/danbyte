@@ -3644,23 +3644,9 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         types (and any manufacturers minted along the way) are LOCAL to their
         site - the raw import path skips the post-save guard, so resolve the
         one editable site here (or fail if their scope spans several)."""
-        from core.effective_settings import separation_enabled
+        from .devicetype_import import import_owning_site
 
-        if request.user.is_superuser or not separation_enabled(tenant):
-            return None
-        from auth_api import rbac
-
-        editable = rbac.editable_sites(request.user, tenant)
-        if not isinstance(editable, set):
-            return None
-        if len(editable) != 1:
-            raise PermissionDenied(
-                "Site-scoped import needs exactly one editable site - yours "
-                "spans several, so imported types have no home."
-            )
-        return Site.objects.filter(
-            tenant=tenant, pk=next(iter(editable))
-        ).first()
+        return import_owning_site(request.user, tenant)
 
     def _run_dict(self, run):
         return {

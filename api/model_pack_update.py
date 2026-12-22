@@ -41,7 +41,8 @@ changed, except where a removed port became a module bay
 (api.model_pack_bays) and where a changed template field reaches the
 components the template made (api.model_pack_components): the report counts
 the devices that are out of step, which the type's Sync devices brings in
-line.
+line. The first pack to bring a type that was added from the community types
+(api.community_library) changes no device at all.
 
 Everything here writes through ordinary saves, so the change log records
 it with the import's cause; a dry run is the same work rolled back.
@@ -928,8 +929,15 @@ def update_type(obj, data: dict, *, kind: str, pack: dict, overwrite: bool = Fal
                 ) -> UpdateResult:
     """Bring a matched (or just created) device or module type in line with
     its pack YAML and record the snapshot (see the module docstring)."""
+    from .community_library import PACK_ID
+
     module = kind == "module-type"
     state = obj.pack_state if isinstance(obj.pack_state, dict) else None
+    # A type added from the community file: the first pack that brings the
+    # same hardware takes the type over, and leaves its devices alone.
+    first = state or {}
+    taken_over = (isinstance(first.get("pack"), dict) and first["pack"].get("id") == PACK_ID
+                  and pack.get("id") != PACK_ID)
     report = Report()
     notes: list[str] = []
     if not module:
@@ -943,7 +951,7 @@ def update_type(obj, data: dict, *, kind: str, pack: dict, overwrite: bool = Fal
                                     else None, module=module, overwrite=overwrite,
                                     report=report, ever=ever)
     notes += bad
-    if not module and report.removed_rows:
+    if not module and report.removed_rows and not taken_over:
         # A port that became a module bay: its devices follow it.
         from .model_pack_bays import convert
 
@@ -951,7 +959,7 @@ def update_type(obj, data: dict, *, kind: str, pack: dict, overwrite: bool = Fal
     # A changed template field reaches what the template made, unless edited.
     from .model_pack_components import carry
 
-    built = carry(obj, report.changed_rows, module=module)
+    built = [] if taken_over else carry(obj, report.changed_rows, module=module)
     built += devices_notes(obj, module=module, report=report)
     meta = meta_block(data) or {}
     record = {"pack": pack, "templates": templates}
