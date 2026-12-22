@@ -202,12 +202,19 @@
   }
 }
 
+/* The tint of a table row's stuck cell (below). */
+@property --row-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 @layer components {
   /* Opt-in zebra striping - a table renders `data-stripes="on"` when the
      user's `table_stripes` preference is set. Lives in the components layer
      so Tailwind's `hover:` / `data-[state=selected]:` utilities (utilities
      layer) always win over the static even-row tint. */
-  table[data-stripes="on"] tbody tr:nth-child(even) {
+  :where(table[data-stripes="on"]) tbody tr:nth-child(even) {
     background-color: color-mix(in oklab, var(--muted) 45%, transparent);
   }
 
@@ -265,26 +272,38 @@
     box-shadow: inset 2px 0 0 var(--color-amber-500);
   }
 
-  /* Pinned columns (DataTable, lib/column-pins.ts). A stuck body cell is
-     opaque - the page background with the row's own tint laid over it, the
-     same stripe / hover / selected tint the row has - so cells scrolling
-     under it never show through. The right-most column that is actually
-     stuck (data-pin-last, set from the scroll position) carries a hairline in
-     the border colour, and while one is stuck the frame's left-edge hint
-     gives way to it. */
-  td[data-pinned] {
-    --pin-tint: transparent;
+  /* Pinned columns (DataTable, lib/column-pins.ts) and the row actions at the
+     right edge. A stuck body cell is opaque: the page background with the
+     row's own tint laid over it, so cells scrolling under it never show
+     through. The `:where()`s make the tints below weigh the same, so the last
+     that applies wins, as it does for the row itself: a ticked row takes one
+     colour, stripes or not. Each rule names the stuck cell, and the tint is
+     not inherited (above): either way round, a row hovered or ticked would
+     restyle all that is in it. The right-most column that is actually stuck
+     (data-pin-last, set from the scroll position) carries a hairline in the
+     border colour, and while one is stuck the frame's left-edge hint gives
+     way to it. */
+  .stuck-cell {
+    --row-tint: transparent;
     background-color: var(--background);
-    background-image: linear-gradient(var(--pin-tint), var(--pin-tint));
+    background-image: linear-gradient(var(--row-tint), var(--row-tint));
   }
-  table[data-stripes="on"] tbody tr:nth-child(even) > td[data-pinned] {
-    --pin-tint: color-mix(in oklab, var(--muted) 45%, transparent);
+  :where(table[data-stripes="on"]) tbody tr:nth-child(even) > .stuck-cell {
+    --row-tint: color-mix(in oklab, var(--muted) 45%, transparent);
   }
-  tbody tr:hover > td[data-pinned] {
-    --pin-tint: color-mix(in oklab, var(--muted) 50%, transparent);
+  /* A row with a colour of its own (DataTable's `rowStyle`). */
+  tbody tr[data-tinted] {
+    background-color: var(--row-color);
   }
-  tbody tr[data-state="selected"] > td[data-pinned] {
-    --pin-tint: var(--muted);
+  tbody tr[data-tinted] > .stuck-cell {
+    --row-tint: var(--row-color);
+  }
+  tbody tr:hover > .stuck-cell,
+  tbody tr[data-open-in] > .stuck-cell {
+    --row-tint: color-mix(in oklab, var(--muted) 50%, transparent);
+  }
+  tbody tr[data-ticked] > .stuck-cell {
+    --row-tint: var(--muted);
   }
   [data-pin-last]::after {
     content: "";

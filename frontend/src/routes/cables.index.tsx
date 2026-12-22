@@ -65,56 +65,48 @@ function CablesPage() {
       setTracing({ id: c.id, label: c.label || `Cable #${c.numid}` }),
     []
   )
-  const columns = useMemo<ColumnDef<Cable>[]>(
-    () =>
-      wireFacetColumns(
-        [
-          ...buildCableColumns({
-            omit: [...OMIT],
-            selection: true,
-            humanIds,
-            statusEditable: canEdit,
-          }),
-          // Page-specific: the trace button rides alongside Edit/Delete in
-          // its own flex row, so this pane keeps its own actions column.
-          {
-            id: "actions",
-            enableHiding: false,
-            cell: ({ row }) => (
-              <div className="flex items-center justify-end gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7"
-                  title="Trace this run"
-                  aria-label={`Trace ${row.original.label || "cable"}`}
-                  onClick={() => handleTrace(row.original)}
-                >
-                  <Waypoints className="h-3.5 w-3.5" />
-                </Button>
-                <RowActions
-                  editTo={canEdit ? "/cables/$id/edit" : undefined}
-                  editParams={{ id: row.original.id }}
-                  onDelete={
-                    canDelete ? () => handleDelete(row.original) : undefined
-                  }
-                />
-              </div>
-            ),
-          },
-        ],
-        selectedValues,
-        toggleValue
-      ),
-    [
-      handleDelete,
-      handleTrace,
-      canEdit,
-      canDelete,
-      humanIds,
-      selectedValues,
-      toggleValue,
-    ]
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Cable>[]>(
+    () => [
+      ...buildCableColumns({
+        omit: [...OMIT],
+        selection: true,
+        humanIds,
+        statusEditable: canEdit,
+      }),
+      // Page-specific: the trace button rides alongside Edit/Delete in
+      // its own flex row, so this pane keeps its own actions column.
+      {
+        id: "actions",
+        enableHiding: false,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7"
+              title="Trace this run"
+              aria-label={`Trace ${row.original.label || "cable"}`}
+              onClick={() => handleTrace(row.original)}
+            >
+              <Waypoints className="h-3.5 w-3.5" />
+            </Button>
+            <RowActions
+              editTo={canEdit ? "/cables/$id/edit" : undefined}
+              editParams={{ id: row.original.id }}
+              onDelete={
+                canDelete ? () => handleDelete(row.original) : undefined
+              }
+            />
+          </div>
+        ),
+      },
+    ],
+    [handleDelete, handleTrace, canEdit, canDelete, humanIds]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
   const { rail } = list
 

@@ -197,32 +197,29 @@ function DevicesPage() {
     [portUtilQuery.data]
   )
   const { selectedValues, toggleValue } = list
-  const columns = useMemo<ColumnDef<Device>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Device>[]>(
     () =>
-      wireFacetColumns(
-        buildDeviceColumns<Device>({
-          selection: true,
-          humanIds,
-          eol: eolOn,
-          vulns: vulnsOn,
-          violations: true,
-          drift: driftMap,
-          planned: plannedMap,
-          monitoring,
-          prtg,
-          sla: { entries: sla.entries, frame: sla.frame },
-          portUtil,
-          actions: {
-            editTo: "/devices/$id/edit",
-            editParams: (d) => ({ id: d.id }),
-            canEdit: (d) => objCan(d, "change", canEdit),
-            onDelete: handleDelete,
-            canDelete: (d) => objCan(d, "delete", canDelete),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
+      buildDeviceColumns<Device>({
+        selection: true,
+        humanIds,
+        eol: eolOn,
+        vulns: vulnsOn,
+        violations: true,
+        drift: driftMap,
+        planned: plannedMap,
+        monitoring,
+        prtg,
+        sla: { entries: sla.entries, frame: sla.frame },
+        portUtil,
+        actions: {
+          editTo: "/devices/$id/edit",
+          editParams: (d) => ({ id: d.id }),
+          canEdit: (d) => objCan(d, "change", canEdit),
+          onDelete: handleDelete,
+          canDelete: (d) => objCan(d, "delete", canDelete),
+        },
+      }),
     [
       handleDelete,
       canEdit,
@@ -235,9 +232,13 @@ function DevicesPage() {
       portUtil,
       sla.entries,
       sla.frame,
-      selectedValues,
-      toggleValue,
+      driftMap,
+      plannedMap,
     ]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
   const { rail, allIds, search, total } = list
   // The SBOM covers every device the list's filters match, on any page.

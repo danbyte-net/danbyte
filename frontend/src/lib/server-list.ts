@@ -332,6 +332,7 @@ export function useServerList<T extends { id: string }>(
     },
     onAutoFieldsChange,
     exportAll,
+    refreshing: query.isPlaceholderData,
   }
 
   return {

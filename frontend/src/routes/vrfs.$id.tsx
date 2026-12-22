@@ -380,21 +380,22 @@ function VrfPrefixesPane({
       railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
     })
   const tagSelection = selectedValues("tags")
-  const columns = useMemo<ColumnDef<Prefix>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Prefix>[]>(
     () =>
-      wireFacetColumns(
-        buildPrefixColumns<Prefix>({
-          omit: ["vrf"],
-          cfDefs,
-          tagFilter: {
-            activeSlugs: tagSelection,
-            onToggle: (slug) => toggleValue("tags", slug),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [cfDefs, tagSelection, selectedValues, toggleValue]
+      buildPrefixColumns<Prefix>({
+        omit: ["vrf"],
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+      }),
+    [cfDefs, tagSelection]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (
@@ -442,17 +443,18 @@ function VrfIpsPane({ vrfId, tree }: { vrfId: string; tree: PrefixTreeRail }) {
     useTableFilters(facetColumns, rows, undefined, {
       railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
     })
-  const columns = useMemo<ColumnDef<IPAddress>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<IPAddress>[]>(
     () =>
-      wireFacetColumns(
-        buildIpColumns<IPAddress>({
-          include: ["ip", "status", "dhcp", "dns", "assigned"],
-          copyButton: true,
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [selectedValues, toggleValue]
+      buildIpColumns<IPAddress>({
+        include: ["ip", "status", "dhcp", "dns", "assigned"],
+        copyButton: true,
+      }),
+    []
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (
