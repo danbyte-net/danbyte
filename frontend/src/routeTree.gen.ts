@@ -72,6 +72,7 @@ import { Route as ManufacturersRouteImport } from './routes/manufacturers'
 import { Route as ModuleTypesRouteImport } from './routes/module-types'
 import { Route as MonitoringRouteImport } from './routes/monitoring'
 import { Route as MonitoringEnginesRouteImport } from './routes/monitoring-engines'
+import { Route as NeighboursRouteImport } from './routes/neighbours'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OspfAreasRouteImport } from './routes/ospf-areas'
 import { Route as PermissionsRouteImport } from './routes/permissions'
@@ -973,6 +974,11 @@ const MonitoringRoute = MonitoringRouteImport.update({
 const MonitoringEnginesRoute = MonitoringEnginesRouteImport.update({
   id: '/monitoring-engines',
   path: '/monitoring-engines',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NeighboursRoute = NeighboursRouteImport.update({
+  id: '/neighbours',
+  path: '/neighbours',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotificationsRoute = NotificationsRouteImport.update({
@@ -3987,6 +3993,7 @@ export interface FileRoutesByFullPath {
   '/module-types': typeof ModuleTypesRouteWithChildren
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/ospf-areas': typeof OspfAreasRouteWithChildren
   '/permissions': typeof PermissionsRouteWithChildren
@@ -4595,6 +4602,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/port-utilization': typeof PortUtilizationRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -5207,6 +5215,7 @@ export interface FileRoutesById {
   '/module-types': typeof ModuleTypesRouteWithChildren
   '/monitoring': typeof MonitoringRoute
   '/monitoring-engines': typeof MonitoringEnginesRoute
+  '/neighbours': typeof NeighboursRoute
   '/notifications': typeof NotificationsRoute
   '/ospf-areas': typeof OspfAreasRouteWithChildren
   '/permissions': typeof PermissionsRouteWithChildren
@@ -5861,6 +5870,7 @@ export interface FileRouteTypes {
     | '/module-types'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/ospf-areas'
     | '/permissions'
@@ -6469,6 +6479,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/port-utilization'
     | '/reset-password'
@@ -7080,6 +7091,7 @@ export interface FileRouteTypes {
     | '/module-types'
     | '/monitoring'
     | '/monitoring-engines'
+    | '/neighbours'
     | '/notifications'
     | '/ospf-areas'
     | '/permissions'
@@ -7733,6 +7745,7 @@ export interface RootRouteChildren {
   ModuleTypesRoute: typeof ModuleTypesRouteWithChildren
   MonitoringRoute: typeof MonitoringRoute
   MonitoringEnginesRoute: typeof MonitoringEnginesRoute
+  NeighboursRoute: typeof NeighboursRoute
   NotificationsRoute: typeof NotificationsRoute
   OspfAreasRoute: typeof OspfAreasRouteWithChildren
   PermissionsRoute: typeof PermissionsRouteWithChildren
@@ -8395,6 +8408,13 @@ declare module '@tanstack/react-router' {
       path: '/monitoring-engines'
       fullPath: '/monitoring-engines'
       preLoaderRoute: typeof MonitoringEnginesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/neighbours': {
+      id: '/neighbours'
+      path: '/neighbours'
+      fullPath: '/neighbours'
+      preLoaderRoute: typeof NeighboursRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notifications': {
@@ -14132,6 +14152,7 @@ const rootRouteChildren: RootRouteChildren = {
   ModuleTypesRoute: ModuleTypesRouteWithChildren,
   MonitoringRoute: MonitoringRoute,
   MonitoringEnginesRoute: MonitoringEnginesRoute,
+  NeighboursRoute: NeighboursRoute,
   NotificationsRoute: NotificationsRoute,
   OspfAreasRoute: OspfAreasRouteWithChildren,
   PermissionsRoute: PermissionsRouteWithChildren,

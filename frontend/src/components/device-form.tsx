@@ -39,7 +39,11 @@ import {
 } from "@/lib/api"
 import { allSites, useDefaultSite } from "@/lib/use-working-site"
 import { useDeliveryDestinations } from "@/components/send-to-site-dialog"
-import type { ResolvedPathways } from "@/lib/api"
+import type {
+  NeighborDetail,
+  NeighborPrefill,
+  ResolvedPathways,
+} from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { channelKeyOf, channelOptions } from "@/lib/cable-ways"
 import {
@@ -79,6 +83,11 @@ import { MM_INPUT, mmOrNull, mmText } from "@/lib/mm-field"
 import { jsonObjectText, parseJsonObject } from "@/lib/json-object"
 import { invalidateCabinetDeviceViews } from "@/lib/cabinets"
 import { invalidatePortCounts } from "@/lib/port-utilization"
+import { invalidateNeighbors } from "@/lib/neighbors"
+import {
+  NeighborConnectionSection,
+  startConnection,
+} from "@/components/neighbors/connection-section"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { DeviceCabinetFields } from "@/components/device-cabinet-fields"
 import { RackPicker } from "@/components/rack-picker"
@@ -173,6 +182,9 @@ export interface DeviceFormProps {
   handle?: Ref<DeviceFormHandle>
   /** Edit only: the IP addresses card, under Device. */
   ipSection?: ReactNode
+  /** Create only: the neighbour this device is (#581). Saving adds both
+   * ports and the cable with it. */
+  neighbor?: NeighborDetail & { prefill: NeighborPrefill }
 }
 
 /** The form's own field values, by state name. */
@@ -192,6 +204,7 @@ export function DeviceForm({
   draft,
   handle,
   ipSection,
+  neighbor,
 }: DeviceFormProps) {
   const { canDo, siteSeparation, editableSites } = useMe()
   const isEdit = !!device
@@ -224,15 +237,21 @@ export function DeviceForm({
   )
   const [sendAfter, setSendAfter] = useState(false)
 
-  const [name, setName] = useState(device?.name ?? "")
+  const [name, setName] = useState(device?.name ?? neighbor?.prefill.name ?? "")
+  const [connection, setConnection] = useState(() =>
+    neighbor ? startConnection(neighbor.prefill) : null
+  )
   // A `[a-b]` range in a new device's name creates one device per name.
-  const rangeNames = isEdit ? [] : expandNameRange(name.trim())
+  const rangeNames = isEdit || neighbor ? [] : expandNameRange(name.trim())
   const isRange = rangeNames.length > 1
   const [deviceTypeId, setDeviceTypeId] = useState<string | null>(
-    seed?.device_type?.id ?? initial?.deviceTypeId ?? null
+    seed?.device_type?.id ??
+      initial?.deviceTypeId ??
+      neighbor?.prefill.device_type_id ??
+      null
   )
   const [siteId, setSiteId] = useState<string | null>(
-    seed?.site?.id ?? initial?.siteId ?? null
+    seed?.site?.id ?? initial?.siteId ?? neighbor?.prefill.site_id ?? null
   )
   const canSendAfter =
     !isRange &&
@@ -253,7 +272,9 @@ export function DeviceForm({
   const [statusId, setStatusId] = useState<string | null>(
     seed?.status?.id ?? null
   )
-  const [serial, setSerial] = useState(device?.serial_number ?? "")
+  const [serial, setSerial] = useState(
+    device?.serial_number ?? neighbor?.prefill.serial ?? ""
+  )
   const [assetTag, setAssetTag] = useState(device?.asset_tag ?? "")
   const [softwareVersion, setSoftwareVersion] = useState(
     device?.software_version ?? ""
@@ -532,7 +553,7 @@ export function DeviceForm({
     siteId,
     setSiteId,
     sites.options,
-    isEdit || !!seed || !!initial?.rackId || !!initial?.cabinetId
+    isEdit || !!seed || !!initial?.rackId || !!initial?.cabinetId || !!neighbor
   )
   // Enhanced site separation: a single-site user's creates land in their own
   // site - prefill and lock the picker (useSiteOptions already filtered it).
@@ -869,14 +890,19 @@ export function DeviceForm({
         )
         return { many }
       }
-      const saved = await saveObject<Device>({
-        objectType: "api.device",
-        endpoint: "/api/devices/",
-        id: isEdit ? device!.id : undefined,
-        payload,
-        // Planning a range stages one create per name.
-        names: isRange ? rangeNames : undefined,
-      })
+      const saved = neighbor
+        ? await api<Device>(`/api/monitoring/neighbors/${neighbor.id}/add/`, {
+            method: "POST",
+            body: JSON.stringify({ ...payload, connection }),
+          })
+        : await saveObject<Device>({
+            objectType: "api.device",
+            endpoint: "/api/devices/",
+            id: isEdit ? device!.id : undefined,
+            payload,
+            // Planning a range stages one create per name.
+            names: isRange ? rangeNames : undefined,
+          })
       await bindingDrafts.commit()
       await scanExempt.commit()
       await groupsDraft.commit({ kind: "device", id: saved.id })
@@ -906,6 +932,11 @@ export function DeviceForm({
       // A new device brings its type's ports; a stack move moves them.
       invalidatePortCounts(qc)
       if (saved.cabinet || device?.cabinet) invalidateCabinetDeviceViews(qc)
+      if (neighbor) {
+        invalidateNeighbors(qc)
+        qc.invalidateQueries({ queryKey: ["topology"] })
+        qc.invalidateQueries({ queryKey: ["device-topology"] })
+      }
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       if (showPrtgSaveToast(saved.prtg_plan))
         qc.invalidateQueries({ queryKey: ["prtg-plan"] })
@@ -1071,6 +1102,16 @@ export function DeviceForm({
             />
           </FormSection>
           {ipSection}
+          {neighbor && connection && (
+            <NeighborConnectionSection
+              switchName={neighbor.device.name}
+              prefill={neighbor.prefill}
+              value={connection}
+              onChange={setConnection}
+              canCable={canDo("cable", "add")}
+              errors={fieldErrors}
+            />
+          )}
           <FormSection title="Notes" card>
             <FormTextarea
               label="Description"
@@ -1698,7 +1739,7 @@ export function DeviceForm({
               : "Create device"
         }
         secondary={
-          isEdit ? undefined : (
+          isEdit || neighbor ? undefined : (
             <Button
               type="button"
               variant="outline"
