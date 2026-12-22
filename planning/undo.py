@@ -56,7 +56,6 @@ from core.secret_fields import CREDENTIAL_ACCESSORS, is_secret_field
 from .diffing import _ABSENT, _SECRET_KEY, _model_field, json_safe
 from .models import (
     ChangeSet,
-    ChangeSetEvent,
     ChangeSetState,
     MergeCopy,
     PlannedChange,
@@ -72,11 +71,18 @@ Kind = PlannedChangeKind
 #: what somebody deleted should be gone at some point.
 KEEP_DAYS = 30
 
+#: Up to this many objects are named before they are counted.
+FEW = 3
+
 #: A copy larger than this is not kept: a merge that deletes a site with
 #: thousands of ports.
 MAX_BYTES = 20_000_000
 
 NOT_FOLLOWED = "Not everything this merge did could be followed, so it can't be undone."
+
+#: The same, when it is the undo that can't be taken back.
+AGAIN = {NOT_FOLLOWED: "Not everything the undo did could be followed, so it can't be "
+                       "merged again."}
 
 
 # ─── What is copied ──────────────────────────────────────────────────────────
@@ -322,40 +328,54 @@ class Keeper:
 
 # ─── Whether, and making the undo ────────────────────────────────────────────
 
-def undone_by(cs) -> ChangeSet | None:
-    """The set that undoes ``cs``: merged, or still being worked on."""
-    return (ChangeSet.objects.filter(undoes=cs)
-            .filter(state__in=[*ChangeSetState.live(), ChangeSetState.MERGED])
-            .select_related("merged_by").order_by("-created_at").first())
+def live_round(origin) -> ChangeSet | None:
+    """The undo of ``origin`` that is being prepared, or the way back."""
+    return origin.rounds.filter(state__in=ChangeSetState.live()).order_by("-created_at").first()
 
 
-def why_not(cs) -> str:
-    """Why a merged set can't be undone, in a line, or ""."""
-    if cs.state != ChangeSetState.MERGED:
+def rounds_of(origin):
+    """What became of a merged set since, latest first."""
+    return (origin.rounds.filter(state=ChangeSetState.MERGED).select_related("merged_by")
+            .order_by("-merged_at"))
+
+
+def last_merge(origin) -> ChangeSet:
+    """The set whose merge the next round takes back."""
+    return rounds_of(origin).first() or origin
+
+
+def why_not(origin) -> str:
+    """Why a merged set can't be undone, or once undone can't be merged
+    again, in a line; or ""."""
+    if origin.state != ChangeSetState.MERGED:
         return "Only a merged change set can be undone."
-    kept = MergeCopy.objects.filter(change_set=cs).defer("data").first()
+    if origin.origin_id:
+        return f"This is part of {origin.origin.name}. Go on from there."
+    kept = MergeCopy.objects.filter(change_set=last_merge(origin)).defer("data").first()
+    back = origin.undone_at is not None
     if kept is None:
         return "This was merged before merges could be undone."
     if kept.why_not:
-        return kept.why_not
+        return AGAIN.get(kept.why_not, kept.why_not) if back else kept.why_not
     if kept.dropped or kept.until < timezone.now():
-        return f"A merge can be undone for {KEEP_DAYS} days."
+        return (f"It can be merged again for {KEEP_DAYS} days after it was undone." if back
+                else f"A merge can be undone for {KEEP_DAYS} days.")
     return ""
 
 
 @transaction.atomic
-def prepare(tenant, user, change_set) -> ChangeSet:
-    """The change set that undoes ``change_set``: the one already being worked
-    on, or a new one. Nothing is put back until it is merged."""
-    cs = ChangeSet.objects.select_for_update().get(pk=change_set.pk)
-    there = undone_by(cs)
-    if there is not None and there.state == ChangeSetState.MERGED:
-        raise ValidationError(f"{cs.name} was undone already.")
+def prepare(tenant, user, origin) -> ChangeSet:
+    """The change set that undoes ``origin``, or merges it again when it is
+    undone: the one already being worked on, or a new one. Nothing happens
+    until it is merged."""
+    origin = ChangeSet.objects.select_for_update().get(pk=origin.pk)
+    there = None if origin.origin_id else live_round(origin)
     if there is not None:
         return there
-    blocked = why_not(cs)
+    blocked = why_not(origin)
     if blocked:
         raise ValidationError(blocked)
+    cs = last_merge(origin)
     entries = cs.copy.data["entries"]
     sites = dict(cs.changes().values_list("pk", "object_site_id"))
     new = {e["id"]: e for e in entries if e["kind"] in Kind.born()}
@@ -377,8 +397,10 @@ def prepare(tenant, user, change_set) -> ChangeSet:
         out.append(pc)
     if not out:
         raise ValidationError("There is nothing to undo.")
+    back = origin.undone_at is not None
     undo = ChangeSet.objects.create(
-        tenant=tenant, name=f"Undo {cs.name}"[:120], undoes=cs, created_by=user, revision=1)
+        tenant=tenant, undoes=cs, origin=origin, redo=back, created_by=user, revision=1,
+        name=f"Merge {origin.name[:108]} again" if back else f"Undo {origin.name}"[:120])
     with suspended():
         for i, pc in enumerate(out, 1):
             pc.change_set, pc.position = undo, i
@@ -818,11 +840,61 @@ def accept(pc, conflicts) -> None:
 
 # ─── After it ────────────────────────────────────────────────────────────────
 
-def done(undo, user) -> None:
-    """``undo`` went live: the set it undoes says so."""
-    ChangeSetEvent.objects.create(
-        change_set=undo.undoes, kind=ChangeSetEvent.Kind.UNDONE, user=user,
-        user_name=user.get_username())
+def done(round_, user) -> None:
+    """``round_`` went live: its set is undone, or merged again."""
+    origin = ChangeSet.objects.select_for_update().get(pk=round_.origin_id)
+    before = rounds_of(origin).exclude(pk=round_.pk).first() or origin
+    if before.pk != round_.undoes_id:
+        raise ValidationError(moved_on(origin))
+    origin.undone_at = None if round_.redo else round_.merged_at
+    origin.undone_by = None if round_.redo else user
+    origin.save(update_fields=["undone_at", "undone_by", "updated_at"])
+
+
+def moved_on(origin) -> str:
+    return f"{origin.name} went on without this one. Start from its page."
+
+
+def check_reopen(round_) -> None:
+    """A closed round comes back only while it is still the next one."""
+    origin = ChangeSet.objects.select_for_update().get(pk=round_.origin_id)
+    if live_round(origin) is not None or last_merge(origin).pk != round_.undoes_id:
+        raise ValidationError(moved_on(origin))
+
+
+# ─── In words ────────────────────────────────────────────────────────────────
+
+def in_words(round_, changes) -> list[str]:
+    """What merging ``round_`` does to real objects, a sentence per kind:
+    by name when there are few, counted by type when there are many."""
+    from .change_sets import _counted, _in_text, label_of_type
+
+    def listed(parts):
+        return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+    out = []
+    verb = "Changes" if round_.redo else "Changes back"
+    for kind, start in ((Kind.DELETE, "Deletes"), (Kind.RESTORE, "Brings back"),
+                        (Kind.UPDATE, verb)):
+        rows = [pc for pc in changes if pc.kind == kind]
+        if not rows:
+            continue
+        if len(rows) > FEW:
+            n: dict = defaultdict(int)
+            for pc in rows:
+                n[model_for_label(pc.object_type)] += 1
+            said = [f"{c['count']} {c['label']}" for c in _counted(n)]
+        elif kind == Kind.UPDATE:
+            said = []
+            for pc in rows:
+                fields = sum(len(v) if k == "custom_fields" else 1
+                             for k, v in pc.payload.items())
+                said.append(f"{fields} field{'s' if fields != 1 else ''} on {pc.title}"
+                            if fields else pc.title)
+        else:
+            said = [f"the {_in_text(label_of_type(pc.object_type))} {pc.title}" for pc in rows]
+        out.append(f"{start} {listed(said)}.")
+    return out
 
 
 def clean_up(now=None) -> int:

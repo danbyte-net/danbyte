@@ -72,8 +72,8 @@ class MergeRunTests(_Sets):
         self.assertEqual(runs.work(r.json()["run"]["id"]), "done")
         self.assertEqual((Device.objects.count(), Cable.objects.count(),
                           Site.objects.filter(name="Utrecht").count()), (0, 0, 0))
-        by = self.client.get(f"/api/change-sets/{self.set.pk}/").json()["undone_by"]
-        self.assertEqual((by["id"], by["state"]), (undo, "merged"))
+        self.assertEqual(self.client.get(
+            f"/api/change-sets/{self.set.pk}/").json()["state"], "undone")
 
     def test_a_small_set_merges_directly(self):
         with mock.patch.object(merge_runs, "LARGE", 100):

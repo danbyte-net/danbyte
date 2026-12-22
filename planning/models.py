@@ -401,9 +401,21 @@ class ChangeSet(TimestampedModel):
     # out any other way needs approval again.
     approved_token = models.CharField(
         max_length=40, blank=True, default="", db_default="")
-    # The merged set this one undoes (planning.undo).
+    # An undo of a merged set, or merging it again after that, is a round of
+    # that set, its origin (planning.undo). ``undoes`` is the merge it takes
+    # back: the origin's own, or that of the round before. ``redo``: it puts
+    # the set live again. A person sees the origin and its one state.
     undoes = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="undos")
+    origin = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="rounds")
+    redo = models.BooleanField(default=False, db_default=False)
+    # Of a merged set: when it was last undone, while it is.
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
     # When its people were last told that nothing happens to it.
     reminded_at = models.DateTimeField(null=True, blank=True)
 
@@ -453,6 +465,7 @@ class ChangeSetEvent(models.Model):
         PAST_RULE = "past_rule", "Past a blocking rule"
         CLOSED = "closed", "Closed"
         REOPENED = "reopened", "Reopened"
+        # Not written: read off the set's rounds (planning.undo.rounds_of).
         UNDONE = "undone", "Undone"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

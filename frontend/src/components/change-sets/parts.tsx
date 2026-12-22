@@ -25,11 +25,17 @@ const STATE: Record<
   submitted: "warning",
   approved: "success",
   merged: "success",
+  undone: "secondary",
   closed: "secondary",
 }
 
 export function ChangeSetStateBadge({ set }: { set: ChangeSet }) {
   return <Badge variant={STATE[set.state]}>{set.state_label}</Badge>
+}
+
+/** Whether a set went live, undone since or not. */
+export function wasMerged(set: Pick<ChangeSet, "state">): boolean {
+  return set.state === "merged" || set.state === "undone"
 }
 
 /** Whether a set is still worked on, and so takes changes. */

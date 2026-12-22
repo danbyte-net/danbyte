@@ -116,7 +116,7 @@ function ChangeSetMenu({
   const detail = useWorkingSetDetail(set?.id)
   const others = (sets.data?.results ?? []).filter(
     // An undo takes no other changes, so there is nothing to work on in it.
-    (r) => r.id !== set?.id && !r.undoes
+    (r) => r.id !== set?.id && !r.origin
   )
   const note = detail.data && NOTE[detail.data.state]
   const pick = (run: () => void) => () => {
