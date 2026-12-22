@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -80,7 +81,9 @@ export function useExportBundle({
       const a = document.createElement("a")
       a.href = url
       // A filename someone can recognise a year later in a downloads folder.
-      a.download = `${name.replace(/[^\w.-]+/g, "-").toLowerCase()}.danbyte.json`
+      a.download = savedName(
+        `${name.replace(/[^\w.-]+/g, "-").toLowerCase()}.danbyte.json`
+      )
       a.click()
       URL.revokeObjectURL(url)
       // A photo over the size cap stays a reference (`true`) in the file.

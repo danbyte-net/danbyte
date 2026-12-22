@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Navigate, useRouter, useRouterState } from "@tanstack/react-router"
 import { toast } from "sonner"
 
@@ -8,18 +8,29 @@ import {
   CHANGE_SET_TOAST,
   landed,
   landingChange,
+  lookAt,
   madeBy,
+  newPage,
   onChangeSetEvents,
   setCollectable,
   setMade,
+  showLiveData,
+  useSetMarks,
+  useView,
+  useViewState,
   useWorkingSet,
 } from "@/lib/change-set"
 import type { WriteRules } from "@/lib/change-set"
-import { isFormPage } from "@/lib/change-set-request"
+import { NOT_A_FILE, isFormPage } from "@/lib/change-set-request"
+import { apiErrorToast } from "@/lib/api-toast"
+import { useMe } from "@/lib/use-me"
+import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
 import {
   invalidateChangeSets,
+  isData,
   isLive,
+  useFreshPages,
   useWorkIn,
 } from "@/components/change-sets/parts"
 import { useWorkingSetDetail } from "@/components/change-sets/change-set-button"
@@ -34,21 +45,32 @@ import { usePageMode } from "@/components/change-sets/page-mode"
 export function ChangeSetLine() {
   const set = useWorkingSet()
   const work = useWorkIn()
+  const { canDo } = useMe()
   const qc = useQueryClient()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const mode = usePageMode(pathname)
   const id = set?.id
+  const view = useView()
+  const { partLive, behind } = useViewState()
+  const shownId = view?.id ?? id
+  useEffect(() => newPage(), [pathname])
 
   const detail = useWorkingSetDetail(id)
   const touched = useQuery({
-    queryKey: ["change-set", id, "touched"],
+    queryKey: ["change-set", shownId, "touched"],
     queryFn: () =>
-      api<{ new: Record<string, string> }>(`/api/change-sets/${id}/touched/`),
-    enabled: !!id,
+      api<{
+        new: Record<string, string>
+        edited: Record<string, string>
+        deleted: string[]
+      }>(`/api/change-sets/${shownId}/touched/`),
+    enabled: !!shownId,
   })
   useEffect(() => {
-    if (touched.data && id) setMade(id, touched.data.new)
-  }, [touched.data, id])
+    if (!touched.data || !shownId) return
+    const { new: added, edited, deleted } = touched.data
+    setMade(shownId, added, edited, deleted)
+  }, [touched.data, shownId, view])
   const types = useQuery({
     queryKey: ["change-set-types"],
     queryFn: () =>
@@ -84,27 +106,68 @@ export function ChangeSetLine() {
                   : undefined,
           }
         )
-        // Live data did not change: nothing on the page is fetched again,
-        // only stale for the next form. The set's own screens are.
-        void qc.invalidateQueries({ refetchType: "none" })
+        // On live pages nothing changed: only stale for the next form. A
+        // page that shows the set is read again.
+        void qc.invalidateQueries({
+          refetchType: view ? "active" : "none",
+          predicate: isData,
+        })
         invalidateChangeSets(qc)
       },
       gone: () => void qc.invalidateQueries({ queryKey: ["change-set", id] }),
     })
     return () => onChangeSetEvents(null)
-  }, [qc, id])
+  }, [qc, id, view])
 
-  // A form's lists hold the set's new objects; a list page shows live data and
-  // may read the same key. So nothing read on one side is used on the other.
+  // A form's lists hold the set's new objects; a list page on live data may
+  // read the same key. So nothing read on one side is used on the other.
   const router = useRouter()
   useEffect(() => {
-    if (!id) return
+    if (!id || view) return
     return router.subscribe("onBeforeNavigate", ({ toLocation }) => {
       qc.removeQueries({ predicate: (q) => holdsNew(q.state.data) })
       if (isFormPage(toLocation.pathname))
         void qc.invalidateQueries({ refetchType: "none", predicate: isList })
     })
-  }, [router, qc, id])
+  }, [router, qc, id, view])
+
+  // A file does not say that what is in it isn't live.
+  useEffect(() => {
+    if (!view) return
+    const stop = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]")
+      const href = a?.getAttribute("href") ?? ""
+      if (!href.startsWith("/api/") || (a as HTMLAnchorElement).target) return
+      e.preventDefault()
+      e.stopPropagation()
+      toast.error(NOT_A_FILE)
+    }
+    document.addEventListener("click", stop, true)
+    return () => document.removeEventListener("click", stop, true)
+  }, [view])
+
+  // Only looking, and it is over: merged, closed or another tenant.
+  const refresh = useFreshPages()
+  const looked = useWorkingSetDetail(view?.readOnly ? view.id : undefined)
+  const over =
+    !!view?.readOnly &&
+    ((looked.data && !isLive(looked.data.state)) ||
+      (looked.error instanceof ApiError &&
+        [403, 404].includes(looked.error.status)))
+  useEffect(() => {
+    if (!over) return
+    toast.info(`No longer looking at ${view?.name}. This is live data again.`)
+    lookAt(null)
+    refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over])
+
+  const reviewing = useMutation({
+    mutationFn: () =>
+      api(`/api/change-sets/${view?.id}/review/`, { method: "POST" }),
+    onSuccess: refresh,
+    onError: (e) => apiErrorToast(e),
+  })
 
   // Merged or closed elsewhere, or another tenant now: back to live, said.
   const state = detail.data?.state
@@ -119,23 +182,63 @@ export function ChangeSetLine() {
     // `work` is new every render; the state is what matters.
   }, [set, state, missing])
 
+  const own = pathname.startsWith("/change-sets/")
+  if (view && !own && (behind || partLive))
+    return (
+      <Line
+        action={
+          behind &&
+          canDo("changeset", "change") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7"
+              disabled={reviewing.isPending}
+              onClick={() => reviewing.mutate()}
+            >
+              {reviewing.isPending ? "Reviewing…" : "Review again"}
+            </Button>
+          )
+        }
+      >
+        {behind
+          ? `${view.name} changed since its last review. This is how it was then`
+          : "Some of this page shows live data"}
+      </Line>
+    )
   if (!set || mode !== "blocked") return null
+  return (
+    <Line
+      action={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7"
+          onClick={() => work(null)}
+        >
+          Leave change set
+        </Button>
+      }
+    >
+      This page can’t save to {set.name}
+    </Line>
+  )
+}
+
+function Line({
+  action,
+  children,
+}: {
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
   return (
     <div
       role="status"
       className="flex h-9 shrink-0 items-center gap-3 border-b border-border bg-muted/40 px-4 text-[13px] whitespace-nowrap lg:px-6"
     >
-      <span className="min-w-0 truncate">
-        This page can’t save to {set.name}
-      </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="ml-auto h-7"
-        onClick={() => work(null)}
-      >
-        Leave change set
-      </Button>
+      <span className="min-w-0 truncate">{children}</span>
+      {action}
     </div>
   )
 }
@@ -163,16 +266,36 @@ const isList = (q: { state: { data: unknown } }) => {
  */
 export function ChangeSetGuard({ children }: { children: React.ReactNode }) {
   const set = useWorkingSet()
+  const view = useView()
+  const markOf = useSetMarks()
+  const refresh = useFreshPages()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const m = /^\/[a-z-]+\/([0-9a-f-]{36})\/?$/i.exec(pathname)
   const onSet = pathname.startsWith("/change-sets/")
   const change =
-    set && !onSet && !isFormPage(pathname)
+    set && !view && !onSet && !isFormPage(pathname)
       ? ((m && madeBy(m[1])) ?? landingChange())
       : null
   useEffect(() => {
-    if (onSet) landed()
-  }, [onSet])
+    // A page that shows the set has the new object: nothing to go to.
+    if (onSet || view) landed()
+  }, [onSet, view, pathname])
+  if (view && m && !onSet && markOf(m[1]) === "deleted")
+    return (
+      <EmptyState title={`Deleted in ${view.name}`} className="m-6">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            if (view.readOnly) lookAt(null)
+            else showLiveData(true)
+            refresh()
+          }}
+        >
+          Show live data
+        </Button>
+      </EmptyState>
+    )
   if (set && change)
     return (
       <Navigate

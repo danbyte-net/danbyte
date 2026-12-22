@@ -44,12 +44,13 @@ _ASIDE = re.compile(
 
 #: Files. A picture of what may never be must not leave as one that is.
 _FILES = re.compile(
-    r"/(?:export|download|report|pdf|csv|spec-sheet|sbom|labels|qr)(?:/|$)|^/api/(?:inventory|io)/")
+    r"/(?:export|download|report|pdf|spec-sheet)/|^/api/(?:inventory/ansible|sbom)/")
 
 #: A set up to this size gets a new picture as part of the page that needs it.
 SMALL = 100
 SMALL_SECONDS = 4
 
+LOOKING = ("You are looking at a change set. Go back to live data to make changes.")
 NOT_A_FILE = ("Files are made from live data only. Show live data first, then export.")
 
 
@@ -65,10 +66,14 @@ class ViewMiddleware:
         if not named or not request.path.startswith("/api/") or _ASIDE.match(request.path):
             return None
         from .collecting import _ASKS
+        from .collecting import HEADER as COLLECT
 
         if request.method not in ("GET", "HEAD") and not (
                 request.method == "POST" and _ASKS.match(request.path)):
-            return None
+            if request.META.get(COLLECT):
+                return None  # it goes into a set, as it says
+            # Only looking: a save would go live from a page that is not.
+            return JsonResponse({"detail": LOOKING, "code": "looking_only"}, status=409)
         if _FILES.search(request.path) or request.GET.get("format") in ("csv", "xlsx", "json"):
             return JsonResponse({"detail": NOT_A_FILE, "code": "not_live"}, status=409)
         try:
@@ -85,8 +90,11 @@ def _named_set(request, named):
     the set there, person or token, can look at it, and nobody else."""
     from .change_set_api import ChangeSetViewSet
 
+    # Read before anybody parses it, so the view can read it again.
+    _ = request.body
     drf = Request(request, authenticators=[
-        c() for c in api_settings.DEFAULT_AUTHENTICATION_CLASSES])
+        c() for c in api_settings.DEFAULT_AUTHENTICATION_CLASSES],
+        parsers=[c() for c in api_settings.DEFAULT_PARSER_CLASSES])
     if not getattr(drf.user, "is_authenticated", False):
         raise PermissionDenied
     view = ChangeSetViewSet()

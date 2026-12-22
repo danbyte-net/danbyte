@@ -11,6 +11,7 @@ import {
 import { ScrollFrame } from "@/components/table-scroll"
 import { ChevronRight } from "lucide-react"
 
+import { useSetMarks } from "@/lib/change-set"
 import { cn } from "@/lib/utils"
 
 export interface SimpleColumn<T> {
@@ -53,6 +54,7 @@ export function SimpleTable<T>({
   rowProps?: (row: T) => Record<`data-${string}`, string>
 }) {
   const [open, setOpen] = React.useState<React.Key | null>(null)
+  const setMark = useSetMarks()
   const span = columns.length + (renderExpanded ? 1 : 0)
   return (
     <ScrollFrame className="rounded-lg border border-border">
@@ -83,6 +85,9 @@ export function SimpleTable<T>({
               return (
                 <React.Fragment key={key}>
                   <TableRow
+                    data-set-mark={setMark(
+                      (row as { id?: unknown } | null)?.id
+                    )}
                     {...rowProps?.(row)}
                     className={cn(
                       renderExpanded && "cursor-pointer",

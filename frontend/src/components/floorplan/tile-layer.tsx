@@ -1,3 +1,4 @@
+import { useSetMarks } from "@/lib/change-set"
 import { ArrowUpDown, Server } from "lucide-react"
 
 import type { FloorPlanLiveState, FloorPlanTile } from "@/lib/api"
@@ -153,6 +154,7 @@ export function TileShape({
   onPointerEnter?: (e: React.PointerEvent) => void
   onPointerLeave?: (e: React.PointerEvent) => void
 }) {
+  const setMark = useSetMarks()
   const w = tile.width * CELL
   const h = tile.height * CELL
   const name = shortName || tileName(tile)
@@ -261,6 +263,7 @@ export function TileShape({
         transform={`translate(${tile.x * CELL},${tile.y * CELL})`}
         opacity={paint.opacity}
         data-tile={tile.id}
+        data-set-mark={setMark(tile.linked?.id)}
         data-part="photo-tile"
         onPointerDown={onPointerDown}
         onDoubleClick={onDoubleClick}
@@ -355,6 +358,7 @@ export function TileShape({
       transform={`translate(${tile.x * CELL},${tile.y * CELL})`}
       opacity={paint.opacity}
       data-tile={tile.id}
+      data-set-mark={setMark(tile.linked?.id)}
       data-highlighted={highlighted || undefined}
       data-dimmed={dimmed || undefined}
       onPointerDown={onPointerDown}
@@ -821,6 +825,7 @@ export function ReadableSymbol({
   onPointerEnter?: (e: React.PointerEvent) => void
   onPointerLeave?: (e: React.PointerEvent) => void
 }) {
+  const setMark = useSetMarks()
   const rackLive = live?.kind === "rack" ? live : null
   const paint = tilePaint({
     tile,
@@ -847,6 +852,7 @@ export function ReadableSymbol({
   return (
     <g
       data-tile={tile.id}
+      data-set-mark={setMark(tile.linked?.id)}
       data-part="symbol"
       data-icon-tile={iconTile || undefined}
       data-highlighted={highlighted || undefined}

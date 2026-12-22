@@ -51,6 +51,7 @@ import { PortsBadge, RackLiveFace } from "@/components/rack-live-face"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { useMe } from "@/lib/use-me"
+import { useSetMarks } from "@/lib/change-set"
 import { cn } from "@/lib/utils"
 import { apiErrorToast } from "@/lib/api-toast"
 import { usePathwayRights } from "@/components/rack-pathways-pane"
@@ -1126,6 +1127,7 @@ function DeviceBlock({
   const roleFg = roleColor ? readableText(roleColor) : undefined
 
   const drag = useDraggable({ id: device.id, disabled: !dragEnabled })
+  const setMark = useSetMarks()(device.id)
 
   const className = cn(
     "group/dev relative z-10 flex items-center gap-2 overflow-hidden border px-2",
@@ -1257,6 +1259,7 @@ function DeviceBlock({
         data-device={device.name}
         className={cn(className, "pointer-events-none")}
         style={style}
+        data-set-mark={setMark}
       >
         {content}
       </div>
@@ -1270,6 +1273,7 @@ function DeviceBlock({
         data-view="hidden"
         className={className}
         style={style}
+        data-set-mark={setMark}
       />
     )
 
@@ -1283,6 +1287,7 @@ function DeviceBlock({
       data-view={view}
       className={className}
       style={style}
+      data-set-mark={setMark}
       title={`${device.name} · U${device.position}${
         device.u_height > 1
           ? `–U${(device.position as number) + device.u_height - 1}`

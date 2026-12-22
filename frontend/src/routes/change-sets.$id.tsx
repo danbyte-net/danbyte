@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Pencil, Undo2, X } from "lucide-react"
+import { Eye, Pencil, Undo2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -16,7 +16,7 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { followRun } from "@/lib/follow-run"
-import { useWorkingSet } from "@/lib/change-set"
+import { lookAt, useView, useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
@@ -44,6 +44,7 @@ import type { Settle } from "@/components/change-sets/undo"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
+import { AlsoIn } from "@/components/change-sets/also-in"
 import { Button } from "@/components/ui/button"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
@@ -59,6 +60,7 @@ import {
   countsText,
   invalidateChangeSets,
   isLive,
+  useFreshPages,
   useWorkIn,
   wasMerged,
 } from "@/components/change-sets/parts"
@@ -412,6 +414,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     !!rules.may_override &&
     (!waits || canDo("changeset", "merge_unapproved"))
   const here = working?.id === set.id
+  const looking = useView()?.id === set.id && !here
+  const fresh = useFreshPages()
   const total = changeCount(set)
   const live = wasMerged(set)
   // An undo, or merging again after one: said in its own words.
@@ -682,6 +686,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               Work in this set
             </Button>
           )}
+          {open && !here && total > 0 && !!review && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                lookAt(looking ? null : { id: set.id, name: set.name })
+                fresh()
+              }}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {looking ? "Back to live" : "Preview"}
+            </Button>
+          )}
           {open && may && total > 0 && (
             <Button
               variant={review && !review.stale ? "outline" : "default"}
@@ -882,6 +899,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   this set.
                 </span>
               )}
+              {open && <AlsoIn set={set} others={data.others} />}
               {review?.errors.map((e) => (
                 <span key={e} className="text-[13px] text-destructive">
                   {e}

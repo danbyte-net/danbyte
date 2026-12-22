@@ -14,10 +14,9 @@ its racks, switches, cables, VLANs and prefixes. For a single edit that waits
 for a maintenance window, [plan a change](planning.md) instead.
 
 !!! note "Not a copy of your data"
-    Lists, maps and object pages keep showing live data while you work in a
-    set. Its own page shows what is in it. What a set makes can be picked in
-    forms, and that is the only place it appears before the merge: not in
-    lists, exports, the API, search or monitoring.
+    What a set makes shows only to who asks to
+    [see Danbyte with it](#view). Everybody else, and every export,
+    script, webhook and monitoring check, sees live data until the merge.
 
 ## Working in a change set
 
@@ -34,15 +33,44 @@ set, a line under the top bar says so.
   change set**. The save is checked as a live save is, so a missing field, a
   name that is taken or a port that has a cable is refused right away, also
   when it clashes with something else in the set.
-- After adding something new you land on the set's page, where it is listed.
+- After adding something new you go where you would go live. With the pages
+  on live data you land on the set's page, where it is listed.
 - Pickers offer the set's new objects first: a new rack at a new site, a
   cable between ports of two new switches. A new device brings the ports of its
   type, as it does live.
 - Editing an object that the set makes changes how it is made. Open its form
-  with the pencil on the set's page.
-- Editing a live object keeps only the fields you changed. Its page shows
-  live values and a mark, *Change in Office Utrecht*. A second edit adds to
-  the first; to undo a field, take it out on the set's page.
+  with the pencil on the set's page, or from its own page.
+- Editing a live object keeps only the fields you changed. On live pages it
+  has a mark, *Change in Office Utrecht*. A second edit adds to the first; to
+  undo a field, take it out on the set's page.
+
+### See Danbyte with the set {#view}
+
+Beside the chip, **With changes** and **Live** choose what the pages show.
+With changes, lists, counts, object pages, search, racks, floor plans, the
+topology and prefix utilization read as if the set were merged. An amber edge
+marks what it adds or changes, and an object's page says *New in* or *Changed
+in* the set. A deleted object is not in lists, and its page says so. **Live**
+is one press away; what you save goes into the set either way.
+
+Somebody who isn't working in the set, a reviewer for example, presses
+**Preview** on its page after a review. They see the same, but can't save
+anything until **Back to live**.
+
+- You see no more than you could see live. What a set does to an object
+  outside your sites stays hidden, also when it moves that object to your site.
+- Live edits show at once. Where one conflicts with the set, the page has
+  the live value until the conflict is settled.
+- A set of up to 100 changes follows each change you add. A larger one shows
+  its last review, and a line under the top bar offers **Review again**.
+- What needs another system, such as monitoring totals or the records on a DNS
+  server, stays live, and the line says so.
+- Exports, reports and PDFs are refused in this view. A picture or table that
+  the browser saves gets a name that starts with `not-live`.
+
+Looking changes nothing and holds up nobody: the set's rows are kept with its
+review, without passwords and keys, and are laid over the live tables for that
+one request. They are removed when the set is merged or closed.
 
 ### What a set takes {#types}
 
@@ -98,6 +126,12 @@ takes with it. The review stays until something in the set changes.
 
 A review holds locks on the rows it touches while it runs, a second or two for
 an office, so somebody saving one of those objects waits that long.
+
+### The same object in two sets {#compare}
+
+When another open set changes an object in this one, the set's page says so.
+Open the other set's name there to see the objects, and which fields both
+change. Whichever set is merged second gets a conflict on those fields.
 
 ### Compliance rules {#compliance}
 
@@ -344,6 +378,7 @@ should review.
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed`. Finished undos are not listed; they are in the `events` of their set |
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
+| `GET /api/change-sets/{id}/compare/?with={other}` | The objects both sets change: `here` and `there` (`update` or `delete`), the `fields` both change, and `clash` when merging both ends in a conflict |
 | `POST /api/change-sets/{id}/review/` | Review it. With `background: true`, here and on `approve/`, a large undo answers `202` with a `run`; while that goes on, `changes/` has it as `run` |
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
 | `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
@@ -371,3 +406,10 @@ same set. A write a set cannot take answers `409` with `code`
 `change_set_not_open`; neither writes anything. The header is a choice of the
 caller. To hold a script or integration to proposing, make its token
 [propose only](#propose-only).
+
+To read with a set in place, send `X-Danbyte-View: <set>` on a `GET`. The
+answer has the same header: `<set>; now`, `<set>; reviewed` when the set
+changed since, or `live` when that endpoint, or this reader, gets live data. A
+file is refused with `409` and `not_live`, a write without
+`X-Danbyte-Change-Set` with `looking_only`. A request without the header is
+always live.

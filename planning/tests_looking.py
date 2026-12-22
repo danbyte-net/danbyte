@@ -15,11 +15,23 @@ from django.db.models.expressions import RawSQL
 from django.test.utils import CaptureQueriesContext
 from django.urls import URLResolver, get_resolver
 from redis.connection import AbstractConnection as Connection
+from rest_framework.test import APIClient
 
 from api import list_summaries
-from api.models import Cable, Device, Interface, IPAddress, Prefix, Rack, Site
+from api.models import (
+    VLAN,
+    Cable,
+    Device,
+    Interface,
+    InterfaceTemplate,
+    IPAddress,
+    Prefix,
+    Rack,
+    Site,
+)
 from auth_api import rbac
 from core import looking as private
+from core.models import TenantSettings
 
 from . import change_sets as engine
 from . import looking as looked
@@ -63,6 +75,8 @@ class PictureTests(_Look):
         self.assertEqual(len(ports if isinstance(ports, list) else ports["results"]), 4)
         self.assertEqual(self.look("/api/cables/")["count"], 1)
         self.assertEqual(self.look("/api/prefixes/?search=10.20")["count"], 1)
+        self.assertIn("utr-sw1", json.dumps(self.look("/api/search/?q=utr-sw")))
+        self.assertNotIn("utr-sw1", self.client.get("/api/search/?q=utr-sw").content.decode())
         self.assertEqual(len(self.look(f"/api/topology/?site={site['id']}")["nodes"]), 2)
         self.look(f"/api/sites/{old.pk}/", status=404)
         # And nobody else sees any of it.
@@ -338,7 +352,27 @@ class RightsTests(_Look):
         self.assertEqual(self.look("/api/sites/")["count"], 3)
         r = self.client.post("/api/sites/", {"name": "x"}, format="json",
                              HTTP_X_DANBYTE_VIEW=str(self.set.pk))
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 409)
+
+    def test_a_question_that_is_a_post_with_a_session(self):
+        """As a browser asks: signed in by a cookie, with its CSRF token."""
+        _site, _rack, switches, _cable = self.office()
+        self.review()
+        browser = APIClient(enforce_csrf_checks=True)
+        browser.force_login(self.admin)
+        s = browser.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
+        token = "a" * 32
+        browser.cookies["csrftoken"] = token
+        view = {"HTTP_X_DANBYTE_VIEW": str(self.set.pk)}
+        ask = {"device_ids": [switches[0]["id"]]}
+        r = browser.post("/api/monitoring/status/", ask, format="json",
+                         HTTP_X_CSRFTOKEN=token, **view)
+        self.assertEqual((r.status_code, r["X-Danbyte-View"]), (200, f"{self.set.pk}; now"))
+        # Without the token the view itself refuses.
+        r = browser.post("/api/monitoring/status/", ask, format="json", **view)
+        self.assertIn(r.status_code, (401, 403))
 
     def test_files_are_live_or_nothing(self):
         for path in ("/api/devices/export/", "/api/inventory/ansible/", "/api/sites/?format=csv"):
@@ -489,3 +523,120 @@ class EveryQueryTests(_Look):
         with looking(self.set), CaptureQueriesContext(connection) as ran:
             list(Site.objects.all())
         self.assertNotIn("DROP", "".join(q["sql"] for q in ran))
+
+
+class CompareTests(_Look):
+    def test_two_sets_on_one_object(self):
+        a = Site.objects.create(tenant=self.tenant, name="A")
+        b = Site.objects.create(tenant=self.tenant, name="B")
+        c = Site.objects.create(tenant=self.tenant, name="C")
+        other = self._new_set("Core refresh")
+        self.patch(f"/api/sites/{a.pk}/", {"description": "x", "name": "A1"})
+        self.patch(f"/api/sites/{b.pk}/", {"description": "x"})
+        self.patch(f"/api/sites/{c.pk}/", {"description": "x"})
+        self.patch(f"/api/sites/{a.pk}/", {"description": "y"}, cs=other)
+        self.delete(f"/api/sites/{b.pk}/", cs=other)
+        path = f"/api/change-sets/{self.set.pk}/compare/?with={other.pk}"
+        got = self.client.get(path).json()
+        self.assertEqual({(o["name"], o["there"], o["clash"],
+                           tuple(f["name"] for f in o["fields"])) for o in got["objects"]},
+                         {("A1", "update", True, ("description",)), ("B", "delete", True, ())})
+        self.assertEqual(self.rows()["others"],
+                         [{"id": str(other.pk), "name": "Core refresh", "objects": 2}])
+        for bad in ("", "?with=x", f"?with={self.tenant.pk}"):
+            r = self.client.get(f"/api/change-sets/{self.set.pk}/compare/{bad}")
+            self.assertEqual(r.status_code, 400, bad)
+        # Somebody of another site is told of neither.
+        self.as_user(self.member("local", ["site", "changeset"], ["view"], sites=[c]))
+        r = self.client.get(path)
+        if r.status_code == 200:
+            self.assertEqual(r.json()["objects"], [])
+
+    def test_a_save_while_only_looking_is_refused(self):
+        r = self.client.post("/api/sites/", {"name": "x"}, format="json",
+                             HTTP_X_DANBYTE_VIEW=str(self.set.pk))
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "looking_only"))
+        self.assertFalse(Site.objects.filter(name="x").exists())
+
+
+class DoneWhenTests(_Look):
+    """The four "Done when" points of #582, each by its own words."""
+
+    def branch_office(self):
+        """The issue's example: 1 site, 2 racks, 6 switches, 40 cables, 8
+        VLANs and 8 prefixes."""
+        for n in range(5, 25):
+            InterfaceTemplate.objects.create(
+                device_type=self.dtype, name=f"Gi1/0/{n}", type="1000base-t")
+        site = self.post("/api/sites/", {"name": "Utrecht"})
+        racks = [self.post("/api/racks/", {"name": f"R{n}", "site_id": site["id"],
+                                           "u_height": 42}) for n in (1, 2)]
+        switches = [self.post("/api/devices/", {
+            "name": f"utr-sw{n}", "device_type_id": str(self.dtype.pk),
+            "role_id": str(self.role.pk), "site_id": site["id"],
+            "rack_id": racks[n % 2]["id"], "position": 10 + n, "face": "front"})
+            for n in range(6)]
+        ports = []
+        for s in switches:
+            got = self.get(f"/api/devices/{s['id']}/interfaces/")
+            ports.append(got if isinstance(got, list) else got["results"])
+        for n in range(40):
+            one, two = n // 20 * 2, n // 20 * 2 + 1
+            self.post("/api/cables/", {
+                "a": [{"kind": "interface", "id": ports[one][n % 20]["id"]}],
+                "b": [{"kind": "interface", "id": ports[two][n % 20]["id"]}], "type": "cat6"})
+        for n in range(8):
+            self.post("/api/vlans/", {"vlan_id": 100 + n, "name": f"v{n}", "site_id": site["id"]})
+            self.post("/api/prefixes/", {"cidr": f"10.20.{n}.0/24", "site_id": site["id"]})
+        return site
+
+    COUNTS = {Site: 1, Rack: 2, Device: 6, Cable: 40, VLAN: 8, Prefix: 8}
+
+    def count(self):
+        return {m: m.objects.filter(tenant=self.tenant).count() for m in self.COUNTS}
+
+    def test_new_objects_that_refer_to_each_other_merge_in_one_step(self):
+        self.branch_office()
+        got = self.review()
+        self.assertTrue(got["review"]["ok"], got["review"])
+        self.merge(got["review"]["token"])
+        self.assertEqual(self.count(), self.COUNTS)
+
+    def test_nothing_in_a_branch_is_visible_live_before_the_merge(self):
+        """Also not after somebody looked at it: pages, exports, the API and
+        monitoring's inventory."""
+        paths = ["/api/sites/", "/api/racks/", "/api/devices/", "/api/cables/", "/api/vlans/",
+                 "/api/prefixes/", "/api/search/?q=utr", "/api/topology/", "/api/lifecycle/",
+                 "/api/devices/export/", "/api/inventory/ansible/", "/api/monitoring/statuses/"]
+        before = answers(self.client.get, paths)
+        self.branch_office()
+        self.review()
+        self.assertEqual(self.look("/api/cables/")["count"], 40)
+        for path in paths[:9]:
+            self.look(path)
+        self.assertEqual(answers(self.client.get, paths), before)
+        self.assertEqual(set(self.count().values()), {0})
+
+    def test_a_failed_merge_changes_nothing(self):
+        self.office()
+        token = self.review()["review"]["token"]
+        Site.objects.create(tenant=self.tenant, name="Utrecht")
+        before = self.count()
+        r = self.client.post(f"/api/change-sets/{self.set.pk}/merge/", {"token": token},
+                             format="json")
+        self.assertGreaterEqual(r.status_code, 400)
+        self.assertEqual(self.count(), before)
+
+    def test_the_author_cant_approve_when_a_second_person_is_required(self):
+        TenantSettings.objects.update_or_create(
+            tenant=self.tenant, defaults={"change_sets_need_approval": True})
+        self.office()
+        token = self.review()["review"]["token"]
+        self.client.post(f"/api/change-sets/{self.set.pk}/submit/")
+        r = self.client.post(f"/api/change-sets/{self.set.pk}/approve/", {"token": token},
+                             format="json")
+        self.assertEqual(r.status_code, 403, r.content)
+        r = self.client.post(f"/api/change-sets/{self.set.pk}/merge/", {"token": token},
+                             format="json")
+        self.assertGreaterEqual(r.status_code, 400)
+        self.assertEqual(self.count()[Device], 0)

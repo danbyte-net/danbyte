@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
 
-import { isFormPage, setWorking } from "@/lib/change-set-request"
+import { isFormPage, setViewing, setWorking } from "@/lib/change-set-request"
 import type { CollectedIn } from "@/lib/change-set-request"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 
@@ -20,9 +20,33 @@ export interface WorkingSet {
 }
 
 const KEY = "danbyte-change-set"
+const LIVE_KEY = "danbyte-change-set-live"
+const LOOK_KEY = "danbyte-change-set-looking"
 const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi
 
 let current: WorkingSet | null = null
+/** Working in a set, the pages show it; or live data, when asked to. */
+let showLive = false
+/** A set the pages show to somebody who isn't working in it. */
+let lookingAt: WorkingSet | null = null
+
+/** What the pages show, and what is known about the page that is open. */
+export interface View extends WorkingSet {
+  /** Only looking: nothing can be saved. */
+  readOnly: boolean
+}
+let view: View | null = null
+export interface ViewState {
+  /** Some of the page is live data, whatever the view. */
+  partLive: boolean
+  /** The set as it was last reviewed: it changed since. */
+  behind: boolean
+}
+const FRESH: ViewState = { partLive: false, behind: false }
+let viewState = FRESH
+/** Per object id, what the set does to it. */
+let does: ReadonlyMap<string, SetMark> = new Map()
+export type SetMark = "new" | "changed" | "deleted"
 /** Ids the set makes → the change that makes them. */
 let made = new Map<string, string>()
 /** The object types a set takes; null until the server said. */
@@ -57,7 +81,29 @@ export function onChangeSetEvents(next: Events | null): void {
   events = next
 }
 
+function note(next: Partial<ViewState>): void {
+  const to = { ...viewState, ...next }
+  if (to.partLive === viewState.partLive && to.behind === viewState.behind)
+    return
+  viewState = to
+  listeners.forEach((l) => l())
+}
+
 function emit(): void {
+  const shown = lookingAt ?? (showLive ? null : current)
+  if (shown?.id !== view?.id || !!lookingAt !== !!view?.readOnly) {
+    view = shown && { ...shown, readOnly: !!lookingAt }
+    viewState = FRESH
+    if (!view) does = new Map()
+  }
+  setViewing(
+    view && {
+      id: view.id,
+      name: view.name,
+      partLive: () => note({ partLive: true }),
+      current: (yes) => note({ behind: !yes }),
+    }
+  )
   setWorking(
     current && {
       id: current.id,
@@ -82,13 +128,81 @@ function emit(): void {
 export function workIn(set: WorkingSet | null): void {
   current = set
   made = new Map()
+  does = new Map()
+  showLive = false
+  lookingAt = null
   try {
+    sessionStorage.removeItem(LIVE_KEY)
+    sessionStorage.removeItem(LOOK_KEY)
     if (set) sessionStorage.setItem(KEY, JSON.stringify(set))
     else sessionStorage.removeItem(KEY)
   } catch {
     // Storage switched off: the choice lasts until a reload.
   }
   emit()
+}
+
+/** Working in a set: show live data, or the set. */
+export function showLiveData(live: boolean): void {
+  showLive = live
+  remember(LIVE_KEY, live ? "1" : null)
+  emit()
+}
+
+/** Show the pages with `set` in them without working in it, or stop. */
+export function lookAt(set: WorkingSet | null): void {
+  lookingAt = set
+  remember(LOOK_KEY, set && JSON.stringify(set))
+  emit()
+}
+
+function remember(key: string, value: string | null): void {
+  try {
+    if (value === null) sessionStorage.removeItem(key)
+    else sessionStorage.setItem(key, value)
+  } catch {
+    // Until a reload.
+  }
+}
+
+/** Another page: what the last one could not show says nothing about it. */
+export function newPage(): void {
+  note({ partLive: false })
+}
+
+/** The set the pages show, or null: live data. */
+export function useView(): View | null {
+  return useSyncExternalStore(subscribe, () => view, nothing)
+}
+export function useViewState(): ViewState {
+  return useSyncExternalStore(
+    subscribe,
+    () => viewState,
+    () => FRESH
+  )
+}
+
+type MarkOf = (id: unknown) => SetMark | undefined
+let lastMarks: { of: ReadonlyMap<string, SetMark>; fn: MarkOf } | null = null
+/** One function per state of the set, so a list can depend on it. */
+function markOf(of: ReadonlyMap<string, SetMark>): MarkOf {
+  if (lastMarks?.of !== of)
+    lastMarks = {
+      of,
+      fn: (id) => (typeof id === "string" ? of.get(id) : undefined),
+    }
+  return lastMarks.fn
+}
+
+/** What the set the pages show does to the object `id`; undefined for most,
+ * and on live pages for all. The one mark everywhere: `data-set-mark`. */
+export function useSetMarks(): (id: unknown) => SetMark | undefined {
+  const marks = useSyncExternalStore(
+    subscribe,
+    () => does,
+    () => does
+  )
+  return markOf(marks)
 }
 
 const subscribe = (l: () => void) => {
@@ -141,9 +255,19 @@ export function landed(): void {
 }
 
 /** What the server says the set `id` makes. */
-export function setMade(id: string, ids: Record<string, string>): void {
-  if (current?.id !== id) return
-  made = new Map(Object.entries(ids))
+export function setMade(
+  id: string,
+  ids: Record<string, string>,
+  edited: Record<string, string> = {},
+  deleted: string[] = []
+): void {
+  if (view?.id === id)
+    does = new Map<string, SetMark>([
+      ...Object.keys(edited).map((i): [string, SetMark] => [i, "changed"]),
+      ...Object.keys(ids).map((i): [string, SetMark] => [i, "new"]),
+      ...deleted.map((i): [string, SetMark] => [i, "deleted"]),
+    ])
+  if (current?.id === id) made = new Map(Object.entries(ids))
   listeners.forEach((l) => l())
 }
 
@@ -219,11 +343,15 @@ function typeOfPage(pathname: string): string | undefined {
   )
 }
 
+/** Only looking at a set: nothing on any page saves. */
+const LOOKING = "You’re only looking at a change set"
+
 const REASON = "This can’t go into a change set yet"
 
 /** Why a type can't go into the set this tab works in, or null: it can, or
  * the tab is live, or the server has not said yet. */
 export function whyOutside(label: string): string | null {
+  if (view?.readOnly) return LOOKING
   if (!current || !types || types.has(label)) return null
   return refused[label] ?? REASON
 }
@@ -231,6 +359,11 @@ export function whyOutside(label: string): string | null {
 /** Why a write can't go into the set this tab works in, or null. `write` is
  * the request, its ids left open: "POST /api/devices/{}/sync-from-type/". */
 export function whyWrite(write: string): string | null {
+  if (
+    view?.readOnly &&
+    !/ \/api\/(change-sets|me|auth|prefs|bookmark)/.test(write)
+  )
+    return LOOKING
   if (!current || !types || !rules) return null
   return refusedWrite(write, types, refused, rules)
 }
@@ -267,6 +400,7 @@ const NO_ID = "00000000-0000-0000-0000-000000000000"
 
 /** The same for what a page saves. */
 export function whyPageOutside(pathname: string): string | null {
+  if (view?.readOnly && !pathname.startsWith("/change-sets/")) return LOOKING
   if (!current || !types || pageCollects(pathname, types)) return null
   if (/\/bulk(-edit)?$/.test(pathname))
     return "Bulk edits can’t go into a change set yet"
@@ -278,6 +412,10 @@ if (typeof window !== "undefined") {
   try {
     current = JSON.parse(
       sessionStorage.getItem(KEY) ?? "null"
+    ) as WorkingSet | null
+    showLive = sessionStorage.getItem(LIVE_KEY) === "1"
+    lookingAt = JSON.parse(
+      sessionStorage.getItem(LOOK_KEY) ?? "null"
     ) as WorkingSet | null
   } catch {
     current = null
