@@ -504,11 +504,13 @@ sources Danbyte has (your runner, and SNMP).
 
 ## Topology: LLDP & ARP {#topology}
 
-A poll also walks **LLDP-MIB** for directly-connected neighbours and reads the
-device's **ARP table**. The device's **SNMP** tab renders both as their
+A poll also walks **LLDP-MIB**, and Cisco's CDP table, for directly-connected
+neighbours and reads the device's **ARP table**. The device's **SNMP** tab renders both as their
 own cards, side by side below the interface table:
 
-- **LLDP neighbours** - `local-port ↔ remote-device : remote-port`.
+- **Neighbours** - the local port, the neighbour and its port. A neighbour that
+  is a device in Danbyte links to it, an unknown one has **Add**. See
+  [Neighbours](neighbours.md) for the list over all switches.
 - **ARP table** - the IP ↔ MAC pairs the device has learned.
 
 Both are three narrow columns, so they pair up rather than stretch across the
@@ -548,8 +550,10 @@ pre-0.17 tables, with the same rules, until its next poll.
 LLDP also feeds the **topology map** (`/topology/map`). Real cables render as solid
 edges; where two devices are LLDP-adjacent but **have no cable in Danbyte**, a
 dashed **ghost** edge appears (and a "N LLDP links" chip in the header). LLDP
-neighbours are matched to devices by name *or* observed `sysName`, so links show
-up even before you've reconciled a name.
+neighbours are matched to devices by [MAC, address and
+name](neighbours.md#matching), so links show up even before you've reconciled a
+name. Neighbours that are no device can be drawn too: see
+[Unknown neighbours](topology.md#unknown-neighbours).
 
 A [virtual chassis](../dcim/virtual-chassis.md) answers as one box: every
 member's table lists the whole stack's neighbours, and a neighbour names the

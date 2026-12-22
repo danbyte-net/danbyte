@@ -2423,6 +2423,107 @@ class MacSighting(models.Model):
         return f"{self.mac} on {self.port_name or self.port_key}"
 
 
+class NetworkNeighbor(models.Model):
+    """What a switch says is on the other end of one of its ports, over LLDP or
+    CDP (#581): one row per neighbour and port.
+
+    Written by ``monitoring.neighbors.record_neighbors`` from a reachable poll.
+    ``last_seen`` follows every poll that reports the neighbour; ``gone_at`` is
+    set once a complete read no longer does, and cleared if it returns, so
+    ``first_seen`` and ``ignored`` outlive a reboot. Which device it is is
+    looked up over the whole tenant: a reader who may not view that device is
+    told so, never that it is unknown. Observed data, like
+    :class:`MacSighting`: not audited, pruned after the MAC retention window.
+    """
+
+    MAC, ADDRESS, NAME, USER = "mac", "address", "name", "user"
+    MATCHED_BY = [
+        (MAC, "MAC address"), (ADDRESS, "Management address"), (NAME, "Name"),
+        (USER, "Chosen by hand"),
+    ]
+
+    SWITCH, AP, PHONE, OTHER = "switch", "ap", "phone", "other"
+    KINDS = [
+        (SWITCH, "Switch or router"), (AP, "Access point"), (PHONE, "Phone"), (OTHER, "Other"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    # Whose poll reported it - the stack owner for a virtual chassis.
+    polled_device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, related_name="neighbors_polled"
+    )
+    # The member that owns the port (the polled device when standalone).
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, related_name="neighbors"
+    )
+    interface = models.ForeignKey(
+        "api.Interface", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="neighbors",
+    )
+    port_key = models.CharField(max_length=128)
+    port_name = models.CharField(max_length=128, blank=True, default="")
+    #: What tells this neighbour from another on the same port: its MAC, else
+    #: its chassis id, else its name or address.
+    remote_key = models.CharField(max_length=255)
+    name = models.CharField(max_length=255, blank=True, default="")
+    mac = models.CharField(max_length=17, blank=True, default="")
+    chassis_id = models.CharField(max_length=255, blank=True, default="")
+    remote_port = models.CharField(max_length=255, blank=True, default="")
+    #: The port's own name when the neighbour gives it apart from a description.
+    remote_port_id = models.CharField(max_length=255, blank=True, default="")
+    address = models.GenericIPAddressField(null=True, blank=True)
+    addresses = models.JSONField(default=list, blank=True)
+    platform = models.CharField(max_length=255, blank=True, default="")
+    serial = models.CharField(max_length=128, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    #: LLDP capability names: bridge, router, telephone, wlan…
+    capabilities = models.JSONField(default=list, blank=True)
+    protocols = models.JSONField(default=list, blank=True)
+    kind = models.CharField(max_length=8, choices=KINDS, default=OTHER)
+
+    matched_device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="seen_by_neighbors",
+    )
+    matched_by = models.CharField(max_length=8, blank=True, default="", choices=MATCHED_BY)
+    #: Device ids when more than one fits: a person picks.
+    candidates = models.JSONField(default=list, blank=True)
+    ignored = models.BooleanField(default=False)
+    ignored_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    gone_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["polled_device", "port_key", "remote_key"], name="uniq_neighbor_port",
+            ),
+        ]
+        indexes = [
+            # The list and the map: what is there now and is no device.
+            models.Index(
+                fields=["tenant", "device"], name="neighbor_unknown",
+                condition=models.Q(gone_at__isnull=True, matched_device__isnull=True),
+            ),
+            models.Index(fields=["tenant", "remote_key"], name="neighbor_remote_key"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.label} on {self.port_name or self.port_key}"
+
+    @property
+    def label(self) -> str:
+        """What to call it: its name, else its address, else its MAC or id."""
+        return self.name or self.address or self.mac or self.chassis_id
+
+
 class ArpSighting(models.Model):
     """One IP↔MAC pair in one device's (or VM's) ARP table (#284). Same
     life cycle as :class:`MacSighting`."""

@@ -53,6 +53,7 @@ from .models import (
     SnmpProfileBinding,
     StateTransition,
 )
+from .neighbors import find_port
 from .resolver import resolve_effective_checks
 from .rollup import status_counts, status_rank, worst_status
 from .runner import check_now
@@ -2810,6 +2811,16 @@ def _resolve_device(request, device_id, action="view"):
     return (device, tenant), None
 
 
+def _snmp_data(request, state) -> dict:
+    """An SNMP state as this caller may read it: each neighbour says which
+    device it is, and no more than that it is one they can't view when so."""
+    from .neighbors import describe
+
+    data = dict(DeviceSnmpSerializer(state).data)
+    data["neighbors"] = describe(state, request.user)
+    return data
+
+
 def _empty_snmp(device):
     return {
         "device": str(device.id), "profile": None, "profile_name": None,
@@ -2835,7 +2846,7 @@ def device_snmp_view(request, device_id):
         return err
     device, tenant = resolved
     state = stack_state(device, tenant)
-    data = _empty_snmp(device) if state is None else DeviceSnmpSerializer(state).data
+    data = _empty_snmp(device) if state is None else _snmp_data(request, state)
     # A stack member reads the stack owner's observation (#148).
     if state is not None and state.device_id and state.device_id != device.id:
         data["polled_via"] = {"id": str(state.device_id), "name": state.device.name}
@@ -2960,7 +2971,7 @@ def _snmp_poll(request, target, tenant):
         return Response({"detail": target.no_profile_detail()}, status=400)
     if reason == "no_target":
         return Response({"detail": target.no_target_detail()}, status=400)
-    return Response({**DeviceSnmpSerializer(state).data, "poll_outpost": None})
+    return Response({**_snmp_data(request, state), "poll_outpost": None})
 
 
 @extend_schema(
@@ -3017,7 +3028,7 @@ def vm_snmp_view(request, vm_id):
             "polled_at": None, "fdb_polled_at": None, "fdb_meta": {},
         }
     else:
-        data = DeviceSnmpSerializer(state).data
+        data = _snmp_data(request, state)
     data["poll_outpost"] = _poll_outpost_name(vm)
     return Response(data)
 
@@ -3331,39 +3342,6 @@ def snmp_topology_ghosts_view(request):
     return Response({"edges": ghost_edges(tenant, list(devices))})
 
 
-def _iface_for_discovered_name(devices, device_id, reported):
-    """Resolve a port name as an agent REPORTS it to the interface record.
-
-    An exact match is not enough: LLDP hands back whatever the neighbour's
-    firmware prints - "Port #1" for a port recorded as "Port 1",
-    "GigabitEthernet1/0/25" for "Gi1/0/25", different case or padding. So try,
-    in order: the exact name, the SNMP link name (which exists precisely to
-    tie a discovered name to a port), then a normalised comparison that
-    ignores case, whitespace and punctuation. Ambiguous normalised matches
-    are refused rather than guessed at.
-    """
-    if not device_id or not reported:
-        return None
-    base = Interface.objects.filter(
-        device__in=devices, device_id=device_id
-    ).select_related("device")
-    exact = base.filter(name=reported).first()
-    if exact is not None:
-        return exact
-    linked = base.filter(snmp_name__iexact=reported).first()
-    if linked is not None:
-        return linked
-
-    def squash(v: str) -> str:
-        return re.sub(r"[^a-z0-9/]+", "", (v or "").lower())
-
-    target = squash(reported)
-    if not target:
-        return None
-    hits = [i for i in base if squash(i.name) == target]
-    return hits[0] if len(hits) == 1 else None
-
-
 @extend_schema(
     summary="Turn an LLDP ghost link into a real Cable",
     tags=["monitoring"],
@@ -3407,12 +3385,8 @@ def materialize_cable_view(request):
         Device.objects.filter(tenant=tenant),
         request.user, tenant, "device", "view",
     )
-    local = _iface_for_discovered_name(
-        viewable_devices, d.get("source_device"), d.get("local_port")
-    )
-    remote = _iface_for_discovered_name(
-        viewable_devices, d.get("remote_device"), d.get("remote_port")
-    )
+    local = find_port(viewable_devices, d.get("source_device"), d.get("local_port"))
+    remote = find_port(viewable_devices, d.get("remote_device"), d.get("remote_port"))
     if local is None or remote is None:
         missing = []
         if local is None:

@@ -1656,8 +1656,8 @@ class FetchSnmpTests(SimpleTestCase):
         self.assertEqual(result["error"], "")
         self.assertEqual(result["data"]["sys_name"], "sw-acc-03")
         self.assertEqual(set(result), {
-            "data", "interfaces", "neighbors", "arp", "arp_meta", "fdb", "fdb_meta",
-            "reachable", "error",
+            "data", "interfaces", "neighbors", "neighbors_meta", "arp", "arp_meta", "fdb",
+            "fdb_meta", "reachable", "error",
         })
         self.assertEqual(result["arp_meta"], {"complete": True, "rows": 3, "error": ""})
         # Old FDB keys keep their meaning: a MAC and the ifIndex of an interface row.
@@ -1669,11 +1669,12 @@ class FetchSnmpTests(SimpleTestCase):
         self.assertEqual(rows_by(result["fdb"], *ROW_KEYS), SW_ACC_03_ROWS)
 
         neighbors = {n["remote_device"]: n for n in result["neighbors"]}
-        self.assertEqual(neighbors["SEP001B44113AB7"], {
+        old = {
             "local_port": "GigabitEthernet1/0/5", "remote_device": "SEP001B44113AB7",
             "remote_port": "SW PORT", "local_if_index": "10105",
             "remote_caps": ["bridge", "telephone"],
-        })
+        }
+        self.assertEqual({k: neighbors["SEP001B44113AB7"][k] for k in old}, old)
         self.assertEqual(
             (neighbors["sw-core-01"]["local_if_index"], neighbors["sw-core-01"]["remote_caps"]),
             ("10201", ["bridge", "router"]),
