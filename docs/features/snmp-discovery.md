@@ -683,7 +683,8 @@ everything (see [the interface form](../dcim/interfaces.md#add-an-interface)).
 The rules are evaluated when the table is read, from what the last poll
 stored and the current settings, so changing a setting applies without a
 re-poll. Every answer carries its reasons - *LLDP neighbour sw-core-01*,
-*6 MACs, above 4*, *Set on the interface*, *Aggregate*.
+*6 MACs, above 4*, *Set on the interface*, *Aggregate*. A neighbour that is a
+device you may not view reads *A device you can't view*.
 
 An uplink's MACs are still stored: the port shows a count and lists them on
 demand, each with where it really sits. An uplink is never a MAC's

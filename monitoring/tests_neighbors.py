@@ -29,7 +29,7 @@ from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
 from danbyte_checks import snmp_facts as sf
 
-from .models import DeviceSnmp, NetworkNeighbor
+from .models import DeviceSnmp, MacSighting, NetworkNeighbor
 from .neighbors import Facts, Matcher, record_neighbors, same_port
 from .snmp_poll import persist_snmp_result
 from .tests_mac_collector import FakeAgent, walk
@@ -449,6 +449,61 @@ class ListTests(Base):
         rows = self.client.get(f"/api/monitoring/devices/{self.sw.id}/snmp/").json()["neighbors"]
         self.assertEqual(rows[0]["matched_device"], {"id": str(d.id), "name": "core"})
         self.assertEqual((rows[0]["neighbor_id"], rows[1]["state"]), (str(n.id), "unknown"))
+
+
+class UplinkReasonTests(Base):
+    """An uplink's reason names the LLDP neighbour; not one out of sight."""
+
+    def setUp(self):
+        super().setUp()
+        learned = "02:00:00:00:00:01"
+        for name in ("secret-core", "core-a"):
+            port = 1 if name == "secret-core" else 2
+            self.device(name, site=self.b if port == 1 else self.a)
+            if port == 2:
+                Interface.objects.create(device=self.sw, name="Gi1/0/2")
+            MacSighting.objects.create(
+                tenant=self.tenant, polled_device=self.sw, device=self.sw,
+                interface=self.sw.interfaces.get(name=f"Gi1/0/{port}"), port_key=f"gi1/0/{port}",
+                port_name=f"Gi1/0/{port}", mac=learned[:-1] + str(port),
+                first_seen=timezone.now(), last_seen=timezone.now())
+        DeviceSnmp.objects.create(
+            tenant=self.tenant, device=self.sw, reachable=True, fdb_polled_at=timezone.now(),
+            fdb_meta={"complete": True}, mac_ports={
+                f"gi1/0/{port}": {"name": f"Gi1/0/{port}", "count": 1, "lldp": {
+                    "name": name, "caps": ["bridge"], "switch": True}}
+                for port, name in ((1, "secret-core.example.com"), (2, "core-a"))})
+        self.paths = [
+            f"/api/monitoring/devices/{self.sw.id}/macs/",
+            f"/api/monitoring/interfaces/{self.port.id}/macs/",
+            f"/api/macs/{learned}/",
+        ]
+
+    def test_the_name_only_shows_to_who_may_view_the_device(self):
+        for path in self.paths:
+            self.assertIn("secret-core", self.client.get(path).content.decode(), path)
+        self.login(self.limited(
+            self.a, macaddress=["view"], interface=["view"]))
+        for path in self.paths:
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200, path)
+            text = r.content.decode()
+            self.assertNotIn("secret", text, path)
+            self.assertIn("A device you can't view", text, path)
+        self.assertIn("LLDP neighbour core-a", self.client.get(self.paths[0]).content.decode())
+
+    def test_a_match_by_mac_hides_the_name_too(self):
+        """The switch knows it by a name no device in Danbyte has."""
+        d = Device.objects.get(name="secret-core")
+        d.name = "x9"
+        d.save()
+        NetworkNeighbor.objects.create(
+            tenant=self.tenant, polled_device=self.sw, device=self.sw, port_key="gi1/0/1",
+            remote_key=f"mac:{MAC}", name="secret-core.example.com", matched_device=d,
+            matched_by="mac", first_seen=timezone.now(), last_seen=timezone.now())
+        self.login(self.limited(self.a, macaddress=["view"], interface=["view"]))
+        for path in self.paths:
+            self.assertNotIn("secret", self.client.get(path).content.decode(), path)
 
 
 class MapTests(Base):

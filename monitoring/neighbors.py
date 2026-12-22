@@ -529,6 +529,46 @@ def describe(state, user) -> list[dict]:
     return out
 
 
+HIDDEN = "A device you can't view"
+
+
+def hidden_names(tenant, user, names) -> set[str]:
+    """Those of ``names``, neighbours a switch reported, that are a device
+    ``user`` may not view: by the row a poll kept, and by the name itself."""
+    from .mac_location import viewable_devices
+
+    names = {n for n in names if n}
+    scope = viewable_devices(tenant, user)
+    if scope is None or not names:
+        return set()
+    out = set(
+        NetworkNeighbor.objects.filter(
+            tenant=tenant, name__in=names, matched_device__isnull=False
+        ).exclude(matched_device_id__in=scope).values_list("name", flat=True)
+    )
+    facts = {n: Facts(name=n) for n in names - out}
+    matcher = Matcher(tenant, facts.values())
+    found = {n: matcher.match(f) for n, f in facts.items()}
+    ids = {i for m in found.values() for i in (m.candidates or (m.device_id,)) if i}
+    seen = {str(pk) for pk in Device.objects.filter(
+        tenant=tenant, pk__in=ids).filter(pk__in=scope).values_list("pk", flat=True)}
+    for n, m in found.items():
+        fits = {str(i) for i in (m.candidates or (m.device_id,)) if i}
+        if fits and not fits & seen:
+            out.add(n)
+    return out
+
+
+def hide_reasons(tenant, user, uplinks) -> None:
+    """Take the names of devices ``user`` may not view out of uplink payloads
+    (``{reasons: [{code: "lldp", neighbor}]}``), in place."""
+    reasons = [r for u in uplinks for r in u["reasons"] if r.get("code") == "lldp"]
+    hidden = hidden_names(tenant, user, {r.get("neighbor") for r in reasons})
+    for r in reasons:
+        if r.get("neighbor") in hidden:
+            r.update(text=HIDDEN, neighbor="")
+
+
 def keep_fresh(tenant) -> None:
     """:func:`rematch` for a page about to be read, at most twice a minute: a
     device added or renamed since the last poll must not still read as unknown."""
