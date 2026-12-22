@@ -107,11 +107,16 @@ export function ChangeSetLine() {
           }
         )
         // On live pages nothing changed: only stale for the next form. A
-        // page that shows the set is read again.
-        void qc.invalidateQueries({
-          refetchType: view ? "active" : "none",
-          predicate: isData,
-        })
+        // page that shows the set is read again - after the form has put the
+        // save's own answer in the cache, which counts nothing around it.
+        window.setTimeout(
+          () =>
+            void qc.invalidateQueries({
+              refetchType: view ? "active" : "none",
+              predicate: isData,
+            }),
+          view ? 50 : 0
+        )
         invalidateChangeSets(qc)
       },
       gone: () => void qc.invalidateQueries({ queryKey: ["change-set", id] }),
