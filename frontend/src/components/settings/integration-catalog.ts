@@ -34,6 +34,8 @@ export interface IntegrationCard {
   vendor?: string
   /** Every vendor named on the card, so the attribution line is complete. */
   names?: string[]
+  /** Not tried against the real product yet. */
+  preview?: boolean
   /** Where the connection itself is configured, when that is a page. */
   configure?: { to: string; label: string }
 }
@@ -156,6 +158,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     label: "Catalyst Center",
     vendor: "catalyst",
     names: ["catalyst"],
+    preview: true,
     info: "Reads over the Catalyst Center Intent API with a read-only account. Danbyte never writes to the controller.",
     description:
       "Import switches, routers, access points and their interfaces from Cisco Catalyst Center and review what changed.",

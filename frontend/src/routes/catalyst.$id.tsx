@@ -42,6 +42,7 @@ import type { KvRow } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { Badge } from "@/components/ui/badge"
+import { PreviewBadge } from "@/components/preview-badge"
 import { Button } from "@/components/ui/button"
 
 const OBJECT_TYPE = "integrations.catalystconnection"
@@ -210,6 +211,7 @@ export function CatalystConnectionDetail({
                 </Badge>
               )}
               <CatalystTestBadge conn={conn} />
+              <PreviewBadge product="Catalyst Center" />
             </>
           }
           subtitle={
