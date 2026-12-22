@@ -100,6 +100,7 @@ export function ConfigBundleForm({
         objectType: "api.configbundle",
         endpoint: "/api/config-bundles/",
         id: isEdit ? bundle.id : undefined,
+        base: bundle,
         payload,
       })
     },

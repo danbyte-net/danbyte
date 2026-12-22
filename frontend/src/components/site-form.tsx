@@ -231,6 +231,7 @@ export function SiteForm({
         objectType: "api.site",
         endpoint: "/api/sites/",
         id: isEdit ? site.id : undefined,
+        base: site,
         payload,
       })
       await bindingDrafts.commit()

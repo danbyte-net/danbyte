@@ -33,12 +33,17 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
 import { Loading } from "@/components/loading"
-import { useEffect } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { useMe } from "@/lib/use-me"
 import { useLoadStatusLabels } from "@/components/monitoring/status-palette"
 import { pageTitle, setTitleSuffix } from "@/lib/page-title"
 import { setUnauthorizedHandler } from "@/lib/api"
 import { PlanDetailsHost } from "@/components/planning/plan-details"
+import { EditConflictHost } from "@/components/edit-conflict-dialog"
+import { setObjectReloader } from "@/lib/edit-conflict"
+import { mayRefetch } from "@/lib/edit-hold"
+import { isAbout } from "@/lib/save-object"
+import { shareStructure } from "@/lib/query-versions"
 
 const queryClient = new QueryClient({
   // Any successful write can produce an audit entry, so invalidate the
@@ -53,6 +58,12 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
+      // Keeps the version of a refetched object with what the cache holds.
+      structuralSharing: shareStructure,
+      // Not the object somebody is typing into (lib/edit-hold.ts).
+      refetchOnMount: mayRefetch,
+      refetchOnWindowFocus: mayRefetch,
+      refetchOnReconnect: mayRefetch,
       // Don't retry on auth/permission failures - they won't fix themselves
       // with another fetch and they make every page sit on "Loading…" for
       // 6+ seconds. Other errors still get the default 3 retries.
@@ -160,6 +171,17 @@ function AppLayout() {
     document.title = pageTitle(null)
   }, [me.deployment_name])
 
+  // "Reload" on an edit conflict: forget the object, mount the page anew.
+  const [epoch, setEpoch] = useState(0)
+  useEffect(() => {
+    setObjectReloader((id) => {
+      queryClient.removeQueries({ predicate: (q) => isAbout(q.queryKey, id) })
+      setEpoch((n) => n + 1)
+      void queryClient.invalidateQueries()
+    })
+    return () => setObjectReloader(null)
+  }, [])
+
   // Swap the browser-tab icon to the admin's custom favicon when one is set
   // (Admin → Identity), else restore the shipped Danbyte defaults. Mirrors the
   // deployment-name → tab-title branding above. Only the `rel="icon"` links are
@@ -244,7 +266,9 @@ function AppLayout() {
                 {/* An integration's pages while it is switched off: an
                     empty state, not the API's 404 (#429). */}
                 <IntegrationGate pathname={pathname}>
-                  <Outlet />
+                  <Fragment key={epoch}>
+                    <Outlet />
+                  </Fragment>
                 </IntegrationGate>
               </ErrorBoundary>
             </div>
@@ -295,6 +319,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 {children}
                 <Toaster richColors closeButton />
                 <PlanDetailsHost />
+                <EditConflictHost />
                 <UpdatePrompt />
               </TooltipProvider>
             </QueryClientProvider>

@@ -14,6 +14,7 @@ import type {
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { DeployDialog } from "@/components/deploy-dialog"
 import type { DeployResult } from "@/components/deploy-dialog"
@@ -505,6 +506,7 @@ function DiskForm({
   onCancel: () => void
 }) {
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(disk, "/api/virtual-disks/")
   const saveObject = useSaveObject()
   const [key, setKey] = useState(disk?.key ?? "")
   const [name, setName] = useState(disk?.name ?? "")
@@ -532,6 +534,7 @@ function DiskForm({
         objectType: "api.virtualdisk",
         endpoint: "/api/virtual-disks/",
         id: disk?.id,
+        base: opened,
         payload,
       })
     },

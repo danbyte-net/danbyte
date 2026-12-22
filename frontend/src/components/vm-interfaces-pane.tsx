@@ -63,6 +63,7 @@ import {
 import { VlanBadge } from "@/components/cells/vlan-badge"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /** Field keys as an iface_change payload spells them. */
@@ -598,6 +599,7 @@ function VMInterfaceForm({
 }) {
   const isEdit = !!iface
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(iface, "/api/vm-interfaces/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(iface?.name ?? "")
@@ -667,6 +669,7 @@ function VMInterfaceForm({
         objectType: "api.vminterface",
         endpoint: "/api/vm-interfaces/",
         id: isEdit ? iface!.id : undefined,
+        base: opened,
         payload,
       })
     },

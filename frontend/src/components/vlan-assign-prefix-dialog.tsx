@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* prefix onto a VLAN (sets its `vlan`). Complements
@@ -73,7 +74,7 @@ export function VlanAssignPrefixDialog({
       toast.success(`Assigned ${saved.cidr} to ${vlanLabel}`)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       apiErrorToast(err)
     },
   })

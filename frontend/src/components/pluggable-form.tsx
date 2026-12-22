@@ -11,6 +11,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /** Lines of a textarea as a list: trimmed, blanks dropped. */
@@ -70,6 +71,7 @@ export function PluggableForm({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(part)
   const saveObject = useSaveObject()
   const [fits, setFits] = useState(part.fits.join("\n"))
   const [parts, setParts] = useState(part.parts.join("\n"))
@@ -89,6 +91,7 @@ export function PluggableForm({
         objectType: "api.accessorytype",
         endpoint: "/api/accessory-types/",
         id: part.id,
+        base: opened,
         payload: {
           fits: linesOf(fits).map((f) => f.toLowerCase()),
           parts: linesOf(parts),

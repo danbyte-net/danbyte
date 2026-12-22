@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api, type CheckStatus, type Silence, type TagOption } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { apiAll } from "@/lib/api-all"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { IpPicker } from "@/components/ip-picker"
@@ -42,6 +43,7 @@ export function SilenceForm({
 }) {
   const qc = useQueryClient()
   const isEdit = !!silence
+  const opened = useOpened(silence)
 
   const nowLocal = toLocalInput(new Date().toISOString())
   const plus1h = toLocalInput(new Date(Date.now() + 3600_000).toISOString())
@@ -98,10 +100,11 @@ export function SilenceForm({
         match_ip: ipId,
       }
       return isEdit
-        ? api(`/api/monitoring/silences/${silence!.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(body),
-          })
+        ? patchVersioned(
+            `/api/monitoring/silences/${silence!.id}/`,
+            body,
+            opened
+          )
         : api("/api/monitoring/silences/", {
             method: "POST",
             body: JSON.stringify(body),

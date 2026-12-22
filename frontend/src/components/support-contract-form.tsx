@@ -136,6 +136,7 @@ export function SupportContractForm({
         objectType: "api.supportcontract",
         endpoint: "/api/support-contracts/",
         id: isEdit ? contract.id : undefined,
+        base: contract,
         payload,
       })
     },

@@ -44,6 +44,7 @@ import { DataTable } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
 import { apiErrorToast } from "@/lib/api-toast"
 import { dash } from "@/components/cells/dash"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import {
   EMPTY_SERVICE_PORTS,
@@ -251,6 +252,7 @@ function ServiceTemplateForm({
   const qc = useQueryClient()
   const editing = !!service
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(service, "/api/device-type-services/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(service?.name ?? "")
@@ -323,6 +325,7 @@ function ServiceTemplateForm({
         objectType: "api.devicetypeservice",
         endpoint: "/api/device-type-services/",
         id: editing ? service!.id : undefined,
+        base: opened,
         payload,
       })
     },

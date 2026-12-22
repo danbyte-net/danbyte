@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import type {
   DependencyLineStyle,
@@ -45,6 +46,7 @@ export function DependencyMediumForm({
 }: DependencyMediumFormProps) {
   const isEdit = !!medium
   const qc = useQueryClient()
+  const opened = useOpened(medium)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError } = useFieldErrors()
 
@@ -71,6 +73,7 @@ export function DependencyMediumForm({
         objectType: "api.dependencymedium",
         endpoint: "/api/dependency-media/",
         id: medium?.id,
+        base: opened,
         payload,
       })
     },

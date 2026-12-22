@@ -253,6 +253,7 @@ export function DeviceTypeForm({
         objectType: "api.devicetype",
         endpoint: "/api/device-types/",
         id: isEdit ? deviceType!.id : undefined,
+        base: deviceType,
         payload,
       })
     },

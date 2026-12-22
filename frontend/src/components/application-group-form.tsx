@@ -69,6 +69,7 @@ export function ApplicationGroupForm({
         objectType: "api.applicationgroup",
         endpoint: "/api/application-groups/",
         id: group?.id,
+        base: group,
         payload: {
           name: name.trim(),
           slug: slug.trim() || slugify(name),

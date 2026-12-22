@@ -15,6 +15,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { SensitivityBadge } from "@/components/sensitivity-badge"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface SensitivityLabelFormProps {
@@ -38,6 +39,7 @@ export function SensitivityLabelForm({
   const isEdit = !!label
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(label)
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(label?.name ?? "")
@@ -61,6 +63,7 @@ export function SensitivityLabelForm({
         objectType: "api.sensitivitylabel",
         endpoint: "/api/sensitivity-labels/",
         id: label?.id,
+        base: opened,
         payload,
       })
     },

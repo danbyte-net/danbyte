@@ -76,6 +76,7 @@ export function ModuleTypeForm({
         objectType: "api.moduletype",
         endpoint: "/api/module-types/",
         id: isEdit ? moduleType!.id : undefined,
+        base: moduleType,
         payload,
       })
     },

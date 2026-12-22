@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input"
 import { TimePicker } from "@/components/ui/time-picker"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTimezoneOptions } from "@/lib/use-timezones"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { LEVELS, levelTone } from "@/components/monitoring/impact-levels"
 
@@ -118,6 +119,7 @@ export function MaintenanceEventForm({
 }) {
   const isEdit = !!event
   const qc = useQueryClient()
+  const opened = useOpened(event)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
@@ -193,6 +195,7 @@ export function MaintenanceEventForm({
         objectType: "monitoring.maintenanceevent",
         endpoint: "/api/monitoring/maintenance-events/",
         id: event?.id,
+        base: opened,
         payload: {
           kind,
           status_id: statusId,

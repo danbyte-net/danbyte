@@ -79,6 +79,7 @@ export function AggregateForm({
         objectType: "api.aggregate",
         endpoint: "/api/aggregates/",
         id: isEdit ? aggregate!.id : undefined,
+        base: aggregate,
         payload,
       })
     },

@@ -79,6 +79,7 @@ export function BFDProfileForm({
     endpoint: "/api/routing/bfd-profiles/",
     queryKey: "bfd-profiles",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -296,6 +297,7 @@ export function EthernetSegmentForm({
     endpoint: "/api/routing/ethernet-segments/",
     queryKey: "ethernet-segments",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -436,6 +438,7 @@ export function CommunityForm({
     endpoint: "/api/routing/communities/",
     queryKey: "communities",
     id: item?.id,
+    base: item,
     label: (v) => v.value,
     onSaved,
   })
@@ -538,6 +541,7 @@ export function RoutingKeychainForm({
     endpoint: "/api/routing/keychains/",
     queryKey: "routing-keychains",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -709,6 +713,7 @@ export function StaticRouteForm({
     endpoint: "/api/routing/static-routes/",
     queryKey: "static-routes",
     id: item?.id,
+    base: item,
     label: (v) => v.prefix,
     onSaved,
   })
@@ -1021,6 +1026,7 @@ export function PolicyRuleForm({
     endpoint: "/api/routing/ip-rules/",
     queryKey: "policy-rules",
     id: item?.id,
+    base: item,
     label: (v) => `Rule ${v.priority}`,
     onSaved,
   })
@@ -1258,6 +1264,7 @@ export function RPKICacheForm({
     endpoint: "/api/routing/rpki-caches/",
     queryKey: "rpki-caches",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -1435,6 +1442,7 @@ export function ROAForm({
     endpoint: "/api/routing/roas/",
     queryKey: "roas",
     id: item?.id,
+    base: item,
     label: (v) => `${v.prefix}-${v.max_length}`,
     onSaved,
   })

@@ -12,6 +12,7 @@ import type {
   Service,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
@@ -256,6 +257,7 @@ export function InstalledSoftwareDialog({
   | { parent?: undefined; application: { id: string } }
 )) {
   const isEdit = !!install
+  useRowVersion("/api/installed-software/", open ? install : null)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const [applicationId, setApplicationId] = useState<string | null>(null)
@@ -312,6 +314,7 @@ export function InstalledSoftwareDialog({
         objectType: "api.installedsoftware",
         endpoint: "/api/installed-software/",
         id: install?.id,
+        base: install,
         nameField: "version",
         payload: {
           application_id: applicationId,

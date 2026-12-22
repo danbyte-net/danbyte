@@ -248,6 +248,7 @@ export function PermissionForm({
         objectType: "auth_api.objectpermission",
         endpoint: "/api/object-permissions/",
         id: isEdit ? permission!.id : undefined,
+        base: permission,
         payload,
       })
     },

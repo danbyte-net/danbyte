@@ -43,6 +43,40 @@ export class ApiError extends Error {
   }
 }
 
+// ── Versions of what was read (#579) ───────────────────────────────────
+// The server versions every single object with an ETag. It is kept beside the
+// parsed body, so whatever a form was filled from can say which version that
+// was. Only the object itself carries it: a copy has none.
+const versions = new WeakMap<object, string>()
+/** Versions this tab's own writes left behind: no news to it. */
+const written = new Set<string>()
+
+/** The version `data` was read at, or null when it has none (a list row). */
+export function versionOf(data: unknown): string | null {
+  return typeof data === "object" && data !== null
+    ? (versions.get(data) ?? null)
+    : null
+}
+
+export function setVersion(data: unknown, version: string | null): void {
+  if (typeof data === "object" && data !== null && version)
+    // Compression turns the tag into a weak one; it is the same version.
+    versions.set(data, version.replace(/^W\//, ""))
+}
+
+export function wroteVersion(version: string): boolean {
+  return written.has(version)
+}
+
+function keepVersion(res: Response, data: unknown, isWrite: boolean): void {
+  const tag = (res.headers as Headers | undefined)?.get("ETag")
+  if (!tag) return
+  setVersion(data, tag)
+  if (!isWrite) return
+  written.add(tag.replace(/^W\//, ""))
+  if (written.size > 50) written.delete(written.values().next().value!)
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await apiStatus<T>(path, init)).data
 }
@@ -85,7 +119,9 @@ export async function apiStatus<T>(
   }
   if (!res.ok) throw await apiErrorOf(res, path)
   if (res.status === 204) return { data: undefined as T, status: res.status }
-  return { data: (await res.json()) as T, status: res.status }
+  const data = (await res.json()) as T
+  keepVersion(res, data, !!isMutation)
+  return { data, status: res.status }
 }
 
 // Large list pages (#452). The server lets one user have two pages above
@@ -14519,6 +14555,69 @@ export interface PresentUser {
   mode: PresenceMode
   since: number | null
   avatar?: UserAvatarInfo | null
+}
+
+/** Who else is on an object. `others` counts the people this reader may not
+ * see; the server says nothing else about them. */
+export interface PresencePayload {
+  present: PresentUser[]
+  others?: { count: number; editing: number }
+  /** The last save made while somebody else had the object open. */
+  saved?: {
+    at: number
+    version: string
+    you: boolean
+    by: { id: number; name: string; avatar?: UserAvatarInfo | null } | null
+  } | null
+}
+
+/** Who made a change: a person this reader may see, or `hidden`. */
+export type ChangeAuthor =
+  | {
+      id: number
+      name: string
+      avatar?: UserAvatarInfo | null
+      you: boolean
+      hidden?: undefined
+    }
+  | { hidden: true }
+
+export interface EditConflictField {
+  field: string
+  label: string
+  changed: "yours" | "theirs" | "both"
+  sent: boolean
+  /** Written by a sync or a check, not by a person. */
+  automatic?: boolean
+  changed_by?: ChangeAuthor | null
+  changed_at?: string | null
+  yours?: string
+  theirs?: string
+  /** The custom fields each side set, by name. */
+  yours_parts?: string[]
+  theirs_parts?: string[]
+  /** Tags, links and custom fields: both people's changes in one value. */
+  merged?: unknown
+  /** Custom fields both set to different values. */
+  items?: {
+    key: string
+    label: string
+    yours: string
+    theirs: string
+    theirs_value: unknown
+  }[]
+}
+
+/** The body of a 412: the object changed since the version that was sent. */
+export interface EditConflictBody {
+  detail: string
+  code: "edit_conflict"
+  changed_by: ChangeAuthor | null
+  changed_at: string | null
+  comparable: boolean
+  version: string
+  fields: EditConflictField[]
+  current: Record<string, unknown>
 }
 
 // ---- Background jobs (RQ queue admin) -------------------------------------

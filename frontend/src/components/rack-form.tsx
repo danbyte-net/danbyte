@@ -266,6 +266,7 @@ export function RackForm({
         objectType: "api.rack",
         endpoint: "/api/racks/",
         id: isEdit ? rack!.id : undefined,
+        base: rack,
         payload,
       })
     },

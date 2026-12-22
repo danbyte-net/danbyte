@@ -62,7 +62,9 @@ export function ProviderForm({
   const [supportContract, setSupportContract] = useState(
     provider?.support_contract ?? ""
   )
-  const [supportPhone, setSupportPhone] = useState(provider?.support_phone ?? "")
+  const [supportPhone, setSupportPhone] = useState(
+    provider?.support_phone ?? ""
+  )
   const [managerId, setManagerId] = useState<string | null>(
     provider?.account_manager?.id ?? null
   )
@@ -137,6 +139,7 @@ export function ProviderForm({
         objectType: "api.provider",
         endpoint: "/api/providers/",
         id: isEdit ? provider!.id : undefined,
+        base: provider,
         payload,
       })
     },
@@ -163,85 +166,85 @@ export function ProviderForm({
     >
       <FormColumns>
         <FormColumn>
-      <FormSection title="Provider" card>
-        <div className="grid gap-3 @md:grid-cols-2">
-          <FormText
-            label="Name"
-            required
-            autoFocus={!isEdit}
-            value={name}
-            onChange={onNameChange}
-            error={fieldErrors.name}
-          />
-          <FormText
-            label="Slug"
-            hint="URL-safe id"
-            value={slug}
-            onChange={(v) => {
-              setSlugDirty(true)
-              setSlug(slugify(v))
-            }}
-            mono
-            error={fieldErrors.slug}
-          />
-        </div>
-        <FormText
-          label="Account"
-          hint="optional"
-          value={account}
-          onChange={setAccount}
-          error={fieldErrors.account}
-        />
-        <FormColor
-          label="Color"
-          info="Paints its provider networks on the maps."
-          value={color}
-          onChange={setColor}
-          error={fieldErrors.color}
-        />
-      </FormSection>
+          <FormSection title="Provider" card>
+            <div className="grid gap-3 @md:grid-cols-2">
+              <FormText
+                label="Name"
+                required
+                autoFocus={!isEdit}
+                value={name}
+                onChange={onNameChange}
+                error={fieldErrors.name}
+              />
+              <FormText
+                label="Slug"
+                hint="URL-safe id"
+                value={slug}
+                onChange={(v) => {
+                  setSlugDirty(true)
+                  setSlug(slugify(v))
+                }}
+                mono
+                error={fieldErrors.slug}
+              />
+            </div>
+            <FormText
+              label="Account"
+              hint="optional"
+              value={account}
+              onChange={setAccount}
+              error={fieldErrors.account}
+            />
+            <FormColor
+              label="Color"
+              info="Paints its provider networks on the maps."
+              value={color}
+              onChange={setColor}
+              error={fieldErrors.color}
+            />
+          </FormSection>
 
-      <FormSection title="Support" card>
-        <div className="grid gap-3 @md:grid-cols-2">
-          <FormText
-            label="NOC email"
-            type="email"
-            value={nocEmail}
-            onChange={setNocEmail}
-            error={fieldErrors.noc_email}
-          />
-          <FormText
-            label="NOC phone"
-            value={nocPhone}
-            onChange={setNocPhone}
-            error={fieldErrors.noc_phone}
-          />
-        </div>
-        <div className="grid gap-3 @md:grid-cols-2">
-          <FormText
-            label="Support contract"
-            hint="quoted when opening a case"
-            value={supportContract}
-            onChange={setSupportContract}
-            error={fieldErrors.support_contract}
-          />
-          <FormText
-            label="Support phone"
-            hint="optional"
-            value={supportPhone}
-            onChange={setSupportPhone}
-            error={fieldErrors.support_phone}
-          />
-        </div>
-        <FormText
-          label="Portal URL"
-          type="url"
-          placeholder="https://…"
-          value={portalUrl}
-          onChange={setPortalUrl}
-          error={fieldErrors.portal_url}
-        />
-      </FormSection>
+          <FormSection title="Support" card>
+            <div className="grid gap-3 @md:grid-cols-2">
+              <FormText
+                label="NOC email"
+                type="email"
+                value={nocEmail}
+                onChange={setNocEmail}
+                error={fieldErrors.noc_email}
+              />
+              <FormText
+                label="NOC phone"
+                value={nocPhone}
+                onChange={setNocPhone}
+                error={fieldErrors.noc_phone}
+              />
+            </div>
+            <div className="grid gap-3 @md:grid-cols-2">
+              <FormText
+                label="Support contract"
+                hint="quoted when opening a case"
+                value={supportContract}
+                onChange={setSupportContract}
+                error={fieldErrors.support_contract}
+              />
+              <FormText
+                label="Support phone"
+                hint="optional"
+                value={supportPhone}
+                onChange={setSupportPhone}
+                error={fieldErrors.support_phone}
+              />
+            </div>
+            <FormText
+              label="Portal URL"
+              type="url"
+              placeholder="https://…"
+              value={portalUrl}
+              onChange={setPortalUrl}
+              error={fieldErrors.portal_url}
+            />
+          </FormSection>
         </FormColumn>
 
         <FormColumn>
@@ -284,27 +287,27 @@ export function ProviderForm({
             />
           </FormSection>
 
-      <FormSection title="Notes" card>
-        <FormTextarea
-          label="Comments"
-          value={comments}
-          onChange={setComments}
-          error={fieldErrors.comments}
-        />
-      </FormSection>
+          <FormSection title="Notes" card>
+            <FormTextarea
+              label="Comments"
+              value={comments}
+              onChange={setComments}
+              error={fieldErrors.comments}
+            />
+          </FormSection>
 
-      <FormTags
-        label="Tags"
-        value={tagIds}
-        onChange={setTagIds}
-        error={fieldErrors.tag_ids}
-      />
+          <FormTags
+            label="Tags"
+            value={tagIds}
+            onChange={setTagIds}
+            error={fieldErrors.tag_ids}
+          />
 
-      <CustomFieldInputs
-        model="provider"
-        value={customFields}
-        onChange={setCustomFields}
-      />
+          <CustomFieldInputs
+            model="provider"
+            value={customFields}
+            onChange={setCustomFields}
+          />
         </FormColumn>
       </FormColumns>
 

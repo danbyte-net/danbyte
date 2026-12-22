@@ -77,6 +77,7 @@ import {
   MoveMembersButton,
 } from "@/components/type-copies"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export const Route = createFileRoute("/module-types/$id")({
@@ -731,6 +732,7 @@ function ModulePowerPortTemplateDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/module-power-port-templates/", open ? template : null)
   const saveObject = useSaveObject()
   const choices = useDcimChoices()
   const [name, setName] = useState("")
@@ -767,6 +769,7 @@ function ModulePowerPortTemplateDialog({
           objectType: "api.modulepowerporttemplate",
           endpoint: "/api/module-power-port-templates/",
           id: template?.id,
+          base: template,
           payload: { ...payload, name: n },
         })
       if (editing) {
@@ -874,6 +877,7 @@ function ModuleInterfaceTemplateDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/module-interface-templates/", open ? template : null)
   const saveObject = useSaveObject()
   const choices = useDcimChoices()
   const [name, setName] = useState("")
@@ -905,6 +909,7 @@ function ModuleInterfaceTemplateDialog({
           objectType: "api.moduleinterfacetemplate",
           endpoint: "/api/module-interface-templates/",
           id: editing ? template!.id : undefined,
+          base: template,
           payload: { ...payload, name: n },
         })
       if (editing) {

@@ -32,6 +32,7 @@ import {
 import { CheckStatusBadge } from "@/components/monitoring/status-badge"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { IdMultiSelect } from "@/components/cells/id-multi-select"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useTimezoneOptions } from "@/lib/use-timezones"
 
@@ -89,6 +90,7 @@ function ConnectionForm({
 }) {
   const isEdit = !!connection
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(connection, "/api/zabbix/connections/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(connection?.name ?? "")
@@ -214,6 +216,7 @@ function ConnectionForm({
         objectType: "zabbix.zabbixconnection",
         endpoint: "/api/zabbix/connections/",
         id: isEdit ? connection.id : undefined,
+        base: opened,
         payload: {
           name: name.trim(),
           url: url.trim(),

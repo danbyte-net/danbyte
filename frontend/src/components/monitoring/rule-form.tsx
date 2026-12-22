@@ -9,6 +9,7 @@ import {
   type CheckStatus,
   type TagOption,
 } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import { apiAll } from "@/lib/api-all"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { Badge } from "@/components/ui/badge"
@@ -59,6 +60,7 @@ export function RuleForm({
 }) {
   const qc = useQueryClient()
   const isEdit = !!rule
+  const opened = useOpened(rule)
 
   const [name, setName] = useState(rule?.name ?? "")
   const [severity, setSeverity] = useState<AlertSeverity>(
@@ -111,10 +113,11 @@ export function RuleForm({
         match_prefix: prefixId,
       }
       return isEdit
-        ? api(`/api/monitoring/alert-rules/${rule!.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(body),
-          })
+        ? patchVersioned(
+            `/api/monitoring/alert-rules/${rule!.id}/`,
+            body,
+            opened
+          )
         : api("/api/monitoring/alert-rules/", {
             method: "POST",
             body: JSON.stringify(body),

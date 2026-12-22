@@ -18,6 +18,7 @@ import {
 import { NameRangeHint } from "@/components/name-range-hint"
 import { createEach, expandNameRange } from "@/lib/name-range"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 
 export interface PowerPortDialogProps {
@@ -39,6 +40,7 @@ export function PowerPortDialog({
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const choices = useDcimChoices()
+  useRowVersion("/api/power-ports/", open ? port : null)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
 
@@ -77,6 +79,7 @@ export function PowerPortDialog({
           objectType: "api.powerport",
           endpoint: "/api/power-ports/",
           id: port!.id,
+          base: port,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "PSU[1-2]" adds both inlets. In

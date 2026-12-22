@@ -57,8 +57,6 @@ function EditDevicePage() {
   return (
     <EditPageShell
       wide
-      presenceType="device"
-      presenceId={id}
       crumbs={[
         { label: "Devices", to: "/devices" },
         q.data

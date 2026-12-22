@@ -50,6 +50,7 @@ import { QueryError } from "@/components/query-error"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
 import { invalidatePortCounts } from "@/lib/port-utilization"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { moduleTypePicks } from "@/lib/module-suggestions"
 import {
@@ -373,6 +374,7 @@ export function InstallModuleDialog({
   const [adoptable, setAdoptable] = useState<string[]>([])
   const [adopt, setAdopt] = useState(false)
   const existing = mode === "install" ? null : seated
+  useRowVersion("/api/modules/", existing)
   // A new module, or one kept in stock (docs/dcim/stock.md) - installed
   // with its serial and history.
   const [source, setSource] = useState<"new" | "stock">("new")
@@ -461,6 +463,7 @@ export function InstallModuleDialog({
           objectType: "api.module",
           endpoint: "/api/modules/",
           id: existing.id,
+          base: existing,
           payload: body,
         })
       }

@@ -1,4 +1,7 @@
-import { type PresentUser } from "@/lib/api"
+import { UserRound, UsersRound } from "lucide-react"
+
+import type { PresenceMode, PresencePayload, PresentUser } from "@/lib/api"
+import { useDateFormat } from "@/lib/datetime"
 import { UserAvatar } from "@/components/user-avatar"
 import {
   Tooltip,
@@ -7,66 +10,123 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-// A discreet "who else is here" row for the global top bar. Overlapping
-// initial-pucks; an editing user gets a brand-colored ring and the label turns
-// brand with a live pulsing dot, so "someone is changing this" catches the eye
-// without leaning on an off-palette warning color or a decorative icon.
-// Renders nothing when you're alone.
+const SHOWN = 3
+
+/** The ring says what they do: grey looks, amber edits. */
+const RING: Record<PresenceMode, string> = {
+  viewing: "ring-zinc-300 dark:ring-zinc-600",
+  editing: "ring-amber-500",
+}
+const ringed = (mode: PresenceMode) =>
+  cn("ring-2 ring-offset-1 ring-offset-background", RING[mode])
+
+// Who else has this object open, in the global top bar: their pictures and
+// nothing more. Renders nothing when you're alone.
 export function PresenceBar({
-  present,
+  here,
   className,
 }: {
-  present: PresentUser[]
+  here: PresencePayload
   className?: string
 }) {
-  if (present.length === 0) return null
-  const editing = present.filter((p) => p.mode === "editing")
-  const isEditing = editing.length > 0
-  const label = isEditing
-    ? `${editing[0].name}${editing.length > 1 ? ` +${editing.length - 1}` : ""} editing`
-    : `${present.length} viewing`
+  const { formatTime } = useDateFormat()
+  const { present } = here
+  const hidden = here.others ?? { count: 0, editing: 0 }
+  if (present.length === 0 && hidden.count === 0) return null
+
+  const says = (p: PresentUser) =>
+    `${p.name} is ${p.mode}` +
+    (p.since
+      ? `, since ${formatTime(new Date(p.since * 1000).toISOString())}`
+      : "")
+  const rest = present.slice(SHOWN)
 
   return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <div className="flex -space-x-1.5">
-        {present.slice(0, 5).map((p) => (
-          <Tooltip key={p.user_id}>
-            <TooltipTrigger asChild>
-              <span className="inline-flex">
-                <UserAvatar
-                  name={p.name}
-                  avatar={p.avatar}
-                  id={p.user_id}
-                  className={cn(
-                    "ring-2 ring-background",
-                    p.mode === "editing" && "ring-primary"
-                  )}
-                />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" variant="panel">
-              <span className="font-medium">{p.name}</span>
-              <span className="text-muted-foreground">
-                {" "}
-                · {p.mode === "editing" ? "editing - form open" : "viewing"}
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        ))}
-        {present.length > 5 && (
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-[9px] font-medium text-muted-foreground ring-2 ring-background">
-            +{present.length - 5}
+    <div className={cn("flex items-center gap-2 px-0.5", className)}>
+      {present.slice(0, SHOWN).map((p) => (
+        <Face key={p.user_id} says={[says(p)]}>
+          <UserAvatar
+            name={p.name}
+            avatar={p.avatar}
+            id={p.user_id}
+            className={ringed(p.mode)}
+          />
+        </Face>
+      ))}
+      {rest.length > 0 && (
+        <Face says={rest.map(says)}>
+          <span
+            className={cn(
+              "flex size-6 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground",
+              ringed(
+                rest.some((p) => p.mode === "editing") ? "editing" : "viewing"
+              )
+            )}
+          >
+            +{rest.length}
           </span>
-        )}
-      </div>
-      <span
-        className={cn(
-          "flex items-center gap-1.5 text-[11px] whitespace-nowrap",
-          isEditing ? "font-medium text-primary" : "text-muted-foreground"
-        )}
-      >
-        {label}
-      </span>
+        </Face>
+      )}
+      {hidden.count > 0 && (
+        <Face says={[hiddenSays(hidden)]}>
+          <span
+            className={cn(
+              "flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-full bg-muted text-muted-foreground",
+              hidden.count > 1 && "px-1.5",
+              ringed(hidden.editing > 0 ? "editing" : "viewing")
+            )}
+          >
+            {hidden.count > 1 ? (
+              <>
+                <UsersRound className="size-3.5" />
+                <span className="text-[10px] font-medium">{hidden.count}</span>
+              </>
+            ) : (
+              <UserRound className="size-3.5" />
+            )}
+          </span>
+        </Face>
+      )}
     </div>
+  )
+}
+
+export function hiddenSays({
+  count,
+  editing,
+}: {
+  count: number
+  editing: number
+}): string {
+  if (count === 1) return `Another user is ${editing ? "editing" : "viewing"}`
+  if (editing === 0) return `${count} other users are viewing`
+  if (editing === count) return `${count} other users are editing`
+  return `${count} other users, ${editing} editing`
+}
+
+function Face({
+  says,
+  children,
+}: {
+  says: string[]
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className="inline-flex rounded-full"
+          role="img"
+          aria-label={says.join("; ")}
+        >
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {says.map((s) => (
+          <p key={s}>{s}</p>
+        ))}
+      </TooltipContent>
+    </Tooltip>
   )
 }

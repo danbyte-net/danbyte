@@ -94,6 +94,7 @@ export function VrfForm({ vrf, clone, onSaved, onCancel }: VrfFormProps) {
         objectType: "api.vrf",
         endpoint: "/api/vrfs/",
         id: isEdit ? vrf!.id : undefined,
+        base: vrf,
         payload,
       })
     },

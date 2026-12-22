@@ -65,6 +65,7 @@ export function ContactRoleForm({
         objectType: "api.contactrole",
         endpoint: "/api/contact-roles/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

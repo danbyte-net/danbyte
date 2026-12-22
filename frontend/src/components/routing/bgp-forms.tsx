@@ -537,6 +537,7 @@ export function BGPPeerGroupForm({
     endpoint: "/api/routing/bgp-peer-groups/",
     queryKey: "bgp-peer-groups",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -717,6 +718,7 @@ export function BGPInstanceForm({
     endpoint: "/api/routing/bgp-instances/",
     queryKey: "bgp-instances",
     id: item?.id,
+    base: item,
     label: (v) => `AS${v.asn.asn} on ${ownerName(v)}`,
     onSaved,
   })
@@ -999,6 +1001,7 @@ export function BGPAddressFamilyForm({
     endpoint: "/api/routing/bgp-address-families/",
     queryKey: "bgp-instances",
     id: item?.id,
+    base: item,
     label: (v) => v.afi_safi,
     onSaved,
   })
@@ -1269,6 +1272,7 @@ export function BGPSessionForm({
     endpoint: "/api/routing/bgp-sessions/",
     queryKey: "bgp-sessions",
     id: item?.id,
+    base: item,
     label: (v) => v.remote_address || portOf(v)?.name || v.name,
     onSaved,
   })

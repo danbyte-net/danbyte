@@ -6,7 +6,8 @@ import { api } from "@/lib/api"
 import type { Device, Station, StationWritePayload, TagOption } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { invalidateStationViews } from "@/lib/stations"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { HiddenControllerField } from "@/components/hidden-controller"
@@ -129,6 +130,7 @@ export function StationForm({
         objectType: "api.station",
         endpoint: "/api/stations/",
         id: isEdit ? item.id : undefined,
+        base: item,
         payload,
       })
     },
@@ -138,7 +140,7 @@ export function StationForm({
       onSaved(saved)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

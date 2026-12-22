@@ -9,6 +9,7 @@ import {
   ioFieldLabels,
   nextIoNumber,
 } from "@/lib/io-systems"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { DevicePicker } from "@/components/device-picker"
 import { FormFooter, FormText, useFieldErrors } from "@/components/forms"
@@ -38,6 +39,7 @@ export function IoDeviceDialog({
   onClose: () => void
 }) {
   const qc = useQueryClient()
+  const opened = useOpened(item, "/api/io-devices/")
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const labels = ioFieldLabels(system.protocol)
@@ -77,6 +79,7 @@ export function IoDeviceDialog({
         objectType: "api.iodevice",
         endpoint: "/api/io-devices/",
         id: item?.id,
+        base: opened,
         payload,
       })
     },

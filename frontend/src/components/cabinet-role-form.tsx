@@ -71,6 +71,7 @@ export function CabinetRoleForm({
         objectType: "api.cabinetrole",
         endpoint: "/api/cabinet-roles/",
         id: role?.id,
+        base: role,
         payload,
       })
     },

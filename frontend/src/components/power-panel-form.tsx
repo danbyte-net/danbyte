@@ -87,6 +87,7 @@ export function PowerPanelForm({
         objectType: "api.powerpanel",
         endpoint: "/api/power-panels/",
         id: isEdit ? panel!.id : undefined,
+        base: panel,
         payload,
       })
     },

@@ -233,6 +233,7 @@ export function CableForm({
         objectType: "api.cable",
         endpoint: "/api/cables/",
         id: isEdit ? cable!.id : undefined,
+        base: cable,
         payload,
       })
     },

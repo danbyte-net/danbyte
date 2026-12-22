@@ -49,6 +49,7 @@ a lot of data fast - typography and spacing serve that, not decoration.
 - **Mono font**: for every IP, CIDR, MAC, serial, ID, UUID, custom-field key.
 - **Tabular nums**: on every counter, percentage, timestamp.
 - **Radii**: `rounded-md` and `rounded-lg` only. `rounded-full` for presence/health dots and avatars.
+- **Presence ring**: an avatar in the top bar wears a ring, grey (`ring-zinc-300`/`-600`) while its person views and `ring-amber-500` while they edit; the tooltip says it in words.
 - **Statuses are pills, never dots.** A status renders as its `ColorBadge` pill everywhere it appears - table cells, dropdown options, the selected value of a select. A colored dot beside a plain name is not an acceptable compact form of a status.
 - **Hardware LEDs are not status dots.** A device's own status lights - drawn
   on its 3D model or over its rack-face image (`LedOverlay`,

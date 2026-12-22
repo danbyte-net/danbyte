@@ -80,6 +80,7 @@ export function VlanGroupForm({
         objectType: "api.vlangroup",
         endpoint: "/api/vlan-groups/",
         id: isEdit ? group!.id : undefined,
+        base: group,
         payload,
       })
     },
