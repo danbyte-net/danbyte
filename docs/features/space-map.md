@@ -56,7 +56,8 @@ A thin line runs along the top of everything in a prefix: in the colour of its
   than 24 prefixes on the map, only the outermost are named there, and small
   neighbours with the same role share one name (*OT 7 prefixes*); point at it
   for the list.
-- **Grid** names the role on the first chip of its block in each row.
+- **Grid** writes a prefix's role and description over its address. For the
+  space inside, it names the role on the first chip of its block in each row.
 
 The roles on screen follow the legend. Without roles the map works the same,
 in grey.

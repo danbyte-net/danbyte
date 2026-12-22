@@ -797,4 +797,43 @@ describe("SpaceMap", () => {
     expect(parseFloat(servers.style.width)).toBeGreaterThan(490)
     screen.getByRole("button", { name: "10.0.2.0/30, Prefix" })
   })
+
+  it("names a prefix over its address in the grid", async () => {
+    const cells = Array.from({ length: 8 }, (_, i) =>
+      cell({ cidr: `10.0.${i}.0/24` })
+    )
+    cells[1] = cell({
+      cidr: "10.0.1.0/24",
+      state: "full",
+      used: true,
+      exact: true,
+      overlap_with: ["10.0.1.0/24"],
+      prefix_id: "s",
+      name: "Servers",
+    })
+    cells[2] = { ...cells[1], cidr: "10.0.2.0/24", prefix_id: "m", name: "" }
+    cells[2] = { ...cells[2], label: "m", role: "r" }
+    const data = map("10.0.0.0/21", cells, 24)
+    data.roles = { r: { id: "r", name: "Management", color: "#7c3aed" } }
+    data.labels = {
+      m: {
+        cidr: "10.0.2.0/24",
+        role: "r",
+        description: "Switches",
+        prefixes: 0,
+        empty: true,
+      },
+    }
+    apiMock.mockResolvedValue(data)
+    prefs.values = {}
+    renderMap("10.0.0.0/21")
+    const servers = await screen.findByRole("button", { name: /^10\.0\.1\.0/ })
+    expect(servers.textContent).toBe("Servers10.0.1.0/24")
+    expect(
+      screen.getByRole("button", { name: /^10\.0\.2\.0/ }).textContent
+    ).toBe("Management · Switches10.0.2.0/24")
+    expect(
+      screen.getByRole("button", { name: /^10\.0\.3\.0/ }).textContent
+    ).toBe("10.0.3.0/24")
+  })
 })

@@ -309,6 +309,11 @@ export function SpaceMap({
                     key={cell.cidr}
                     cell={cell}
                     marks={marks}
+                    title={
+                      layout === "grid" && rowColumns(layout, row.count) === 8
+                        ? cellTitle(cell, marks)
+                        : null
+                    }
                     name={cellName(
                       cell,
                       row.cells[i - 1],
@@ -865,12 +870,14 @@ function CellFace({
   fit,
   marks,
   name,
+  title,
 }: {
   cell: SpaceMapCell
   kind: SpaceMapCellKind
   fit: CellFit
   marks: Marks
   name: string | null
+  title: string | null
 }) {
   const role = cell.role ? marks.roles[cell.role] : undefined
   const roleSpans = (cell.role_spans ?? []).filter((s) => s[2] in marks.roles)
@@ -953,14 +960,24 @@ function CellFace({
             style={spanStyle(span)}
           />
         ))}
-      {fit !== "bare" && (
-        <span className="relative">
-          {name && (
-            <span className="mr-1.5 font-sans text-foreground">{name}</span>
-          )}
-          {cell.cidr}
-        </span>
-      )}
+      {fit !== "bare" &&
+        (title ? (
+          <span className="relative block leading-4">
+            <span className="block truncate font-sans text-xs text-foreground">
+              {title}
+            </span>
+            <span className="block font-normal text-foreground/75">
+              {cell.cidr}
+            </span>
+          </span>
+        ) : (
+          <span className="relative">
+            {name && (
+              <span className="mr-1.5 font-sans text-foreground">{name}</span>
+            )}
+            {cell.cidr}
+          </span>
+        ))}
       {cell.dirty && fit !== "bare" && (
         <span className="num absolute top-[2px] right-[3px] inline-flex h-[10px] min-w-[10px] items-center justify-center px-[2px] text-[8px] leading-none font-semibold text-emerald-700/70 dark:text-emerald-300/70">
           {cell.ip_count}
@@ -979,6 +996,7 @@ function Cell({
   fit,
   marks,
   name,
+  title,
   actions,
   onZoom,
   focused = false,
@@ -991,6 +1009,8 @@ function Cell({
   marks: Marks
   /** Shown before the CIDR: what the prefix is, or whose space this is. */
   name: string | null
+  /** A prefix's name on a line of its own, over the CIDR. */
+  title: string | null
   actions: SpaceMapAction[]
   onZoom: () => void
   /** The page's own prefix ("self": outlined, and "Open" returns to it), or
@@ -1025,7 +1045,14 @@ function Cell({
     "data-prefix": cell.exact ? cell.prefix_id : undefined,
   }
   const face = (
-    <CellFace cell={cell} kind={kind} fit={fit} marks={marks} name={name} />
+    <CellFace
+      cell={cell}
+      kind={kind}
+      fit={fit}
+      marks={marks}
+      name={name}
+      title={title}
+    />
   )
   const run = (action: SpaceMapAction) => {
     if (action.kind === "zoom") onZoom()
@@ -1229,6 +1256,26 @@ function cellName(
   if (!name || !width) return null
   const room = (width - (columns - 1) * 4) / columns - cell.cidr.length * 6.8
   return room >= name.length * 7 + 34 ? name : null
+}
+
+/** What a prefix's own chip says over its CIDR in the narrow grid chips: its
+ * role and description, cut where the chip ends - the tooltip has it whole. */
+function cellTitle(
+  cell: SpaceMapCell,
+  { roles, labels }: Marks
+): string | null {
+  if (!cell.exact) return null
+  const own = !!cell.label && cell.label === cell.prefix_id
+  const parts = own
+    ? [
+        cell.role && cell.role in roles ? roles[cell.role].name : "",
+        cell.label && cell.label in labels
+          ? labels[cell.label].description
+          : "",
+      ]
+    : [cell.name]
+  if (cell.closed) parts.unshift(CLOSED[cell.closed])
+  return parts.filter(Boolean).join(" · ") || null
 }
 
 /** Role pills, each role once. */
