@@ -70,12 +70,12 @@ class MergeRunTests(_Sets):
         run_id = self.start(token)
         real = engine._run_all
 
-        def cancelled(run, cs, deadline, tick=None):
+        def cancelled(run, cs, deadline, watch=None, tick=None):
             def stop(n):
                 if n == 3:
                     raise runs._Cancelled
                 tick(n)
-            return real(run, cs, deadline, stop)
+            return real(run, cs, deadline, watch, stop)
 
         with mock.patch.object(engine, "_run_all", cancelled):
             self.assertEqual(runs.work(run_id), "cancelled")
@@ -98,8 +98,16 @@ class MergeRunTests(_Sets):
         self.assertEqual(runs.work(run_id), "done")
         self.assertEqual(Site.objects.filter(name="Utrecht").count(), 1)
 
+    def test_a_missing_approval_stops_it(self):
+        self.office()
+        run_id = self.start()
+        with mock.patch("planning.approval.required", return_value=True):
+            self.assertEqual(runs.work(run_id), "stopped")
+        self.assertTrue(self.run_of(run_id)["detail"])
+        self.assertFalse(Site.objects.filter(name="Utrecht").exists())
+
     def test_a_right_taken_away_stops_it(self):
-        user = self.member("ann", ["changeset", "site"], ["view", "add", "change"])
+        user = self.member("ann", ["changeset", "site"], ["view", "add", "change", "merge"])
         self.as_user(user)
         self.set = self._new_set("Mine")
         for n in range(3):
