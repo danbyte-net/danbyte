@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
+import { quantumSafetyColumn } from "@/components/cells/quantum-safety-cell"
 import { tagsColumn } from "@/components/cells/tag-list"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
@@ -26,6 +27,7 @@ export type TunnelColumnId =
   | "encapsulation"
   | "group"
   | "profile"
+  | "quantum_safety"
   | "tunnel_id"
   | "description"
   | "tags"
@@ -37,6 +39,7 @@ const CANONICAL_ORDER: TunnelColumnId[] = [
   "encapsulation",
   "group",
   "profile",
+  "quantum_safety",
   "tunnel_id",
   "description",
   "tags",
@@ -176,6 +179,7 @@ export function buildTunnelColumns<T extends Tunnel = Tunnel>(
         },
       },
     }),
+    quantum_safety: () => quantumSafetyColumn<T>(),
     tunnel_id: () => ({
       id: "tunnel_id",
       accessorKey: "tunnel_id",

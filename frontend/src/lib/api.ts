@@ -14050,6 +14050,31 @@ export type IPSecEncryption =
 export type IPSecAuth =
   "hmac-sha1" | "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-md5"
 
+/** An additional key exchange (RFC 9370), named as the API names it. */
+export type AdditionalKeyExchange = "ml-kem-512" | "ml-kem-768" | "ml-kem-1024"
+export type KeyPolicy = "required" | "optional"
+
+/** One row of `/api/ipsec-profiles/key-exchanges/`. */
+export interface KeyExchangeMethod {
+  number: number
+  name: string
+  /** "20 - NIST P-384" */
+  label: string
+  judgement: "weak" | "fine" | "quantum_safe"
+  /** Its name in `additional_key_exchanges`; empty when it can't go there. */
+  additional: string
+}
+
+export type QuantumSafetyValue =
+  "quantum_safe" | "may_fall_back" | "classical" | "unknown"
+
+/** The key exchange a profile documents, worked out on read (#583). */
+export interface QuantumSafety {
+  value: QuantumSafetyValue
+  label: string
+  reason: string
+}
+
 export interface IPSecProfileOption {
   id: string
   name: string
@@ -14066,8 +14091,31 @@ export interface IPSecProfile {
   authentication: IPSecAuth
   authentication_display: string
   dh_group: number
+  dh_group_display: string
+  /** Empty for a number that isn't on the list. */
+  dh_group_judgement: KeyExchangeMethod["judgement"] | ""
   pfs_group: number | null
+  pfs_group_display: string
+  pfs_group_judgement: KeyExchangeMethod["judgement"] | ""
   sa_lifetime: number | null
+  /** The IPsec (phase 2) settings; empty = same as IKE. */
+  ipsec_encryption: IPSecEncryption | ""
+  ipsec_encryption_display: string
+  ipsec_authentication: IPSecAuth | ""
+  ipsec_authentication_display: string
+  ipsec_lifetime: number | null
+  /** In order, after the DH group. IKEv2 only. */
+  additional_key_exchanges: AdditionalKeyExchange[]
+  additional_key_exchanges_display: string[]
+  kem_policy: KeyPolicy | ""
+  kem_policy_display: string
+  /** Post-quantum pre-shared key (RFC 8784); empty = off. */
+  ppk_policy: KeyPolicy | ""
+  ppk_policy_display: string
+  ppk_id: string
+  /** As `psk_set`; the key comes from `reveal-ppk/`. */
+  ppk_set: boolean
+  quantum_safety: QuantumSafety
   /** Whether a pre-shared key is stored (#168). The key itself never rides
    * along: fetch it from `POST /api/ipsec-profiles/{id}/reveal-psk/`. */
   psk_set: boolean
@@ -14088,6 +14136,15 @@ export interface IPSecProfileWritePayload {
   /** Write-only: a value stores the key, `null` clears it, omitting or
    * blank keeps what is stored. */
   psk?: string | null
+  ipsec_encryption?: IPSecEncryption | ""
+  ipsec_authentication?: IPSecAuth | ""
+  ipsec_lifetime?: number | null
+  additional_key_exchanges?: AdditionalKeyExchange[]
+  kem_policy?: KeyPolicy | ""
+  ppk_policy?: KeyPolicy | ""
+  ppk_id?: string
+  /** Write-only, as `psk`. */
+  ppk?: string | null
   description?: string
 }
 
@@ -14164,6 +14221,9 @@ export interface Tunnel {
   tunnel_id: number | null
   group: TunnelGroupOption | null
   ipsec_profile: IPSecProfileOption | null
+  quantum_safety: QuantumSafety
+  /** How the two ends prove who they are; empty when nothing says. */
+  sign_in: string
   terminations: TunnelTermination[]
   /** How fast the tunnel's path is, in kbps; null when unknown. The site map
    * shows it on the tunnel's line (#246) - nothing derives it. */

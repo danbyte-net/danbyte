@@ -184,7 +184,7 @@ def validate_payload(model, payload: dict, instance=None, *, request=None) -> di
 # serializers use it for every `*_id` input alias (``tag_ids``, ``device_id``),
 # so keying off it stripped real fields and made every FK edit a no-op.
 _SECRET_KEY = re.compile(
-    r"(?:^|_)(password|passwd|secret|token|passphrase|credential|private_key)(?:$|_|s$)",
+    r"(?:^|_)(password|passwd|secret|token|passphrase|credential|private_key|psk|ppk|auth_key)(?:$|_|s$)",
     re.IGNORECASE,
 )
 

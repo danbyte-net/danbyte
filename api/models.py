@@ -9490,35 +9490,13 @@ class SecretBackedPSK(models.Model):
         stamping which provider took it. Fail-closed: raises
         :class:`SecretStoreDisabled` when no store is configured, because the
         alternative is a key sitting in the database in the clear."""
-        from monitoring.secret_store import write_managed
-
-        # Always re-derived: a path on the row, however it got there, never
-        # decides where the key is written (#315).
-        ref = f"{self.psk_secret_prefix}/{self.id}"
-        before = self.psk_secret_provider if self.psk_secret_path == ref else ""
-        self.psk_secret_provider = write_managed(before, self.tenant_id, ref, {"psk": value})
-        self.psk_secret_path = ref
+        self._store_key("psk", self.psk_secret_prefix, value)
 
     def resolve_psk(self) -> str:
         """Read the PSK back at use-time, from the store stamped on the row
         while it is configured (#511). Only the reveal action calls this -
         never list or detail serialization."""
-        from monitoring.secret_store import (
-            SecretStoreError,
-            read_managed,
-            require_secret_store,
-        )
-
-        if not self.psk_secret_path:
-            raise SecretStoreError("No PSK is set.")
-        require_secret_store()
-        value = read_managed(self.psk_secret_provider, self.tenant_id, self.psk_secret_path)
-        if value is None:
-            raise SecretStoreError(
-                f"No secret found at '{self.psk_secret_path}' in the "
-                "configured store."
-            )
-        return value.get("psk", "")
+        return self._resolve_key("psk")
 
     def clear_psk(self) -> None:
         """Forget the PSK, removing it from the store as well as the reference.
@@ -9527,9 +9505,45 @@ class SecretBackedPSK(models.Model):
         goes, because leaving a row pointing at a key nobody can read is worse
         than an orphaned entry an operator can prune. An external store's key
         goes when the transaction commits (``monitoring.secret_refs``)."""
-        path, provider = self.psk_secret_path, self.psk_secret_provider
-        self.psk_secret_path = ""
-        self.psk_secret_provider = ""
+        self._clear_key("psk")
+
+    # One key per ``<name>_secret_path`` / ``<name>_secret_provider`` pair, so
+    # a subclass with a second key (an IPsec profile's PPK) shares the code.
+    def _store_key(self, name: str, prefix: str, value: str) -> None:
+        from monitoring.secret_store import write_managed
+
+        # Always re-derived: a path on the row, however it got there, never
+        # decides where the key is written (#315).
+        ref = f"{prefix}/{self.id}"
+        stored = getattr(self, f"{name}_secret_path") == ref
+        before = getattr(self, f"{name}_secret_provider") if stored else ""
+        provider = write_managed(before, self.tenant_id, ref, {name: value})
+        setattr(self, f"{name}_secret_provider", provider)
+        setattr(self, f"{name}_secret_path", ref)
+
+    def _resolve_key(self, name: str) -> str:
+        from monitoring.secret_store import (
+            SecretStoreError,
+            read_managed,
+            require_secret_store,
+        )
+
+        path = getattr(self, f"{name}_secret_path")
+        if not path:
+            raise SecretStoreError(f"No {name.upper()} is set.")
+        require_secret_store()
+        value = read_managed(getattr(self, f"{name}_secret_provider"), self.tenant_id, path)
+        if value is None:
+            raise SecretStoreError(
+                f"No secret found at '{path}' in the configured store."
+            )
+        return value.get(name, "")
+
+    def _clear_key(self, name: str) -> None:
+        path = getattr(self, f"{name}_secret_path")
+        provider = getattr(self, f"{name}_secret_provider")
+        setattr(self, f"{name}_secret_path", "")
+        setattr(self, f"{name}_secret_provider", "")
         from monitoring.secret_refs import discard_secret
 
         discard_secret(self.tenant_id, path, provider)
@@ -10566,6 +10580,7 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
     key (#168) lives in the secret store, like an SSID's."""
 
     psk_secret_prefix = "ipsec-profiles"
+    ppk_secret_prefix = "ipsec-ppks"
 
     IKE_VERSION_CHOICES = [(1, "IKEv1"), (2, "IKEv2")]
     ENCRYPTION_CHOICES = [
@@ -10583,6 +10598,7 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
         ("hmac-sha512", "HMAC-SHA512"),
         ("hmac-md5", "HMAC-MD5"),
     ]
+    KEY_POLICY_CHOICES = [("required", "Required"), ("optional", "Optional")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -10608,6 +10624,48 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
     sa_lifetime = models.PositiveIntegerField(
         null=True, blank=True, help_text="Security-association lifetime, seconds."
     )
+    # ── IPsec (phase 2), where it differs from IKE. Empty means "same as
+    # IKE", which is what every profile from before 0.22 meant (#583). The
+    # PFS group above is already phase 2 only.
+    ipsec_encryption = models.CharField(
+        max_length=16, choices=ENCRYPTION_CHOICES, blank=True, default="", db_default="",
+        help_text="IPsec encryption; empty = same as IKE.",
+    )
+    ipsec_authentication = models.CharField(
+        max_length=16, choices=AUTH_CHOICES, blank=True, default="", db_default="",
+        help_text="IPsec authentication; empty = same as IKE.",
+    )
+    ipsec_lifetime = models.PositiveIntegerField(
+        null=True, blank=True, help_text="IPsec SA lifetime, seconds; empty = same as IKE.",
+    )
+    # ── Post-quantum, IKEv2 only (the rules are in ``api.key_exchange``).
+    #: Done after the DH group, in this order (RFC 9370): ``["ml-kem-768"]``.
+    additional_key_exchanges = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="Additional key exchanges in order: ml-kem-512, ml-kem-768, ml-kem-1024.",
+    )
+    kem_policy = models.CharField(
+        max_length=8, choices=KEY_POLICY_CHOICES, blank=True, default="", db_default="",
+        help_text="Whether the additional key exchanges are required or optional.",
+    )
+    #: Post-quantum pre-shared key (RFC 8784); empty = off. The key itself is
+    #: in the secret store, like the PSK.
+    ppk_policy = models.CharField(
+        max_length=8, choices=KEY_POLICY_CHOICES, blank=True, default="", db_default="",
+        help_text="Post-quantum pre-shared key: required, optional, or empty for off.",
+    )
+    ppk_id = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="The ID both ends know the post-quantum pre-shared key by.",
+    )
+    ppk_secret_provider = models.CharField(
+        max_length=8, blank=True, default="", db_default="",
+        help_text="Which secret store holds the PPK, stamped at write-time.",
+    )
+    ppk_secret_path = models.CharField(
+        max_length=255, blank=True, default="", db_default="",
+        help_text="Reference to the PPK inside that store. Empty: no PPK set.",
+    )
     description = models.TextField(blank=True, default="")
 
     class Meta:
@@ -10620,6 +10678,35 @@ class IPSecProfile(SecretBackedPSK, NumIdMixin, TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def ppk_set(self) -> bool:
+        return bool(self.ppk_secret_path)
+
+    def store_ppk(self, value: str) -> None:
+        self._store_key("ppk", self.ppk_secret_prefix, value)
+
+    def resolve_ppk(self) -> str:
+        return self._resolve_key("ppk")
+
+    def clear_ppk(self) -> None:
+        self._clear_key("ppk")
+
+    def clean(self):
+        """The groups and post-quantum settings go together. What a stored
+        profile already said keeps saving (#583)."""
+        from django.core.exceptions import ValidationError
+
+        from .key_exchange import normalise, problems
+
+        before = None
+        if not self._state.adding:
+            before = type(self)._default_manager.filter(pk=self.pk).first()
+        self.ppk_id = (self.ppk_id or "").strip()
+        normalise(self, before)
+        errors = problems(self, before)
+        if errors:
+            raise ValidationError(errors)
 
 
 class Tunnel(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
