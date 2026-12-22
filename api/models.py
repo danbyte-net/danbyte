@@ -2884,6 +2884,7 @@ SOFTWARE_VERSION_SOURCES = (
     ("oxidized", "Oxidized"),
     ("import", "Import"),
     ("discovery", "Discovery"),
+    ("catalyst", "Catalyst Center"),
 )
 
 

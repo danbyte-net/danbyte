@@ -81,6 +81,8 @@ _SUMMARISED_JSON_FIELDS: dict[str, frozenset[str]] = {
     "api.device": frozenset({"model_anchors"}),
     "api.moduletype": frozenset({"model_anchors", "pack_state"}),
     "api.racktype": frozenset({"pack_state"}),
+    # The call log behind the diagnostics file, and where a run stands.
+    "integrations.catalystconnection": frozenset({"diagnostics", "progress"}),
 }
 
 

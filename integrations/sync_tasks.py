@@ -68,12 +68,14 @@ def enqueue_due_syncs() -> dict:
         if wants and _due(conn, now):
             q.enqueue(run_windows_sync, str(conn.id), job_timeout=600)
             queued += 1
+    from . import catalyst_sync
     from .servicenow_sync import enqueue_due
 
     return {
         "windows_queued": queued,
         "virt_queued": enqueue_due_virt_syncs(),
         "servicenow_queued": enqueue_due(now, q),
+        "catalyst_queued": catalyst_sync.enqueue_due(now, q),
     }
 
 

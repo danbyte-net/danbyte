@@ -17,6 +17,8 @@ Each connector has its own page:
   VMs and their addresses, over the Cloud Director API.
 - **[ServiceNow](servicenow.md)** - devices and sites from the CMDB, over the
   Table API.
+- **[Cisco Catalyst Center](catalyst-center.md)** - switches, routers, access
+  points and their interfaces, over the Intent API.
 
 Everything is agentless. This page covers the ground rules they all share.
 
@@ -79,7 +81,7 @@ ServiceNow's cloud is public and needs no entry.
 
 None of these clients follows a redirect: a `3xx` answer fails Test connection
 and sync with the address it pointed at, so point the source there instead. The
-Proxmox, vCenter, Cloud Director and ServiceNow clients also pin the connection to the
+Proxmox, vCenter, Cloud Director, ServiceNow and Catalyst Center clients also pin the connection to the
 address that passed the check.
 
 ## Vendor names and logos

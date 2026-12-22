@@ -248,6 +248,12 @@ def _oxidized(ctx):
     return OxidizedConnection.objects.filter(tenant=ctx.tenant).exists()
 
 
+def _catalyst(ctx):
+    from integrations.models import CatalystConnection
+
+    return CatalystConnection.objects.filter(tenant=ctx.tenant).exists()
+
+
 def _servicenow(ctx):
     from integrations.models import ServiceNowConnection
 
@@ -355,6 +361,9 @@ ITEMS: list[Item] = [
     Item("int-servicenow", "Connect ServiceNow", "The instance and login to read from.",
          "/servicenow", "features/servicenow/",
          visible=lambda c: c.tenant_admin, done=_servicenow, integration="servicenow"),
+    Item("int-catalyst", "Connect Catalyst Center", "The controller and login to read from.",
+         "/catalyst", "features/catalyst-center/",
+         visible=lambda c: c.tenant_admin, done=_catalyst, integration="catalyst"),
     Item("int-discovery", "Create a discovery profile", "What to read, where, and how often.",
          "/discovery", "features/discovery-getting-started/",
          visible=lambda c: c.tenant_admin, done=_discovery, integration="discovery"),
