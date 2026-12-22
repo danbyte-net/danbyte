@@ -28,6 +28,7 @@ from rest_framework.response import Response
 from api.bulk_delete import SafeBulkDeleteMixin
 from api.views import _get_active_tenant
 from auth_api.dashboard_prefs import HOME_PREF, TABLE_ID, clean_layout
+from auth_api.people_scope import PersonName
 
 from .builtin_dashboards import BUILT_IN
 from .models import Dashboard
@@ -126,7 +127,7 @@ def home_for(user, tenant) -> dict:
 
 
 class DashboardSerializer(serializers.ModelSerializer):
-    owner_name = serializers.CharField(source="owner.username", read_only=True)
+    owner_name = PersonName(source="owner")
     groups = serializers.PrimaryKeyRelatedField(
         queryset=Group.objects.all(), many=True, required=False
     )

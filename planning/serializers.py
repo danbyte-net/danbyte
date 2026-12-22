@@ -1,7 +1,6 @@
 """Planning serializers - boards, statuses, labels, tasks and generic links."""
 from __future__ import annotations
 
-from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from api.serializers import (
@@ -11,6 +10,15 @@ from api.serializers import (
     TenantScopedPrimaryKeyRelatedField,
 )
 from core.models import Tag
+from auth_api.people_scope import (
+    PeopleField,
+    PersonId,
+    PersonName,
+    keep_hidden,
+    people_list,
+)
+from auth_api.people_scope import current as people_now
+from core.hidden_fields import PermissionHiddenFieldsMixin
 from .models import (
     Board,
     Milestone,
@@ -73,19 +81,16 @@ class MilestoneSerializer(TenantScopedModelSerializer):
 class TaskAssigneeSerializer(serializers.Serializer):
     """Read-shape for an assignee: enough for an avatar chip."""
 
-    id = serializers.IntegerField()
+    id = serializers.IntegerField(allow_null=True)
     username = serializers.CharField()
     email = serializers.EmailField(allow_blank=True)
-    display_name = serializers.SerializerMethodField()
-    avatar = serializers.SerializerMethodField()
+    display_name = serializers.CharField()
+    avatar = serializers.JSONField(allow_null=True)
 
-    def get_display_name(self, obj) -> str:
-        return obj.get_full_name() or obj.get_username()
-
-    def get_avatar(self, obj) -> dict | None:
-        from auth_api.avatars import avatar_for
-
-        return avatar_for(obj)
+    def to_representation(self, obj) -> dict:
+        people = people_now()
+        return {**people.person(obj, avatar=True),
+                "email": obj.email if people.sees(obj.pk) else ""}
 
 
 class TaskLinkSerializer(TenantScopedModelSerializer):
@@ -118,7 +123,7 @@ class TaskLinkSerializer(TenantScopedModelSerializer):
         return attrs
 
 
-class PlannedChangeSerializer(TenantScopedModelSerializer):
+class PlannedChangeSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSerializer):
     """A staged change set. ``payload`` arrives as the *complete* form payload;
     the viewset diffs it against the live object and stores only what differs, so
     ``before``/``display`` are server-computed and never client-asserted.
@@ -129,20 +134,16 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
     task = TenantScopedPrimaryKeyRelatedField(
         queryset=Task.objects.all(), required=False, allow_null=True
     )
-    responsible = serializers.PrimaryKeyRelatedField(
-        queryset=get_user_model().objects.all(), required=False, allow_null=True
-    )
+    responsible = PeopleField(required=False, allow_null=True)
     effective_date = serializers.DateField(read_only=True)
     stale = serializers.SerializerMethodField()
     task_title = serializers.CharField(source="task.title", read_only=True, default=None)
     board = serializers.UUIDField(source="task.board_id", read_only=True, default=None)
     responsible_detail = serializers.SerializerMethodField()
-    applied_by_username = serializers.CharField(
-        source="applied_by.username", read_only=True, default=None
-    )
-    created_by_username = serializers.CharField(
-        source="created_by.username", read_only=True, default=None
-    )
+    applied_by = PersonId(source="applied_by_id")
+    applied_by_username = PersonName(source="applied_by")
+    created_by = PersonId(source="created_by_id")
+    created_by_username = PersonName(source="created_by")
     link = serializers.SerializerMethodField()
 
     class Meta:
@@ -176,12 +177,25 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
 
         return is_stale(obj)
 
+    def update(self, instance, validated_data):
+        keep_hidden(instance, validated_data, "responsible")
+        return super().update(instance, validated_data)
+
+    def masked_fields(self, obj) -> dict:
+        """The people and contacts the change names, as the reader may read
+        them. The export reads it too."""
+        from .planned_changes import model_for_label
+
+        people = people_now()
+        if people.everyone:
+            return {}
+        model = model_for_label(obj.object_type)
+        return {"payload": people.planned(model, obj.payload),
+                "before": people.planned(model, obj.before),
+                "display": people.displayed(model, obj.display)}
+
     def get_responsible_detail(self, obj) -> dict | None:
-        u = obj.responsible
-        if u is None:
-            return None
-        full = f"{u.first_name} {u.last_name}".strip()
-        return {"id": u.pk, "username": u.username, "display_name": full or u.username}
+        return people_now().person(obj.responsible)
 
     def validate_object_type(self, value):
         from auth_api.object_types import label_for
@@ -200,11 +214,11 @@ class PlannedChangeSerializer(TenantScopedModelSerializer):
         if value is None:
             return value
         from api.views import _get_active_tenant
-        from auth_api.people_api import tenant_members
+        from auth_api.people_api import named_members
 
         request = self.context.get("request")
         tenant = _get_active_tenant(request) if request is not None else None
-        if tenant is None or not tenant_members(tenant).filter(pk=value.pk).exists():
+        if tenant is None or not named_members(tenant, request.user).filter(pk=value.pk).exists():
             raise serializers.ValidationError("Not a member of this tenant.")
         return value
 
@@ -241,6 +255,8 @@ class TaskSerializer(TenantScopedModelSerializer):
     milestone_due = serializers.DateField(
         source="milestone.due_date", read_only=True, default=None
     )
+    assignees = people_list(required=False)
+    created_by = PersonId(source="created_by_id")
     assignee_detail = TaskAssigneeSerializer(
         source="assignees", many=True, read_only=True
     )
@@ -265,6 +281,10 @@ class TaskSerializer(TenantScopedModelSerializer):
             "created_by", "created_at", "updated_at",
         ]
         read_only_fields = ["created_by", "created_at", "updated_at"]
+
+    def update(self, instance, validated_data):
+        keep_hidden(instance, validated_data, "assignees")
+        return super().update(instance, validated_data)
 
     def validate(self, attrs):
         # The status must belong to the task's board - both on create and when

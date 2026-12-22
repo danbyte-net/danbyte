@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import regex
 
+from auth_api.people_scope import current as people_now
 from core.expressions import compile_q, leaves
 from core.tags import TAGS, tags_of
 
@@ -599,7 +600,7 @@ def triage_index(tenant, now=None, rows=None) -> dict[tuple[str, str], dict]:
             "state": state,
             "acknowledged_at": t.acknowledged_at.isoformat() if acked else None,
             "acknowledged_by": (
-                t.acknowledged_by.get_username() if acked and t.acknowledged_by else ""
+                people_now().username(t.acknowledged_by) if acked and t.acknowledged_by else ""
             ),
             "acknowledged_until": (
                 t.acknowledged_until.isoformat() if acked and t.acknowledged_until else None

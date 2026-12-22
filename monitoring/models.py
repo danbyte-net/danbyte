@@ -4463,7 +4463,9 @@ class SlaAgreement(TimestampedModel):
         if self.provided_for == "sites":
             return ", ".join(self.sites.order_by("name").values_list("name", flat=True))
         if self.provided_for == "contact" and self.customer_id:
-            return self.customer.name
+            from auth_api.people_scope import ANOTHER, current
+
+            return ANOTHER if current().hides(self.customer) else self.customer.name
         if self.provided_for == "name" and self.customer_name:
             return self.customer_name
         return self.tenant.name

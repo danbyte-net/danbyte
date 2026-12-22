@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.params import int_param
+from auth_api.people_scope import PersonName
 from auth_api.permissions import can_manage_admin
 from integrations.toggles import integration_enabled
 
@@ -36,7 +37,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
 
 
 class AgentCallSerializer(serializers.ModelSerializer):
-    user_name = serializers.CharField(source="user.username", read_only=True, default=None)
+    user_name = PersonName(source="user")
 
     class Meta:
         model = AgentCall

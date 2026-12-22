@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 
+import type { PeopleVisibility } from "@/lib/api"
 import { FormCheckbox } from "@/components/forms"
+import { PeopleVisibilityField } from "@/components/settings/people-visibility"
 import { SettingsCard, SettingsGrid } from "@/components/settings/settings-card"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 
@@ -20,11 +22,13 @@ function SeparationCard() {
   const { data, save, savingKey } = useDeploymentSettings()
   const [separation, setSeparation] = useState(false)
   const [siteSettings, setSiteSettings] = useState(false)
+  const [names, setNames] = useState<PeopleVisibility>("tenant")
 
   useEffect(() => {
     if (data) {
       setSeparation(data.enhanced_site_separation)
       setSiteSettings(data.allow_site_settings)
+      setNames(data.people_visibility)
     }
   }, [data])
 
@@ -39,12 +43,14 @@ function SeparationCard() {
           patch: {
             enhanced_site_separation: separation,
             allow_site_settings: siteSettings,
+            people_visibility: names,
           },
         })
       }
       dirty={
         separation !== data.enhanced_site_separation ||
-        siteSettings !== data.allow_site_settings
+        siteSettings !== data.allow_site_settings ||
+        names !== data.people_visibility
       }
       saving={savingKey === "separation"}
       saveLabel="Save separation"
@@ -61,6 +67,7 @@ function SeparationCard() {
         onChange={setSiteSettings}
         hint="Site editors (and holders of a sitesettings grant) get a Settings → This site section - e.g. their own email delivery."
       />
+      <PeopleVisibilityField value={names} onChange={setNames} />
     </SettingsCard>
   )
 }

@@ -30,6 +30,7 @@ from rest_framework.response import Response
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 from core.tags import TAGS
 
 from .models import (
@@ -229,7 +230,8 @@ class TaskViewSet(TenantScopedViewSet):
             if p["assignee"] == "me":
                 qs = qs.filter(_mine_q(self.request.user))
             else:
-                qs = qs.filter(assignees__id=p["assignee"])
+                qs = (qs.filter(assignees__id=p["assignee"])
+                      if people_now().sees(p["assignee"]) else qs.none())
         if p.get("open") == "1":
             # Open = the status row's semantics, not its name: "Completed" and
             # "Cancelled" count as closed whatever a board renamed them to.
@@ -479,7 +481,8 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             if p["responsible"] == "me":
                 qs = qs.filter(responsible=self.request.user)
             else:
-                qs = qs.filter(responsible_id=p["responsible"])
+                qs = (qs.filter(responsible_id=p["responsible"])
+                      if people_now().sees(p["responsible"]) else qs.none())
         if p.get("state"):
             qs = qs.filter(state=p["state"])
         # Reverse lookup: "what's planned for this object?"
@@ -987,8 +990,6 @@ def assignable_users(request):
             | Q(first_name__icontains=search)
             | Q(last_name__icontains=search)
         )
-    from auth_api.avatars import avatar_for
-
     with_email = rbac.has_action(request.user, tenant, "user", "view")
     rows = []
     for u in qs.select_related("profile").order_by("username")[:200]:
@@ -998,7 +999,7 @@ def assignable_users(request):
             "username": u.username,
             "display_name": full or u.username,
             "email": u.email if with_email else "",
-            "avatar": avatar_for(u),
+            "avatar": people_now().avatar(u),
         })
     return Response({"results": rows})
 

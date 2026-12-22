@@ -31,6 +31,7 @@ from rest_framework.response import Response
 
 from api.views import _get_active_tenant
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 
 from .models import Milestone, PlannedChangeState, Task
 
@@ -138,7 +139,7 @@ def _task_entry(task: Task) -> dict:
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "due_time": task.due_time.isoformat("minutes") if task.due_time else None,
         "milestone": str(task.milestone_id) if task.milestone_id else None,
-        "assignees": [u.username for u in task.assignees.all()],
+        "assignees": [people_now().username(u) for u in task.assignees.all()],
     }
 
 

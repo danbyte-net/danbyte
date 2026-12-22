@@ -53,9 +53,9 @@ export function PersonPicker(props: ObjectPickerProps) {
   return (
     <ObjectPicker<Row, Row>
       spec={PERSON_PICKER_SPEC}
-      placeholder="Pick a person"
       emptyText="No people."
       {...props}
+      placeholder={props.placeholder ?? "Pick a person"}
     />
   )
 }

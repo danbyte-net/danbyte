@@ -13,6 +13,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from auth_api.people_scope import current as people_now
+
 from . import run_files, runs
 from .models import BackgroundRun
 
@@ -91,7 +93,7 @@ def run_json(run, request=None) -> dict:
         "input_name": run.input_name,
         "output_name": run.output_name,
         "output_size": run.output_size,
-        "started_by": run.user_name,
+        "started_by": people_now().stored(run.user_name, run.user_id),
         "mine": mine,
         "created_at": run.created_at,
         "started_at": run.started_at,

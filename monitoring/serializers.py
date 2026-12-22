@@ -18,6 +18,7 @@ from core.models import Tag
 from core.stored_secret import require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
+from auth_api.people_scope import MachineData, PeopleField, PersonName, current as people_now
 from .checkers import CheckConfigError, get_checker
 from .worker import _split_resolver
 from .models import (
@@ -701,9 +702,7 @@ class CertificateRequestSerializer(serializers.ModelSerializer):
 
     key_spec_display = serializers.CharField(source="get_key_spec_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    created_by_name = serializers.CharField(
-        source="created_by.get_username", read_only=True, default=None
-    )
+    created_by_name = PersonName(source="created_by")
     issued_certificate_subject_cn = serializers.CharField(
         source="issued_certificate.subject_cn", read_only=True, default=None
     )
@@ -1257,6 +1256,7 @@ class MonitoringSettingsSerializer(TenantScopedModelSerializer):
 
 
 class AlertSerializer(serializers.ModelSerializer):
+    detail = MachineData()
     target_ip = IPMiniSerializer(read_only=True)
     template = TemplateMiniSerializer(read_only=True)
     rule_name = serializers.CharField(source="rule.name", read_only=True, default=None)
@@ -1280,10 +1280,7 @@ class AlertSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        u = obj.acknowledged_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.acknowledged_by)
 
     def get_silenced(self, obj) -> bool:
         # Set by the view via an annotation/attribute to avoid N+1 silence
@@ -1306,6 +1303,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
     """A root-cause incident (#450): the root device, its lifecycle and
     counts. ``root_alerts`` is the root's own firing alert count."""
 
+    detail = MachineData()
     device = serializers.SerializerMethodField()
     acknowledged = serializers.SerializerMethodField()
     acknowledged_by_name = serializers.SerializerMethodField()
@@ -1328,10 +1326,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
         return obj.acknowledged_at is not None
 
     def get_acknowledged_by_name(self, obj):
-        u = obj.acknowledged_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.acknowledged_by)
 
     def get_merged_into(self, obj):
         m = obj.merged_into if obj.merged_into_id else None
@@ -1361,10 +1356,7 @@ class SilenceSerializer(TenantScopedModelSerializer):
         read_only_fields = ["created_at", "updated_at"]
 
     def get_created_by_name(self, obj):
-        u = obj.created_by
-        if u is None:
-            return None
-        return u.get_full_name() or u.get_username()
+        return people_now().name(obj.created_by)
 
     def get_is_active(self, obj) -> bool:
         return obj.is_active()
@@ -1657,9 +1649,8 @@ class NotificationChannelSerializer(TenantScopedModelSerializer):
 
 class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
     channel_name = serializers.CharField(source="channel.name", read_only=True)
-    user_username = serializers.CharField(
-        source="user.username", read_only=True, default=None
-    )
+    user = PeopleField(allow_null=True, default=None)
+    user_username = PersonName(source="user")
     group_name = serializers.CharField(
         source="group.name", read_only=True, default=None
     )
@@ -1674,9 +1665,7 @@ class NotificationSubscriptionSerializer(TenantScopedModelSerializer):
         read_only_fields = ["created_at", "updated_at"]
 
     def get_user_avatar(self, obj) -> dict | None:
-        from auth_api.avatars import avatar_for
-
-        return avatar_for(obj.user)
+        return people_now().avatar(obj.user)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

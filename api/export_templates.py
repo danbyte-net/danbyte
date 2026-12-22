@@ -106,6 +106,8 @@ TESTS = {"ipv4": _t_ipv4, "ipv6": _t_ipv6}
 # a block list of names cannot keep up with the next accessor someone adds,
 # and one of them (DeviceCredential.resolve_secret) read the secret store
 # while the sandbox was busy blocking three other names (#216).
+#: Columns that keep a person's name as text.
+_PERSON_NAME = re.compile(r"^(user_name|author_name|actor_name|owner_name|\w+_by_name)$")
 _SAFE_MODEL_CALL = re.compile(r"^get_\w+_display$")
 
 # Rows a template never walks: accounts, groups, grants and the rest of the
@@ -635,6 +637,23 @@ def _template_environment_class():
                 return not _closed(type(value)) or meta.label_lower in _OPEN_ATTRS
             return True
 
+        def _names_seen(self, obj, attr, value) -> bool:
+            """Whether whoever the render is for may read the person this
+            attribute gives out (auth_api.people_scope)."""
+            from auth_api.people_scope import current, for_viewer
+
+            people = current() if self._gate is None else for_viewer(
+                self._gate.user, self._gate.tenant)
+            if people.everyone:
+                return True
+            for account in (obj, value):
+                meta = getattr(account, "_meta", None)
+                if getattr(meta, "label_lower", "") == "auth.user" \
+                        and not people.sees(account.pk):
+                    return False
+            return not (isinstance(value, str) and _PERSON_NAME.match(attr)
+                        and people.stored(value) != value)
+
         def is_safe_attribute(self, obj, attr, value):
             if not super().is_safe_attribute(obj, attr, value):
                 return False
@@ -653,6 +672,8 @@ def _template_environment_class():
                 if not self._row_open(obj, attr) or not self._value_open(value):
                     return False
                 if self._gate is not None and self._gate.hides(obj, attr):
+                    return False
+                if not self._names_seen(obj, attr, value):
                     return False
                 from django.core.exceptions import FieldDoesNotExist
 

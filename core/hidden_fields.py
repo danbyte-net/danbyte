@@ -80,6 +80,9 @@ GATED_RELATIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("assigned_vm", "virtualmachine"),
         ("assigned_vm_interface", "vminterface"),
     ),
+    # An assignment is its object's; the contact may be a colleague's account
+    # whose name the reader does not see (auth_api.people_scope).
+    "api.contactassignment": (("contact", "contact"),),
     # A coverage row is its device's; its contract may be one the caller
     # cannot view.
     "api.supportcoverage": (("contract", "supportcontract"),),

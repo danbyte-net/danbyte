@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
+from auth_api.people_scope import PersonName
 from core.cadence import Cadence, CadenceError, Retention
 from core.stored_secret import MOVED
 from monitoring.models import NotificationChannel
@@ -153,7 +154,7 @@ class BackupSerializer(serializers.ModelSerializer):
     schedule_name = serializers.CharField(source="schedule.name", read_only=True, default=None)
     target_name = serializers.CharField(source="target.name", read_only=True)
     target_kind = serializers.CharField(source="target.kind", read_only=True)
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
     summary = serializers.SerializerMethodField()
 
     class Meta:
@@ -180,7 +181,7 @@ class BackupSerializer(serializers.ModelSerializer):
 
 class RestoreRunSerializer(serializers.ModelSerializer):
     backup_filename = serializers.CharField(source="backup.filename", read_only=True)
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
 
     class Meta:
         model = RestoreRun

@@ -35,6 +35,8 @@ from rest_framework.views import APIView
 from api.models import Device
 from api.views import _get_active_tenant
 from auth_api import rbac
+from auth_api.people_scope import PersonId
+from auth_api.people_scope import current as people_now
 
 from .models import DeviceConfigState, DeviceConfigVersion
 
@@ -226,6 +228,7 @@ def prune_tenant(tenant_id, *, days=None, keep=None, now=None) -> int:
 
 
 class DeviceConfigVersionSerializer(serializers.ModelSerializer):
+    created_by = PersonId(source="created_by_id")
     created_by_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -235,7 +238,7 @@ class DeviceConfigVersionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_created_by_name(self, obj) -> str:
-        return obj.created_by.get_username() if obj.created_by_id else ""
+        return people_now().username(obj.created_by) or ""
 
 
 class DeviceConfigVersionDetailSerializer(DeviceConfigVersionSerializer):

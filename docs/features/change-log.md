@@ -41,6 +41,11 @@ of Hidden*, on the global page and the object's tab, and a search of the
 log does not match the device's name; an older title leaves out a contract
 you can't view. The stored entry is unchanged.
 
+A tenant can limit local IT to the
+[names of people who share a site](../access/site-separation.md#names-of-colleagues).
+Changes by others then read **Another user**. The entry keeps the name, and
+administrators and head office see it.
+
 !!! note "Change log vs. journal"
     The change log is the *automatic* record of what changed. A
     [journal](journals.md) is where people write *their own* notes about an

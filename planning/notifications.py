@@ -22,9 +22,10 @@ log = logging.getLogger(__name__)
 MENTION_RE = re.compile(r"@([A-Za-z0-9_.@+-]+)")
 
 
-def parse_mentions(text: str, tenant):
+def parse_mentions(text: str, tenant, author=None):
     """The tenant's active users actually @named in ``text`` (case-insensitive,
-    matched against real usernames - "@everyone" or a typo matches nobody)."""
+    matched against real usernames - "@everyone" or a typo matches nobody).
+    Only people ``author`` sees: a guess at a hidden name reaches nobody."""
     from django.contrib.auth import get_user_model
 
     names = {m.rstrip(".,:;!?").lower() for m in MENTION_RE.findall(text or "")}
@@ -33,6 +34,10 @@ def parse_mentions(text: str, tenant):
         return []
     User = get_user_model()
     qs = User.objects.filter(is_active=True, profile__tenants=tenant)
+    if author is not None:
+        from auth_api.people_scope import seen_members
+
+        qs = qs.filter(seen_members(tenant, author))
     return [u for u in qs if u.username.lower() in names]
 
 
@@ -100,7 +105,7 @@ def _send(task, users, subject: str, body_html: str, text_lines: list[str], url:
     for user in users:
         ek.send_html_email(
             subject, [user.email], html_body=html, text_body=text,
-            tenant=task.tenant,
+            tenant=task.tenant, reader=user,
         )
 
 
@@ -407,7 +412,7 @@ def tell_late_changes(today=None) -> int:
                     kicker="Planning", preheader=title,
                 )
                 ek.send_html_email(title, [user.email], html_body=html,
-                                   text_body="\n".join(text), tenant=pc.tenant)
+                                   text_body="\n".join(text), tenant=pc.tenant, reader=user)
         PlannedChange.objects.filter(pk=pc.pk).update(late_told_on=today)
         told += 1
     return told

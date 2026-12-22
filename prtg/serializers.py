@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
+from auth_api.people_scope import MachineData
 from core.stored_secret import MOVED, moved, origin, require_again
 
 from . import status as st
@@ -340,6 +341,8 @@ class PrtgDeviceLinkSerializer(serializers.ModelSerializer):
     def get_url(self, obj) -> str:
         return obj.connection.device_url(obj.objid)
 
+    last_apply = MachineData()
+
     class Meta:
         model = PrtgDeviceLink
         fields = [
@@ -380,6 +383,7 @@ class PrtgChangeSerializer(serializers.ModelSerializer):
             return bool(d.get("applicable", True)) and not d.get("applied")
         return obj.kind != PrtgChange.AMBIGUOUS
 
+    detail = MachineData()
     #: A write to PRTG, from the planning pass.
     planned = serializers.BooleanField(read_only=True)
     #: ``ready``, ``attention``, ``applied``, ``failed`` or ``decision``.

@@ -220,7 +220,7 @@ def _mail(d: Delivery, users, subject: str, lead: str, *, extra_rows=()) -> None
                             kicker="Deliveries", preheader=lead)
     for u in users:
         ek.send_html_email(subject, [u.email], html_body=html, text_body="\n".join(text),
-                           tenant=d.tenant, site=d.destination)
+                           tenant=d.tenant, site=d.destination, reader=u)
 
 
 def _mailbox(d: Delivery, subject: str, lead: str) -> None:

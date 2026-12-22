@@ -36,6 +36,7 @@ from rest_framework.response import Response
 
 from auth_api import rbac, working_site
 from auth_api.object_types import is_registered, model_for
+from auth_api.people_scope import current as people_now
 from core.errors import public_error
 
 from .io import io_for, io_types
@@ -322,6 +323,13 @@ class ExportRefused(Exception):
     """The export asks for something this person may not have."""
 
 
+def _may_ask_for(model, key, value) -> bool:
+    """False for a filter by a person the caller may not see."""
+    related = model._meta.get_field(key).related_model
+    return (related is None or related._meta.label_lower != "auth.user"
+            or people_now().sees(value))
+
+
 class ExportPlan:
     """The rows and columns of one export, for the person of ``request``. The
     download and the background run both build their file from it."""
@@ -349,6 +357,9 @@ class ExportPlan:
                 continue
             if key in refused_filters:
                 raise ExportRefused(f"You can't filter on {key}.")
+            if not _may_ask_for(model, key, val):
+                qs = qs.none()  # the same answer as for an unknown person
+                continue
             try:
                 qs = qs.filter(**{key: val})
             except (ValueError, TypeError, DjangoValidationError):

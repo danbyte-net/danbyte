@@ -25,6 +25,9 @@ from rest_framework import serializers
 from core.hidden_fields import PermissionHiddenFieldsMixin, hidden_related_spec
 from core.models import Tag, Tenant, TenantGroup
 from core.tags import tags_of
+from auth_api.people_scope import ANOTHER as ANOTHER_USER
+from auth_api.people_scope import keep_hidden
+from auth_api.people_scope import current as people_now
 from .listed import ListedManySerializer, listed
 from .list_table import TableSerializerMixin
 from customization.models import (
@@ -5015,7 +5018,7 @@ def _point_reservation(point):
         return None
     return {
         "id": str(r.id),
-        "claimed_by": r.claimed_by.username if r.claimed_by_id else "",
+        "claimed_by": people_now().username(r.claimed_by) or "",
         "note": r.note,
         "created_at": r.created_at.isoformat(),
     }
@@ -6404,10 +6407,10 @@ class TopologyViewListSerializer(NumIdModelSerializer):
         read_only_fields = fields
 
     def get_created_by(self, obj) -> str:
-        return getattr(obj, "created_by_name", None) or ""
+        return people_now().stored(getattr(obj, "created_by_name", None))
 
     def get_updated_by(self, obj) -> str:
-        return getattr(obj, "updated_by_name", None) or ""
+        return people_now().stored(getattr(obj, "updated_by_name", None))
 
     def get_is_default(self, obj) -> bool:
         return str(obj.pk) == self.context.get("default_view")
@@ -7806,7 +7809,7 @@ class PortReservationSerializer(NumIdModelSerializer):
         return {"id": str(site.id), "name": site.name} if site else None
 
     def get_claimed_by(self, obj) -> str:
-        return obj.claimed_by.username if obj.claimed_by_id else ""
+        return people_now().username(obj.claimed_by) or ""
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -10509,6 +10512,14 @@ class ContactUserSerializer(serializers.Serializer):
 class ContactMiniSerializer(NumIdModelSerializer):
     user = ContactUserSerializer(read_only=True, allow_null=True)
 
+    def to_representation(self, obj):
+        """The contact of an account the reader may not see: that there is one,
+        not who."""
+        data = super().to_representation(obj)
+        if people_now().hides(obj):
+            data = {**dict.fromkeys(data), "name": ANOTHER_USER, "hidden": True}
+        return data
+
     class Meta:
         model = Contact
         fields = ["id", "name", "title", "email", "phone", "user"]
@@ -10638,6 +10649,7 @@ class ContactSerializer(DocumentCountSerializerMixin,
 
 class ContactAssignmentSerializer(NumIdModelSerializer):
     contact = ContactMiniSerializer(read_only=True)
+
     role = ContactRoleMiniSerializer(read_only=True)
     priority_display = serializers.CharField(
         source="get_priority_display", read_only=True
@@ -10718,6 +10730,10 @@ class ProviderSerializer(DocumentCountSerializerMixin,
         source="account_manager", queryset=Contact.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
+
+    def update(self, instance, validated_data):
+        keep_hidden(instance, validated_data, "account_manager")
+        return super().update(instance, validated_data)
 
     def get_circuit_count(self, obj) -> int:
         v = getattr(obj, "circuit_count_annotated", None)

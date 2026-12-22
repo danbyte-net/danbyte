@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import logging
 
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from rest_framework import serializers
 
 from api.serializers import ObjectPermsSerializerMixin
+from auth_api.people_scope import PersonId, PersonName, keep_hidden, people_list
 from core.cadence import Cadence, CadenceError, Retention
 
 from .models import MAX_TIMEOUT, Script, ScriptOutput, ScriptRun
@@ -99,10 +99,9 @@ def coerce_params(schema, values: dict) -> dict:
 class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
     rbac_extra_actions = ("run", "trust")
 
-    owner_name = serializers.CharField(source="owner.username", read_only=True, default=None)
-    shared_users = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=get_user_model().objects.all(), required=False
-    )
+    owner_name = PersonName(source="owner")
+    owner = PersonId(source="owner_id")
+    shared_users = people_list(required=False)
     shared_groups = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Group.objects.all(), required=False
     )
@@ -281,6 +280,7 @@ class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
                 "script %s: trusted cleared by an edit from %s", instance.pk,
                 getattr(self.context.get("request"), "user", None),
             )
+        keep_hidden(instance, validated_data, "shared_users")
         return super().update(instance, validated_data)
 
     def _check_share_targets(self, attrs, request):
@@ -319,12 +319,8 @@ class ScriptOutputSerializer(serializers.ModelSerializer):
 
 class ScriptRunSerializer(serializers.ModelSerializer):
     script_name = serializers.CharField(source="script.name", read_only=True)
-    started_by_name = serializers.CharField(
-        source="started_by.username", read_only=True, default=None
-    )
-    run_as_name = serializers.CharField(
-        source="run_as_user.username", read_only=True, default=None
-    )
+    started_by_name = PersonName(source="started_by")
+    run_as_name = PersonName(source="run_as_user")
     outputs = ScriptOutputSerializer(many=True, read_only=True)
     duration_seconds = serializers.FloatField(read_only=True)
 

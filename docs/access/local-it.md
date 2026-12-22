@@ -88,6 +88,11 @@ left as it is. The permissions themselves keep a group to its site, so nobody
 else in the tenant gains or loses anything. When separation is already on, the
 new groups also edit their site's local catalog entries.
 
+## Whose names they see
+
+Local IT sees the names of everyone in the tenant, unless you limit it to
+[people who share a site](site-separation.md#names-of-colleagues) with them.
+
 ## When a site changes
 
 - **Renamed**: the group keeps its access and its name. Rename the group under

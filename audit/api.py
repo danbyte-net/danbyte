@@ -14,6 +14,8 @@ from rest_framework.response import Response
 from api.edit_version import EditVersionMixin
 from api.views import _get_active_tenant
 from api.viewsets import StandardPagination
+from auth_api.people_scope import MACHINES, NAME_COLUMN, MachineText, StoredName
+from auth_api.people_scope import current as people_now
 
 from .models import ChangeLogEntry, JournalEntry
 
@@ -224,6 +226,22 @@ def _at_working_site(request, qs):
 
 
 def _visibility_q(request):
+    """:func:`_granted_q` without the history of the contacts that are
+    somebody the caller may not see (auth_api.people_scope). A deleted
+    contact can't be told apart any more, so it is left out too."""
+    q = _granted_q(request)
+    people = people_now()
+    if q is None or people.everyone:
+        return q
+    from api.models import Contact
+
+    seen = Contact.objects.filter(
+        Q(user__isnull=True) | Q(user__in=people.ids), tenant=_get_active_tenant(request),
+    ).annotate(key=Cast("pk", CharField())).values("key")
+    return q & (~Q(object_type="api.contact") | Q(object_id__in=seen))
+
+
+def _granted_q(request):
     """A ``Q`` selecting only the audit rows the caller may view - row/site
     aware via the stored ``object_site_id`` (so it still works after the object
     is deleted, unlike re-fetching the object). Returns ``Q(pk__in=[])`` when
@@ -528,6 +546,9 @@ def _labels_for_rows(rows, scope=None, snapshots=False) -> dict:
 
 class ChangeLogSerializer(serializers.ModelSerializer):
     action_display = serializers.CharField(source="get_action_display", read_only=True)
+    user_name = StoredName("user_name", account="user_id")
+    cause = MachineText()
+    object_repr = MachineText()
     change_count = serializers.SerializerMethodField()
     changes = serializers.SerializerMethodField()
     object_exists = serializers.SerializerMethodField()
@@ -543,9 +564,7 @@ class ChangeLogSerializer(serializers.ModelSerializer):
         ]
 
     def get_user_avatar(self, obj) -> dict | None:
-        from auth_api.avatars import avatar_for
-
-        return avatar_for(obj.user) if obj.user_id else None
+        return people_now().avatar(obj.user)
 
     def get_change_count(self, obj) -> int:
         return len(obj.changes or {})
@@ -571,6 +590,28 @@ class ChangeLogSerializer(serializers.ModelSerializer):
         masker = self._name_masker(obj, memo)
         if masker is not None:
             data = masker.mask_history(obj, data)
+        return self._mask_people(data)
+
+    @staticmethod
+    def _mask_people(data):
+        """Names an object keeps as text (who authorised a scan) read as the
+        caller may read them. The accounts it links are cut with the other
+        related rows."""
+        people = people_now()
+        if people.everyone:
+            return data
+        for key in ("pre_change", "post_change"):
+            snap = data.get(key)
+            if isinstance(snap, dict):
+                data[key] = {k: people.stored(v) if v and NAME_COLUMN.match(k) else v
+                             for k, v in snap.items()}
+        changes = data.get("changes")
+        if isinstance(changes, dict):
+            data["changes"] = {
+                k: {side: people.stored(v) if v and side in ("old", "new") else v
+                    for side, v in diff.items()}
+                if NAME_COLUMN.match(k) and isinstance(diff, dict) else diff
+                for k, diff in changes.items()}
         return data
 
     def _name_masker(self, obj, memo):
@@ -828,10 +869,15 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         if user:
             # The filter is a dropdown of exact actor names now - a substring
             # match made "admin" also return "administrator"'s rows.
-            qs = qs.filter(user_name=user)
+            qs = qs.filter(user_name=user).filter(_named_q())
         search = p.get("search")
         if search:
             qs = qs.filter(object_repr__icontains=search)
+            hidden = people_now().named_like(search)
+            if hidden:
+                # An entry titled after somebody the reader may not see is
+                # not found by their name.
+                qs = qs.exclude(object_repr__iregex=hidden)
             qs = qs.filter(vis) if vis is not None else qs
             # A generated flow's stored name may name a host the caller
             # may not view; it matches only as the caller reads it (#453).
@@ -855,7 +901,7 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         rides the same row-visibility gate as the entries themselves."""
         names = (
             self.get_queryset()
-            .exclude(user_name="")
+            .exclude(user_name="").filter(_named_q())
             .values_list("user_name", flat=True)
             .distinct()
             .order_by("user_name")
@@ -863,8 +909,21 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({"results": list(names[:500])})
 
 
+def _named_q():
+    """Entries by a person the reader sees, or by none: asking for a hidden
+    name answers as if nobody had it."""
+    people = people_now()
+    return Q() if people.everyone else (
+        people.q("user") | Q(user__isnull=True, user_name__in=_machine_names()))
+
+
+def _machine_names():
+    return [n for m in MACHINES for n in (m, m.capitalize(), m.upper(), m.title())]
+
+
 class JournalEntrySerializer(serializers.ModelSerializer):
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    author_name = StoredName("author_name", account="created_by_id")
     can_edit = serializers.SerializerMethodField()
     author_avatar = serializers.SerializerMethodField()
 
@@ -877,9 +936,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "author_name", "created_at", "updated_at"]
 
     def get_author_avatar(self, obj) -> dict | None:
-        from auth_api.avatars import avatar_for
-
-        return avatar_for(obj.created_by) if obj.created_by_id else None
+        return people_now().avatar(obj.created_by)
 
     def get_can_edit(self, obj) -> bool:
         user = getattr(self.context.get("request"), "user", None)
@@ -889,6 +946,10 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         """A requirement's note on a pair names it by its flow's name: an
         end the caller may not view reads Hidden there (#453)."""
         data = super().to_representation(obj)
+        people = people_now()
+        if people.viewer is None or obj.created_by_id != people.viewer.pk:
+            # Your own note stays as you typed it, so an edit saves it whole.
+            data["comments"] = people.mentions(data.get("comments"))
         if obj.object_type != "api.applicationflowrequirement":
             return data
         from core.hidden_fields import name_masker
@@ -963,7 +1024,8 @@ class JournalEntryViewSet(EditVersionMixin, viewsets.ModelViewSet):
             if task is not None:
                 mentioned = [
                     u.pk
-                    for u in notifications.parse_mentions(entry.comments, task.tenant)
+                    for u in notifications.parse_mentions(
+                        entry.comments, task.tenant, user)
                 ]
                 notifications.enqueue(
                     notifications.send_commented,

@@ -15,6 +15,8 @@ from rest_framework.response import Response
 
 from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
+from auth_api.people_scope import PersonId, PersonName
+from auth_api.people_scope import current as people_now
 from compliance import whatif
 
 from . import approval
@@ -26,14 +28,11 @@ from .planned_changes import model_for_label
 
 class ChangeSetSerializer(serializers.ModelSerializer):
     state_label = serializers.CharField(source="get_state_display", read_only=True)
-    created_by_username = serializers.CharField(
-        source="created_by.username", read_only=True, default=None)
-    merged_by_username = serializers.CharField(
-        source="merged_by.username", read_only=True, default=None)
-    submitted_by_username = serializers.CharField(
-        source="submitted_by.username", read_only=True, default=None)
-    approved_by_username = serializers.CharField(
-        source="approved_by.username", read_only=True, default=None)
+    created_by = PersonId(source="created_by_id")
+    created_by_username = PersonName(source="created_by")
+    merged_by_username = PersonName(source="merged_by")
+    submitted_by_username = PersonName(source="submitted_by")
+    approved_by_username = PersonName(source="approved_by")
     counts = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
@@ -87,19 +86,21 @@ def _with_counts(qs):
 
 def change_row(pc, result=None) -> dict:
     """One change as the set's page lists it, with what the review said."""
+    people, model = people_now(), model_for_label(pc.object_type)
     return {
         "id": str(pc.pk),
         "kind": pc.kind,
         "object_type": pc.object_type,
         "type_label": engine.label_of_type(pc.object_type),
-        "object_id": str(engine.pk_in(model_for_label(pc.object_type), pc.object_id)),
+        "object_id": str(engine.pk_in(model, pc.object_id)),
         "name": (result or {}).get("name") or pc.title,
-        "display": (result or {}).get("display") or pc.display,
-        "added_by": pc.created_by.username if pc.created_by_id else None,
+        "display": people.displayed(
+            model, (result or {}).get("display") or pc.display),
+        "added_by": people.username(pc.created_by),
         "added_at": pc.created_at,
         "status": (result or {}).get("status"),
         "errors": (result or {}).get("errors", []),
-        "conflicts": (result or {}).get("conflicts", []),
+        "conflicts": people.displayed(model, (result or {}).get("conflicts", [])),
         "also": (result or {}).get("also") or (pc.made or {}).get("also", []),
     }
 
@@ -177,7 +178,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "token": review["token"] if not hidden else None,
                 "seconds": review.get("seconds"),
                 "at": cs.reviewed_at,
-                "by": cs.reviewed_by.username if cs.reviewed_by_id else None,
+                "by": people_now().username(cs.reviewed_by),
                 # The compliance rules it would newly fail or meet; null when
                 # there are none, or they could not be checked.
                 "rules": checks and {
@@ -194,7 +195,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
             },
             "events": [{
                 "id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
-                "by": e.user_name, "comment": e.comment, "at": e.created_at,
+                "by": people_now().stored(e.user_name, e.user_id),
+                "comment": people_now().scrub(e.comment) if e.kind == "withdrawn" else e.comment, "at": e.created_at,
             } for e in cs.events.all()],
         })
 

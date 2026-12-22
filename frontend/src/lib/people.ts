@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query"
 import { apiAll } from "@/lib/api-all"
 import type { UserAvatarInfo } from "@/lib/api"
 
+/** How the server names somebody the reader may not see
+ *  (`auth_api/people_scope.py`). */
+export const ANOTHER_USER = "Another user"
+
 /** Tenant members, for pickers outside user administration (notification
  *  subscriptions, script sharing, a site editor's viewer invite).
  *  `/api/users/` is user administration and needs a grant on users; this

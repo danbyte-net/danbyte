@@ -61,6 +61,7 @@ from api.viewsets import (
     _all_n,
     _visible_n,
 )
+from auth_api.people_scope import current as people_now
 from core.models import Tag
 from core.tags import TAGS
 
@@ -592,7 +593,7 @@ class DeviceProfileAssignmentSerializer(serializers.ModelSerializer):
         return _ref(obj.virtual_machine)
 
     def get_created_by(self, obj) -> str | None:
-        return obj.created_by.get_username() if obj.created_by_id else None
+        return people_now().username(obj.created_by)
 
     def validate(self, attrs):
         if self.instance is not None:

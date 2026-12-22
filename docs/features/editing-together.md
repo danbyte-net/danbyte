@@ -21,7 +21,8 @@ Point at a picture to read it in words: "Anna Holm is editing, since 14:32".
 Up to three people are shown, then a number for the rest. Someone with the
 object open in two tabs counts once, and editing wins.
 
-People you may not see - the same people the pickers leave out - appear as a
+People you [may not see](../access/site-separation.md#names-of-colleagues) - the
+same people the pickers leave out - appear as a
 person icon with the same ring: "Another user is editing". Several of them are
 one icon with a number. Danbyte does not send you their name, picture or id.
 

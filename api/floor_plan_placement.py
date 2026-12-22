@@ -21,6 +21,8 @@ from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, Whe
 from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
 
+from auth_api.people_scope import current as people_now
+
 from .models import (
     Cabinet,
     Device,
@@ -502,7 +504,7 @@ def changed_by(tenant, obj_id) -> str:
     entry = (
         ChangeLogEntry.objects.filter(tenant=tenant, object_id=str(obj_id))
         .order_by("-timestamp")
-        .values_list("user_name", flat=True)
+        .values_list("user_name", "user_id")
         .first()
     )
-    return entry or ""
+    return people_now().stored(*entry) if entry else ""

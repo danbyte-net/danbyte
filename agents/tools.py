@@ -17,6 +17,8 @@ from typing import Any
 
 from django.utils import timezone
 
+from auth_api.people_scope import current as people_now
+
 from . import dispatch
 from .dispatch import ToolError
 
@@ -406,7 +408,7 @@ def _changes(ctx, type: str = "", id: str = "", since: str = "", limit: int = 20
             changes = masker.mask_history(e, {"changes": changes})["changes"]
         entries.append({
             "at": e.timestamp.isoformat(),
-            "who": e.user_name or "system",
+            "who": people_now().stored(e.user_name, e.user_id) or "system",
             "action": e.action,
             "via": e.via,
             "changes": changes,

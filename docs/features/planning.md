@@ -69,7 +69,10 @@ deployment admins see everyone) and is gated on *task* rights rather than
 user-administration rights -
 so an engineer who can edit tasks can assign them without also being able to
 administer accounts. Email addresses are included only for callers who may
-already read users.
+already read users. Where names are limited to
+[people who share a site](../access/site-separation.md#names-of-colleagues),
+the picker lists only those, and a hidden assignee shows as **Another user**
+and stays on the task when you change the others.
 
 The same picker also offers a **team** - the ITSM *assignment group*. A team
 (any access group, e.g. *NOC*) is the queue the work sits in; the assignees are

@@ -462,6 +462,7 @@ def send_html_email(
     site=None,
     fail_silently: bool = True,
     attachments: list | None = None,
+    reader=None,
 ) -> bool:
     """Send a multipart HTML+text email via the effective SMTP for the tenant/
     site. Returns True if a send was attempted with at least one recipient.
@@ -469,6 +470,9 @@ def send_html_email(
     Does NOT check ``email_enabled`` - callers decide whether the feature is on;
     the connection falls back to Django's configured backend when no SMTP host
     is set (console in dev, locmem in tests).
+
+    ``reader``: the account a personal mail is for. Colleagues whose names
+    they may not see (auth_api.people_scope) read "Another user" in it.
     """
     from email.mime.image import MIMEImage
 
@@ -480,6 +484,12 @@ def send_html_email(
     recipients = [r.strip() for r in (recipients or []) if r and r.strip()]
     if not recipients:
         return False
+    if reader is not None and tenant is not None:
+        from auth_api.people_scope import for_viewer
+
+        people = for_viewer(reader, tenant)
+        subject, text_body = people.scrub(subject), people.scrub(text_body)
+        html_body = people.scrub_html(html_body)
 
     eff = effective_email(tenant, site)
     from_email = getattr(eff, "email_from", "") or settings.DEFAULT_FROM_EMAIL
