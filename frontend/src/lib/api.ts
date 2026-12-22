@@ -886,9 +886,11 @@ export interface SpaceMapCell {
   /** Only populated for used cells - UUID of `overlap_with[0]`, so the map
    * can deep-link to its detail page. */
   prefix_id?: string | null
-  /** The labelled prefix the cell sits in (or is), a key of the map's
-   * `labels`: the most specific one with a role. */
+  /** The labelled prefix the cell sits in (or is): the most specific one with
+   * a role. Its details are in the map's `labels` when it is among them. */
   label?: string | null
+  /** That prefix's role, a key of the map's `roles`. */
+  role?: string | null
   /** Under a label: the prefix itself, or a prefix inside it, takes the
    * cell. False: there is room here. */
   taken?: boolean
@@ -899,12 +901,13 @@ export interface SpaceMapCell {
 }
 
 /** A labelled prefix inside a cell, as `[start, end)` fractions of it. */
-export type SpaceMapRoleSpan = [start: number, end: number, label: string]
+export type SpaceMapRoleSpan = [start: number, end: number, role: string]
 
 /** A prefix with a role, as the map names it. */
 export interface SpaceMapLabel {
   cidr: string
-  role: PrefixRoleRef
+  /** A key of the map's `roles`. */
+  role: string
   description: string
   /** Prefixes inside it the reader may view. */
   prefixes: number
@@ -936,12 +939,12 @@ export interface SpaceMapRow {
   role_runs?: SpaceMapRoleRun[]
 }
 
-/** Cells `first`-`last` of a deep row under one label; see
+/** Cells `first`-`last` of a deep row under one role; see
  * `SpaceMapCell.taken`. */
 export type SpaceMapRoleRun = [
   first: number,
   last: number,
-  label: string,
+  role: string,
   taken: boolean,
 ]
 
@@ -970,7 +973,11 @@ export interface SpaceMap {
   /** The most specific child prefix holding a zoomed view (null = the map's
    * own prefix) - free blocks on screen belong to it. */
   context?: { id: string; cidr: string; role?: PrefixRoleRef | null } | null
-  /** The labelled prefixes on the map, by prefix id. */
+  /** The view's free space is in a Reserved prefix. */
+  reserved?: boolean
+  /** The roles the map refers to, by id. */
+  roles?: Record<string, PrefixRoleRef>
+  /** The largest labelled prefixes on the map, by prefix id. */
   labels?: Record<string, SpaceMapLabel>
   /** Labelled prefixes left out of `labels`. */
   labels_more?: number
@@ -1468,12 +1475,8 @@ export interface SitePlanPrefixRow {
   largest_free: string | null
   /** The built-in Reserved status: held for later, out of every figure. */
   reserved: boolean
-  /** Prefixes inside it the reader may view. */
-  prefixes: number
   /** Nothing at all is in it: no prefix, no address. */
   empty: boolean
-  /** Where what is in it sits. */
-  spans: SpaceMapSpan[]
   permissions: { change: boolean; add_child: boolean }
 }
 
@@ -1486,12 +1489,13 @@ export interface SitePlanGapRow {
   whole: boolean
 }
 
-export type SitePlanChild = SitePlanPrefixRow | SitePlanGapRow
+/** What is inside a block: 1 directly, 2 inside one of those. */
+export type SitePlanChild = (SitePlanPrefixRow | SitePlanGapRow) & {
+  depth: 1 | 2
+}
 
 export interface SitePlanBlock extends SitePlanPrefixRow {
   children: SitePlanChild[]
-  /** Labelled and reserved prefixes below the children. */
-  nested: SitePlanPrefixRow[]
   children_more: number
   gaps_more: number
 }
@@ -1504,6 +1508,8 @@ export interface SitePlanGroup {
   last: string
   /** As prefix lengths: "/19 + /20". */
   size: string
+  /** The space nothing takes, the same way. */
+  free: string
   /** Block ids, in address order. */
   blocks: string[]
 }

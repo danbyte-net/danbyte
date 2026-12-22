@@ -493,7 +493,6 @@ describe("SpaceMap", () => {
   })
 
   it("names each label once, on a band, and carries its colour down", async () => {
-    const role = { id: "r1", name: "IT", color: "#2563eb" }
     const data = map(
       "10.20.0.0/18",
       [
@@ -504,9 +503,10 @@ describe("SpaceMap", () => {
           overlap_with: ["10.20.0.0/19"],
           prefix_id: "it",
           label: "it",
+          role: "r1",
           taken: false,
           inner_spans: [[0.0625, 0.125, 1]],
-          role_spans: [[0.0625, 0.125, "m"]],
+          role_spans: [[0.0625, 0.125, "r2"]],
         }),
         cell({
           cidr: "10.20.16.0/20",
@@ -515,6 +515,7 @@ describe("SpaceMap", () => {
           overlap_with: ["10.20.0.0/19"],
           prefix_id: "it",
           label: "it",
+          role: "r1",
           taken: false,
         }),
         cell({ cidr: "10.20.32.0/20" }),
@@ -522,17 +523,21 @@ describe("SpaceMap", () => {
       ],
       20
     )
+    data.roles = {
+      r1: { id: "r1", name: "IT", color: "#2563eb" },
+      r2: { id: "r2", name: "Management", color: "#fde047" },
+    }
     data.labels = {
       it: {
         cidr: "10.20.0.0/19",
-        role,
+        role: "r1",
         description: "Offices",
         prefixes: 1,
         empty: false,
       },
       m: {
         cidr: "10.20.1.0/24",
-        role: { id: "r2", name: "Management", color: "#fde047" },
+        role: "r2",
         description: "",
         prefixes: 0,
         empty: true,
@@ -540,27 +545,79 @@ describe("SpaceMap", () => {
     }
     apiMock.mockResolvedValue(data)
     prefs.values = { space_map_layout: "aligned" }
+    vi.stubGlobal(
+      "ResizeObserver",
+      class extends ResizeObserverStub {
+        constructor(done: (e: { contentRect: { width: number } }[]) => void) {
+          super()
+          done([{ contentRect: { width: 1000 } }])
+        }
+      }
+    )
     renderMap("10.20.0.0/18")
+    vi.unstubAllGlobals()
     const it_ = await screen.findByRole("button", {
       name: "10.20.0.0/19, IT, Offices, 1 prefix inside",
     })
     const nested = screen.getByRole("button", {
       name: "10.20.1.0/24, Management, Nothing in it yet",
     })
-    // The nested label sits a line below, over its own part only.
+    const line = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>("[data-slot=role-line]")!.style
+    // The nested label sits a line below, its line over its own part only.
     expect(nested.style.top).not.toBe(it_.style.top)
-    expect(it_.style.width).toBe("50%")
-    expect(parseFloat(nested.style.width)).toBeCloseTo(100 / 64)
+    expect(line(it_).width).toBe("499px")
+    expect(parseFloat(line(nested).width)).toBeCloseTo(1000 / 64 - 1)
+    expect(nested.textContent).toContain("Management")
+    // Under it, the role is a line on a neutral cell: open where there is
+    // room, filled where something takes it.
     const below = screen.getByRole("button", {
       name: /^10\.20\.0\.0\/20, IT, Offices, .*partly used/,
     })
-    expect(below.style.backgroundColor).toContain("color-mix")
-    expect(below.querySelectorAll("[data-slot=role-span]")).toHaveLength(1)
+    expect(below.className).toContain("bg-background")
+    expect(below.querySelectorAll("[data-slot=role-line]")).toHaveLength(2)
+    expect(below.querySelectorAll("[data-slot=inner-span]")).toHaveLength(1)
     // Room inside a label says so; outside every prefix stays free.
     screen.getByRole("button", {
       name: /^10\.20\.16\.0\/20.*nothing in it yet/,
     })
     screen.getByRole("button", { name: "10.20.32.0/20, Free" })
+  })
+
+  it("offers no prefix in reserved space, and names a role once", async () => {
+    const data = map(
+      "10.20.0.0/18",
+      [
+        cell({
+          cidr: "10.20.0.0/19",
+          state: "partial",
+          used: true,
+          role_spans: [
+            [0, 0.1, "r1"],
+            [0.2, 0.3, "r1"],
+            [0.4, 0.5, "r2"],
+          ],
+        }),
+        cell({ cidr: "10.20.32.0/19" }),
+      ],
+      19
+    )
+    data.reserved = true
+    data.roles = {
+      r1: { id: "r1", name: "IT", color: "" },
+      r2: { id: "r2", name: "OT", color: "" },
+    }
+    apiMock.mockResolvedValue(data)
+    renderMap("10.20.0.0/18")
+    const free = await screen.findByRole("button", {
+      name: "10.20.32.0/19, Free",
+    })
+    fireEvent.focus(screen.getByRole("button", { name: /^10\.20\.0\.0\/19/ }))
+    const tip = (await screen.findAllByText("Holds"))[0]
+    expect(tip.textContent).toBe("HoldsITOT")
+    fireEvent.keyDown(free, { key: "Enter" })
+    await screen.findByRole("menuitem", { name: /Register an IP/ })
+    expect(screen.queryByRole("menuitem", { name: /New child/ })).toBeNull()
   })
 
   it("zooms out of a prefix one bit at a time and outlines it", async () => {

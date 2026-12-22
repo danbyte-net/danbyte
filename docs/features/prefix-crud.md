@@ -67,8 +67,11 @@ created, and the message says why. A range may become at most 32
 prefixes; start and end it on larger boundaries, or add it in parts.
 
 Each goes through the normal create, so the change log, the role rules and the
-site limits are those of any new prefix. A single prefix with a VLAN, tags or
-a gateway is still made from **IPAM → Prefixes → Add prefix**.
+site limits are those of any new prefix, and the preview refuses what the
+create would. None gets a gateway address, whatever the site's
+[gateway policy](#gateway-autospawn): the space is there to be split. A single
+prefix with a VLAN, tags or a gateway is still made from **IPAM → Prefixes →
+Add prefix**.
 
 `POST /api/prefixes/site-space/` does the same - see the
 [API reference](../reference/api.md#free-space-in-prefixes).
@@ -76,12 +79,13 @@ a gateway is still made from **IPAM → Prefixes → Add prefix**.
 ### Reserved space
 
 Space held for a later extension is a prefix at the site with the built-in
-**Reserved** status. On the site's plan and map, and in the
+**Reserved** status. On the site's plan and in the
 [Sites overview](site-overview.md), it is:
 
-- shown, hatched on the map
+- shown with its status and an empty bar
 - left out of the split share, the free space and each role's size
-- without **Add child**, as on the prefix's own page and in the prefix list
+- without **Add child**, as on the prefix's own page, its
+  [Map tab](space-map.md) and in the prefix list
 
 Set it to **Active** to take it into use. Reserved is a marker, not a lock: the
 server refuses nothing inside it, and an import or the API can still create
@@ -118,106 +122,87 @@ may carry.
 
 ## Address plan
 
-A site's **Prefixes** tab has three views: **List**, every prefix at the site,
-**Plan**, the site's address plan, and **Map**, the same plan
-[drawn to scale](#site-map). The plan shows each **block** - a
-prefix at the site that no other prefix of the site holds - with the prefixes
-directly inside it and the space nothing takes yet:
+A site's **Prefixes** tab has two views: **List**, every prefix at the site,
+and **Plan**, the site's address plan: what its space is split into, what each
+part is for, and where there is room. Head office opens the same plan in a
+dialog from the button in the [Sites overview](site-overview.md)'s **Address
+space** column.
+
+The plan has a part for each stretch of address space: a **block** - a prefix
+at the site that no other prefix of the site holds - or several that touch, in
+one VRF, under a from-to heading (`10.20.0.0 - 10.20.79.255`). Blocks
+elsewhere come on their own. The heading has the block's description and role,
+and how much of it is free.
+
+**The bar** under it draws the split to scale. A prefix with a role is in the
+role's colour, one without is grey, free space is the plain track, and a label
+further in - a Management `/24` inside IT - takes over its own piece. All bars
+of a site share one scale; a very small block or prefix is drawn a little wider
+so it can be seen. Point at a piece for its CIDR, role and description, and its
+row lights up; point at a row and the bar shows where it is. Click a piece to
+go to its row, or free space to add a prefix there.
+
+**The table** lists what is inside, two levels deep:
 
 | Column | Shows |
 |---|---|
-| **Prefix** | The block, then its children. A child at another site carries that site's name. |
-| **Role** | The role's pill. Free space reads **Free**, or **Not split** when nothing inside the block is allocated. |
+| **Prefix** | The prefix, indented under what holds it. One at another site carries that site's name, a reserved one its status. |
+| **Role** | The role's pill. A free row reads **Free**. |
 | **Used** | For a prefix with prefixes inside it, the share they take; else its address utilisation. |
 | **Largest free** | The largest free block inside it, as a prefix length. |
-| **VLAN**, **Description** | As on the prefix. |
+| **VLAN**, **Description** | As on the prefix. VLAN shows when a prefix of the plan has one. |
+
+Free space that touches is one row, also when it is not one aligned block.
+Where several blocks are joined, each is a row above what is inside it.
 
 Someone who may change the prefixes at the site sets a row's role from its
-**Role** cell and edits its description in place. **Add child** creates a
-prefix inside a row: pick a size and the next free block of that size is
-filled in; **Add** on a free row places it inside that free space. Both go
-through the normal prefix create and edit, so every rule above applies - a
-site editor labels and splits only at their own sites. A
-[reserved](#reserved-space) row has neither share nor free space, and no
-**Add child**.
+**Role** cell and edits its description in place, and a single block's in its
+heading. **Add child** creates a prefix inside a row: pick a size and the next
+free block of that size is filled in; **Add** on a free row places it in the
+largest block of that space. Both go through the normal prefix create and edit,
+so every rule above applies - a site editor labels and splits only at their own
+sites. A [reserved](#reserved-space) block has neither share nor free space,
+and no **Add child**.
+
+With several stretches, a line on top adds the whole site up, however many
+blocks are listed: its size, the share split, what is free and what is
+reserved, IPv4 and IPv6 apart. The share counts every prefix inside the site's
+blocks, also another site's; the overview's share counts the site's own.
 
 The plan lists the first 100 blocks, with a link to the rest in the prefix
-list. A `/32` or `/128` takes no children. In a `/64` used space is counted by
+list, and at most 512 prefixes and 128 free stretches a block; what is left out
+is counted under the table and left open on the bar. A `/32` or `/128` takes no
+children. In a `/64` used space is counted by
 the address; above it, in whole `/64`s, as [free space](#free-space-in-the-list)
 is.
 
 Only prefixes you may view are listed. The free space counts every prefix of
-the tenant and VRF, so space a prefix you may not view takes is never offered.
+the tenant and VRF, so space a prefix you may not view takes is never offered;
+the bar shows it grey, as *In use*.
 
 !!! example "One /18 for IT and OT"
     Head office makes two global roles, **IT** and **OT**, and assigns the
     site `10.20.0.0/18`. Local IT opens the site's **Prefixes → Plan**: the
-    block reads *Not split*. **Add child** with size `/19` fills in
+    block reads `/18 free`. **Add child** with size `/19` fills in
     `10.20.0.0/19`; pick role **IT** and create. **Add** on the free
-    `10.20.32.0/19` row, role **OT**. The plan now shows the /18 fully split,
-    and the [Sites overview](site-overview.md) shows the site as
+    `10.20.32.0/19` row, role **OT**. The bar is now half IT, half OT, and the
+    [Sites overview](site-overview.md) shows the site as
     `10.20.0.0/18 · 100% split · IT /19 · OT /19`.
 
-`GET /api/prefixes/site-plan/?site=<id>` answers the view: `blocks`, each a
-prefix row with its `children` - prefix rows and `gap` rows - and
-`children_more` / `gaps_more` when a block has more than the page lists, and
-`blocks_more` when the site has. It is a 404 when you may view neither the
-site nor a prefix at it. For the map it also carries, per prefix row,
-`reserved`, `prefixes` (the ones inside it you may view), `empty` (nothing at
-all is in it) and `spans` (where the taken stretches sit); per block, `nested`,
-the labelled and reserved prefixes below its children, at most 128 a site;
-`groups`, the runs of blocks that touch in one VRF; and `totals` and `roles`
-for the whole site.
-
-## Site map
-
-**Map** on a site's **Prefixes** tab draws the plan on one scale, so you see
-at a glance what each part is for and where there is room. Head office opens
-the same map in a dialog from the map button in the
-[Sites overview](site-overview.md)'s **Address space** column.
-
-- **Blocks.** Blocks that touch in the same VRF are joined into one bar under a
-  from-to heading, `10.20.0.0 - 10.20.79.255`. Blocks elsewhere are bars of
-  their own.
-- **What a block is split into** sits under it, each part in its role's colour
-  with the role's name, CIDR and description where they fit. *No role* is a
-  prefix nobody has labelled. Free space is green; an unsplit block reads *Not
-  split*.
-- **What is inside a part** is the line below: the colour carried on lightly
-  where there is room and solid where something takes the space, with any
-  label further in - a Management `/24` inside IT - over its own piece. An IT
-  block with nothing in it reads *Empty*, not used.
-- **Reserved** space is hatched.
-
-Hover a part for its role, description, VLAN and what it holds. Click a prefix
-for **Open**, **Zoom** - its [Map tab](space-map.md) - and **Add child**; click
-free space to add a prefix there. The add actions show only where you may add.
-
-Width follows size, but a very small block is drawn wide enough to click. When
-a block holds more parts than fit, the smallest are drawn together as *12
-prefixes*; click for the list.
-
-The line above the map adds up the whole site, however many blocks are drawn:
-its size, the share split, what is free, what is reserved and each role's size,
-IPv4 and IPv6 apart. The share counts every prefix inside the site's blocks,
-also another site's; the overview's share counts the site's own.
-
-**Aligned** and **Grid** are the layouts of the Map tab, and your choice is
-kept for both. Until you choose, the site map opens Aligned.
-
-Space a prefix you may not view takes reads *In use*, without its address
-block, name, role or colour. What you may view of the site is all that is
-named or counted by role.
-
-!!! example "An /18 for IT and OT, extended later"
-    The site has `10.20.0.0/18`, split into IT `10.20.0.0/19` and OT
-    `10.20.32.0/19`. Production grows. Head office opens the site's
-    **Prefixes** tab, **Add address space**, types
+    Production grows. Head office picks **Add address space**, types
     `10.20.64.0 - 10.20.111.255`, status **Reserved**, description *Hall 5*,
-    and creates the two prefixes it becomes. The map joins them to the /18 as
-    one bar to `10.20.111.255`, hatched, and the site still reads 100 % split.
-    When the hall opens, set them **Active**: they turn into free space local
-    IT can split.
+    and creates the two prefixes it becomes. They join the /18 as one stretch
+    to `10.20.111.255`, and the site still reads 100 % split. When the hall
+    opens, set them **Active**: they turn into free space local IT can split.
+
+`GET /api/prefixes/site-plan/?site=<id>` answers the view: `blocks`, each a
+prefix row with its `children` - prefix rows and `gap` rows, `depth` 1 or 2 -
+and `children_more` / `gaps_more` when a block has more than the page lists,
+and `blocks_more` when the site has. A prefix row also has `reserved` and
+`empty` (nothing at all is in it). `groups` are the runs of blocks that touch,
+each with its `size` and `free` space; `totals` and `roles` add the whole site
+up. It is a 404 when you may view neither the
+site nor a prefix at it.
 
 ## Edit a prefix
 

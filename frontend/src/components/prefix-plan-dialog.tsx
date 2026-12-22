@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { Status } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -18,7 +19,7 @@ import {
   FormStatusSelect,
   FormText,
 } from "@/components/forms"
-import { FREE_FILL, USED_FILL } from "@/components/address-bands"
+import { FREE_FILL, USED_FILL } from "@/components/space-map"
 import { VlanPicker } from "@/components/vlan-picker"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -218,9 +219,7 @@ export function PrefixPlanDialog({
       toast.success(
         `Created ${data.created.length} prefix${data.created.length === 1 ? "" : "es"} in ${data.parent.cidr}`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       setConfirming(false)
       onOpenChange(false)
     },

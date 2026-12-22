@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { PrefixRole } from "@/lib/api"
 import {
   AlertDialog,
@@ -14,7 +15,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PREFIX_ROLE_KEYS } from "@/components/prefix-role-select"
 
 /** Prefixes that carry the role keep their place and lose the label. */
 export function PrefixRoleDeleteDialog({
@@ -32,8 +32,8 @@ export function PrefixRoleDeleteDialog({
       api<void>(`/api/prefix-roles/${role!.id}/`, { method: "DELETE" }),
     onSuccess: () => {
       toast.success(`Deleted ${role!.name}`)
-      for (const queryKey of PREFIX_ROLE_KEYS)
-        qc.invalidateQueries({ queryKey: [...queryKey] })
+      refreshPrefixes(qc)
+      qc.invalidateQueries({ queryKey: ["prefix-roles-picker"] })
       onOpenChange(false)
       onDeleted?.()
     },

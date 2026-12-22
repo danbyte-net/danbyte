@@ -66,11 +66,13 @@ def lock_holders(tenant_id, vrf_id, *cidrs) -> None:
 
 
 def parse_cidr(raw):
-    """``raw`` as an ``ip_network`` (host bits allowed), or None."""
+    """``raw`` as an ``ip_network`` (host bits allowed), or None. A zone id
+    (``fe80::%eth0/64``) is no network Postgres can read."""
     import ipaddress
 
     try:
-        return ipaddress.ip_network(str(raw or "").strip(), strict=False)
+        net = ipaddress.ip_network(str(raw or "").strip(), strict=False)
+        return None if "%" in str(net) else net
     except (TypeError, ValueError):
         return None
 
@@ -383,9 +385,11 @@ class PrefixSpaceMixin:
         """Give ``site_id`` the address space ``space``: a CIDR, or a from-to
         range that becomes the fewest aligned prefixes (at most
         ``MAX_RANGE_BLOCKS``). ``vrf_id``, ``status_id``, ``role_id`` and
-        ``description`` go on every one. ``dry_run`` (default true) returns
-        the prefixes; false creates them all or none, each through the normal
-        create."""
+        ``description`` go on every one, and none gets a gateway address: the
+        space is there to be split. ``dry_run`` (default true) returns the
+        prefixes; false creates them all or none, each through the normal
+        create. The dry run is that create rolled back, so it refuses what
+        the create would; whatever a save sets off waits for the commit."""
         from audit import context as audit_context
 
         from .address_plan import size_label
@@ -418,17 +422,17 @@ class PrefixSpaceMixin:
         created = []
         try:
             nets = fs.parse_space(body.get("space"))
-            if dry_run:
+            with transaction.atomic():
+                lock_holders(tenant.pk, vrf_id, *nets)
                 self._site_space_check(tenant, site, vrf_id, nets)
-            else:
-                with transaction.atomic():
-                    lock_holders(tenant.pk, vrf_id, *nets)
-                    self._site_space_check(tenant, site, vrf_id, nets)
-                    with audit_context.cause("Added as address space"):
-                        for net in nets:
-                            created.append(self._site_space_create(
-                                {**fields, "cidr": str(net), "site_id": str(site.pk),
-                                 "vrf_id": str(vrf_id) if vrf_id else None}))
+                with audit_context.cause("Added as address space"):
+                    for net in nets:
+                        created.append(self._site_space_create(
+                            {**fields, "cidr": str(net), "site_id": str(site.pk),
+                             "vrf_id": str(vrf_id) if vrf_id else None,
+                             "auto_gateway": False}))
+                if dry_run:
+                    transaction.set_rollback(True)
         except fs.SpaceError as exc:
             return _refuse(exc)
         return Response({
@@ -438,7 +442,7 @@ class PrefixSpaceMixin:
             "last": str(nets[-1].broadcast_address),
             "size": size_label(sum(n.num_addresses for n in nets), nets[0].max_prefixlen),
             "dry_run": dry_run,
-            "created": created,
+            "created": [] if dry_run else created,
         }, status=200 if dry_run else 201)
 
     def _site_space_create(self, data) -> dict:

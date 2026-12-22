@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { useSaveObject } from "@/lib/save-object"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { PrefixRole, PrefixRoleWritePayload } from "@/lib/api"
 import {
   Field,
@@ -15,7 +16,6 @@ import {
 } from "@/components/forms"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { ScopeField, useScopeState } from "@/components/local-catalog"
-import { PREFIX_ROLE_KEYS } from "@/components/prefix-role-select"
 
 export interface PrefixRoleFormProps {
   role?: PrefixRole
@@ -56,8 +56,8 @@ export function PrefixRoleForm({
       })
     },
     onSuccess: (saved) => {
-      for (const queryKey of PREFIX_ROLE_KEYS)
-        qc.invalidateQueries({ queryKey: [...queryKey] })
+      refreshPrefixes(qc)
+      qc.invalidateQueries({ queryKey: ["prefix-roles-picker"] })
       qc.invalidateQueries({ queryKey: ["prefix-role", saved.id] })
       toast.success(isEdit ? `Updated ${saved.name}` : `Created ${saved.name}`)
       onSaved(saved)

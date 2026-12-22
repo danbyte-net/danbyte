@@ -34,7 +34,7 @@ import { PrefixDeleteDialog } from "@/components/prefix-delete-dialog"
 import { useViolationMap } from "@/components/compliance/violation-badge"
 import { PrefixBulkBar } from "@/components/prefix-bulk-bar"
 import { reportExport, useObjectReport } from "@/components/object-report"
-import { isReserved } from "@/lib/address-map"
+import { isReserved } from "@/lib/site-plan"
 import { useMe, objCan } from "@/lib/use-me"
 import {
   decodeText,

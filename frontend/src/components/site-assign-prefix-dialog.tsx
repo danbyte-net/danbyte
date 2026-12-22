@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { Search } from "lucide-react"
 
 import { api, type Paginated, type Prefix } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { allSites } from "@/lib/use-working-site"
 import {
   Dialog,
@@ -66,12 +67,7 @@ export function SiteAssignPrefixDialog({
         payload: { site_id: siteId },
       }),
     onSuccess: (saved) => {
-      qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
-      qc.invalidateQueries({ queryKey: ["prefixes", "assignable"] })
-      qc.invalidateQueries({ queryKey: ["site", siteId] })
-      // The site it left too.
-      qc.invalidateQueries({ queryKey: ["site-plan"] })
-      qc.invalidateQueries({ queryKey: ["sites", "overview"] })
+      refreshPrefixes(qc)
       toast.success(`Assigned ${saved.cidr} to ${siteName}`)
     },
     onError: (err) => {

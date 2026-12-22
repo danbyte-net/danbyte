@@ -359,7 +359,7 @@ class SitePlanTests(_Base):
         self.assertEqual([b["cidr"] for b in data["blocks"]],
                          ["10.20.0.0/18", "10.21.0.0/22"])
         block = data["blocks"][0]
-        kids = [(r["kind"], r["cidr"]) for r in block["children"]]
+        kids = [(r["kind"], r["cidr"]) for r in block["children"] if r["depth"] == 1]
         self.assertEqual(kids, [
             ("prefix", "10.20.0.0/19"), ("prefix", "10.20.32.0/20"),
             ("gap", "10.20.48.0/20"),
@@ -371,12 +371,12 @@ class SitePlanTests(_Base):
         self.assertEqual(it["role"]["name"], "IT")
         self.assertEqual(it["description"], "Office")
         self.assertTrue(it["permissions"]["change"])
-        # The /24 inside the /19 is a grandchild: not listed, but it fills.
+        # The /24 inside the /19 is a grandchild, and fills it.
         self.assertEqual(it["used_by"], "prefixes")
         unsplit = data["blocks"][1]
         self.assertEqual(unsplit["children"], [{
             "kind": "gap", "cidr": "10.21.0.0/22", "prefixlen": 22, "family": 4,
-            "whole": True}])
+            "whole": True, "depth": 1}])
         self.assertTrue(data["unlabelled"])
 
     def test_a_reader_sees_only_what_they_may_view(self):
@@ -428,7 +428,7 @@ class SitePlanTests(_Base):
         self.assertEqual([b["cidr"] for b in data["blocks"]],
                          ["10.20.0.0/18", "10.21.0.0/22", "10.40.0.0/24"])
         self.assertEqual(data["blocks_more"], 5)
-        self.assertEqual(data["blocks"][0]["children_more"], 1)
+        self.assertEqual(data["blocks"][0]["children_more"], 2)
         # Three blocks and one child.
         self.assertEqual(len(load.call_args.args[1]), 4)
         self.assertEqual(self.plan()["blocks_more"], 0)
@@ -469,9 +469,8 @@ class SitePlanTests(_Base):
         self.assertEqual(self.client.get(PLAN, {"site": str(self.a.pk)}).status_code, 403)
 
 
-class SiteMapTests(_Base):
-    """What the site map draws from the plan: joined blocks, the labels below
-    the children, what is in each, reserved space and the totals."""
+class SitePlanSpaceTests(_Base):
+    """The plan's joined blocks, second level, reserved space and totals."""
 
     def setUp(self):
         super().setUp()
@@ -500,23 +499,21 @@ class SiteMapTests(_Base):
             ("10.20.112.0", "10.20.127.255", [str(d.pk)], "/20", "V"),
         ])
 
-    def test_labels_below_the_children(self):
+    def test_two_levels_of_children(self):
         self.prefix("10.20.0.0/18", self.a)
-        it = self.prefix("10.20.0.0/19", self.a, self.it)
-        mgmt = self.prefix("10.20.1.0/24", self.a, self.ot, description="Switches")
-        self.prefix("10.20.2.0/24", self.a)
-        self.prefix("10.20.32.0/19", self.a, self.ot)
-        block = self.plan()["blocks"][0]
-        self.assertEqual([(n["id"], n["role"]["name"]) for n in block["nested"]],
-                         [(str(mgmt.pk), "OT")])
-        got = {c["cidr"]: c for c in block["children"]}
-        self.assertEqual(got["10.20.0.0/19"]["id"], str(it.pk))
-        self.assertEqual((got["10.20.0.0/19"]["prefixes"], got["10.20.0.0/19"]["empty"]),
-                         (2, False))
-        self.assertEqual(got["10.20.0.0/19"]["spans"], [[1 / 32, 3 / 32, 1.0]])
-        self.assertEqual((got["10.20.32.0/19"]["prefixes"], got["10.20.32.0/19"]["empty"]),
-                         (0, True))
-        self.assertEqual(block["prefixes"], 4)
+        self.prefix("10.20.0.0/19", self.a, self.it)
+        self.prefix("10.20.1.0/24", self.a, self.ot, description="Switches")
+        self.prefix("10.20.1.0/26", self.a)
+        self.prefix("10.20.32.0/20", self.a, self.ot)
+        data = self.plan()
+        rows = data["blocks"][0]["children"]
+        self.assertEqual([(r["cidr"], r["depth"], r["kind"]) for r in rows], [
+            ("10.20.0.0/19", 1, "prefix"), ("10.20.1.0/24", 2, "prefix"),
+            ("10.20.32.0/20", 1, "prefix"), ("10.20.48.0/20", 1, "gap")])
+        # An empty prefix is all free, and nothing of it is used.
+        self.assertEqual([(r["empty"], r["used_pct"], r["largest_free"]) for r in rows[:3]],
+                         [(False, 3.1, "/20"), (False, 25.0, "/25"), (True, 0, "/20")])
+        self.assertEqual(data["groups"][0]["free"], "/20")
 
     def test_reserved_space_is_out_of_the_figures(self):
         self.prefix("10.20.0.0/18", self.a)
@@ -583,15 +580,34 @@ class SiteMapTests(_Base):
         self.assertEqual((len(data["blocks"]), data["blocks_more"]), (1, 2))
         self.assertEqual(data["totals"], whole)
 
-    def test_nested_rows_keep_to_the_caps(self):
+    def test_the_second_level_takes_what_the_caps_leave(self):
+        for n in (20, 21):
+            self.prefix(f"10.{n}.0.0/18", self.a)
+            self.prefix(f"10.{n}.0.0/19", self.a)
+            for i in range(3):
+                self.prefix(f"10.{n}.{i}.0/24", self.a, self.it)
+
+        def listed():
+            return [([c["depth"] for c in b["children"] if c["kind"] == "prefix"],
+                     b["children_more"]) for b in self.plan()["blocks"]]
+
+        self.assertEqual(listed(), [([1, 2, 2, 2], 0)] * 2)
+        with mock.patch.object(address_plan, "MAX_CHILDREN", 2):
+            self.assertEqual(listed(), [([1, 2], 2)] * 2)
+        # Every block's first level before anyone's second.
+        with mock.patch.object(address_plan, "MAX_ROWS", 3):
+            self.assertEqual(listed(), [([1, 2], 2), ([1], 3)])
+
+    def test_free_space_and_prefixes_have_their_own_caps(self):
         self.prefix("10.20.0.0/18", self.a)
-        self.prefix("10.20.0.0/19", self.a)
-        for i in range(6):
-            self.prefix(f"10.20.{i}.0/24", self.a, self.it)
-        with mock.patch.object(address_plan, "MAX_NESTED", 2):
-            self.assertEqual(len(self.plan()["blocks"][0]["nested"]), 2)
-        with mock.patch.object(address_plan, "MAX_ROWS", 4):
-            self.assertEqual(len(self.plan()["blocks"][0]["nested"]), 3)
+        for i in range(0, 12, 2):
+            self.prefix(f"10.20.{i}.0/24", self.a)
+        with (mock.patch.object(address_plan, "MAX_CHILDREN", 2),
+              mock.patch.object(address_plan, "MAX_GAPS", 3)):
+            block = self.plan()["blocks"][0]
+        kinds = [c["kind"] for c in block["children"]]
+        self.assertEqual((kinds.count("prefix"), kinds.count("gap")), (2, 3))
+        self.assertEqual((block["children_more"], block["gaps_more"]), (4, 3))
 
     def test_hidden_prefixes_take_space_unnamed(self):
         self.prefix("10.20.0.0/18", self.a)
@@ -613,10 +629,7 @@ class SiteMapTests(_Base):
         block = data["blocks"][0]
         self.assertEqual([c["cidr"] for c in block["children"]],
                          ["10.20.0.0/19", "10.20.48.0/20"])
-        self.assertEqual(block["prefixes"], 1)
-        it = block["children"][0]
-        # Not counted, but not "nothing in it" either.
-        self.assertEqual((it["prefixes"], it["empty"]), (0, False))
+        self.assertFalse(block["children"][0]["empty"])
         self.assertEqual([r["name"] for r in data["roles"]], ["IT"])
         # The whole /18 less what is taken, seen or not.
         self.assertEqual((data["totals"][0]["split_pct"], data["totals"][0]["free"]),
@@ -730,6 +743,96 @@ class SiteSpaceTests(_Base):
         self.assertEqual(Prefix.objects.count(), 2)
         self.post("10.70.0.0/18", 201, dry_run=False)
         self.assertEqual(Prefix.objects.get(cidr="10.70.0.0/18").site, self.a)
+
+    def test_the_preview_refuses_what_the_create_does(self):
+        def refused(space, status, **body):
+            for dry in (True, False):
+                yield self.post(space, status, dry_run=dry, **body)
+
+        for body in ({"role_id": str(self.lab_b.pk)}, {"role_id": "nope"},
+                     {"status_id": str(self.lab_b.pk)}):
+            key = next(iter(body))
+            first, second = refused("10.70.0.0/18", 400, **body)
+            self.assertIn(key, first)
+            self.assertEqual(first, second)
+        # A grant on some rows only.
+        dep = DeploymentSettings.load()
+        dep.enhanced_site_separation = False
+        dep.save()
+        cache.clear()
+        some = self.user("rows")
+        grant = ObjectPermission.objects.create(
+            name="rows", object_types=["prefix"], actions=["view", "add"],
+            constraints={"cidr__startswith": "10.20."})
+        grant.users.add(some)
+        grant.tenants.set([self.tenant])
+        self.login(some)
+        first, second = refused("10.20.0.0 - 10.21.1.255", 403)
+        self.assertEqual(first, second)
+        self.assertEqual(self.post("10.20.0.0/18", 200)["created"], [])
+        self.assertFalse(Prefix.objects.exists())
+
+    def test_the_preview_leaves_nothing_behind(self):
+        holder = self.prefix("10.80.0.0/16", self.a)
+        ip = IPAddress.objects.create(tenant=self.tenant, ip_address="10.80.0.9",
+                                      prefix=holder)
+        before = ChangeLogEntry.objects.count()
+        with self.captureOnCommitCallbacks() as waiting:
+            self.post("10.80.0.0 - 10.80.2.255", 200)
+        self.assertEqual(waiting, [])
+        self.assertEqual(ChangeLogEntry.objects.count(), before)
+        self.assertEqual(Prefix.objects.count(), 1)
+        ip.refresh_from_db()
+        self.assertEqual(ip.prefix_id, holder.pk)
+
+    def test_address_space_gets_no_gateway(self):
+        self.a.gateway_policy = "first"
+        self.a.save()
+        got = self.post("10.80.0.0/23", 201, dry_run=False)
+        self.assertFalse(IPAddress.objects.exists())
+        self.assertFalse(Prefix.objects.get(pk=got["created"][0]["id"]).auto_gateway)
+        # A prefix made the normal way still does.
+        res = self.client.post("/api/prefixes/", {
+            "cidr": "10.81.0.0/24", "site_id": str(self.a.pk)}, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(IPAddress.objects.get().ip_address, "10.81.0.1")
+
+    def test_a_zone_id_is_refused_on_its_field(self):
+        for space in ("fe80::%eth0/64", "fe80::1%eth0 - fe80::ff%eth0"):
+            self.assertIn("zone id", self.post(space, 400)["space"][0])
+        res = self.client.post("/api/prefixes/", {"cidr": "fe80::%eth0/64"}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("zone id", res.json()["cidr"][0])
+        p = self.prefix("2001:db8::/64")
+        res = self.client.patch(f"/api/prefixes/{p.pk}/", {"cidr": "fe80::%eth0/64"},
+                                format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+
+    def test_the_cost_does_not_follow_the_vrf(self):
+        """Neither overlap check, nor taking addresses in, reads the VRF's
+        other prefixes."""
+        holder = self.prefix("10.0.0.0/8", self.a)
+        Prefix.objects.bulk_create([
+            Prefix(tenant=self.tenant, site=self.a, cidr=f"10.9.{i}.0/24", numid=9000 + i)
+            for i in range(200)])
+        IPAddress.objects.create(tenant=self.tenant, ip_address="10.200.0.9", prefix=holder)
+        self.login(self.editor)
+        read = []
+        real = Prefix.network.fget
+        with mock.patch.object(Prefix, "network",
+                               property(lambda p: read.append(p.cidr) or real(p))):
+            self.post("10.70.0.0 - 10.70.2.255", 201, dry_run=False)
+        self.assertEqual([c for c in read if c.startswith("10.9.")], [])
+
+    def test_a_duplicate_with_host_bits_is_the_same_network(self):
+        p = self.prefix("10.70.0.0/24")
+        Prefix.objects.filter(pk=p.pk).update(cidr="10.70.0.5/24")
+        res = self.client.post("/api/prefixes/", {"cidr": "10.70.0.0/24"}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertEqual(res.json()["cidr"], ["10.70.0.0/24 already exists in the Global VRF."])
+        for cidr in ("10.70.0.0/25", "10.70.0.0/23"):
+            res = self.client.post("/api/prefixes/", {"cidr": cidr}, format="json")
+            self.assertEqual(res.status_code, 201, res.content)
 
     def test_needs_add(self):
         reader = self.user("r")

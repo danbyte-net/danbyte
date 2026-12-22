@@ -1,5 +1,4 @@
 import type { SpaceMapCell, SpaceMapLabel } from "@/lib/api"
-import { insideNote } from "@/lib/address-map"
 import { bigIntToIp, contains, parseCidr } from "@/lib/prefix-tree"
 
 // Behaviour of the prefix space map (components/space-map.tsx), kept free of
@@ -226,6 +225,14 @@ export function cellNote(cell: SpaceMapCell): string {
           : ""
       }${rangeNote(cell)}`
   }
+}
+
+/** What a labelled prefix holds. */
+export function insideNote(p: { prefixes: number; empty: boolean }): string {
+  if (p.empty) return "Nothing in it yet"
+  if (p.prefixes)
+    return `${p.prefixes.toLocaleString()} prefix${p.prefixes === 1 ? "" : "es"} inside`
+  return "In use"
 }
 
 /** The tooltip line of a cell under a label: what the labelled prefix holds

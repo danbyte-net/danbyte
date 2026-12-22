@@ -525,7 +525,7 @@ class LabelTests(SpaceMapCase):
         c19 = _cells(data["rows"], 19)
         self.assertEqual((c19["10.20.0.0/19"]["label"], c19["10.20.0.0/19"]["taken"]),
                          (it, True))
-        self.assertEqual(c19["10.20.0.0/19"]["role_spans"], [[1 / 32, 2 / 32, m]])
+        self.assertEqual(c19["10.20.0.0/19"]["role_spans"], [[1 / 32, 2 / 32, str(self.mgmt.pk)]])
         self.assertIsNone(c19["10.20.32.0/19"]["label"])
         c24 = _cells(data["rows"], 24)
         self.assertEqual((c24["10.20.1.0/24"]["label"], c24["10.20.1.0/24"]["taken"]), (m, True))
@@ -541,7 +541,9 @@ class LabelTests(SpaceMapCase):
                          ("free", None))
         self.assertEqual(data["labels"][it], {
             "cidr": "10.20.0.0/19", "description": "Offices", "prefixes": 1, "empty": False,
-            "role": {"id": str(self.it.pk), "name": "IT", "color": "#2563eb"}})
+            "role": str(self.it.pk)})
+        self.assertEqual(data["roles"][str(self.it.pk)],
+                         {"id": str(self.it.pk), "name": "IT", "color": "#2563eb"})
         self.assertEqual((data["labels"][m]["prefixes"], data["labels"][m]["empty"]), (0, True))
         self.assertEqual(data["labels_more"], 0)
 
@@ -576,7 +578,7 @@ class LabelTests(SpaceMapCase):
         self._reader()
         row = self._get(self.root, deeper=1)["rows"][-1]
         self.assertEqual(row["prefixlen"], 27)
-        it, m = str(self.net_it.pk), str(self.net_m.pk)
+        it, m = str(self.it.pk), str(self.mgmt.pk)
         self.assertEqual(row["role_runs"], [
             [0, 7, it, False], [8, 15, m, False], [16, 23, it, False], [32, 255, it, False]])
         self.assertNotIn("role_runs", self._get(self.plain, deeper=1)["rows"][-1])
@@ -592,12 +594,42 @@ class LabelTests(SpaceMapCase):
         self.assertEqual(cells["2001:db8::/56"]["label"], str(six.pk))
         self.assertIsNone(cells["2001:db8:0:1000::/56"]["label"])
 
-    def test_labels_past_the_cap_are_counted(self):
+    def test_labels_have_a_hard_cap_and_cells_keep_their_role(self):
         for i in range(8):
             self._label(f"10.20.40.{i * 4}/30", self.it)
         with mock.patch.object(views, "SPACE_MAP_MAX_LABELS", 2):
-            data = self._get(self.plain, v4_max=21)
-        self.assertEqual(len(data["labels"]) + data["labels_more"], 8)
+            data = self._get(self.plain, within="10.20.40.0/27", deeper=4)
+        self.assertEqual((len(data["labels"]), data["labels_more"]), (2, 6))
+        cells = _cells(data["rows"], 30)
+        self.assertEqual({c["role"] for c in cells.values()}, {str(self.it.pk)})
+        self.assertEqual(sum(c["label"] in data["labels"] for c in cells.values()), 2)
+
+    def test_runs_of_one_role_are_one(self):
+        for i in range(16):
+            self._label(f"10.20.40.{i * 16}/28", self.it)
+        rows = self._get(self.root, deeper=2)["rows"]
+        self.assertEqual(rows[-1]["prefixlen"], 28)
+        runs = [r for r in rows[-1]["role_runs"] if r[0] >= 512]
+        self.assertEqual(runs, [[640, 655, str(self.it.pk), True]])
+
+    def test_a_cell_names_every_role_before_a_second_of_one(self):
+        for i in range(20):
+            self._label(f"10.20.40.{i * 4}/30", self.it)
+        self._label("10.20.41.0/32", self.mgmt)
+        cell = _cells(self._get(self.root)["rows"], 20)["10.20.32.0/20"]
+        self.assertEqual({s[2] for s in cell["role_spans"]},
+                         {str(self.it.pk), str(self.mgmt.pk)})
+        self.assertEqual(len(cell["role_spans"]), SPACE_MAP_MAX_SPANS)
+
+    def test_reserved_is_that_of_the_prefix_holding_the_view(self):
+        held = status_for(self.tenant, "reserved")
+        Prefix.objects.filter(pk=self.plain.pk).update(status=held)
+        self.assertFalse(self._get(self.root)["reserved"])
+        self.assertTrue(self._get(self.root, within="10.20.40.0/24")["reserved"])
+        self.assertTrue(self._get(self.plain)["reserved"])
+        # An active prefix in it is in use, whatever holds it.
+        self._mk("10.20.41.0/24")
+        self.assertFalse(self._get(self.plain, within="10.20.41.0/25")["reserved"])
 
     def test_same_queries_however_many_labels(self):
         def measure():

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { useDefaultSite } from "@/lib/use-working-site"
 import { toast } from "sonner"
 
@@ -206,11 +207,7 @@ export function PrefixForm({
       return saved
     },
     onSuccess: (saved) => {
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix", saved.id] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
-      qc.invalidateQueries({ queryKey: ["site-plan"] })
-      qc.invalidateQueries({ queryKey: ["prefix-next-free"] })
+      refreshPrefixes(qc)
       toast.success(isEdit ? `Updated ${saved.cidr}` : `Created ${saved.cidr}`)
       if (againRef.current) {
         againRef.current = false

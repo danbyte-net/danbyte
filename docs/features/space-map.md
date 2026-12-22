@@ -52,40 +52,43 @@ prefixes inside a partly used block), `Existing prefix`, or
 
 ## Labels
 
-A prefix with a [prefix role](prefix-crud.md#prefix-roles) shows on the map in
-the role's colour instead of rose, so a site's `/18` reads as IT, OT and Lab
+A prefix with a [prefix role](prefix-crud.md#prefix-roles) has a thin line in
+the role's colour along its top edge, so a site's `/18` reads as IT, OT and Lab
 rather than *used*:
 
-- **Aligned** draws each labelled prefix once, as a band across the block it
-  is, with the role's name, CIDR and description where they fit. A label inside
-  another - Management inside IT - sits on the line below, over its own part.
-  The chips under a band carry its colour down.
-- **Grid** colours the chips, with the role's name in front of the address
-  where it fits.
+- **Aligned** names each labelled prefix once, above the rows: a line across
+  the block it is, with the role's name, the description and the CIDR under it.
+  A label inside another - Management inside IT - sits on the line below, over
+  its own part. The chips underneath carry the line.
+- **Grid** has the line on every chip, with the role's name in front of the
+  address where it fits.
 
-A chip in the role's full colour is taken: it is the labelled prefix, or a
-prefix inside it fills it. A **lighter** chip is room inside the labelled
-prefix, with a solid bar where something smaller sits. The most specific label
-counts. Free space outside every prefix stays green, and a prefix without a
-role stays rose.
+Under a label a chip is grey instead of rose or green: **filled** when it is
+taken - it is the labelled prefix, or a prefix inside it fills it - and
+**open** when there is room, with a filled part where something smaller sits.
+The most specific label counts. Free space outside every prefix stays green,
+and a prefix without a role stays rose.
 
 Hover a chip for its role, the prefix's description and what is in it -
-*Nothing in it yet*, or *3 prefixes inside*. The legend lists the roles on
-screen. On a deep row's strip the labelled stretches have the same colours, and
-the heading names the one you point at.
+*Nothing in it yet*, or *3 prefixes inside*. The roles on screen follow the
+legend. On a deep row's strip the labelled stretches look the same, and the
+heading names the role you point at.
 
 Only prefixes you may view are labelled. What a hidden prefix takes stays plain
-rose, also inside a labelled prefix, and is not counted. The bands name the 256
-largest labelled prefixes and every one a chip refers to, and say how many more
-there are.
+rose, also inside a labelled prefix, and is not counted. The 256 largest
+labelled prefixes are named, with a count of the rest; a smaller one still
+shows its role.
 
-The API sends them as `labels` on `GET /api/prefixes/<id>/space-map/`: each
-labelled prefix by id with its `cidr`, `role`, `description`, `prefixes` and
-`empty`. A cell has `label`, `taken`, `inner_spans` and `role_spans`; a deep row
-has `role_runs`.
+The API sends the `roles` on the map by id, and `labels` on
+`GET /api/prefixes/<id>/space-map/`: the named prefixes by id with their
+`cidr`, `role` id, `description`, `prefixes` and `empty`. A cell has `role`,
+`label`, `taken`, `inner_spans` and `role_spans`; a deep row has `role_runs`.
+`reserved` says the block on screen is in
+[reserved space](prefix-crud.md#reserved-space), where the map offers no new
+prefix.
 
-A site's whole address space, blocks in several places included, is on its
-[site map](prefix-crud.md#site-map).
+A site's whole address space, blocks in several places included, is in its
+[address plan](prefix-crud.md#address-plan).
 
 ## Clicking a chip
 
