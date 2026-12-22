@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plug, Plus, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
@@ -66,6 +66,8 @@ function VirtualizationSourcesPage() {
       apiAll<VirtualizationSource>(
         `/api/virtualization-sources/?${new URLSearchParams({ search: q })}`
       ),
+    refetchInterval: (r) =>
+      r.state.data?.results.some((s) => s.syncing) ? 3000 : false,
   })
   const rows = query.data?.results ?? []
   const invalidate = () =>
@@ -91,6 +93,7 @@ function VirtualizationSourcesPage() {
         nodes?: number
         online_nodes?: number
         vms?: number
+        detail?: string
         error?: string
       }>(`/api/virtualization-sources/${s.id}/test/`, {
         method: "POST",
@@ -101,9 +104,12 @@ function VirtualizationSourcesPage() {
         // The product comes from the response - naming it here is what made a
         // vCenter probe report "Proxmox VE". vCenter reports no version.
         const name = [r.product, r.version].filter(Boolean).join(" ")
-        const parts = [`${r.online_nodes}/${r.nodes} nodes online`]
+        const parts = r.nodes
+          ? [`${r.online_nodes}/${r.nodes} nodes online`]
+          : []
         if (r.vms !== undefined) parts.push(`${r.vms} VMs`)
-        toast.success(`Connected - ${name}, ${parts.join(", ")}`)
+        if (r.detail) parts.push(r.detail)
+        toast.success([`Connected - ${name}`, ...parts].join(", "))
       } else toast.error(r.error || "Probe failed")
     },
     onError: (e) => apiErrorToast(e),
@@ -113,6 +119,8 @@ function VirtualizationSourcesPage() {
     mutationFn: (s: VirtualizationSource) =>
       api<{
         ok: boolean
+        queued?: boolean
+        already?: boolean
         vms?: number
         interfaces?: number
         ips?: number
@@ -124,7 +132,10 @@ function VirtualizationSourcesPage() {
         body: "{}",
       }),
     onSuccess: (r) => {
-      if (r.ok) {
+      if (r.queued) {
+        if (r.already) toast.info("A sync is already running.")
+        else toast.success("Sync started")
+      } else if (r.ok) {
         let base = `Synced: ${r.vms ?? 0} VMs, ${r.interfaces ?? 0} interfaces, ${r.ips ?? 0} IPs`
         if (r.hosts) base += `, ${r.hosts} host${r.hosts === 1 ? "" : "s"}`
         // An address with no containing prefix is dropped by design; say how
@@ -153,7 +164,8 @@ function VirtualizationSourcesPage() {
           // read against the row that started it - otherwise one sync turns
           // every row's button into "Syncing…" and reads as syncing them all.
           extra: (r) => {
-            const syncing = syncNow.isPending && syncNow.variables?.id === r.id
+            const syncing =
+              r.syncing || (syncNow.isPending && syncNow.variables?.id === r.id)
             const testing = test.isPending && test.variables?.id === r.id
             return (
               <>
@@ -209,9 +221,9 @@ function VirtualizationSourcesPage() {
     >
       {rows.length === 0 && query.data && !q ? (
         <EmptyState title="No virtualization sources.">
-          Connect a Proxmox VE cluster or a VMware vCenter and Danbyte imports
-          its virtual machines, their interfaces and guest IPs into the
-          cluster/VM inventory - and keeps them fresh.
+          Connect a Proxmox VE cluster, a VMware vCenter or a hosting provider
+          and Danbyte imports its virtual machines, their interfaces and IPs
+          into the cluster/VM inventory - and keeps them fresh.
         </EmptyState>
       ) : (
         <DataTable
@@ -360,6 +372,29 @@ const KIND_SPEC = {
     groups: "vApps",
     templates: true,
   },
+  // A hosting provider: its address is fixed and it has no hosts, switches or
+  // guest agent, so the dialog asks for a key and a site.
+  datalix: {
+    label: "Datalix",
+    short: "Datalix",
+    port: 443,
+    namePlaceholder: "Datalix",
+    hostPlaceholder: "",
+    hostInfo: "",
+    auth: "key",
+    idLabel: "",
+    idPlaceholder: "",
+    idInfo: "",
+    secretLabel: "API key",
+    mtu: false,
+    hostHardware: false,
+    disks: false,
+    hosts: false,
+    apiVersion: false,
+    nat: false,
+    groups: "",
+    templates: false,
+  },
 } as const
 
 type KindKey = keyof typeof KIND_SPEC
@@ -385,6 +420,7 @@ export function SourceDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const isEdit = !!source
   // Only offer a hypervisor whose sync is switched on for this tenant - the
   // server refuses the others anyway, and a disabled kind in the picker is a
@@ -400,6 +436,14 @@ export function SourceDialog({
   const firstKind = kinds.length > 0 ? kinds[0].value : "proxmox"
   const [kind, setKind] = useState<string>(source?.kind ?? firstKind)
   const spec = specFor(kind)
+  const provider = spec.auth === "key"
+  const [siteId, setSiteId] = useState<string | null>(source?.site_id ?? null)
+  const sites = useQuery({
+    queryKey: ["sites-picker"],
+    queryFn: () => apiAll<{ id: string; name: string }>("/api/sites/?picker=1"),
+    staleTime: 5 * 60_000,
+    enabled: provider,
+  })
   const [name, setName] = useState(source?.name ?? "")
   const [host, setHost] = useState(source?.host ?? "")
   const [port, setPort] = useState(String(source?.port ?? spec.port))
@@ -477,6 +521,25 @@ export function SourceDialog({
 
   const save = useMutation({
     mutationFn: () => {
+      const target = isEdit
+        ? `/api/virtualization-sources/${source.id}/`
+        : "/api/virtualization-sources/"
+      const method = isEdit ? "PATCH" : "POST"
+      if (provider)
+        return api<VirtualizationSource>(target, {
+          method,
+          body: JSON.stringify({
+            name: name.trim(),
+            kind,
+            ...(secret.trim() ? { secret: secret.trim() } : {}),
+            site_id: siteId,
+            sync_mode: syncMode,
+            poll_interval_minutes: Number(interval) || 10,
+            vrf_id: vrfId || null,
+            vrf_mode: vrfMode,
+            enabled,
+          }),
+        })
       const body: Record<string, unknown> = {
         name: name.trim(),
         kind,
@@ -522,20 +585,22 @@ export function SourceDialog({
         if (tokenId.trim()) body.token_id = tokenId.trim()
         if (secret) body.secret = secret
       }
-      if (isEdit)
-        return api<VirtualizationSource>(
-          `/api/virtualization-sources/${source.id}/`,
-          { method: "PATCH", body: JSON.stringify(body) }
-        )
-      return api<VirtualizationSource>("/api/virtualization-sources/", {
-        method: "POST",
+      return api<VirtualizationSource>(target, {
+        method,
         body: JSON.stringify(body),
       })
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       toast.success(isEdit ? "Source saved" : "Source added")
       qc.invalidateQueries({ queryKey: ["virtualization-sources"] })
       onOpenChange(false)
+      // Nothing is read until somebody chose the servers, so go there.
+      if (provider && !isEdit)
+        void navigate({
+          to: "/virtualization-sources/$id",
+          params: { id: saved.id },
+          search: { tab: "services" } as never,
+        })
     },
     onError: (e) => {
       const msg = handleApiError(e)
@@ -554,8 +619,27 @@ export function SourceDialog({
           setSecret: setPassword,
         }
       : { id: tokenId, setId: setTokenId, secret, setSecret }
-  const valid =
-    name.trim() && host.trim() && (isEdit || (cred.id.trim() && cred.secret))
+  const valid = provider
+    ? name.trim() && (isEdit || secret.trim())
+    : name.trim() && host.trim() && (isEdit || (cred.id.trim() && cred.secret))
+
+  const vrfPicker = (info?: string, hint?: string) => (
+    <FormCombobox
+      label="Address VRF"
+      info={info}
+      hint={hint}
+      value={vrfId || null}
+      onChange={(v) => setVrfId(v ?? "")}
+      placeholder="Global"
+      noneLabel="Global"
+      options={(vrfs.data?.results ?? []).map((v) => ({
+        value: v.id,
+        label: v.name,
+      }))}
+      searchPlaceholder="Search VRFs…"
+      emptyText="No VRFs."
+    />
+  )
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -582,16 +666,48 @@ export function SourceDialog({
               options={kinds}
             />
           )}
-          <FormText
-            label="Host"
-            error={fieldErrors.host}
-            value={host}
-            onChange={setHost}
-            required
-            placeholder={spec.hostPlaceholder}
-            info={spec.hostInfo}
-          />
-          <FormText label="API port" value={port} onChange={setPort} />
+          {!provider && (
+            <FormText
+              label="Host"
+              error={fieldErrors.host}
+              value={host}
+              onChange={setHost}
+              required
+              placeholder={spec.hostPlaceholder}
+              info={spec.hostInfo}
+            />
+          )}
+          {!provider && (
+            <FormText label="API port" value={port} onChange={setPort} />
+          )}
+          {provider && (
+            <>
+              <FormText
+                label="API key"
+                error={fieldErrors.secret}
+                value={secret}
+                onChange={setSecret}
+                type="password"
+                placeholder={isEdit ? "(unchanged)" : ""}
+                info="Make a read-only key in the Datalix customer area. Danbyte only reads."
+                required={!isEdit}
+              />
+              <FormCombobox
+                label="Site"
+                info="Where the servers go. A placement rule on the source can send some of them elsewhere."
+                value={siteId}
+                onChange={setSiteId}
+                placeholder="Pick a site"
+                noneLabel="None"
+                options={(sites.data?.results ?? []).map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                }))}
+                searchPlaceholder="Search sites…"
+                emptyText="No sites."
+              />
+            </>
+          )}
           {spec.apiVersion && (
             <FormText
               label="API version"
@@ -605,7 +721,11 @@ export function SourceDialog({
             label="Sync mode"
             value={syncMode}
             onChange={(v) => setSyncMode(v ?? "review")}
-            info="Automatic mirrors the hypervisor (it becomes the source of truth). Review polls on a schedule but only applies changes you accept. Manual detects only when you sync by hand - both keep Danbyte the source of truth."
+            info={
+              provider
+                ? "Automatic adds and updates the servers you chose. Review only shows what it found until you accept it. Manual does the same, but only when you sync by hand. Nothing is ever deleted."
+                : "Automatic mirrors the hypervisor (it becomes the source of truth). Review polls on a schedule but only applies changes you accept. Manual detects only when you sync by hand - both keep Danbyte the source of truth."
+            }
             options={[
               { value: "review", label: "Review - apply on accept" },
               { value: "auto", label: "Automatic - mirror" },
@@ -617,211 +737,221 @@ export function SourceDialog({
             value={interval}
             onChange={setInterval}
           />
-          <FormText
-            label={spec.idLabel}
-            value={cred.id}
-            onChange={cred.setId}
-            mono
-            placeholder={isEdit ? "(unchanged)" : spec.idPlaceholder}
-            info={spec.idInfo}
-            required={!isEdit}
-          />
-          <FormText
-            label={spec.secretLabel}
-            error={
-              spec.auth === "userpass"
-                ? fieldErrors.password
-                : fieldErrors.secret
-            }
-            value={cred.secret}
-            onChange={cred.setSecret}
-            type="password"
-            placeholder={isEdit ? "(unchanged)" : ""}
-            required={!isEdit}
-          />
-          <div className="flex flex-col justify-end gap-2 pb-1">
-            <FormCheckbox
-              label="Verify TLS certificate"
-              checked={verifySsl}
-              onChange={setVerifySsl}
-            />
-            {spec.disks && (
-              <FormCheckbox
-                label="Sync disks"
-                hint="Import each VM's virtual disks (name, size, storage)."
-                checked={syncDisks}
-                onChange={setSyncDisks}
+          {!provider && (
+            <>
+              <FormText
+                label={spec.idLabel}
+                value={cred.id}
+                onChange={cred.setId}
+                mono
+                placeholder={isEdit ? "(unchanged)" : spec.idPlaceholder}
+                info={spec.idInfo}
+                required={!isEdit}
               />
-            )}
-            <FormCheckbox
-              label="Sync virtual switches & networks"
-              hint="Import virtual switches and port-groups/bridges, mapping them to VLANs."
-              checked={syncNetworks}
-              onChange={setSyncNetworks}
-            />
-            {syncNetworks && (
-              <FormCheckbox
-                label="Match existing VLANs by ID"
-                hint="Link a tagged network to a VLAN you already have with that VLAN ID - and the prefixes on it - instead of creating one in the source's own group."
-                checked={matchVlans}
-                onChange={setMatchVlans}
+              <FormText
+                label={spec.secretLabel}
+                error={
+                  spec.auth === "userpass"
+                    ? fieldErrors.password
+                    : fieldErrors.secret
+                }
+                value={cred.secret}
+                onChange={cred.setSecret}
+                type="password"
+                placeholder={isEdit ? "(unchanged)" : ""}
+                required={!isEdit}
               />
-            )}
-            {syncNetworks && kind === "proxmox" && (
-              <FormCheckbox
-                label="Cables from VNets"
-                hint="A VNet with exactly two NICs on these VMs becomes a cable between the devices the VMs are. Existing cables are never changed."
-                checked={cablesFromVnets}
-                onChange={setCablesFromVnets}
-              />
-            )}
-            {kind === "proxmox" && (
-              <>
-                <FormText
-                  label="VNet zone"
-                  value={vnetZone}
-                  onChange={setVnetZone}
-                  mono
-                  placeholder="lab"
-                  info="The SDN zone the network plan proposes new VNets in."
+              <div className="flex flex-col justify-end gap-2 pb-1">
+                <FormCheckbox
+                  label="Verify TLS certificate"
+                  checked={verifySsl}
+                  onChange={setVerifySsl}
                 />
-                <FormText
-                  label="VNet name pattern"
-                  value={vnetPattern}
-                  onChange={setVnetPattern}
-                  mono
-                  placeholder="c{n:04}"
-                  info="Names a VNet for a cable with none in the network plan; n is the cable number. The cable is not changed."
+                {spec.disks && (
+                  <FormCheckbox
+                    label="Sync disks"
+                    hint="Import each VM's virtual disks (name, size, storage)."
+                    checked={syncDisks}
+                    onChange={setSyncDisks}
+                  />
+                )}
+                <FormCheckbox
+                  label="Sync virtual switches & networks"
+                  hint="Import virtual switches and port-groups/bridges, mapping them to VLANs."
+                  checked={syncNetworks}
+                  onChange={setSyncNetworks}
                 />
-                <FormText
-                  label="VNet tag range"
-                  value={vnetTags}
-                  onChange={setVnetTags}
-                  mono
-                  placeholder="1000-1999"
-                  info="Tags the network plan gives new VNets, lowest free first. Leave blank for a simple zone."
-                />
-              </>
-            )}
-            {spec.hosts && (
-              <FormCheckbox
-                label="Create hosts as devices"
-                hint="Add each hypervisor node as a Device, so VMs link to their host and bridge uplinks find its NICs."
-                checked={syncHosts}
-                onChange={setSyncHosts}
-              />
-            )}
-            {/* Only offered where the hypervisor actually reports a per-vNIC
+                {syncNetworks && (
+                  <FormCheckbox
+                    label="Match existing VLANs by ID"
+                    hint="Link a tagged network to a VLAN you already have with that VLAN ID - and the prefixes on it - instead of creating one in the source's own group."
+                    checked={matchVlans}
+                    onChange={setMatchVlans}
+                  />
+                )}
+                {syncNetworks && kind === "proxmox" && (
+                  <FormCheckbox
+                    label="Cables from VNets"
+                    hint="A VNet with exactly two NICs on these VMs becomes a cable between the devices the VMs are. Existing cables are never changed."
+                    checked={cablesFromVnets}
+                    onChange={setCablesFromVnets}
+                  />
+                )}
+                {kind === "proxmox" && (
+                  <>
+                    <FormText
+                      label="VNet zone"
+                      value={vnetZone}
+                      onChange={setVnetZone}
+                      mono
+                      placeholder="lab"
+                      info="The SDN zone the network plan proposes new VNets in."
+                    />
+                    <FormText
+                      label="VNet name pattern"
+                      value={vnetPattern}
+                      onChange={setVnetPattern}
+                      mono
+                      placeholder="c{n:04}"
+                      info="Names a VNet for a cable with none in the network plan; n is the cable number. The cable is not changed."
+                    />
+                    <FormText
+                      label="VNet tag range"
+                      value={vnetTags}
+                      onChange={setVnetTags}
+                      mono
+                      placeholder="1000-1999"
+                      info="Tags the network plan gives new VNets, lowest free first. Leave blank for a simple zone."
+                    />
+                  </>
+                )}
+                {spec.hosts && (
+                  <FormCheckbox
+                    label="Create hosts as devices"
+                    hint="Add each hypervisor node as a Device, so VMs link to their host and bridge uplinks find its NICs."
+                    checked={syncHosts}
+                    onChange={setSyncHosts}
+                  />
+                )}
+                {/* Only offered where the hypervisor actually reports a per-vNIC
                 MTU. vSphere keeps it on the vSwitch or port group, so there is
                 nothing to copy; offering it with a disclaimer read as a
                 setting that was simply not working. */}
-            {spec.mtu && (
-              <FormCheckbox
-                label="Sync interface MTU"
-                hint="Copy the hypervisor's MTU onto a VM interface that has none, and report a differing one as drift. Off leaves MTU to you."
-                checked={syncMtu}
-                onChange={setSyncMtu}
+                {spec.mtu && (
+                  <FormCheckbox
+                    label="Sync interface MTU"
+                    hint="Copy the hypervisor's MTU onto a VM interface that has none, and report a differing one as drift. Off leaves MTU to you."
+                    checked={syncMtu}
+                    onChange={setSyncMtu}
+                  />
+                )}
+                <FormCheckbox
+                  label={`Sync ${spec.groups} as VM groups`}
+                  hint="Mirror the hypervisor's own grouping. A VM you grouped by hand keeps your grouping."
+                  checked={syncGroups}
+                  onChange={setSyncGroups}
+                />
+                {spec.nat && (
+                  <FormCheckbox
+                    label="Record external addresses as NAT rules"
+                    hint="Write a static NAT rule for each translated interface. Off leaves the edge yours to document."
+                    checked={syncNat}
+                    onChange={setSyncNat}
+                  />
+                )}
+                {spec.templates && (
+                  <FormCheckbox
+                    label="Import vApp templates"
+                    hint="Templates are golden images rather than running machines, so they are left out by default."
+                    checked={syncTemplates}
+                    onChange={setSyncTemplates}
+                  />
+                )}
+                <FormCheckbox
+                  label="Skip powered-off VMs"
+                  hint="Leave stopped guests alone. They still count as present, so they are never pruned for being off."
+                  checked={skipOffline}
+                  onChange={setSkipOffline}
+                />
+                <FormCheckbox
+                  label="Delete VMs removed from the hypervisor"
+                  hint="Off by default - Danbyte keeps them, flagged as missing, for you to delete. In review mode the removal is proposed either way."
+                  checked={autoPrune}
+                  onChange={setAutoPrune}
+                />
+                {autoPrune && (
+                  <FormText
+                    label="Remove after"
+                    hint="days a VM must stay missing before Danbyte believes it - also delays the review-mode proposal"
+                    type="number"
+                    value={pruneAfter}
+                    onChange={setPruneAfter}
+                  />
+                )}
+                <FormCheckbox
+                  label="Set platform from the guest OS"
+                  hint="Fill in each VM's platform from what the hypervisor reports, creating the platform on demand. Rename it afterwards if you like - the match survives."
+                  checked={syncPlatforms}
+                  onChange={setSyncPlatforms}
+                />
+                <FormTextarea
+                  label="Allowed networks"
+                  hint="optional - one CIDR per line"
+                  info="Guest-reported IPs are only recorded when they fall inside one of these networks. Keeps container guests (Docker) from flooding the sync with bridge addresses. Empty = record everything a prefix matches."
+                  value={allowedNetworks}
+                  onChange={setAllowedNetworks}
+                  rows={3}
+                  placeholder={"10.0.9.0/24\n192.168.110.0/24"}
+                />
+                {spec.hostHardware && syncHosts && (
+                  <FormCheckbox
+                    label="Read host hardware"
+                    hint="Fill in model, vendor and serial from vSphere. Creates a device type and manufacturer on demand, so it is separate from the switch above."
+                    checked={syncHostHw}
+                    onChange={setSyncHostHw}
+                  />
+                )}
+                {isEdit && (
+                  <FormCheckbox
+                    label="Enabled"
+                    checked={enabled}
+                    onChange={setEnabled}
+                  />
+                )}
+              </div>
+            </>
+          )}
+          {provider ? (
+            <>
+              {vrfPicker("Routing context for the addresses and networks.")}
+              {isEdit && (
+                <FormCheckbox
+                  label="Enabled"
+                  checked={enabled}
+                  onChange={setEnabled}
+                />
+              )}
+            </>
+          ) : (
+            <div className="col-span-2 grid grid-cols-2 gap-3 border-t pt-3">
+              {vrfPicker(
+                undefined,
+                "Routing context for the addresses this source discovers. An address is only recorded when a prefix in that VRF contains it."
+              )}
+              <FormSelect
+                label="If nothing there contains it"
+                hint="Searching other VRFs only ever places addresses that would otherwise be skipped - it never moves one that already fits."
+                value={vrfMode}
+                onChange={(v) =>
+                  setVrfMode(v === "search" ? "search" : "pinned")
+                }
+                options={[
+                  { value: "pinned", label: "Skip the address" },
+                  { value: "search", label: "Look in other VRFs" },
+                ]}
               />
-            )}
-            <FormCheckbox
-              label={`Sync ${spec.groups} as VM groups`}
-              hint="Mirror the hypervisor's own grouping. A VM you grouped by hand keeps your grouping."
-              checked={syncGroups}
-              onChange={setSyncGroups}
-            />
-            {spec.nat && (
-              <FormCheckbox
-                label="Record external addresses as NAT rules"
-                hint="Write a static NAT rule for each translated interface. Off leaves the edge yours to document."
-                checked={syncNat}
-                onChange={setSyncNat}
-              />
-            )}
-            {spec.templates && (
-              <FormCheckbox
-                label="Import vApp templates"
-                hint="Templates are golden images rather than running machines, so they are left out by default."
-                checked={syncTemplates}
-                onChange={setSyncTemplates}
-              />
-            )}
-            <FormCheckbox
-              label="Skip powered-off VMs"
-              hint="Leave stopped guests alone. They still count as present, so they are never pruned for being off."
-              checked={skipOffline}
-              onChange={setSkipOffline}
-            />
-            <FormCheckbox
-              label="Delete VMs removed from the hypervisor"
-              hint="Off by default - Danbyte keeps them, flagged as missing, for you to delete. In review mode the removal is proposed either way."
-              checked={autoPrune}
-              onChange={setAutoPrune}
-            />
-            {autoPrune && (
-              <FormText
-                label="Remove after"
-                hint="days a VM must stay missing before Danbyte believes it - also delays the review-mode proposal"
-                type="number"
-                value={pruneAfter}
-                onChange={setPruneAfter}
-              />
-            )}
-            <FormCheckbox
-              label="Set platform from the guest OS"
-              hint="Fill in each VM's platform from what the hypervisor reports, creating the platform on demand. Rename it afterwards if you like - the match survives."
-              checked={syncPlatforms}
-              onChange={setSyncPlatforms}
-            />
-            <FormTextarea
-              label="Allowed networks"
-              hint="optional - one CIDR per line"
-              info="Guest-reported IPs are only recorded when they fall inside one of these networks. Keeps container guests (Docker) from flooding the sync with bridge addresses. Empty = record everything a prefix matches."
-              value={allowedNetworks}
-              onChange={setAllowedNetworks}
-              rows={3}
-              placeholder={"10.0.9.0/24\n192.168.110.0/24"}
-            />
-            {spec.hostHardware && syncHosts && (
-              <FormCheckbox
-                label="Read host hardware"
-                hint="Fill in model, vendor and serial from vSphere. Creates a device type and manufacturer on demand, so it is separate from the switch above."
-                checked={syncHostHw}
-                onChange={setSyncHostHw}
-              />
-            )}
-            {isEdit && (
-              <FormCheckbox
-                label="Enabled"
-                checked={enabled}
-                onChange={setEnabled}
-              />
-            )}
-          </div>
-          <div className="col-span-2 grid grid-cols-2 gap-3 border-t pt-3">
-            <FormCombobox
-              label="Address VRF"
-              hint="Routing context for the addresses this source discovers. An address is only recorded when a prefix in that VRF contains it."
-              value={vrfId || null}
-              onChange={(v) => setVrfId(v ?? "")}
-              noneLabel="Global"
-              options={(vrfs.data?.results ?? []).map((v) => ({
-                value: v.id,
-                label: v.name,
-              }))}
-              searchPlaceholder="Search VRFs…"
-              emptyText="No VRFs."
-            />
-            <FormSelect
-              label="If nothing there contains it"
-              hint="Searching other VRFs only ever places addresses that would otherwise be skipped - it never moves one that already fits."
-              value={vrfMode}
-              onChange={(v) => setVrfMode(v === "search" ? "search" : "pinned")}
-              options={[
-                { value: "pinned", label: "Skip the address" },
-                { value: "search", label: "Look in other VRFs" },
-              ]}
-            />
-          </div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

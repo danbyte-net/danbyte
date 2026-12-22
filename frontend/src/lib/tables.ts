@@ -376,6 +376,7 @@ const ROWS: Row[] = [
   ["placement-rules", "Virtualization source · Placement rules", "Integrations", "/api/virt-placement-rules/", sub],
   ["virt-sync-log", "Virtualization source · Sync log", "Integrations", null, sub],
   ["virt-changes", "Virtualization changes", "Integrations", "/api/virt-changes/", sub],
+  ["datalix-services", "Datalix · Services", "Integrations", null, sub],
   ["zabbix-links", "Zabbix · Linked hosts", "Integrations", "/api/zabbix/links/"],
   ["zabbix-maintenance", "Zabbix · Maintenance", "Integrations", "/api/zabbix/maintenance/"],
   ["zabbix-adoption-rules", "Zabbix · Adoption rules", "Integrations", "/api/zabbix/adoption-rules/"],

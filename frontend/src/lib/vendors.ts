@@ -61,6 +61,12 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     short: "Cloud Director",
     owner: "Broadcom Inc.",
   },
+  datalix: {
+    key: "datalix",
+    display: "Datalix",
+    short: "Datalix",
+    owner: "Datalix",
+  },
   windows: {
     key: "windows",
     display: "Windows Server®",

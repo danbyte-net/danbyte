@@ -446,7 +446,7 @@ def _link_vnet(sdn, cluster, guest, iface_name, vnet_id, now, mac="") -> int:
     return 1
 
 
-def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts):
+def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts, **_pass):
     """After the guests: every VNet gets its row (an unused one too, for the
     network plan), then the opt-in cables from VNets."""
     from .models import VirtGuest
@@ -731,6 +731,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
         s.name.lower(): s
         for s in Site.objects.filter(tenant=source.tenant).only("id", "name")
     }
+    if source.site_id:
+        site_by_name = {}  # the source names the site itself
     warnings: list[str] = list(extra_warnings or [])
     with transaction.atomic():
         # Clusters are containers - only materialise one when a guest actually
@@ -810,6 +812,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             place = placement.resolve(
                 guest_path, rules, site_by_name=site_by_name
             )
+            if not place.ok and source.site_id:
+                place = placement.Placement(source.site, None, "the source's site")
             # Only worth saying when placement could plausibly have worked -
             # a deployment with no sites and no rules isn't using this, and
             # nagging it every pass would be noise. Duplicates collapse in
@@ -857,7 +861,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                     sync_meta_fn(guest, d.get("meta"))
 
         if post_fn is not None:
-            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts)
+            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts,
+                    seen=seen, fresh_changes=fresh_changes)
 
         # Guests gone from the hypervisor.
         grace = timedelta(days=source.auto_prune_after_days)
@@ -876,6 +881,11 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 counts["vms_missing_intended"] = (
                     counts.get("vms_missing_intended", 0) + 1
                 )
+                continue
+            if source.kind == "datalix" and (gone.vm_id or gone.device_id):
+                # A cancelled service: marked in every mode, never deleted.
+                _queue_change(gone, "gone", {}, now, fresh_changes)
+                counts["vms_missing"] = counts.get("vms_missing", 0) + 1
                 continue
             if gone.vm_id and gone.created_vm:
                 if now - gone.missing_since < grace:
@@ -1305,7 +1315,8 @@ def _reconcile_guest(source, cluster, cluster_name, guest, resource, apply, now,
             counts["vms_created"] += 1
         else:
             detail = {"name": name, "node": guest.node, "kind": guest.kind,
-                      "cluster": cluster_name, **_nonnull(specs)}
+                      "cluster": cluster_name, **_nonnull(specs),
+                      **(resource.get("detail") or {})}
             _queue_change(guest, "new_guest", detail, now, fresh_changes)
         return
 
@@ -1479,14 +1490,15 @@ def _queue_change(guest, kind, detail, now, fresh_changes) -> None:
 
     row, created = VirtChange.objects.get_or_create(
         guest=guest, kind=kind,
-        defaults={"source": guest.source, "vm": guest.vm, "detail": detail,
-                  "last_seen_at": now},
+        defaults={"source": guest.source, "vm": guest.vm, "device": guest.device,
+                  "detail": detail, "last_seen_at": now},
     )
     if not created:
         row.detail = detail
         row.vm = guest.vm
+        row.device = guest.device
         row.last_seen_at = now
-        row.save(update_fields=["detail", "vm", "last_seen_at"])
+        row.save(update_fields=["detail", "vm", "device", "last_seen_at"])
     else:
         logger.info("queued %s change for review: %s",
                     kind, guest.vm.name if guest.vm_id else guest.key())
@@ -1512,6 +1524,7 @@ _CLUSTER_TYPE = {
     "proxmox": ("Proxmox VE", "proxmox-ve"),
     "vcenter": ("VMware vCenter", "vmware-vcenter"),
     "vcloud": ("VMware Cloud Director", "vmware-cloud-director"),
+    "datalix": ("Datalix", "datalix"),
 }
 
 
