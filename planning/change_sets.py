@@ -22,7 +22,7 @@ import json
 import re
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal, InvalidOperation
 from functools import cache
 
@@ -56,7 +56,7 @@ from compliance.whatif import safely
 from core.reserved_ids import reserve
 from core.trial import inside_only
 
-from . import approval, undo
+from . import approval, looking, undo
 from .change_set_access import SLUG
 from .change_set_types import TAKEN, refuse_server, why_not
 from .diffing import (
@@ -1357,18 +1357,28 @@ def _token(cs, rows) -> str:
 
 
 def run_undone(tenant, user, change_set, *, outer=None, check=False, seconds=None,
-               tick=None) -> tuple[dict, int]:
+               tick=None, look=False) -> tuple[dict, int]:
     """``(report, revision)`` of running the whole set and undoing it. With
     ``check``, the report's ``checks`` say which compliance rules it would
-    newly fail or meet. ``seconds`` and ``tick`` as for :func:`merge`."""
+    newly fail or meet. ``seconds`` and ``tick`` as for :func:`merge`.
+    ``check`` and ``look`` keep the rows as the set leaves them, to show the
+    pages with it (:mod:`planning.looking`)."""
     report = {}
     started = time.monotonic()
     rules = whatif.rules_for(tenant) if check else []
     watch = whatif.Watch(tenant, rules) if rules else None
+    after = looking.After() if check or look else None
+    found = None
     with _undone():
         cs = lock_open(change_set)
-        report = _run_all(Run(tenant, user, outer), cs,
-                          started + (seconds or RUN_SECONDS), watch, tick)
+        with after.following() if after else nullcontext():
+            report = _run_all(Run(tenant, user, outer), cs,
+                              started + (seconds or RUN_SECONDS), watch, tick)
+        if after is not None:
+            found = safely(lambda: after.read(tenant))
+    if found is not None:
+        # Undone: compared with the rows as they are live.
+        safely(lambda: looking.keep(cs, looking.rows_of(found), cs.revision))
     if watch is not None and watch.after is not None:
         # Undone: this is how the same objects are live, and nobody waits.
         report["checks"] = safely(lambda: watch.compare(watch.live()))

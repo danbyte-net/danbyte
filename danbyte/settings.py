@@ -212,6 +212,8 @@ MIDDLEWARE = [
     # A list says which query parameters it ignored, or answers 400 in strict
     # mode (core/query_params.py).
     "core.middleware.UnknownQueryParamsMiddleware",
+    # A read that asks for live data plus a change set gets exactly that.
+    "planning.viewing.ViewMiddleware",
     # A write made while working in a change set goes into the set, never live.
     "planning.collecting.CollectMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
