@@ -4,11 +4,11 @@ Kept out of the viewset because three surfaces need the same logic - the
 serializer (to compute ``stale``), create (to diff and snapshot) and apply (to
 re-validate and write).
 
-Applying writes through the **target's own serializer**, never ``setattr``. A
-plan can set ``Device.rack_id`` or ``site_id``, and the cross-field invariants
-that keep rack placement coherent live in ``DeviceSerializer.validate``; a raw
-attribute write would happily put a device in a rack it cannot fit in. The
-serializer also re-runs the tenant-scoped, site-fenced FK fields.
+Applying writes through the **target's own viewset** (:mod:`api.object_writes`),
+never ``setattr`` and never the bare serializer. The serializer holds the
+cross-field rules (a device must fit its rack) and the tenant and site fences;
+the viewset adds what a save does besides: a new device gets the ports of its
+type, a prefix its gateway, a stack member its port names.
 """
 from __future__ import annotations
 
@@ -17,9 +17,15 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from api.editable_fields import serializer_for
+from api.object_writes import CREATE, UPDATE, write
 
-from .diffing import stale_keys, validate_payload
+from .diffing import (
+    _display_of,
+    current_write_value,
+    json_safe,
+    stale_keys,
+    validate_payload,
+)
 from .models import PlannedChangeKind, PlannedChangeState
 
 
@@ -71,6 +77,12 @@ def resolve_target(pc):
     return model._default_manager.filter(pk=pc.object_id).first()
 
 
+def lock_target(model, pk):
+    """The live row of ``pk`` locked until the transaction ends, or None: what
+    was checked is what is written, whoever saves the object meanwhile."""
+    return model._base_manager.select_for_update(of=("self",)).filter(pk=pk).first()
+
+
 def is_stale(pc) -> bool:
     """Computed, never stored: a column would need a writer, and the only honest
     writer is a hook on every save of every audited model. Apply re-checks this
@@ -86,6 +98,7 @@ def is_stale(pc) -> bool:
     return bool(stale_keys(obj, pc.before))
 
 
+@transaction.atomic
 def apply_change(pc, request, *, force=False):
     """Write the planned change into Danbyte's record and mark the plan applied.
 
@@ -95,6 +108,12 @@ def apply_change(pc, request, *, force=False):
     This updates *Danbyte's* record only - pushing the change to hardware is the
     separate automation/deploy path.
     """
+    # The row's state as it is now, held: a second click on Apply waits here
+    # and then finds the change applied.
+    pc.state = (
+        type(pc)._base_manager.select_for_update().filter(pk=pc.pk)
+        .values_list("state", flat=True).first() or PlannedChangeState.CANCELLED
+    )
     if pc.state != PlannedChangeState.PLANNED:
         raise ValidationError(
             "This change was already applied."
@@ -133,32 +152,23 @@ def _apply_update(pc, request, *, force=False):
     _target_gate(request, pc, "change")
 
     model = model_for_label(pc.object_type)
-    obj = resolve_target(pc)
+    obj = lock_target(model, pc.object_id)
     if obj is None:
         raise ValidationError("The target object no longer exists.")
 
     drifted = stale_keys(obj, pc.before)
+    overwritten = {k: current_write_value(obj, k) for k in drifted}
     if drifted and not force:
-        from .diffing import _display_of, current_write_value
-
         raise StaleValue(
             drifted,
             {
-                k: _display_of(model, k, current_write_value(obj, k))
-                for k in drifted
+                k: _display_of(model, k, v) for k, v in overwritten.items()
             },
         )
 
-    serializer_cls = serializer_for(model)
-    if serializer_cls is None:  # pragma: no cover - guarded by a registry test
-        raise ValidationError("This object type can't be written through the API.")
-
     with transaction.atomic():
-        ser = serializer_cls(
-            obj, data=pc.payload, partial=True, context={"request": request}
-        )
-        ser.is_valid(raise_exception=True)
-        ser.save()
+        obj = write(pc.tenant, request.user, model, UPDATE,
+                    data=pc.payload, pk=obj.pk, outer=request)
 
         # Re-check AFTER the write: a plan that sets site_id could otherwise
         # push the object out of the applier's own scope. Raising here rolls the
@@ -172,12 +182,7 @@ def _apply_update(pc, request, *, force=False):
 
         if force and drifted:
             # Record what was actually overwritten, not the stale premise.
-            from .diffing import current_write_value
-
-            pc.before = {
-                **pc.before,
-                **{k: current_write_value(obj, k) for k in drifted},
-            }
+            pc.before = {**pc.before, **json_safe(overwritten)}
         _finish(pc, request, _object_site_id(pc.object_type, str(pc.object_id)))
         _journal(pc, request, obj)
     return pc
@@ -198,14 +203,9 @@ def _apply_create(pc, request):
     if not rbac.has_action(request.user, pc.tenant, slug, "add"):
         raise PermissionDenied(f"You do not have permission to add a {slug}.")
 
-    serializer_cls = serializer_for(model)
-    if serializer_cls is None:
-        raise ValidationError("This object type can't be created through the API.")
-
     with transaction.atomic():
-        ser = serializer_cls(data=pc.payload, context={"request": request})
-        ser.is_valid(raise_exception=True)
-        obj = _save_scoped(ser, model, pc.tenant)
+        obj = write(pc.tenant, request.user, model, CREATE,
+                    data=pc.payload, outer=request)
         # Re-check the saved row, as a create through its API does: the
         # add grant's sites must reach where it landed (a cable: every
         # end). Raising here rolls the create back.

@@ -3,15 +3,16 @@ import { useNavigate } from "@tanstack/react-router"
 import { useMe } from "@/lib/use-me"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 
-// Organization > Planning: Planned, Boards and Calendar side by side
-// (docs/features/planning.md).
+// Organization > Planning: Planned, Boards, Calendar and Change sets side by
+// side (docs/features/planning.md).
 
-export type PlanningView = "planned" | "boards" | "calendar"
+export type PlanningView = "planned" | "boards" | "calendar" | "sets"
 
 const TO: Record<PlanningView, string> = {
   planned: "/planning",
   boards: "/planning/boards",
   calendar: "/planning/calendar",
+  sets: "/change-sets",
 }
 
 export function PlanningNav({ value }: { value: PlanningView }) {
@@ -26,6 +27,9 @@ export function PlanningNav({ value }: { value: PlanningView }) {
       : []),
     ...(canDo("task", "view")
       ? [{ value: "calendar" as const, label: "Calendar" }]
+      : []),
+    ...(canDo("changeset", "view")
+      ? [{ value: "sets" as const, label: "Change sets" }]
       : []),
   ]
   if (items.length < 2) return null

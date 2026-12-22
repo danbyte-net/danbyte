@@ -20,6 +20,10 @@ import { LinkPrefsProvider } from "@/components/link-prefs-provider"
 import { AppSidebar } from "@/components/app-sidebar"
 import { ChatDock } from "@/components/chat/chat-dock-panel"
 import { ChatDockProvider } from "@/components/chat/chat-dock"
+import {
+  ChangeSetGuard,
+  ChangeSetLine,
+} from "@/components/change-sets/change-set-line"
 import { SiteHeader } from "@/components/site-header"
 import { SetupWizard } from "@/components/setup/setup-wizard"
 import { GettingStartedDialog } from "@/components/setup/checklist"
@@ -232,6 +236,8 @@ function AppLayout() {
               can't be scrolled at all. */}
           <SidebarInset className="min-h-0 min-w-0 overflow-clip">
             <SiteHeader />
+            {/* Which change set this tab saves into, if any (#582). */}
+            <ChangeSetLine />
             {/* min-w-0 is load-bearing on mobile: without it a wide table/tab
               strip forces this column past the viewport and SidebarInset's
               overflow-clip cuts it off (unreachable). With it, the width is
@@ -244,7 +250,9 @@ function AppLayout() {
                 {/* An integration's pages while it is switched off: an
                     empty state, not the API's 404 (#429). */}
                 <IntegrationGate pathname={pathname}>
-                  <Outlet />
+                  <ChangeSetGuard>
+                    <Outlet />
+                  </ChangeSetGuard>
                 </IntegrationGate>
               </ErrorBoundary>
             </div>

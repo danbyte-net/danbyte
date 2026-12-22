@@ -31,6 +31,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/contact-groups": "features/contacts/",
   "/contact-roles": "features/contacts/",
   "/planning": "features/planning/",
+  "/change-sets": "features/change-sets/",
   "/maintenance": "features/maintenance/",
   "/deliveries": "features/deliveries/",
   "/blueprints": "features/blueprints/",

@@ -2,7 +2,13 @@
 // Same-origin in production (Django serves the SPA), proxied to :8000 in
 // dev via vite.config.ts. Carries Django's CSRF cookie automatically.
 
-// Type-only import (erased at compile time - api.ts stays runtime-import-free).
+// The one runtime import, itself without imports; the rest are types, erased at
+// compile time.
+import {
+  CHANGE_SET_HEADER,
+  changeSetFor,
+  noteAnswer,
+} from "./change-set-request"
 // The faceplate doc types live beside their algorithms in faceplate-layout.ts.
 import type { RackMountBlock, RackMountInfo } from "./rack-mount"
 import type {
@@ -72,6 +78,9 @@ export async function apiStatus<T>(
       headers.set("Content-Type", "application/json")
     }
   }
+  // Working in a change set: a write goes there, not live.
+  const changeSet = changeSetFor(path, !!isMutation)
+  if (changeSet) headers.set(CHANGE_SET_HEADER, changeSet)
   const res = isMutation
     ? await fetch(path, { credentials: "include", ...init, headers })
     : await fetchRead(path, { credentials: "include", ...init, headers })
@@ -83,9 +92,15 @@ export async function apiStatus<T>(
   if (res.status === 401 && pathname !== "/api/me/") {
     onUnauthorized?.()
   }
-  if (!res.ok) throw await apiErrorOf(res, path)
+  if (!res.ok) {
+    const err = await apiErrorOf(res, path)
+    noteAnswer(res.status, err.body)
+    throw err
+  }
   if (res.status === 204) return { data: undefined as T, status: res.status }
-  return { data: (await res.json()) as T, status: res.status }
+  const data = (await res.json()) as T
+  noteAnswer(res.status, data)
+  return { data, status: res.status }
 }
 
 // Large list pages (#452). The server lets one user have two pages above
@@ -12961,6 +12976,72 @@ export interface PlanningPlannedChange {
   /** Set on a link between two sites: the far site that accepts it. */
   far_site_id?: string | null
   link?: SiteLinkInfo | null
+}
+
+/** Changes prepared together and merged in one step
+ * (docs/features/change-sets.md). */
+export type ChangeSetState =
+  "open" | "submitted" | "approved" | "merged" | "closed"
+
+export interface ChangeSet {
+  id: string
+  name: string
+  description: string
+  state: ChangeSetState
+  state_label: string
+  counts: { create: number; update: number; delete: number }
+  revision: number
+  /** The last review still describes the set. */
+  reviewed: boolean
+  reviewed_at: string | null
+  created_by: number | null
+  created_by_username: string | null
+  merged_at: string | null
+  merged_by_username: string | null
+  closed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChangeSetConflict {
+  field: string
+  label: string
+  was: string
+  live: string
+  yours: string
+}
+
+export interface ChangeSetChange {
+  id: string
+  kind: "create" | "update" | "delete"
+  object_type: string
+  type_label: string
+  object_id: string | null
+  name: string
+  display: PlanningChangeLine[]
+  added_by: string | null
+  added_at: string
+  /** What the last review said; null while there is no current one. */
+  status: "ok" | "conflict" | "error" | "waiting" | null
+  errors: string[]
+  conflicts: ChangeSetConflict[]
+  /** What comes or goes with it: a switch's interfaces. */
+  also: { label: string; count: number }[]
+}
+
+export interface ChangeSetChanges {
+  changes: ChangeSetChange[]
+  /** Changes on objects the reader can't see. */
+  hidden: number
+  review: {
+    ok: boolean
+    errors: string[]
+    counts: ChangeSet["counts"] & { problems: number; waiting: number }
+    token: string | null
+    seconds: number | null
+    at: string
+    by: string | null
+  } | null
 }
 
 /** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */

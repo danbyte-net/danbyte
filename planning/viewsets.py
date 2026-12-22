@@ -585,6 +585,8 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         if kind == PlannedChangeKind.UPGRADE:
             # Staged only through POST /api/blueprint-deployments/<id>/stage-upgrade/.
             raise ValidationError({"kind": "Stage an upgrade from the deployment."})
+        if kind == PlannedChangeKind.DELETE:
+            raise ValidationError({"kind": "A delete is planned in a change set."})
         if kind == PlannedChangeKind.CREATE:
             validate_payload(model, payload, request=self.request)
             site_id = access.site_of_new(model, payload, self.request, tenant)

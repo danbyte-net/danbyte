@@ -1,0 +1,1105 @@
+"""Change sets: changes prepared together, reviewed, and put live at once (#582).
+
+Everything here runs the ordinary write of the ordinary page
+(:mod:`api.object_writes`) inside a transaction. What happens to the
+transaction is the only difference between the three uses:
+
+* **Adding** a change runs it, together with the changes of the set it builds
+  on, and rolls back. The person gets the answer the live page would have
+  given, and the set learns the new object's name, its ports and what differs.
+* **Review** runs the whole set, reports every error and conflict it meets,
+  and rolls back.
+* **Merge** runs the whole set and commits, unless anything at all is wrong.
+
+New objects keep the id they got when they were added (:mod:`core.reserved_ids`),
+so later changes can point at them. Webhooks and search updates are queued on
+commit, so a rolled-back run sends nothing.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import uuid
+from contextlib import contextmanager
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, OperationalError, connection, transaction
+from django.db.models import F, ForeignKey
+from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from api.object_writes import (
+    CREATE,
+    DELETE,
+    UPDATE,
+    request_for,
+    view_for,
+    viewset_for,
+    write_response,
+)
+from audit.context import cause, suspended
+from audit.site_capture import entry_site_id
+from core.reserved_ids import reserve
+
+from .diffing import (
+    _ABSENT,
+    _display_of,
+    _label_of,
+    _model_field,
+    _normalise,
+    current_write_value,
+    json_safe,
+    strip_secrets,
+)
+from .models import (
+    ChangeSet,
+    ChangeSetState,
+    PlannedChange,
+    PlannedChangeKind,
+    PlannedChangeState,
+)
+from .planned_changes import lock_target, model_for_label
+
+#: Types a change set takes: those whose own form or dialog is one create,
+#: edit or delete through their viewset. Everything else is refused while
+#: collecting. Not here on purpose: accounts and permissions, connections with
+#: credentials, uploads, floor plans, and tags (their ids are numbers).
+COLLECTABLE: frozenset[str] = frozenset({
+    # Places
+    "api.region", "api.site", "api.location", "api.room", "api.zone",
+    # Racks and devices
+    "api.rack", "api.rackrole", "api.racktype", "api.cabinet", "api.cabinetrole",
+    "api.cabinettype", "api.device", "api.devicerole", "api.devicetype",
+    "api.manufacturer", "api.platform", "api.platformgroup", "api.module",
+    "api.moduletype", "api.virtualchassis", "api.station",
+    # Ports, parts and cables
+    "api.interface", "api.frontport", "api.rearport", "api.consoleport",
+    "api.consoleserverport", "api.powerport", "api.poweroutlet", "api.auxport",
+    "api.inventoryitem", "api.macaddress", "api.cable",
+    # Power and cooling
+    "api.powerpanel", "api.powerfeed", "api.coolingsource", "api.coolingfeed",
+    # Addressing
+    "api.prefix", "api.ipaddress", "api.iprange", "api.aggregate", "api.rir",
+    "api.asn", "api.vlan", "api.vlangroup", "api.vrf", "api.routetarget",
+    "api.fhrpgroup", "api.iprole", "api.prefixrole", "api.service",
+    "api.servicetemplate",
+    # Circuits, tunnels, wireless
+    "api.provider", "api.providernetwork", "api.circuit", "api.circuittype",
+    "api.circuittermination", "api.tunnel", "api.tunnelgroup",
+    "api.tunneltermination", "api.wirelesslan", "api.wirelesslangroup",
+    # Virtual machines
+    "api.cluster", "api.clustergroup", "api.clustertype", "api.virtualmachine",
+    "api.vminterface",
+    # Contacts, statuses
+    "api.contact", "api.contactgroup", "api.contactrole", "api.status",
+    # Routing
+    "routing.prefixlist", "routing.community", "routing.communitylist",
+    "routing.aspathlist", "routing.routingpolicy", "routing.bfdprofile",
+    "routing.staticroute", "routing.bgpinstance", "routing.bgpaddressfamily",
+    "routing.bgppeergroup", "routing.bgpsession", "routing.ospfarea",
+    "routing.ospfinstance", "routing.ospfinterface", "routing.isisinstance",
+    "routing.isisinterface", "routing.eigrpinstance", "routing.eigrpinterface",
+})
+
+#: Changes one set may hold, and how long a run may take: it answers a web
+#: request, which the server ends after a minute.
+MAX_CHANGES = 1000
+RUN_SECONDS = 45
+
+#: How long a write waits for a row somebody else is saving.
+LOCK_TIMEOUT = "5s"
+
+
+class Busy(Exception):
+    """A row this run needs is held by another save."""
+
+
+class TooLong(Exception):
+    """The run went over RUN_SECONDS and was undone."""
+
+
+class NotReviewed(Exception):
+    """The merge asked for is not the one that was reviewed."""
+
+
+class _Rollback(Exception):
+    pass
+
+
+# ─── Small helpers ───────────────────────────────────────────────────────────
+
+def type_names(model) -> tuple[str, str]:
+    """``("IP address", "IP addresses")``: the names the permission screens
+    use, which spell VLAN and IP right where the model's own do not."""
+    from auth_api.object_types import _registry
+
+    entry = _registry().get(model._meta.model_name)
+    if entry is None:
+        one = str(model._meta.verbose_name)
+        return one[:1].upper() + one[1:], str(model._meta.verbose_name_plural)
+    many = entry["label"]
+    for end, to in (("ies", "y"), ("sses", "ss"), ("ches", "ch"), ("chassis", "chassis"),
+                    ("s", "")):
+        if many.endswith(end):
+            return many.removesuffix(end) + to, many
+    return many, many
+
+
+def _in_text(name: str) -> str:
+    """A type's name inside a sentence: ``interfaces``, but ``IP addresses``."""
+    return name if name[1:2].isupper() else name[:1].lower() + name[1:]
+
+
+def label_of_type(object_type: str) -> str:
+    model = model_for_label(object_type)
+    return object_type if model is None else type_names(model)[0]
+
+
+def errors_of(exc, name: str = "", model=None) -> list[str]:
+    """Any refusal of a write as plain lines, fields by their label."""
+    from blueprints.engine import _flatten
+
+    if isinstance(exc, (ValidationError, PermissionDenied)):
+        lines = _flatten(exc.detail) or [str(exc)]
+    elif isinstance(exc, DjangoValidationError):
+        lines = _flatten(getattr(exc, "message_dict", None) or exc.messages)
+    elif isinstance(exc, IntegrityError):
+        text = str(exc).lower()
+        lines = [f"{name or 'It'} already exists." if "unique" in text or "uniq_" in text
+                 else "The database refused it: something it needs is missing or in use."]
+    else:  # pragma: no cover - callers catch only the above
+        lines = [str(exc)]
+    out = []
+    for line in lines:
+        key, _, rest = line.partition(": ")
+        if "must make a unique set" in line:
+            line = f"{name or 'It'} already exists here."
+        elif model is not None and rest and re.fullmatch(r"[a-z_]+", key):
+            line = f"{_label(model, key)}: {rest}"
+        out.append(line)
+    return out
+
+
+_REFUSED = (ValidationError, PermissionDenied, DjangoValidationError, IntegrityError)
+
+
+def _ids_in(value, out: set[str]) -> set[str]:
+    """Every id-shaped string inside a payload."""
+    if isinstance(value, dict):
+        for v in value.values():
+            _ids_in(v, out)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _ids_in(v, out)
+    elif isinstance(value, uuid.UUID):
+        out.add(str(value))
+    elif isinstance(value, str) and len(value) == 36:
+        out.add(value.lower())
+    return out
+
+
+def made_ids(pc) -> set[str]:
+    """The ids ``pc`` brings into being: its object's and those of the parts
+    that come with it."""
+    if pc.kind != PlannedChangeKind.CREATE:
+        return set()
+    return {str(pc.object_id), *(r["id"] for r in (pc.made or {}).get("rows", []))}
+
+
+class Graph:
+    """Which change of a set needs which other: a rack its new site, a cable
+    the switches whose ports it joins."""
+
+    def __init__(self, changes):
+        self.changes = list(changes)
+        self.maker: dict[str, PlannedChange] = {}
+        for pc in self.changes:
+            for i in made_ids(pc):
+                self.maker[i] = pc
+
+    def needs(self, pc) -> list[PlannedChange]:
+        ids = _ids_in(pc.payload, set())
+        if pc.kind != PlannedChangeKind.CREATE and pc.object_id:
+            ids.add(str(pc.object_id))
+        found = {self.maker[i].pk: self.maker[i] for i in ids if i in self.maker}
+        found.pop(pc.pk, None)
+        return list(found.values())
+
+    def closure(self, roots) -> list[PlannedChange]:
+        """``roots`` and everything they build on, in order."""
+        seen = {}
+        todo = list(roots)
+        while todo:
+            pc = todo.pop()
+            if pc.pk in seen:
+                continue
+            seen[pc.pk] = pc
+            todo += self.needs(pc)
+        return self.ordered(seen.values())
+
+    def ordered(self, changes=None) -> list[PlannedChange]:
+        """By position, but never before something it needs."""
+        todo = sorted(self.changes if changes is None else changes,
+                      key=lambda c: (c.position or 0, str(c.pk)))
+        inside = {c.pk for c in todo}
+        out, done = [], set()
+        while todo:
+            ready = next((c for c in todo
+                          if all(n.pk in done or n.pk not in inside for n in self.needs(c))),
+                         todo[0])  # a loop: run it, and the write says what is missing
+            todo.remove(ready)
+            out.append(ready)
+            done.add(ready.pk)
+        return out
+
+
+# ─── Values: what differs, and whether live moved ────────────────────────────
+
+_ENDS = ("a", "b")
+
+
+def _live(obj, key):
+    """The live value behind a write key, as the write takes it."""
+    if obj._meta.label_lower == "api.cable" and key in _ENDS:
+        from api.serializers import _point_kind, _point_of
+
+        return sorted(
+            ({"kind": _point_kind(t), "id": str(_point_of(t).pk)}
+             for t in obj.terminations.filter(end=key.upper())),
+            key=lambda e: (e["kind"], e["id"]))
+    return current_write_value(obj, key)
+
+
+def _same(live, new) -> bool:
+    if isinstance(new, list) and new and isinstance(new[0], dict) and isinstance(live, list):
+        def flat(rows):
+            return sorted(json.dumps(json_safe(r), sort_keys=True) for r in rows)
+        return flat(live) == flat(new)
+    if _normalise(json_safe(live)) == _normalise(json_safe(new)):
+        return True
+    if live in (None, "") and new in (None, ""):
+        return True
+    if isinstance(live, (bool, list, dict)) or isinstance(new, (bool, list, dict)):
+        return False
+    try:
+        return Decimal(str(live)) == Decimal(str(new))
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def _show(model, key, value) -> str:
+    """A person's words for one value: names, not ids."""
+    if value in (None, "", [], {}):
+        return ""
+    if model._meta.label_lower == "api.cable" and key in _ENDS:
+        from api.serializers import CableSerializer
+
+        names = []
+        for end in value:
+            point_model = CableSerializer._POINT_MODELS.get(end.get("kind"))
+            obj = point_model and point_model.objects.filter(pk=end.get("id")).first()
+            device = getattr(obj, "device", None)
+            names.append(f"{device.name} {obj.name}" if device is not None
+                         else str(obj or "a removed port"))
+        return ", ".join(names)
+    field = _model_field(model, key)
+    if isinstance(field, ForeignKey):
+        obj = field.related_model._base_manager.filter(pk=value).first()
+        return name_of(obj) if obj is not None else "a removed object"
+    return _display_of(model, key, value)
+
+
+def _label(model, key) -> str:
+    if model._meta.label_lower == "api.cable" and key in _ENDS:
+        return f"{key.upper()} side"
+    return _label_of(model, key)
+
+
+def _cf_label(tenant, model, name) -> str:
+    from customization.models import CustomField
+
+    cf = CustomField.objects.filter(tenant=tenant, key=name).first()
+    return cf.label if cf is not None and cf.label else name.replace("_", " ").capitalize()
+
+
+def _row(field, label, before, after) -> dict:
+    return {"field": field, "label": label, "from": before, "to": after}
+
+
+def _check_secrets(model, payload) -> dict:
+    """``payload`` without blank credentials; a filled one is refused. What a
+    set holds is readable by everyone who may see the set."""
+    kept = strip_secrets(model, payload)
+    filled = [k for k, v in payload.items() if k not in kept and v not in (None, "")]
+    if filled:
+        raise ValidationError(
+            {k: "A password or key can't go into a change set. Set it after the merge."
+             for k in filled})
+    return kept
+
+
+def diff_live(obj, payload, serializer) -> tuple[dict, dict]:
+    """``(changed, before)`` of an edit of ``obj``: only what differs from the
+    live value. Custom fields are compared one by one."""
+    readable = None
+    changed, before = {}, {}
+    fields = serializer.fields
+    for key, new in payload.items():
+        if key == "custom_fields" and isinstance(new, dict):
+            live = getattr(obj, "custom_fields", None) or {}
+            diff = {k: v for k, v in new.items() if not _same(live.get(k), v)}
+            if diff:
+                changed[key] = diff
+                before[key] = {k: json_safe(live.get(k)) for k in diff}
+            continue
+        if key in fields and fields[key].read_only:
+            continue
+        live = _live(obj, key)
+        if live is _ABSENT:
+            # No such attribute: a nested list the serializer writes, say. Its
+            # own read of the same key is the live value, when it has one.
+            if readable is None:
+                readable = serializer.to_representation(obj)
+            if key not in readable:
+                if key in fields and new not in (None, "", [], {}):
+                    changed[key] = new
+                continue
+            live = readable[key]
+        if _same(live, new):
+            continue
+        changed[key] = new
+        before[key] = json_safe(live)
+    return changed, before
+
+
+def display_rows(tenant, model, payload, before=None) -> list[dict]:
+    """The rows a person reads: ``[{field, label, from, to}]``. Without
+    ``before`` it is a new object, and a value left empty is not shown."""
+    # In the model's order: the payload column keeps none.
+    order = {f.name: i for i, f in enumerate(model._meta.get_fields())}
+    rows = []
+    for key in sorted(payload, key=lambda k: order.get(
+            getattr(_model_field(model, k), "name", ""), -1 if k in _ENDS else len(order))):
+        value = payload[key]
+        if key == "custom_fields" and isinstance(value, dict):
+            was = (before or {}).get(key) or {}
+            for name, v in value.items():
+                if before is None and v in (None, "", [], {}):
+                    continue
+                rows.append(_row(f"custom_fields.{name}", _cf_label(tenant, model, name),
+                                 _plain_text(was.get(name)), _plain_text(v)))
+            continue
+        if before is None and value in (None, "", [], {}, False):
+            continue
+        if before is None and key.endswith("_unit") and not payload.get(key[:-5]):
+            continue  # metres of nothing
+        rows.append(_row(key, _label(model, key),
+                         _show(model, key, (before or {}).get(key)) if before else "",
+                         _show(model, key, value)))
+    return rows
+
+
+def _plain_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, (list, tuple)):
+        return ", ".join(str(v) for v in value)
+    return str(value)
+
+
+def conflicts_of(obj, pc) -> list[dict]:
+    """The fields whose live value is no longer the one this edit was made
+    from, with the value as it was, as it is and as the set wants it."""
+    model = type(obj)
+    out = []
+    for key, was in (pc.before or {}).items():
+        if key == "custom_fields":
+            live = getattr(obj, "custom_fields", None) or {}
+            for name, old in (was or {}).items():
+                if _same(live.get(name), old):
+                    continue
+                mine = (pc.payload.get(key) or {}).get(name)
+                if _same(live.get(name), mine):
+                    continue
+                out.append({"field": f"custom_fields.{name}",
+                            "label": _cf_label(pc.tenant, model, name),
+                            "was": _plain_text(old), "live": _plain_text(live.get(name)),
+                            "yours": _plain_text(mine)})
+            continue
+        live = _live(obj, key)
+        if live is _ABSENT or _same(live, was) or _same(live, pc.payload.get(key)):
+            continue
+        out.append({"field": key, "label": _label(model, key),
+                    "was": _show(model, key, was), "live": _show(model, key, json_safe(live)),
+                    "yours": _show(model, key, pc.payload.get(key))})
+    return out
+
+
+def name_of(obj) -> str:
+    """What to call an object in a list of changes."""
+    if obj._meta.label_lower == "api.cable":
+        if obj.label:
+            return obj.label
+        ends = [_show(type(obj), end, _live(obj, end)) for end in _ENDS]
+        return " to ".join(e for e in ends if e) or str(obj)
+    if obj._meta.label_lower == "api.vlan":
+        return f"{obj.vlan_id} {obj.name}"
+    for attr in ("cidr", "name", "model", "cid"):
+        v = getattr(obj, attr, None)
+        if v:
+            return str(v)
+    return str(obj)
+
+
+# ─── Running changes ─────────────────────────────────────────────────────────
+
+def _json(data):
+    from rest_framework.utils.encoders import JSONEncoder
+
+    return json.loads(json.dumps(data, cls=JSONEncoder))
+
+
+class Run:
+    """One pass over changes of a set, as ``user``. Always used inside a
+    transaction; the caller decides whether it commits."""
+
+    def __init__(self, tenant, user, outer=None):
+        self.tenant = tenant
+        self.user = user
+        self.outer = outer
+
+    def write(self, pc):
+        """``(object or None, response data, rows made along with it)``."""
+        model = model_for_label(pc.object_type)
+        if model is None:
+            raise ValidationError("This object type no longer exists.")
+        if pc.kind == PlannedChangeKind.CREATE:
+            with transaction.atomic(), reserve(model, pc.object_id) as res:
+                obj, data = write_response(self.tenant, self.user, model, CREATE,
+                                           data=dict(pc.payload), outer=self.outer)
+            return obj, data, res.made
+        if pc.kind == PlannedChangeKind.DELETE:
+            with transaction.atomic():
+                write_response(self.tenant, self.user, model, DELETE,
+                               pk=pc.object_id, outer=self.outer)
+            return None, None, []
+        payload = dict(pc.payload)
+        if isinstance(payload.get("custom_fields"), dict):
+            # The object keeps its other custom fields: only ours change.
+            obj = model._base_manager.filter(pk=pc.object_id).first()
+            payload["custom_fields"] = {
+                **(getattr(obj, "custom_fields", None) or {}), **payload["custom_fields"]}
+        with transaction.atomic(), reserve(None, pc.pk) as res:
+            obj, data = write_response(self.tenant, self.user, model, UPDATE,
+                                       data=payload, pk=pc.object_id, outer=self.outer)
+        return obj, data, res.made
+
+
+@contextmanager
+def _undone():
+    """A transaction that is always rolled back, with deferred checks run at
+    the end of the block as a commit would."""
+    try:
+        with transaction.atomic():
+            _limit_locks()
+            yield
+            raise _Rollback
+    except _Rollback:
+        pass
+    except OperationalError as exc:
+        raise Busy from exc
+
+
+def _limit_locks():
+    with connection.cursor() as cur:
+        cur.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
+
+
+def _check_deferred():
+    with connection.cursor() as cur:
+        cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
+def _counts(rows) -> list[dict]:
+    """``rows`` counted by type, most first: ``[{"label": "interfaces", "count": 48}]``."""
+    n: dict = {}
+    for r in rows:
+        n[type(r)] = n.get(type(r), 0) + 1
+    return _counted(n)
+
+
+def _counted(n: dict) -> list[dict]:
+    out = [{"label": _in_text(type_names(m)[0 if v == 1 else 1]), "count": v}
+           for m, v in n.items() if v]
+    return sorted(out, key=lambda x: (-x["count"], x["label"]))
+
+
+def goes_with(obj) -> list[dict]:
+    """What a delete of ``obj`` takes along, counted by type: only types
+    people know (the ones permissions are given on)."""
+    from auth_api.object_types import is_registered
+
+    c = Collector(using="default", origin=obj)
+    try:
+        c.collect([obj])
+    except (ProtectedError, RestrictedError):
+        return []  # the delete itself says what is in the way
+    n: dict = {}
+    for model, rows in c.data.items():
+        n[model] = n.get(model, 0) + len([r for r in rows if r.pk != obj.pk])
+    for qs in c.fast_deletes:
+        n[qs.model] = n.get(qs.model, 0) + qs.count()
+    return _counted({m: v for m, v in n.items() if is_registered(m._meta.model_name)})
+
+
+# ─── Adding a change ─────────────────────────────────────────────────────────
+
+def refuse_type(model) -> ValidationError | None:
+    if model is None or model._meta.label_lower not in COLLECTABLE:
+        name = type_names(model)[1] if model is not None else "These"
+        return ValidationError({
+            "detail": f"{name} can't go into a change set yet. "
+                      "Leave the change set to save this live.",
+            "code": "change_set_refused",
+        })
+    return None
+
+
+class Collected:
+    """What one collected write answers."""
+
+    def __init__(self, change, data):
+        self.change = change
+        self.data = data
+
+
+def lock_open(change_set) -> ChangeSet:
+    """The set locked, or a refusal when it takes no changes any more."""
+    cs = ChangeSet.objects.select_for_update().filter(pk=change_set.pk).first()
+    if cs is None:
+        raise ValidationError("This change set no longer exists.")
+    if cs.state != ChangeSetState.OPEN:
+        raise ValidationError({
+            "detail": f"{cs.name} is {cs.get_state_display().lower()} and takes no more changes.",
+            "code": "change_set_not_open",
+        })
+    return cs
+
+
+def _touch(cs):
+    """A change was added, edited or taken out: the last review is history."""
+    cs.revision += 1
+    with suspended():
+        cs.save(update_fields=["revision", "updated_at"])
+
+
+@transaction.atomic
+def collect(tenant, user, change_set, model, action, *, payload=None, pk=None, outer=None):
+    """Put one write into the set instead of doing it. Runs it first, so it is
+    refused here for the same reasons the live page refuses it."""
+    cs = lock_open(change_set)
+    problem = refuse_type(model)
+    if problem is not None:
+        raise problem
+    changes = list(cs.changes())
+    graph = Graph(changes)
+    label = model._meta.label_lower
+    run = Run(tenant, user, outer)
+    if action == CREATE:
+        if len(changes) >= MAX_CHANGES:
+            raise ValidationError(f"A change set holds at most {MAX_CHANGES} changes.")
+        pc = PlannedChange(
+            tenant=tenant, change_set=cs, kind=PlannedChangeKind.CREATE, object_type=label,
+            object_id=uuid.uuid4(), payload=json_safe(_check_secrets(model, dict(payload))),
+            created_by=user, position=_next_position(changes))
+        return _save_create(run, cs, graph, pc, model)
+
+    pk = str(pk)
+    maker = graph.maker.get(pk)
+    own = next((c for c in changes if str(c.object_id) == pk and c.object_type == label
+                and c.kind != PlannedChangeKind.CREATE), None)
+    is_new = maker is not None and str(maker.object_id) == pk
+    if action == DELETE:
+        if is_new:
+            remove(cs, graph, maker)
+            return Collected(None, None)
+        return _collect_delete(run, cs, graph, changes, model, pk, own)
+    if own is not None and own.kind == PlannedChangeKind.DELETE:
+        raise ValidationError(f"{own.title} is deleted in this change set. "
+                              "Take the delete out first.")
+    payload = json_safe(_check_secrets(model, dict(payload)))
+    if is_new:
+        # A value that can only be set once something later exists - the
+        # primary address of a new device - is an edit after it, not part of
+        # how it is made.
+        late = {k for k, v in payload.items() if own is not None and k in own.payload
+                or any(maker.pk in {c.pk for c in graph.closure([graph.maker[i]])}
+                       for i in _ids_in(v, set()) if i in graph.maker)}
+        now = {k: v for k, v in payload.items() if k not in late}
+        got = None
+        if any(k not in maker.payload or not _same(maker.payload[k], v) for k, v in now.items()):
+            maker.payload = {**maker.payload, **now}
+            got = _save_create(run, cs, graph, maker, model)
+        if not late:
+            if got is None:
+                raise ValidationError({"detail": "Nothing changed.", "code": "nothing_changed"})
+            return got
+        payload = {k: payload[k] for k in late}
+    if own is None and len(changes) >= MAX_CHANGES:
+        raise ValidationError(f"A change set holds at most {MAX_CHANGES} changes.")
+    return _collect_update(run, cs, graph, changes, model, pk, own, payload, maker)
+
+
+def _next_position(changes) -> int:
+    return max((c.position or 0 for c in changes), default=0) + 1
+
+
+#: What an object is known by: two new ones with the same value may clash.
+_KNOWN_BY = ("name", "slug", "cidr", "ip_address", "vlan_id", "asn", "cid", "model")
+
+
+def _may_clash(graph, pc) -> list[PlannedChange]:
+    """Other changes of the set that ``pc`` could collide with. They run too,
+    so a name taken twice or a second cable on a port is refused when it is
+    added, by the same check as live, and not first in the review."""
+    if pc.object_type != "api.cable":
+        def known(c):
+            out = {(k, str(c.payload[k])) for k in _KNOWN_BY if c.payload.get(k)}
+            if c.payload.get("rack_id") and c.payload.get("position"):
+                out.add(("rack", f"{c.payload['rack_id']} {c.payload['position']}"))
+            return out
+
+        mine = known(pc)
+        return [c for c in graph.changes if c.pk != pc.pk and c.object_type == pc.object_type
+                and c.kind != PlannedChangeKind.DELETE and mine & known(c)]
+    ports = _ids_in([pc.payload.get("a"), pc.payload.get("b")], set())
+    return [c for c in graph.changes if c.pk != pc.pk and c.object_type == "api.cable"
+            and ports & _ids_in([c.payload.get("a"), c.payload.get("b")], set())]
+
+
+def _replay(run, changes):
+    """Run what a change builds on. One that no longer works is named."""
+    for dep in changes:
+        try:
+            run.write(dep)
+        except _REFUSED as exc:
+            raise ValidationError(
+                f"This builds on {dep.title}, which no longer works: "
+                f"{' '.join(errors_of(exc, dep.title))}") from exc
+
+
+def _save_create(run, cs, graph, pc, model) -> Collected:
+    got = _save_creates(run, cs, graph, [pc], model)[0]
+    if isinstance(got, Exception):
+        raise got
+    return got
+
+
+def _save_creates(run, cs, graph, new, model) -> list:
+    """Run each of ``new`` on top of what it builds on, once, undo it all, and
+    keep them in the set. Per change what was collected, or the refusal; one
+    refusal keeps none of them."""
+    ours = {pc.pk for pc in new}
+    others = Graph([c for c in graph.changes if c.pk not in ours])
+    need = others.closure([n for pc in new for n in others.needs(pc)])
+    mine = {i for pc in new for i in made_ids(pc)}
+    if any(mine & _ids_in(c.payload, set()) for c in need):
+        raise ValidationError("This would make two changes wait for each other.")
+    out: list = []
+    with _undone():
+        _replay(run, others.closure(
+            [*need, *(c for pc in new for c in _may_clash(others, pc))]))
+        for pc in new:
+            try:
+                obj, data, made = run.write(pc)
+                _check_deferred()
+            except (ValidationError, PermissionDenied) as exc:
+                out.append(exc)
+                continue
+            except IntegrityError as exc:
+                out.append(ValidationError(errors_of(exc, str(pc.payload.get("name") or ""))))
+                continue
+            out.append(Collected(pc, _json(data)))
+            pc.title = name_of(obj)[:120]
+            pc.display = display_rows(run.tenant, model, pc.payload)
+            pc.object_site_id = entry_site_id(obj)
+            pc.made = {
+                "rows": [{"type": r._meta.label_lower, "id": str(r.pk),
+                          "name": str(getattr(r, "name", "") or getattr(r, "ip_address", ""))}
+                         for r in made],
+                "picker": _list_row(run, model, obj, "picker=1"),
+                "row": _list_row(run, model, obj), "also": _counts(made)}
+    if not any(isinstance(o, Exception) for o in out):
+        with suspended():
+            for pc in new:
+                pc.save()
+        _touch(cs)
+    return out
+
+
+@transaction.atomic
+def collect_many(tenant, user, change_set, model, payloads, *, outer=None) -> list:
+    """Several new objects of one type at once, all or none. Per payload what
+    was collected, or the refusal."""
+    cs = lock_open(change_set)
+    problem = refuse_type(model)
+    if problem is not None:
+        raise problem
+    changes = list(cs.changes())
+    if len(changes) + len(payloads) > MAX_CHANGES:
+        raise ValidationError(f"A change set holds at most {MAX_CHANGES} changes.")
+    first = _next_position(changes)
+    new = [PlannedChange(
+        tenant=tenant, change_set=cs, kind=PlannedChangeKind.CREATE,
+        object_type=model._meta.label_lower, object_id=uuid.uuid4(),
+        payload=json_safe(_check_secrets(model, dict(payload))), created_by=user,
+        position=first + i) for i, payload in enumerate(payloads)]
+    return _save_creates(Run(tenant, user, outer), cs, Graph(changes), new, model)
+
+
+def _list_row(run, model, obj, query="") -> dict:
+    """The row this object's list has for it, so a form can offer it among the
+    live ones: the whole row, or the short one of ``?picker=1``."""
+    viewset = viewset_for(model)
+    vs = view_for(viewset, "list", request_for(
+        run.tenant, run.user, method="GET", outer=run.outer, query=query))
+    rows = vs.get_queryset
+    vs.get_queryset = lambda: rows().filter(pk=obj.pk)
+    try:
+        with transaction.atomic():
+            data = vs.list(vs.request).data
+    except Exception:  # noqa: BLE001 - the list then shows its name only
+        data = None
+    found = data.get("results") if isinstance(data, dict) else data
+    if not found:
+        return {"id": str(obj.pk), "name": name_of(obj)}
+    return _json(found[0])
+
+
+def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> Collected:
+    pc = own or PlannedChange(
+        tenant=run.tenant, change_set=cs, kind=PlannedChangeKind.UPDATE,
+        object_type=model._meta.label_lower, object_id=uuid.UUID(pk), created_by=run.user,
+        payload={}, before={}, position=_next_position(changes))
+    others = Graph([c for c in graph.changes if c.pk != pc.pk])
+    out = {}
+    # What the submitted values point at, besides what the edit already did.
+    asked = PlannedChange(pk=pc.pk, kind=pc.kind, object_type=pc.object_type,
+                          object_id=pc.object_id, payload=payload)
+    with _undone():
+        _replay(run, others.closure([
+            *others.needs(pc), *others.needs(asked), *_may_clash(others, asked)]))
+        obj = _viewable(run, model, pk)
+        vs = view_for(viewset_for(model), UPDATE, request_for(
+            run.tenant, run.user, method="PATCH", outer=run.outer), pk=pk)
+        changed, before = diff_live(obj, payload, vs.get_serializer(obj))
+        merged, was = _merge_edit(pc, changed, before,
+                                  payload if maker is not None else None)
+        emptied = not merged and maker is not None and own is not None
+        if not merged and not emptied:
+            raise ValidationError({"detail": "Nothing changed.", "code": "nothing_changed"})
+        pc.payload, pc.before = json_safe(merged), {} if maker is not None else was
+        out["display"] = display_rows(run.tenant, model, pc.payload, was)
+        saved, data, _made = run.write(pc)
+        try:
+            _check_deferred()
+        except IntegrityError as exc:
+            raise ValidationError(errors_of(exc, name_of(obj))) from exc
+        out.update(data=_json(data), title=name_of(saved)[:120],
+                   site=entry_site_id(saved))
+    if emptied:
+        with suspended():
+            own.delete()
+        _touch(cs)
+        return Collected(maker, out["data"])
+    pc.title, pc.display, pc.object_site_id = out["title"], out["display"], out["site"]
+    with suspended():
+        pc.save()
+    _touch(cs)
+    return Collected(pc, out["data"])
+
+
+def _merge_edit(pc, changed, before, submitted=None) -> tuple[dict, dict]:
+    """A second edit of the same object on top of the first. A form shows live
+    values, so a field it sends back unchanged was not touched: what the set
+    already holds for it stays. Taking a field out is done on the set's page.
+    Forms of an object the set makes show the set's values, so there a field
+    in ``submitted`` that is back at its first value is taken out."""
+    payload, was = dict(pc.payload or {}), dict(pc.before or {})
+    for key in submitted or ():
+        if key not in changed:
+            payload.pop(key, None)
+            was.pop(key, None)
+    for key, value in changed.items():
+        if key == "custom_fields":
+            payload[key] = {**(payload.get(key) or {}), **value}
+            was[key] = {**(was.get(key) or {}), **before.get(key, {})}
+        else:
+            payload[key] = value
+            if key in before:
+                was[key] = before[key]
+    return payload, was
+
+
+def _viewable(run, model, pk):
+    """The live object, through the queryset its page uses for this person."""
+    vs = view_for(viewset_for(model), "retrieve", request_for(
+        run.tenant, run.user, method="GET", outer=run.outer), pk=pk)
+    obj = vs.get_queryset().filter(pk=pk).first()
+    if obj is None:
+        raise ValidationError("The object no longer exists.")
+    return obj
+
+
+def _collect_delete(run, cs, graph, changes, model, pk, own) -> Collected:
+    if own is not None and own.kind == PlannedChangeKind.DELETE:
+        return Collected(own, None)
+    pc = PlannedChange(
+        tenant=run.tenant, change_set=cs, kind=PlannedChangeKind.DELETE,
+        object_type=model._meta.label_lower, object_id=uuid.UUID(pk), created_by=run.user,
+        payload={}, before={}, position=_next_position(changes))
+    with _undone():
+        _replay(run, graph.closure(graph.needs(pc)))
+        obj = _viewable(run, model, pk)
+        pc.title = name_of(obj)[:120]
+        pc.object_site_id = entry_site_id(obj)
+        pc.made = {"rows": [], "also": goes_with(obj)}
+        try:
+            run.write(pc)
+            _check_deferred()
+        except IntegrityError as exc:
+            raise ValidationError(errors_of(exc, pc.title)) from exc
+    with suspended():
+        if own is not None:
+            own.delete()
+        pc.save()
+    _touch(cs)
+    return Collected(pc, None)
+
+
+def remove(cs, graph, pc) -> None:
+    """Take one change out. Refused while another change needs what it makes."""
+    # Edits of what it makes, a port's description say, go with it.
+    mine = made_ids(pc)
+    along = [c for c in graph.changes if c.pk != pc.pk and str(c.object_id) in mine]
+    gone = {pc.pk, *(c.pk for c in along)}
+    waiting = [c for c in graph.changes if c.pk not in gone
+               and any(n.pk in gone for n in graph.needs(c))]
+    if waiting:
+        names = ", ".join(c.title for c in waiting[:3])
+        more = f" and {len(waiting) - 3} more" if len(waiting) > 3 else ""
+        raise ValidationError(f"{names}{more} in this change set "
+                              f"{'needs' if len(waiting) == 1 else 'need'} {pc.title}. "
+                              "Take out what depends on it first.")
+    with suspended():
+        PlannedChange.in_sets.filter(pk__in=gone).delete()
+    _touch(cs)
+
+
+@transaction.atomic
+def take_out(change_set, change_id) -> None:
+    cs = lock_open(change_set)
+    graph = Graph(cs.changes())
+    pc = next((c for c in graph.changes if str(c.pk) == str(change_id)), None)
+    if pc is None:
+        raise ValidationError("This change is no longer in the change set.")
+    remove(cs, graph, pc)
+
+
+@transaction.atomic
+def settle(change_set, change_id, field, keep) -> None:
+    """Settle one field of an edit: ``mine`` keeps the set's value over the
+    live one, ``live`` drops it from the set."""
+    if keep not in ("mine", "live"):
+        raise ValidationError({"keep": "One of mine, live."})
+    cs = lock_open(change_set)
+    pc = cs.changes().filter(pk=change_id, kind=PlannedChangeKind.UPDATE).first()
+    key, _, name = str(field).partition(".")
+    if pc is None or key not in pc.payload or (name and name not in (pc.payload[key] or {})):
+        raise ValidationError("This change is no longer in the change set.")
+    model = model_for_label(pc.object_type)
+    obj = model._base_manager.filter(pk=pc.object_id).first()
+    if keep == "mine":
+        if obj is None:
+            raise ValidationError("The object no longer exists.")
+        if name:
+            live = (getattr(obj, "custom_fields", None) or {}).get(name)
+            pc.before = {**pc.before, key: {**(pc.before.get(key) or {}),
+                                            name: json_safe(live)}}
+        else:
+            live = _live(obj, key)
+            pc.before = {**pc.before, key: None if live is _ABSENT else json_safe(live)}
+    elif name:
+        for col in (pc.payload, pc.before):
+            left = {k: v for k, v in (col.get(key) or {}).items() if k != name}
+            if left:
+                col[key] = left
+            else:
+                col.pop(key, None)
+    else:
+        pc.payload.pop(key, None)
+        pc.before.pop(key, None)
+    with suspended():
+        if pc.payload:
+            pc.display = display_rows(pc.tenant, model, pc.payload, pc.before)
+            pc.save(update_fields=["payload", "before", "display", "updated_at"])
+        else:
+            pc.delete()
+    _touch(cs)
+
+
+# ─── Review and merge ────────────────────────────────────────────────────────
+
+def _run_all(run, cs, deadline) -> dict:
+    """Run every change of ``cs`` in the open transaction and report."""
+    graph = Graph(cs.changes())
+    order = graph.ordered()
+    # Live rows first, all of them, before anything is written: a change in
+    # the set may move what a later one edits, and that is no conflict.
+    clash: dict = {}
+    gone: set = set()
+    for pc in sorted(order, key=lambda c: (c.object_type, str(c.object_id))):
+        if pc.kind == PlannedChangeKind.CREATE or str(pc.object_id) in graph.maker:
+            continue
+        model = model_for_label(pc.object_type)
+        obj = lock_target(model, pc.object_id) if model is not None else None
+        if obj is None:
+            gone.add(pc.pk)
+        elif pc.kind == PlannedChangeKind.UPDATE:
+            clash[pc.pk] = conflicts_of(obj, pc)
+    rows, failed = [], set()
+    for pc in order:
+        if time.monotonic() > deadline:
+            raise TooLong
+        row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
+               "type_label": label_of_type(pc.object_type), "name": pc.title,
+               "object_id": str(pc.object_id), "display": pc.display, "status": "ok",
+               "errors": [], "conflicts": [], "also": (pc.made or {}).get("also", [])}
+        rows.append(row)
+        waits = [n for n in graph.needs(pc) if n.pk in failed]
+        if pc.pk in gone:
+            row.update(status="error", errors=[
+                "Already deleted live. Take this change out."
+                if pc.kind == PlannedChangeKind.DELETE else "The object no longer exists."])
+        elif clash.get(pc.pk):
+            row.update(status="conflict", conflicts=clash[pc.pk])
+        elif waits:
+            row.update(status="waiting", errors=[f"Waits for {waits[0].title}."])
+        if row["status"] != "ok":
+            failed.add(pc.pk)
+            continue
+        model = model_for_label(pc.object_type)
+        try:
+            if pc.kind == PlannedChangeKind.DELETE:
+                obj = model._base_manager.filter(pk=pc.object_id).first()
+                if obj is None:
+                    continue  # went along with an earlier delete of the set
+                row["also"] = goes_with(obj)
+            obj, _data, made = run.write(pc)
+        except _REFUSED as exc:
+            failed.add(pc.pk)
+            row.update(status="error", errors=errors_of(exc, pc.title, model))
+            continue
+        if obj is not None:
+            row["name"] = name_of(obj)[:120]
+            row["display"] = display_rows(run.tenant, model, pc.payload,
+                                          pc.before if pc.kind == PlannedChangeKind.UPDATE
+                                          else None)
+        if pc.kind == PlannedChangeKind.CREATE:
+            row["also"] = _counts(made)
+    report = {"ok": not failed and bool(rows), "errors": [], "rows": rows}
+    if not failed:
+        try:
+            with transaction.atomic():
+                _check_deferred()
+        except IntegrityError as exc:
+            report.update(ok=False, errors=errors_of(exc))
+    n = {k: 0 for k in ("create", "update", "delete")}
+    for r in rows:
+        n[r["kind"]] += 1
+    report["counts"] = {**n, "problems": len(failed),
+                        "waiting": sum(1 for r in rows if r["status"] == "waiting")}
+    report["token"] = _token(cs, rows)
+    return report
+
+
+def _token(cs, rows) -> str:
+    """What the reviewer was shown, hashed: a merge that comes out any other
+    way is not the one that was reviewed."""
+    shown = [[r["change"], r["kind"], r["status"], r["also"],
+              [[d["field"], d["from"], d["to"]] for d in r["display"]]] for r in rows]
+    raw = json.dumps([str(cs.pk), cs.revision, shown], sort_keys=True).encode()
+    return hashlib.sha256(raw).hexdigest()[:40]
+
+
+def review(tenant, user, change_set, *, outer=None) -> dict:
+    """Run the whole set, keep the report on it, change nothing else."""
+    report = {}
+    started = time.monotonic()
+    with _undone():
+        cs = lock_open(change_set)
+        report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS)
+    report["seconds"] = round(time.monotonic() - started, 1)
+    _keep(change_set, user, report, cs.revision)
+    return report
+
+
+def _keep(change_set, user, report, revision) -> None:
+    ChangeSet.objects.filter(pk=change_set.pk).update(
+        review=json_safe(report), review_revision=revision, reviewed_at=timezone.now(),
+        reviewed_by=user)
+
+
+def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
+    """Put the whole set live, or nothing of it.
+
+    ``token`` is the one the review gave; with it, a run that comes out
+    differently from what was reviewed is undone (:class:`NotReviewed`).
+    Returns the report; ``merged`` says whether it went live. On a problem the
+    report is kept as the set's review, so its page shows what is in the way.
+    """
+    report: dict = {}
+    deadline = time.monotonic() + RUN_SECONDS
+    moved = False
+    try:
+        with transaction.atomic():
+            _limit_locks()
+            cs = lock_open(change_set)
+            if token and cs.review_revision != cs.revision:
+                raise NotReviewed
+            author = cs.created_by.username if cs.created_by_id else "somebody"
+            with cause(f"Change set {cs.name}, prepared by {author}"):
+                report = _run_all(Run(tenant, user, outer), cs, deadline)
+            moved = bool(token) and report["ok"] and report["token"] != token
+            if not report["ok"] or moved:
+                raise _Rollback
+            now = timezone.now()
+            mine = PlannedChange.in_sets.filter(change_set=cs)
+            mine.update(state=PlannedChangeState.APPLIED, applied_at=now, applied_by=user)
+            mine.filter(kind=PlannedChangeKind.CREATE).update(created_object_id=F("object_id"))
+            _keep(cs, user, report, cs.revision)
+            # Read back, so the change log has the merge and not the report.
+            cs.refresh_from_db()
+            cs.state, cs.merged_at, cs.merged_by = ChangeSetState.MERGED, now, user
+            cs.save(update_fields=["state", "merged_at", "merged_by", "updated_at"])
+    except _Rollback:
+        _keep(cs, user, report, cs.revision)
+        if moved:
+            raise NotReviewed from None
+        return {**report, "merged": False}
+    except OperationalError as exc:
+        raise Busy from exc
+    return {**report, "merged": True}
+
+
+__all__ = [
+    "Busy", "COLLECTABLE", "Collected", "Graph", "NotReviewed", "TooLong", "collect",
+    "collect_many",
+    "merge", "review", "settle", "take_out",
+]
