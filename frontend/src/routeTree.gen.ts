@@ -173,12 +173,16 @@ import { Route as CabinetsNewRouteImport } from './routes/cabinets.new'
 import { Route as CablesIndexRouteImport } from './routes/cables.index'
 import { Route as CablesIdRouteImport } from './routes/cables.$id'
 import { Route as CablesNewRouteImport } from './routes/cables.new'
+import { Route as CatalystIndexRouteImport } from './routes/catalyst.index'
+import { Route as CatalystIdRouteImport } from './routes/catalyst.$id'
 import { Route as CertificateIssuersIndexRouteImport } from './routes/certificate-issuers.index'
 import { Route as CertificateRequestsIndexRouteImport } from './routes/certificate-requests.index'
 import { Route as CertificateRequestsIdRouteImport } from './routes/certificate-requests.$id'
 import { Route as CertificatesIndexRouteImport } from './routes/certificates.index'
 import { Route as CertificatesIdRouteImport } from './routes/certificates.$id'
 import { Route as ChangeLogIdRouteImport } from './routes/change-log_.$id'
+import { Route as ChangeSetsIndexRouteImport } from './routes/change-sets.index'
+import { Route as ChangeSetsIdRouteImport } from './routes/change-sets.$id'
 import { Route as ChannelsNewRouteImport } from './routes/channels.new'
 import { Route as CircuitTypesIndexRouteImport } from './routes/circuit-types.index'
 import { Route as CircuitTypesIdRouteImport } from './routes/circuit-types.$id'
@@ -1482,6 +1486,16 @@ const CablesNewRoute = CablesNewRouteImport.update({
   path: '/new',
   getParentRoute: () => CablesRoute,
 } as any)
+const CatalystIndexRoute = CatalystIndexRouteImport.update({
+  id: '/catalyst/',
+  path: '/catalyst/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CatalystIdRoute = CatalystIdRouteImport.update({
+  id: '/catalyst/$id',
+  path: '/catalyst/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CertificateIssuersIndexRoute = CertificateIssuersIndexRouteImport.update({
   id: '/certificate-issuers/',
   path: '/certificate-issuers/',
@@ -1511,6 +1525,16 @@ const CertificatesIdRoute = CertificatesIdRouteImport.update({
 const ChangeLogIdRoute = ChangeLogIdRouteImport.update({
   id: '/change-log_/$id',
   path: '/change-log/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangeSetsIndexRoute = ChangeSetsIndexRouteImport.update({
+  id: '/change-sets/',
+  path: '/change-sets/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangeSetsIdRoute = ChangeSetsIdRouteImport.update({
+  id: '/change-sets/$id',
+  path: '/change-sets/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChannelsNewRoute = ChannelsNewRouteImport.update({
@@ -4077,9 +4101,11 @@ export interface FileRoutesByFullPath {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -4332,9 +4358,11 @@ export interface FileRoutesByFullPath {
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
   '/cables/': typeof CablesIndexRoute
+  '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
   '/certificate-requests/': typeof CertificateRequestsIndexRoute
   '/certificates/': typeof CertificatesIndexRoute
+  '/change-sets/': typeof ChangeSetsIndexRoute
   '/circuit-types/': typeof CircuitTypesIndexRoute
   '/circuits/': typeof CircuitsIndexRoute
   '/cluster-groups/': typeof ClusterGroupsIndexRoute
@@ -4645,9 +4673,11 @@ export interface FileRoutesByTo {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -4900,9 +4930,11 @@ export interface FileRoutesByTo {
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
   '/cables': typeof CablesIndexRoute
+  '/catalyst': typeof CatalystIndexRoute
   '/certificate-issuers': typeof CertificateIssuersIndexRoute
   '/certificate-requests': typeof CertificateRequestsIndexRoute
   '/certificates': typeof CertificatesIndexRoute
+  '/change-sets': typeof ChangeSetsIndexRoute
   '/circuit-types': typeof CircuitTypesIndexRoute
   '/circuits': typeof CircuitsIndexRoute
   '/cluster-groups': typeof ClusterGroupsIndexRoute
@@ -5299,9 +5331,11 @@ export interface FileRoutesById {
   '/cabinets/new': typeof CabinetsNewRoute
   '/cables/$id': typeof CablesIdRoute
   '/cables/new': typeof CablesNewRoute
+  '/catalyst/$id': typeof CatalystIdRoute
   '/certificate-requests/$id': typeof CertificateRequestsIdRoute
   '/certificates/$id': typeof CertificatesIdRoute
   '/change-log_/$id': typeof ChangeLogIdRoute
+  '/change-sets/$id': typeof ChangeSetsIdRoute
   '/channels/new': typeof ChannelsNewRoute
   '/circuit-types/$id': typeof CircuitTypesIdRoute
   '/circuit-types/new': typeof CircuitTypesNewRoute
@@ -5554,9 +5588,11 @@ export interface FileRoutesById {
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
   '/cables/': typeof CablesIndexRoute
+  '/catalyst/': typeof CatalystIndexRoute
   '/certificate-issuers/': typeof CertificateIssuersIndexRoute
   '/certificate-requests/': typeof CertificateRequestsIndexRoute
   '/certificates/': typeof CertificatesIndexRoute
+  '/change-sets/': typeof ChangeSetsIndexRoute
   '/circuit-types/': typeof CircuitTypesIndexRoute
   '/circuits/': typeof CircuitsIndexRoute
   '/cluster-groups/': typeof ClusterGroupsIndexRoute
@@ -5954,9 +5990,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -6209,9 +6247,11 @@ export interface FileRouteTypes {
     | '/cabinet-types/'
     | '/cabinets/'
     | '/cables/'
+    | '/catalyst/'
     | '/certificate-issuers/'
     | '/certificate-requests/'
     | '/certificates/'
+    | '/change-sets/'
     | '/circuit-types/'
     | '/circuits/'
     | '/cluster-groups/'
@@ -6522,9 +6562,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -6777,9 +6819,11 @@ export interface FileRouteTypes {
     | '/cabinet-types'
     | '/cabinets'
     | '/cables'
+    | '/catalyst'
     | '/certificate-issuers'
     | '/certificate-requests'
     | '/certificates'
+    | '/change-sets'
     | '/circuit-types'
     | '/circuits'
     | '/cluster-groups'
@@ -7175,9 +7219,11 @@ export interface FileRouteTypes {
     | '/cabinets/new'
     | '/cables/$id'
     | '/cables/new'
+    | '/catalyst/$id'
     | '/certificate-requests/$id'
     | '/certificates/$id'
     | '/change-log_/$id'
+    | '/change-sets/$id'
     | '/channels/new'
     | '/circuit-types/$id'
     | '/circuit-types/new'
@@ -7430,9 +7476,11 @@ export interface FileRouteTypes {
     | '/cabinet-types/'
     | '/cabinets/'
     | '/cables/'
+    | '/catalyst/'
     | '/certificate-issuers/'
     | '/certificate-requests/'
     | '/certificates/'
+    | '/change-sets/'
     | '/circuit-types/'
     | '/circuits/'
     | '/cluster-groups/'
@@ -7810,9 +7858,11 @@ export interface RootRouteChildren {
   CabinetTypesNewRoute: typeof CabinetTypesNewRoute
   CabinetsIdRoute: typeof CabinetsIdRoute
   CabinetsNewRoute: typeof CabinetsNewRoute
+  CatalystIdRoute: typeof CatalystIdRoute
   CertificateRequestsIdRoute: typeof CertificateRequestsIdRoute
   CertificatesIdRoute: typeof CertificatesIdRoute
   ChangeLogIdRoute: typeof ChangeLogIdRoute
+  ChangeSetsIdRoute: typeof ChangeSetsIdRoute
   ChannelsNewRoute: typeof ChannelsNewRoute
   ClusterGroupsIdRoute: typeof ClusterGroupsIdRoute
   ClusterGroupsNewRoute: typeof ClusterGroupsNewRoute
@@ -7878,9 +7928,11 @@ export interface RootRouteChildren {
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
+  CatalystIndexRoute: typeof CatalystIndexRoute
   CertificateIssuersIndexRoute: typeof CertificateIssuersIndexRoute
   CertificateRequestsIndexRoute: typeof CertificateRequestsIndexRoute
   CertificatesIndexRoute: typeof CertificatesIndexRoute
+  ChangeSetsIndexRoute: typeof ChangeSetsIndexRoute
   ClusterGroupsIndexRoute: typeof ClusterGroupsIndexRoute
   ClusterTypesIndexRoute: typeof ClusterTypesIndexRoute
   ClustersIndexRoute: typeof ClustersIndexRoute
@@ -9117,6 +9169,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CablesNewRouteImport
       parentRoute: typeof CablesRoute
     }
+    '/catalyst/': {
+      id: '/catalyst/'
+      path: '/catalyst'
+      fullPath: '/catalyst/'
+      preLoaderRoute: typeof CatalystIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/catalyst/$id': {
+      id: '/catalyst/$id'
+      path: '/catalyst/$id'
+      fullPath: '/catalyst/$id'
+      preLoaderRoute: typeof CatalystIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/certificate-issuers/': {
       id: '/certificate-issuers/'
       path: '/certificate-issuers'
@@ -9157,6 +9223,20 @@ declare module '@tanstack/react-router' {
       path: '/change-log/$id'
       fullPath: '/change-log/$id'
       preLoaderRoute: typeof ChangeLogIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/change-sets/': {
+      id: '/change-sets/'
+      path: '/change-sets'
+      fullPath: '/change-sets/'
+      preLoaderRoute: typeof ChangeSetsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/change-sets/$id': {
+      id: '/change-sets/$id'
+      path: '/change-sets/$id'
+      fullPath: '/change-sets/$id'
+      preLoaderRoute: typeof ChangeSetsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/channels/new': {
@@ -14217,9 +14297,11 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetTypesNewRoute: CabinetTypesNewRoute,
   CabinetsIdRoute: CabinetsIdRoute,
   CabinetsNewRoute: CabinetsNewRoute,
+  CatalystIdRoute: CatalystIdRoute,
   CertificateRequestsIdRoute: CertificateRequestsIdRoute,
   CertificatesIdRoute: CertificatesIdRoute,
   ChangeLogIdRoute: ChangeLogIdRoute,
+  ChangeSetsIdRoute: ChangeSetsIdRoute,
   ChannelsNewRoute: ChannelsNewRoute,
   ClusterGroupsIdRoute: ClusterGroupsIdRoute,
   ClusterGroupsNewRoute: ClusterGroupsNewRoute,
@@ -14285,9 +14367,11 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
+  CatalystIndexRoute: CatalystIndexRoute,
   CertificateIssuersIndexRoute: CertificateIssuersIndexRoute,
   CertificateRequestsIndexRoute: CertificateRequestsIndexRoute,
   CertificatesIndexRoute: CertificatesIndexRoute,
+  ChangeSetsIndexRoute: ChangeSetsIndexRoute,
   ClusterGroupsIndexRoute: ClusterGroupsIndexRoute,
   ClusterTypesIndexRoute: ClusterTypesIndexRoute,
   ClustersIndexRoute: ClustersIndexRoute,

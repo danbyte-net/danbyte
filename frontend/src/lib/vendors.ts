@@ -92,6 +92,12 @@ export const VENDORS: Record<string, Vendor | undefined> = {
     short: "ServiceNow",
     owner: "ServiceNow, Inc.",
   },
+  catalyst: {
+    key: "catalyst",
+    display: "Cisco Catalyst Center",
+    short: "Catalyst Center",
+    owner: "Cisco Systems, Inc.",
+  },
 }
 
 /** The attribution line shown once, under whatever named these vendors.

@@ -1,0 +1,86 @@
+import type { ColumnDef } from "@tanstack/react-table"
+import { Link } from "@tanstack/react-router"
+
+import type { ChangeSet } from "@/lib/api"
+import { SortHeader } from "@/components/data-table"
+import { dash } from "@/components/cells/dash"
+import { timeAgoColumn } from "@/components/cells/time-ago"
+import {
+  ChangeSetStateBadge,
+  changeCount,
+  countsText,
+} from "@/components/change-sets/parts"
+
+// The one source of truth for "a table of change sets"
+// (docs/features/change-sets.md).
+export function buildChangeSetColumns(): ColumnDef<ChangeSet, unknown>[] {
+  return [
+    {
+      id: "name",
+      accessorKey: "name",
+      header: ({ column }) => <SortHeader column={column} label="Name" />,
+      cell: ({ row }) => (
+        <Link
+          to="/change-sets/$id"
+          params={{ id: row.original.id }}
+          className="link font-medium whitespace-nowrap"
+        >
+          {row.original.name}
+        </Link>
+      ),
+    },
+    {
+      id: "state",
+      accessorKey: "state_label",
+      header: ({ column }) => <SortHeader column={column} label="Status" />,
+      cell: ({ row }) => <ChangeSetStateBadge set={row.original} />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Status",
+          get: (r: ChangeSet) => r.state,
+          formatValue: (_v: unknown, r: ChangeSet) => ({
+            label: r.state_label,
+          }),
+        },
+      },
+    },
+    {
+      id: "changes",
+      accessorFn: changeCount,
+      header: ({ column }) => <SortHeader column={column} label="Changes" />,
+      cell: ({ row }) => (
+        <span className="num whitespace-nowrap text-muted-foreground">
+          {countsText(row.original.counts)}
+        </span>
+      ),
+    },
+    {
+      id: "author",
+      accessorFn: (r) => r.created_by_username ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Author" />,
+      cell: ({ row }) => row.original.created_by_username ?? dash,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Author",
+          get: (r: ChangeSet) => r.created_by_username ?? "",
+        },
+      },
+    },
+    {
+      id: "description",
+      accessorKey: "description",
+      header: "Description",
+      cell: ({ row }) =>
+        row.original.description ? (
+          <span className="line-clamp-1 text-muted-foreground">
+            {row.original.description}
+          </span>
+        ) : (
+          dash
+        ),
+    },
+    timeAgoColumn<ChangeSet>({ get: (r) => r.updated_at }),
+  ]
+}

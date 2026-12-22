@@ -60,6 +60,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // Saves a connection's import setup and schedule (and may start a sync):
   // integration settings, never planned.
   "components/servicenow/import-setup-dialog.tsx",
+  // The Catalyst Center review and import setup: as the ServiceNow ones.
+  "components/catalyst/change-dialog.tsx",
+  "components/catalyst/import-setup-dialog.tsx",
   // Marks a release's change list as read: a per-user note, not an object.
   "components/whats-new/whats-new-dialog.tsx",
   // Direct manipulation, not a form: dragging a device in the 3D scene and

@@ -26,6 +26,7 @@ KEYS = {
     "oxidized": "oxidized_enabled",
     "discovery": "discovery_enabled",
     "servicenow": "servicenow_enabled",
+    "catalyst": "catalyst_enabled",
 }
 
 #: Keys that also need a deployment-wide switch: the tenant toggle alone

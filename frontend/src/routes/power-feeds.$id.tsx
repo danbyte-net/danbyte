@@ -176,6 +176,7 @@ function FeedOverview({ feed: f }: { feed: PowerFeed }) {
   const electrical: KvRow[] = [
     { label: "Supply", value: f.supply_display || dash },
     { label: "Phase", value: f.phase_display || dash },
+    { label: "Side", value: f.side || dash },
     {
       label: "Voltage",
       value:

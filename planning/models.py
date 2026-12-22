@@ -310,6 +310,90 @@ class PlannedChangeKind(models.TextChoices):
     CREATE = "create", "Create an object"
     #: A staged upgrade of a blueprint deployment (blueprints.upgrade).
     UPGRADE = "upgrade", "Upgrade a deployment"
+    #: Only in a change set: a task never plans a delete.
+    DELETE = "delete", "Delete an object"
+
+
+class ChangeSetState(models.TextChoices):
+    """Where a change set is. Changes are added and taken out only while it is
+    open. Submitted and approved are for the second person who has to agree;
+    nothing sets them yet."""
+
+    OPEN = "open", "Open"
+    SUBMITTED = "submitted", "Waiting for approval"
+    APPROVED = "approved", "Approved"
+    MERGED = "merged", "Merged"
+    CLOSED = "closed", "Closed"
+
+
+class ChangeSet(TimestampedModel):
+    """Changes prepared together and put live in one transaction (#582).
+
+    A container of :class:`PlannedChange` rows, in order: the same diff, the
+    same check that the live value did not move and the same write as a change
+    planned on a task. What it adds is that new objects get their id when they
+    are added, so a rack can point at a site that does not exist yet, and that
+    a merge is all or nothing (:mod:`planning.change_sets`).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="change_sets"
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, default="")
+    state = models.CharField(
+        max_length=12, choices=ChangeSetState.choices, default=ChangeSetState.OPEN
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    # Counts up with every change added, edited or taken out: a review is of
+    # one revision, and a merge names the revision that was reviewed.
+    revision = models.PositiveIntegerField(default=0)
+    review = models.JSONField(
+        null=True, blank=True,
+        help_text="The last review: per change what it did or why it failed.",
+    )
+    review_revision = models.PositiveIntegerField(null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    merged_at = models.DateTimeField(null=True, blank=True)
+    merged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        indexes = [
+            models.Index(fields=["tenant", "state"], name="idx_changeset_tenant_state"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def changes(self):
+        """Its changes, in the order they were added."""
+        return PlannedChange.in_sets.filter(change_set=self).order_by("position", "created_at")
+
+
+class _OnTasks(models.Manager):
+    """Changes planned on a task or on their own. Those in a change set have
+    their own pages and rules, so every planning screen reads through this."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(change_set__isnull=True)
+
+
+class _InSets(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(change_set__isnull=False)
 
 
 class PlannedChange(TimestampedModel):
@@ -348,6 +432,17 @@ class PlannedChange(TimestampedModel):
         null=True, blank=True,
     )
     title = models.CharField(max_length=120, blank=True, default="", db_default="")
+    # In a change set instead of a task, at this place in its order. There
+    # ``object_id`` of a create is set when it is added, and the title is the
+    # object's name.
+    change_set = models.ForeignKey(
+        ChangeSet, on_delete=models.CASCADE, related_name="+", null=True, blank=True,
+    )
+    position = models.PositiveIntegerField(null=True, blank=True)
+    # What a create in a change set brings: ``rows``, the parts that come with
+    # it (a device's ports) with the ids they will have, and ``row`` and
+    # ``picker``, what its list and a picker show for it.
+    made = models.JSONField(null=True, blank=True)
     responsible = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
         blank=True, related_name="planned_changes",
@@ -415,6 +510,9 @@ class PlannedChange(TimestampedModel):
         blank=True, related_name="+",
     )
 
+    objects = _OnTasks()
+    in_sets = _InSets()
+
     class Meta:
         ordering = ["planned_for", "created_at"]
         # No uniqueness: a task may legitimately stage several edits to one
@@ -434,6 +532,9 @@ class PlannedChange(TimestampedModel):
             models.Index(fields=["task", "state"], name="idx_pchange_task_state"),
             models.Index(fields=["responsible", "state"],
                          name="idx_pchange_resp_state"),
+            models.Index(fields=["change_set", "position"],
+                         condition=models.Q(change_set__isnull=False),
+                         name="idx_pchange_set"),
         ]
 
     def __str__(self) -> str:

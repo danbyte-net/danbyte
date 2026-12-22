@@ -921,6 +921,29 @@ function RefValues({
   )
 }
 
+/** A picker of catalog rows outside the builder, drawn as the builder draws
+ * them: the picked as pills, then "Add…". */
+export function RefPills({
+  source,
+  values,
+  onChange,
+  refs,
+}: {
+  source: NonNullable<FieldSpec["ref"]>
+  values: string[]
+  onChange: (next: string[]) => void
+  refs?: Record<string, RefInfo>
+}) {
+  return (
+    <RefValues
+      spec={{ ref: source } as FieldSpec}
+      values={values}
+      onChange={onChange}
+      refs={refs}
+    />
+  )
+}
+
 /** The value input as a combobox: focusing it opens the values actually
  * present in this list, typing narrows them, and free text always wins.
  * Values are per-field, so the box directs to the field picker first. */

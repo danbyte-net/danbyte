@@ -151,10 +151,11 @@ class SummaryTests(_Base):
         return len(ctx.captured_queries)
 
     def test_query_count_does_not_grow_with_rules(self):
-        three = self._queries(3)
+        # Six: each of the three checks on both types.
+        six = self._queries(6)
         self._queries(30)
-        # Same object types, ten times the rules: the same queries.
-        with self.assertNumQueries(three):
+        # Same object types and checks, five times the rules: the same queries.
+        with self.assertNumQueries(six):
             r = self.client.get(SUMMARY)
         self.assertEqual(r.json()["totals"]["rules"], 30)
 

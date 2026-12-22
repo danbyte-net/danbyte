@@ -31,9 +31,15 @@ import { useEolSettings } from "@/components/cells/eol-cell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
 import { useMe } from "@/lib/use-me"
-import { ObjectLink, RuleResult } from "@/components/columns/compliance-columns"
-import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
 import {
+  ObjectLink,
+  RuleResult,
+  isFailing,
+} from "@/components/columns/compliance-columns"
+import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
+import { ConnectionResults } from "@/components/compliance/connection-results"
+import {
+  CONNECTION_CHECKS,
   OBJECT_TYPE_LABEL,
   SeverityBadge,
   ruleSummary,
@@ -88,6 +94,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   // Fetched up front so the Results tab wears its count; the panel
   // reads the same query rather than running the engine a second time.
   const violations = useRuleViolations(r.id)
+  // A connection check is read from its last background run.
+  const connected = CONNECTION_CHECKS.has(r.check_type)
+  const judgedAt = connected
+    ? violations.data?.result?.checked_at
+    : violations.data?.evaluated_at
 
   return (
     <DetailShell
@@ -106,7 +117,6 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           title={r.name}
           badges={
             <>
-              <SeverityBadge severity={r.severity} />
               {violations.data ? (
                 <RuleResult
                   rule={violations.data.result ?? undefined}
@@ -115,15 +125,20 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
               ) : (
                 !r.enabled && <Badge variant="outline">Disabled</Badge>
               )}
+              <SeverityBadge
+                severity={r.severity}
+                quiet={!isFailing(violations.data?.result ?? undefined)}
+              />
             </>
           }
           subtitle={
             <span className="text-xs text-muted-foreground">
               {r.object_type_label} · {ruleSummary(r)}
-              {violations.data?.evaluated_at && (
+              {judgedAt && (
                 <>
                   {" "}
-                  · evaluated <TimeCell iso={violations.data.evaluated_at} />
+                  · {connected ? "checked" : "evaluated"}{" "}
+                  <TimeCell iso={judgedAt} />
                 </>
               )}
             </span>
@@ -145,7 +160,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <RuleOverview rule={r} error={violations.data?.result?.error} />
+        <RuleOverview
+          rule={r}
+          error={violations.data?.result?.error}
+          notChecked={violations.data?.result?.not_checked}
+        />
       </DetailTab>
       <DetailTab value="results">
         {r.remediation && (
@@ -157,13 +176,22 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        <AffectedObjects
-          violations={violations}
-          ruleId={r.id}
-          ruleName={r.name}
-          objectTypes={r.object_types.length ? r.object_types : [r.object_type]}
-          enabled={r.enabled}
-        />
+        {connected ? (
+          <ConnectionResults
+            rule={r}
+            notChecked={violations.data?.result?.not_checked}
+          />
+        ) : (
+          <AffectedObjects
+            violations={violations}
+            ruleId={r.id}
+            ruleName={r.name}
+            objectTypes={
+              r.object_types.length ? r.object_types : [r.object_type]
+            }
+            enabled={r.enabled}
+          />
+        )}
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="compliance.compliancerule" objectId={r.id} />
@@ -189,9 +217,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
 function RuleOverview({
   rule: r,
   error,
+  notChecked,
 }: {
   rule: ComplianceRule
   error?: string | null
+  notChecked?: string | null
 }) {
   const types = r.object_types.length ? r.object_types : [r.object_type]
   const fields = useComplianceFields(types).data?.fields ?? []
@@ -209,6 +239,7 @@ function RuleOverview({
           },
         ]
       : []),
+    ...(notChecked ? [{ label: "Not checked", value: notChecked }] : []),
   ]
 
   const appliesTo: KvRow[] = [
@@ -229,8 +260,12 @@ function RuleOverview({
     },
   ]
 
-  const check: KvRow[] =
-    r.check_type === "expression"
+  const check: KvRow[] = CONNECTION_CHECKS.has(r.check_type)
+    ? [
+        { label: "Check type", value: r.check_type_display || r.check_type },
+        { label: "Must have", value: ruleSummary({ ...r, scope: null }) },
+      ]
+    : r.check_type === "expression"
       ? [
           { label: "Check type", value: r.check_type_display || r.check_type },
           {
@@ -257,6 +292,14 @@ function RuleOverview({
         ]
 
   const record: KvRow[] = [
+    ...(r.pack
+      ? [
+          { label: "Rule pack", value: r.pack.name },
+          ...(r.pack.edited.length
+            ? [{ label: "Edited since", value: r.pack.edited.join(", ") }]
+            : []),
+        ]
+      : []),
     { label: "Created", value: <TimeCell iso={r.created_at} /> },
     { label: "Updated", value: <TimeCell iso={r.updated_at} /> },
   ]
@@ -339,6 +382,7 @@ function AffectedObjects({
   )
 
   const total = q.data?.total ?? 0
+  const notChecked = q.data?.result?.not_checked
 
   return (
     <div>
@@ -346,7 +390,7 @@ function AffectedObjects({
         <h2 className="text-[11px] font-semibold tracking-wide text-foreground uppercase">
           Violating objects
         </h2>
-        {q.data && (
+        {q.data && !notChecked && (
           <Badge variant={total > 0 ? "destructive" : "success"}>{total}</Badge>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -378,7 +422,11 @@ function AffectedObjects({
       {q.data && total === 0 && (
         <EmptyState
           title={
-            enabled ? "Nothing fails this rule." : "This rule is disabled."
+            !enabled
+              ? "This rule is disabled."
+              : notChecked
+                ? `Not checked: ${notChecked}`
+                : "Nothing fails this rule."
           }
         />
       )}

@@ -10,7 +10,8 @@ Sources (``software_version_source``):
 ``virtualization``  reported by a hypervisor sync;
 ``oxidized``        read from a configuration backup held by Oxidized;
 ``discovery``       read by built-in discovery from the host itself
-                    (``/etc/os-release``, the Windows CurrentVersion key).
+                    (``/etc/os-release``, the Windows CurrentVersion key);
+``catalyst``        reported by a Cisco Catalyst Center.
 
 A manual or imported value is the operator's and is never overwritten. An
 automatic source may replace a blank value or one an automatic source wrote
@@ -46,10 +47,11 @@ MAX_VERSION = 64
 
 #: Sources a person owns: no automatic writer replaces them.
 OWNED_SOURCES = frozenset({"manual", "import"})
-AUTOMATIC_SOURCES = frozenset({"snmp", "virtualization", "oxidized", "discovery"})
+AUTOMATIC_SOURCES = frozenset(
+    {"snmp", "virtualization", "oxidized", "discovery", "catalyst"})
 #: Between automatic sources: a higher rank replaces a lower one, never the
 #: other way round; equal ranks follow the read-last rule.
-RANK = {"snmp": 0, "virtualization": 0, "oxidized": 0, "discovery": 1}
+RANK = {"snmp": 0, "virtualization": 0, "oxidized": 0, "catalyst": 0, "discovery": 1}
 
 _V = r"([0-9][0-9A-Za-z.()\-]*)"
 
@@ -294,8 +296,8 @@ def version_sort_key(version: str):
 
 # ─── List filters ──────────────────────────────────────────────────────────
 
-SOURCE_FILTER_VALUES = ("manual", "snmp", "virtualization", "oxidized", "discovery", "import",
-                        "none")
+SOURCE_FILTER_VALUES = ("manual", "snmp", "virtualization", "oxidized", "discovery", "catalyst",
+                        "import", "none")
 
 
 def apply_list_filters(qs, request):

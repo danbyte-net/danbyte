@@ -404,6 +404,14 @@ const ROWS: Row[] = [
   ["servicenow-preview", "ServiceNow setup · Preview", "Integrations", null, sub],
   ["servicenow-unmatched", "ServiceNow setup · Could not match", "Integrations", null, sub],
   ["servicenow-runs", "ServiceNow · Runs", "Integrations", null, sub],
+  ["catalyst-connections", "Catalyst Center connections", "Integrations", "/api/catalyst-connections/"],
+  ["catalyst-checks", "Catalyst Center · Access", "Integrations", null, sub],
+  ["catalyst-changes", "Catalyst Center · Review", "Integrations", null, sub],
+  ["catalyst-links", "Catalyst Center · Linked devices", "Integrations", null, sub],
+  ["catalyst-models", "Catalyst Center · Unmatched models", "Integrations", null, sub],
+  ["catalyst-places", "Catalyst Center setup · Sites", "Integrations", null, sub],
+  ["catalyst-preview", "Catalyst Center setup · Preview", "Integrations", null, sub],
+  ["catalyst-runs", "Catalyst Center · Runs", "Integrations", null, sub],
   ["oxidized-unmatched", "Oxidized · Unmatched nodes", "Integrations", null],
   // Discovery (#451 B2): nested refs and counts, not flat list fields.
   ["inventory-profiles", "Discovery · Inventory profiles", "Integrations", null],
@@ -423,6 +431,7 @@ const ROWS: Row[] = [
   ["deliveries", "Deliveries", "Planning", "/api/deliveries/"],
   ["blueprints", "Blueprints", "Planning", "/api/blueprints/"],
   ["blueprint-deployments", "Blueprint deployments", "Planning", "/api/blueprint-deployments/"],
+  ["change-sets", "Change sets", "Planning", "/api/change-sets/"],
   ["blueprint-deployments-of-blueprint", "Blueprint · Deployments", "Planning", null, sub],
   // Rows of four kinds, not one list's fields.
   ["planned", "Planned", "Planning", null],

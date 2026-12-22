@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { workingSet } from "@/lib/change-set"
 import type { ChatCardData } from "@/components/chat/chat-card"
 
 /** One turn of the conversation as the panel sees it. */
@@ -168,6 +169,8 @@ export function useChatSocket() {
         text,
         conversation: conversation.current ?? undefined,
         context: context ?? undefined,
+        // The assistant then only reads: it can't write into a change set.
+        change_set: workingSet()?.id,
       })
     )
   }, [])

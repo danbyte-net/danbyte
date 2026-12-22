@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { SeverityBadge } from "@/components/compliance/compliance-shared"
 
 // Worst-first ordering so a critical always wins the tint.
 const SEVERITY_RANK: Record<ComplianceSeverity, number> = {
@@ -262,22 +263,13 @@ function ViolationMarker({
           {n} compliance {n === 1 ? "violation" : "violations"}
         </span>
         <span className="text-[11px] text-muted-foreground">
-          A rule you wrote isn't satisfied.
+          {n === 1 ? "Doesn't meet this rule:" : "Doesn't meet these rules:"}
         </span>
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className="mt-0.5 space-y-1">
           {violations.slice(0, 6).map((v) => (
-            <li key={v.rule_id} className="flex items-center gap-1.5">
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 shrink-0 rounded-full",
-                  v.severity === "critical"
-                    ? "bg-red-500"
-                    : v.severity === "warning"
-                      ? "bg-amber-500"
-                      : "bg-zinc-400"
-                )}
-              />
+            <li key={v.rule_id} className="flex items-center gap-2">
               {v.rule_name}
+              <SeverityBadge severity={v.severity} />
             </li>
           ))}
           {n > 6 && <li className="opacity-70">+{n - 6} more…</li>}

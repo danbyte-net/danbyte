@@ -644,6 +644,9 @@ class IntegrationSettings(TimestampedModel):
     #: Read inventory from a ServiceNow instance. Off until an admin turns it
     #: on; Danbyte never writes to ServiceNow.
     servicenow_enabled = models.BooleanField(default=False, db_default=False)
+    #: Read devices from a Cisco Catalyst Center. Off until an admin turns it
+    #: on; Danbyte never writes to the controller.
+    catalyst_enabled = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         verbose_name_plural = "integration settings"
@@ -2013,6 +2016,299 @@ class ServiceNowRun(TimestampedModel):
         indexes = [
             models.Index(fields=["connection", "-started_at"], name="servicenow_run_recent"),
         ]
+
+    def __str__(self) -> str:
+        return f"{self.connection_id} {self.started_at:%Y-%m-%d %H:%M} {self.state}"
+
+
+# ─── Cisco Catalyst Center ───────────────────────────────────────────────────
+
+
+class CatalystConnection(AddressPlacementMixin, TimestampedModel):
+    """A Cisco Catalyst Center (DNA Center) Danbyte reads from. Never written to.
+
+    ``address`` is a host or IP, with a port when it is not 443; the scheme is
+    always https. ``credentials`` holds ``{"username", "password"}`` and is
+    write-only through the API.
+    """
+
+    MODE_CHOICES = ServiceNowConnection.MODE_CHOICES
+    TEST_CHOICES = ServiceNowConnection.TEST_CHOICES
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_connections"
+    )
+    name = models.CharField(max_length=200)
+    address = models.CharField(max_length=260)
+    credentials = EncryptedJSONField(default=dict, blank=True)
+    verify_ssl = models.BooleanField(default=True)
+    sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
+    enabled = models.BooleanField(default=True)
+
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    last_test_status = models.CharField(
+        max_length=8, choices=TEST_CHOICES, blank=True, default="")
+    last_test_error = models.TextField(blank=True, default="")
+    #: One entry per kind of data the last test tried (``catalyst_client.Check``).
+    last_test_checks = models.JSONField(default=list, blank=True)
+    #: The controller's release, as it last said it.
+    version = models.CharField(max_length=64, blank=True, default="")
+
+    # ── import (integrations.catalyst_sync) ──────────────────────────
+    #: When the setup was finished; nothing is imported before that.
+    setup_at = models.DateTimeField(null=True, blank=True)
+    #: The kinds of device to read, ``[{"key", "role"}]`` (``catalyst_fields.GROUPS``);
+    #: ``role`` is the id of the role new devices of that kind get, or None.
+    groups = models.JSONField(default=list, blank=True)
+    read_interfaces = models.BooleanField(default=True)
+    poll_interval_minutes = models.PositiveIntegerField(default=360)
+    #: Days a device may be missing before that is raised for review.
+    grace_days = models.PositiveSmallIntegerField(default=7)
+
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_sync_status = models.CharField(
+        max_length=8, choices=[("ok", "OK"), ("failed", "Failed")], blank=True, default="")
+    last_sync_error = models.TextField(blank=True, default="")
+    last_sync_counts = models.JSONField(default=dict, blank=True)
+    #: Models no device type matches: ``[{"manufacturer", "model", "count"}]``.
+    unmatched_models = models.JSONField(default=list, blank=True)
+    #: End of the last run without an error. Null: the next one is a first
+    #: run, and what it proposes waits for a person in every mode.
+    last_full_at = models.DateTimeField(null=True, blank=True)
+    #: Set while a run is queued or going, cleared when it ends.
+    queued_at = models.DateTimeField(null=True, blank=True)
+    #: Not before this: the controller's request limit was reached.
+    retry_at = models.DateTimeField(null=True, blank=True)
+    #: Where an unfinished run stands (``catalyst_sync.Progress``); the pages
+    #: it read are :class:`CatalystPage` rows. Empty between runs.
+    progress = models.JSONField(default=dict, blank=True)
+    #: ``{"test", "preview", "run"}``: the calls made and the shape of the
+    #: answers (``catalyst_diagnostics``). No value from the controller.
+    diagnostics = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_catalyst_tenant_name")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CatalystSiteMap(TimestampedModel):
+    """An area or building of the controller that is a site. Devices in it, or
+    on a floor below it, are at that site. ``create`` without a ``site``: the
+    new site waits in the review list. A building with no row is left out."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_sites")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="site_maps")
+    ext_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255)
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    create = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "ext_id"], name="uniq_catalyst_site")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CatalystFieldMap(TimestampedModel):
+    """Who is right about one device field when both sides have a value. A
+    field without a row follows ``catalyst_fields.FIELDS``."""
+
+    KEEP = "danbyte"
+    TAKE = "catalyst"
+    ASK = "ask"
+    RULE_CHOICES = [(KEEP, "Danbyte"), (TAKE, "Catalyst Center"), (ASK, "Ask")]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_fields")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="field_maps")
+    field = models.CharField(max_length=64)
+    rule = models.CharField(max_length=10, choices=RULE_CHOICES, default=KEEP)
+
+    class Meta:
+        ordering = ["field"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "field"], name="uniq_catalyst_field")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.field}: {self.get_rule_display()}"
+
+
+class CatalystLink(TimestampedModel):
+    """Which device a controller record is. One per piece of hardware: each
+    member of a stack has its own.
+
+    ``key`` is the serial number when there is one, so a renamed or re-added
+    device is still the same; ``ext_id`` is the controller's own id, which
+    finds a device whose hardware was replaced. ``device`` is null once it was
+    deleted in Danbyte: then it is proposed again, but never added by itself.
+    """
+
+    MATCH_CHOICES = [
+        ("serial", "Serial number"),
+        ("address", "Management address"),
+        ("name", "Name and site"),
+        ("manual", "Chosen"),
+        ("created", "Created"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_links")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="links")
+    key = models.CharField(max_length=300)
+    ext_id = models.CharField(max_length=64, blank=True, default="")
+    #: Its number in a stack; 0 for a device on its own.
+    member = models.PositiveSmallIntegerField(default=0)
+    name = models.CharField(max_length=255, blank=True, default="")
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="catalyst_links")
+    matched_by = models.CharField(
+        max_length=10, choices=MATCH_CHOICES, blank=True, default="")
+    #: ``{field: the controller's value}`` where Danbyte's value was chosen:
+    #: quiet until the controller says something else.
+    kept = models.JSONField(default=dict, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    missing_since = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "key"], name="uniq_catalyst_link_key"),
+            models.UniqueConstraint(
+                fields=["connection", "device"], name="uniq_catalyst_link_device",
+                condition=models.Q(device__isnull=False)),
+        ]
+        indexes = [models.Index(fields=["connection", "ext_id"], name="catalyst_link_ext")]
+
+    def __str__(self) -> str:
+        return self.name or self.key
+
+
+class CatalystChange(TimestampedModel):
+    """One proposal for one controller record, waiting for a person. Accepting
+    it deletes it; a run drops it when it no longer holds."""
+
+    SITE = "site"
+    NEW = "new"
+    LINK = "link"
+    UPDATE = "update"
+    AMBIGUOUS = "ambiguous"
+    MISSING = "missing"
+    KIND_CHOICES = ServiceNowChange.KIND_CHOICES
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_changes")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="changes")
+    #: The link's key; ``site:<id>`` for a new site.
+    key = models.CharField(max_length=300)
+    ext_id = models.CharField(max_length=64, blank=True, default="")
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="catalyst_changes")
+    #: Where a new device would go. Also what scopes the row by site.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    #: See ``catalyst_plan`` for what each kind holds.
+    detail = models.JSONField(default=dict, blank=True)
+    #: Digest of the controller's values the proposal rests on.
+    fingerprint = models.CharField(max_length=64, blank=True, default="")
+    #: A person has to choose something first; bulk accept skips it.
+    needs_choice = models.BooleanField(default=False)
+    #: Raised by a first run: Automatic leaves it for a person.
+    held = models.BooleanField(default=False)
+    ignored = models.BooleanField(default=False)
+    #: Why the last attempt to accept it failed.
+    error = models.TextField(blank=True, default="")
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "key"], name="uniq_catalyst_change_key")
+        ]
+        indexes = [
+            models.Index(fields=["connection", "ignored", "kind", "name"],
+                         name="catalyst_change_queue"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()}: {self.name}"
+
+
+class CatalystPage(models.Model):
+    """One page an unfinished run has read, cleaned: a run that stopped goes
+    on after it. Deleted when the run ends."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="pages")
+    step = models.CharField(max_length=16)
+    number = models.PositiveIntegerField()
+    rows = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "step", "number"], name="uniq_catalyst_page")
+        ]
+
+
+class CatalystRun(TimestampedModel):
+    """One run of one connection, kept as a short record. A log, not an edit,
+    so it stays out of the change log."""
+
+    RUNNING = "running"
+    OK = "ok"
+    FAILED = "failed"
+    STOPPED = "stopped"
+    #: The request limit or the time ran out: the next run goes on from there.
+    PAUSED = "paused"
+    STATE_CHOICES = [
+        (RUNNING, "Running"), (OK, "OK"), (FAILED, "Failed"), (STOPPED, "Stopped"),
+        (PAUSED, "Paused"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="catalyst_runs")
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="runs")
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    state = models.CharField(max_length=8, choices=STATE_CHOICES, default=RUNNING)
+    #: What it counted; ``applied`` holds what Automatic accepted.
+    counts = models.JSONField(default=dict, blank=True)
+    #: ``[{"name", "reason"}]``: records it skipped or could not match, capped.
+    problems = models.JSONField(default=list, blank=True)
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [models.Index(fields=["connection", "-started_at"], name="catalyst_run_recent")]
 
     def __str__(self) -> str:
         return f"{self.connection_id} {self.started_at:%Y-%m-%d %H:%M} {self.state}"

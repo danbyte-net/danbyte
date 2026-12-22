@@ -7,11 +7,13 @@ separation off nothing changes; another tenant's rows and sites are refused.
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APITestCase
 
+import auth_api.migrations
 from api.models import (
     Device,
     DeviceRole,
@@ -30,7 +32,10 @@ from customization.models import CustomField
 from profiles.models import DeviceProfile, DeviceProfileAssignment
 
 LOCAL = importlib.import_module("auth_api.migrations.0067_site_roles_local_catalogs")
-LATEST = importlib.import_module("auth_api.migrations.0072_site_roles_prefix_roles")
+# The newest migration that adds types to site roles, found and not named: a
+# named one fell behind whenever another was added.
+LATEST = importlib.import_module("auth_api.migrations." + max(
+    p.stem for p in Path(auth_api.migrations.__file__).parent.glob("[0-9]*_site_roles_*.py")))
 PREVIOUS = importlib.import_module("auth_api.migrations.0064_site_roles_planned_changes")
 
 

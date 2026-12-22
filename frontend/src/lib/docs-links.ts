@@ -31,6 +31,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/contact-groups": "features/contacts/",
   "/contact-roles": "features/contacts/",
   "/planning": "features/planning/",
+  "/change-sets": "features/change-sets/",
   "/maintenance": "features/maintenance/",
   "/deliveries": "features/deliveries/",
   "/blueprints": "features/blueprints/",
@@ -174,6 +175,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/prtg": "features/prtg/",
   "/oxidized": "features/oxidized/",
   "/servicenow": "features/servicenow/",
+  "/catalyst": "features/catalyst-center/",
   "/discovery": "features/discovery/",
   // The pages the settings merges left standing. Without these they fall
   // through to "/settings" and the book button opens the access page, which

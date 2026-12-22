@@ -113,15 +113,19 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return
         self._busy = True
         try:
+            # While the page works in a change set nothing may be written live,
+            # and the assistant's tools can't write into one.
             await self._answer(question, content.get("conversation"),
-                               content.get("context"))
+                               content.get("context"),
+                               writes=self.writes and not content.get("change_set"))
         except Exception as exc:  # noqa: BLE001 - never drop the socket on one bad turn
             logger.exception("assistant turn failed")
             await self.send_json({"t": "error", "m": _readable(exc)})
         finally:
             self._busy = False
 
-    async def _answer(self, question: str, conversation_id, context=None) -> None:
+    async def _answer(self, question: str, conversation_id, context=None, *,
+                      writes: bool = False) -> None:
         setup = await self._begin(question, conversation_id)
         if setup.get("error"):
             await self.send_json({"t": "error", "m": setup["error"]})
@@ -129,7 +133,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"t": "start", "conversation": setup["conversation"],
                               "title": setup["title"]})
 
-        frames = await self._run(setup["conversation"], question, context)
+        frames = await self._run(setup["conversation"], question, context, writes)
         final = None
         for frame in frames:
             if frame["t"] == "final":
@@ -163,7 +167,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return {"conversation": str(conversation.id), "title": conversation.title}
 
     @database_sync_to_async
-    def _run(self, conversation_id: str, question: str, context=None) -> list[dict]:
+    def _run(self, conversation_id: str, question: str, context=None,
+             writes: bool = False) -> list[dict]:
         """The whole turn, in one worker thread.
 
         The model call and the tool calls are both blocking, and every tool
@@ -178,7 +183,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         tenant = Tenant.objects.get(pk=self.tenant_id)
         conversation = Conversation.objects.get(pk=conversation_id, user=self.user)
         conn = providers.connection_from(DeploymentSettings.load())
-        ctx = loop.context_for(self.user, tenant, writes=self.writes)
+        ctx = loop.context_for(self.user, tenant, writes=writes)
         history = _history(conversation, conn.provider)
         out: list[dict] = []
         try:

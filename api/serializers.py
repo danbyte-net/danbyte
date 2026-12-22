@@ -11035,7 +11035,7 @@ class PowerFeedSerializer(DocumentCountSerializerMixin, StatusSerializerMixin,
         model = PowerFeed
         fields = ["id", "name", "power_panel", "power_panel_id", "rack", "rack_id",
                   "status", "status_id",  "type", "type_display",
-                  "supply", "supply_display", "phase", "phase_display",
+                  "supply", "supply_display", "phase", "phase_display", "side",
                   "voltage", "amperage", "max_utilization", "comments",
                   "cable_count",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at", "document_count"]

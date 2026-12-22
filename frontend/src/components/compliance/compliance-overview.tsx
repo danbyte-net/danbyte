@@ -24,9 +24,11 @@ import {
 import {
   RuleLink,
   RuleResult,
+  isFailing,
   offenderColumns,
 } from "@/components/columns/compliance-columns"
 
+import { RulePackStart } from "./rule-pack"
 import {
   CONFIG_DRIFT_RULE_ID,
   SEVERITIES,
@@ -106,6 +108,10 @@ export function ComplianceOverview({
   if (!d) return <Loading />
 
   const t = d.totals
+  // Nothing set up yet: the ready-made rules, tried on this inventory.
+  if (t.rules === 0 && t.disabled_rules === 0 && canDo("compliancerule", "add"))
+    return <RulePackStart />
+
   if (t.rules === 0)
     return (
       <EmptyState
@@ -125,7 +131,7 @@ export function ComplianceOverview({
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 lg:space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4 2xl:grid-cols-7">
         <Kpi
           label="Rules"
           value={t.rules}
@@ -144,9 +150,8 @@ export function ComplianceOverview({
           onClick={() => patch({ failing: failingOnly ? undefined : "1" })}
         />
         <Kpi
-          label="Objects in violation"
+          label="Failing objects"
           value={t.objects_in_violation}
-          badge={t.acknowledged + t.snoozed > 0 ? `${t.open} open` : undefined}
           onClick={() => violations({ state: "open" })}
         />
         {SEVERITIES.map((s) => (
@@ -170,7 +175,11 @@ export function ComplianceOverview({
       <Card>
         <CardHeader>
           <CardTitle>Rules</CardTitle>
-          <CardDescription>Worst first</CardDescription>
+          <CardDescription>
+            Worst first
+            {t.not_checked ? ` · ${t.not_checked} not checked` : ""}
+            {t.unknown ? ` · ${t.unknown} unknown` : ""}
+          </CardDescription>
           <div className="col-span-full mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -268,15 +277,19 @@ function RuleCard({ rule: r }: { rule: RuleRow }) {
         <span className="min-w-0 truncate">
           <RuleLink id={r.id} name={r.name} />
         </span>
-        <SeverityBadge severity={r.severity} />
+        <span className="shrink-0">
+          <RuleResult rule={r} part="badge" />
+        </span>
       </div>
       <p className="truncate text-xs text-muted-foreground">
         {r.object_type_label}
         <span className="mx-1">·</span>
         {drift ? "live config matches intended" : ruleSummary(r)}
       </p>
-      <div className="mt-auto pt-1">
-        <RuleResult rule={r} />
+      {/* How bad it is matters once something fails. */}
+      <div className="mt-auto flex min-w-0 items-center gap-2 pt-1">
+        <SeverityBadge severity={r.severity} quiet={!isFailing(r)} />
+        <RuleResult rule={r} part="note" />
       </div>
     </div>
   )

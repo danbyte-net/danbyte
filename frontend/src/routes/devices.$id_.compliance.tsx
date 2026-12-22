@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
 import { Markdown } from "@/components/markdown"
 import { QueryError } from "@/components/query-error"
+import { NotChecked } from "@/components/columns/compliance-columns"
 import { SEV_VARIANT, ruleSummary } from "@/routes/compliance"
 import { ViolationDetail } from "@/components/compliance/compliance-shared"
 
@@ -84,7 +85,11 @@ function DeviceCompliancePage() {
 
           {d && d.all_clear && (
             <EmptyState title="All green - no violations.">
-              {d.device.name} passes every enabled compliance rule.
+              {d.device.name} passes every enabled compliance rule
+              {d.not_checked?.length || d.unknown?.length
+                ? " that could be checked"
+                : ""}
+              .
             </EmptyState>
           )}
 
@@ -99,6 +104,40 @@ function DeviceCompliancePage() {
               ))}
             </>
           )}
+
+          {d?.unknown?.map((r) => (
+            <div
+              key={r.rule_id}
+              className="flex min-w-0 items-center gap-2 px-4 text-[13px]"
+            >
+              <Link
+                to="/compliance-rules/$id"
+                params={{ id: r.rule_id }}
+                className="link text-muted-foreground"
+              >
+                {r.rule_name}
+              </Link>
+              <Badge variant="outline">Unknown</Badge>
+              <span className="truncate text-xs text-muted-foreground">
+                {r.detail}
+              </span>
+            </div>
+          ))}
+          {d?.not_checked?.map((r) => (
+            <div
+              key={r.rule_id}
+              className="flex min-w-0 items-center gap-2 px-4 text-[13px]"
+            >
+              <Link
+                to="/compliance-rules/$id"
+                params={{ id: r.rule_id }}
+                className="link text-muted-foreground"
+              >
+                {r.rule_name}
+              </Link>
+              <NotChecked reason={r.reason} />
+            </div>
+          ))}
         </div>
       </div>
     </div>

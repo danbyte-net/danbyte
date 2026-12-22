@@ -185,6 +185,7 @@ import {
   nestInterfaces,
   type NestedInterface,
 } from "@/components/columns/interface-columns"
+import { useCatalystDeviceRows } from "@/components/catalyst/device-row"
 import { useServiceNowDeviceRows } from "@/components/servicenow/device-row"
 import { Loading } from "@/components/loading"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -1534,8 +1535,10 @@ function DeviceOverview({
       : []),
   ]
   const serviceNowRows = useServiceNowDeviceRows(d.id)
+  const catalystRows = useCatalystDeviceRows(d.id)
   const managementRows: KvRow[] = [
     ...serviceNowRows,
+    ...catalystRows,
     // The visibility flag declutters tenants that don't use clusters - but a
     // SET cluster is real information and always shows (#54): standing on an
     // ESXi host's page you must be able to see and reach its cluster.

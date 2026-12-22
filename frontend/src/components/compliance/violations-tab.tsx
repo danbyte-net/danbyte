@@ -177,6 +177,7 @@ export function ViolationsTab({
   return (
     <ListPageShell
       title="Compliance"
+      embedded
       count={data ? rows.length : undefined}
       rail={
         <FilterRail>

@@ -5,7 +5,9 @@ active prefix must have a description", "prod IPs must carry the `monitored`
 tag"). Evaluated on demand by ``compliance.engine``; violations are computed,
 not stored, so rules always reflect current data.
 
-Zero-pre-filled-data: ships the model + check types, never any rules.
+No rule is ever added by itself. ``compliance.packs`` holds ready-made rules a
+tenant may add; the copies are ordinary rules that remember what the pack gave
+them.
 """
 from __future__ import annotations
 
@@ -31,11 +33,23 @@ class CheckType(models.TextChoices):
     SOFTWARE_TARGET = "software_target", "Software target"
     EXPRESSION = "expression", "Conditions"
     VULNERABILITIES = "vulnerabilities", "Known vulnerabilities"
+    UPLINKS = "uplinks", "Uplinks"
+    POWER_FEEDS = "power_feeds", "Power on two feeds"
+    SINGLE_POINT = "single_point", "Single point of failure"
 
 
 #: The single-field checks from before conditions. They keep working; the
 #: rule form offers to convert them to conditions.
 LEGACY_CHECKS = ("required", "forbidden", "regex", "required_tag", "required_cf")
+
+
+#: The checks on how things are connected (#580, ``compliance.connections``).
+#: They follow cables and dependencies over the whole tenant, so a background
+#: run works them out and stores the result per object.
+CONNECTION_CHECKS = ("uplinks", "power_feeds", "single_point")
+
+#: The one object type each of them judges.
+CONNECTION_OBJECT_TYPE = {"uplinks": "device", "power_feeds": "device", "single_point": "site"}
 
 
 class EolFailOn(models.TextChoices):
@@ -51,6 +65,8 @@ class CoverageFailOn(models.TextChoices):
 
     EXPIRED = "expired", "Expired or not covered"
     EXPIRING = "expiring", "Expiring, expired or not covered"
+    #: Cover that ended; a device that never had any passes (#580).
+    LAPSED = "lapsed", "Expired"
 
 
 class VulnFailOn(models.TextChoices):
@@ -164,10 +180,42 @@ class ComplianceRule(TimestampedModel):
         db_default="",
     )
     cvss_min = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    #   uplinks                       → {"min_count": 2, "uplink_roles": [role
+    #                                    ids], "count_members": false}
+    min_count = models.PositiveSmallIntegerField(null=True, blank=True)
+    uplink_roles = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], models.JSONField()),
+        help_text="Device roles a far end must have to count as an uplink.",
+    )
+    count_members = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Members of one stack count as devices of their own.",
+    )
+
+    # A connection check's last run: when, and the rule it ran (its
+    # ``connections.spec_of``). Written by UPDATE, out of the change log.
+    checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    checked_spec = models.CharField(
+        max_length=16, blank=True, default="", db_default="", editable=False)
+
+    # A copy of a pack's rule (#580): which one, and what the pack last gave
+    # it, so an update tells the pack's values from ones edited here.
+    pack = models.CharField(max_length=32, blank=True, default="", db_default="",
+                            editable=False)
+    pack_rule = models.CharField(max_length=48, blank=True, default="", db_default="",
+                                 editable=False)
+    #: ``{"spec": hash of the pack's rule, "values": {field: value}}``.
+    pack_state = models.JSONField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["object_type", "name"]
         indexes = [models.Index(fields=["tenant", "enabled"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack", "pack_rule"], condition=~models.Q(pack=""),
+                name="uniq_compliancerule_pack_rule",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.name} ({self.object_type})"
@@ -185,6 +233,85 @@ class ComplianceRule(TimestampedModel):
     def types(self) -> list[str]:
         """The rule's object types; a row from before 0009 reads its one."""
         return list(self.object_types or ([self.object_type] if self.object_type else []))
+
+
+class ComplianceResult(models.Model):
+    """What a connection check last found for one object (#580): machine
+    data, replaced by every run and never edited."""
+
+    class State(models.TextChoices):
+        FAILED = "failed", "Failed"
+        #: Not enough is documented to say.
+        UNKNOWN = "unknown", "Unknown"
+        PASSED = "passed", "Passed"
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    rule = models.ForeignKey(
+        ComplianceRule, on_delete=models.CASCADE, related_name="results")
+    object_type = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    state = models.CharField(max_length=8, choices=State.choices)
+    #: What the result's sentence is built from when it is read
+    #: (``connections.sentences``): ids and counts, never names, so a reader
+    #: is told only about what they may view.
+    facts = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rule", "object_id"], name="uniq_complianceresult_rule_object")
+        ]
+        indexes = [models.Index(fields=["rule", "state"]),
+                   models.Index(fields=["tenant", "object_id"])]
+
+
+class ComplianceRun(models.Model):
+    """A tenant's background run of its connection checks; one row, one run
+    at a time (``compliance.runs``)."""
+
+    IDLE, QUEUED, RUNNING, OK, FAILED = "idle", "queued", "running", "ok", "failed"
+
+    tenant = models.OneToOneField(
+        Tenant, on_delete=models.CASCADE, primary_key=True, related_name="+")
+    status = models.CharField(max_length=8, default=IDLE)
+    #: Which worker holds the run; one that lost it writes nothing more.
+    token = models.UUIDField(null=True, blank=True)
+    #: Asked for again while running: another run follows.
+    again = models.BooleanField(default=False)
+    requested_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    #: Moved forward while the run works, so a dead one shows.
+    beat_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=255, blank=True, default="")
+
+
+class CompliancePack(TimestampedModel):
+    """What a tenant decided about one rule pack (``compliance.packs``), so a
+    rule it deleted is never added back and one it left out is not offered as
+    new."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="compliance_packs"
+    )
+    pack = models.CharField(max_length=32)
+    #: Keys of the pack's rules the tenant has been shown, and of those ever
+    #: added.
+    offered = models.JSONField(default=list, blank=True)
+    added = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["pack"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "pack"], name="uniq_compliancepack_tenant_pack"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.pack
 
 
 # ─── End-of-life data (#8) ───────────────────────────────────────────────────
@@ -342,7 +469,8 @@ class EolMapping(TimestampedModel):
 # evaluation reads these back and marks each violation open, acknowledged or
 # snoozed. Clearing the row returns the violation to open. An acknowledgement
 # covers one occurrence: an evaluation that finds the object passing clears it
-# (engine.clear_passed_acknowledgements); a snooze keeps to its date.
+# (engine.clear_passed_acknowledgements); a snooze keeps to its date. An
+# acknowledgement may carry an end date, after which it reads as open.
 
 
 class ComplianceTriage(TimestampedModel):
@@ -363,6 +491,8 @@ class ComplianceTriage(TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+",
     )
+    #: When the acknowledgement ends; null = while the violation lasts.
+    acknowledged_until = models.DateTimeField(null=True, blank=True)
     snoozed_until = models.DateTimeField(null=True, blank=True)
     snoozed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,

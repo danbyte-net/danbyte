@@ -305,7 +305,7 @@ to open a device to learn that it differs:
   Interfaces**. The **whole-stack** interfaces table on a virtual chassis marks its
   ports the same way, for every member at once.
 - The **Devices** list carries the same glyph per device, next to the compliance
-  violation triangle - a rule you wrote failing and the device reporting something
+  violation triangle - a compliance rule failing and the device reporting something
   else are different problems, so they get different marks.
 
 Every marker is a read-only signal: reviewing and accepting drift stays in the

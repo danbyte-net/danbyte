@@ -22,6 +22,7 @@ export type IntegrationSettings = {
   oxidized_enabled: boolean
   discovery_enabled: boolean
   servicenow_enabled: boolean
+  catalyst_enabled: boolean
 }
 
 export interface IntegrationCard {
@@ -149,6 +150,16 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     description:
       "Import devices and sites from a ServiceNow CMDB and review what changed.",
     configure: { to: "/servicenow", label: "Connections" },
+  },
+  {
+    key: "catalyst_enabled",
+    label: "Catalyst Center",
+    vendor: "catalyst",
+    names: ["catalyst"],
+    info: "Reads over the Catalyst Center Intent API with a read-only account. Danbyte never writes to the controller.",
+    description:
+      "Import switches, routers, access points and their interfaces from Cisco Catalyst Center and review what changed.",
+    configure: { to: "/catalyst", label: "Connections" },
   },
   {
     key: "discovery_enabled",
