@@ -26,7 +26,8 @@ between any two versions.
 2. On the **Oxidized** page, add the connection: the URL oxidized-web answers
    on, an optional username and password for basic auth (for an oxidized-web
    behind a proxy that asks for it), TLS verification, and the matching rule.
-   Press **Test** - it counts the nodes Oxidized lists.
+   Press **Test** - it counts the nodes Oxidized lists. *The server's answer
+   isn't from oxidized-web* means the address leads to something else.
 3. Press **Sync nodes**. Danbyte reads the node list and pairs each node with
    a device or a virtual machine. A new connection then syncs on its own every
    30 minutes - see [Automatic sync](#automatic-sync).
