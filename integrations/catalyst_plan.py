@@ -6,14 +6,16 @@ queues them) alike.
 
 A record is matched by its stored link, then serial number, then management
 address, then name at the same site. Several hits, or a hit that contradicts
-the serial number, are reported and never resolved here.
+the serial number, are reported and never resolved here. An address proves
+nothing alone, because private ones overlap: see :meth:`Planner._address_doubt`.
 
 ``CatalystChange.detail`` per kind:
 
 * all: ``values`` (the controller's side per field), ``info`` (what the record
   shows beyond the fields), ``notes``, ``link`` (its link, when it has one)
-* ``new``: ``ports``, ``stack``, ``waits_for`` (a place whose site is still to
-  be created)
+* ``new`` and ``ambiguous``: ``waits_for`` (a place whose site is still to be
+  created)
+* ``new``: ``ports``, ``stack``
 * ``link``: ``matched_by``, ``entries`` (``catalyst_fields.compare``),
   ``ports``, ``stack``
 * ``update``: ``entries``, ``ports``, ``stack``
@@ -44,6 +46,7 @@ from .catalyst_fields import (
     compare,
     fingerprint,
     give_keys,
+    mac,
     needs_choice,
     share_ports,
     side,
@@ -51,11 +54,12 @@ from .catalyst_fields import (
     without_kept,
 )
 from .models import CatalystChange, CatalystLink
-from .servicenow_fields import TypeIndex, identity
+from .servicenow_fields import TypeIndex, _squash, identity
 
 C = CatalystChange
 #: What an unclear match keeps of a proposal.
-KEPT_WHEN_CONTESTED = ("values", "info", "notes", "ports", "stack", "link")
+KEPT_WHEN_CONTESTED = ("values", "info", "notes", "ports", "stack", "link", "waits_for",
+                       "waits_for_name")
 #: Records compared per round of queries.
 CHUNK = 200
 MAKER = "Cisco"
@@ -149,6 +153,8 @@ class Planner:
         self.seen_links: set = set()
         self.units = self._units()
         self._keys = {u.key for u in self.units}
+        #: Management addresses found outside the connection's own VRF.
+        self._other_vrf: set[str] = set()
 
     # ── the records ──────────────────────────────────────────────────
 
@@ -241,6 +247,7 @@ class Planner:
                  if u.key not in links or links[u.key].device_id not in linked]
         addresses = self._addresses(units)
         by = self._candidates(loose, addresses)
+        macs = self._macs([d for ds in by["address"].values() for d in ds])
         near = {d["id"] for level in by.values() for ds in level.values() for d in ds}
         taken = dict(CatalystLink.objects.filter(
             connection=self.conn, device__in=near).values_list("device_id", "key"))
@@ -253,11 +260,22 @@ class Planner:
         for u in units:
             link = links.get(u.key)
             try:
-                out.append(self._decide(u, link, linked, by, taken, addresses, have))
+                out.append(self._decide(u, link, linked, by, taken, addresses, have,
+                                        macs))
             except Exception as exc:  # noqa: BLE001 - one odd device never stops a run
                 self._odd(u.name, exc)
                 out.append(Outcome(u, "skipped", reason=ODD, link_id=link and link.pk))
         return out
+
+    @staticmethod
+    def _macs(devices) -> dict:
+        """The MAC addresses on the interfaces of ``devices``, by device id."""
+        found: dict = {}
+        for device_id, value in Interface.objects.filter(
+            device__in={d["id"] for d in devices}
+        ).exclude(mac_address="").values_list("device_id", "mac_address"):
+            found.setdefault(device_id, set()).add(mac(value))
+        return found
 
     def _odd(self, name: str, exc: Exception) -> None:
         # The type only: the text may quote the record.
@@ -309,6 +327,8 @@ class Planner:
             ) if u.ip else (None, "")
             if row is not None and row.assigned_device_id:
                 owners[u.ip] = row.assigned_device_id
+                if row.vrf_id != self.placement.preferred_id:
+                    self._other_vrf.add(u.ip)
         by: dict[str, dict] = {"serial": {}, "address": {}, "name": {}}
         if not (serials or names or owners):
             return by
@@ -372,7 +392,7 @@ class Planner:
             values["stack"] = side(u.member, f"{u.hostname}, member {u.member}")
         return values, notes
 
-    def _decide(self, u, link, linked, by, taken, addresses, have) -> Outcome:
+    def _decide(self, u, link, linked, by, taken, addresses, have, macs) -> Outcome:
         device = linked.get(link.device_id) if link else None
         if u.group not in self.config.groups:
             self.counts["not_chosen"] += 1
@@ -387,7 +407,8 @@ class Planner:
                 self.counts["left_out"] += 1
                 return Outcome(u, "skipped", reason="Building left out",
                                link_id=link and link.pk)
-            how, device, reason, candidates = self._match(u, site_id, by, taken)
+            how, device, reason, candidates = self._match(
+                u, site_id, waits_for, by, taken, macs)
         else:
             how, reason, candidates = "link", "", []
 
@@ -410,13 +431,13 @@ class Planner:
             detail["link"] = str(link.pk)
         common = {"link_id": link.pk if link else None, "site_id": site_id, "detail": detail}
 
+        if device is None and waits_for:
+            detail.update(waits_for=waits_for,
+                          waits_for_name=self.config.places[waits_for].name)
         if reason:
             detail.update(reason=reason, candidates=[str(c) for c in candidates])
             return Outcome(u, C.AMBIGUOUS, needs_choice=True, **common)
         if device is None:
-            if waits_for:
-                detail.update(waits_for=waits_for,
-                              waits_for_name=self.config.places[waits_for].name)
             return Outcome(u, C.NEW, needs_choice=not (site_id or waits_for),
                            held=link is not None, **common)
         common["site_id"] = None  # the device's own site decides
@@ -433,7 +454,46 @@ class Planner:
         return Outcome(u, C.UPDATE, device_id,
                        needs_choice=needs_choice(detail["entries"]), **common)
 
-    def _match(self, u: Unit, site_id, by, taken):
+    def _same_type(self, u: Unit, d: dict) -> bool | None:
+        """Whether the device's type is the unit's model; None when either is
+        not known."""
+        if not u.model or not d["device_type_id"]:
+            return None
+        found = self.types.match(MAKER, [u.model]) or self.types.match("", [u.model])
+        if found and found in (str(d["device_type_id"]), str(d["device_type__copied_from_id"])):
+            return True
+        names = {_squash(d[f"device_type__{f}"]) for f in ("part_number", "model", "name")}
+        return _squash(u.model) in names
+
+    def _address_doubt(self, u: Unit, d: dict, site_id, waits_for, macs, named) -> str:
+        """Why a device with the unit's management address may be another one,
+        or "" when enough agrees.
+
+        Something else has to agree: the name, a MAC address or the type. For
+        a stack member the type is not enough, since a whole closet has the
+        same one. And nothing may contradict it: another site, another VRF,
+        or another name and another type together."""
+        name = d["name"].casefold()
+        same_name = bool({name, name.partition(".")[0]} & set(self._names(u)))
+        same_type = self._same_type(u, d)
+        mine = {u.mac, *(p.get("m", "") for p in u.ports if not p.get("v"))} - {""}
+        same_mac = bool(mine & macs.get(d["id"], set()))
+        has = "A device has this management address, but"
+        if u.ip in self._other_vrf:
+            return f"{has} in another VRF."
+        if d["site_id"] and (waits_for or (site_id and str(d["site_id"]) != site_id)):
+            return f"{has} at another site."
+        if not same_name and same_type is False:
+            return f"{has} another name and another type."
+        if same_name or same_mac:
+            return ""
+        if named and d["id"] not in {n["id"] for n in named}:
+            return f"{has} another device has this name."
+        if same_type and not u.stack:
+            return ""
+        return f"{has} another name." if same_type else f"{has} nothing else agrees."
+
+    def _match(self, u: Unit, site_id, waits_for, by, taken, macs):
         """``(level, device, reason, candidates)``: a device, or a reason it
         takes a person, or neither - the record is new."""
         if u.problem:
@@ -443,6 +503,8 @@ class Planner:
         named = []
         for name in self._names(u):
             named = named or by["name"].get(name, [])
+        #: An address that proves nothing only counts when no name fits.
+        doubt: tuple = ("", [])
         for level, label, hits in (
             ("serial", "serial number", by["serial"].get(serial, []) if serial else []),
             ("address", "management address", by["address"].get(u.ip, []) if u.ip else []),
@@ -457,6 +519,13 @@ class Planner:
             if len(hits) > 1:
                 return None, None, f"{len(hits)} devices have this {label}.", ids
             d = hits[0]
+            if level == "address":
+                why = self._address_doubt(u, d, site_id, waits_for, macs, named)
+                if why:
+                    # Linked to another record already: then it is not this one.
+                    if taken.get(d["id"], u.key) == u.key:
+                        doubt = (why, ids)
+                    continue
             if taken.get(d["id"], u.key) != u.key:
                 return None, None, (
                     f"The device with this {label} is linked to another record."), []
@@ -468,7 +537,7 @@ class Planner:
                     return None, None, (
                         "A device has this name, but not at the same known site."), ids
             return level, d, "", []
-        return None, None, "", []
+        return None, None, *doubt
 
     def _contest(self, outcomes: list[Outcome]) -> None:
         """Two records for one device or one name: neither is guessed, both

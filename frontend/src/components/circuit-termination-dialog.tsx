@@ -30,6 +30,7 @@ import {
 } from "@/components/forms"
 import { VMPicker } from "@/components/vm-picker"
 import { cn } from "@/lib/utils"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 type EndpointKind = "site" | "provider_network"
@@ -100,6 +101,7 @@ export function CircuitTerminationDialog({
   const sideFixed = isEdit || !!presetSide
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/circuit-terminations/", open ? termination : null)
   const saveObject = useSaveObject()
 
   const [side, setSide] = useState<CircuitTermSide>("A")
@@ -190,6 +192,7 @@ export function CircuitTerminationDialog({
         objectType: "api.circuittermination",
         endpoint: "/api/circuit-terminations/",
         id: isEdit ? termination!.id : undefined,
+        base: termination,
         payload,
       })
     },

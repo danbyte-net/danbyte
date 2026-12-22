@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
@@ -204,6 +205,34 @@ describe("the review", () => {
     expect(sent.flatMap((s) => s.ids)).not.toContain("x102")
   })
 
+  it("leads from the message to the rows that need a choice", async () => {
+    const warned = vi.spyOn(toast, "warning")
+    const rows = [
+      change(1, { name: "sw-ready" }),
+      change(2, { name: "sw-no-site", needs_choice: true }),
+    ]
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("accept-selected")
+          ? { accepted: 0, needs_choice: 1, failed: [], left: [] }
+          : { count: rows.length, next: null, results: rows }
+      )
+    )
+    mountWithRouter(() => <CatalystReview id="c1" canChange />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept 1 ready" })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(warned).toHaveBeenCalled())
+    const { action } = warned.mock.calls[0][1] as {
+      action: { label: string; onClick: () => void }
+    }
+    expect(action.label).toBe("Show")
+    action.onClick()
+    await waitFor(() => expect(screen.queryByText("sw-ready")).toBeNull())
+    expect(screen.getByText("sw-no-site")).toBeTruthy()
+  })
+
   it("sends the status picked for a missing device", async () => {
     const row = change(1, {
       kind: "missing",
@@ -228,6 +257,33 @@ describe("the review", () => {
         { version: "v1", status_id: "st1" },
       ])
     )
+  })
+
+  it("turns an unclear match into a new device", async () => {
+    const row = change(1, {
+      kind: "ambiguous",
+      needs_choice: true,
+      reason: "A device has this management address, but at another site.",
+    })
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("/pick/")
+          ? { ...row, kind: "new", reason: "", version: "v2" }
+          : path.startsWith("/api/catalyst-changes/")
+            ? row
+            : { count: 0, next: null, results: [] }
+      )
+    )
+    mountWithRouter(() => (
+      <CatalystChangeDialog id="x1" canChange onClose={vi.fn()} />
+    ))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add as new device" })
+    )
+    expect(await screen.findByRole("button", { name: "Accept" })).toBeTruthy()
+    expect(body("/api/catalyst-changes/x1/pick/")).toEqual([
+      { device_id: null },
+    ])
   })
 
   it("says in one line what a change does", () => {

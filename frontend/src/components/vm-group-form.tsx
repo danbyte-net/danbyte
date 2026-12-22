@@ -97,6 +97,7 @@ export function VmGroupForm({
         objectType: "api.virtualmachinegroup",
         endpoint: "/api/vm-groups/",
         id: isEdit ? group.id : undefined,
+        base: group,
         payload,
       })
     },

@@ -148,6 +148,7 @@ export function PowerFeedForm({ feed, onSaved, onCancel }: PowerFeedFormProps) {
         objectType: "api.powerfeed",
         endpoint: "/api/power-feeds/",
         id: isEdit ? feed!.id : undefined,
+        base: feed,
         payload,
       })
     },

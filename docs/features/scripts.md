@@ -36,7 +36,9 @@ run.output_csv("missing-ospf", missing, fields=["name", "site_name", "primary_ip
 ```
 
 `db` is the API client, `run` is this run: its parameters, its log and its
-files. The full list of calls is in the
+files. A script that syncs reads with `db.each` instead of `db.list`, so that
+changes made while it reads never hide an object
+([why](../reference/scripts-sdk.md#each)). The full list of calls is in the
 [SDK reference](../reference/scripts-sdk.md).
 
 Anything printed lands in the run log. `run.log(...)` adds a timestamp and

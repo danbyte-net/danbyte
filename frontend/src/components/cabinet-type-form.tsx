@@ -91,6 +91,7 @@ export function CabinetTypeForm({
         objectType: "api.cabinettype",
         endpoint: "/api/cabinet-types/",
         id: cabinetType?.id,
+        base: cabinetType,
         payload,
       })
     },

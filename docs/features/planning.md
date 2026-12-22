@@ -379,6 +379,17 @@ interface (including its row on the device's Interfaces tab), not the device
 itself. A planned **rack move** goes one further: the rack elevation draws a
 dashed ghost of the device at its planned position and face.
 
+### Compliance rules {#compliance}
+
+**Apply** first asks your [compliance rules](compliance.md#before-saving). When
+an object would newly fail one, nothing is written yet: a dialog lists what and
+why, and **Apply anyway** goes on. A rule with **Block merging** on stops it,
+unless you hold *override_block* on compliance rules and give a reason; that goes
+in the change log and the object's journal. [Apply several](#apply-several) shows
+the same per change, and leaves out those a rule blocks.
+
+A staged blueprint deployment and a link between sites are not checked.
+
 ## Links between sites
 
 A site editor cables inside their own sites, but can't make a cable whose
@@ -439,7 +450,7 @@ an object), `assignable-users/`, and `planned-changes/`:
 | `GET planned-changes/map/` | Every open plan grouped by target - one request per table, for the per-row badge |
 | `POST planned-changes/` | Stage one: `object_type`, `object_id` + the form's full `payload`; optional `task`, `title`, `planned_for`, `responsible` (a user id in the tenant), `note`. `kind: "create"` omits `object_id`. |
 | `POST planned-changes/apply-many/` | `{ids, preview?, force?}`: with `preview` nothing is written and each row says whether it would apply; otherwise each is applied through the checks of one apply, and each result is reported |
-| `POST planned-changes/{id}/apply/` | Write it. `409` when the live value moved; repeat with `{"force": true}` to overwrite |
+| `POST planned-changes/{id}/apply/` | Write it. `409` when the live value moved; repeat with `{"force": true}` to overwrite. `409` with `code` `rule_blocked` when a compliance rule that blocks would newly fail; `{"past_rule": "<reason>"}` goes past it. With `{"check": true}`, any rule that would newly fail answers `409` `would_fail` first, with `rules` |
 | `POST planned-changes/{id}/cancel/` | Decide against it; writes nothing to the target |
 | `POST planned-changes/link/` | Propose a cable to another site: the cable's fields (`a`, `b`, `label`, `type`, `status_id`, `length`, `length_unit`, `color`, `description`, `tag_ids`, `custom_fields`), optional `title`, `planned_for`, `note`, `responsible`, `task` |
 | `POST planned-changes/{id}/accept/` | Accept a link: the cable is written. `apply` does the same on a link |

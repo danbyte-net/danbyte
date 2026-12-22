@@ -169,6 +169,7 @@ export function CoolingFeedForm({
         objectType: "api.coolingfeed",
         endpoint: "/api/cooling-feeds/",
         id: isEdit ? feed.id : undefined,
+        base: feed,
         payload,
       })
     },

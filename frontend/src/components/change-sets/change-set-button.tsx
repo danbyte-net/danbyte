@@ -1,7 +1,8 @@
 import { useState } from "react"
+import type { ReactElement } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, FileStack, Plus } from "lucide-react"
+import { ChevronDown, FileStack, ListChecks, LogOut, Plus } from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ChangeSet, Paginated } from "@/lib/api"
@@ -37,76 +38,163 @@ export function useOpenChangeSets(enabled: boolean) {
   return useQuery({
     queryKey: ["change-sets", "open"],
     queryFn: () =>
-      api<Paginated<ChangeSet>>("/api/change-sets/?state=open&page_size=100"),
+      api<Paginated<ChangeSet>>(
+        "/api/change-sets/?state=open,submitted,approved&page_size=100"
+      ),
     enabled,
   })
 }
 
-/** The top bar's way into a change set: pick an open one or start a new one. */
+/** The top bar's way into a change set: pick an open one or start a new one.
+ * Gives way to the chip while this tab works in one. */
 export function ChangeSetButton() {
+  const { canDo } = useMe()
+  const set = useWorkingSet()
+  if (set || !canDo("changeset", "change")) return null
+  return (
+    <ChangeSetMenu tip="Change sets">
+      <Button variant="ghost" size="icon" aria-label="Change sets">
+        <FileStack className="h-4 w-4" />
+      </Button>
+    </ChangeSetMenu>
+  )
+}
+
+/** The sign that this tab does not write live (#582), beside the search box:
+ * the set's name and how much is in it. Its menu reviews, leaves or switches. */
+export function ChangeSetChip() {
+  const set = useWorkingSet()
+  const detail = useWorkingSetDetail(set?.id)
+  if (!set) return null
+  const n = detail.data ? changeCount(detail.data) : null
+  return (
+    <ChangeSetMenu tip={`What you save goes into ${set.name}`}>
+      <button
+        type="button"
+        role="status"
+        aria-label={`Not live: working in ${set.name}`}
+        className="flex h-8 max-w-72 min-w-0 shrink items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs whitespace-nowrap text-amber-900 outline-none hover:bg-amber-500/20 focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-200"
+      >
+        <FileStack className="size-3.5 shrink-0" />
+        <span className="shrink-0 font-medium">Not live</span>
+        <span className="min-w-0 truncate text-foreground">{set.name}</span>
+        {!!n && <span className="num shrink-0 opacity-80">{n}</span>}
+        <ChevronDown className="size-3 shrink-0 opacity-60" />
+      </button>
+    </ChangeSetMenu>
+  )
+}
+
+/** The set this tab works in, as the server has it. */
+export function useWorkingSetDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: ["change-set", id],
+    queryFn: () => api<ChangeSet>(`/api/change-sets/${id}/`),
+    enabled: !!id,
+  })
+}
+
+const NOTE: Partial<Record<ChangeSet["state"], string>> = {
+  approved: "Approved. Any change withdraws that.",
+  submitted: "Waiting for approval. Any change takes it back.",
+}
+
+function ChangeSetMenu({
+  tip,
+  children,
+}: {
+  tip: string
+  children: ReactElement
+}) {
   const { canDo } = useMe()
   const set = useWorkingSet()
   const work = useWorkIn()
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
-  const may = canDo("changeset", "change")
-  const sets = useOpenChangeSets(open && may)
-  if (!may) return null
-  const rows = sets.data?.results ?? []
+  const sets = useOpenChangeSets(open)
+  const detail = useWorkingSetDetail(set?.id)
+  const others = (sets.data?.results ?? []).filter((r) => r.id !== set?.id)
+  const note = detail.data && NOTE[detail.data.state]
+  const pick = (run: () => void) => () => {
+    setOpen(false)
+    run()
+  }
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <Tooltip>
           <TooltipTrigger asChild>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Change sets">
-                <FileStack className="h-4 w-4" />
-              </Button>
-            </PopoverTrigger>
+            <PopoverTrigger asChild>{children}</PopoverTrigger>
           </TooltipTrigger>
           <TooltipContent side="bottom" variant="panel">
-            Change sets
+            {tip}
           </TooltipContent>
         </Tooltip>
         <PopoverContent align="end" className="w-72 gap-0 p-0">
           <Command>
-            {rows.length > 7 && (
+            {others.length > 7 && (
               <CommandInput placeholder="Search change sets…" />
             )}
             <CommandList>
-              {rows.length > 0 && (
-                <CommandGroup heading="Work in">
-                  {rows.map((r) => (
+              {set && (
+                <>
+                  <CommandGroup heading={set.name}>
+                    {note && (
+                      <p className="px-2 pb-1.5 text-xs text-muted-foreground">
+                        {note}
+                      </p>
+                    )}
                     <CommandItem
-                      key={r.id}
-                      value={`${r.name} ${r.id}`}
-                      aria-current={r.id === set?.id || undefined}
-                      onSelect={() => {
-                        setOpen(false)
-                        if (r.id !== set?.id) work(r)
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{r.name}</span>
-                      <span className="num text-xs text-muted-foreground">
-                        {changeCount(r)}
-                      </span>
-                      {r.id === set?.id && (
-                        <Check className="size-4 shrink-0" />
+                      value="__review"
+                      onSelect={pick(
+                        () =>
+                          void nav({
+                            to: "/change-sets/$id",
+                            params: { id: set.id },
+                          })
                       )}
+                    >
+                      <ListChecks className="size-4 shrink-0" />
+                      Review changes
                     </CommandItem>
-                  ))}
-                </CommandGroup>
+                    <CommandItem
+                      value="__leave"
+                      onSelect={pick(() => work(null))}
+                    >
+                      <LogOut className="size-4 shrink-0" />
+                      Leave change set
+                    </CommandItem>
+                  </CommandGroup>
+                  <CommandSeparator />
+                </>
               )}
-              {rows.length > 0 && <CommandSeparator />}
+              {others.length > 0 && (
+                <>
+                  <CommandGroup heading={set ? "Switch to" : "Work in"}>
+                    {others.map((r) => (
+                      <CommandItem
+                        key={r.id}
+                        value={`${r.name} ${r.id}`}
+                        onSelect={pick(() => work(r))}
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {r.name}
+                        </span>
+                        <span className="num text-xs text-muted-foreground">
+                          {changeCount(r)}
+                        </span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                  <CommandSeparator />
+                </>
+              )}
               <CommandGroup>
                 {canDo("changeset", "add") && (
                   <CommandItem
                     value="__new"
-                    onSelect={() => {
-                      setOpen(false)
-                      setAdding(true)
-                    }}
+                    onSelect={pick(() => setAdding(true))}
                   >
                     <Plus className="size-4 shrink-0" />
                     New change set
@@ -114,10 +202,7 @@ export function ChangeSetButton() {
                 )}
                 <CommandItem
                   value="__all"
-                  onSelect={() => {
-                    setOpen(false)
-                    void nav({ to: "/change-sets" })
-                  }}
+                  onSelect={pick(() => void nav({ to: "/change-sets" }))}
                 >
                   <FileStack className="size-4 shrink-0" />
                   All change sets

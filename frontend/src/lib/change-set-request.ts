@@ -14,6 +14,9 @@ export interface CollectedIn {
   name: string
   /** Null when the write took a change out of the set again. */
   change: string | null
+  /** The state the set lost by this change: it was waiting for approval, or
+   * had it. Null when it had neither. */
+  withdrawn: "submitted" | "approved" | null
   /** The ids that exist only in the set, each with the change making it. */
   new: Record<string, string>
 }

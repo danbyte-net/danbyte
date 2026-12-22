@@ -31,6 +31,7 @@ import {
 import { DevicePicker } from "@/components/device-picker"
 import { IpPicker } from "@/components/ip-picker"
 import { cn } from "@/lib/utils"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 const ROLE_OPTIONS: { value: TunnelTerminationRole; label: string }[] = [
@@ -71,6 +72,7 @@ export function TunnelTerminationDialog({
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const isWireguard = encapsulation === "wireguard"
+  useRowVersion("/api/tunnel-terminations/", open ? termination : null)
   const saveObject = useSaveObject()
 
   const [role, setRole] = useState<TunnelTerminationRole>("peer")
@@ -162,6 +164,7 @@ export function TunnelTerminationDialog({
         objectType: "api.tunneltermination",
         endpoint: "/api/tunnel-terminations/",
         id: termination ? termination.id : undefined,
+        base: termination,
         payload,
       })
     },

@@ -109,6 +109,7 @@ export function IPSecProfileForm({
         objectType: "api.ipsecprofile",
         endpoint: "/api/ipsec-profiles/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

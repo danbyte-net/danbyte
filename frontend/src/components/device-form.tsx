@@ -899,6 +899,7 @@ export function DeviceForm({
             objectType: "api.device",
             endpoint: "/api/devices/",
             id: isEdit ? device!.id : undefined,
+            base: device,
             payload,
             // Planning a range stages one create per name.
             names: isRange ? rangeNames : undefined,

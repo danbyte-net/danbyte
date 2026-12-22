@@ -121,6 +121,7 @@ export function FhrpGroupForm({
         objectType: "api.fhrpgroup",
         endpoint: "/api/fhrp-groups/",
         id: isEdit ? group!.id : undefined,
+        base: group,
         payload,
       })
     },

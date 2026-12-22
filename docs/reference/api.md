@@ -153,7 +153,45 @@ rows a page whatever `page_size` says; follow `next` for more. The monitoring ch
 the learned MAC sightings (`/api/monitoring/mac-sightings/`) answer
 `{count, page, page_size, num_pages, results}` with their own default and
 cap, as their schema entries say. The script SDK's
-`db.list()` follows `next` for you ([Scripts SDK](scripts-sdk.md)).
+`db.list()` follows `next` for you, and `db.each()` reads with a
+[cursor](#cursor) ([Scripts SDK](scripts-sdk.md#each)).
+
+### Reading everything with a cursor {#cursor}
+
+Page numbers count rows. When rows are deleted while a script reads, the later
+ones move up and the script misses some; when rows are added it can meet one
+twice. `?cursor=` cuts the pages by place instead: each answer continues after
+the last row of the one before.
+
+```bash
+# Every interface, 1,000 at a time, unmoved by other people's changes
+url="https://danbyte.example/api/interfaces/?cursor=&page_size=1000"
+while [ "$url" != "null" ]; do
+  page=$(curl -s -H "Authorization: Token $TOKEN" "$url")
+  echo "$page" | jq -c '.results[]'
+  url=$(echo "$page" | jq -r '.next')
+done
+```
+
+- Send `cursor` empty for the first page, then follow `next` until it is
+  `null`. The value is opaque.
+- Every row that was there the whole time comes exactly once. A row added or
+  deleted while you read may or may not be in it.
+- Rows come in order of `id`, because an id never changes. Any other
+  `ordering` is a `400`.
+- The answer is `{next, previous, results}`; `previous` is always `null`. Add
+  `count=true` for a `count`. It counts on that request only: `next` leaves it
+  out.
+- Filters work as they do with `page`. A cursor belongs to its filters, list,
+  tenant and [working site](../access/working-site.md); with others it is a
+  `400`. `page_size` may change between pages. The answer never holds more
+  than your account may see at that moment.
+
+`page` is unchanged, and is still what a table with a sort needs. A few lists
+can only be paged and say so: rows that are not objects, such as
+`/api/inventory/counts/`. The monitoring check and history lists page their
+own way and do not read it. `/api/search/` and the learned MAC addresses of an
+interface have a `cursor` of their own, a number, as their schema entries say.
 
 ## Sorting and facets on the big lists
 
@@ -533,6 +571,65 @@ rows kept because something still uses them; `impact` counts everything else
 the delete removes, including a cable left with no port on one end; `notes`
 name rows that go but
 are worth a look first, such as a power feed still cabled to a device.
+
+## Not overwriting someone else's change {#edit-versions}
+
+A single object answers `GET`, `PATCH` and `PUT` with an `ETag`: the version of
+what can be edited on it - its fields, tags, links and custom fields. Send it
+back as `If-Match` on `PATCH`, `PUT` or `DELETE`. If the object changed in
+between, nothing is written and the answer is `412`:
+
+```bash
+curl -si -H "Authorization: Token $TOKEN" $URL/api/devices/$ID/ | grep -i etag
+# ETag: "kJ3x.f0Qp…"
+
+curl -X PATCH -H "Authorization: Token $TOKEN" \
+     -H 'If-Match: "kJ3x.f0Qp…"' -H "Content-Type: application/json" \
+     -d '{"serial_number": "FCW2140L0AB"}' $URL/api/devices/$ID/
+```
+
+`If-Match` is optional. Without it a write goes through as it always has.
+
+The tag is opaque: compare it, don't read it. A proxy or gzip may put `W/` in
+front; both forms are accepted. An upgrade that changes a type's fields makes
+older tags stale, so read the object again. Danbyte never answers `304`,
+because objects carry values that are computed on the way out.
+
+What does not change the version: when an address was last seen, when a prefix
+was last scanned, `updated_at`, counts, and anything else you cannot edit. An
+editable field that a sync or a check writes does change it. A changed secret
+that is kept outside the object does not.
+
+The body of a `412`:
+
+| Key | Meaning |
+| --- | --- |
+| `code` | `edit_conflict` |
+| `version` | The version now, also in the `ETag`. Send it to write on top. |
+| `current` | The object as you may see it now. |
+| `changed_by` | `{id, name, avatar, you}`, `{"hidden": true}` for someone you may not see, or null. |
+| `changed_at` | When, or null. |
+| `comparable` | `false` when the tag could not be read. `fields` is then empty. |
+| `fields` | The fields that differ from the version you sent. |
+
+Each entry of `fields` has `field`, `label`, `sent` (it is in your body),
+`changed` (`theirs`, `yours` or `both`) and, unless only you changed it,
+`changed_by`, `changed_at` and `automatic` (no person did it). When both changed
+it, `yours` and `theirs` hold the values as text. For tags, links and custom
+fields `merged` holds both people's changes, ready to send; custom fields both
+set to different values are listed in `items`.
+
+To keep the other change and make yours, send only the fields you mean to
+change, with the new `version`. In a script, the
+[Scripts SDK](scripts-sdk.md#versions) does the header for you.
+
+`bulk-update/` takes `versions`, `{"<id>": "<etag>"}` for any of its `ids`. Rows
+that changed since are left alone and named in `skipped`
+(`[{"id", "name"}]`); the rest are written.
+
+Not covered: bookmarks, saved filters, dashboards, panel layouts, LDAP group
+mappings and the settings endpoints. Floor plan parts and planned changes keep
+their own check, which answers `409`.
 
 ## Renumbering a prefix
 

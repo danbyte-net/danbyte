@@ -8,7 +8,6 @@ client. Sync consumer - the presence store is plain (sync) Redis.
 """
 from __future__ import annotations
 
-import hashlib
 from urllib.parse import parse_qs
 
 from asgiref.sync import async_to_sync
@@ -27,6 +26,7 @@ def _display_name(user) -> str:
 
 class PresenceConsumer(JsonWebsocketConsumer):
     group = None
+    last_sent = None
 
     def connect(self):
         user = self.scope.get("user")
@@ -40,7 +40,9 @@ class PresenceConsumer(JsonWebsocketConsumer):
         tenant = active_tenant(user, self.scope.get("session"))
         self.tenant_id = str(tenant.id) if tenant else None
         qs = parse_qs(self.scope.get("query_string", b"").decode())
-        self.object_type = (qs.get("object_type", [""])[0]).strip()
+        from .presence_views import presence_slug
+
+        self.object_type = presence_slug(qs.get("object_type", [""])[0])
         self.object_id = (qs.get("object_id", [""])[0]).strip()
         self.mode = qs.get("mode", ["viewing"])[0]
         if self.mode not in VALID_MODES:
@@ -56,10 +58,8 @@ class PresenceConsumer(JsonWebsocketConsumer):
             self.close(code=4403)
             return
         self.user = user
-        # Hash to a fixed-length group name (Channels caps group names ~100).
-        self.group = "presence_" + hashlib.md5(
-            f"{self.tenant_id}:{self.object_type}:{self.object_id}".encode()
-        ).hexdigest()
+        self.tenant = tenant
+        self.group = presence.group_name(self.tenant_id, self.object_type, self.object_id)
         async_to_sync(self.channel_layer.group_add)(self.group, self.channel_name)
         self.accept()
         self._beat()
@@ -75,6 +75,9 @@ class PresenceConsumer(JsonWebsocketConsumer):
             self._broadcast()
         elif t == "ping":
             self._beat()
+            # A page that went without a word (a crash, lost power) tells
+            # nobody; its heartbeat just stops.
+            self.presence_refresh(None)
 
     def disconnect(self, code):
         if not self.group:
@@ -82,7 +85,7 @@ class PresenceConsumer(JsonWebsocketConsumer):
         try:
             presence.leave(
                 self.tenant_id, self.object_type, self.object_id,
-                user_id=self.user.id,
+                user_id=self.user.id, client=self.channel_name,
             )
         except Exception:  # noqa: BLE001
             pass
@@ -96,7 +99,7 @@ class PresenceConsumer(JsonWebsocketConsumer):
         presence.heartbeat(
             self.tenant_id, self.object_type, self.object_id,
             user_id=self.user.id, name=_display_name(self.user), mode=self.mode,
-            avatar=avatar_for(self.user),
+            avatar=avatar_for(self.user), client=self.channel_name,
         )
 
     def _broadcast(self):
@@ -104,13 +107,12 @@ class PresenceConsumer(JsonWebsocketConsumer):
             self.group, {"type": "presence.refresh"}
         )
 
-    # Group event → push the self-excluded present list to this client.
+    # Group event → push who else is here to this client, as this user may
+    # see them.
     def presence_refresh(self, event):
-        self.send_json(
-            {
-                "present": presence.present(
-                    self.tenant_id, self.object_type, self.object_id,
-                    exclude_user_id=self.user.id,
-                )
-            }
-        )
+        from .presence_views import presence_payload
+
+        payload = presence_payload(self.user, self.tenant, self.object_type, self.object_id)
+        if payload != self.last_sent:
+            self.last_sent = payload
+            self.send_json(payload)

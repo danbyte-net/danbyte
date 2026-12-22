@@ -10,7 +10,8 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { IO_PROTOCOLS, invalidateIoViews } from "@/lib/io-systems"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped, useOpened } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
 import { DevicePicker } from "@/components/device-picker"
@@ -48,6 +49,7 @@ export function IoSystemForm({
 }) {
   const isEdit = !!item
   const qc = useQueryClient()
+  const opened = useOpened(item, "/api/io-systems/")
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [controller, setController] = useState<string | null>(
@@ -89,6 +91,7 @@ export function IoSystemForm({
         objectType: "api.iosystem",
         endpoint: "/api/io-systems/",
         id: item?.id,
+        base: opened,
         payload,
       })
     },
@@ -98,7 +101,7 @@ export function IoSystemForm({
       onSaved(saved)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

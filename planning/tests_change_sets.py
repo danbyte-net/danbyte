@@ -23,6 +23,7 @@ from api.models import (
 )
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
+from core.models import Tag
 from customization.models import CustomField
 
 from . import change_sets as engine
@@ -224,6 +225,47 @@ class CollectTests(_Sets):
             "b": [{"kind": "interface", "id": ports[1][2]["id"]}]}, status=400)
         self.assertIn("already cabled", str(r))
 
+    def test_tags_and_custom_fields_in_one_set_with_what_uses_them(self):
+        tag = self.post("/api/tags/", {"name": "Utrecht", "slug": "utrecht"})
+        self.assertIsInstance(tag["id"], int)
+        self.post("/api/custom-fields/", {
+            "key": "floor", "label": "Floor", "type": "integer", "applies_to": ["site"]})
+        self.assertEqual(
+            [f["key"] for f in self.get("/api/custom-fields/?model=site")["results"]], ["floor"])
+        self.assertEqual(self.get("/api/custom-fields/?model=rack")["results"], [])
+        self.assertEqual(self.get(f"/api/tags/{tag['id']}/")["name"], "Utrecht")
+        bad = {"name": "Utrecht", "custom_fields": {"floor": "x"}, "tag_ids": [tag["id"]]}
+        self.assertIn("whole number", str(self.post("/api/sites/", bad, status=400)))
+        site = self.post("/api/sites/", {**bad, "custom_fields": {"floor": 3}})
+        self.patch(f"/api/tags/{tag['id']}/", {"color": "#10b981"})
+        rows = self.rows()["changes"]
+        self.assertEqual(rows[0]["object_id"], str(tag["id"]))
+        self.assertEqual({d["label"]: d["to"] for d in rows[2]["display"]},
+                         {"Name": "Utrecht", "Tags": "Utrecht", "Floor": "3"})
+        taken = Tag.objects.create(tenant=self.tenant, name="live", slug="live")
+        self.assertNotEqual(taken.pk, tag["id"])
+        got = self.review()
+        self.assertTrue(got["review"]["ok"], got)
+        self.merge(got["review"]["token"])
+        made = Site.objects.get(pk=site["id"])
+        self.assertEqual(made.custom_fields, {"floor": 3})
+        self.assertEqual([(t.pk, t.color) for t in made.tags.all()], [(tag["id"], "#10b981")])
+
+    def test_a_live_tag_is_edited_and_deleted(self):
+        a, b = (Tag.objects.create(tenant=self.tenant, name=n, slug=n) for n in "ab")
+        self.patch(f"/api/tags/{a.pk}/", {"color": "#112233"})
+        self.delete(f"/api/tags/{b.pk}/")
+        user = self.member("local", ["changeset", "tag"], ["view"])
+        self.as_user(user)
+        self.assertEqual([r["name"] for r in self.rows()["changes"]], ["a", "b"])
+        self.assertIn(f"core.tag:{a.pk}",
+                      self.client.get("/api/change-sets/marks/").json()["targets"])
+        self.client.force_login(self.admin)
+        self.merge(self.review()["review"]["token"])
+        a.refresh_from_db()
+        self.assertEqual(a.color, "#112233")
+        self.assertFalse(Tag.objects.filter(pk=b.pk).exists())
+
     def test_a_name_taken_in_the_set_is_refused_when_added(self):
         site = self.post("/api/sites/", {"name": "Utrecht"})
         body = {"name": "x", "site_id": site["id"], "device_type_id": str(self.dtype.pk),
@@ -289,7 +331,7 @@ class RefusedTests(_Sets):
 
     def test_types_and_actions_it_does_not_take(self):
         dev = self._device()
-        self.refused("post", "/api/tags/", {"name": "x", "slug": "x"})
+        self.refused("post", "/api/webhooks/", {"name": "x"})
         self.refused("post", "/api/users/", {"username": "x"})
         self.refused("post", "/api/devices/bulk-update/", {
             "ids": [str(dev.pk)], "fields": {"description": "x"}})
@@ -577,7 +619,7 @@ class WhoTests(_Sets):
 
     def test_another_tenant_sees_and_uses_nothing(self):
         self.office()
-        outsider = self.member("out", ["*"], ["view", "add", "change", "delete"],
+        outsider = self.member("out", ["*"], ["view", "add", "change", "delete", "merge"],
                                tenant=self.other)
         self.client.force_login(outsider)
         self.assertEqual(self.client.get("/api/change-sets/").json()["count"], 0)
@@ -599,7 +641,7 @@ class WhoTests(_Sets):
         self.assertEqual(self.set.changes().count(), 0)
 
     def test_rights_are_the_live_ones_when_adding_and_when_merging(self):
-        user = self.member("eng", ["changeset", "site"], ["view", "add", "change"])
+        user = self.member("eng", ["changeset", "site"], ["view", "add", "change", "merge"])
         self.as_user(user)
         cs = self._new_set("Mine")
         self.post("/api/sites/", {"name": "Utrecht"}, cs=cs)
@@ -614,7 +656,7 @@ class WhoTests(_Sets):
         there = Site.objects.create(tenant=self.tenant, name="There")
         for s in (here, there):
             self.post("/api/racks/", {"name": f"R-{s.name}", "site_id": str(s.pk)})
-        user = self.member("local", ["changeset", *self.EVERY], ["view", "add", "change"],
+        user = self.member("local", ["changeset", *self.EVERY], ["view", "add", "change", "merge"],
                            sites=[here])
         self.as_user(user)
         got = self.rows()
@@ -645,6 +687,23 @@ class EngineTests(_Sets):
                              (Interface, ("Interface", "Interfaces"))):
             self.assertEqual(engine.type_names(model), names)
 
+    def test_no_type_name_is_misspelled(self):
+        """One rule for every registered type: a singular that reads back to
+        its plural, and no acronym in lower case."""
+        from api.field_labels import ACRONYM_WORDS, plural, type_names
+        from auth_api.object_types import _registry
+
+        for slug, entry in _registry().items():
+            one, many = type_names(entry["model"])
+            self.assertIn(many, (plural(one), one), slug)
+            for word in one.split():
+                self.assertFalse(word.islower() and word in ACRONYM_WORDS
+                                 and ACRONYM_WORDS[word] != word, one)
+
+    def test_field_labels_keep_acronyms(self):
+        self.assertEqual(engine._label(VLAN, "vlan_id"), "VLAN ID")
+        self.assertEqual(engine._label(Prefix, "vrf_id"), "VRF")
+
     def test_every_collectable_type_has_one_viewset_with_uuid_keys(self):
         from django.apps import apps
         from django.db.models import UUIDField
@@ -654,7 +713,8 @@ class EngineTests(_Sets):
 
         for label in sorted(engine.COLLECTABLE):
             model = apps.get_model(label)
-            self.assertIsInstance(model._meta.pk, UUIDField, label)
+            if not engine.counts_ids(model):
+                self.assertIsInstance(model._meta.pk, UUIDField, label)
             viewset = viewset_for(model)
             self.assertIsNotNone(viewset, label)
             self.assertTrue(issubclass(viewset, TenantScopedViewSet), label)
@@ -673,3 +733,44 @@ class EngineTests(_Sets):
             with self.assertRaises(engine.TooLong):
                 engine.merge(self.tenant, self.admin, self.set)
         self.assertEqual(Rack.objects.count(), 0)
+
+
+class EditVersionTests(_Sets):
+    """A collected write overwrites nothing live, so the overwrite warning
+    (api.edit_version, #579) has no say in it."""
+
+    def setUp(self):
+        super().setUp()
+        self.site_x = Site.objects.create(tenant=self.tenant, name="Utrecht")
+        self.url = f"/api/sites/{self.site_x.pk}/"
+
+    def test_a_stale_version_does_not_refuse_a_collected_write(self):
+        tag = self.client.get(self.url)["ETag"]
+        r = self.client.patch(self.url, {"description": "live"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        for write in (
+            lambda **h: self.client.patch(self.url, {"name": "Utrecht West"}, format="json", **h),
+            lambda **h: self.client.delete(self.url, **h),
+        ):
+            # Live it is refused, in the set it is taken.
+            self.assertEqual(write(HTTP_IF_MATCH=tag).status_code, 412)
+            r = write(HTTP_IF_MATCH=tag, **self._h())
+            self.assertEqual(r.status_code, 202, r.content)
+            self.assertNotIn("ETag", r)
+        self.site_x.refresh_from_db()
+        self.assertEqual(self.site_x.description, "live")
+
+    def test_collecting_tells_nobody_that_the_object_was_saved(self):
+        with mock.patch("api.presence_views.announce_save") as told:
+            self.patch(self.url, {"description": "in set"})
+            told.assert_not_called()
+            self.client.patch(self.url, {"description": "live"}, format="json")
+            told.assert_called_once()
+
+    def test_presence_works_while_in_a_set(self):
+        r = self.client.post(
+            "/api/presence/heartbeat/",
+            {"object_type": "api.site", "object_id": str(self.site_x.pk), "mode": "editing"},
+            format="json", **self._h())
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["present"], [])

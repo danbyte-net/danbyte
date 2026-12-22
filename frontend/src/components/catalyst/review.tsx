@@ -112,13 +112,14 @@ export function CatalystReview({
         )
       if (r.needs_choice)
         toast.warning(
-          `${r.needs_choice} ${r.needs_choice === 1 ? "needs" : "need"} a choice.`
+          `${r.needs_choice} ${r.needs_choice === 1 ? "needs" : "need"} a choice.`,
+          { action: show("Needs a choice") }
         )
       if (r.failed.length)
-        toast.error(
-          `${r.failed.length} could not be accepted. Filter on State: Failed to see why.`,
-          { description: `${r.failed[0].name}: ${r.failed[0].detail}` }
-        )
+        toast.error(`${r.failed.length} could not be accepted.`, {
+          description: `${r.failed[0].name}: ${r.failed[0].detail}`,
+          action: show("Failed"),
+        })
       if (!r.accepted && !r.needs_choice && !r.failed.length)
         toast.info("Nothing to accept.")
     },
@@ -145,7 +146,16 @@ export function CatalystReview({
     rail,
     columns: wiredColumns,
     filteredRows,
+    restore,
   } = useTableFilters(columns, rows)
+  // Only the rows in one state, from a message that counts them.
+  const show = (state: string) => ({
+    label: "Show",
+    onClick: () => {
+      setSelected([])
+      restore({ what: [state] })
+    },
+  })
   const ready = useMemo(() => filteredRows.filter(isReady), [filteredRows])
 
   return (

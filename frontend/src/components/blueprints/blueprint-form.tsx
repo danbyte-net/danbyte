@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type {
   Blueprint,
   BlueprintCheck,
@@ -82,6 +83,7 @@ export function BlueprintForm({
   onCancel,
 }: BlueprintFormProps) {
   const isEdit = !!blueprint
+  const opened = useOpened(blueprint)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [name, setName] = useState(blueprint?.name ?? draft?.name ?? "")
@@ -115,13 +117,16 @@ export function BlueprintForm({
         ...scope.payload,
         ...(isEdit && note.trim() ? { version_note: note.trim() } : {}),
       }
-      return api<Blueprint>(
-        isEdit ? `/api/blueprints/${blueprint.id}/` : "/api/blueprints/",
-        {
-          method: isEdit ? "PATCH" : "POST",
-          body: JSON.stringify(payload),
-        }
-      )
+      return isEdit
+        ? patchVersioned<Blueprint>(
+            `/api/blueprints/${blueprint.id}/`,
+            payload,
+            opened
+          )
+        : api<Blueprint>("/api/blueprints/", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          })
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["blueprints"] })

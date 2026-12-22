@@ -131,6 +131,7 @@ export function IpStatusForm({ status, onSaved, onCancel }: IpStatusFormProps) {
         objectType: "api.status",
         endpoint: "/api/statuses/",
         id: isEdit ? status!.id : undefined,
+        base: status,
         payload,
       })
     },

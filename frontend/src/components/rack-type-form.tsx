@@ -146,6 +146,7 @@ export function RackTypeForm({
         objectType: "api.racktype",
         endpoint: "/api/rack-types/",
         id: isEdit ? rackType!.id : undefined,
+        base: rackType,
         payload,
       })
     },

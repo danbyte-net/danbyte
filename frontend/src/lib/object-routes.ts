@@ -150,6 +150,43 @@ export function objectForPath(
   return null
 }
 
+// Types with an edit page but no audited detail route above.
+const EDIT_ROUTES: Record<string, string> = {
+  "monitoring.alertrule": "/alert-rules/$id",
+  "monitoring.notificationchannel": "/channels/$id",
+  "monitoring.maintenanceevent": "/maintenance/$id",
+  "monitoring.silence": "/silences/$id",
+  "monitoring.slaagreement": "/monitoring/sla/$id",
+  "monitoring.slatemplate": "/monitoring/sla/templates/$id",
+  "api.dependencymedium": "/dependency-media/$id",
+  "api.accessorytype": "/pluggables/$id",
+  "api.natrule": "/nat-rules/$id",
+  "routing.policyrule": "/policy-rules/$id",
+  "integrations.deploypipeline": "/pipelines/$id",
+  "integrations.webhook": "/webhooks/$id",
+  "auth.user": "/users/$id",
+  "auth.group": "/groups/$id",
+  "auth_api.objectpermission": "/permissions/$id",
+}
+
+const PAGE_TYPES = new Map(
+  [...Object.entries(OBJECT_DETAIL_ROUTES), ...Object.entries(EDIT_ROUTES)]
+    .filter(([label]) => !LEGACY_LABELS.has(label))
+    .map(([label, to]) => [to, label])
+)
+
+/** The object a detail or edit page is about, for presence: `/tags/7/edit`
+ * → `{ objectType: "core.tag", id: "7", editing: true }`. Null elsewhere. */
+export function pageObject(
+  pathname: string
+): { objectType: string; id: string; editing: boolean } | null {
+  const m = pathname.match(/^(\/.+?)\/([^/]+?)(\/edit)?\/?$/)
+  if (!m || m[2] === "new") return null
+  const objectType = PAGE_TYPES.get(`${m[1]}/$id`)
+  if (!objectType) return null
+  return { objectType, id: decodeURIComponent(m[2]), editing: !!m[3] }
+}
+
 // List pages whose rows are not a detail route's type, or come from several.
 const LIST_TYPES: Record<string, string[]> = {
   "/macs": ["interface"],

@@ -140,7 +140,12 @@ class RedisConf:
         """``CHANNEL_LAYERS["default"]`` for channels-redis, on database 0."""
         return {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [{"address": self.url(0), **self._auth(upper=False)}]},
+            # channels-redis waits five seconds at a time for a message, and
+            # redis-py 8 gives up on any read after five: the two raced, and
+            # an idle WebSocket was cut off within seconds.
+            "CONFIG": {"hosts": [{
+                "address": self.url(0), "socket_timeout": 30, **self._auth(upper=False),
+            }]},
         }
 
 

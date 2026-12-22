@@ -40,6 +40,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { QueryError } from "@/components/query-error"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -243,6 +244,7 @@ function TenantGroupDialog({
   const isEdit = !!group
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/tenant-groups/", open ? group : null)
   const saveObject = useSaveObject()
 
   const [name, setName] = useState("")
@@ -278,6 +280,7 @@ function TenantGroupDialog({
         objectType: "core.tenantgroup",
         endpoint: "/api/tenant-groups/",
         id: isEdit ? group!.id : undefined,
+        base: group,
         payload,
       })
     },

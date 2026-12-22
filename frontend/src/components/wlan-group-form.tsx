@@ -64,6 +64,7 @@ export function WlanGroupForm({ item, onSaved, onCancel }: WlanGroupFormProps) {
         objectType: "api.wirelesslangroup",
         endpoint: "/api/wireless-lan-groups/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

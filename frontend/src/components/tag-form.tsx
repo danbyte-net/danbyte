@@ -41,6 +41,7 @@ export function TagForm({ tag, onSaved, onCancel }: TagFormProps) {
         objectType: "core.tag",
         endpoint: "/api/tags/",
         id: isEdit ? String(tag!.id) : undefined,
+        base: tag,
         payload,
       })
     },

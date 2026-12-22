@@ -32,6 +32,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { TimePicker } from "@/components/ui/time-picker"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import { PERIOD_LABEL } from "./sla-figure"
@@ -93,6 +94,7 @@ export function SlaAgreementForm({
   const a: Source | undefined = asTemplate ? template : agreement
   const editing = asTemplate ? template : agreement
   const qc = useQueryClient()
+  const opened = useOpened(editing)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
 
@@ -248,12 +250,14 @@ export function SlaAgreementForm({
           objectType: "monitoring.slatemplate",
           endpoint: "/api/monitoring/sla-templates/",
           id: editing?.id,
+          base: opened,
           payload: rules,
         })
       return saveObject<SlaAgreement>({
         objectType: "monitoring.slaagreement",
         endpoint: "/api/monitoring/sla-agreements/",
         id: editing?.id,
+        base: opened,
         payload: {
           ...rules,
           template: tier,

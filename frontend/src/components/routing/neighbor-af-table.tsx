@@ -113,6 +113,7 @@ function NeighborAFForm({
     endpoint: "/api/routing/bgp-neighbor-afs/",
     queryKey: "bgp-neighbor-afs",
     id: item?.id,
+    base: item,
     label: (v) => v.afi_safi,
     onSaved,
   })

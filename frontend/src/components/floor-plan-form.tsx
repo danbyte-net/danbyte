@@ -22,6 +22,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface FloorPlanFormProps {
@@ -44,6 +45,7 @@ export function FloorPlanForm({
   const isEdit = !!plan
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(plan, "/api/floor-plans/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(plan?.name ?? "")
@@ -110,6 +112,7 @@ export function FloorPlanForm({
         objectType: "api.floorplan",
         endpoint: "/api/floor-plans/",
         id: isEdit ? plan!.id : undefined,
+        base: opened,
         payload,
       }),
     onSuccess: (saved) => {

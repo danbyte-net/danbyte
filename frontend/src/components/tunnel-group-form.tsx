@@ -65,6 +65,7 @@ export function TunnelGroupForm({
         objectType: "api.tunnelgroup",
         endpoint: "/api/tunnel-groups/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

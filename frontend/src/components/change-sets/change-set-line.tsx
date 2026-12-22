@@ -1,15 +1,9 @@
 import { useEffect } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  Link,
-  Navigate,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router"
+import { Navigate, useRouter, useRouterState } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
-import type { ChangeSet } from "@/lib/api"
 import {
   CHANGE_SET_TOAST,
   landed,
@@ -23,16 +17,18 @@ import {
 import { isFormPage } from "@/lib/change-set-request"
 import { Button } from "@/components/ui/button"
 import {
-  changeCount,
   invalidateChangeSets,
+  isLive,
   useWorkIn,
 } from "@/components/change-sets/parts"
+import { useWorkingSetDetail } from "@/components/change-sets/change-set-button"
 import { usePageMode } from "@/components/change-sets/page-mode"
 
 /**
- * The one sign that this tab does not write live (#582): a line under the top
- * bar on every page, naming the change set. On a page whose saves a set can't
- * take it says that instead, before anybody fills in a form.
+ * What working in a change set needs on every page (#582): its toasts, its new
+ * objects and the way back to live. The top bar's chip names the set. Drawn
+ * only on a page whose saves a set can't take: a line that says so before
+ * anybody fills in a form.
  */
 export function ChangeSetLine() {
   const set = useWorkingSet()
@@ -42,11 +38,7 @@ export function ChangeSetLine() {
   const mode = usePageMode(pathname)
   const id = set?.id
 
-  const detail = useQuery({
-    queryKey: ["change-set", id],
-    queryFn: () => api<ChangeSet>(`/api/change-sets/${id}/`),
-    enabled: !!id,
-  })
+  const detail = useWorkingSetDetail(id)
   const touched = useQuery({
     queryKey: ["change-set", id, "touched"],
     queryFn: () =>
@@ -73,7 +65,15 @@ export function ChangeSetLine() {
       collected: (where) => {
         toast.success(
           `${where.change ? "Added to" : "Taken out of"} ${where.name}`,
-          { id: CHANGE_SET_TOAST }
+          {
+            id: CHANGE_SET_TOAST,
+            description:
+              where.withdrawn === "approved"
+                ? "The approval was withdrawn. Submit it again."
+                : where.withdrawn
+                  ? "It no longer waits for approval. Submit it again."
+                  : undefined,
+          }
         )
         // Live data did not change: nothing on the page is fetched again,
         // only stale for the next form. The set's own screens are.
@@ -103,61 +103,30 @@ export function ChangeSetLine() {
     detail.error instanceof ApiError && [403, 404].includes(detail.error.status)
   useEffect(() => {
     if (!set) return
-    if (missing || (state && state !== "open")) {
+    if (missing || (state && !isLive(state))) {
       work(null)
       toast.info(`No longer working in ${set.name}. Saves are live again.`)
     }
     // `work` is new every render; the state is what matters.
   }, [set, state, missing])
 
-  if (!set) return null
-  const own = pathname.startsWith(`/change-sets/${set.id}`)
-  const n = detail.data ? changeCount(detail.data) : null
-  const name = (
-    <Link
-      to="/change-sets/$id"
-      params={{ id: set.id }}
-      className="font-medium text-foreground hover:underline"
-    >
-      {set.name}
-    </Link>
-  )
+  if (!set || mode !== "blocked") return null
   return (
     <div
       role="status"
-      className="flex h-9 shrink-0 items-center gap-3 border-b border-amber-500/40 bg-amber-500/10 px-4 text-[13px] whitespace-nowrap text-amber-900 lg:px-6 dark:text-amber-200"
+      className="flex h-9 shrink-0 items-center gap-3 border-b border-border bg-muted/40 px-4 text-[13px] whitespace-nowrap lg:px-6"
     >
       <span className="min-w-0 truncate">
-        {mode === "blocked" ? (
-          <>
-            This page can’t save to {name}. Leave the set to make changes here.
-          </>
-        ) : (
-          <>Collecting changes in {name}</>
-        )}
+        This page can’t save to {set.name}
       </span>
-      {n !== null && (
-        <span className="num text-xs opacity-80">
-          {n} {n === 1 ? "change" : "changes"}
-        </span>
-      )}
-      <span className="ml-auto flex items-center gap-1">
-        {!own && (
-          <Button variant="ghost" size="sm" className="h-7" asChild>
-            <Link to="/change-sets/$id" params={{ id: set.id }}>
-              Review
-            </Link>
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7"
-          onClick={() => work(null)}
-        >
-          Leave
-        </Button>
-      </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="ml-auto h-7"
+        onClick={() => work(null)}
+      >
+        Leave change set
+      </Button>
     </div>
   )
 }

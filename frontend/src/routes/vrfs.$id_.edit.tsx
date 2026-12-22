@@ -21,8 +21,6 @@ function EditVrfPage() {
 
   return (
     <EditPageShell
-      presenceType="vrf"
-      presenceId={id}
       crumbs={[
         { label: "VRFs", to: "/vrfs" },
         q.data

@@ -104,6 +104,7 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
         objectType: "api.contact",
         endpoint: "/api/contacts/",
         id: isEdit ? contact!.id : undefined,
+        base: contact,
         payload,
       })
     },
@@ -238,7 +239,9 @@ export function ContactForm({ contact, onSaved, onCancel }: ContactFormProps) {
               tz={hoursTz}
               onChange={setHours}
               onTzChange={setHoursTz}
-              error={fieldErrors.business_hours ?? fieldErrors.business_hours_tz}
+              error={
+                fieldErrors.business_hours ?? fieldErrors.business_hours_tz
+              }
             />
           </FormSection>
 

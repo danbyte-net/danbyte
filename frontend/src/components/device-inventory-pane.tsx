@@ -58,6 +58,7 @@ import {
 } from "@/components/part-hardware-fields"
 import { apiErrorToast } from "@/lib/api-toast"
 import { formatMemory } from "@/lib/memory-size"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
 import {
@@ -404,6 +405,7 @@ export function InventoryItemDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/inventory-items/", open ? item : null)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
   const [name, setName] = useState("")
@@ -527,6 +529,7 @@ export function InventoryItemDialog({
           objectType: "api.inventoryitem",
           endpoint: "/api/inventory-items/",
           id: item!.id,
+          base: item,
           payload,
         }).then(() => ({ count: 1 }))
       // A [a-b] range in the name fans out - "Disk[1-5]" adds five bays. In plan

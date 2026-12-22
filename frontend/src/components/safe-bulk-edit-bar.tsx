@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Pencil } from "lucide-react"
 
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { BulkExport } from "@/components/bulk-export"
 import { ServerBulkEditDialog } from "@/components/bulk-edit-dialog"
@@ -59,14 +60,19 @@ export function SafeBulkEditBar<T extends { id: string | number }>({
               {actions}
               {ioType && <BulkExport ioType={ioType} ids={ids} />}
               {canEdit && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2"
-                  onClick={() => setEditOpen(true)}
-                >
-                  <Pencil className="mr-1 h-3 w-3" /> Edit
-                </Button>
+                <OutsideSet what="Bulk edits">
+                  {(blocked) => (
+                    <Button
+                      disabled={blocked}
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2"
+                      onClick={() => setEditOpen(true)}
+                    >
+                      <Pencil className="mr-1 h-3 w-3" /> Edit
+                    </Button>
+                  )}
+                </OutsideSet>
               )}
             </>
           ) : undefined

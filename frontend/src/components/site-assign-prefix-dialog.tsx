@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* prefix into a site (sets its `site`). Complements
@@ -71,7 +72,7 @@ export function SiteAssignPrefixDialog({
       toast.success(`Assigned ${saved.cidr} to ${siteName}`)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       apiErrorToast(err)
     },
   })

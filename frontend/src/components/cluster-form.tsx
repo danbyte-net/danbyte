@@ -122,6 +122,7 @@ export function ClusterForm({ cluster, onSaved, onCancel }: ClusterFormProps) {
         objectType: "api.cluster",
         endpoint: "/api/clusters/",
         id: isEdit ? cluster!.id : undefined,
+        base: cluster,
         payload,
       })
     },

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormFooter, FormText, useFieldErrors } from "@/components/forms"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface VcMembershipDialogProps {
@@ -31,6 +32,7 @@ export function VcMembershipDialog({
 }: VcMembershipDialogProps) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/devices/", open ? member : null)
   const saveObject = useSaveObject()
   const [position, setPosition] = useState("")
   const [priority, setPriority] = useState("")
@@ -49,6 +51,7 @@ export function VcMembershipDialog({
         objectType: "api.device",
         endpoint: "/api/devices/",
         id: member!.id,
+        base: member,
         payload: {
           vc_position: position.trim() === "" ? null : Number(position),
           vc_priority: priority.trim() === "" ? null : Number(priority),

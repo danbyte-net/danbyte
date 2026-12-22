@@ -18,8 +18,8 @@ also installs next to a script run outside Danbyte.
 """
 from __future__ import annotations
 
-from .client import ApiError, Client, db
+from .client import ApiError, Client, Record, db
 from .run import Run, run
 
-__all__ = ["ApiError", "Client", "Run", "db", "run"]
+__all__ = ["ApiError", "Client", "Record", "Run", "db", "run"]
 __version__ = "0.1.0"

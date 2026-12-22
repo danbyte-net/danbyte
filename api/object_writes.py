@@ -45,7 +45,10 @@ def request_for(tenant, user, *, method="POST", data=None, outer=None, query="")
     base = getattr(outer, "_request", outer)
     http.META = dict(base.META) if base is not None else {
         "SERVER_NAME": "localhost", "SERVER_PORT": "80"}
-    for key in ("QUERY_STRING", "HTTP_AUTHORIZATION", "HTTP_X_DANBYTE_CHANGE_SET"):
+    # Not If-Match either: a version is about the live object, and this write is
+    # collected, planned or merged (api.edit_version would refuse it with 412).
+    for key in ("QUERY_STRING", "HTTP_AUTHORIZATION", "HTTP_X_DANBYTE_CHANGE_SET",
+                "HTTP_IF_MATCH"):
         http.META.pop(key, None)
     http.GET = QueryDict(query)
     http.user = user

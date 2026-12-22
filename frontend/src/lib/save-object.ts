@@ -7,6 +7,7 @@ import { api } from "@/lib/api"
 import { useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { isSafeReturn } from "@/lib/return-to"
+import { patchVersioned, SaveStopped } from "@/lib/edit-conflict"
 import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 /**
@@ -26,7 +27,7 @@ import { askPlanDetails } from "@/components/planning/plan-details-store"
 
 /** Thrown after a planned change is recorded, to stop the form's success path.
  *  Not an error the user should ever see - see `useFieldErrors`. */
-export class PlanStaged extends Error {
+export class PlanStaged extends SaveStopped {
   /** False when the plan-details dialog was closed and nothing was staged. */
   readonly recorded: boolean
   constructor(recorded = true) {
@@ -220,6 +221,9 @@ export interface SaveObjectArgs {
   endpoint: string
   /** Present = update, absent = create. */
   id?: string
+  /** The object the form was filled from. Its version goes along, so the save
+   *  warns instead of putting back what somebody else changed meanwhile. */
+  base?: unknown
   payload: unknown
   /** Create-only: forms that expand a name range stage one create per name, so
    *  planning `eth[0-3]` records four new interfaces, not one. */
@@ -247,6 +251,7 @@ export function useSaveObject(opts: { stay?: boolean } = {}) {
     objectType,
     endpoint,
     id,
+    base,
     payload,
     names,
     nameField = "name",
@@ -320,10 +325,7 @@ export function useSaveObject(opts: { stay?: boolean } = {}) {
     }
 
     if (id) {
-      const saved = await api<T>(`${endpoint}${id}/`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      })
+      const saved = await patchVersioned<T>(`${endpoint}${id}/`, payload, base)
       invalidateObjectQueries(qc, id)
       return saved
     }
@@ -334,6 +336,14 @@ export function useSaveObject(opts: { stay?: boolean } = {}) {
   }
 }
 
+/** Whether a query is keyed by the object. Users, groups and tags have number
+ *  ids, which some keys hold as a number and the route as text. */
+export function isAbout(key: readonly unknown[], id: string): boolean {
+  return key.some(
+    (k) => k === id || (typeof k === "number" && String(k) === id)
+  )
+}
+
 /**
  * Every cached query keyed by the object - its detail page, the edit form's
  * seed, the tabs that list by it - is stale the moment the object is written.
@@ -342,5 +352,5 @@ export function useSaveObject(opts: { stay?: boolean } = {}) {
  * window, so the next save writes the old values straight back.
  */
 export function invalidateObjectQueries(qc: QueryClient, id: string) {
-  void qc.invalidateQueries({ predicate: (q) => q.queryKey.includes(id) })
+  void qc.invalidateQueries({ predicate: (q) => isAbout(q.queryKey, id) })
 }

@@ -93,6 +93,7 @@ export function GroupForm({ group, onSaved, onCancel }: GroupFormProps) {
         objectType: "auth.group",
         endpoint: "/api/groups/",
         id: isEdit ? String(group!.id) : undefined,
+        base: group,
         payload,
       })
     },

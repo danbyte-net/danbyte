@@ -7433,6 +7433,11 @@ class FrontPortTemplateSerializer(_ComponentTemplateSerializer):
         ]
 
 
+def _version_ends(cable, end: str) -> list[str]:
+    ends = [(_point_kind(t), t) for t in cable.terminations.all() if t.end == end]
+    return sorted(f"{kind}:{getattr(t, f'{kind}_id')}" for kind, t in ends if kind)
+
+
 class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFieldsSerializerMixin, StatusSerializerMixin, TaggableSerializerMixin, NumIdModelSerializer):
     """Read+write cable with A/B termination sets (1:1, breakout 1:N, M:N).
 
@@ -7442,6 +7447,15 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
     """
 
     cf_model = "cable"
+    # Its ends, for the overwrite check (api.edit_version).
+    version_extra = {
+        "a": lambda cable: _version_ends(cable, "A"),
+        "b": lambda cable: _version_ends(cable, "B"),
+    }
+    version_extra_sent = {
+        side: lambda ends: sorted(f"{e.get('kind')}:{e.get('id')}" for e in ends or [])
+        for side in ("a", "b")
+    }
     a_terminations = serializers.SerializerMethodField()
     b_terminations = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)

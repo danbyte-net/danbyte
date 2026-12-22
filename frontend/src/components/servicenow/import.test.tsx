@@ -364,7 +364,10 @@ describe("the review list", () => {
       ])
     )
     await waitFor(() =>
-      expect(toastMock.warning).toHaveBeenCalledWith("1 record needs a choice.")
+      expect(toastMock.warning).toHaveBeenCalledWith(
+        "1 record needs a choice.",
+        { action: expect.objectContaining({ label: "Show" }) }
+      )
     )
     expect(toastMock.success).toHaveBeenCalledWith("Accepted 2.")
   })

@@ -25,7 +25,13 @@ from django.apps import apps
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
            "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
-           "deploy"]
+           "deploy", "approve", "merge", "merge_unapproved", "override_block"]
+
+# Verbs a "*" grant never carries, whatever it lists: they reach a type only
+# through a grant that names it. merge_unapproved gets past the second person a
+# tenant asks for, so "all types" with every verb ticked must not hand it out;
+# override_block gets past a compliance rule set to block.
+NAMED_ONLY_VERBS: frozenset[str] = frozenset({"merge_unapproved", "override_block"})
 
 # Types an "all object types" ("*") grant does NOT reach. Adding or changing
 # these IS administration - accounts, group membership and the grants
@@ -65,6 +71,13 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     # Make a blueprint's objects at a site (#542). Never implied by change or
     # add; each object still needs add on its own type at that site.
     "blueprint": ["deploy"],
+    # A change set (#582). merge: put it live, each change still needing its own
+    # live right. approve: be the second person. merge_unapproved: merge without
+    # one where the tenant asks for it (NAMED_ONLY_VERBS).
+    "changeset": ["approve", "merge", "merge_unapproved"],
+    # Put a change live although a rule set to block merging would newly fail
+    # (#580), with a reason. NAMED_ONLY_VERBS.
+    "compliancerule": ["override_block"],
     # An SSID's PSK is a credential, so revealing it is its own grant (#68);
     # an IPsec profile's pre-shared key the same (#168).
     "wirelesslan": ["reveal"],

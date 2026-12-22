@@ -205,6 +205,7 @@ export function PrefixForm({
         objectType: "api.prefix",
         endpoint: "/api/prefixes/",
         id: isEdit ? prefix!.id : undefined,
+        base: prefix,
         payload,
       })
       await scanExempt.commit()

@@ -161,6 +161,7 @@ export function VlanForm({
         objectType: "api.vlan",
         endpoint: "/api/vlans/",
         id: isEdit ? vlan!.id : undefined,
+        base: vlan,
         payload,
       })
     },

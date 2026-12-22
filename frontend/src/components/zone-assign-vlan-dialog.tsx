@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* VLAN into a zone (sets its `zone`). Lists VLANs not
@@ -72,7 +73,7 @@ export function ZoneAssignVlanDialog({
       )
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       apiErrorToast(err)
     },
   })

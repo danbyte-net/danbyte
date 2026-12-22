@@ -117,6 +117,7 @@ export function VTEPForm({
     endpoint: "/api/routing/vteps/",
     queryKey: "vteps",
     id: item?.id,
+    base: item,
     label: (v) => `VTEP on ${v.device.name}`,
     onSaved,
   })
@@ -280,6 +281,7 @@ export function VTEPMembershipForm({
     endpoint: "/api/routing/vtep-memberships/",
     queryKey: "vteps",
     id: item?.id,
+    base: item,
     label: (v) => `VNI ${v.l2vpn.identifier ?? v.l2vpn.name}`,
     onSaved,
   })
@@ -449,6 +451,7 @@ export function LDPInstanceForm({
     endpoint: "/api/routing/ldp-instances/",
     queryKey: "ldp-instances",
     id: item?.id,
+    base: item,
     label: (v) => `LDP on ${v.device.name}`,
     onSaved,
   })

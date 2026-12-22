@@ -66,6 +66,7 @@ export function RackRoleForm({ role, onSaved, onCancel }: RackRoleFormProps) {
         objectType: "api.rackrole",
         endpoint: "/api/rack-roles/",
         id: isEdit ? role!.id : undefined,
+        base: role,
         payload,
       })
     },

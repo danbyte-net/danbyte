@@ -23,11 +23,12 @@ from rest_framework.response import Response
 
 from api.bulk_delete import MAX_IDS, SafeBulkDeleteMixin, int_bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
+from api.edit_version import EditVersionMixin
 
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
-from .object_types import ACCESS_TYPES, ACTIONS, registry_payload
+from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payload
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
@@ -107,6 +108,15 @@ class UserSerializer(serializers.ModelSerializer):
     avatar = serializers.SerializerMethodField()
 
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    # Kept on the profile, for the overwrite check (api.edit_version).
+    version_extra = {
+        "tenant_ids": lambda u: sorted(str(t.pk) for t in u.profile.tenants.all())
+        if hasattr(u, "profile") else [],
+        "set_auth_source": lambda u: getattr(getattr(u, "profile", None), "auth_source", None),
+        "set_require_mfa": lambda u: getattr(getattr(u, "profile", None), "require_mfa", None),
+    }
+    version_extra_sent = {"tenant_ids": lambda ids: sorted(str(i) for i in ids or [])}
+
     # When True (and no password is given), email the user a link to set their
     # own password instead of the admin choosing one - GDPR-friendly: the admin
     # never handles the credential.
@@ -308,7 +318,7 @@ class _AccessBulkMixin(SafeBulkDeleteMixin):
         log_bulk_delete(rows)
 
 
-class UserViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
+class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-update`` turns accounts on and off (``is_active`` only);
     ``bulk-delete`` deletes them. Both keep the rows
     :func:`auth_api.bulk_guards.user_blockers` names: your own account, a
@@ -480,6 +490,9 @@ class GroupSerializer(serializers.ModelSerializer):
     user_count = serializers.SerializerMethodField()
     permission_count = serializers.SerializerMethodField()
     set_description = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    version_extra = {
+        "set_description": lambda g: getattr(getattr(g, "profile", None), "description", None),
+    }
     # Same one-click site scoping as the user serializer - scopes the whole
     # group to a site (everyone in it becomes site editors/viewers).
     site_role = serializers.JSONField(write_only=True, required=False)
@@ -560,7 +573,7 @@ class GroupSerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
 
-class GroupViewSet(_AccessBulkMixin, viewsets.ModelViewSet):
+class GroupViewSet(_AccessBulkMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-delete`` keeps a built-in group, and the groups through which
     the caller manages users when it would take all of them
     (:func:`auth_api.bulk_guards.group_blockers`) - as the single delete."""
@@ -799,7 +812,7 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelViewSet):
+class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.ModelViewSet):
     """``bulk-update`` enables, disables and describes grants; what a grant
     reaches and who holds it stay one grant at a time. ``bulk-delete`` and
     disabling keep the built-in Administrator grant, and the grants through
@@ -881,7 +894,8 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, viewsets.ModelVie
         description="{object_types: [...], actions: [...], wildcard_excluded: "
         "[...]} used to populate the permission-builder pickers. "
         "wildcard_excluded lists the types \"*\" does not reach; a grant "
-        "reaches them only by naming them.",
+        "reaches them only by naming them. named_only lists the actions "
+        "\"*\" never carries.",
     ),
 )
 @api_view(["GET"])
@@ -891,6 +905,7 @@ def rbac_object_types(request):
         "object_types": registry_payload(),
         "actions": ACTIONS,
         "wildcard_excluded": list(ACCESS_TYPES),
+        "named_only": sorted(NAMED_ONLY_VERBS),
     })
 
 

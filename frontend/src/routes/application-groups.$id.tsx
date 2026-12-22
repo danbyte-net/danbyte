@@ -13,7 +13,8 @@ import type {
   ApplicationMini,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
@@ -192,6 +193,7 @@ function Members({ group }: { group: ApplicationGroup }) {
         objectType: "api.applicationgroup",
         endpoint: "/api/application-groups/",
         id: group.id,
+        base: group,
         payload: { members: rows },
       }),
     onSuccess: (saved) => {
@@ -209,7 +211,7 @@ function Members({ group }: { group: ApplicationGroup }) {
       ;[rows[i], rows[j]] = [rows[j], rows[i]]
       write.mutate(rows, {
         onError: (err) => {
-          if (!(err instanceof PlanStaged)) apiErrorToast(err)
+          if (!(err instanceof SaveStopped)) apiErrorToast(err)
         },
       })
     },
@@ -222,7 +224,7 @@ function Members({ group }: { group: ApplicationGroup }) {
         {
           onSuccess: () => toast.success(`Removed ${m.application.name}`),
           onError: (err) => {
-            if (!(err instanceof PlanStaged)) apiErrorToast(err)
+            if (!(err instanceof SaveStopped)) apiErrorToast(err)
           },
         }
       ),

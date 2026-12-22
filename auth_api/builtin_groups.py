@@ -27,14 +27,23 @@ MONEY_VERBS: tuple[str, ...] = ("view_credits", "view_cost")
 # could grant it to themselves, so leaving it out protected nothing.
 ADMIN_DEPLOY_VERBS: tuple[str, ...] = ("deploy",)
 
+# Change sets (#582). Migration 0074 keeps frozen copies. Merging puts live only
+# what its holder may save live anyway, so whoever changes things may merge.
+# Approving is the second person's part, so administrators have it until they
+# give it to others. merge_unapproved is in no built-in grant: it is given by a
+# grant that names change sets (object_types.NAMED_ONLY_VERBS).
+MERGE_VERBS: tuple[str, ...] = ("merge",)
+APPROVE_VERBS: tuple[str, ...] = ("approve",)
+
 # (group, description, actions, object types)
 BUILTINS = [
     ("Administrator", "Full access to everything.",
-     ["view", "add", "change", "delete", *MONEY_VERBS, *ADMIN_DEPLOY_VERBS],
+     ["view", "add", "change", "delete", *MONEY_VERBS, *ADMIN_DEPLOY_VERBS,
+      *MERGE_VERBS, *APPROVE_VERBS],
      ["*", *ACCESS_TYPES]),
     ("Operator",
      "Create and edit, but not delete. No access to users, groups or permissions.",
-     ["view", "add", "change"], ["*"]),
+     ["view", "add", "change", *MERGE_VERBS], ["*"]),
     ("Read-only",
      "View everything except users, groups and permissions; change nothing.",
      ["view"], ["*"]),

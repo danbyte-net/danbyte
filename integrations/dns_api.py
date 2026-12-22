@@ -304,6 +304,7 @@ class DnsRecordViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         "ip_address__assigned_device", "ip_address__assigned_vm",
     ).order_by("name")
     serializer_class = DnsRecordSerializer
+    version_serializer_class = DnsRecordWriteSerializer
     # These POST actions gate on ipaddress.add (checked in the handler), not on
     # a dnsrecord write - so map them to the read action for the type-level gate.
     rbac_action_map = {"import_": "view", "import_unmatched": "view"}

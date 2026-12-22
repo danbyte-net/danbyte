@@ -24,10 +24,11 @@ for a maintenance window, [plan a change](planning.md) instead.
 The change set button in the top bar lists the open sets, and **New change
 set** starts one. They are also under **Organization → Work → Change sets**.
 
-While you work in a set, an amber line under the top bar names it:
-*Collecting changes in Office Utrecht*, with the number of changes, **Review**
-and **Leave**. It belongs to that browser tab. Another tab stays live until
-you choose a set there too.
+While you work in a set, an amber chip in the top bar says **Not live** with
+the set's name and its number of changes. Its menu has **Review changes**,
+**Leave change set**, which keeps it as it is, and your other sets. It belongs to that browser tab. Another tab
+stays live until you choose a set there too. On a page that can't save to a
+set, a line under the top bar says so.
 
 - Save buttons read **Add to change set**, and delete buttons **Add delete to
   change set**. The save is checked as a live save is, so a missing field, a
@@ -45,10 +46,11 @@ you choose a set there too.
 
 A page that cannot save into a set says so in the line, and its save button
 is off. Whatever a page does, the server refuses a write it cannot collect; it
-never saves it live. Not collected yet: users, groups and permissions, tags,
-custom fields, floor plans, documents and images, connections to other
-systems, notes, bulk edits, imports, blueprint deployments, and actions such as
-*Sync from type*. Passwords and keys are refused too, since everyone who sees
+never saves it live. Not collected yet: users, groups and permissions, floor
+plans, documents and images, connections to other systems, notes, contacts
+attached to an object, bulk edits, imports, blueprint deployments, and actions
+such as *Sync from type*. Their buttons are off while you work in a set, and the
+tooltip says why. Passwords and keys are refused too, since everyone who sees
 the set sees what is in it: set them after the merge. The assistant only reads
 while you work in a set.
 
@@ -69,6 +71,22 @@ takes with it. The review stays until something in the set changes.
 A review holds locks on the rows it touches while it runs, a second or two for
 an office, so somebody saving one of those objects waits that long.
 
+### Compliance rules {#compliance}
+
+The review also asks your [compliance rules](compliance.md#before-saving) what
+they would say afterwards. Objects that would **newly** fail are listed above
+the changes, in the rule's words: *sw-acc-12, Access switches have two uplinks,
+1 uplink (sw-dist-1), needs 2*. So is what would newly pass. What fails already
+is not listed.
+
+This is a warning, and approvers see it too. A rule with **Block merging** on
+stops the merge: take the change out, complete it, or go past it with **More →
+Merge past the rule…**. That takes a reason and the right *override_block* on
+compliance rules; merging without approval does not include it. Everybody who can
+approve is told, once, also when the set goes without approval too.
+
+Everybody sees the objects they may view; the rest is counted.
+
 ## Merge
 
 **Merge** appears after a review without problems. It runs once more, in one
@@ -76,8 +94,9 @@ transaction, and goes live only when it comes out exactly as reviewed. If
 something moved in between, nothing is written and the set's page shows what.
 Webhooks, search and monitoring hear of the changes after that, never before.
 
-Every change-log entry names the set and who prepared it, with the person who
-merged as the author of the change. A merged set stays as a record.
+Every change-log entry names the set, who prepared it and who approved it, with
+the person who merged as the author of the change. A merged set stays as a
+record.
 
 **Close** puts a set away without merging; it can be reopened.
 
@@ -92,13 +111,61 @@ Until it is through, others can't create objects of the types it makes. Such a
 merge can be cancelled from **Integrations → Import**, and then nothing of it
 goes live.
 
+## Approval
+
+A tenant can ask for a second person: **Settings → Tenant policy → Change sets →
+A second person must approve**, off by default. Then:
+
+1. After a review without problems, **Submit for approval**. Everybody who can
+   approve gets the bell, and a mail unless they turned it off under
+   **Preferences**.
+2. One of them opens the set and picks **Approve**, or **Send back** with what
+   has to change. Whoever worked on the set is told.
+3. An approved set can be merged.
+
+**Nobody approves their own work.** Whoever started the set, or added, edited or
+took out a change in it, cannot approve it, also when their change is gone
+again. That holds for superusers.
+
+**You approve only what you could change yourself.** Approving runs the whole
+set with your rights and undoes it, so a right you lack, or a site that is not
+yours, stops it.
+
+**Any change withdraws the approval**, and the page says so. Taking a change out
+or settling a conflict counts. So does live data that moved: when the merge
+would come out differently from what was approved, nothing is merged and the
+set goes back for a new review. The name and description can be edited freely.
+
+**Steps** on the set's page lists who submitted, approved or sent it back, when,
+and what they said.
+
+### Without approval
+
+For an emergency, **More → Merge without approval…** asks for a reason. It needs
+its own right, *merge_unapproved*, on top of *merge*. The reason goes in the
+change-log entry of every object and on the set's page, and everybody who can
+approve is told.
+
+A grant on **All object types** never carries that right, whatever else it
+lists: give it with a grant that names **Change sets**. No built-in role has it;
+superusers do.
+
+## Quiet sets
+
+When nothing happens to a set for 30 days, whoever worked on it is told once, and
+the approvers too when it waits for them. Merge it, or close it.
+
 ## Permissions
 
 | To | You need |
 | --- | --- |
 | See change sets | **view** on change sets |
 | Start one | **add** on change sets |
-| Add to it, review, merge, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
+| Add to it, review, submit, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
+| Merge | **merge** on change sets, and those same rights |
+| Approve, send back | **approve** on change sets; to approve, those same rights |
+| Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
+| Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
 
 Rights are checked when a change is added and again when it is merged, for the
 person who merges.
@@ -107,8 +174,11 @@ A grant on change sets that is limited to sites reaches your own sets and
 those with a change at one of your sites. Changes on objects you can't see are
 counted, not shown, and a set that holds any is read-only for you.
 
-A second person who must approve is not part of this yet: whoever may change a
-set may merge it.
+Of the built-in roles, Administrator merges and approves, Operator merges, and
+Read-only looks. An upgrade adds *merge* to every grant that could already change
+change sets, since a merge puts live only what its holder may save live anyway.
+It adds *approve* to the Administrator role only: give it to the people who
+should review.
 
 ## API
 
@@ -116,9 +186,12 @@ set may merge it.
 | --- | --- |
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed` |
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
-| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` |
+| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
 | `POST /api/change-sets/{id}/review/` | Review it |
-| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed. With `background: true` a large set answers `202` with a `run`. `409` with `code` `merge_failed` or `not_reviewed`, and nothing written |
+| `POST /api/change-sets/{id}/submit/` | Ask for approval |
+| `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
+| `POST /api/change-sets/{id}/send-back/` | `{comment}` |
+| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live` |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |

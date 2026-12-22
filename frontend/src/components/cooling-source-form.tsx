@@ -135,6 +135,7 @@ export function CoolingSourceForm({
         objectType: "api.coolingsource",
         endpoint: "/api/cooling-sources/",
         id: isEdit ? source.id : undefined,
+        base: source,
         payload,
       })
     },

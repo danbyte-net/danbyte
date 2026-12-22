@@ -155,6 +155,7 @@ export function PrefixListForm({
     endpoint: "/api/routing/prefix-lists/",
     queryKey: "prefix-lists",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -314,6 +315,7 @@ export function CommunityListForm({
     endpoint: "/api/routing/community-lists/",
     queryKey: "community-lists",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -460,6 +462,7 @@ export function ASPathListForm({
     endpoint: "/api/routing/as-path-lists/",
     queryKey: "as-path-lists",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })
@@ -637,6 +640,7 @@ export function RoutingPolicyForm({
     endpoint: "/api/routing/policies/",
     queryKey: "routing-policies",
     id: item?.id,
+    base: item,
     label: (v) => v.name,
     onSaved,
   })

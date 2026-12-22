@@ -13,6 +13,7 @@ import {
   useBackgroundRun,
 } from "@/components/background-run"
 import { FormCheckbox } from "@/components/forms/checkbox"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 
 /** What is to be imported: a chosen file, or text that was pasted. */
@@ -177,24 +178,36 @@ export function ImportActions({ job }: { job: Import }) {
         />
       )}
       {!done && left && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!!busy}
-          onClick={job.checkAll}
-        >
-          Check all rows
-        </Button>
+        <OutsideSet what="Imports">
+          {(blocked) => (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!busy || blocked}
+              onClick={job.checkAll}
+            >
+              Check all rows
+            </Button>
+          )}
+        </OutsideSet>
       )}
-      <Button
-        size="sm"
-        disabled={!source || !!busy || refused}
-        onClick={() =>
-          job.start(done ? (result.continue_from ?? undefined) : undefined)
-        }
-      >
-        {busy && !busy.dry_run ? "Importing…" : done ? "Continue" : "Import"}
-      </Button>
+      <OutsideSet what="Imports">
+        {(blocked) => (
+          <Button
+            size="sm"
+            disabled={!source || !!busy || refused || blocked}
+            onClick={() =>
+              job.start(done ? (result.continue_from ?? undefined) : undefined)
+            }
+          >
+            {busy && !busy.dry_run
+              ? "Importing…"
+              : done
+                ? "Continue"
+                : "Import"}
+          </Button>
+        )}
+      </OutsideSet>
     </>
   )
 }
@@ -203,12 +216,18 @@ function ImportAfterCheck({ job, id }: { job: Import; id: string }) {
   const { data } = useBackgroundRun(id)
   const refused = job.strict && !!data?.counts.failed
   return (
-    <Button
-      size="sm"
-      disabled={!!job.busy || !data || isRunActive(data) || refused}
-      onClick={() => job.start()}
-    >
-      {job.busy ? "Importing…" : "Import"}
-    </Button>
+    <OutsideSet what="Imports">
+      {(blocked) => (
+        <Button
+          size="sm"
+          disabled={
+            !!job.busy || !data || isRunActive(data) || refused || blocked
+          }
+          onClick={() => job.start()}
+        >
+          {job.busy ? "Importing…" : "Import"}
+        </Button>
+      )}
+    </OutsideSet>
   )
 }

@@ -51,6 +51,10 @@ const ACTION_ORDER: RBACAction[] = [
   "provision",
   "scan",
   "deploy",
+  "approve",
+  "merge",
+  "merge_unapproved",
+  "override_block",
 ]
 const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   view_credits: "See the service credits an agreement owes",
@@ -61,6 +65,11 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   provision: "Send an intended VM to an automation runner to be built",
   scan: "Start a discovery run that logs in to the profile's hosts",
   deploy: "Make a blueprint's objects at a site",
+  approve: "Be the second person on a change set",
+  merge: "Put a change set live",
+  merge_unapproved:
+    "Put a change set live without the approval the tenant asks for",
+  override_block: "Put a change live past a rule that blocks merging",
   reveal: "Read the referenced secret value",
   subscribe: "Opt in or out of this notification channel",
   grant_superuser:
@@ -69,7 +78,11 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
 }
 /** The registry, plus the types "*" does not reach (read locally so the
  *  shared API types stay untouched). */
-type ObjectTypesRegistry = RBACObjectTypes & { wildcard_excluded?: string[] }
+type ObjectTypesRegistry = RBACObjectTypes & {
+  wildcard_excluded?: string[]
+  /** Verbs "*" never carries: only a grant naming the type gives them. */
+  named_only?: string[]
+}
 
 export interface PermissionFormProps {
   permission?: ObjectPermission
@@ -196,7 +209,9 @@ export function PermissionForm({
     const meta = typesQuery.data?.object_types ?? []
     const set = new Set<RBACAction>(CRUD_ACTIONS)
     if (allTypes) {
-      for (const a of typesQuery.data?.actions ?? []) set.add(a)
+      const named = typesQuery.data?.named_only ?? []
+      for (const a of typesQuery.data?.actions ?? [])
+        if (!named.includes(a)) set.add(a)
     } else {
       const bySlug = new Map(meta.map((t) => [t.slug, t.actions]))
       for (const slug of objectTypes)
@@ -248,6 +263,7 @@ export function PermissionForm({
         objectType: "auth_api.objectpermission",
         endpoint: "/api/object-permissions/",
         id: isEdit ? permission!.id : undefined,
+        base: permission,
         payload,
       })
     },

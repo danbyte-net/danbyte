@@ -148,6 +148,7 @@ nav = [
     { "Spec sheets"       = "features/spec-sheets.md" },
     { "PDF reports"       = "features/reports.md" },
     { "Documents"         = "features/documents.md" },
+    { "Editing together"  = "features/editing-together.md" },
     { "Journals"          = "features/journals.md" },
     { "Change log"        = "features/change-log.md" },
     { "Object numbers (IDs)" = "features/object-numbers.md" },

@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from auth_api import rbac
 from auth_api.permissions import can_manage_deployment
 
+from .edit_version import EditVersionMixin
 from .models import OuiImport, OuiPrefix
 from .oui import OuiError, next_free_mac, parse_prefix
 from .parsers import ObjectJSONParser
@@ -134,7 +135,7 @@ class OuiRangeSerializer(serializers.ModelSerializer):
         return data
 
 
-class OuiRangeViewSet(viewsets.ModelViewSet):
+class OuiRangeViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """A tenant's custom OUI ranges. Gated on the ``macaddress`` object type:
     a range only ever annotates MACs, so the MAC permissions govern it."""
 

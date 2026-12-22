@@ -230,7 +230,7 @@ export function ApplyChangesDialog({
   const rows = run.data?.results ?? preview.data?.results ?? []
   const done = !!run.data
   const stale = rows.some((r) => r.stale)
-  const ready = rows.filter((r) => r.ok).length
+  const ready = rows.filter((r) => r.ok && !r.rules?.blocked).length
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -265,6 +265,20 @@ export function ApplyChangesDialog({
                   {r.error && (
                     <p className="text-[12px] text-destructive">{r.error}</p>
                   )}
+                  {(r.rules?.failing ?? []).slice(0, 3).map((x) => (
+                    <p
+                      key={`${x.rule_id}:${x.object}`}
+                      className="text-[12px] text-amber-700 dark:text-amber-400"
+                    >
+                      {x.object} would fail {x.rule}
+                      {x.detail && `: ${x.detail}`}
+                    </p>
+                  ))}
+                  {(r.rules?.failing.length ?? 0) > 3 && (
+                    <p className="text-[12px] text-muted-foreground">
+                      and {r.rules!.failing.length - 3} more
+                    </p>
+                  )}
                 </div>
                 {done ? (
                   <Badge variant={r.ok ? "success" : "destructive"}>
@@ -273,8 +287,20 @@ export function ApplyChangesDialog({
                 ) : r.stale ? (
                   <Badge variant="warning">Changed since</Badge>
                 ) : (
-                  <Badge variant={r.ok ? "secondary" : "destructive"}>
-                    {r.ok ? "Ready" : "Blocked"}
+                  <Badge
+                    variant={
+                      !r.ok || r.rules?.blocked
+                        ? "destructive"
+                        : r.rules?.failing.length
+                          ? "warning"
+                          : "secondary"
+                    }
+                  >
+                    {!r.ok || r.rules?.blocked
+                      ? "Blocked"
+                      : r.rules?.failing.length
+                        ? "Would fail"
+                        : "Ready"}
                   </Badge>
                 )}
               </li>

@@ -69,6 +69,7 @@ export function CircuitTypeForm({
         objectType: "api.circuittype",
         endpoint: "/api/circuit-types/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

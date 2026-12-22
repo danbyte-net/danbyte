@@ -3,6 +3,7 @@ merge (docs/features/change-sets.md). Adding a change is not here: it is the
 ordinary write with the set named in a header (:mod:`planning.collecting`)."""
 from __future__ import annotations
 
+from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
@@ -14,10 +15,13 @@ from rest_framework.response import Response
 
 from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
+from compliance import whatif
 
+from . import approval
 from . import change_set_access as access
 from . import change_sets as engine
-from .models import ChangeSet, ChangeSetState, PlannedChange, PlannedChangeKind
+from .models import ChangeSet, ChangeSetEvent, ChangeSetState, PlannedChange, PlannedChangeKind
+from .planned_changes import model_for_label
 
 
 class ChangeSetSerializer(serializers.ModelSerializer):
@@ -26,6 +30,10 @@ class ChangeSetSerializer(serializers.ModelSerializer):
         source="created_by.username", read_only=True, default=None)
     merged_by_username = serializers.CharField(
         source="merged_by.username", read_only=True, default=None)
+    submitted_by_username = serializers.CharField(
+        source="submitted_by.username", read_only=True, default=None)
+    approved_by_username = serializers.CharField(
+        source="approved_by.username", read_only=True, default=None)
     counts = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
@@ -35,10 +43,13 @@ class ChangeSetSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
-            "merged_at", "merged_by_username", "closed_at", "created_at", "updated_at",
+            "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
+            "merged_at", "merged_by_username", "merge_reason", "closed_at", "created_at",
+            "updated_at",
         ]
         read_only_fields = [
-            "state", "revision", "reviewed_at", "created_by", "merged_at", "closed_at",
+            "state", "revision", "reviewed_at", "created_by", "submitted_at", "approved_at",
+            "merged_at", "merge_reason", "closed_at",
             "created_at", "updated_at",
         ]
 
@@ -81,7 +92,7 @@ def change_row(pc, result=None) -> dict:
         "kind": pc.kind,
         "object_type": pc.object_type,
         "type_label": engine.label_of_type(pc.object_type),
-        "object_id": str(pc.object_id) if pc.object_id else None,
+        "object_id": str(engine.pk_in(model_for_label(pc.object_type), pc.object_id)),
         "name": (result or {}).get("name") or pc.title,
         "display": (result or {}).get("display") or pc.display,
         "added_by": pc.created_by.username if pc.created_by_id else None,
@@ -96,13 +107,14 @@ def change_row(pc, result=None) -> dict:
 class ChangeSetViewSet(TenantScopedViewSet):
     """Changes prepared together, reviewed, and merged in one transaction."""
 
-    queryset = ChangeSet.objects.select_related("created_by", "merged_by").order_by("-updated_at")
+    queryset = ChangeSet.objects.select_related(
+        "created_by", "merged_by", "submitted_by", "approved_by").order_by("-updated_at")
     serializer_class = ChangeSetSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
     rbac_action_map = {
         "changes": "view", "types": "view", "marks": "view", "touched": "view",
-        "review": "change",
-        "merge": "change", "close": "change", "reopen": "change", "take_out": "change",
+        "review": "change", "submit": "change", "approve": "approve",
+        "send_back": "approve", "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
         "settle": "change",
     }
     extra_query_params = ("state",)
@@ -144,7 +156,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         type and id: one request for the mark on any page."""
         sets = access.fence(
             super().get_queryset(), request.user, self._tenant_or_403()
-        ).filter(state=ChangeSetState.OPEN)
+        ).filter(state__in=ChangeSetState.live())
         return Response({"targets": access.marks(request, self._tenant_or_403(), sets)})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -155,6 +167,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         cs = self.get_object()
         rows, hidden = access.visible_changes(request, cs.tenant, cs)
         review = cs.review if cs.review_revision == cs.revision else None
+        checks = (review or {}).get("checks")
         found = {r["change"]: r for r in (review or {}).get("rows", [])}
         return Response({
             "changes": [change_row(pc, found.get(str(pc.pk))) for pc in rows],
@@ -165,7 +178,24 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "seconds": review.get("seconds"),
                 "at": cs.reviewed_at,
                 "by": cs.reviewed_by.username if cs.reviewed_by_id else None,
+                # The compliance rules it would newly fail or meet; null when
+                # there are none, or they could not be checked.
+                "rules": checks and {
+                    **whatif.read(cs.tenant, request.user, checks,
+                                  {i for pc in rows for i in engine.made_ids(pc)}
+                                  if cs.state != ChangeSetState.MERGED else frozenset()),
+                    "may_override": whatif.may_override(request.user, cs.tenant)},
             },
+            "approval": {
+                "required": approval.required(cs.tenant),
+                # Why the reader can't be the second person; "" when they can.
+                "blocked": approval.why_not(request.user, cs.tenant, cs) or (
+                    "You can't see every change in it." if hidden else ""),
+            },
+            "events": [{
+                "id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
+                "by": e.user_name, "comment": e.comment, "at": e.created_at,
+            } for e in cs.events.all()],
         })
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -177,7 +207,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         rows, _hidden = access.visible_changes(request, cs.tenant, cs)
         return Response({
             "new": {i: str(pc.pk) for pc in rows for i in engine.made_ids(pc)},
-            "edited": {str(pc.object_id): str(pc.pk) for pc in rows
+            "edited": {change_row(pc)["object_id"]: str(pc.pk) for pc in rows
                        if pc.kind != PlannedChangeKind.CREATE},
         })
 
@@ -198,59 +228,114 @@ class ChangeSetViewSet(TenantScopedViewSet):
             return _come_back(exc)
         return self.changes(request, pk=pk)
 
+    def _answer(self):
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @extend_schema(request=None)
+    @action(detail=True, methods=["post"], url_path="submit")
+    def submit(self, request, pk=None):
+        """Ask for the second person. Needs a review without problems."""
+        cs = self._whole(request)
+        approval.submit(cs.tenant, request.user, cs)
+        return self._answer()
+
+    @extend_schema(request=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        """Be the second person. ``{token}`` is the review's. The set runs as
+        the caller first, so every right it needs is theirs."""
+        cs = self._whole(request)
+        try:
+            approval.approve(cs.tenant, request.user, cs, token=self._token(request),
+                             outer=request)
+        except engine.NotReviewed:
+            return _review_again()
+        except (engine.Busy, engine.TooLong) as exc:
+            return _come_back(exc)
+        return self._answer()
+
+    @extend_schema(request=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="send-back")
+    def send_back(self, request, pk=None):
+        """``{comment}``: say what has to change. The set is open again."""
+        cs = self._whole(request)
+        body = request.data if isinstance(request.data, dict) else {}
+        approval.send_back(cs.tenant, request.user, cs, body.get("comment"))
+        return self._answer()
+
+    @staticmethod
+    def _token(request) -> str:
+        body = request.data if isinstance(request.data, dict) else {}
+        token = str(body.get("token") or "")
+        if not token:
+            raise ValidationError({"token": "Review the change set first."})
+        return token
+
     @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"], url_path="merge")
     def merge(self, request, pk=None):
         """Put every change live in one transaction, or none. ``{token}`` is
-        the review's; without a current review the answer is 409. With
-        ``background`` a large set merges as a background run: 202 and the
-        ``run``."""
+        the review's; without a current review the answer is 409, and so it is
+        when a second person must approve and nobody has. ``{reason}`` merges
+        without one, for whoever holds ``merge_unapproved``.
+
+        A compliance rule set to block that would newly fail answers 409 with
+        ``code`` ``rule_blocked``; ``{past_rule}``, a reason, goes past it for
+        whoever holds ``override_block`` on compliance rules.
+
+        With ``background`` a large set merges as a background run: 202 and
+        the ``run``."""
         cs = self._whole(request)
-        token = str((request.data or {}).get("token") or "")
-        if not token:
-            raise ValidationError({"token": "Review the change set before merging it."})
+        token = self._token(request)
+        why = {"unapproved": request.data.get("reason"),
+               "past_rule": request.data.get("past_rule")}
         if truthy(request.data.get("background")):
             from . import merge_runs
 
             if merge_runs.is_large(cs):
-                return _run_response(lambda: merge_runs.start(request, cs, token))
+                return _run_response(lambda: merge_runs.start(request, cs, token, why))
         try:
-            report = engine.merge(cs.tenant, request.user, cs, token=token, outer=request)
-        except (engine.NotReviewed, engine.Busy, engine.TooLong) as exc:
-            detail, code = merge_problem(exc=exc)
+            report = engine.merge(
+                cs.tenant, request.user, cs, token=token, outer=request, **why)
+        except NOT_MERGED as exc:
+            detail, code = merge_problem(cs.tenant, request.user, exc=exc)
             return Response({"detail": detail, "code": code}, status=409)
         if not report["merged"]:
-            detail, code = merge_problem(report=report)
+            detail, code = merge_problem(cs.tenant, request.user, report=report)
             return Response({"detail": detail, "code": code}, status=409)
-        return Response(self.get_serializer(self.get_object()).data)
+        return self._answer()
 
+    @transaction.atomic
     def _set_state(self, request, frm, to):
         cs = self._whole(request)
-        done = ChangeSet.objects.filter(pk=cs.pk, state=frm).exists()
-        if not done:
+        cs = ChangeSet.objects.select_for_update().get(pk=cs.pk)
+        if cs.state not in frm:
             raise ValidationError(f"{cs.name} is {cs.get_state_display().lower()}.")
-        cs = ChangeSet.objects.get(pk=cs.pk)
+        approval.clear(cs)
         cs.state = to
-        cs.closed_at = timezone.now() if to == ChangeSetState.CLOSED else None
-        cs.save(update_fields=["state", "closed_at", "updated_at"])
-        return Response(self.get_serializer(self.get_object()).data)
+        closed = to == ChangeSetState.CLOSED
+        cs.closed_at = timezone.now() if closed else None
+        cs.save(update_fields=[*approval.CLEARED, "closed_at"])
+        kinds = ChangeSetEvent.Kind
+        approval.note(cs, kinds.CLOSED if closed else kinds.REOPENED, request.user)
+        return self._answer()
 
     @extend_schema(request=None)
     @action(detail=True, methods=["post"], url_path="close")
     def close(self, request, pk=None):
         """Put the set away without merging it."""
-        return self._set_state(request, ChangeSetState.OPEN, ChangeSetState.CLOSED)
+        return self._set_state(request, ChangeSetState.live(), ChangeSetState.CLOSED)
 
     @extend_schema(request=None)
     @action(detail=True, methods=["post"], url_path="reopen")
     def reopen(self, request, pk=None):
-        return self._set_state(request, ChangeSetState.CLOSED, ChangeSetState.OPEN)
+        return self._set_state(request, [ChangeSetState.CLOSED], ChangeSetState.OPEN)
 
     @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"], url_path=r"changes/(?P<change>[0-9a-f-]{36})/remove")
     def take_out(self, request, pk=None, change=None):
         """Take one change out of the set."""
-        engine.take_out(self._whole(request), change)
+        engine.take_out(self._whole(request), change, request.user)
         return self.changes(request, pk=pk)
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
@@ -259,24 +344,46 @@ class ChangeSetViewSet(TenantScopedViewSet):
         """``{field, keep}``: keep the set's value (``mine``) or the live one
         (``live``) for one field of an edit."""
         body = request.data if isinstance(request.data, dict) else {}
-        engine.settle(self._whole(request), change, body.get("field"), body.get("keep"))
+        engine.settle(self._whole(request), change, body.get("field"), body.get("keep"),
+                      request.user)
         return self.changes(request, pk=pk)
 
 
+def _review_again() -> Response:
+    return _come_back(engine.NotReviewed())
+
+
 def _come_back(exc) -> Response:
-    detail, code = merge_problem(exc=exc)
+    detail, code = merge_problem(None, None, exc=exc)
     return Response({"detail": detail, "code": code}, status=409)
 
 
-def merge_problem(*, exc=None, report=None, seconds=engine.RUN_SECONDS) -> tuple[str, str]:
-    """``(what to tell, code)`` for a merge that put nothing live."""
-    if isinstance(exc, engine.NotReviewed):
-        return "Something changed since the review. Review it again.", "not_reviewed"
+#: What keeps a set from going live without being anybody's mistake.
+NOT_MERGED = (whatif.Blocked, engine.NotReviewed, engine.NotApproved,
+              engine.ApprovalOutdated, engine.Busy, engine.TooLong)
+
+_WHY_NOT = {
+    engine.NotReviewed: ("Something changed since the review. Review it again.", "not_reviewed"),
+    engine.NotApproved: ("A second person must approve this change set first.", "not_approved"),
+    engine.ApprovalOutdated: (
+        "Live data changed, so this comes out differently from what was approved. "
+        "Nothing was merged. Review and submit it again.", "approval_outdated"),
+    engine.Busy: ("Somebody else is saving one of these objects right now. Try again.", "busy"),
+}
+
+
+def merge_problem(tenant, user, *, exc=None, report=None,
+                  seconds=None) -> tuple[str, str]:
+    """``(what to tell, code)`` for a merge that put nothing live: one of
+    :data:`NOT_MERGED`, or the report of a set that has problems."""
+    if isinstance(exc, whatif.Blocked):
+        return ("Nothing was merged. " + whatif.summary(tenant, user, exc.found, exc.new),
+                "rule_blocked")
     if isinstance(exc, engine.TooLong):
-        return (f"This took more than {seconds} seconds, so it was undone. "
-                "Split it into smaller change sets.", "too_long")
+        return (f"This took more than {seconds or engine.RUN_SECONDS} seconds, so it was "
+                "undone. Split it into smaller change sets.", "too_long")
     if exc is not None:
-        return ("Somebody else is saving one of these objects right now. Try again.", "busy")
+        return _WHY_NOT[type(exc)]
     waiting = report["counts"]["waiting"]
     n = report["counts"]["problems"] - waiting
     return "Nothing was merged. " + (

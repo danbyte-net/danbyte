@@ -315,15 +315,20 @@ class PlannedChangeKind(models.TextChoices):
 
 
 class ChangeSetState(models.TextChoices):
-    """Where a change set is. Changes are added and taken out only while it is
-    open. Submitted and approved are for the second person who has to agree;
-    nothing sets them yet."""
+    """Where a change set is. Submitted and approved are for the second person a
+    tenant may ask for (:mod:`planning.approval`); any change to the set takes
+    it back to open."""
 
     OPEN = "open", "Open"
     SUBMITTED = "submitted", "Waiting for approval"
     APPROVED = "approved", "Approved"
     MERGED = "merged", "Merged"
     CLOSED = "closed", "Closed"
+
+    @classmethod
+    def live(cls) -> tuple[str, ...]:
+        """The states of a set still being worked on: it takes changes."""
+        return (cls.OPEN, cls.SUBMITTED, cls.APPROVED)
 
 
 class ChangeSet(TimestampedModel):
@@ -367,7 +372,30 @@ class ChangeSet(TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
         blank=True, related_name="+",
     )
+    # Why it went live without the second person the tenant asks for.
+    merge_reason = models.CharField(
+        max_length=500, blank=True, default="", db_default="")
     closed_at = models.DateTimeField(null=True, blank=True)
+
+    # Everybody who added, edited or took out a change: none of them may
+    # approve. Kept when their change is gone again.
+    editors = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    # The outcome that was approved (the review's token): a merge that comes
+    # out any other way needs approval again.
+    approved_token = models.CharField(
+        max_length=40, blank=True, default="", db_default="")
+    # When its people were last told that nothing happens to it.
+    reminded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-updated_at"]
@@ -381,6 +409,40 @@ class ChangeSet(TimestampedModel):
     def changes(self):
         """Its changes, in the order they were added."""
         return PlannedChange.in_sets.filter(change_set=self).order_by("position", "created_at")
+
+
+class ChangeSetEvent(models.Model):
+    """What happened to a change set on its way: submitted, approved, sent back
+    with a comment. Written with the state it leads to and never edited."""
+
+    class Kind(models.TextChoices):
+        SUBMITTED = "submitted", "Submitted"
+        APPROVED = "approved", "Approved"
+        SENT_BACK = "sent_back", "Sent back"
+        WITHDRAWN = "withdrawn", "Approval withdrawn"
+        MERGED = "merged", "Merged"
+        MERGED_UNAPPROVED = "merged_unapproved", "Merged without approval"
+        PAST_RULE = "past_rule", "Past a blocking rule"
+        CLOSED = "closed", "Closed"
+        REOPENED = "reopened", "Reopened"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    change_set = models.ForeignKey(ChangeSet, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="+",
+    )
+    # The name as it was, for when the account is gone.
+    user_name = models.CharField(max_length=255, blank=True, default="")
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.change_set_id}: {self.kind}"
 
 
 class _OnTasks(models.Manager):

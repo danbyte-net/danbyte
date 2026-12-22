@@ -9,6 +9,7 @@ import {
   ImportOutcome,
   useImport,
 } from "@/components/import-steps"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -110,9 +111,16 @@ export function useTableIO({
       {meta.can_import && (
         <>
           {meta.can_export && <DropdownMenuSeparator />}
-          <DropdownMenuItem onSelect={() => setImporting(true)}>
-            <Upload className="h-3.5 w-3.5" /> Import…
-          </DropdownMenuItem>
+          <OutsideSet what="Imports" className="block [&>*]:w-full">
+            {(blocked) => (
+              <DropdownMenuItem
+                disabled={blocked}
+                onSelect={() => setImporting(true)}
+              >
+                <Upload className="h-3.5 w-3.5" /> Import…
+              </DropdownMenuItem>
+            )}
+          </OutsideSet>
         </>
       )}
     </>

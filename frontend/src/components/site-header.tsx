@@ -5,7 +5,10 @@ import { SearchPalette } from "@/components/search-palette"
 import { BookmarkButton } from "@/components/bookmark-button"
 import { NotificationBell } from "@/components/notification-bell"
 import { DocsButton } from "@/components/docs-button"
-import { ChangeSetButton } from "@/components/change-sets/change-set-button"
+import {
+  ChangeSetButton,
+  ChangeSetChip,
+} from "@/components/change-sets/change-set-button"
 import { ChatButton } from "@/components/chat/chat-button"
 import { UpdateBadge } from "@/components/update-badge"
 import { UpgradeNotesBadge } from "@/components/upgrade-notes-badge"
@@ -30,7 +33,7 @@ interface Crumb {
 }
 
 export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
-  const present = usePresentUsers()
+  const here = usePresentUsers()
   const { brandName } = useMe()
   const { site } = useWorkingSite()
   return (
@@ -102,15 +105,16 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
             <UpgradeNotesBadge />
           </div>
         </div>
-        {present.length > 0 && (
+        {(here.present.length > 0 || !!here.others?.count) && (
           <div className="flex shrink-0 items-center gap-2">
-            <PresenceBar present={present} />
+            <PresenceBar here={here} />
             <Separator
               orientation="vertical"
               className="data-vertical:h-4 data-vertical:self-center"
             />
           </div>
         )}
+        <ChangeSetChip />
         <SearchPalette />
         <ChangeSetButton />
         <DocsButton />

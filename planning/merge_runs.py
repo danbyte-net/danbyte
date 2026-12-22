@@ -23,10 +23,12 @@ def is_large(cs) -> bool:
     return cs.changes().count() > LARGE or (review.get("seconds") or 0) > SLOW_REVIEW
 
 
-def start(request, cs, token):
+def start(request, cs, token, why):
+    """``why``: the reasons given to go without approval or past a rule."""
     return create(
         request, cs.tenant, kind="merge", title=cs.name, object_type="changeset",
-        params={"change_set": str(cs.pk), "token": token}, total=cs.changes().count())
+        params={"change_set": str(cs.pk), "token": token, "why": why},
+        total=cs.changes().count())
 
 
 class MergeRun(Handler):
@@ -36,7 +38,7 @@ class MergeRun(Handler):
     one_transaction = True
 
     def whole(self, run, opened, request, tenant, beat):
-        from .change_set_api import ChangeSetViewSet, merge_problem
+        from .change_set_api import NOT_MERGED, ChangeSetViewSet, merge_problem
 
         pk = run.params["change_set"]
         cs = ChangeSet.objects.filter(pk=pk, tenant=tenant).first()
@@ -53,15 +55,17 @@ class MergeRun(Handler):
             view.check_permissions(request)
             cs = view._whole(request)
             report = engine.merge(tenant, request.user, cs, token=run.params["token"],
-                                  outer=request, seconds=MERGE_SECONDS, tick=beat)
-        except (engine.NotReviewed, engine.Busy, engine.TooLong) as exc:
-            raise Stop(merge_problem(exc=exc, seconds=MERGE_SECONDS)[0]) from None
+                                  outer=request, seconds=MERGE_SECONDS, tick=beat,
+                                  **run.params["why"])
+        except NOT_MERGED as exc:
+            raise Stop(merge_problem(
+                tenant, request.user, exc=exc, seconds=MERGE_SECONDS)[0]) from None
         except APIException as exc:
             from api.io import _flat
 
             raise Stop(" ".join(_flat(exc.detail))) from None
         if not report["merged"]:
-            raise Stop(merge_problem(report=report)[0])
+            raise Stop(merge_problem(tenant, request.user, report=report)[0])
         run.done = run.total
         run.counts = {"merged": run.total}
 

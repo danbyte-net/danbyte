@@ -83,6 +83,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_task_comments": True,  # Comment on a task you're involved in.
     "notify_task_mentions": True,  # You were @named in a comment.
     "notify_task_due":      True,  # The daily "your work" reminder.
+    "notify_change_sets":   True,  # A change set waits for you, or was answered.
     "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──

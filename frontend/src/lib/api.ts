@@ -49,6 +49,40 @@ export class ApiError extends Error {
   }
 }
 
+// ── Versions of what was read (#579) ───────────────────────────────────
+// The server versions every single object with an ETag. It is kept beside the
+// parsed body, so whatever a form was filled from can say which version that
+// was. Only the object itself carries it: a copy has none.
+const versions = new WeakMap<object, string>()
+/** Versions this tab's own writes left behind: no news to it. */
+const written = new Set<string>()
+
+/** The version `data` was read at, or null when it has none (a list row). */
+export function versionOf(data: unknown): string | null {
+  return typeof data === "object" && data !== null
+    ? (versions.get(data) ?? null)
+    : null
+}
+
+export function setVersion(data: unknown, version: string | null): void {
+  if (typeof data === "object" && data !== null && version)
+    // Compression turns the tag into a weak one; it is the same version.
+    versions.set(data, version.replace(/^W\//, ""))
+}
+
+export function wroteVersion(version: string): boolean {
+  return written.has(version)
+}
+
+function keepVersion(res: Response, data: unknown, isWrite: boolean): void {
+  const tag = (res.headers as Headers | undefined)?.get("ETag")
+  if (!tag) return
+  setVersion(data, tag)
+  if (!isWrite) return
+  written.add(tag.replace(/^W\//, ""))
+  if (written.size > 50) written.delete(written.values().next().value!)
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await apiStatus<T>(path, init)).data
 }
@@ -99,6 +133,7 @@ export async function apiStatus<T>(
   }
   if (res.status === 204) return { data: undefined as T, status: res.status }
   const data = (await res.json()) as T
+  keepVersion(res, data, !!isMutation)
   noteAnswer(res.status, data)
   return { data, status: res.status }
 }
@@ -645,6 +680,10 @@ export type RBACAction =
   | "provision"
   | "scan"
   | "deploy"
+  | "approve"
+  | "merge"
+  | "merge_unapproved"
+  | "override_block"
 
 export interface RBACUser {
   id: number
@@ -11444,6 +11483,8 @@ export interface ComplianceRule {
   count_members?: boolean
   /** When a connection check last ran. */
   checked_at?: string | null
+  /** A change set that would newly fail it is not merged. */
+  blocks?: boolean
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -12506,6 +12547,7 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  change_sets_need_approval?: boolean
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -13000,8 +13042,14 @@ export interface ChangeSet {
   reviewed_at: string | null
   created_by: number | null
   created_by_username: string | null
+  submitted_at: string | null
+  submitted_by_username: string | null
+  approved_at: string | null
+  approved_by_username: string | null
   merged_at: string | null
   merged_by_username: string | null
+  /** Why it was merged without the approval the tenant asks for. */
+  merge_reason: string
   closed_at: string | null
   created_at: string
   updated_at: string
@@ -13033,6 +13081,38 @@ export interface ChangeSetChange {
   also: { label: string; count: number }[]
 }
 
+/** One compliance rule and one object a change would move
+ * (compliance/whatif.py). */
+export interface RuleCheckRow {
+  rule_id: string
+  rule: string
+  severity: ComplianceSeverity
+  /** The rule stops a merge. */
+  blocks: boolean
+  object_type: string
+  /** Null when the reader may not view it. */
+  object_id: string | null
+  object: string
+  /** False for an object the change makes. */
+  live: boolean
+  detail: string
+}
+
+/** What a change would do to the compliance rules, before it is live. */
+export interface RuleChecks {
+  failing: RuleCheckRow[]
+  /** Could be told before, and no longer. */
+  unsure: RuleCheckRow[]
+  fixed: RuleCheckRow[]
+  /** How many of `failing` stop the merge. */
+  blocked: number
+  hidden: number
+  /** Blocking rules that could not be judged. */
+  skipped: { rule: string; reason: string }[]
+  partial: boolean
+  may_override?: boolean
+}
+
 export interface ChangeSetChanges {
   changes: ChangeSetChange[]
   /** Changes on objects the reader can't see. */
@@ -13045,7 +13125,34 @@ export interface ChangeSetChanges {
     seconds: number | null
     at: string
     by: string | null
+    /** Compliance rules it would move; null when there are none. */
+    rules?: RuleChecks | null
   } | null
+  approval: {
+    /** The tenant asks for a second person. */
+    required: boolean
+    /** Why the reader can't be that person; "" when they can. */
+    blocked: string
+  }
+  events: ChangeSetEvent[]
+}
+
+export interface ChangeSetEvent {
+  id: string
+  kind:
+    | "submitted"
+    | "approved"
+    | "sent_back"
+    | "withdrawn"
+    | "merged"
+    | "merged_unapproved"
+    | "past_rule"
+    | "closed"
+    | "reopened"
+  label: string
+  by: string
+  comment: string
+  at: string
 }
 
 /** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */
@@ -13132,6 +13239,8 @@ export interface ApplyManyRow {
   object_type?: string
   object_id?: string | null
   display?: PlanningChangeLine[]
+  /** Preview: the compliance rules it would move; null when not checked. */
+  rules?: RuleChecks | null
 }
 
 /** A candidate task assignee, from /api/planning/assignable-users/. Gated on
@@ -14904,6 +15013,69 @@ export interface PresentUser {
   mode: PresenceMode
   since: number | null
   avatar?: UserAvatarInfo | null
+}
+
+/** Who else is on an object. `others` counts the people this reader may not
+ * see; the server says nothing else about them. */
+export interface PresencePayload {
+  present: PresentUser[]
+  others?: { count: number; editing: number }
+  /** The last save made while somebody else had the object open. */
+  saved?: {
+    at: number
+    version: string
+    you: boolean
+    by: { id: number; name: string; avatar?: UserAvatarInfo | null } | null
+  } | null
+}
+
+/** Who made a change: a person this reader may see, or `hidden`. */
+export type ChangeAuthor =
+  | {
+      id: number
+      name: string
+      avatar?: UserAvatarInfo | null
+      you: boolean
+      hidden?: undefined
+    }
+  | { hidden: true }
+
+export interface EditConflictField {
+  field: string
+  label: string
+  changed: "yours" | "theirs" | "both"
+  sent: boolean
+  /** Written by a sync or a check, not by a person. */
+  automatic?: boolean
+  changed_by?: ChangeAuthor | null
+  changed_at?: string | null
+  yours?: string
+  theirs?: string
+  /** The custom fields each side set, by name. */
+  yours_parts?: string[]
+  theirs_parts?: string[]
+  /** Tags, links and custom fields: both people's changes in one value. */
+  merged?: unknown
+  /** Custom fields both set to different values. */
+  items?: {
+    key: string
+    label: string
+    yours: string
+    theirs: string
+    theirs_value: unknown
+  }[]
+}
+
+/** The body of a 412: the object changed since the version that was sent. */
+export interface EditConflictBody {
+  detail: string
+  code: "edit_conflict"
+  changed_by: ChangeAuthor | null
+  changed_at: string | null
+  comparable: boolean
+  version: string
+  fields: EditConflictField[]
+  current: Record<string, unknown>
 }
 
 // ---- Background jobs (RQ queue admin) -------------------------------------

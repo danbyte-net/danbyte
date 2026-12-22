@@ -21,6 +21,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         with record_run("task_reminders", "Task reminders") as run:
             from deliveries.notify import tell_late
+            from planning.approval import tell_quiet
             from planning.notifications import send_due_reminders, tell_late_changes
 
             # Late deliveries are told once, then listed in the daily mail.
@@ -32,6 +33,10 @@ class Command(BaseCommand):
             if late_changes:
                 run.note(f"told about {late_changes} late planned changes",
                          count=late_changes)
+            # And change sets nobody touched for a month, to their people.
+            quiet = tell_quiet()
+            if quiet:
+                run.note(f"told about {quiet} quiet change sets", count=quiet)
             sent = send_due_reminders()
             if sent:
                 run.note(f"sent {sent} reminder(s)", count=sent)

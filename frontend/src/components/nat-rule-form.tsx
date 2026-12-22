@@ -20,6 +20,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /**
@@ -62,6 +63,7 @@ export function NATRuleForm({
 }) {
   const isEdit = !!rule
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(rule, "/api/nat-rules/")
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(rule?.name ?? "")
@@ -122,6 +124,7 @@ export function NATRuleForm({
         objectType: "api.natrule",
         endpoint: "/api/nat-rules/",
         id: isEdit ? rule.id : undefined,
+        base: opened,
         payload: {
           name: name.trim(),
           kind,

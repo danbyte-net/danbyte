@@ -447,6 +447,7 @@ export function IpForm({ ip, initial, clone, onSaved, onCancel }: IpFormProps) {
         objectType: "api.ipaddress",
         endpoint: "/api/ips/",
         id: isEdit ? ip!.id : undefined,
+        base: ip,
         payload,
       })
       await scanExempt.commit()
