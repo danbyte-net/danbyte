@@ -12,6 +12,10 @@ import { openingScope } from "@/lib/settings-catalog"
 import { FormCheckbox } from "@/components/forms"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import {
+  PeopleVisibilityField,
+  peopleVisibilityLabel,
+} from "@/components/settings/people-visibility"
 import { SeparationDeploymentCards } from "@/components/settings/separation-deployment"
 import {
   SettingsCard,
@@ -132,7 +136,8 @@ function TenantSeparation() {
           summary: (
             <span>
               Enhanced separation {dep.enhanced_site_separation ? "on" : "off"}{" "}
-              · site-managed settings {dep.allow_site_settings ? "on" : "off"}
+              · site-managed settings {dep.allow_site_settings ? "on" : "off"} ·
+              names: {peopleVisibilityLabel(dep.people_visibility)}
             </span>
           ),
         }}
@@ -141,12 +146,14 @@ function TenantSeparation() {
             override_separation: form.override_separation,
             enhanced_site_separation: form.enhanced_site_separation,
             allow_site_settings: form.allow_site_settings,
+            people_visibility: form.people_visibility,
           })
         }
         dirty={
           form.override_separation !== server.override_separation ||
           form.enhanced_site_separation !== server.enhanced_site_separation ||
-          form.allow_site_settings !== server.allow_site_settings
+          form.allow_site_settings !== server.allow_site_settings ||
+          form.people_visibility !== server.people_visibility
         }
         saving={save.isPending}
         saveLabel="Save separation"
@@ -162,6 +169,10 @@ function TenantSeparation() {
           checked={form.allow_site_settings}
           onChange={(v) => set("allow_site_settings", v)}
           hint="Site editors (and holders of a sitesettings grant) get the This site scope on Settings → Email."
+        />
+        <PeopleVisibilityField
+          value={form.people_visibility}
+          onChange={(v) => set("people_visibility", v)}
         />
       </SettingsCard>
 

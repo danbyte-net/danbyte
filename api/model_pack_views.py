@@ -14,13 +14,15 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from auth_api.people_scope import current as people_now
+
 from . import model_pack_install as mpi
 from .models import ModelPack
 from .pagination import StandardResultsSetPagination
 
 
 def _user(u) -> str | None:
-    return u.get_username() if u is not None else None
+    return people_now().username(u)
 
 
 class ModelPackSerializer(serializers.ModelSerializer):

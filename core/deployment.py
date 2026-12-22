@@ -150,6 +150,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "map_vector_attribution",
             "map_label_language",
             "enhanced_site_separation",
+            "people_visibility",
             "allow_site_settings",
             "allow_site_editor_delegation",
             "config_drift_enabled",

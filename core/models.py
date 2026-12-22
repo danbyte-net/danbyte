@@ -650,6 +650,16 @@ class DeploymentSettings(TimestampedModel):
         "sitesettings grant) may manage their own site's settings - e.g. "
         "email delivery.",
     )
+    PEOPLE_VISIBILITY_CHOICES = [
+        ("tenant", "Everyone in the tenant"),
+        ("site", "Only people who share a site"),
+    ]
+    people_visibility = models.CharField(
+        max_length=8, choices=PEOPLE_VISIBILITY_CHOICES, default="tenant", db_default="tenant",
+        help_text="Whose names people see. With `site`, a person whose access "
+        "is limited to sites sees the names of the people at those sites, of "
+        "those with access to the whole tenant and of those they work with.",
+    )
 
     # ─── sharing & delegation (opt-in, off by default) ───────────────────
     allow_site_editor_delegation = models.BooleanField(
@@ -1277,6 +1287,10 @@ class TenantSettings(TimestampedModel):
     override_separation = models.BooleanField(default=False)
     enhanced_site_separation = models.BooleanField(default=False)
     allow_site_settings = models.BooleanField(default=False)
+    people_visibility = models.CharField(
+        max_length=8, choices=DeploymentSettings.PEOPLE_VISIBILITY_CHOICES,
+        default="tenant", db_default="tenant",
+    )
 
     # ─── sharing & delegation (mirrors DeploymentSettings) ─────────────────
     allow_site_editor_delegation = models.BooleanField(default=False)

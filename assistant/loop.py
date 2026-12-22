@@ -23,6 +23,7 @@ from agents import redact
 from agents import tools as tool_registry
 from agents.dispatch import ToolError
 from agents.models import AgentCall, AgentSettings
+from auth_api.people_scope import answering
 
 from . import providers
 
@@ -361,7 +362,7 @@ def run_tool(ctx, name: str, arguments: dict) -> tuple[str, int, str, dict | Non
         return message, 0, message, None
     started = time.monotonic()
     try:
-        with acting_as(ctx.user):
+        with acting_as(ctx.user), answering(ctx.user, ctx.tenant):
             payload = tool.run(ctx, **arguments)
     except ToolError as exc:
         _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=str(exc))

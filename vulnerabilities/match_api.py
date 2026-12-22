@@ -42,6 +42,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api import rbac, working_site
+from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
 from . import list_api, versions
@@ -331,7 +332,7 @@ def exception_brief(e) -> dict | None:
         "status": e.status,
         "scope": e.scope,
         "expires_on": e.expires_on,
-        "owner_name": e.owner_name,
+        "owner_name": people_now().stored(e.owner_name, e.owner_id),
     }
 
 

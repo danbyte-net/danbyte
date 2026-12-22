@@ -299,6 +299,66 @@ someone else's render, so export (config) templates are not local.
     tag of the same site, a tenant-wide tag or a global one
     ([details](../features/tags-and-custom-fields.md#unique-names)).
 
+## Names of colleagues
+
+**Settings → Separation → Site separation → Names people see** decides whose
+names a person gets. It works with separation on or off, as the install-wide
+default or for one tenant.
+
+- **Everyone in the tenant** (the default).
+- **Only people who share a site.** Local IT sees the people who have rights at
+  one of their own sites. Everyone else is **Another user** with a grey icon:
+  no name, picture, address or id, on the page or in the API.
+
+With the second choice, these people still see **every** name:
+
+- superusers and administrators;
+- anyone with rights in the whole tenant: a permission without a site limit on
+  something that belongs to a site, such as devices or prefixes. This is what
+  head office has;
+- anyone who may **view users**. To let one person or a group of local IT see
+  all names, give them a permission with *view* on *Users*. It also lets them
+  open the users list, with addresses.
+
+And everybody sees the names of:
+
+- themselves, and the people with rights in the whole tenant, so local IT knows
+  who at head office to ask;
+- the people they work with. That is everyone on a **task** you made or are
+  assigned to, on a **change set** you made or worked on (who submitted,
+  approved, reviewed, merged and undid it too), and the sender, the responsible
+  person and whoever closed a **delivery** you are part of. Somebody you work
+  with is named everywhere, not only on that task;
+- the **contacts** assigned to one of their sites.
+
+A person who has no rights at any site, and none in the whole tenant, shares a
+site with nobody. They see the names above, and local IT sees them as Another
+user. Rights through a group count like rights of your own.
+
+What to expect:
+
+- Pickers, mentions and search offer only the people you see. To put somebody
+  from another site on a task, ask somebody who sees them.
+- Filtering, sorting or searching by a name you do not see finds nothing, as if
+  the person did not exist. Counts of rows stay right.
+- A hidden person on a task, a planned change, a delivery or an agreement stays
+  on it when you save. An import leaves cells that say *Another user* alone.
+- The [change log](../features/change-log.md) keeps every name. Administrators
+  and head office read it whole.
+- A picture is refused to somebody who may not see its person, also by its
+  address.
+- A name kept without an account (somebody whose account was deleted) reads
+  Another user for local IT.
+
+Not covered, because Danbyte cannot know who is meant or who reads it:
+
+- text people type: a name in a note, a description or a contact that is not
+  linked to an account. A mention (`@name`) is covered;
+- messages to a shared channel or mailbox and [webhooks](../features/webhooks.md).
+  The alert messages and the daily digest leave names out when this is on;
+- a person picked in a custom field reads Another user, but the API gives the
+  field's value, a number.
+
 ## Rollout notes
 
 - The tenant override is its own group - overriding separation does **not**

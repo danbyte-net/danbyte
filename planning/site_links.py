@@ -29,6 +29,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 
 from .models import PlannedChange, PlannedChangeKind, PlannedChangeState
 
@@ -316,7 +317,7 @@ def link_info(pc, user) -> dict | None:
         "far_site": {"id": str(pc.far_site_id), "name": names.get(pc.far_site_id, "")},
         "can_accept": open_ and _plan_reach(user, pc.tenant, pc.far_site_id, "change"),
         "can_withdraw": open_ and _plan_reach(user, pc.tenant, pc.object_site_id, "change"),
-        "rejected_by": pc.rejected_by.username if pc.rejected_by_id else None,
+        "rejected_by": people_now().username(pc.rejected_by),
         "reject_reason": pc.reject_reason,
     }
 

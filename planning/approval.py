@@ -307,7 +307,7 @@ def _send(users, cs, actor, kind, title, body) -> None:
     for user in users:
         if (user.email or "").strip() and user_prefs.get(user, "notify_change_sets"):
             ek.send_html_email(title, [user.email], html_body=page,
-                               text_body="\n".join(text), tenant=cs.tenant)
+                               text_body="\n".join(text), tenant=cs.tenant, reader=user)
 
 
 def tell_quiet(now=None) -> int:

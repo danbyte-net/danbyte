@@ -29,6 +29,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import UniqueConstraint
 
 from auth_api.object_types import model_for, registry_payload, slug_for_model
+from auth_api.people_scope import ANOTHER, NAME_COLUMN
+from auth_api.people_scope import current as people_now
 from core import batch_memo
 from core.models import CustomFieldsMixin, TaggableMixin, Tag
 from core.tags import TAGS, find_visible_tag, tags_of
@@ -465,6 +467,8 @@ class ModelIOHandler:
         return self._name_for(obj, rel, f, refs)
 
     def _name_for(self, obj, rel, f, refs=None) -> str:
+        if people_now().hides(rel):
+            return ANOTHER
         key = self._readable(rel, f)
         if key is None:
             return str(rel.pk)
@@ -551,10 +555,12 @@ class ModelIOHandler:
         val = getattr(obj, f.attname, None)
         if val is None or val == "":
             return ""
+        if NAME_COLUMN.match(f.name):
+            return people_now().stored(val)
         if f.get_internal_type() == "JSONField" or isinstance(val, (list, dict)):
             # An empty list stays "[]": a blank cell would read back as
             # something else (#354).
-            return json.dumps(val)
+            return json.dumps(people_now().data(val))
         return str(val)
 
     def _display(self, f, value) -> str:
@@ -596,7 +602,9 @@ class ModelIOHandler:
         if visibility is not None:
             for name, value in visibility.masked_fields(obj).items():
                 if name in row:
-                    row[name] = "" if value is None else str(value)
+                    row[name] = ("" if value is None
+                                 else json.dumps(value) if isinstance(value, dict | list)
+                                 else str(value))
         return {c: row.get(c, "") for c in (columns or self.column_names())}
 
     # ── import ────────────────────────────────────────────────────────────
@@ -684,6 +692,7 @@ class ModelIOHandler:
         rest are export-only. With a ``request`` the validated serializer is
         kept on the object, and :meth:`commit` saves through the viewset's
         own create/update hooks (#364, #365)."""
+        row = self._without_hidden_people(row)
         if existing is None:
             obj = self.new_object(tenant)
             action = "create"
@@ -766,6 +775,23 @@ class ModelIOHandler:
                     format_tag_cell(self._display_name(o, name) for o in side)
                     for side in (getattr(existing, name).all(), objs)]
         return obj, action, changes, tag_names
+
+    def _without_hidden_people(self, row) -> dict:
+        """The row without the cells an export wrote "Another user" in: who
+        that is stays as it is."""
+        out = {}
+        for col, raw in row.items():
+            key = (col or "").strip()
+            f = self._fields.get(key) or self._lists.get(key)
+            person = f is not None and (
+                f.related_model._meta.label_lower in ("auth.user", "api.contact")
+                if f.is_relation
+                else bool(NAME_COLUMN.match(key)))
+            if person and any(v.strip().lower() == ANOTHER.lower()
+                              for v in _split_list(raw) if isinstance(v, str)):
+                continue
+            out[col] = raw
+        return out
 
     def _display_name(self, rel, name) -> str:
         return self._readable(rel, self._lists[name]) or str(rel.pk)

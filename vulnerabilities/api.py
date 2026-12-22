@@ -23,6 +23,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_deployment
 from core.stored_secret import require_again
 
@@ -53,7 +54,7 @@ def run_dict(run: SyncRun | None) -> dict | None:
         "status": run.status,
         "started_at": run.started_at,
         "finished_at": run.finished_at,
-        "started_by": run.started_by.get_username() if run.started_by_id else None,
+        "started_by": people_now().username(run.started_by),
         "plan": run.plan,
         "counts": run.counts,
         "error": run.error,

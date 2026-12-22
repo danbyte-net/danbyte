@@ -12,12 +12,26 @@ export function ContactName({
   userBadge = false,
   children,
 }: {
-  contact: { id: string; name: string; user?: ContactUser | null }
+  contact: {
+    id: string
+    name: string
+    user?: ContactUser | null
+    hidden?: boolean
+  }
   userBadge?: boolean
   /** Trailing marks inside the same row (a planned-change marker). */
   children?: React.ReactNode
 }) {
   const user = contact.user
+  if (contact.hidden) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <UserAvatar name={contact.name} size="xs" />
+        <span className="truncate">{contact.name}</span>
+        {children}
+      </span>
+    )
+  }
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       {user && (

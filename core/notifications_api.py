@@ -11,6 +11,8 @@ from rest_framework import permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from auth_api.people_scope import current as people_now
+
 from .models import Notification
 
 
@@ -20,10 +22,10 @@ def _payload(user):
         {
             "id": str(n.id),
             "kind": n.kind,
-            "title": n.title,
-            "body": n.body,
+            "title": people_now().scrub(n.title),
+            "body": people_now().scrub(n.body),
             "url": n.url,
-            "actor_name": n.actor_name,
+            "actor_name": people_now().stored(n.actor_name),
             "read_at": n.read_at.isoformat() if n.read_at else None,
             "created_at": n.created_at.isoformat(),
         }

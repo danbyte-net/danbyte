@@ -366,7 +366,11 @@ export function SlaAgreementForm({
                       value: c.id,
                       label: c.name,
                     }))}
-                    placeholder="Pick a contact"
+                    placeholder={
+                      a?.customer_detail?.hidden
+                        ? a.customer_detail.name
+                        : "Pick a contact"
+                    }
                     searchPlaceholder="Search contacts…"
                     emptyText="No contacts."
                     error={fieldErrors.customer}

@@ -28,6 +28,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from api import arrival
 from api.models import Device, InventoryItem, Site, Status
 from auth_api import rbac
+from auth_api.people_scope import for_viewer
 
 from . import access
 from .models import Delivery, DeliveryItem
@@ -590,7 +591,10 @@ def send(request, tenant, body, delivery_id=None) -> dict:
             delivery.sent_at = timezone.now()
         delivery.save()
         if tell is not None:
-            delivery.tell_users.set(tell[0])
+            # Picked by somebody else, and not shown to this one: told still.
+            people = for_viewer(user, tenant)
+            delivery.tell_users.set([*tell[0], *(
+                u for u in delivery.tell_users.all() if not people.sees(u.pk))])
             delivery.tell_groups.set(tell[1])
         if existing is None:
             DeliveryItem.objects.bulk_create(
@@ -628,7 +632,9 @@ def _responsible(tenant, body, existing, user):
         return existing.responsible if existing else _user(user)
     raw = body.get("responsible_id")
     if not raw:
-        return None
+        # Somebody hidden reads as nobody in the form, and is sent back so.
+        held = existing.responsible if existing else None
+        return held if held and not for_viewer(user, tenant).sees(held.pk) else None
     try:
         return tenant_members(tenant, user).get(pk=int(raw))
     except (ValueError, TypeError, Exception):  # noqa: BLE001 - DoesNotExist and bad ids

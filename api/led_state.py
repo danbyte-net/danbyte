@@ -350,9 +350,11 @@ def locate_state(device, now) -> dict | None:
     until = getattr(device, "locate_until", None)
     if until is None or until <= now:
         return None
+    from auth_api.people_scope import current as people_now
+
     at = getattr(device, "locate_at", None)
     return {"until": until.isoformat(), "at": at.isoformat() if at else None,
-            "by": getattr(device, "locate_by", "") or ""}
+            "by": people_now().stored(getattr(device, "locate_by", ""))}
 
 
 # ── the loader ──────────────────────────────────────────────────────────────

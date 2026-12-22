@@ -317,6 +317,18 @@ def _q_fits(model, q) -> bool:
         return False
 
 
+def _hidden_people_q(user, tenant, slug: str):
+    """A contact linked to an account *is* that person, name and address: its
+    rows are kept to the people ``user`` may see (auth_api.people_scope), in
+    lists, search, exports and pickers alike. None: nothing to cut."""
+    if slug != "contact":
+        return None
+    from .people_scope import for_viewer
+
+    people = for_viewer(user, tenant)
+    return None if people.everyone else Q(user__isnull=True) | Q(user__in=people.ids)
+
+
 def restrict_queryset(qs, user, tenant, slug: str, action: str):
     """Filter ``qs`` to the rows the user may act on. Tenant scoping is applied
     separately (by the viewset); this adds, per granting permission, its row
@@ -328,6 +340,9 @@ def restrict_queryset(qs, user, tenant, slug: str, action: str):
         from api.cable_scope import restrict_cables
 
         return restrict_cables(qs, user, tenant, action)
+    hidden = _hidden_people_q(user, tenant, slug)
+    if hidden is not None:
+        qs = qs.filter(hidden)
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return qs.none()  # not granted at all
@@ -378,6 +393,7 @@ def row_filter(user, tenant, slug: str, action: str):
     perms = _granting_perms(user, tenant, slug, action)
     if not perms:
         return None
+    hidden = _hidden_people_q(user, tenant, slug)
     from .site_paths import site_path_for
 
     site_path = site_path_for(slug, tenant)
@@ -389,7 +405,8 @@ def row_filter(user, tenant, slug: str, action: str):
     for perm in perms:
         pq = _perm_q(perm, site_path, action)
         if not pq:
-            return True  # an unconstrained, unscoped grant → all rows
+            # An unconstrained, unscoped grant → all rows.
+            return True if hidden is None else hidden
         if not _q_fits(model, pq):
             log.warning(
                 "RBAC: constraint does not fit %s - permission %s skipped",
@@ -400,7 +417,7 @@ def row_filter(user, tenant, slug: str, action: str):
         matched = True
     if not matched:
         return None
-    return big_q
+    return big_q if hidden is None else big_q & hidden
 
 
 def site_scope(user, tenant, slug: str, action: str):

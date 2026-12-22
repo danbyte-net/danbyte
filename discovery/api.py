@@ -56,6 +56,7 @@ from api.models import (
 from api.serializers import ObjectPermsSerializerMixin, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import StandardPagination, TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
@@ -118,9 +119,9 @@ def run_dict(r: InventoryRun) -> dict:
         "profile": {"id": str(r.profile_id), "name": r.profile.name},
         "trigger": r.trigger,
         "kind": r.kind,
-        "started_by_name": r.started_by_name,
+        "started_by_name": people_now().stored(r.started_by_name, r.started_by_id),
         "authorisation": r.authorisation,
-        "authorised_by_name": r.authorised_by_name,
+        "authorised_by_name": people_now().stored(r.authorised_by_name),
         "engine": r.engine,
         "status": r.status,
         "created_at": r.created_at,
@@ -157,7 +158,8 @@ def _deployment(request, tenant=None) -> dict:
             object_type="core.deploymentsettings",
             changes__has_key="discovery_enabled").order_by("-timestamp").first()
         if last is not None:
-            out["changed_by"], out["changed_at"] = last.user_name, last.timestamp
+            out["changed_by"], out["changed_at"] = people_now().stored(
+                last.user_name, last.user_id), last.timestamp
     return out
 
 
@@ -399,6 +401,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     kind = serializers.ChoiceField(choices=[k for k, _l in PROFILE_KINDS], required=False)
     ports = serializers.JSONField(required=False)
     rate_cap = serializers.SerializerMethodField()
+    authorised_by_name = serializers.SerializerMethodField()
     blocked_reason = serializers.SerializerMethodField()
     last_run = serializers.SerializerMethodField()
 
@@ -441,6 +444,9 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
     def get_shared_credential(self, obj) -> dict | None:
         c = obj.shared_credential
         return None if c is None else {"id": str(c.pk), "name": c.name, "kind": c.kind}
+
+    def get_authorised_by_name(self, obj) -> str:
+        return people_now().stored(obj.authorised_by_name, obj.authorised_by_id)
 
     def get_rate_cap(self, obj) -> int:
         return services.rate_cap()

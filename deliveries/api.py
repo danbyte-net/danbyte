@@ -33,16 +33,14 @@ from api.models import Device, InventoryItem, Site
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 
 from . import access, services
 from .models import Delivery, DeliveryItem, DeliveryNotice
 
 
 def _person(u) -> dict | None:
-    if u is None:
-        return None
-    full = f"{u.first_name} {u.last_name}".strip()
-    return {"id": u.pk, "username": u.username, "display_name": full or u.username}
+    return people_now().person(u)
 
 
 def _site(site, name) -> dict | None:
@@ -365,13 +363,12 @@ class DeliveryViewSet(TenantScopedViewSet):
                 if services._is_uuid(raw) else None)
         if site is None:
             raise ValidationError({"site": "Not a site in this tenant."})
-        from auth_api.avatars import avatar_for
-
         people, groups = notify.candidates(tenant, site)
+        shown = people_now()
         return Response({
             "people": [{"id": u.pk, "name": u.get_full_name() or u.get_username(),
-                        "avatar": avatar_for(u)}
-                       for u in people],
+                        "avatar": shown.avatar(u)}
+                       for u in people if shown.sees(u.pk)],
             "groups": [{"id": g.pk, "name": g.name} for g in groups],
         })
 
@@ -471,7 +468,8 @@ def site_contacts(request, site_id):
             members = tenant_members(tenant, user).filter(pk__in=data["users"])
             if members.count() != len(set(data["users"])):
                 raise ValidationError({"users": "Pick people of this tenant."})
-            row.delivery_users.set(members)
+            row.delivery_users.set([*members, *(
+                u for u in row.delivery_users.all() if not people_now().sees(u.pk))])
         if "groups" in data:
             groups = tenant_groups(tenant, user).filter(pk__in=data["groups"])
             if groups.count() != len(set(data["groups"])):

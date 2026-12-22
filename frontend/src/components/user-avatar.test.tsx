@@ -71,3 +71,22 @@ describe("UserAvatar", () => {
     expect(screen.getByText("Ada")).toBeTruthy()
   })
 })
+
+describe("somebody whose name the reader may not see", () => {
+  it("is a grey figure, never initials or a colour", () => {
+    const { container } = render(
+      <>
+        <UserAvatar
+          name="Another user"
+          avatar={{ color: null, url: null, hidden: true }}
+          id={null}
+        />
+        <UserAvatar name="Another user" />
+      </>
+    )
+    expect(container.querySelectorAll("[data-avatar-hidden]")).toHaveLength(2)
+    expect(container.querySelectorAll("svg")).toHaveLength(2)
+    expect(container.querySelector("[data-avatar-color]")).toBeNull()
+    expect(container.textContent).toBe("")
+  })
+})

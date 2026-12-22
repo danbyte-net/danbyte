@@ -122,14 +122,31 @@ def _sees_everyone(viewer) -> bool:
 
 def tenant_members(tenant, viewer=None, *, active_only=True):
     """Accounts that may work in ``tenant`` (see :func:`member_q`), or every
-    account when ``viewer`` works across tenants. ``active_only=False`` keeps
-    deactivated accounts, for resolving a name an old row still carries."""
+    account when ``viewer`` works across tenants. Only those whose names
+    ``viewer`` sees (:mod:`auth_api.people_scope`): pass the person asking
+    wherever the answer, or a choice they made, names somebody.
+    ``active_only=False`` keeps deactivated accounts, for resolving a name an
+    old row still carries."""
     qs = get_user_model().objects.all()
     if active_only:
         qs = qs.filter(is_active=True)
     if _sees_everyone(viewer):
         return qs
-    return qs.filter(member_q(tenant))
+    qs = qs.filter(member_q(tenant))
+    if viewer is not None:
+        from .people_scope import seen_members
+
+        qs = qs.filter(seen_members(tenant, viewer))
+    return qs
+
+
+def named_members(tenant, user):
+    """This tenant's active members whose names ``user`` sees - nobody else's
+    account even for a superuser, unlike :func:`tenant_members`: whom ``user``
+    may name on something of this tenant."""
+    from .people_scope import seen_members
+
+    return tenant_members(tenant).filter(seen_members(tenant, user))
 
 
 def tenant_groups(tenant, user=None):
@@ -218,8 +235,10 @@ class _PersonBase(_PeopleBase):
             return get_user_model().objects.none()
         # ?members=1: this tenant's members even for a caller who sees every
         # account - a pick that must belong to the tenant (a contact).
-        viewer = None if self.request.query_params.get("members") == "1" else self.request.user
-        qs = tenant_members(self.tenant, viewer).select_related("profile")
+        user = self.request.user
+        only_members = self.request.query_params.get("members") == "1"
+        qs = (named_members if only_members else tenant_members)(self.tenant, user)
+        qs = qs.select_related("profile")
         s = self._search()
         if s:
             q = (

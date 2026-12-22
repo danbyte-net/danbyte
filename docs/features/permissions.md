@@ -465,6 +465,10 @@ is shown only to people
 who may view users. A spreadsheet import resolves person and group cells
 against the same list for people without a permission on users.
 
+A tenant can keep local IT to the names of
+[people who share a site](../access/site-separation.md#names-of-colleagues)
+with them. *View* on *Users* shows a person every name again.
+
 ## Inviting people
 
 When you create a user, choose how they get their password:
@@ -515,7 +519,9 @@ tell** picker, people pickers, the users list, and the change log and journal.
   refused. **Remove** goes back to initials on the colour.
 - **Who sees it.** Pictures are served only to signed-in users, under a random
   file name. A person's avatar appears only where that person is already
-  shown to you.
+  shown to you. Somebody whose
+  [name you may not see](../access/site-separation.md#names-of-colleagues) is a
+  grey figure, and their picture's address answers 404.
 - **Removing someone else's.** Anyone who may change users removes a picture
   on the user's edit page (**Remove picture**). Nobody can set a picture for
   someone else.
@@ -527,7 +533,8 @@ multipart `file` sets your picture, `DELETE` removes it, and `PATCH
 `DELETE /api/users/<id>/avatar/` removes another person's picture. People
 lists (`/api/people/`, `/api/users/`, task assignees, delivery recipients,
 presence) carry `avatar`; change log entries carry `user_avatar` and journal
-notes `author_avatar`.
+notes `author_avatar`. A hidden person has `"hidden": true`, no id and the name
+`Another user`; their avatar is `{"color": null, "url": null, "hidden": true}`.
 
 ## Passwords
 

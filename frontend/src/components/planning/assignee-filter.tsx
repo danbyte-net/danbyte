@@ -43,6 +43,7 @@ export function AssigneeFilterStrip({
   for (const t of tasks) {
     if (t.assignee_detail.length === 0) unassigned++
     for (const a of t.assignee_detail) {
+      if (a.id === null) continue // nobody to filter by
       const hit = byId.get(a.id)
       if (hit) hit.count++
       else byId.set(a.id, { username: a.username, avatar: a.avatar, count: 1 })

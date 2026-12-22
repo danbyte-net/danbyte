@@ -60,6 +60,7 @@ from api.viewsets import (
     TenantScopedReadViewSet,
     TenantScopedViewSet,
 )
+from auth_api.people_scope import current as people_now
 
 from . import capture as capture_mod
 from . import drift, engine, files, parts, schema, staging, teardown, upgrade, versions
@@ -73,10 +74,8 @@ from .models import (
 
 
 def _user_ref(user):
-    if user is None:
-        return None
-    full = f"{user.first_name} {user.last_name}".strip()
-    return {"id": user.pk, "username": user.username, "name": full or user.username}
+    found = people_now().person(user)
+    return found and {**found, "name": found["display_name"]}
 
 
 class BlueprintSerializer(OwningSiteSerializerMixin, NumIdModelSerializer):

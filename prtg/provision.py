@@ -41,6 +41,7 @@ from fnmatch import fnmatchcase
 from django.db import transaction
 from django.utils import timezone
 
+from auth_api.people_scope import current as people_now
 from monitoring.external.policy import device_matches
 from monitoring.policy_scopes import filters_pass, hardware_names
 
@@ -666,7 +667,7 @@ def override_detail(o) -> dict | None:
     """An override as the coverage row shows it."""
     if o is None:
         return None
-    by = o.created_by.get_username() if o.created_by_id and o.created_by else ""
+    by = people_now().username(o.created_by) or ""
     return {"enabled": o.enabled, "by": by, "at": o.updated_at, "note": o.note}
 
 
@@ -1979,7 +1980,7 @@ def _last_apply(conn, obj, link) -> dict | None:
     """What Danbyte last wrote to PRTG for this object: the link's record,
     or a pending create's last attempt."""
     if link is not None and link.last_apply:
-        return link.last_apply
+        return people_now().data(link.last_apply)
     change = PrtgChange.objects.filter(
         connection=conn, kind=PrtgChange.CREATE_DEVICE, **_parent(obj)
     ).first()
@@ -1991,7 +1992,7 @@ def _last_apply(conn, obj, link) -> dict | None:
     last = entries[-1]
     return {"at": last.get("at"), "kind": change.kind, "ok": last.get("ok"),
             "detail": last.get("detail"), "result": (change.detail or {}).get("result") or {},
-            "by": last.get("by")}
+            "by": people_now().stored(last.get("by"))}
 
 
 # ── the starter profile ─────────────────────────────────────────────────────

@@ -16,6 +16,8 @@ from rest_framework.response import Response
 from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_scope import PersonId, PersonName
+from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
@@ -28,21 +30,17 @@ from .planned_changes import model_for_label
 
 
 class ChangeSetSerializer(serializers.ModelSerializer):
-    created_by_username = serializers.CharField(
-        source="created_by.username", read_only=True, default=None)
-    merged_by_username = serializers.CharField(
-        source="merged_by.username", read_only=True, default=None)
-    submitted_by_username = serializers.CharField(
-        source="submitted_by.username", read_only=True, default=None)
-    approved_by_username = serializers.CharField(
-        source="approved_by.username", read_only=True, default=None)
+    created_by = PersonId(source="created_by_id")
+    created_by_username = PersonName(source="created_by")
+    merged_by_username = PersonName(source="merged_by")
+    submitted_by_username = PersonName(source="submitted_by")
+    approved_by_username = PersonName(source="approved_by")
     counts = serializers.SerializerMethodField()
     state = serializers.SerializerMethodField()
     state_label = serializers.SerializerMethodField()
     #: Of an undo, or of merging again after one: the set it belongs to.
     origin = serializers.SerializerMethodField()
-    undone_by_username = serializers.CharField(
-        source="undone_by.username", read_only=True, default=None)
+    undone_by_username = PersonName(source="undone_by")
     #: What a merged set's page offers, there only: ``redo`` when that is
     #: merging it again, until when, why not, and the round being prepared.
     undo = serializers.SerializerMethodField()
@@ -129,21 +127,23 @@ def _with_counts(qs):
 
 def change_row(pc, result=None) -> dict:
     """One change as the set's page lists it, with what the review said."""
+    people, model = people_now(), model_for_label(pc.object_type)
     return {
         "id": str(pc.pk),
         "kind": pc.kind,
         "object_type": pc.object_type,
         "type_label": engine.label_of_type(pc.object_type),
-        "object_id": str(engine.pk_in(model_for_label(pc.object_type), pc.object_id)),
+        "object_id": str(engine.pk_in(model, pc.object_id)),
         "name": (result or {}).get("name") or pc.title,
-        "display": (result or {}).get("display") or pc.display,
-        "added_by": pc.created_by.username if pc.created_by_id else None,
+        "display": people.displayed(
+            model, (result or {}).get("display") or pc.display),
+        "added_by": people.username(pc.created_by),
         "added_at": pc.created_at,
         # What an undo leaves: ``{"chosen", "also" or "for"}``.
         "kept": (pc.made or {}).get("kept"),
         "status": (result or {}).get("status"),
         "errors": (result or {}).get("errors", []),
-        "conflicts": (result or {}).get("conflicts", []),
+        "conflicts": people.displayed(model, (result or {}).get("conflicts", [])),
         "notes": (result or {}).get("notes", []),
         # Of a deleted object that comes back: what does not.
         "lost": (pc.made or {}).get("lost", []),
@@ -154,13 +154,16 @@ def change_row(pc, result=None) -> dict:
 def _steps(cs) -> list[dict]:
     """What happened to a set, latest first, with every time it was undone or
     merged again and the change set that did it."""
+    people = people_now()
     steps = [{"id": str(e.pk), "kind": e.kind, "label": e.get_kind_display(),
-              "by": e.user_name, "comment": e.comment, "at": e.created_at, "round": None}
+              "by": people.stored(e.user_name, e.user_id),
+              "comment": people.scrub(e.comment) if e.kind == "withdrawn" else e.comment,
+              "at": e.created_at, "round": None}
              for e in cs.events.exclude(kind=ChangeSetEvent.Kind.UNDONE)]
     if cs.state == ChangeSetState.MERGED and not cs.origin_id:
         steps += [{"id": str(r.pk), "kind": "merged_again" if r.redo else "undone",
                    "label": "Merged again" if r.redo else "Undone",
-                   "by": r.merged_by.username if r.merged_by_id else "",
+                   "by": people.username(r.merged_by) or "",
                    "comment": r.merge_reason, "at": r.merged_at,
                    "round": {"id": str(r.pk), "name": r.name}}
                   for r in undoing.rounds_of(cs)]
@@ -250,7 +253,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 # A choice was made since: nothing goes live before the next.
                 "stale": bool(review.get("stale")),
                 "at": cs.reviewed_at,
-                "by": cs.reviewed_by.username if cs.reviewed_by_id else None,
+                "by": people_now().username(cs.reviewed_by),
                 # The compliance rules it would newly fail or meet; null when
                 # there are none, or they could not be checked.
                 "rules": checks and {

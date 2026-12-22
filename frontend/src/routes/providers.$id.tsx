@@ -10,6 +10,7 @@ import {
   type Provider,
   type ProviderNetwork,
 } from "@/lib/api"
+import { ContactName } from "@/components/cells/contact-name"
 import { SimpleTable } from "@/components/ui/simple-table"
 import { TimeCell } from "@/components/cells/time-ago"
 import { TagList } from "@/components/cells/tag-list"
@@ -218,7 +219,9 @@ function ProviderOverview({ provider: p }: { provider: Provider }) {
     },
     {
       label: "Account manager",
-      value: p.account_manager ? (
+      value: p.account_manager?.hidden ? (
+        <ContactName contact={p.account_manager} />
+      ) : p.account_manager ? (
         <Link
           to="/contacts/$id"
           params={{ id: p.account_manager.id }}

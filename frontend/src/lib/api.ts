@@ -511,9 +511,15 @@ export interface DateTimeSettings {
 /** A person's avatar: a palette key and their picture, if they set one.
  * Rides on every read shape that names a person (`lib/avatar.ts`). */
 export interface UserAvatarInfo {
-  color: string
+  /** Null on a hidden person. */
+  color: string | null
   url: string | null
+  /** Somebody whose name the reader may not see: the grey icon. */
+  hidden?: boolean
 }
+
+/** Whose names people kept to some sites see. */
+export type PeopleVisibility = "tenant" | "site"
 
 export interface Me {
   is_authenticated: boolean
@@ -7495,6 +7501,8 @@ export interface ContactMini {
   email: string
   phone: string
   user?: ContactUser | null
+  /** Somebody whose name the reader may not see; every other field is null. */
+  hidden?: boolean
 }
 
 export interface ContactWritePayload {
@@ -12446,6 +12454,7 @@ export interface DeploymentSettings {
   map_label_language: MapLabelLanguage
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
   allow_site_editor_delegation: boolean
   config_drift_enabled: boolean
   config_drift_interval_minutes: number
@@ -12521,6 +12530,7 @@ export interface TenantSettingsDefaults {
   human_ids_enabled: boolean
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
   allow_site_editor_delegation: boolean
   ldap_enabled: boolean
   ldap_server_uri: string
@@ -12537,6 +12547,7 @@ export interface TenantSettings {
   override_separation: boolean
   enhanced_site_separation: boolean
   allow_site_settings: boolean
+  people_visibility: PeopleVisibility
   email_enabled: boolean
   smtp_host: string
   smtp_port: number
@@ -12830,7 +12841,8 @@ export interface PlanningLabel {
 export type PlanningPriority = "none" | "low" | "medium" | "high" | "urgent"
 
 export interface PlanningAssignee {
-  id: number
+  /** Null for somebody whose name the reader may not see. */
+  id: number | null
   username: string
   email: string
   display_name?: string
@@ -13217,7 +13229,8 @@ export interface SiteLinkInfo {
 }
 
 export interface PlanningPerson {
-  id: number
+  /** Null for somebody whose name the reader may not see. */
+  id: number | null
   username: string
   display_name: string
 }
@@ -18477,7 +18490,7 @@ export interface SlaAgreement {
   sites_detail: { id: string; name: string }[]
   for_label: string
   customer: string | null
-  customer_detail: { id: string; name: string } | null
+  customer_detail: { id: string; name: string; hidden?: boolean } | null
   customer_name: string
   target_pct: string
   warning_pct: string | null
@@ -21415,7 +21428,12 @@ export interface VulnException {
   application: VulnRef | null
   status: VulnExceptionStatus
   reason: string
-  owner: { id: number; username: string; display_name: string } | null
+  owner: {
+    id: number
+    username: string
+    display_name: string
+    hidden?: boolean
+  } | null
   owner_name: string
   expires_on: string | null
   active: boolean

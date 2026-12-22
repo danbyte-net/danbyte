@@ -103,5 +103,10 @@ def current_user():
     return None
 
 
+def current_request():
+    """The request being answered, or None outside one."""
+    return _request.get()
+
+
 def current_request_id() -> str:
     return _request_id.get()

@@ -32,6 +32,8 @@ from api.models import DeviceRole, DeviceType, Platform, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet, _get_active_tenant
 from auth_api import rbac
+from auth_api.people_scope import ANOTHER, PersonName, keep_hidden
+from auth_api.people_scope import current as people_now
 from core.hidden_fields import PermissionHiddenFieldsMixin
 
 from . import sla
@@ -225,7 +227,17 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
 
     def get_customer_detail(self, obj):
         c = obj.customer
-        return {"id": str(c.id), "name": c.name} if c else None
+        if c is None:
+            return None
+        if people_now().hides(c):
+            return {"id": None, "name": ANOTHER, "hidden": True}
+        return {"id": str(c.id), "name": c.name}
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if obj.customer is not None and people_now().hides(obj.customer):
+            data["customer"] = None
+        return data
 
     def get_sites_detail(self, obj):
         return [{"id": str(s.id), "name": s.name} for s in obj.sites.all()]
@@ -436,6 +448,7 @@ class SlaAgreementSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeria
                 _same_tenant(tenant, notify_channels=ch)
             for site in attrs.get("sites", []):
                 _same_tenant(tenant, sites=site)
+        keep_hidden(self.instance, attrs, "customer")
         # "Provided for" needs what it names.
         kind = attrs.get("provided_for", getattr(self.instance, "provided_for", "tenant"))
         sites = attrs.get("sites")
@@ -681,7 +694,9 @@ class SlaAgreementViewSet(TenantScopedViewSet):
         if p.get("q"):
             qs = qs.filter(
                 Q(name__icontains=p["q"]) | Q(customer_name__icontains=p["q"])
-                | Q(customer__name__icontains=p["q"]) | Q(sites__name__icontains=p["q"])
+                | Q(customer__name__icontains=p["q"]) 
+                & (Q(customer__user__isnull=True) | people_now().q("customer__user"))
+                | Q(sites__name__icontains=p["q"])
             ).distinct()
         if p.get("site"):
             qs = qs.filter(sites__id__in=p["site"].split(",")).distinct()
@@ -933,7 +948,7 @@ class SlaAgreementViewSet(TenantScopedViewSet):
              "rules": r.rules if money else {k: v for k, v in r.rules.items()
                                              if k not in CREDIT_FIELDS},
              "created_at": r.created_at,
-             "created_by": getattr(r.created_by, "username", None)}
+             "created_by": people_now().username(r.created_by)}
             for r in a.revisions.select_related("created_by")
         ])
 
@@ -1280,7 +1295,7 @@ class SlaMemberViewSet(TenantScopedViewSet):
 
 
 class SlaExclusionSerializer(TenantScopedModelSerializer):
-    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    created_by_name = PersonName(source="created_by")
 
     class Meta:
         model = SlaExclusion

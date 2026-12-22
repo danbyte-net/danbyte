@@ -179,10 +179,11 @@ def acting(run):
 def _logged_as(run, user, handler):
     """Change-log entries name the person, how they started it, and why."""
     from audit.context import cause, clear_context, set_context
+    from auth_api.people_scope import answering
 
     set_context(user, run.request_id, run.via)
     try:
-        with cause(handler.cause(run)):
+        with cause(handler.cause(run)), answering(user, run.tenant):
             yield
     finally:
         clear_context()

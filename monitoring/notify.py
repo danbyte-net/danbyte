@@ -615,7 +615,10 @@ def flapping_email(state, event: str, *, count: int = 0, window_minutes: int = 0
                 f"comes when it settles, or when someone confirms it is fine.")
         kicker = "Flapping"
     elif event == "confirmed":
-        who = getattr(user, "get_username", lambda: "")() or "an operator"
+        from core.effective_settings import people_visibility
+
+        who = (getattr(user, "get_username", lambda: "")()
+               if people_visibility(state.tenant) == "tenant" else "") or "An operator"
         title = f"Not flapping: {what}"
         lead = (f"{who} confirmed this check is fine. Changes are mailed again; the flag "
                 f"comes back only on new evidence.")
@@ -905,7 +908,11 @@ def _closed_by(alert, event: str) -> str | None:
     closed = ((getattr(alert, "detail", None) or {}).get("closed_by") or {})
     if event != "resolved" or closed.get("reason") != "excluded":
         return None
-    who = closed.get("by")
+    # One message for everyone on the channel: no name in it when people don't
+    # see everyone's (auth_api.people_scope).
+    from core.effective_settings import people_visibility
+
+    who = closed.get("by") if people_visibility(alert.tenant_id) == "tenant" else None
     return f"excluded from monitoring by {who}" if who else "excluded from monitoring"
 
 

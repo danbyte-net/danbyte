@@ -110,6 +110,10 @@ made before, so there is nothing to create first.
   as a plain contact with its last name and email, so attachments and history
   keep saying who it was. The change log records the unlink.
 
+Where a tenant limits [names to people who share a site](../access/site-separation.md#names-of-colleagues),
+the contact of somebody you may not see is left out of the contact list, search
+and exports, and reads **Another user** on the objects it is attached to.
+
 Who sees the People tab is the same rule as every other people picker - see
 [Picking people outside Admin](permissions.md#picking-people-outside-admin).
 Without it the picker shows contacts only. Attaching a person who has no

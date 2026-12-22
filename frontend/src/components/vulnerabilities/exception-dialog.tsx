@@ -25,6 +25,7 @@ import {
   FormTextarea,
 } from "@/components/forms"
 import { Loading } from "@/components/loading"
+import { ANOTHER_USER } from "@/lib/people"
 import { PersonPicker } from "@/components/person-picker"
 import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -243,7 +244,9 @@ function Body({
   const expiryMsg = expiryError(draft.status, draft.expires, today)
   const localErrors: Record<string, string> = {
     ...(draft.reason.trim() ? {} : { reason: "Say why." }),
-    ...(owner === null ? { owner_id: "Pick an owner." } : {}),
+    ...(owner === null && !exception?.owner?.hidden
+      ? { owner_id: "Pick an owner." }
+      : {}),
     ...(expiryMsg ? { expires_on: expiryMsg } : {}),
   }
   const shown = { ...(touched ? localErrors : {}), ...errors }
@@ -435,6 +438,7 @@ function Body({
           <PersonPicker
             label="Owner"
             required
+            placeholder={exception?.owner?.hidden ? ANOTHER_USER : undefined}
             value={draft.owner as unknown as string | null}
             onChange={(v) =>
               set({ owner: v === null || v === "" ? null : Number(v) })

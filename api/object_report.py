@@ -67,6 +67,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from auth_api import working_site
+from auth_api.people_scope import answering
 
 from .drawing_pdf import (
     BASE_URL,
@@ -2334,7 +2335,8 @@ def run_report_job(token, slug, user_id, tenant_id, auth_id, host, secure, raw) 
             return "gone"
         request, tenant = job_request(user_id, tenant_id, auth_id, host, secure)
         data = _validated(rt, raw)
-        built = build_report(request, rt, data, tenant)
+        with answering(request.user, tenant):
+            built = build_report(request, rt, data, tenant)
         if isinstance(built, Response):
             return fail(str(built.data.get("detail") or "The report could not be made."))
         title, body, shape = built
@@ -2347,9 +2349,10 @@ def run_report_job(token, slug, user_id, tenant_id, auth_id, host, secure, raw) 
             return fail("Other PDFs are being made. Try again in a few minutes.")
         try:
             _job_update(token, state="running", started=time.time())
-            html, generated = _page_html(
-                rt, data, tenant, title, body, request=request, shape=shape
-            )
+            with answering(request.user, tenant):
+                html, generated = _page_html(
+                    rt, data, tenant, title, body, request=request, shape=shape
+                )
             pdf = render_with_deadline(html=html, timeout=job_timeout())
         finally:
             for lock in locks:

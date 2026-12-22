@@ -1,4 +1,7 @@
+import { UserRound } from "lucide-react"
+
 import type { UserAvatarInfo } from "@/lib/api"
+import { ANOTHER_USER } from "@/lib/people"
 import {
   AVATAR_CLASSES,
   defaultAvatarColor,
@@ -19,7 +22,8 @@ export type UserAvatarSize = keyof typeof SIZES
 
 /** A person: their picture, or their initials on their colour. The one
  * avatar every surface uses; the colour comes from `avatar.color`, else it
- * is derived from `id` the way the server derives it. */
+ * is derived from `id` the way the server derives it. Somebody whose name
+ * the reader may not see is a grey figure. */
 export function UserAvatar({
   name,
   avatar,
@@ -36,6 +40,18 @@ export function UserAvatar({
   /** Overrides the colour fill, e.g. a highlighted state. */
   fallbackClassName?: string
 }) {
+  if (avatar?.hidden || name === ANOTHER_USER) {
+    return (
+      <Avatar
+        data-avatar-hidden
+        className={cn(SIZES[size], "shrink-0", className)}
+      >
+        <AvatarFallback className="bg-muted text-muted-foreground">
+          <UserRound className="size-[62%]" />
+        </AvatarFallback>
+      </Avatar>
+    )
+  }
   const color = isAvatarColor(avatar?.color)
     ? avatar.color
     : defaultAvatarColor(id)

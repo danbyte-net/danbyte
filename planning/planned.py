@@ -55,6 +55,7 @@ from rest_framework.response import Response
 
 from api.views import _get_active_tenant
 from auth_api import rbac, working_site
+from auth_api.people_scope import current as people_now
 
 from .models import PlannedChange, PlannedChangeState, Task, TaskLink
 
@@ -110,6 +111,8 @@ class _Ask:
                 self.person = int(person)
             except ValueError:
                 raise ValidationError({"person": "A user id or me."}) from None
+            if not people_now().sees(self.person):
+                self.person = 0  # nobody's: the same answer as an unknown id
         else:
             self.person = None
         self.start = _date(p.get("start"), "start")
@@ -332,10 +335,7 @@ def _union(parts):
 
 
 def _person(u) -> dict | None:
-    if u is None:
-        return None
-    full = f"{u.first_name} {u.last_name}".strip()
-    return {"id": u.pk, "username": u.username, "display_name": full or u.username}
+    return people_now().person(u)
 
 
 def _site_names(ids) -> dict:
@@ -422,7 +422,7 @@ def _task_rows(ids, base):
                 "board_name": t.board.name,
                 "priority": t.priority,
                 "due_date": t.due_date.isoformat() if t.due_date else None,
-                "assignees": [u.username for u in people],
+                "assignees": [people_now().username(u) for u in people],
             },
         }
     return rows

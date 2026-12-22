@@ -22,6 +22,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from auth_api.people_scope import answering
 from auth_api.token_auth import ApiTokenAuthentication
 from integrations.toggles import integration_enabled
 
@@ -158,7 +159,8 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
 
     started = time.monotonic()
     try:
-        payload = tool.run(ctx, **arguments)
+        with answering(ctx.user, ctx.tenant):
+            payload = tool.run(ctx, **arguments)
     except ToolError as exc:
         ms = int((time.monotonic() - started) * 1000)
         _log(ctx, name, arguments, rows=0, ms=ms, wrote=False, error=str(exc))

@@ -34,6 +34,7 @@ from rest_framework.response import Response
 from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
 from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
+from auth_api.people_scope import current as people_now
 from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
@@ -10419,7 +10420,7 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
         if uid is None:
             return
         from auth_api import rbac
-        from auth_api.people_api import may_pick_people, tenant_members
+        from auth_api.people_api import may_pick_people, named_members
 
         from .contact_people import contact_for_user
 
@@ -10428,7 +10429,7 @@ class ContactAssignmentViewSet(TenantScopedViewSet):
             raise PermissionDenied("You can't pick people in this tenant.")
         # Members only, whoever asks: a superuser's people picker lists every
         # account, but a contact belongs to this tenant.
-        person = tenant_members(tenant).filter(pk=uid).first()
+        person = named_members(tenant, self.request.user).filter(pk=uid).first()
         if person is None:
             raise ValidationError({"user_id": "Not a member of this tenant."})
         from .models import Contact
@@ -17959,7 +17960,8 @@ class PortReservationViewSet(TenantScopedViewSet):
             qs = qs.filter(**{f"{kind}__isnull": False})
         claimed_by = self.request.query_params.get("claimed_by")
         if claimed_by:
-            qs = qs.filter(claimed_by__username=claimed_by)
+            qs = qs.filter(claimed_by__username=claimed_by).filter(
+                people_now().q("claimed_by"))
         return qs
 
     def perform_create(self, serializer):

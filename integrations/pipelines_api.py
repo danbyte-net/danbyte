@@ -15,6 +15,7 @@ from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.models import DeviceRole
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
+from auth_api.people_scope import PersonName
 
 from .dispatch import target_covers
 from .models import AutomationTarget, DeployPipeline, DeployPipelineRun, DeployPipelineStep
@@ -418,9 +419,7 @@ def _first_line(text: str) -> str:
 
 class DeployPipelineRunSerializer(serializers.ModelSerializer):
     trigger_display = serializers.CharField(source="get_trigger_display", read_only=True)
-    triggered_by_name = serializers.CharField(
-        source="triggered_by.username", read_only=True, default=None
-    )
+    triggered_by_name = PersonName(source="triggered_by")
     rerun_of_numid = serializers.IntegerField(source="rerun_of.numid", read_only=True,
                                               default=None)
     duration_ms = serializers.SerializerMethodField()

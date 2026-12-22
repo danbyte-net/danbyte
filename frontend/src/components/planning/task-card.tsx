@@ -172,9 +172,9 @@ export function TaskCard({
               title={task.assignee_detail.map((a) => a.username).join(", ")}
             >
               <AvatarGroup className="shrink-0">
-                {task.assignee_detail.slice(0, 3).map((a) => (
+                {task.assignee_detail.slice(0, 3).map((a, i) => (
                   <UserAvatar
-                    key={a.id}
+                    key={a.id ?? `hidden-${i}`}
                     name={a.display_name || a.username}
                     avatar={a.avatar}
                     id={a.id}

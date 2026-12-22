@@ -272,7 +272,11 @@ export function ProviderForm({
                 value: c.id,
                 label: c.name,
               }))}
-              noneLabel="No contact"
+              noneLabel={
+                provider?.account_manager?.hidden
+                  ? provider.account_manager.name
+                  : "No contact"
+              }
               placeholder="Select a contact…"
               searchPlaceholder="Search contacts…"
               emptyText="No contacts."
