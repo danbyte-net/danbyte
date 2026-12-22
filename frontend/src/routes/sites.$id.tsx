@@ -32,6 +32,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { CaptureBlueprintDialog } from "@/components/blueprints/capture-dialog"
 import { DeployBlueprintButton } from "@/components/blueprints/deploy-button"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import { ViolationBadge } from "@/components/compliance/violation-badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
@@ -193,24 +194,63 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "locations", label: "Locations", count: s.location_count },
         { value: "devices", label: "Devices", count: s.device_count },
-        ...(showEquipment ? [{ value: "equipment", label: "Equipment" }] : []),
-        { value: "racks", label: "Racks", count: s.rack_count },
-        { value: "cabinets", label: "Cabinets", count: s.cabinet_count },
-        ...(showCapacity ? [{ value: "capacity", label: "Capacity" }] : []),
-        ...(showFloorPlans
-          ? [{ value: "floorplans", label: "Floor plans" }]
-          : []),
-        { value: "vms", label: "Virtual machines", count: s.vm_count },
         { value: "prefixes", label: "Prefixes", count: s.prefix_count },
-        { value: "vlans", label: "VLANs", count: s.vlan_count },
-        { value: "circuits", label: "Circuits", count: s.circuit_count },
-        { value: "contacts", label: "Contacts", count: s.contact_count },
+        {
+          value: "locations",
+          label: "Locations",
+          group: "Space",
+          count: s.location_count,
+        },
+        { value: "racks", label: "Racks", group: "Space", count: s.rack_count },
+        {
+          value: "cabinets",
+          label: "Cabinets",
+          group: "Space",
+          count: s.cabinet_count,
+        },
+        ...(showFloorPlans
+          ? [{ value: "floorplans", label: "Floor plans", group: "Space" }]
+          : []),
+        ...(showCapacity
+          ? [{ value: "capacity", label: "Capacity", group: "Space" }]
+          : []),
+        ...(showEquipment
+          ? [{ value: "equipment", label: "Equipment", group: "Equipment" }]
+          : []),
+        {
+          value: "vms",
+          label: "Virtual machines",
+          group: "Equipment",
+          count: s.vm_count,
+        },
+        {
+          value: "vlans",
+          label: "VLANs",
+          group: "Network",
+          count: s.vlan_count,
+        },
+        {
+          value: "circuits",
+          label: "Circuits",
+          group: "Network",
+          count: s.circuit_count,
+        },
         ...(showAccess ? [{ value: "access", label: "Access" }] : []),
-        { value: "documents", label: "Documents", count: s.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        {
+          value: "contacts",
+          label: "Contacts",
+          group: RECORDS,
+          count: s.contact_count,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: s.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}

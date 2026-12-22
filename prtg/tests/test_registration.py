@@ -404,7 +404,7 @@ class ProposalTests(_Plan):
         [c] = self.changes(PrtgChange.CREATE_DEVICE)
         self.assertFalse(c.detail["applicable"])
         self.assertIn("The PRTG group gone is gone.", c.detail["reason"])
-        self.assertIn("No SNMP profile applies to edge. Set one on its Access tab.",
+        self.assertIn("No SNMP profile applies to edge. Set one on its Logins tab.",
                       c.detail["reason"])
         codes = [(i["code"], i.get("policy")) for i in c.detail["issues"]]
         gone = PrtgPolicy.objects.get(name="gone")
@@ -421,7 +421,7 @@ class ProposalTests(_Plan):
         self.assertFalse(c.detail["applicable"])
         self.assertEqual(
             c.detail["reason"],
-            "Danbyte holds no Windows login for win. Add one on its Access tab.",
+            "Danbyte holds no Windows login for win. Add one on its Logins tab.",
         )
 
     def test_a_template_is_part_of_a_new_device_only(self):

@@ -40,7 +40,17 @@ See [Gateway autospawn](../features/gateway-autospawn.md) for the full flow.
 
 ## Detail page
 
-The site page tabs carry live counts (devices, prefixes, VLANs, circuits,
+The site page shows **Overview**, **Devices**, **Prefixes** and **Access** on
+its bar and the rest in [groups](../features/detail-tabs.md):
+
+| Group | Tabs |
+| --- | --- |
+| **Space** | Locations, Racks, Cabinets, Floor plans, Capacity |
+| **Equipment** | Equipment, Virtual machines |
+| **Network** | VLANs, Circuits |
+| **Records** | Contacts, Documents, Planning, Journal, Change log |
+
+The tabs carry live counts (devices, prefixes, VLANs, circuits,
 contacts). A **Circuits** tab lists the circuits terminating at the site - a
 circuit's termination links to a site, so each site shows the WAN links landing
 there, with the far end (another site or a provider network). `GET

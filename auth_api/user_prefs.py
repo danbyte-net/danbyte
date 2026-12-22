@@ -72,6 +72,9 @@ DEFAULTS: dict[str, Any] = {
                                    # section/entry order, validated by
                                    # auth_api.sidebar_prefs. None = the menu as
                                    # shipped.
+    "tab_pins":       None,        # Tabs kept on the bar of a detail page (#586):
+                                   # page pattern -> tab ids, validated by
+                                   # auth_api.tab_pins.
 
     # ─── Safety / confirmations ──────────────────────────────────────────
     "confirm_destructive": True,   # Two-step Confirm button on bulk delete.

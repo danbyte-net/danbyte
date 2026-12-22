@@ -22,7 +22,7 @@ other.
 
 A **device credential** links a device - or a virtual machine - to a login
 secret. Add and manage them in the **Credentials** card on a device's
-**Access** tab or a VM's **Monitoring** tab (SSH password, SSH key, HTTPS
+**Logins** tab or a VM's **Checks** tab (SSH password, SSH key, HTTPS
 login, Windows login, Proxmox API token, VMware login or WinRM certificate).
 [Discovery](discovery-credentials.md) logs in with the SSH ones and the
 *WinRM certificate*, a client certificate and its private key (PEM) for
@@ -167,7 +167,7 @@ users who hold the *connect* permission on that type. Choose how to
 authenticate:
 
 - **Stored credential** - use one of the host's own saved SSH credentials (a
-  device's **Access** tab, a VM's **Credentials** card on its **Monitoring**
+  device's **Logins** tab, a VM's **Credentials** card on its **Checks**
   tab). [Shared credentials](#shared-credentials) are not offered here.
 - **My login** - type your own username (defaulting to your Danbyte account) and
   password. They are sent once over the (TLS) WebSocket, used only for that

@@ -114,7 +114,7 @@ one device has nothing to do with `uplinks` on another. "N of M" redundancy
 
 ## The Dependencies tab
 
-The device page's **Dependencies** tab, after **Services**, has two views:
+The device page's **Dependencies** tab, under **Connections**, has two views:
 
 - **Dependencies** - two trees. **Upstream** is what the device depends on,
   **Dependents** is what depends on it, each to a depth you pick (3 by

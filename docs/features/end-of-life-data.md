@@ -229,7 +229,7 @@ calendar without a refresh.
   the same effective date, for devices and virtual machines alike, and its
   software rows read each install's cycle the same way.
 - **Installed software** - the *End of life* column and lifetime bar of the
-  device and VM **Software** tabs, and `eol` on `/api/installed-software/`.
+  device and VM **Installed** tabs, and `eol` on `/api/installed-software/`.
 - **API** - `eol` on platforms, and on the nested `platform` of devices and VMs
   (`null` while the feature is off), next to `effective_release`,
   `effective_end` and `effective_source`. Filter lists with

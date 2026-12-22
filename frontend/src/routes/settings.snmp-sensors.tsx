@@ -188,7 +188,7 @@ function SnmpSensorCatalogPage() {
         ) : filtered.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             {sensors.length === 0
-              ? "No sensors yet. Add one here, or explore a device's OIDs from its Monitoring tab and build the sensor from what you find."
+              ? "No sensors yet. Add one here, or explore a device's OIDs from its SNMP tab and build the sensor from what you find."
               : "Nothing matches that search."}
           </p>
         ) : (

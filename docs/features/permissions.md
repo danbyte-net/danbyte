@@ -317,7 +317,7 @@ site limit does not narrow a catalog.
     above. A grant edited away from the role's shape is left as it is.
 
 !!! note "Upgrading to 0.19"
-    Site roles created earlier gain installed software (the Software tab on
+    Site roles created earlier gain installed software (the Installed tab on
     their devices and VMs), application flows (`applicationflow`, the
     flows of their sites' addresses, prefixes and ranges) and application
     group assignments (`applicationgroupassignment`), and site viewers and
