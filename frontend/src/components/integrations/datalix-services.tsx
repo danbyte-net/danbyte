@@ -23,12 +23,12 @@ import { QueryError } from "@/components/query-error"
 /** The account's services: which are in Danbyte, and what became of each. */
 export function DatalixServices({
   source,
-  onSaved,
+  onChosen,
   onReview,
 }: {
   source: VirtualizationSource
   /** The choice is saved and a sync is on its way. */
-  onSaved: () => void
+  onChosen: () => void
   onReview: () => void
 }) {
   const { canDo } = useMe()
@@ -85,7 +85,7 @@ export function DatalixServices({
     },
     onSuccess: () => {
       setEdits({})
-      onSaved()
+      onChosen()
     },
     onError: (e) => apiErrorToast(e),
     onSettled: refresh,
@@ -101,6 +101,7 @@ export function DatalixServices({
       cell: ({ row: { original: s } }) =>
         s.kind ? (
           <Switch
+            className="align-middle"
             aria-label={`${s.name || s.id} in Danbyte`}
             checked={isOn(s)}
             disabled={!canEdit || save.isPending}
@@ -187,16 +188,16 @@ export function DatalixServices({
     )
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <p className="mr-auto text-sm text-muted-foreground">
-          Switched-on servers become virtual machines or devices in Danbyte and
-          stay up to date. Nothing changes at Datalix.
-        </p>
+      <p className="text-sm text-muted-foreground">
+        Switched-on servers become virtual machines or devices in Danbyte and
+        stay up to date. Nothing changes at Datalix.
+      </p>
+      <div className="flex items-center justify-end gap-2">
         {readAgain}
         {canEdit && (
           <>
             {!changed.length && (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs whitespace-nowrap text-muted-foreground">
                 {source.services_chosen
                   ? "No changes to save"
                   : "Switch on a server first"}
@@ -274,6 +275,10 @@ function Became({
   const later = LATER[s.state]
   if (later) return muted(later)
   return muted(
-    on ? (s.kind === "kvm" ? "A virtual machine" : "A device") : "Nothing"
+    on
+      ? s.kind === "kvm"
+        ? "Will be a virtual machine"
+        : "Will be a device"
+      : "Not in Danbyte"
   )
 }

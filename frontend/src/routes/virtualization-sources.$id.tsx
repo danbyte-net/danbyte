@@ -285,6 +285,19 @@ function SourceDetailPage() {
       ),
     },
   ]
+  if (source.resting)
+    rows.push({
+      label: "Next try",
+      value: (
+        <span className="flex items-center gap-2">
+          <TimeCell iso={source.resting.until} />
+          <InfoTip>
+            It failed {source.resting.times} times in a row, so it is tried less
+            often. Sync now does not wait.
+          </InfoTip>
+        </span>
+      ),
+    })
   // Cloud Director exposes neither per-VM disks nor the hosts underneath, so
   // those two rows would report a setting that cannot act.
   const imports: KvRow[] = datalix
@@ -496,7 +509,7 @@ function SourceDetailPage() {
             <DatalixServices
               source={source}
               onReview={() => setTab("review")}
-              onSaved={() => {
+              onChosen={() => {
                 toast.success("Saved")
                 setTab(source.sync_mode === "auto" ? "vms" : "review")
               }}
@@ -996,10 +1009,10 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
       {/* The tip is part of the sentence, so it must not wrap onto a line of
           its own - inline-flex keeps the trailing word and the icon together. */}
       <p className="max-w-prose text-sm text-muted-foreground">
-        Which site a synced host or VM belongs to, decided by where it sits in
-        the{" "}
+        Which site a synced host or VM belongs to, decided by where it sits{" "}
+        {source.kind === "datalix" ? "at" : "in the"}{" "}
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
-          hypervisor.
+          {source.kind === "datalix" ? "Datalix." : "hypervisor."}
           <InfoTip>
             The nearest match wins: host beats folder beats cluster beats
             datacenter, and a folder rule also covers everything nested under
@@ -1031,7 +1044,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
           <p className="text-xs font-medium">
             {editingId ? "Edit rule" : "Add a rule"}
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-start">
             <FormSelect
               label="Match on"
               value={scope}

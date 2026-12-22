@@ -109,9 +109,9 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const noop = () => {}
-const mountServices = (source = SOURCE, onSaved = noop) =>
+const mountServices = (source = SOURCE, onChosen = noop) =>
   mountWithRouter(() => (
-    <DatalixServices source={source} onSaved={onSaved} onReview={noop} />
+    <DatalixServices source={source} onChosen={onChosen} onReview={noop} />
   ))
 
 describe("the services of a Datalix account", () => {
