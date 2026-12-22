@@ -26,6 +26,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -36,6 +37,14 @@ from auth_api import rbac
 from . import approval_rules as rules_
 from .approval_rules import BUSINESS, TECHNICAL
 from .change_set_access import SLUG
+from .change_set_mail import (
+    approved_words,
+    ask_words,
+    mail_for,
+    merged_words,
+    quiet_words,
+    sent_back_words,
+)
 from .models import ChangeSet, ChangeSetApproval, ChangeSetEvent, ChangeSetRisk, ChangeSetState
 
 log = logging.getLogger(__name__)
@@ -372,6 +381,8 @@ def _give(cs, user, kind, token, comment) -> ChangeSet:
         cs.approved_at, cs.approved_by = timezone.now(), user
         cs.approved_token = token
         cs.save(update_fields=["approved_at", "approved_by", "approved_token", "updated_at"])
+    # Should theirs be withdrawn, they are asked again at once, by mail too.
+    cache.delete(_ask_key(cs, user))
     now = standing(cs)
     # Approved with nothing asking for it any more: the rules went meanwhile.
     if cs.state != ChangeSetState.APPROVED and now.met:
@@ -574,9 +585,20 @@ def _load(set_id, actor_id):
     from django.contrib.auth import get_user_model
 
     cs = ChangeSet.objects.filter(pk=set_id).select_related(
-        "tenant", "created_by", "approved_by", "merged_by").first()
+        "tenant", "created_by", "submitted_by", "approved_by", "merged_by").first()
     actor = get_user_model().objects.filter(pk=actor_id).first() if actor_id else None
     return cs, actor, actor.get_username() if actor else "Somebody"
+
+
+#: Another change of a submitted set (its risk, then its time) asks the same
+#: people again: the bell hears each, their mailbox once in so many seconds.
+ASKED_AGAIN = 600
+
+
+def _ask_key(cs, user) -> str:
+    # Submitted again is another round, and asks again.
+    at = int(cs.submitted_at.timestamp()) if cs.submitted_at else 0
+    return f"change-set-asked:{cs.pk}:{at}:{user.pk}"
 
 
 def told_submitted(set_id, actor_id, only=None) -> None:
@@ -598,7 +620,9 @@ def told_submitted(set_id, actor_id, only=None) -> None:
             risk = f"{ChangeSetRisk(cs.risk).label} risk. " if cs.risk else ""
             body = f"{who} asks whether it may go live. " * bool(actor) + risk + _size(cs)
         _send(people, cs, actor, "change_set_submitted",
-              f"Waits for your approval: {cs.name}", body)
+              f"Waits for your approval: {cs.name}", body,
+              ask_words(cs.name, who if actor else "", business=kind == BUSINESS),
+              again=ASKED_AGAIN)
 
 
 def told_approved(set_id, actor_id) -> None:
@@ -607,21 +631,25 @@ def told_approved(set_id, actor_id) -> None:
         return
     who = _names(cs.approvals.all()) or who
     _send(workers(cs, cs.submitted_by_id), cs, actor, "change_set_approved",
-          f"Approved: {cs.name}", f"{who} approved it. It can be merged.")
+          f"Approved: {cs.name}", f"{who} approved it. It can be merged.",
+          approved_words(cs.name, who, [(r.user_name or "somebody", r.comment)
+                                        for r in cs.approvals.all() if r.comment]))
 
 
 def told_sent_back(set_id, actor_id, comment, submitter=None) -> None:
     cs, actor, who = _load(set_id, actor_id)
     if cs is not None:
         _send(workers(cs, submitter), cs, actor, "change_set_sent_back",
-              f"Sent back: {cs.name}", f"{who}: {comment}")
+              f"Sent back: {cs.name}", f"{who}: {comment}",
+              sent_back_words(cs.name, who, comment))
 
 
 def told_unapproved(set_id, actor_id) -> None:
     cs, actor, who = _load(set_id, actor_id)
     if cs is not None and cs.state == ChangeSetState.MERGED:
         _send(everybody(cs), cs, actor, "change_set_unapproved",
-              f"Merged without approval: {cs.name}", f"{who}: {cs.merge_reason}")
+              f"Merged without approval: {cs.name}", f"{who}: {cs.merge_reason}",
+              merged_words(cs.name, who, cs.merge_reason))
 
 
 def told_past_rule(set_id, actor_id, rules, reason, unapproved="") -> None:
@@ -636,7 +664,7 @@ def told_past_rule(set_id, actor_id, rules, reason, unapproved="") -> None:
         if unapproved != reason:
             body += f"\nWithout approval: {unapproved}"
     _send(everybody(cs) if unapproved else approvers(cs), cs, actor, "change_set_past_rule",
-          title, body)
+          title, body, merged_words(cs.name, who, reason, rules=rules, unapproved=unapproved))
 
 
 def told_outside(set_id, actor_id, reason) -> None:
@@ -644,7 +672,8 @@ def told_outside(set_id, actor_id, reason) -> None:
     cs, actor, who = _load(set_id, actor_id)
     if cs is not None and cs.state == ChangeSetState.MERGED:
         _send(everybody(cs), cs, actor, "change_set_outside",
-              f"Merged outside the planned time: {cs.name}", f"{who}: {reason}")
+              f"Merged outside the planned time: {cs.name}", f"{who}: {reason}",
+              merged_words(cs.name, who, reason, outside=True))
 
 
 def _size(cs) -> str:
@@ -652,31 +681,32 @@ def _size(cs) -> str:
     return f"{n} change{'s' if n != 1 else ''}."
 
 
-def _send(users, cs, actor, kind, title, body) -> None:
-    """The bell for each, and a mail to whoever wants one."""
+def _send(users, cs, actor, kind, title, body, words, *, again: int = 0) -> None:
+    """The bell for each, and a mail to whoever wants one: written for that
+    person (:mod:`planning.change_set_mail`). ``again``: with a mail about the
+    same thing sent less than so many seconds ago, the bell is enough."""
     from auth_api import user_prefs
     from core import email as ek
-    from core.models import DeploymentSettings, Notification
+    from core.models import Notification
 
     users = [u for u in users if actor is None or u.pk != actor.pk]
     if not users:
         return
-    path = f"/change-sets/{cs.pk}"
-    Notification.push(users, kind=kind, title=title[:200], body=body[:500], url=path,
-                      tenant=cs.tenant, actor=actor)
-    dep = DeploymentSettings.load()
-    base = (dep.public_base_url or "").rstrip("/")
-    html = ek.paragraph(ek.escape(body))
-    text = [title, "", body]
-    if base:
-        html += ek.email_button(f"{base}{path}", "Open the change set")
-        text += ["", f"{base}{path}"]
-    page = ek.render_layout(title, html, deployment_name=dep.deployment_name or "Danbyte",
-                            kicker="Change sets", preheader=body[:120])
+    Notification.push(users, kind=kind, title=title[:200], body=body[:500],
+                      url=f"/change-sets/{cs.pk}", tenant=cs.tenant, actor=actor)
     for user in users:
-        if (user.email or "").strip() and user_prefs.get(user, "notify_change_sets"):
-            ek.send_html_email(title, [user.email], html_body=page,
-                               text_body="\n".join(text), tenant=cs.tenant, reader=user)
+        if not (user.email or "").strip() or not user_prefs.get(user, "notify_change_sets"):
+            continue
+        if again and not cache.add(_ask_key(cs, user), 1, again):
+            continue
+        try:
+            sent = ek.send_mail(mail_for(user, cs, words), [user.email], tenant=cs.tenant,
+                                reader=user)
+        except Exception:  # noqa: BLE001 - one person's mail must not stop the next one's
+            log.exception("mail about change set %s failed", cs.pk)
+            sent = False
+        if again and not sent:
+            cache.delete(_ask_key(cs, user))
 
 
 def tell_quiet(now=None) -> int:
@@ -696,7 +726,8 @@ def tell_quiet(now=None) -> int:
             body = f"It has been waiting for approval for {QUIET_DAYS} days."
         try:
             _send(list(people.values()), cs, None, "change_set_quiet",
-                  f"Still open: {cs.name}", body)
+                  f"Still open: {cs.name}", body,
+                  quiet_words(cs.name, body))
         except Exception:  # noqa: BLE001 - one bad mail must not stop the rest
             log.exception("could not remind about change set %s", cs.pk)
             continue

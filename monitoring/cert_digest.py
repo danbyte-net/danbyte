@@ -42,18 +42,6 @@ DEFAULT_CHANGE_WINDOW_DAYS = 7
 _MAX_ROWS = 100  # cap any single list so a large estate can't produce a huge mail
 
 
-def _deployment_name() -> str:
-    from core.models import DeploymentSettings
-
-    return DeploymentSettings.load().deployment_name or "Danbyte"
-
-
-def _base_url() -> str:
-    from core.models import DeploymentSettings
-
-    return (DeploymentSettings.load().public_base_url or "").rstrip("/")
-
-
 def _classified_bindings(tenant, now):
     """The current leaf binding per endpoint, split by expiry state."""
     from .cert_expiry import (
@@ -199,14 +187,47 @@ def _fmt_days(days: float) -> str:
     return f"{round(days)}d left"
 
 
-def render_text(summary: dict, tenant_name: str) -> str:
+def _counts(d: dict) -> str:
+    """"1 expired, 3 expiring"."""
+    soon = d["expiring_critical"] + d["expiring_warning"] + d["declared_expiring"]
+    bits = [f"{d['expired']} expired"] if d["expired"] else []
+    if soon:
+        bits.append(f"{soon} expiring")
+    if not bits and d["changes"]:
+        bits.append(f"{d['changes']} changed")
+    return ", ".join(bits) or "None expiring"
+
+
+def digest_mail(summary: dict, tenant_name: str, *, tenant=None,
+                name: str = "") -> ek.Composed:
+    from auth_api.user_prefs import Clock
+
+    from .digest import on_the_list
+
+    d, clock = summary, Clock(None, tenant)
+    if d["expired"]:
+        lead = ("Expired certificates are still being served: whoever opens these addresses gets "
+                "a warning or no connection. Renew them first.")
+    elif has_content(d):
+        lead = "These certificates end soon or changed. Renew them before their date."
+    else:
+        lead = "No certificate is expired, ends soon or changed. There is nothing to do."
+    return ek.compose(
+        f"{_counts(d)}: certificate digest for {tenant_name}", lead,
+        ek.Part(_body_html(d, clock), render_text(d, tenant_name, clock)),
+        path="/certificates", action="Open the certificates", kicker="Certificates",
+        name=name, title=f"Certificate digest for {tenant_name}",
+        **on_the_list(tenant_name))
+
+
+def render_text(summary: dict, tenant_name: str, clock=None) -> str:
+    from auth_api.user_prefs import Clock
+
     from .cert_expiry import EXPIRED, EXPIRING_CRITICAL, EXPIRING_WARNING
 
-    d = summary
+    d, clock = summary, clock or Clock()
     lines = [
-        f"Certificate digest - {tenant_name}",
-        f"As of {d['now']:%Y-%m-%d %H:%M}",
-        "",
+        f"As of {clock.at(d['now'])}",
         f"Expired: {d['expired']}   Critical: {d['expiring_critical']}   "
         f"Warning: {d['expiring_warning']}   Declared: {d['declared_expiring']}   "
         f"Changed: {d['changes']}",
@@ -224,50 +245,62 @@ def render_text(summary: dict, tenant_name: str) -> str:
         for r in rows:
             lines.append(
                 f"  {r['endpoint']} - {r['subject_cn']} "
-                f"({_fmt_days(r['days'])}, {r['not_after']:%Y-%m-%d})"
+                f"({_fmt_days(r['days'])}, {clock.day(r['not_after'])})"
             )
     if d["declared"]:
         lines += ["", "Declared certificates (assigned, not observed):"]
         for r in d["declared"][:_MAX_ROWS]:
             lines.append(
                 f"  {r['subject_cn']} ({_fmt_days(r['days'])}, "
-                f"{r['not_after']:%Y-%m-%d})"
+                f"{clock.day(r['not_after'])})"
             )
     if d["recent_changes"]:
         lines += ["", "Recent certificate changes:"]
         for r in d["recent_changes"][:_MAX_ROWS]:
-            lines.append(f"  {r['endpoint']} - now {r['subject_cn']} ({r['at']:%b %d})")
-    return "\n".join(lines) + "\n"
+            lines.append(f"  {r['endpoint']} - now {r['subject_cn']} ({clock.day(r['at'])})")
+    return "\n".join(lines)
+
+
+def _type(label: str) -> str:
+    """"Device", of "api.device"."""
+    from django.apps import apps
+
+    try:
+        return str(apps.get_model(label)._meta.verbose_name).capitalize()
+    except (LookupError, ValueError):
+        return label
 
 
 def _fp_short(fp: str) -> str:
     return (fp or "")[:12]
 
 
-def _rows_table(rows, state):
+def _rows_table(rows, state, clock):
     cells = []
     for r in rows[:_MAX_ROWS]:
         cells.append([
             ek.escape(r["endpoint"]),
             ek.escape(r["subject_cn"]),
             ek.pill(_fmt_days(r["days"]), state),
-            ek.escape(f"{r['not_after']:%Y-%m-%d}"),
+            ek.escape(clock.day(r["not_after"])),
         ])
     return ek.data_table(["Endpoint", "Subject", "Expiry", "Not after"], cells)
 
 
 def render_html(summary: dict, tenant_name: str, deployment_name: str) -> str:
+    return digest_mail(summary, tenant_name, name=deployment_name).html
+
+
+def _body_html(d: dict, clock) -> str:
     from .cert_expiry import EXPIRED, EXPIRING_CRITICAL, EXPIRING_WARNING
 
-    d = summary
+    def red(n, state):
+        return ek.STATUS_BG[state] if n else ek.PALETTE["ink"]
+
     parts = [
-        ek.lead(
-            "Certificates approaching expiry, expired certificates still being "
-            "served, and any that changed recently."
-        ),
         ek.stat_grid([
-            (d["expired"], "expired", ek.STATUS_BG["expired"]),
-            (d["expiring_critical"], "critical", ek.STATUS_BG["critical"]),
+            (d["expired"], "expired", red(d["expired"], "expired")),
+            (d["expiring_critical"], "critical", red(d["expiring_critical"], "critical")),
             (d["expiring_warning"], "warning", ek.STATUS_BG["warning"]),
             (d["changes"], "changed", ek.PALETTE["brand"]),
         ]),
@@ -281,16 +314,16 @@ def render_html(summary: dict, tenant_name: str, deployment_name: str) -> str:
     for state, heading, rows in blocks:
         if rows:
             parts.append(ek.section(heading))
-            parts.append(_rows_table(rows, state))
+            parts.append(_rows_table(rows, state, clock))
 
     if d["declared"]:
         parts.append(ek.section("Declared - assigned, not observed"))
         cells = [
             [
                 ek.escape(r["subject_cn"]),
-                ek.escape(r["object_type"]),
+                ek.escape(_type(r["object_type"])),
                 ek.pill(_fmt_days(r["days"]), "critical" if r["days"] < 0 else "warning"),
-                ek.escape(f"{r['not_after']:%Y-%m-%d}"),
+                ek.escape(clock.day(r["not_after"])),
             ]
             for r in d["declared"][:_MAX_ROWS]
         ]
@@ -303,32 +336,13 @@ def render_html(summary: dict, tenant_name: str, deployment_name: str) -> str:
             [
                 ek.escape(r["endpoint"]),
                 ek.escape(r["subject_cn"]),
-                ek.escape(f"{r['at']:%b %d, %H:%M}"),
+                ek.escape(clock.at(r["at"])),
             ]
             for r in d["recent_changes"][:_MAX_ROWS]
         ]
         parts.append(ek.data_table(["Endpoint", "Now serving", "Seen"], cells))
 
-    if not has_content(d):
-        parts.append(ek.callout(
-            "No certificates are expired, approaching expiry, or recently "
-            "changed. Everything looks healthy.", "success"))
-
-    base = _base_url()
-    if base:
-        parts.append(ek.email_button(f"{base}/monitoring/certificates",
-                                     "Open certificate inventory"))
-
-    return ek.render_layout(
-        f"Certificate digest - {tenant_name}",
-        "".join(parts),
-        deployment_name=deployment_name,
-        kicker="Certificates",
-        preheader=(
-            f"{d['expired']} expired · {d['expiring_critical']} critical · "
-            f"{d['expiring_warning']} warning"
-        ),
-    )
+    return "".join(parts)
 
 
 # ── send + schedule ──────────────────────────────────────────────────────────
@@ -341,7 +355,7 @@ def send_cert_digest(tenant, *, force: bool = False, recipients=None) -> bool:
     on a schedule.
     """
     from core.effective_settings import effective_digest
-    from core.email import parse_recipients, send_html_email
+    from core.email import parse_recipients
 
     cfg = effective_digest(tenant)
     if not force and not getattr(cfg, "cert_digest_enabled", False):
@@ -356,15 +370,7 @@ def send_cert_digest(tenant, *, force: bool = False, recipients=None) -> bool:
     if not force and not has_content(summary):
         return False
 
-    name = _deployment_name()
-    subject = f"{name} certificate digest - {tenant.name}"
-    return send_html_email(
-        subject,
-        to,
-        html_body=render_html(summary, tenant.name, name),
-        text_body=render_text(summary, tenant.name),
-        tenant=tenant,
-    )
+    return ek.send_mail(digest_mail(summary, tenant.name, tenant=tenant), to, tenant=tenant)
 
 
 def run_scheduled_cert_digests(now=None) -> int:

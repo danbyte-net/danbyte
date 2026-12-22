@@ -68,20 +68,44 @@ def describe(status: dict) -> tuple[str, str]:
     return subject, "\n".join(parts) or subject
 
 
-def _mail(subject: str, text: str, failed: bool) -> None:
+def report_mail(status: dict):
+    """The mail about a finished upgrade."""
+    from backups.notify import admin_mail
+    from monitoring.notify import About
+
+    subject, text = describe(status)
+    failed = status.get("state") == "failed"
+    outcome = status.get("outcome") or {}
+    sentence = _SENTENCES.get((outcome.get("code", ""), outcome.get("database", "")), "")
+    frm = status.get("version_from") or "the previous release"
+    if outcome.get("code") == "restore_failed":
+        lead = ("The upgrade failed, and so did going back. Danbyte is stopped: somebody has to "
+                "look at the server.")
+    elif sentence:
+        lead = sentence.format(to=status.get("version_to") or "?", frm=frm)
+    else:
+        lead = "The upgrade did not finish." if failed else text
+    ended = _when(status.get("finished_at"))
+    return admin_mail(About(
+        subject=subject, lead=lead,
+        facts=[("From", status.get("version_from")), ("To", status.get("version_to")),
+               ("Ended", lambda clock: clock.at(ended)),
+               ("Step", f"{status.get('step') or '?'}" if failed else "", "critical"),
+               ("Error", (status.get("error") or "no detail") if failed else ""),
+               ("Warnings", "\n".join(status.get("warnings") or [])),
+               ("Backup from before", outcome.get("backup"))],
+        path="/settings/updates", action="Open updates", kicker="Updates"))
+
+
+def _mail(status: dict) -> None:
     from backups.notify import digest_recipients
     from core import email as ek
-    from monitoring.notify import _deployment_name
 
     recipients = digest_recipients()
     if not recipients:
         return
     try:
-        html = ek.render_layout(
-            subject, ek.callout(text, "warning" if failed else "info"),
-            deployment_name=_deployment_name(), kicker="Updates", preheader=text[:120],
-        )
-        ek.send_html_email(subject, recipients, html_body=html, text_body=text + "\n")
+        ek.send_mail(report_mail(status), recipients)
     except Exception:  # noqa: BLE001 - a mail failure must not stop the tick
         log.exception("upgrade report mail failed")
 
@@ -102,7 +126,7 @@ def report_finished(status: dict | None = None) -> dict | None:
     key = f"{status.get('started_at')}:{status.get('version_to')}"
     if ScheduledRun.objects.filter(name=TASK, detail__report_key=key).exists():
         return None
-    subject, text = describe(status)
+    subject, _text = describe(status)
     failed = status.get("state") == "failed"
     started = _when(status.get("started_at")) or timezone.now()
     ScheduledRun.objects.create(
@@ -116,7 +140,7 @@ def report_finished(status: dict | None = None) -> dict | None:
                 "outcome": status.get("outcome"), "step": status.get("step"),
                 "error": status.get("error"), "warnings": status.get("warnings") or []},
     )
-    _mail(subject, text, failed)
+    _mail(status)
     try:
         with _upgrade_lock_guard():
             # Only the status just reported: a new upgrade may have seeded

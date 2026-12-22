@@ -148,7 +148,7 @@ class ReportTests(TickTestCase):
         run = ScheduledRun.objects.get(name="upgrade")
         self.assertEqual(run.status, ScheduledRun.FAILED)
         self.assertIn("Upgrade to 0.17.0-dev2 failed", mail.outbox[0].subject)
-        self.assertIn("Step verify", mail.outbox[0].body)
+        self.assertIn("Step: verify", mail.outbox[0].body)
 
     def test_a_watched_upgrade_that_worked_is_not_mailed(self):
         self.finished(trigger="button")

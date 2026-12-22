@@ -238,7 +238,10 @@ no rules, the default, they are merged without it. Otherwise:
 
 1. After a review without problems, **Submit for approval**. Everybody who can
    approve gets the bell, and a mail unless they turned it off under
-   **Preferences**.
+   **Preferences**: what the set does in plain words, its sites, risk, planned
+   time, impact and rollback, and a button to review it. What nobody filled in is
+   said. Edits while it waits ring the bell again, but mail the same person at
+   most once in ten minutes.
 2. They open the set and pick **Approve**, or **Send back** with what has to
    change. Whoever worked on the set is told.
 3. Once every approval is given, the set can be merged.

@@ -1498,9 +1498,36 @@ permission). Email channels all deliver through this one server.
 | **SMTP host / port / security** | The mail server and `none` / `starttls` / `ssl`. |
 | **SMTP username / password** | Auth (the password is encrypted at rest and write-only). |
 | **From address** | The From header on alert emails. |
-| **Public base URL** | Adds clickable links to alerts in Slack/Teams/Telegram/email/PagerDuty messages. |
 | **Webhook timeout** | How long to wait for outbound webhook POSTs. |
 | **Outbound proxy** | Optional HTTP(S) proxy for outbound webhooks. |
+
+The webhook timeout and the proxy are under **Settings → Security → Outbound
+delivery**.
+
+#### Danbyte's address {#danbytes-address}
+
+Links in mails, chat messages and webhooks start with one address, set under
+**Settings → Email → Danbyte's address**. While it is not set, messages go out
+**without links and buttons**, and Danbyte says so in three places: a *Links are
+missing* badge on that card (tenant and site administrators see it on theirs),
+an open item in [Getting started](onboarding.md#getting-started), and the test
+mail itself.
+
+The card offers the address your browser uses, and one press on **Use https://…**
+confirms it. Nothing is set by itself, on a new install or an upgraded one. The
+offer appears only when that host is **named in `ALLOWED_HOSTS`**. With a
+wildcard there (`*` or `.acme.com`) any Host header would pass, so nothing is
+offered and you type the address. `localhost` is never offered, and
+`X-Forwarded-Host` is not read.
+
+The address starts with `https://` or `http://`. One without it, saved before
+0.22, makes links that lead nowhere, so it counts as not set until you correct
+it.
+
+No link in a mail is ever made from the Host header of a request, with one
+exception: while the address is not set, an [invite or password
+link](permissions.md) an administrator sends uses the address of their own
+browser, if `ALLOWED_HOSTS` names it. Otherwise it is refused, with the reason.
 
 A **Send test email** action confirms the mail settings work. A misconfigured
 or unreachable SMTP host fails fast (a bounded connection timeout,
@@ -1508,9 +1535,9 @@ or unreachable SMTP host fails fast (a bounded connection timeout,
 hanging the request.
 
 **Templates.** A **Templates** card on Settings → Email shows every email
-Danbyte produces - monitoring digest, certificate digest, alert and
-grouped-alert notifications, status changes, the flapping notice, the sign-in code, the invite -
-rendered with example data exactly as a recipient sees it. Pick one to see
+Danbyte sends, over fifty of them, rendered with example data exactly as a
+recipient sees it: without buttons while [Danbyte's address](#danbytes-address)
+is not set. Pick one to see
 it in the page; **Send this one** (or **Send all**) mails it to an address you
 choose, subject prefixed with `[Preview]`, through the same SMTP config, so
 you can check it in a real mail client before it goes out for real.
@@ -1520,6 +1547,22 @@ scripts off, so the preview works behind any reverse proxy, including ones
 that send `X-Frame-Options: DENY` or `frame-ancestors 'none'` on every
 response. Opened directly, `/api/deployment/email/templates/<key>/` keeps its
 own locked-down headers.
+
+**What a mail says.** Each one is written to be enough on its own:
+
+- The subject starts with what matters: *Approve: …*, *Damaged: 1 of 12 devices,
+  Copenhagen to Aarhus*, *Nearly full: 10.0.0.0/24, 92% used*. Alerts keep the
+  form chat messages have, `[FIRING] CRITICAL: …`, as filters and ticket systems
+  read it, with the device and its site at the end.
+- The first line says what happened and what is asked of you, then come the
+  facts and **one** button to the exact page. A button only opens a page; nothing
+  changes by a click in a mail.
+- Dates and times are in the reader's [format and timezone](catalogs-and-settings.md#display-preferences).
+  A mail to several addresses uses the tenant's, and names the timezone.
+- The foot says why you get it, and links to where you turn it off.
+- A mail to one person holds only what they may see in Danbyte, and names
+  follow [whose names people see](../access/local-it.md#whose-names-they-see).
+- The plain-text part says the same as the HTML.
 
 Every email shares one layout: a document, not a marketing card. White,
 black ink, hairlines, bold for emphasis, and colour only where something
@@ -1607,15 +1650,17 @@ a count of configuration changes.
 
 The **State changes** section lists every IP that changed state in the window,
 grouped by prefix. Each IP is drawn as a horizontal **chain of status badges** -
-the status it entered the window with, then one coloured badge per transition
-(`Up → Down (Jul 20 03:01) → Up (Jul 20 03:07)`) - so a flapping host reads at a
-glance. Badges use Danbyte's status palette (green up, red down/stale, amber
-degraded), and a heavily-flapping network is capped so the mail stays a
+the status it entered the window with, then one badge per transition
+with its time - so a flapping host reads at a
+glance. Down and stale are red, everything else is black, and a heavily-flapping
+network is capped so the mail stays a
 reasonable size.
 
 Configure it under **Settings → Monitoring → Email digest**
 (deployment-wide default) - enable it, choose **daily** or **weekly** (with a
-weekday), and set the **recipients** (comma/newline-separated). A tenant can
+weekday), and set the **recipients** (comma/newline-separated). The subject says
+what is wrong first: *3 down, 5 alerts: monitoring digest for Acme*. Times are in
+the tenant's timezone. A tenant can
 override the whole group (schedule + recipients) via its own settings, so an MSP
 sends each customer their own digest. Use **Send test digest** to email one
 immediately for the active tenant.

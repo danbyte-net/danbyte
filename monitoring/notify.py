@@ -22,6 +22,8 @@ from __future__ import annotations
 import ipaddress
 import logging
 import time
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from django.conf import settings
@@ -266,44 +268,123 @@ def resolve_recipients(channel) -> list[str]:
     return out
 
 
-def _send_email(channel, events: list[dict]) -> None:
+@dataclass
+class About:
+    """What a mail to a channel says besides the message's subject and text:
+    the facts, and the page it is about. A value may be ``f(clock)``, for a
+    time in the tenant's timezone and format. The other transports take the
+    plain message."""
+
+    subject: str = ""
+    #: The heading, when the subject keeps a form other tools read.
+    title: str = ""
+    lead: str = ""
+    facts: list = field(default_factory=list)
+    #: More :class:`core.email.Part` pieces, below the facts.
+    parts: list = field(default_factory=list)
+    path: str = ""
+    action: str = ""
+    kicker: str = "Monitoring"
+
+
+def channel_foot(channel) -> dict:
+    from core import email as ek
+
+    return {"why": f"This address is on the notification channel {channel.name}.",
+            "off": ek.Off("/notifications", "Turn yours off", "Notifications, For you")}
+
+
+def channel_mail(channel, about: About):
+    """The mail for a channel's addresses, everybody the same."""
+    from auth_api.user_prefs import Clock
+    from core import email as ek
+
+    clock = Clock(None, channel.tenant)
+
+    def said(value):
+        return value(clock) if callable(value) else value
+
+    return ek.compose(
+        about.subject, said(about.lead),
+        ek.facts([(r[0], said(r[1]), *r[2:]) for r in about.facts]),
+        *(said(p) for p in about.parts), path=about.path, action=about.action,
+        kicker=about.kicker, title=about.title, **channel_foot(channel))
+
+
+def _where(ip) -> tuple[str, str]:
+    """``(device, site)`` of an address, as far as they are known."""
+    device = getattr(ip, "assigned_device", None)
+    site = getattr(device, "site", None) or getattr(ip, "site", None) or getattr(
+        getattr(ip, "prefix", None), "site", None)
+    return getattr(device, "name", "") or "", getattr(site, "name", "") or ""
+
+
+def _at(ip) -> str:
+    """"kbh-srv1 at Copenhagen", for a subject; "" when neither is known."""
+    device, site = _where(ip)
+    return f"{device} at {site}" if device and site else device or site
+
+
+def _changes_subject(rows: list) -> str:
+    """"Down: 10.0.0.41, HTTPS, kbh-srv1 at Copenhagen", or for more than one
+    "5 status changes: 2 down, 3 up"."""
+    if len(rows) == 1:
+        t = rows[0]
+        bits = [str(getattr(t.target_ip, "ip_address", "")),
+                t.template.name if t.template_id else t.kind, _at(t.target_ip)]
+        return f"{t.to_status.capitalize()}: {', '.join(b for b in bits if b)}"
+    n = Counter(t.to_status for t in rows)
+    order = ["down", "stale", "degraded", "up"]
+    counted = sorted(n.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 9, kv[0]))
+    return f"{len(rows)} status changes: " + ", ".join(f"{c} {st}" for st, c in counted)
+
+
+def _with_places(rows: list) -> list:
+    """The transitions with what a mail names of their addresses."""
+    from .models import StateTransition
+
+    ids = [t.id for t in rows if getattr(t, "id", None)]
+    return list(StateTransition.objects.filter(id__in=ids).select_related(
+        "template", "target_ip__prefix__site", "target_ip__assigned_device__site",
+    ).order_by("at")) or rows
+
+
+def status_changes_about(rows: list) -> About:
+    from core import email as ek
+
+    def table(clock):
+        def line(t):
+            return [str(getattr(t.target_ip, "ip_address", "-")), _where(t.target_ip)[0],
+                    t.template.name if t.template_id else t.kind]
+
+        html = ek.data_table(["Target", "Device", "Check", "Change", "When"], [
+            [*(ek.escape(c) for c in line(t)),
+             f"{ek.pill(t.from_status, t.from_status)} &rarr; {ek.pill(t.to_status, t.to_status)}",
+             ek.escape(clock.time(t.at) if t.at else "")] for t in rows])
+        text = "\n".join(
+            f"- {' · '.join(x for x in line(t) if x)}: {t.from_status} → {t.to_status}"
+            + (f", {clock.time(t.at)}" if t.at else "") for t in rows)
+        return ek.Part(html + ek.muted(f"Times are in {clock.zone_name}."), text)
+
+    one = rows[0] if len({t.target_ip_id for t in rows}) == 1 else None
+    return About(
+        subject=_changes_subject(rows),
+        lead="One monitored address changed." if len(rows) == 1
+        else "These monitored addresses changed.",
+        parts=[table], path=f"/ips/{one.target_ip_id}?tab=monitoring" if one else "/monitoring",
+        action="Open its monitoring" if one else "Open monitoring")
+
+
+def _send_email(channel, rows: list) -> None:
     from core import email as ek
 
     recipients = resolve_recipients(channel)
     if not recipients:
         return
-    lines = [
-        f"  {e['target_ip']} · {e['template'] or e['kind']}: "
-        f"{e['from_status']} → {e['to_status']}"
-        for e in events
-    ]
-    body = (
-        f"{len(events)} monitoring status change(s):\n\n" + "\n".join(lines) + "\n"
-    )
-    subject = f"{_deployment_name()} - {len(events)} monitoring status change(s)"
-    rows = [
-        [
-            ek.escape(str(e["target_ip"])),
-            ek.escape(str(e["template"] or e["kind"])),
-            ek.pill(e["from_status"], e["from_status"]) + " &rarr; "
-            + ek.pill(e["to_status"], e["to_status"]),
-        ]
-        for e in events
-    ]
-    html = ek.render_layout(
-        f"{len(events)} status change(s)",
-        ek.lead("The following monitored targets changed status.")
-        + ek.data_table(["Target", "Check", "Change"], rows),
-        deployment_name=_deployment_name(),
-        kicker="Monitoring",
-        preheader=f"{len(events)} status change(s)",
-    )
     # Raises on an SMTP failure so the change is sent again next run (#358).
-    ek.send_html_email(
-        subject, recipients, html_body=html, text_body=body,
-        tenant=channel.tenant_id, fail_silently=False,
-    )
-    log.info("email digest %s → %s recipients (%s changes)", channel.name, len(recipients), len(events))
+    ek.send_mail(channel_mail(channel, status_changes_about(_with_places(rows))), recipients,
+                 tenant=channel.tenant_id, fail_silently=False)
+    log.info("email digest %s → %s recipients (%s changes)", channel.name, len(recipients), len(rows))
 
 
 def _device_ip_ids(channel) -> set[str]:
@@ -452,11 +533,10 @@ def _send_claimed(ch, since, now, send) -> bool:
 def _deliver_status_changes(ch, rows: list) -> None:
     """One message for ``rows`` on an instant channel. Raises when the
     receiver did not take it."""
-    events = _enrich(rows)
     if ch.kind == "webhook":
-        _send_webhook(ch, events)
+        _send_webhook(ch, _enrich(rows))
     elif ch.kind == "email":
-        _send_email(ch, events)
+        _send_email(ch, rows)
 
 
 def _send_instant(ch, since, now) -> bool:
@@ -558,19 +638,22 @@ def _send_status_digest(channel, rows: list, since, now) -> None:
     recipients = resolve_recipients(channel)
     if not recipients:
         return
-    from core.email import send_html_email
-    from monitoring.digest import render_status_digest, render_status_digest_text
+    from core import email as ek
 
-    name = _deployment_name()
-    html, text = (
-        render_status_digest(rows, since, now, name),
-        render_status_digest_text(rows, since, now),
-    )
-    subject = f"{name} - {len(rows)} status change(s) in the last window"
-    send_html_email(
-        subject, recipients, html_body=html, text_body=text,
-        tenant=channel.tenant_id, fail_silently=False,
-    )
+    rows = _with_places(rows)
+    ek.send_mail(channel_mail(channel, status_digest_about(rows, since, now)), recipients,
+                 tenant=channel.tenant_id, fail_silently=False)
+
+
+def status_digest_about(rows: list, since, now) -> About:
+    from .digest import status_changes_part
+
+    n = len(rows)
+    return About(
+        subject=_changes_subject(rows),
+        lead=lambda c: f"{n} status change{'s' if n != 1 else ''}, {c.span(since, now)}.",
+        parts=[lambda c: status_changes_part(rows, c)], path="/monitoring",
+        action="Open monitoring")
 
 
 # ── flapping ─────────────────────────────────────────────────────────────────
@@ -589,30 +672,29 @@ def _recent_chain(state, limit: int = 6) -> list:
     return rows
 
 
-def _target_url(dep, state) -> str | None:
-    base = (getattr(dep, "public_base_url", "") or "").rstrip("/")
-    return f"{base}/ips/{state.target_ip_id}?tab=monitoring" if base else None
+def _target_url(state) -> str | None:
+    from core.public_url import link
+
+    return link(f"/ips/{state.target_ip_id}?tab=monitoring") or None
 
 
-def flapping_email(state, event: str, *, count: int = 0, window_minutes: int = 0,
-                   user=None, url: str | None = None, chain: list | None = None,
-                   name: str | None = None) -> tuple[str, str, str]:
-    """``(subject, html, text)`` for a flapping notice. ``event`` is
-    ``flapping`` (just flagged), ``settled`` (auto-cleared after a quiet
-    spell) or ``confirmed`` (an operator pressed Confirm not flapping)."""
+def flapping_about(state, event: str, *, count: int = 0, window_minutes: int = 0,
+                   user=None, chain: list | None = None) -> About:
+    """A flapping notice. ``event`` is ``flapping`` (just flagged), ``settled``
+    (auto-cleared after a quiet spell) or ``confirmed`` (an operator pressed
+    Confirm not flapping)."""
     from core import email as ek
 
-    name = name or _deployment_name()
     ip = getattr(state.target_ip, "ip_address", str(state.target_ip_id))
     dns = getattr(state.target_ip, "dns_name", "") or ""
-    device = getattr(getattr(state.target_ip, "assigned_device", None), "name", "") or ""
+    device, site = _where(state.target_ip)
     check = getattr(state.template, "name", None) or state.kind
     what = f"{ip} · {check}"
     if event == "flapping":
         title = f"Flapping: {what}"
         lead = (f"This check went bad {count} times in the last {window_minutes} minutes. "
-                f"{name} has stopped mailing each change; the next message about it "
-                f"comes when it settles, or when someone confirms it is fine.")
+                "Danbyte has stopped mailing each change; the next message about it "
+                "comes when it settles, or when someone confirms it is fine.")
         kicker = "Flapping"
     elif event == "confirmed":
         from core.effective_settings import people_visibility
@@ -621,49 +703,40 @@ def flapping_email(state, event: str, *, count: int = 0, window_minutes: int = 0
                if people_visibility(state.tenant) == "tenant" else "") or "An operator"
         title = f"Not flapping: {what}"
         lead = (f"{who} confirmed this check is fine. Changes are mailed again; the flag "
-                f"comes back only on new evidence.")
+                "comes back only on new evidence.")
         kicker = "Flapping · confirmed"
     else:
         title = f"Settled: {what}"
-        lead = "This check has been quiet for a while and is no longer flagged. Changes are mailed again."
+        lead = ("This check has been quiet for a while and is no longer flagged. Changes are "
+                "mailed again.")
         kicker = "Flapping · settled"
-    rows = [("Target", ek.escape(ip) + (f" <span style=\"color:#71717a\">{ek.escape(dns)}</span>" if dns else ""))]
-    if device:
-        rows.append(("Device", ek.escape(device)))
-    rows.append(("Check", ek.escape(str(check))))
-    rows.append(("Now", ek.pill(state.status, state.status)))
-    if event == "flapping":
-        rows.append(("Changes", f"<b>{count}</b> in {window_minutes} min"))
     chain = chain if chain is not None else _recent_chain(state)
-    chain_html = ""
-    if chain:
+
+    def last(clock):
+        if not chain:
+            return ek.Part("", "")
         cells = []
         for i, t in enumerate(chain):
             if i:
-                cells.append('<td style="padding:0 6px;color:#a1a1aa;">&rarr;</td>')
+                cells.append('<td style="padding:0 4px;color:#a1a1aa;">&rarr;</td>')
             cells.append(
                 f'<td style="text-align:center;">{ek.pill(t.to_status, t.to_status)}'
                 f'<div style="margin-top:3px;font-size:10px;color:#71717a;white-space:nowrap;">'
-                f'{ek.escape(f"{t.at:%H:%M:%S}")}</div></td>'
-            )
-        chain_html = (
+                f'{ek.escape(clock.time(t.at, seconds=True))}</div></td>')
+        return ek.Part(
             ek.section("Last changes")
-            + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;"><tr>'
-            + "".join(cells) + "</tr></table>"
-        )
-    body = ek.lead(lead) + ek.kv_table(rows) + chain_html
-    if url:
-        body += ek.email_button(url, "Open in " + name)
-    html = ek.render_layout(title, body, deployment_name=name, kicker=kicker,
-                            preheader=lead.split(". ")[0])
-    text_lines = [title, "", lead, "", f"Target: {ip}" + (f" ({dns})" if dns else ""),
-                  f"Check: {check}", f"Now: {state.status}"]
-    if chain:
-        text_lines.append("Last changes: " + " -> ".join(
-            f"{t.to_status} {t.at:%H:%M:%S}" for t in chain))
-    if url:
-        text_lines += ["", url]
-    return f"{name} - {title}", html, "\n".join(text_lines) + "\n"
+            + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;">'
+            + "<tr>" + "".join(cells) + "</tr></table>",
+            "Last changes: " + " -> ".join(
+                f"{t.to_status} {clock.time(t.at, seconds=True)}" for t in chain))
+
+    return About(
+        subject=title, lead=lead, kicker=kicker,
+        facts=[("Target", f"{ip} ({dns})" if dns else ip), ("Device", device), ("Site", site),
+               ("Check", check), ("Now", state.status, state.status),
+               ("Changes", f"{count} in {window_minutes} min" if event == "flapping" else "")],
+        parts=[last], path=f"/ips/{state.target_ip_id}?tab=monitoring",
+        action="Open its monitoring")
 
 
 def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 0,
@@ -679,15 +752,14 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
         return 0
     try:
         state = CheckState.objects.select_related(
-            "target_ip", "target_ip__assigned_device", "template"
+            "target_ip__prefix__site", "target_ip__assigned_device__site", "template", "tenant",
         ).get(pk=state.pk)
     except CheckState.DoesNotExist:
         return 0
-    dep = _deployment()
-    url = _target_url(dep, state)
+    url = _target_url(state)
     ip_addr = getattr(state.target_ip, "ip_address", None)
     told = 0
-    subject = html = text = None
+    about = None
     for ch in _status_channels(state.tenant_id):
         if not _scope_allows(ch, ip_addr, state.target_ip_id):
             continue
@@ -705,15 +777,12 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
                 recipients = resolve_recipients(ch)
                 if not recipients:
                     continue
-                if subject is None:
-                    subject, html, text = flapping_email(
-                        state, event, count=count, window_minutes=window_minutes,
-                        user=user, url=url,
-                    )
-                from core.email import send_html_email
+                if about is None:
+                    about = flapping_about(state, event, count=count,
+                                           window_minutes=window_minutes, user=user)
+                from core.email import send_mail
 
-                send_html_email(subject, recipients, html_body=html, text_body=text,
-                                tenant=ch.tenant_id)
+                send_mail(channel_mail(ch, about), recipients, tenant=ch.tenant_id)
             else:
                 continue
             told += 1
@@ -723,7 +792,7 @@ def notify_flapping(state, event: str, *, count: int = 0, window_minutes: int = 
 
 
 def notify_event(
-    tenant_id, subject: str, body: str, payload: dict, site_id=None
+    tenant_id, subject: str, body: str, payload: dict, site_id=None, about: About | None = None
 ) -> None:
     """Send a one-off alert (not a status transition) to a tenant's enabled
     channels - e.g. a prefix-utilization warning. Best-effort per channel.
@@ -731,10 +800,12 @@ def notify_event(
     ``site_id``: when the event concerns a single site-bound object, pass its
     site so the email transport resolves the SITE's SMTP override
     (site → tenant → deployment). Channels and recipients stay tenant-level.
+    ``about``: the facts and the page the mail shows, instead of ``body``.
     """
     from .models import NotificationChannel
 
-    channels = NotificationChannel.objects.filter(tenant_id=tenant_id, enabled=True)
+    channels = NotificationChannel.objects.filter(
+        tenant_id=tenant_id, enabled=True).select_related("tenant")
     for ch in channels:
         try:
             if ch.kind == "webhook":
@@ -752,25 +823,25 @@ def notify_event(
                 if recipients:
                     from core import email as ek
 
-                    html = ek.render_layout(
-                        subject,
-                        ek.callout(body, "warning"),
-                        deployment_name=_deployment_name(),
-                        kicker="Monitoring",
-                        preheader=body[:120],
-                    )
-                    ek.send_html_email(
-                        subject, recipients, html_body=html, text_body=body + "\n",
-                        tenant=tenant_id, site=site_id,
-                    )
+                    ek.send_mail(channel_mail(ch, _filled(about, subject, body)), recipients,
+                                 tenant=tenant_id, site=site_id)
         except Exception:  # noqa: BLE001 - one channel must not break others
             log.exception("notify_event channel %s (%s) failed", ch.name, ch.kind)
 
 
-def notify_plain(channel, subject: str, text: str = "", payload: dict | None = None) -> None:
+def _filled(about: About | None, subject: str, text: str) -> About:
+    """``about`` with the message's own words where it has none."""
+    about = about or About()
+    return replace(about, subject=about.subject or subject,
+                   lead=about.lead or text.strip() or subject)
+
+
+def notify_plain(channel, subject: str, text: str = "", payload: dict | None = None,
+                 about: About | None = None) -> None:
     """One message to one channel of any kind, outside the alert pipeline -
     backups and restores use it. ``payload`` rides along on webhooks and sets
-    ``severity`` / ``dedup_key`` for PagerDuty. Best-effort: never raises."""
+    ``severity`` / ``dedup_key`` for PagerDuty. ``about``: the facts and the
+    page a mail shows. Best-effort: never raises."""
     dep = _deployment()
     cfg = channel.transport_config()
     kind = channel.kind
@@ -784,16 +855,10 @@ def notify_plain(channel, subject: str, text: str = "", payload: dict | None = N
             if recipients:
                 from core import email as ek
 
-                html = ek.render_layout(
-                    subject,
-                    ek.callout(text or subject, "warning" if payload.get("severity") == "critical" else "info"),
-                    deployment_name=_deployment_name(),
-                    kicker=str(payload.get("kicker") or "Danbyte"),
-                    preheader=(text or subject)[:120],
-                )
-                ek.send_html_email(
-                    subject, recipients, html_body=html, text_body=body + "\n", tenant=channel.tenant_id
-                )
+                mail = _filled(about, subject, text)
+                if about is None:
+                    mail.kicker = str(payload.get("kicker") or "Danbyte")
+                ek.send_mail(channel_mail(channel, mail), recipients, tenant=channel.tenant_id)
         elif kind == "slack":
             if cfg.get("url"):
                 _post(cfg["url"], json={"text": body}, timeout=timeout, proxies=proxies)
@@ -974,9 +1039,10 @@ def _proxies(dep=None) -> dict | None:
     return None
 
 
-def _alert_url(dep) -> str | None:
-    base = (dep.public_base_url or "").rstrip("/")
-    return f"{base}/alerts" if base else None
+def _alert_url() -> str | None:
+    from core.public_url import link
+
+    return link("/alerts") or None
 
 
 def build_email_connection(dep):
@@ -1022,14 +1088,6 @@ def build_email_connection(dep):
     )
 
 
-_EVENT_KIND = {
-    "resolved": "success",
-    "reminder": "warning",
-    "escalated": "critical",
-    "firing": "critical",
-}
-
-
 def _severity_kind(severity: str) -> str:
     return {"critical": "critical", "warning": "warning"}.get(severity, "info")
 
@@ -1038,24 +1096,47 @@ def _deployment_name() -> str:
     return _deployment().deployment_name or "Danbyte"
 
 
-def _alert_detail_rows(alert, ip: str):
-    """Label/value rows for one alert, as email HTML (values pre-escaped)."""
-    from core import email as ek
-
+def _alert_facts(alert, ip: str) -> list[tuple]:
     detail = getattr(alert, "detail", None) or {}
-    rows = [("Target", ek.escape(ip))]
-    name = alert.template.name if getattr(alert, "template_id", None) else alert.kind
-    rows.append(("Check", ek.escape(str(name))))
-    rows.append(("Severity", ek.pill(alert.severity, _severity_kind(alert.severity))))
-    rows.append(("Status", ek.pill(alert.check_status, alert.check_status)))
-    if detail.get("subject_cn"):
-        rows.append(("Certificate", ek.escape(detail["subject_cn"])))
-    if detail.get("not_after"):
-        rows.append(("Expires", ek.escape(str(detail["not_after"])[:19])))
-    if detail.get("fingerprint_sha256"):
-        rows.append(("Fingerprint",
-                     ek.escape(detail["fingerprint_sha256"][:24] + "…")))
-    return rows
+    dns = getattr(alert.target_ip, "dns_name", "") if getattr(alert, "target_ip", None) else ""
+    device, site = _where(getattr(alert, "target_ip", None))
+
+    def ends(clock):
+        return clock.at(_moment(detail.get("not_after"))) or str(detail.get("not_after") or "")
+
+    return [
+        ("Target", f"{ip} ({dns})" if dns else ip), ("Device", device), ("Site", site),
+        ("Check", _check(alert)),
+        ("Severity", alert.severity, _severity_kind(alert.severity)),
+        ("Status", alert.check_status, alert.check_status),
+        ("Since", lambda c: c.at(alert.opened_at)),
+        ("Certificate", detail.get("subject_cn")),
+        ("Expires", ends if detail.get("not_after") else ""),
+        ("Fingerprint", f"{detail['fingerprint_sha256'][:24]}…"
+         if detail.get("fingerprint_sha256") else ""),
+    ]
+
+
+def _check(row) -> str:
+    """The check by its name, else its kind as the pages write it."""
+    from .models import CheckKind
+
+    if getattr(row, "template_id", None):
+        return row.template.name
+    return CheckKind(row.kind).label if row.kind in CheckKind.values else row.kind
+
+
+_TITLE_VERB = {"resolved": "Resolved", "reminder": "Still firing", "escalated": "Escalated"}
+
+
+def _moment(value):
+    from django.utils.dateparse import parse_datetime
+
+    try:
+        when = parse_datetime(str(value or ""))
+    except ValueError:
+        return None
+    return when if when is not None and when.tzinfo is not None else None
 
 
 def _alert_lead(alert, event: str) -> str:
@@ -1074,55 +1155,40 @@ def _alert_lead(alert, event: str) -> str:
     return f"{desc}."
 
 
-def _alert_email_html(alert, event: str, ip: str, url: str | None) -> str:
-    from core import email as ek
-
-    parts = [
-        ek.lead(_alert_lead(alert, event)),
-        ek.kv_table(_alert_detail_rows(alert, ip)),
-    ]
-    if url:
-        parts.append(ek.email_button(url, "View in Danbyte"))
-    verb = "Closed" if _closed_by(alert, event) else _EVENT_VERB.get(event, "FIRING").title()
-    return ek.render_layout(
-        f"Alert {verb.lower()}: {ip}",
-        "".join(parts),
-        deployment_name=_deployment_name(),
-        kicker="Monitoring alert",
-        preheader=_alert_summary(alert, event, ip),
-    )
+def alert_about(alert, event: str, ip: str) -> About:
+    """The mail for one alert. The subject keeps the words and the order of the
+    other transports, as filters and ticket systems read them, and ends with
+    the device and its site."""
+    at = _at(getattr(alert, "target_ip", None))
+    pk = getattr(alert, "target_ip_id", None)
+    return About(
+        subject=_alert_summary(alert, event, ip) + (f", {at}" if at else ""),
+        title=("Closed" if _closed_by(alert, event) else _TITLE_VERB.get(
+            event, alert.severity.capitalize())) + f": {ip}" + (f", {at}" if at else ""),
+        lead=_alert_lead(alert, event), facts=_alert_facts(alert, ip),
+        path=f"/ips/{pk}?tab=monitoring" if pk else "/alerts",
+        action="Open its monitoring" if pk else "Open the alerts", kicker="Monitoring alert")
 
 
-def _alert_group_email_html(alerts: list, event: str, url: str | None) -> str:
+def alert_group_about(alerts: list, event: str) -> About:
     from core import email as ek
 
     worst = max((a.severity for a in alerts), key=lambda s: _SEV_RANK.get(s, 0))
-    verb_word = {"resolved": "resolved", "reminder": "still firing",
-                 "escalated": "escalated"}.get(event, "firing")
-    lead_text = (
-        f"{len(alerts)} alert{'s' if len(alerts) != 1 else ''} {verb_word} - "
-        f"worst severity {worst}."
-    )
-    rows = [
-        [
-            ek.escape(a.target_ip.ip_address),
-            ek.pill(a.severity, _severity_kind(a.severity)),
-            ek.escape(_alert_specific(a) or f"{a.kind} {a.check_status}"),
-        ]
-        for a in alerts
-    ]
-    parts = [ek.lead(lead_text),
-             ek.data_table(["Target", "Severity", "Detail"], rows)]
-    if url:
-        parts.append(ek.email_button(url, "View in Danbyte"))
-    verb = _EVENT_VERB.get(event, "FIRING").title()
-    return ek.render_layout(
-        f"{len(alerts)} alerts {verb.lower()}",
-        "".join(parts),
-        deployment_name=_deployment_name(),
-        kicker="Monitoring alerts",
-        preheader=_group_summary(alerts, event),
-    )
+    verb = {"resolved": "resolved", "reminder": "still firing",
+            "escalated": "escalated"}.get(event, "firing")
+    rows = [[a.target_ip.ip_address, _at(a.target_ip),
+             (a.severity, _severity_kind(a.severity)),
+             _alert_specific(a) or f"{a.kind} {a.check_status}"] for a in alerts]
+    named = any(r[1] for r in rows)
+    if not named:
+        rows = [[r[0], *r[2:]] for r in rows]
+    return About(
+        subject=_group_summary(alerts, event),
+        title=f"{len(alerts)} alert{'s' if len(alerts) != 1 else ''} {verb}",
+        lead=f"{len(alerts)} alert{'s' if len(alerts) != 1 else ''} {verb} at once. "
+             f"Worst severity: {worst}.",
+        parts=[ek.listing(["Target", *(["Where"] if named else []), "Severity", "Detail"], rows)],
+        path="/alerts", action="Open the alerts", kicker="Monitoring alerts")
 
 
 def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
@@ -1134,23 +1200,18 @@ def _dispatch_to_channel(channel, alert, event: str, ip: str) -> None:
     kind = channel.kind
     timeout = _timeout(dep)
     proxies = _proxies(dep)
-    url = _alert_url(dep)
+    url = _alert_url()
     linked = f"{text}\n{url}" if url else text
 
     if kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_html_email
+        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
         recipients = resolve_recipients(channel)
         if recipients and eff.email_enabled:
-            send_html_email(
-                text,
-                recipients,
-                html_body=_alert_email_html(alert, event, ip, url),
-                text_body=(linked + "\n"),
-                tenant=channel.tenant_id,
-            )
+            send_mail(channel_mail(channel, alert_about(alert, event, ip)), recipients,
+                      tenant=channel.tenant_id)
     elif kind == "slack":
         if cfg.get("url"):
             _post(
@@ -1360,29 +1421,19 @@ def _dispatch_group_to_channel(channel, alerts: list, event: str, dep) -> None:
 
     cfg = channel.transport_config()
     text = _group_summary(alerts, event)
-    url = _alert_url(dep)
+    url = _alert_url()
     linked = f"{text}\n{url}" if url else text
     timeout, proxies = _timeout(dep), _proxies(dep)
 
     if channel.kind == "email":
         from core.effective_settings import effective_email
-        from core.email import send_html_email
+        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)  # tenant SMTP override or dep
         recipients = resolve_recipients(channel)
         if recipients and eff.email_enabled:
-            body = linked + "\n\n" + "\n".join(
-                f"- {a.target_ip.ip_address}: "
-                f"{_alert_specific(a) or f'{a.kind} {a.check_status}'}"
-                for a in alerts
-            )
-            send_html_email(
-                text,
-                recipients,
-                html_body=_alert_group_email_html(alerts, event, url),
-                text_body=body + "\n",
-                tenant=channel.tenant_id,
-            )
+            send_mail(channel_mail(channel, alert_group_about(alerts, event)), recipients,
+                      tenant=channel.tenant_id)
     elif channel.kind == "slack":
         if cfg.get("url"):
             _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
@@ -1551,9 +1602,32 @@ def _root_cause_text(incident, event, worst, in_scope=None) -> str:
     return text
 
 
-def _root_cause_url(dep, incident) -> str | None:
-    base = (dep.public_base_url or "").rstrip("/")
-    return f"{base}/root-causes/{incident.pk}" if base else None
+def _root_cause_url(incident) -> str | None:
+    from core.public_url import link
+
+    return link(f"/root-causes/{incident.pk}") or None
+
+
+def root_cause_about(incident, event: str, text: str, explained: list) -> About:
+    from core import email as ek
+
+    device = incident.device
+    down = event != "resolved"
+    rows = [[str(a.target_ip.ip_address), _where(a.target_ip)[0],
+             (a.check_status, a.check_status),
+             _check(a)] for a in explained[:50]]
+    return About(
+        subject=text,
+        title=f"Root cause: {device.name} is down" if down else f"Recovered: {device.name}",
+        lead=(f"{device.name} is down, and the addresses below are down because of it. Start with "
+              f"{device.name}." if down else f"{device.name} is up again."),
+        facts=[("Device", device.name), ("Site", getattr(device.site, "name", "")),
+               ("Down since" if down else "Went down", lambda c: c.at(incident.opened_at)),
+               ("Back up", "" if down else lambda c: c.at(incident.resolved_at))],
+        parts=[ek.listing(["Target", "Device", "Status", "Check"], rows,
+                          heading="Explained by it" if down else "Was explained by it",
+                          more=max(0, len(explained) - 50))],
+        path=f"/root-causes/{incident.pk}", action="Open the root cause", kicker="Root cause")
 
 
 def _root_cause_payload(incident, event, explained) -> dict:
@@ -1605,7 +1679,7 @@ def notify_root_cause(incident, event: str) -> None:
         type(incident).objects.filter(pk=incident.pk).update(detail=detail)
         incident.detail = detail
     pd_key = detail.get("pd_dedup_key") or f"rootcause:{incident.pk}"
-    url = _root_cause_url(dep, incident)
+    url = _root_cause_url(incident)
     payload = _root_cause_payload(incident, event, explained)
     channels = NotificationChannel.objects.filter(
         tenant_id=incident.tenant_id, enabled=True
@@ -1640,23 +1714,8 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
         recipients = resolve_recipients(ch)
         if not (recipients and eff.email_enabled):
             return
-        rows = [
-            [ek.escape(str(a.target_ip.ip_address)),
-             ek.pill(a.check_status, a.check_status),
-             ek.escape(a.template.name if a.template_id else a.kind)]
-            for a in explained[:50]
-        ]
-        parts = [ek.lead(text)]
-        if rows:
-            parts.append(ek.data_table(["Target", "Status", "Check"], rows))
-        if url:
-            parts.append(ek.email_button(url, "View in Danbyte"))
-        html = ek.render_layout(
-            text, "".join(parts), deployment_name=_deployment_name(),
-            kicker="Root cause", preheader=text,
-        )
-        ek.send_html_email(text, recipients, html_body=html, text_body=linked + "\n",
-                           tenant=ch.tenant_id)
+        ek.send_mail(channel_mail(ch, root_cause_about(incident, event, text, explained)),
+                     recipients, tenant=ch.tenant_id)
     elif kind == "slack":
         if cfg.get("url"):
             _post(cfg["url"], json={"text": linked}, timeout=timeout, proxies=proxies)
@@ -1700,6 +1759,21 @@ def _dispatch_root_cause(ch, incident, event, text, url, payload, explained, wor
                   proxies=proxies)
 
 
+def channel_test_about(alert) -> About:
+    """The test of a channel: an alert that says it is none, and whether links
+    work."""
+    from core.public_url import MISSING, WHERE, public_url
+
+    ip = "203.0.113.1 (test)"
+    about = alert_about(alert, "firing", ip)
+    about.subject = f"[Test] {_alert_summary(alert, 'firing', ip)}"
+    about.title = "Test: this channel works"
+    about.lead = "This is a test: nothing is down. An alert to this channel looks like this."
+    if not public_url():
+        about.facts = [*about.facts, ("Links", f"{MISSING} Set it under {WHERE}.")]
+    return about
+
+
 def send_test(channel) -> None:
     """Send a synthetic test alert through a channel (for the 'Send test'
     button). Raises on failure so the UI can show WHY a channel is silent -
@@ -1719,9 +1793,8 @@ def send_test(channel) -> None:
         target_ip_id = None
 
     if channel.kind == "email":
-        from django.core.mail import EmailMultiAlternatives
-
         from core.effective_settings import effective_email
+        from core.email import send_mail
 
         eff = effective_email(channel.tenant_id)
         if not eff.email_enabled:
@@ -1733,22 +1806,9 @@ def send_test(channel) -> None:
             raise RuntimeError(
                 "No recipients: add addresses or subscriptions to this channel."
             )
-        alert = _Fake()
-        ip = "203.0.113.1 (test)"
-        subject = f"[Test] {_alert_summary(alert, 'firing', ip)}"
-        # No fail_silently here - a bad SMTP host/credential must surface.
-        msg = EmailMultiAlternatives(
-            subject,
-            _alert_summary(alert, "firing", ip) + "\n",
-            getattr(eff, "email_from", "") or None,
-            recipients,
-            connection=build_email_connection(eff),
-        )
-        msg.attach_alternative(
-            _alert_email_html(alert, "firing", ip, _alert_url(_deployment())),
-            "text/html",
-        )
-        msg.send(fail_silently=False)
+        # Not silent - a bad SMTP host/credential must surface.
+        send_mail(channel_mail(channel, channel_test_about(_Fake())), recipients,
+                  tenant=channel.tenant_id, fail_silently=False)
         log.info("test email for channel %s → %s", channel.name, recipients)
         return
 

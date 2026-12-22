@@ -551,6 +551,17 @@ class AnswerTests(Base):
         self.assertNotIn("zubo", cut.body + str(cut.alternatives))
         self.assertIn("zubo", whole.body)
 
+    def test_a_name_with_an_apostrophe_in_a_mail(self):
+        """In HTML it is written "O&#x27;Brien"."""
+        from django.utils.html import escape
+
+        User.objects.filter(pk=self.zubo.pk).update(first_name="Zoe", last_name="O'Brien")
+        people = People(self.ada, self.tenant)
+        html = f'<p style="a">{escape("Sent by Zoe O'Brien & co.")}</p>'
+        self.assertEqual(people.scrub_html(html), '<p style="a">Sent by another user &amp; co.</p>')
+        same = "<p>A &rarr; B&nbsp;</p>"
+        self.assertEqual(people.scrub_html(same), same)
+
     def test_export_template_cannot_reach_a_hidden_name(self):
         from api.models import ExportTemplate
 

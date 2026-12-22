@@ -30,7 +30,15 @@ from api.models import (
 from audit.models import ChangeLogEntry
 from auth_api.api import assemble_site_role
 from auth_api.models import ObjectPermission, UserProfile
-from core.models import Notification, Organization, SiteSettings, Tag, Tenant, TenantSettings
+from core.models import (
+    DeploymentSettings,
+    Notification,
+    Organization,
+    SiteSettings,
+    Tag,
+    Tenant,
+    TenantSettings,
+)
 
 from .models import Delivery, DeliveryItem, DeliveryNotice
 
@@ -810,6 +818,49 @@ class TellTests(_Base):
         self.assertEqual(sorted(m.to[0] for m in mail.outbox),
                          sorted([north_it.email, hq_it.email]))
         self.assertIn(str(d), mail.outbox[0].body)
+
+    def test_a_damaged_one_says_which_and_where(self):
+        from deliveries import notify
+
+        hq_it = self.local_it("hq-it", self.hq)
+        hq_it.profile.prefs = {"date_format": "DD.MM.YYYY"}
+        hq_it.profile.save()
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        self.login(hq_it)
+        due = timezone.localdate() + timedelta(days=3)
+        d = self.sent([self.device(f"sw{n}") for n in range(3)], expected_on=due.isoformat())
+        item = d.items.order_by("name").first()
+        d.items.exclude(pk=item.pk).update(state=DeliveryItem.DELIVERED)
+        type(item).objects.filter(pk=item.pk).update(state=DeliveryItem.DAMAGED)
+        mail.outbox = []
+        notify.result(str(d.pk), None)
+        [m] = mail.outbox
+        self.assertEqual(m.subject, f"Damaged: 1 of 3 devices, {d.from_name} to {d.to_name}")
+        for part in (m.body, m.alternatives[0][0]):
+            self.assertIn(item.name, part)
+            self.assertIn(due.strftime("%d.%m.%Y"), part)
+            self.assertIn(f"https://d.example/deliveries/{d.pk}", part)
+        # Somebody who may view neither the device nor its site reads no name.
+        blind = User.objects.create_user("blind", email="blind@x.test")
+        UserProfile.objects.create(user=blind).tenants.add(self.tenant)
+        got = notify.delivery_mail(d, blind, notify.result_words(
+            d, list(d.items.values_list("state", flat=True))))
+        self.assertNotIn(item.name, got.html + got.text)
+
+    def test_the_mailbox_gets_no_link_and_no_reason(self):
+        from deliveries import notify
+
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        d = self.sent([self.device("sw")], tracking="https://track.example/1")
+        Delivery.objects.filter(pk=d.pk).update(reason="Not for outside")
+        d.refresh_from_db()
+        got = notify.mailbox_mail(d, notify.cancelled_words(d))
+        self.assertNotIn("://", got.html.split("<body")[1] + got.text)
+        self.assertNotIn("Not for outside", got.html + got.text)
 
     def test_email_text_is_escaped(self):
         self.local_it("north-it", self.north)
