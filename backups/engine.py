@@ -121,7 +121,7 @@ def config_snapshot() -> dict:
     ds = DeploymentSettings.load()
     data = dict(DeploymentSettingsSerializer(ds).data)
     for key in list(data):
-        if key.endswith("_url") or key.endswith("_set"):
+        if key.endswith(("_url", "_set")) or key in ("links_to", "address_proposed"):
             data.pop(key)
     env = {
         k: v for k, v in os.environ.items()

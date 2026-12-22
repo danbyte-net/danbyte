@@ -254,7 +254,8 @@ made responsible by someone else, the daily reminder while it is due, and one
 bell and mail the day it is late - only while they may still view it.
 
 Recipients are always checked server-side: active users with an email address
-who are members of the task's tenant. The comment/mention hooks live on the
+who are members of the task's tenant. Someone who may not view tasks is told who
+wrote or assigned what, without the task's facts or a button. The comment/mention hooks live on the
 task's journal, and the reminder runs as `manage.py send_task_reminders`
 (the scheduler's `task-reminders` job).
 

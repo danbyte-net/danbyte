@@ -199,69 +199,98 @@ def _url(d: Delivery) -> str:
     return f"/deliveries/{d.pk}"
 
 
-def _base_url() -> str:
-    from core.models import DeploymentSettings
+def _facts(d: Delivery, clock, *, outside=False) -> list[tuple]:
+    """Label and value rows. ``outside``: for the shared mailbox, with nothing
+    that only people signed in should read."""
+    from django.utils import timezone
 
-    return (DeploymentSettings.load().public_base_url or "").rstrip("/")
+    late = d.state in Delivery.UNDER_WAY and d.expected_on is not None and (
+        d.expected_on < timezone.localdate())
+    due = clock.day(d.expected_on)
+    return [
+        ("From", d.from_name),
+        ("To", d.to_name),
+        ("Contents", _what(d)),
+        ("Expected", f"{due}, late", "down") if late else ("Expected", due),
+        ("Carrier", d.carrier),
+        ("Tracking", "" if outside else d.tracking),
+    ]
 
 
-def _facts(d: Delivery, *, outside=False) -> list[tuple[str, str]]:
-    """Label and plain-text value rows. ``outside``: for the shared mailbox,
-    with nothing that only people signed in should read."""
-    rows = [("From", d.from_name), ("To", d.to_name), ("Contents", _what(d))]
-    if d.expected_on:
-        rows.append(("Expected", d.expected_on.isoformat()))
-    if d.carrier:
-        rows.append(("Carrier", d.carrier))
-    if d.tracking and not outside:
-        rows.append(("Tracking", d.tracking))
-    return rows
+def _items(d: Delivery, user, states) -> tuple[list, int]:
+    """The items in ``states``, by name where ``user`` may view them (the rule
+    of the delivery's page), at most ten; and how many more."""
+    from api.models import Device, InventoryItem
+
+    from . import access
+
+    rows = list(d.items.filter(state__in=states).order_by("name"))
+    devices = access.visible_ids(user, d.tenant, Device, "device", [r.device_id for r in rows])
+    parts = access.visible_ids(user, d.tenant, InventoryItem, "inventoryitem",
+                               [r.part_id for r in rows])
+    origin = d.origin_id is not None and access.in_scope(
+        user, d.tenant, "device", "view", d.origin_id)
+    seen = [r for r in rows if origin or r.device_id in devices or r.part_id in parts][:10]
+    return [[r.name, (r.get_state_display(), "down")] for r in seen], len(rows) - len(seen)
 
 
-def _mail(d: Delivery, users, subject: str, lead: str, *, extra_rows=()) -> dict:
+def delivery_mail(d: Delivery, user, words: dict):
+    """One person's mail about a delivery. ``words``: ``subject`` and ``lead``,
+    text or ``f(clock)``; ``rows`` before the facts; ``items``: the item states
+    to list; ``action`` and ``why``."""
+    from auth_api.user_prefs import Clock
+
+    items = _items(d, user, words["items"]) if words.get("items") else ([], 0)
+    return written(d, Clock(user, d.tenant), words, *items)
+
+
+def written(d: Delivery, clock, words: dict, wrong: list, more: int):
+    from core import email as ek
+
+    subject, lead = (w(clock) if callable(w) else w for w in (words["subject"], words["lead"]))
+    return ek.compose(
+        subject, lead, ek.listing(["Item", "State"], wrong, more=more),
+        ek.facts([*words.get("rows", ()), *_facts(d, clock)]), path=_url(d),
+        action=words.get("action") or "Open the delivery", why=words["why"], off=ek.OWN_MAILS,
+        kicker="Deliveries")
+
+
+def _mail(d: Delivery, users, words: dict) -> dict:
     """One personal mail per person - addresses are never shared. ``{user id:
     what became of it}``."""
     from core import email as ek
-    from core.models import DeploymentSettings
 
     out = {u.pk: _no_mail(u) for u in users}
-    users = [u for u in users if not out[u.pk]]
-    if not users:
-        return out
-    dep = DeploymentSettings.load()
-    rows = [*_facts(d), *extra_rows]
-    body = ek.paragraph(lead) + ek.kv_table([(k, ek.escape(v)) for k, v in rows])
-    base = _base_url()
-    text = [lead, ""] + [f"{k}: {v}" for k, v in rows]
-    if base:
-        body += ek.email_button(f"{base}{_url(d)}", "Open the delivery")
-        text += ["", f"{base}{_url(d)}"]
-    html = ek.render_layout(subject, body, deployment_name=dep.deployment_name or "Danbyte",
-                            kicker="Deliveries", preheader=lead)
     for u in users:
-        ok = ek.send_html_email(subject, [u.email], html_body=html, text_body="\n".join(text),
-                                tenant=d.tenant, site=d.destination, reader=u)
+        if out[u.pk]:
+            continue
+        ok = ek.send_mail(delivery_mail(d, u, words), [u.email], tenant=d.tenant,
+                          site=d.destination, reader=u)
         out[u.pk] = _mail_state(d, ok)
     return out
 
 
-def _mailbox(d: Delivery, about: str, subject: str, lead: str) -> None:
-    """The site's shared mailbox: plain facts, no serials, no addresses, no
-    link."""
+def mailbox_mail(d: Delivery, words: dict):
+    """The mail to the site's shared mailbox: plain facts, no serials, no
+    addresses, no link."""
+    from auth_api.user_prefs import Clock
     from core import email as ek
-    from core.models import DeploymentSettings
+
+    clock = Clock(None, d.tenant)
+    subject, lead = (w(clock) if callable(w) else w for w in (words["subject"], words["lead"]))
+    return ek.compose(
+        subject, lead, ek.facts(_facts(d, clock, outside=True)), kicker="Deliveries", base="",
+        why=f"This is the mailbox for deliveries of {d.to_name}. Danbyte's administrators "
+            "change it on the site's settings.")
+
+
+def _mailbox(d: Delivery, about: str, words: dict) -> None:
+    from core import email as ek
 
     to = site_mailbox(d.destination)
     if not to:
         return
-    dep = DeploymentSettings.load()
-    rows = _facts(d, outside=True)
-    body = ek.paragraph(lead) + ek.kv_table([(k, ek.escape(v)) for k, v in rows])
-    html = ek.render_layout(subject, body, deployment_name=dep.deployment_name or "Danbyte",
-                            kicker="Deliveries", preheader=lead)
-    text = "\n".join([lead, ""] + [f"{k}: {v}" for k, v in rows])
-    ok = ek.send_html_email(subject, [to], html_body=html, text_body=text, tenant=d.tenant,
-                            site=d.destination)
+    ok = ek.send_mail(mailbox_mail(d, words), [to], tenant=d.tenant, site=d.destination)
     DeliveryEvent.objects.create(
         delivery=d, kind=DeliveryEvent.Kind.TOLD, data={"about": about, "mailbox": True},
         address=to, mail=_mail_state(d, ok))
@@ -281,15 +310,79 @@ def _actor(actor_id):
     return get_user_model().objects.filter(pk=actor_id).first()
 
 
-def _tell(d, users, *, about, kind, title, body, actor=None, lead=None, extra_rows=()):
+def _tell(d, users, *, about, kind, title, body, words, actor=None):
     users = _may_view([u for u in users if actor is None or u.pk != actor.pk], d)
     _bell(users, d, kind=kind, title=title, body=body, actor=actor)
-    mails = _mail(d, users, title, lead or title, extra_rows=extra_rows)
+    mails = _mail(d, users, words)
     DeliveryEvent.objects.bulk_create([DeliveryEvent(
         delivery=d, kind=DeliveryEvent.Kind.TOLD, data={"about": about}, recipient=u,
         recipient_name=u.get_username(), address=(u.email or "")[:254], bell=True,
         mail=mails[u.pk]) for u in users])
     return users
+
+
+def _way(d: Delivery) -> str:
+    return f"{d.from_name} to {d.to_name}"
+
+
+_RECEIVES = "You look after deliveries to this site, or were picked by the sender."
+_SENDS = "You sent this delivery or are responsible for it."
+
+
+# What each mail says: ``subject`` and ``lead`` as text or ``f(clock)``.
+
+def _arrives(d: Delivery, clock) -> str:
+    return f", due {clock.day(d.expected_on)}" if d.expected_on else ""
+
+
+def sent_words(d: Delivery, who: str = "", *, outside: bool = False) -> dict:
+    what = _what(d)
+    start = f"{who} sent {what} your way, from" if who else f"{what} on the way from"
+    ask = "" if outside else " When it is there, confirm what arrived."
+    return {"subject": lambda c: f"On the way: {what}, {_way(d)}{_arrives(d, c)}",
+            "lead": lambda c: f"{start} {_way(d)}{_arrives(d, c)}.{ask}", "why": _RECEIVES}
+
+
+def changed_words(d: Delivery) -> dict:
+    def now(clock):
+        return f"now due {clock.day(d.expected_on)}" if d.expected_on else "no date yet"
+
+    return {"subject": lambda c: f"New date: {_what(d)}, {_way(d)}, {now(c)}",
+            "lead": lambda c: f"The delivery from {d.from_name} has another date: {now(c)}.",
+            "why": _RECEIVES}
+
+
+def cancelled_words(d: Delivery) -> dict:
+    return {"subject": f"Cancelled: {_what(d)}, {_way(d)}", "rows": [("Reason", d.reason)],
+            "lead": f"The delivery from {d.from_name} is cancelled. Nothing will arrive.",
+            "why": _RECEIVES}
+
+
+def declined_words(d: Delivery) -> dict:
+    return {"subject": f"Declined: {_what(d)}, {_way(d)}", "rows": [("Reason", d.reason)],
+            "lead": f"{d.to_name} did not take the delivery and sends it back.", "why": _SENDS}
+
+
+def result_words(d: Delivery, states: list) -> dict:
+    """What arrived; "Damaged: 1 of 12 items, North to South" when something
+    is wrong. ``states``: of every item."""
+    n = {st: states.count(st) for st in (DeliveryItem.DELIVERED, DeliveryItem.MISSING,
+                                         DeliveryItem.DAMAGED)}
+    wrong = [st for st in (DeliveryItem.DAMAGED, DeliveryItem.MISSING) if n[st]]
+    if d.state == Delivery.DELIVERED and not wrong:
+        return {"subject": f"Arrived: {_what(d)}, {_way(d)}", "why": _SENDS,
+                "lead": f"{d.to_name} confirmed that everything arrived. There is nothing left to "
+                        "do."}
+    bits = ", ".join(f"{c} {st}" for st, c in n.items() if c or st == DeliveryItem.DELIVERED)
+    if not wrong:
+        return {"subject": f"Partly arrived: {_what(d)}, {_way(d)}", "why": _SENDS,
+                "lead": f"{d.to_name} confirmed a part of it: {bits}."}
+    total = len(states) - states.count(DeliveryItem.REMOVED)
+    noun = "item" if _counts(d)[1] else "device"
+    return {"subject": f"{' and '.join(wrong).capitalize()}: {sum(n[st] for st in wrong)} of "
+                       f"{total} {noun}{'s' if total != 1 else ''}, {_way(d)}",
+            "lead": f"{d.to_name} checked the delivery: {bits}. Decide what happens with the rest.",
+            "action": "See what is wrong", "items": wrong, "why": _SENDS}
 
 
 # ─── The events (run in a worker - ids in, fresh reads inside) ───────────────
@@ -302,14 +395,12 @@ def sent(delivery_id, actor_id) -> None:
     actor = _actor(actor_id)
     due = f", due {_due(d)}" if d.expected_on else ""
     title = f"{_what(d)} on the way to {d.to_name}"
-    who = f"{_name(actor)} sent" if actor else "On the way:"
     told = _tell(d, told_people(d), about=Kind.SENT, kind="delivery_sent", title=title,
                  body=f"From {d.from_name}{due}", actor=actor,
-                 lead=f"{who} {_what(d).lower() if actor else _what(d)} your way, "
-                      f"from {d.from_name} to {d.to_name}{due}.")
+                 words=sent_words(d, _name(actor)))
     DeliveryNotice.objects.bulk_create(
         [DeliveryNotice(delivery=d, user=u) for u in told], ignore_conflicts=True)
-    _mailbox(d, Kind.SENT, title, f"{_what(d)} on the way from {d.from_name} to {d.to_name}{due}.")
+    _mailbox(d, Kind.SENT, sent_words(d, outside=True))
 
 
 def changed(delivery_id, actor_id) -> None:
@@ -317,11 +408,11 @@ def changed(delivery_id, actor_id) -> None:
     d = _load(delivery_id)
     if d is None or d.state not in Delivery.UNDER_WAY:
         return
-    due = _due(d) or "no date"
-    title = f"Delivery {d.numid} to {d.to_name}: now due {due}"
+    title = f"Delivery {d.numid} to {d.to_name}: now due {_due(d) or 'no date'}"
+    words = changed_words(d)
     _tell(d, told_people(d), about=Kind.CHANGED, kind="delivery_changed", title=title,
-          body=f"From {d.from_name}", actor=_actor(actor_id))
-    _mailbox(d, Kind.CHANGED, title, f"The delivery from {d.from_name} is now due {due}.")
+          body=f"From {d.from_name}", actor=_actor(actor_id), words=words)
+    _mailbox(d, Kind.CHANGED, words)
 
 
 def cancelled(delivery_id, actor_id) -> None:
@@ -329,9 +420,11 @@ def cancelled(delivery_id, actor_id) -> None:
     if d is None:
         return
     title = f"Delivery {d.numid} to {d.to_name} cancelled"
+    words = cancelled_words(d)
     _tell(d, told_people(d), about=Kind.CANCELLED, kind="delivery_cancelled", title=title,
-          body=d.reason or f"From {d.from_name}", actor=_actor(actor_id))
-    _mailbox(d, Kind.CANCELLED, title, f"The delivery from {d.from_name} is cancelled.")
+          body=d.reason or f"From {d.from_name}", actor=_actor(actor_id),
+          words=words)
+    _mailbox(d, Kind.CANCELLED, words)
 
 
 def declined(delivery_id, actor_id) -> None:
@@ -342,7 +435,7 @@ def declined(delivery_id, actor_id) -> None:
     title = f"Delivery {d.numid} declined by {d.to_name}"
     _tell(d, sender_people(d), about=Kind.DECLINED, kind="delivery_declined", title=title,
           body=d.reason or "Sent back", actor=_actor(actor_id),
-          extra_rows=[("Reason", d.reason)] if d.reason else ())
+          words=declined_words(d))
 
 
 def result(delivery_id, actor_id) -> None:
@@ -366,7 +459,14 @@ def result(delivery_id, actor_id) -> None:
         title = f"Delivery {d.numid} at {d.to_name}: " + ", ".join(bits)
         body = "Partly delivered"
     _tell(d, sender_people(d), about=Kind.CONFIRMED, kind="delivery_result", title=title, body=body,
-          actor=_actor(actor_id))
+          actor=_actor(actor_id), words=result_words(d, states))
+
+
+def late_words(d: Delivery) -> dict:
+    return {"subject": f"Late: {_what(d)}, {_way(d)}",
+            "lead": lambda c: f"It was due {c.day(d.expected_on)} and nobody has confirmed that it "
+                              "arrived. Confirm it when it is there, or give it a new date.",
+            "why": "You sent it, are responsible for it, or look after deliveries to the site."}
 
 
 def tell_late(today=None) -> int:
@@ -383,7 +483,8 @@ def tell_late(today=None) -> int:
         body = f"From {d.from_name}, due {_due(d)}"
         people = {u.pk: u for u in [*told_people(d), *sender_people(d)]}
         activity.log(d, Kind.LATE, due=d.expected_on.isoformat())
-        _tell(d, list(people.values()), about=Kind.LATE, kind="delivery_late", title=title, body=body)
+        _tell(d, list(people.values()), about=Kind.LATE, kind="delivery_late", title=title,
+              body=body, words=late_words(d))
         Delivery.objects.filter(pk=d.pk).update(late_told_on=today)
         told += 1
     return told

@@ -308,39 +308,27 @@ def _tenant_local(user, tenant) -> bool:
 
 def _send_email_code(user, code: str) -> None:
     from core import email as ek
-    from core.models import DeploymentSettings
 
-    dep = DeploymentSettings.load()
-    name = dep.deployment_name or "Danbyte"
-    minutes = EMAIL_CODE_TTL // 60
-    text = (
-        f"Your {name} verification code is {code}.\n\n"
-        f"It expires in {minutes} minutes. If you didn't try to sign in, you "
-        f"can safely ignore this email.\n"
-    )
-    html = ek.render_layout(
-        "Your sign-in code",
-        ek.paragraph("Enter this code to finish signing in:")
-        + ek.code_line(code)
-        + ek.muted(
-            f"It expires in {minutes} minutes. If you didn't try to sign in, "
-            f"you can safely ignore this email."
-        ),
-        deployment_name=name,
-        kicker="Sign-in",
-        preheader=f"Your {name} verification code",
-    )
     # No active tenant at login time - best-effort: the user's last tenant's
     # SMTP override when that tenant is all the account reaches or the
     # deployment has no relay, else the deployment relay (mail_tenant_for).
     profile = getattr(user, "profile", None)
-    ek.send_html_email(
-        f"{name} sign-in code: {code}",
-        [user.email],
-        html_body=html,
-        text_body=text,
-        tenant=mail_tenant_for(user, profile.current_tenant_id if profile else None),
-    )
+    ek.send_mail(code_mail(code), [user.email], tenant=mail_tenant_for(
+        user, profile.current_tenant_id if profile else None))
+
+
+def code_mail(code: str, *, name: str = ""):
+    """The mail with a sign-in code. No link: nobody should get used to one."""
+    from core import email as ek
+
+    name = name or _deployment_name()
+    return ek.compose(
+        f"{name} sign-in code: {code}", "Enter this code to finish signing in:",
+        ek.Part(ek.code_line(code), code),
+        ek.small(f"It works for {EMAIL_CODE_TTL // 60} minutes. If you didn't try to sign in, "
+                 "somebody knows your password: change it."),
+        title="Your sign-in code", kicker="Sign-in", name=name,
+        why="Somebody signed in to your account with the right password.")
 
 
 def _begin_email_challenge(request, user) -> None:
@@ -510,6 +498,29 @@ def logout_api(request):
 
 
 # ─── Invite / set-your-own-password (GDPR-friendly account creation) ──────────
+class NoAddress(ValueError):
+    """A link can't be mailed: Danbyte doesn't know its own address, and what
+    the request says it is can't be trusted."""
+
+    def __init__(self):
+        super().__init__(
+            "Danbyte doesn't know its own address, so it can't mail a link. An "
+            "administrator sets it under Settings, Email.")
+
+
+def link_base(request) -> str:
+    """The address a mailed link starts with: the install's own, else the one
+    the administrator's browser uses, only when its host is named in
+    ALLOWED_HOSTS. Never any other Host header: the link carries a token, and
+    would lead it wherever the header says."""
+    from core.public_url import public_url, request_origin
+
+    base = public_url() or request_origin(request)
+    if not base:
+        raise NoAddress()
+    return base
+
+
 def build_set_password_url(request, user) -> str:
     """A one-time set-password link for ``user``. The token is Django's signed
     password-reset token (tied to the current password hash + last_login), so it
@@ -518,55 +529,58 @@ def build_set_password_url(request, user) -> str:
     from django.utils.encoding import force_bytes
     from django.utils.http import urlsafe_base64_encode
 
-    from core.models import DeploymentSettings
-
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = default_token_generator.make_token(user)
-    path = f"/set-password?uid={uid}&token={token}"
-    base = (DeploymentSettings.load().public_base_url or "").rstrip("/")
-    return base + path if base else request.build_absolute_uri(path)
+    return f"{link_base(request)}/set-password?uid={uid}&token={token}"
+
+
+def invite_mail(username: str, url: str, *, known: bool = False, name: str = ""):
+    """The mail with the one-time link. ``known``: the account was used before,
+    so it is a new password and not an invitation."""
+    from django.conf import settings
+
+    from core import email as ek
+
+    name = name or _deployment_name()
+    days = max(1, settings.PASSWORD_RESET_TIMEOUT // 86400)
+    works = (f"The link works once, for {days} day{'s' if days != 1 else ''}. If you weren't "
+             "expecting this, you can ignore this email.")
+    if known:
+        subject = f"Choose a new password for {name}"
+        lead = (f"An administrator sent you this link to choose a new password for your {name} "
+                "account. Your password stays as it is until you do.")
+        why, kicker = "An administrator asked for a new password for your account.", "Password"
+    else:
+        subject = f"You've been invited to {name}"
+        lead = f"An administrator created a {name} account for you. Choose a password to use it."
+        why, kicker = "An account was created with this address.", "Invitation"
+    # The link starts with the base the caller chose, so the button is whole.
+    base, _slash, path = url.partition("/set-password")
+    return ek.compose(
+        subject, lead, ek.facts([("Username", username), ("Danbyte", base)]),
+        path=f"/set-password{path}", action="Choose your password", base=base,
+        after=(ek.small(works),), why=why, kicker=kicker, name=name)
+
+
+def _deployment_name() -> str:
+    from core.models import DeploymentSettings
+
+    return DeploymentSettings.load().deployment_name or "Danbyte"
 
 
 def send_invite_email(request, user) -> None:
     """Email a new user a link to choose their own password. The admin never
     sets or sees a credential - the account stays login-disabled until the user
-    follows the link."""
-    from core import email as ek
-    from core.models import DeploymentSettings
-
-    dep = DeploymentSettings.load()
-    name = dep.deployment_name or "Danbyte"
+    follows the link. :class:`NoAddress` when no link can be made."""
     # The inviting admin acts inside a tenant - use its SMTP override for an
     # account that works in that tenant alone, or when the deployment has no
     # relay of its own (mail_tenant_for).
     from api.views import _get_active_tenant
+    from core import email as ek
 
-    url = build_set_password_url(request, user)
-    text = (
-        f"An administrator created a {name} account for you "
-        f"({user.get_username()}).\n\n"
-        f"Choose your password to activate it:\n{url}\n\n"
-        f"If you weren't expecting this, you can ignore this email.\n"
-    )
-    html = ek.render_layout(
-        f"You've been invited to {name}",
-        ek.paragraph(
-            f"An administrator created a {name} account for you "
-            f"({user.get_username()}). Choose a password to activate it."
-        )
-        + ek.email_button(url, "Choose your password")
-        + ek.muted("If you weren't expecting this, you can ignore this email."),
-        deployment_name=name,
-        kicker="Invitation",
-        preheader=f"Activate your {name} account",
-    )
-    ek.send_html_email(
-        f"You've been invited to {name}",
-        [user.email],
-        html_body=html,
-        text_body=text,
-        tenant=mail_tenant_for(user, _get_active_tenant(request)),
-    )
+    mail = invite_mail(user.get_username(), build_set_password_url(request, user),
+                       known=user.last_login is not None or user.has_usable_password())
+    ek.send_mail(mail, [user.email], tenant=mail_tenant_for(user, _get_active_tenant(request)))
 
 
 @require_POST

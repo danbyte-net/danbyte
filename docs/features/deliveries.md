@@ -173,6 +173,9 @@ is told about a delivery they may not view. The shared mailbox gets the facts
 only: sites, contents, date and carrier, with no serial numbers, tracking or
 link.
 
+When something is damaged or missing, the sender's mail says how many in its
+subject and lists the items by name, to people who may view them.
+
 A delivery past its date is told once, to both sides, and then listed in the
 daily *Your work* mail until it arrives.
 

@@ -183,6 +183,12 @@ def _email(ctx):
     return bool(row.email_enabled and (row.smtp_host or "").strip())
 
 
+def _address(ctx):
+    from .public_url import public_url
+
+    return bool(public_url())
+
+
 def _backups(ctx):
     from backups.models import BackupSchedule
 
@@ -325,6 +331,9 @@ ITEMS: list[Item] = [
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
          "/settings/tenant-email", "architecture/tenant-settings/",
          visible=lambda c: c.tenant_admin, done=_email),
+    Item("address", "Set Danbyte's address", "Without it, mails and messages have no links.",
+         "/settings/email", "features/monitoring/#danbytes-address",
+         visible=lambda c: c.deployment_admin, done=_address),
     Item("backups", "Schedule backups", "Regular archives of the database and media.",
          "/settings/backups", "getting-started/backup-restore/",
          visible=lambda c: c.deployment_admin, done=_backups),

@@ -23,12 +23,18 @@ from django.contrib.auth import get_user_model
 from django.db.models import Q
 
 from auth_api import rbac, user_prefs
+from core import email as ek
 
+from .change_set_mail import EVERY, can_open, path_of, site_mail, site_title
 from .models import ChangeSet, ChangeSetState
 
 log = logging.getLogger(__name__)
 
 PREF = "notify_site_changes"
+
+#: Where a reader stops these mails.
+OFF = ek.Off("/settings/preferences#task-emails", "Choose which changes you hear of",
+             "Settings, Preferences, Task emails, Changes at sites")
 
 
 def where(cs) -> tuple[set, bool]:
@@ -155,107 +161,47 @@ def site_names(user, tenant, ids) -> list[str]:
     ).values_list("name", flat=True), key=str.lower)
 
 
-def planned_time(cs, user) -> str:
-    """"23 Dec 2026 23:00 to 00:00", as ``user`` writes dates."""
-    if cs.planned_from is None:
-        return ""
-    from zoneinfo import ZoneInfo
-
-    prefs = user_prefs.datetime_prefs(user, cs.tenant)
-    try:
-        zone = ZoneInfo(prefs.get("timezone") or "UTC")
-    except (KeyError, ValueError):
-        zone = ZoneInfo("UTC")
-    clock = "%-I:%M %p" if prefs.get("time_style") == "12h" else "%H:%M"
-    start, end = cs.planned_from.astimezone(zone), cs.planned_to.astimezone(zone)
-
-    def day(when):
-        return user_prefs.format_day(when, prefs)
-
-    # An evening that ends at midnight is one evening.
-    long = (end - start).total_seconds() > 24 * 3600
-    return (f"{day(start)} {start.strftime(clock)} to "
-            f"{f'{day(end)} ' if long else ''}{end.strftime(clock)}")
-
-
-def may_open(user, cs) -> bool:
-    from .change_set_access import SLUG, fence
-
-    return rbac.has_action(user, cs.tenant, SLUG, "view") and fence(
-        ChangeSet.objects.filter(pk=cs.pk), user, cs.tenant).exists()
-
-
 def _path(user, cs) -> str:
     """The set for who may see it, else the calendar with it opened."""
-    if may_open(user, cs):
-        return f"/change-sets/{cs.pk}"
+    if can_open(user, cs):
+        return path_of(cs)
     if cs.planned_from is None:
         return ""
-    from api.drawing_pdf import reader_zone
-
-    day = cs.planned_from.astimezone(reader_zone(user, cs.tenant)).date().isoformat()
+    day = cs.planned_from.astimezone(user_prefs.Clock(user, cs.tenant).zone).date().isoformat()
     return f"/planning/calendar?month={day[:7]}&day={day}&set={cs.pk}"
 
 
-_SAID = {
-    "approved": ("Approved change{at}: {name}", "Approved"),
-    "moved": ("New time for the change{at}: {name}", "Approved for another time"),
-    "live": ("The change{at} is live: {name}", "Live"),
-    "off": ("Called off, the change{at}: {name}", "Not approved any more"),
-}
-
-
-def message(what, name, sites, shared, time, impact) -> tuple[str, list[tuple[str, str]]]:
-    """``(title, facts)`` for one reader, plain text."""
-    at = f" at {_list(sites)}" if sites else " for every site" if shared else ""
-    title, state = _SAID[what]
-    facts = [("Change", name), ("Status", state)]
-    if sites:
-        facts.append(("Sites", ", ".join(sites)))
-    if what != "live" and time:
-        facts.append(("Was planned" if what == "off" else "Planned", time))
-    if what != "off":
-        facts.append(("Expected impact", impact or "Not said"))
-    return title.format(at=at, name=name), facts
-
-
-def render(title, facts, url, deployment_name) -> tuple[str, str]:
-    """``(html, text)`` of the mail, in the style of the others."""
-    from core import email as ek
-
-    html = ek.kv_table([(k, ek.escape(v)) for k, v in facts])
-    text = [title, "", *(f"{k}: {v}" for k, v in facts)]
-    if url:
-        html += ek.email_button(url, "Open in Danbyte")
-        text += ["", url]
-    html += ek.muted("You get this because you look after one of the sites, or because "
-                     "somebody asked to tell you. Turn it off under Preferences.")
-    return ek.render_layout(title, html, deployment_name=deployment_name, kicker="Change sets",
-                            preheader=" · ".join(v for _k, v in facts[2:])), "\n".join(text)
+def _why(c: Concern, place: str) -> str:
+    if c.sites:
+        return f"You look after {place}." if place else "You look after one of its sites."
+    if c.everywhere:
+        return "You look after every site."
+    return "Whoever prepared it asked to tell you."
 
 
 def _tell(cs, what, hearers) -> None:
-    from core import email as ek
-    from core.models import DeploymentSettings, Notification
+    from core.models import Notification
 
-    dep = DeploymentSettings.load()
-    base = (dep.public_base_url or "").rstrip("/")
     sites, shared = where(cs)
-    for c, mail in hearers:
-        ids = sites if c.everywhere or c.picked else c.sites
-        title, facts = message(
-            what, cs.name, site_names(c.user, cs.tenant, ids), shared and not sites,
-            planned_time(cs, c.user), cs.impact)
+    for c, by_mail in hearers:
+        names = site_names(c.user, cs.tenant, sites if c.everywhere or c.picked else c.sites)
+        place = _list(names) if names else EVERY if shared and not sites else ""
         path = _path(c.user, cs)
-        Notification.push([c.user], kind=f"site_change_{what}", title=title[:200],
-                          body=". ".join(v for k, v in facts if k not in (
-                              "Change", "Status", "Sites"))[:500],
+        clock = user_prefs.Clock(c.user, cs.tenant)
+        body = [f"Planned {clock.span(cs.planned_from, cs.planned_to)}" if cs.planned_from
+                and what != "live" else "", cs.impact if what != "off" else ""]
+        Notification.push([c.user], kind=f"site_change_{what}",
+                          title=site_title(what, cs.name, place)[:200],
+                          body=". ".join(x.strip().rstrip(".") for x in body if x)[:500],
                           url=path, tenant=cs.tenant)
-        if mail and (c.user.email or "").strip():
-            html, text = render(title, facts, f"{base}{path}" if base and path else "",
-                                dep.deployment_name or "Danbyte")
-            ek.send_html_email(title, [c.user.email], html_body=html, text_body=text,
-                               tenant=cs.tenant, reader=c.user)
+        if not by_mail or not (c.user.email or "").strip():
+            continue
+        try:
+            ek.send_mail(site_mail(c.user, cs, place, what=what, elsewhere=path, off=OFF,
+                                   why=_why(c, _list(names) if names else "")),
+                         [c.user.email], tenant=cs.tenant, reader=c.user)
+        except Exception:  # noqa: BLE001 - one person's mail must not stop the next one's
+            log.exception("mail about the change set %s failed", cs.pk)
 
 
 # ─── When (in a worker: ids in, read again inside) ───────────────────────────

@@ -68,8 +68,10 @@ class HearingTests(_Affected):
         self.go()
         self.assertEqual([self.heard(u) for u in (self.sue, self.nora, self.hanna, self.anna)],
                          [["approved"], [], [], []])
-        self.assertEqual(self.mails(self.sue),
-                         ["Approved change at South: New management network"])
+        subject = self.mails(self.sue)[0]
+        self.assertTrue(subject.startswith(
+            "Approved change at South: New management network, planned "), subject)
+        self.assertTrue(subject.endswith(", no interruption"), subject)
         sent = next(m for m in mail.outbox if m.to == [self.sue.email])
         whole = sent.body + sent.alternatives[0][0]
         self.assertIn("No interruption", whole)
@@ -132,7 +134,8 @@ class HearingTests(_Affected):
         self.post("/api/vrfs/", {"name": "mgmt"}, status=202)
         self.go()
         self.assertEqual([self.heard(u) for u in (self.sue, self.hanna)], [[], ["approved"]])
-        self.assertEqual(self.mails(self.hanna), ["Approved change for every site: Shared"])
+        self.assertTrue(self.mails(self.hanna)[0].startswith(
+            "Approved change for every site: Shared"))
 
     def test_an_emergency_is_heard_of_when_it_is_live(self):
         self.grant(self.anna, ["changeset"], ["merge_unapproved"])

@@ -323,16 +323,15 @@ function OutboundCard() {
 /** Moved here from the Email page (#51): these apply to every transport -
  * Slack, Teams, Discord, PagerDuty, webhooks and mail alike - so filing them
  * under email was misleading, and it was the reason that page could not save
- * per card. */
+ * per card. The address links start with is on the Email page, beside the
+ * mails that lack a button without it. */
 function DeliveryCard() {
   const { data, save, savingKey } = useDeploymentSettings()
-  const [baseUrl, setBaseUrl] = useState("")
   const [timeout, setWebhookTimeout] = useState("0")
   const [proxy, setProxy] = useState("")
 
   useEffect(() => {
     if (data) {
-      setBaseUrl(data.public_base_url)
       setWebhookTimeout(String(data.webhook_timeout))
       setProxy(data.outbound_proxy)
     }
@@ -348,33 +347,18 @@ function DeliveryCard() {
         save.mutate({
           key: "delivery",
           patch: {
-            public_base_url: baseUrl.trim(),
             webhook_timeout: Number(timeout) || 0,
             outbound_proxy: proxy.trim(),
           },
         })
       }
       dirty={
-        baseUrl !== data.public_base_url ||
         timeout !== String(data.webhook_timeout) ||
         proxy !== data.outbound_proxy
       }
       saving={savingKey === "delivery"}
       saveLabel="Save delivery"
     >
-      <SettingsRow
-        label="Public base URL"
-        hint="Deep-links back to Danbyte inside a notification."
-        htmlFor="delivery-base-url"
-      >
-        <Input
-          id="delivery-base-url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder="https://danbyte.acme.com"
-          className="font-mono text-[13px]"
-        />
-      </SettingsRow>
       <SettingsRow
         label="Webhook timeout"
         hint="Seconds to wait for an outbound call."

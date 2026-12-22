@@ -114,6 +114,77 @@ def events_for(agreement, result) -> list[tuple[str, str, str, str]]:
     return out
 
 
+def agreement_about(agreement, result, text: str):
+    """What a mail about an agreement shows besides the sentence."""
+    from .notify import About
+
+    f = result.figures or {}
+    left = f.get("budget_left_s")
+    return About(
+        lead=text,
+        facts=[("Agreement", agreement.name), ("Period", result.period_key),
+               ("Availability", _fmt(f.get("availability"))), ("Target", _fmt(f.get("target"))),
+               ("Budget left", "" if left is None else
+                f"{left // 60} min" if left >= 0 else f"none, {-left // 60} min over"),
+               ("Measured", f"{f['coverage']}% of the time" if f.get("coverage") is not None
+                else "")],
+        path=f"/monitoring/sla/{agreement.pk}", action="Open the agreement", kicker="SLA")
+
+
+def report_foot(agreement) -> dict:
+    from core import email as ek
+
+    return {"why": f"This address gets the reports of {agreement.name}.",
+            "off": ek.Off(f"/monitoring/sla/{agreement.pk}/edit", "Change who gets them",
+                          "the agreement's Edit page")}
+
+
+def report_mail(agreement, result, f: dict):
+    """The mail that carries a period's report; ``f`` its figures, narrowed to
+    what the sender sees when a person sends it."""
+    from auth_api.user_prefs import Clock
+    from core import email as ek
+
+    state = f.get("state") or ""
+    breached = state == "breached"
+    n = f.get("incidents", 0)
+    clock = Clock(None, agreement.tenant)
+    return ek.compose(
+        f"SLA report: {agreement.name} {result.period_key}"
+        + (", target missed" if breached else ""),
+        f"{agreement.name} was available {_fmt(f.get('availability'))} of the time in this "
+        f"period. Its target is {_fmt(f.get('target'))}"
+        + (", so it was missed." if breached else ".") + " The full report is attached.",
+        ek.facts([
+            ("Period", result.period_key),
+            ("Dates", f"{clock.day(result.period_start)} to {clock.day(result.period_end)}"),
+            ("Availability", _fmt(f.get("availability"))), ("Target", _fmt(f.get("target"))),
+            ("State", state.replace("_", " "), "critical" if breached else "info"),
+            ("Measured", f"{f['coverage']}% of the time" if f.get("coverage") is not None else ""),
+            ("Incidents", n)]),
+        path=f"/monitoring/sla/{agreement.pk}", action="Open the agreement", kicker="SLA",
+        **report_foot(agreement))
+
+
+def overview_mail(rows, label: str, breached: int):
+    from core import email as ek
+
+    n = len(rows)
+    missed = [(a, f) for a, _r, f in rows if (f or {}).get("state") == "breached"]
+    return ek.compose(
+        f"SLA overview: {label}, {breached} of {n} missed" if breached
+        else f"SLA overview: {label}, all targets kept",
+        f"{n} agreement{'s' if n != 1 else ''} for {label}, "
+        + (f"{breached} missed the target." if breached else "and none missed its target.")
+        + " The full report is attached.",
+        ek.listing(["Agreement", "Availability", "Target"],
+                   [[a.name, _fmt(f.get("availability")), _fmt(f.get("target"))]
+                    for a, f in missed[:20]], heading="Missed", more=max(0, len(missed) - 20)),
+        path="/monitoring/sla", action="Open the agreements", kicker="SLA",
+        why="This address gets the SLA overview on a schedule.",
+        off=ek.Off("/monitoring/sla", "Change who gets it", "Monitoring, SLA"))
+
+
 def send_alerts(agreement, result, now=None, only=None) -> int:
     """Send the events not yet sent for this period (``only`` these keys, if
     given). Returns how many."""
@@ -137,7 +208,7 @@ def send_alerts(agreement, result, now=None, only=None) -> int:
                 "dedup_key": f"sla:{agreement.id}:{result.period_key}:{key}",
                 "agreement": str(agreement.id), "period": result.period_key,
                 "event": key, "figures": result.figures,
-            })
+            }, about=agreement_about(agreement, result, text))
         sent[key] = now.isoformat()
         n += 1
     if n:
@@ -174,22 +245,8 @@ def send_report(agreement, result, now=None, recipients=None, view=None,
     if fmt in ("csv", "both"):
         files.append((f"{stem}.csv", report_csv(agreement, result, view).encode(), "text/csv"))
     f = view["figures"] if view else (result.figures or {})
-    text = (
-        f"{agreement.name}, {result.period_key}: {_fmt(f.get('availability'))} against "
-        f"{_fmt(f.get('target'))} ({f.get('state', '-')}), coverage "
-        f"{f.get('coverage', '-')}%, {f.get('incidents', 0)} incident(s)."
-    )
-    html = ek.render_layout(
-        f"SLA report: {agreement.name} {result.period_key}",
-        ek.paragraph(text) + ek.muted("The full report is attached."),
-        kicker="SLA",
-        preheader=text[:120],
-    )
-    ok = ek.send_html_email(
-        f"SLA report: {agreement.name} {result.period_key}", recipients,
-        html_body=html, text_body=text + "\n", tenant=agreement.tenant_id,
-        attachments=files, fail_silently=fail_silently,
-    )
+    ok = ek.send_mail(report_mail(agreement, result, f), recipients, tenant=agreement.tenant_id,
+                      attachments=files, fail_silently=fail_silently)
     if ok and mark:
         result.report_sent_at = now or timezone.now()
         result.save(update_fields=["report_sent_at"])
@@ -212,15 +269,8 @@ def send_overview(tenant, rows, label: str, recipients: list, fmt: str = "pdf") 
     if fmt in ("csv", "both"):
         files.append((f"{stem}.csv", overview_csv(rows).encode(), "text/csv"))
     breached = sum(1 for _a, _r, f in rows if (f or {}).get("state") == "breached")
-    text = f"{len(rows)} agreement(s) for {label}, {breached} breached."
-    html = ek.render_layout(
-        f"SLA overview: {label}", ek.paragraph(text) + ek.muted("The full report is attached."),
-        kicker="SLA", preheader=text[:120],
-    )
-    return ek.send_html_email(
-        f"SLA overview: {label}", recipients, html_body=html, text_body=text + "\n",
-        tenant=tenant.id, attachments=files, fail_silently=False,
-    )
+    return ek.send_mail(overview_mail(rows, label, breached), recipients, tenant=tenant.id,
+                        attachments=files, fail_silently=False)
 
 
 def after_refresh(agreement, results, now=None, was_open=frozenset()) -> None:
