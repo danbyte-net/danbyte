@@ -6,9 +6,11 @@ response, so the wire format is still asserted.
 """
 from __future__ import annotations
 
+import importlib
 import json
 from unittest import mock
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase
 from rest_framework.test import APITestCase
@@ -74,6 +76,13 @@ class _Base(APITestCase):
 
     def ctx(self, writes=False):
         return loop.context_for(self.user, self.tenant, writes=writes)
+
+    def _answer(self, streams, writes=False, question="which devices are at Aarhus?"):
+        """Drive the loop with one canned model reply per turn."""
+        conn = providers.connection_from(DeploymentSettings.load())
+        with mock.patch("assistant.providers.requests.post",
+                        side_effect=[FakeResponse(s) for s in streams]):
+            return list(loop.answer(conn, self.ctx(writes=writes), [], question))
 
 
 class ConnectionTests(_Base):
@@ -244,13 +253,6 @@ class PromptTests(APITestCase):
 
 
 class LoopTests(_Base):
-    def _answer(self, streams, writes=False, question="which devices are at Aarhus?"):
-        """Drive the loop with one canned model reply per turn."""
-        conn = providers.connection_from(DeploymentSettings.load())
-        with mock.patch("assistant.providers.requests.post",
-                        side_effect=[FakeResponse(s) for s in streams]):
-            return list(loop.answer(conn, self.ctx(writes=writes), [], question))
-
     def test_a_tool_call_round_trips_and_the_answer_streams(self):
         frames = self._answer([
             sse([{"choices": [{"delta": {"tool_calls": [
@@ -350,6 +352,107 @@ class LoopTests(_Base):
         history = _history(conversation, "openai")
         self.assertEqual([m["role"] for m in history], ["user", "assistant"])
         self.assertEqual(history[-1]["content"], "nine.")
+
+
+class SecretsInCallsTests(_Base):
+    """A key goes to the tool and nowhere else: not to the panel, the stored
+    conversation, the call log or the next turn."""
+
+    KEY = "correct horse battery"
+
+    def setUp(self):
+        super().setUp()
+        ds = DeploymentSettings.load()
+        ds.secrets_provider = "local"
+        ds.save(update_fields=["secrets_provider"])
+
+    def _wifi(self, key, then="Done, the key is set."):
+        call = {"type": "wirelesslan", "payload": {"ssid": "corp", "psk": key}}
+        return [
+            sse([{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {
+                "name": "create", "arguments": json.dumps(call)}}]},
+                "finish_reason": "tool_calls"}]}]),
+            sse([{"choices": [{"delta": {"content": then}}]}]),
+        ]
+
+    def test_the_call_works_and_only_the_mask_is_shown(self):
+        from api.models import WirelessLAN
+
+        frames = self._answer(self._wifi(self.KEY), writes=True)
+        tool = next(f for f in frames if f["t"] == "tool")
+        self.assertEqual(tool["error"], "")
+        self.assertEqual(tool["args"]["payload"], {"ssid": "corp", "psk": "•••"})
+        self.assertNotIn(self.KEY, json.dumps(frames[:-1], default=str))
+        self.assertNotIn(self.KEY, json.dumps(AgentCall.objects.get().arguments))
+        self.assertEqual(WirelessLAN.objects.get(ssid="corp").resolve_psk(), self.KEY)
+
+    def test_the_mask_never_becomes_a_key(self):
+        """The next turn gets no tool call at all, so no "•••" either; a model
+        that sends one anyway is refused and told why."""
+        from api.models import WirelessLAN
+
+        from .consumers import _history
+
+        conversation = Conversation.objects.create(
+            tenant=self.tenant, user=self.user, title="t")
+        Message.objects.create(conversation=conversation, role="user", text="add corp")
+        for frame in self._answer(self._wifi(self.KEY), writes=True):
+            if frame["t"] == "tool":
+                Message.objects.create(conversation=conversation, role="tool", tool={
+                    "name": frame["name"], "arguments": frame["args"]})
+            elif frame["t"] == "final":
+                Message.objects.create(
+                    conversation=conversation, role="assistant", text=frame["text"])
+        history = json.dumps(_history(conversation, "openai"), ensure_ascii=False)
+        self.assertNotIn("•", history)
+        self.assertNotIn(self.KEY, history)
+
+        WirelessLAN.objects.all().delete()
+        frames = self._answer(self._wifi("•••"), writes=True)
+        tool = next(f for f in frames if f["t"] == "tool")
+        self.assertIn("hidden value", tool["error"])
+        self.assertFalse(WirelessLAN.objects.exists())
+
+    def test_stored_calls_are_masked_and_free_text_stays(self):
+        migration = importlib.import_module("assistant.migrations.0002_mask_tool_calls")
+        conversation = Conversation.objects.create(
+            tenant=self.tenant, user=self.user, title="t")
+
+        def stored(role="tool", **kw):
+            return Message.objects.create(conversation=conversation, role=role, **kw)
+
+        call = stored(tool={
+            "name": "create", "rows": 1, "error": f"'{self.KEY}' is wrong",
+            "arguments": {"type": "wirelesslan", "payload": {"ssid": "corp", "psk": self.KEY}},
+            "card": {"title": f"corp {self.KEY}", "facts": []}})
+        channel = stored(tool={"name": "create", "arguments": {
+            "type": "Notification Channels", "payload": {"config": {"url": "u"}}}})
+        plain = stored(tool={"name": "list", "arguments": {"type": "device"}, "rows": 2})
+        mine = stored("user", text=f"set the key to {self.KEY}")
+        self.assertEqual(migration.scrub(apps, None), 2)
+        self.assertEqual(migration.scrub(apps, None), 0)
+        for row in (call, channel, plain, mine):
+            row.refresh_from_db()
+        self.assertNotIn(self.KEY, json.dumps(call.tool))
+        self.assertEqual(call.tool["arguments"]["payload"], {"ssid": "corp", "psk": "•••"})
+        self.assertEqual((call.tool["error"], call.tool["card"]["title"]),
+                         ("'•••' is wrong", "corp •••"))
+        self.assertEqual(channel.tool["arguments"]["payload"]["config"], "•••")
+        self.assertEqual(plain.tool["arguments"], {"type": "device"})
+        self.assertIn(self.KEY, mine.text)
+
+    def test_stored_masking_follows_the_live_rules(self):
+        from agents import redact
+
+        migration = importlib.import_module("assistant.migrations.0002_mask_tool_calls")
+        for args in (
+            {"type": "webhook", "payload": {"name": "n", "additional_headers": "A: b"}},
+            {"type": "site", "payload": json.dumps({"password": "abcd", "name": "n"})},
+            {"type": "site", "payload": {"ends": [{"ppk": "abcd"}], "key": "k", "psk": None}},
+            {"type": "site", "payload": '{"psk": "abcd'},
+        ):
+            self.assertEqual(migration._mask(args, migration._extra(args)),
+                             redact.digest(args, max_items=None))
 
 
 class SocketTenantTests(TransactionTestCase):

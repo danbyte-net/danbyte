@@ -82,6 +82,10 @@ class PrtgError(RuntimeError):
     """PRTG answered, and the answer was no. Keeps PRTG's own sentence."""
 
 
+#: A web page, or JSON from something else (#584).
+NOT_PRTG = "The server's answer isn't from PRTG. Check the address."
+
+
 class PrtgUnauthorized(PrtgError):
     """PRTG refused the API key."""
 
@@ -121,6 +125,11 @@ def _loads_pairs(text: str):
         return json.loads(fixed, strict=False, **hook)
 
 
+def _is_pairs(value) -> bool:
+    """Whether ``value`` was a JSON object to :func:`_loads_pairs`."""
+    return isinstance(value, list) and all(isinstance(p, tuple) for p in value)
+
+
 def unquote_raw(value):
     """Strip the extra quotes some ``_raw`` strings carry."""
     if isinstance(value, str) and len(value) >= 2 and value[0] == value[-1] == '"':
@@ -149,8 +158,11 @@ def ole_to_datetime(value) -> datetime | None:
         return None
     if days <= 0:
         return None
-    # Rounded to the millisecond: the float carries noise below that.
-    return OLE_EPOCH + timedelta(milliseconds=round(days * 86_400_000))
+    try:
+        # Rounded to the millisecond: the float carries noise below that.
+        return OLE_EPOCH + timedelta(milliseconds=round(days * 86_400_000))
+    except (OverflowError, ValueError):  # past the year 9999, or NaN
+        return None
 
 
 def parse_value(display) -> tuple[float | None, str]:
@@ -189,7 +201,7 @@ def parse_percent(display, raw=None) -> float | None:
 def _int(value, default=None):
     try:
         return int(float(unquote_raw(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -394,10 +406,7 @@ class PrtgClient:
         try:
             return loads_lenient(resp.text)
         except ValueError as exc:
-            raise PrtgError(
-                "The URL did not return PRTG JSON - check it points at the "
-                "PRTG web interface."
-            ) from exc
+            raise PrtgError(NOT_PRTG) from exc
 
     def _write(self, path: str, params: dict) -> str:
         resp = self._check(self._request(path, params), write=True)
@@ -429,18 +438,22 @@ class PrtgClient:
                 time.sleep(self.page_gap)
             payload = self.get_json("/api/table.json", params)
             if not isinstance(payload, dict):
-                raise PrtgError("PRTG returned a table in an unexpected shape.")
+                raise PrtgError(NOT_PRTG)
             out.pages += 1
             out.version = _clean_version(payload.get("prtg-version")) or out.version
             out.total = _int(payload.get("treesize"), 0) or 0
             rows = payload.get(content)
             if rows is None:
-                rows = next(
-                    (v for k, v in payload.items() if isinstance(v, list)), []
-                )
+                rows = next((v for v in payload.values() if isinstance(v, list)), None)
+            if not isinstance(rows, list):
+                # Never an empty table: "no sensors" would retire them all.
+                raise PrtgError(NOT_PRTG)
             for row in rows:
                 try:
-                    out.rows.append(normalise_row(row))
+                    read = normalise_row(row)
+                    if "objid" in columns and "objid" not in read:
+                        raise ValueError("row has no object id")
+                    out.rows.append(read)
                 except (ValueError, TypeError, AttributeError):
                     out.skipped += 1
             start += len(rows)
@@ -466,11 +479,14 @@ class PrtgClient:
         JSON despite the name; PRTG 26.3 has no ``getstatus.json`` (404)."""
         payload = self.get_json("/api/getstatus.htm", {"id": 0})
         if not isinstance(payload, dict):
-            raise PrtgError("PRTG returned its status in an unexpected shape.")
+            raise PrtgError(NOT_PRTG)
         return payload
 
     def version(self) -> str:
-        return _clean_version(self.status().get("Version"))
+        version = self.status().get("Version")
+        if not isinstance(version, str) or not version.strip():
+            raise PrtgError(NOT_PRTG)
+        return _clean_version(version)
 
     def groups_tree(self) -> list[dict]:
         """Every probe and group a device could be put under, as
@@ -527,7 +543,7 @@ class PrtgClient:
         rows = payload.get("channels") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
             raise PrtgError("PRTG returned channels in an unexpected shape.")
-        return rows
+        return [r for r in rows if isinstance(r, dict)]
 
     def historic(self, objid: int, start, end, avg: int) -> list[dict]:
         """``historicdata.xml``: averaged history of every channel of a
@@ -602,13 +618,14 @@ class PrtgClient:
             payload = _loads_pairs(resp.text)
         except ValueError as exc:
             raise PrtgError("PRTG returned system information in an unexpected shape.") from exc
-        rows = dict(payload).get("sysinfo") if isinstance(payload, list) else None
+        # An object arrives as its pairs; a JSON list holds no tuples.
+        rows = dict(payload).get("sysinfo") if _is_pairs(payload) else None
         if not isinstance(rows, list):
             raise PrtgError("PRTG returned system information in an unexpected shape.")
         names = [c.lstrip("_") for c in SYSINFO_COLUMNS]
         out = []
         for row in rows:
-            if not isinstance(row, list):
+            if not _is_pairs(row):
                 continue
             named = {k.lstrip("_").removesuffix("_raw"): v for k, v in row if k.strip("_")}
             if named and set(names) & set(named):

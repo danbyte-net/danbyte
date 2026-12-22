@@ -29,6 +29,31 @@ class ZabbixUnreachable(ZabbixError):
     """The server did not answer at all."""
 
 
+#: A web page, or JSON from something else: a wrong address, or a proxy or
+#: gateway answering in Zabbix's place (#584).
+NOT_ZABBIX = "The server's answer isn't from a Zabbix API. Check the address."
+
+#: The parts of a host, trigger or period that are lists of objects.
+_NESTED = ("interfaces", "hostgroups", "groups", "parentTemplates", "hosts")
+
+
+def _row(row: dict) -> dict:
+    """One answered object in the shape Zabbix documents: every value text,
+    except the related objects and the inventory (``[]`` when it is off)."""
+    out = {}
+    for key, value in row.items():
+        if key in _NESTED:
+            value = value if isinstance(value, list) else []
+            out[key] = [_row(v) for v in value if isinstance(v, dict)]
+        elif key == "inventory":
+            out[key] = _row(value) if isinstance(value, dict) else {}
+        elif value is None or isinstance(value, str):
+            out[key] = value
+        else:
+            out[key] = "" if isinstance(value, dict | list) else str(value)
+    return out
+
+
 class ZabbixClient:
     def __init__(self, url: str, token: str = "", *, verify_tls=True, timeout=20):
         self.url = url
@@ -72,22 +97,43 @@ class ZabbixClient:
         try:
             payload = resp.json()
         except ValueError as exc:
-            # Almost always the frontend URL pointing at the login page rather
-            # than the API - worth saying so instead of "invalid JSON".
-            raise ZabbixError(
-                "The URL did not return a JSON-RPC response - check it points "
-                "at the Zabbix frontend."
-            ) from exc
+            raise ZabbixError(NOT_ZABBIX) from exc
+        if not isinstance(payload, dict):
+            raise ZabbixError(NOT_ZABBIX)
+        err = payload.get("error")
+        if err:
+            text = (err.get("data") or err.get("message")) if isinstance(err, dict) else ""
+            raise ZabbixError(redact_secrets(str(text or err), self.token))
+        if "result" not in payload:
+            raise ZabbixError(NOT_ZABBIX)
+        return payload["result"]
 
-        if "error" in payload:
-            err = payload["error"]
-            raise ZabbixError(
-                redact_secrets(err.get("data") or err.get("message") or str(err), self.token)
-            )
-        return payload.get("result")
+    def rows(self, method: str, params: dict, *need: str) -> list:
+        """The objects a ``*.get`` answers with, each carrying ``need``.
+
+        An answer of any other shape is an error, never an empty list: "no
+        hosts" would unlink or re-create what is there."""
+        found = self.call(method, params)
+        if not isinstance(found, list) or not all(isinstance(r, dict) for r in found):
+            raise ZabbixError(NOT_ZABBIX)
+        rows = [_row(r) for r in found]
+        if any(row.get(key) is None for row in rows for key in need):
+            raise ZabbixError(NOT_ZABBIX)
+        return rows
+
+    def _created(self, method: str, params: dict, key: str) -> str:
+        """The id of the one object ``method`` created."""
+        result = self.call(method, params)
+        ids = result.get(key) if isinstance(result, dict) else None
+        if not isinstance(ids, list) or not ids:
+            raise ZabbixError(f"Zabbix answered {method} without an id.")
+        return str(ids[0])
 
     def version(self) -> str:
-        return self.call("apiinfo.version", authenticated=False)
+        version = self.call("apiinfo.version", authenticated=False)
+        if not isinstance(version, str) or not version[:1].isdecimal():
+            raise ZabbixError(NOT_ZABBIX)
+        return version
 
     def hosts_by_ip(self, ips):
         """Zabbix hosts that answer on any of ``ips``, keyed by address.
@@ -99,13 +145,13 @@ class ZabbixClient:
         """
         if not ips:
             return {}
-        rows = self.call("host.get", {
+        rows = self.rows("host.get", {
             "output": ["hostid", "host", "name", "status", "maintenance_status"],
             # `available` and `error` are how Zabbix says whether it can reach
             # the host at all on each protocol, and why not when it cannot.
             "selectInterfaces": ["type", "ip", "dns", "useip", "available", "error"],
             "filter": {"ip": list(ips)},
-        }) or []
+        }, "hostid", "name")
         out = {}
         for row in rows:
             # Per host, not per interface. A host with an agent *and* an SNMP
@@ -135,25 +181,25 @@ class ZabbixClient:
         """
         if not hostids:
             return {}
-        problems = self.call("problem.get", {
+        problems = self.rows("problem.get", {
             "output": ["eventid", "objectid", "severity", "name", "clock"],
             "hostids": list(hostids),
             "recent": False,
             "suppressed": False,
-        }) or []
+        }, "objectid")
         if not problems:
             return {}
 
-        trigger_ids = sorted({p["objectid"] for p in problems if p.get("objectid")})
+        trigger_ids = sorted({p["objectid"] for p in problems if p["objectid"]})
         host_by_trigger = {}
         if trigger_ids:
-            for trg in self.call("trigger.get", {
+            for trg in self.rows("trigger.get", {
                 "output": ["triggerid"],
                 "triggerids": trigger_ids,
                 "selectHosts": ["hostid"],
-            }) or []:
+            }, "triggerid"):
                 host_by_trigger[trg["triggerid"]] = [
-                    h["hostid"] for h in trg.get("hosts") or []
+                    h["hostid"] for h in trg.get("hosts") or [] if h.get("hostid")
                 ]
 
         out = {}
@@ -168,12 +214,12 @@ class ZabbixClient:
         interface is answering. Chunked by the caller; one call per chunk."""
         if not hostids:
             return {}
-        rows = self.call("host.get", {
+        rows = self.rows("host.get", {
             "output": ["hostid", "host", "name", "status", "maintenance_status"],
             "selectInterfaces": ["type", "ip", "dns", "useip", "available", "error"],
             "hostids": list(hostids),
-        }) or []
-        return {str(row["hostid"]): row for row in rows if row.get("hostid")}
+        }, "hostid")
+        return {str(row["hostid"]): row for row in rows if row["hostid"]}
 
     def all_hosts(self):
         """Every host, with what matching needs: interfaces, inventory, name.
@@ -182,7 +228,7 @@ class ZabbixClient:
         thousand devices against a paged fetch would be far worse than one
         read of the lot.
         """
-        return self.call("host.get", {
+        return self.rows("host.get", {
             # proxyid is 7.0's name; 6.x answers with proxy_hostid. Both are
             # asked for, and the one the server knows comes back.
             "output": ["hostid", "host", "name", "status", "proxyid", "proxy_hostid",
@@ -199,7 +245,7 @@ class ZabbixClient:
             # to do - noise on every sync, forever.
             "selectParentTemplates": ["templateid", "host"],
             "selectHostGroups": ["groupid", "name"],
-        }) or []
+        }, "hostid")
 
     def group_ids(self, names) -> list:
         """Ids for several groups, creating the ones that do not exist.
@@ -210,28 +256,28 @@ class ZabbixClient:
         names = [n for n in names if n]
         if not names:
             return []
-        found = self.call("hostgroup.get", {
+        found = self.rows("hostgroup.get", {
             "output": ["groupid", "name"], "filter": {"name": names},
-        }) or []
+        }, "groupid", "name")
         have = {g["name"]: g["groupid"] for g in found}
         out = []
         for name in names:
             gid = have.get(name)
             if gid is None:
-                gid = self.call("hostgroup.create", {"name": name})["groupids"][0]
+                gid = self._created("hostgroup.create", {"name": name}, "groupids")
             out.append(gid)
         return out
 
     def host_groups(self, hostid: str) -> set:
         """Group names a host is already in, so Danbyte only ever adds."""
-        found = self.call("host.get", {
+        found = self.rows("host.get", {
             "output": ["hostid"], "hostids": hostid,
             "selectHostGroups": ["groupid", "name"],
-        }) or []
+        })
         if not found:
             return set()
         rows = found[0].get("hostgroups") or found[0].get("groups") or []
-        return {g["name"] for g in rows}
+        return {g["name"] for g in rows if g.get("name")}
 
     def add_groups(self, hostid: str, group_ids) -> None:
         """Put a host in more groups without removing the ones it has.
@@ -251,12 +297,12 @@ class ZabbixClient:
         - and creating one named after the site is better than dumping every
         Danbyte host into one bucket nobody can filter.
         """
-        found = self.call("hostgroup.get", {
+        found = self.rows("hostgroup.get", {
             "output": ["groupid"], "filter": {"name": [name]},
-        }) or []
+        }, "groupid")
         if found:
             return found[0]["groupid"]
-        return self.call("hostgroup.create", {"name": name})["groupids"][0]
+        return self._created("hostgroup.create", {"name": name}, "groupids")
 
     def template_ids(self, names) -> dict:
         """``{name: templateid}`` for the templates that exist.
@@ -268,9 +314,9 @@ class ZabbixClient:
         names = [n for n in names if n]
         if not names:
             return {}
-        found = self.call("template.get", {
+        found = self.rows("template.get", {
             "output": ["templateid", "host"], "filter": {"host": names},
-        }) or []
+        }, "templateid", "host")
         return {t["host"]: t["templateid"] for t in found}
 
     def all_templates(self) -> list:
@@ -281,9 +327,9 @@ class ZabbixClient:
         form displays the visible one and saves the technical one, so a rule
         keeps working if somebody renames the display name.
         """
-        found = self.call("template.get", {
+        found = self.rows("template.get", {
             "output": ["templateid", "host", "name"],
-        }) or []
+        }, "host")
         rows = [
             {"value": t["host"], "label": t.get("name") or t["host"]}
             for t in found
@@ -292,13 +338,13 @@ class ZabbixClient:
 
     def host_templates(self, hostid: str) -> set:
         """Template names already linked to a host, so Danbyte only ever adds."""
-        found = self.call("host.get", {
+        found = self.rows("host.get", {
             "output": ["hostid"], "hostids": hostid,
             "selectParentTemplates": ["templateid", "host"],
-        }) or []
+        })
         if not found:
             return set()
-        return {t["host"] for t in found[0].get("parentTemplates") or []}
+        return {t["host"] for t in found[0].get("parentTemplates") or [] if t.get("host")}
 
     def link_templates(self, hostid: str, template_ids) -> None:
         """Link templates to an existing host, **additively**.
@@ -313,16 +359,16 @@ class ZabbixClient:
                                        "templates": ids})
 
     def host_interfaces(self, hostid: str) -> list:
-        found = self.call("host.get", {
+        found = self.rows("host.get", {
             "output": ["hostid"], "hostids": hostid,
             "selectInterfaces": ["interfaceid", "type", "ip", "dns", "useip", "port"],
-        }) or []
+        })
         return (found[0].get("interfaces") if found else []) or []
 
     def create_interface(self, hostid: str, payload: dict) -> str:
-        return self.call(
-            "hostinterface.create", {"hostid": hostid, **payload}
-        )["interfaceids"][0]
+        return self._created(
+            "hostinterface.create", {"hostid": hostid, **payload}, "interfaceids"
+        )
 
     def host_macro_names(self, hostid: str) -> set:
         """Which macros a host already has.
@@ -331,9 +377,9 @@ class ZabbixClient:
         presence is the only question Danbyte can honestly ask - and the only
         one it should, since a value somebody changed is theirs.
         """
-        found = self.call("usermacro.get", {
+        found = self.rows("usermacro.get", {
             "output": ["macro"], "hostids": hostid,
-        }) or []
+        }, "macro")
         return {m["macro"] for m in found}
 
     def add_macros(self, hostid: str, macros) -> None:
@@ -348,11 +394,9 @@ class ZabbixClient:
 
     def all_proxies(self) -> list:
         """Every proxy on the server, for the rule form to pick from."""
-        found = self.call("proxy.get", {"output": ["proxyid", "name"]}) or []
-        return sorted(
-            ({"value": p["name"], "label": p["name"]} for p in found),
-            key=lambda r: r["label"].lower(),
-        )
+        found = self.rows("proxy.get", {"output": ["proxyid", "name"]})
+        names = [p["name"] for p in found if p.get("name")]
+        return [{"value": n, "label": n} for n in sorted(names, key=str.lower)]
 
     def proxy_id(self, name: str) -> str | None:
         """A proxy's id by name, or None when Zabbix has no such proxy.
@@ -363,9 +407,9 @@ class ZabbixClient:
         """
         if not name:
             return None
-        found = self.call("proxy.get", {
+        found = self.rows("proxy.get", {
             "output": ["proxyid", "name"], "filter": {"name": [name]},
-        }) or []
+        }, "proxyid")
         return found[0]["proxyid"] if found else None
 
     # ── maintenance periods ─────────────────────────────────────────────
@@ -375,11 +419,11 @@ class ZabbixClient:
         ids = [str(i) for i in maintenanceids if i]
         if not ids:
             return {}
-        rows = self.call("maintenance.get", {
+        rows = self.rows("maintenance.get", {
             "output": ["maintenanceid", "name", "active_since", "active_till"],
             "maintenanceids": ids,
             "selectHosts": ["hostid"],
-        }) or []
+        }, "maintenanceid")
         return {r["maintenanceid"]: r for r in rows}
 
     def maintenances_by_name(self, names) -> dict:
@@ -389,15 +433,16 @@ class ZabbixClient:
         wanted = sorted({n for n in names if n})
         if not wanted:
             return {}
-        rows = self.call("maintenance.get", {
+        rows = self.rows("maintenance.get", {
             "output": ["maintenanceid", "name", "active_since", "active_till"],
             "filter": {"name": wanted},
-        }) or []
+        }, "maintenanceid", "name")
         return {r["name"]: r for r in rows if r.get("name") in wanted}
 
     def create_maintenance(self, payload: dict) -> str:
-        result = self.call("maintenance.create", payload) or {}
-        return str((result.get("maintenanceids") or [""])[0])
+        result = self.call("maintenance.create", payload)
+        ids = result.get("maintenanceids") if isinstance(result, dict) else None
+        return str(ids[0]) if isinstance(ids, list) and ids else ""
 
     def update_maintenance(self, maintenanceid: str, payload: dict) -> None:
         self.call("maintenance.update", {"maintenanceid": maintenanceid, **payload})
@@ -424,7 +469,7 @@ class ZabbixClient:
         self.call("event.acknowledge", params)
 
     def create_host(self, payload: dict) -> str:
-        return self.call("host.create", payload)["hostids"][0]
+        return self._created("host.create", payload, "hostids")
 
     def update_host(self, hostid: str, payload: dict) -> None:
         self.call("host.update", {"hostid": hostid, **payload})
@@ -441,4 +486,10 @@ class ZabbixClient:
         operator - a token scoped to nothing returns 0 rather than an error,
         which no exception would have revealed.
         """
-        return int(self.call("host.get", {"countOutput": True}))
+        count = self.call("host.get", {"countOutput": True})
+        # Zabbix sends the number as text; True is an int to Python.
+        if isinstance(count, str) and count.isdecimal():
+            count = int(count)
+        if not isinstance(count, int) or isinstance(count, bool):
+            raise ZabbixError(NOT_ZABBIX)
+        return count

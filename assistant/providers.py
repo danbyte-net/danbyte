@@ -137,6 +137,10 @@ def _post(conn: Connection, path: str, body: dict, headers: dict) -> Any:
         raise ProviderError(f"Could not reach {conn.base_url}: {exc}") from exc
 
 
+#: Nothing a model provider's API sends (#584).
+NOT_A_PROVIDER = "The server's answer isn't from a model provider's API. Check the base URL."
+
+
 def _check(response) -> None:
     if 300 <= response.status_code < 400:
         # The public transport never follows a redirect (#321); an unread 3xx
@@ -168,8 +172,12 @@ def _sse_lines(response) -> Iterator[dict]:
         if not chunk or chunk == "[DONE]":
             continue
         try:
-            yield json.loads(chunk)
+            event = json.loads(chunk)
         except ValueError:
+            event = None
+        if isinstance(event, dict):
+            yield event
+        else:
             logger.debug("unparsable stream chunk: %s", chunk[:120])
 
 
@@ -278,10 +286,11 @@ def _stream_openai(conn: Connection, system: str, messages: list[dict],
         calls: dict[int, dict] = {}
         for event in _sse_lines(response):
             if event.get("error"):
-                raise ProviderError(str(event["error"].get("message") or event["error"]))
+                err = event["error"]
+                raise ProviderError(str((isinstance(err, dict) and err.get("message")) or err))
             for choice in event.get("choices") or []:
                 delta = choice.get("delta") or {}
-                if delta.get("content"):
+                if isinstance(delta.get("content"), str) and delta["content"]:
                     yield Event("text", text=delta["content"])
                 for fragment in delta.get("tool_calls") or []:
                     slot = calls.setdefault(
@@ -312,15 +321,20 @@ def _stream_openai(conn: Connection, system: str, messages: list[dict],
 def stream(conn: Connection, system: str, messages: list[dict],
            tools: list[dict]) -> Iterator[Event]:
     """Ask the model, yielding events as they arrive."""
-    if conn.provider == "anthropic":
-        yield from _stream_anthropic(conn, system, messages, tools)
-    else:
-        yield from _stream_openai(conn, system, messages, tools)
+    read = _stream_anthropic if conn.provider == "anthropic" else _stream_openai
+    try:
+        yield from read(conn, system, messages, tools)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        # An event whose parts have other types than the API documents.
+        logger.warning("unexpected stream event", exc_info=True)
+        raise ProviderError(NOT_A_PROVIDER) from exc
 
 
 def probe(conn: Connection) -> dict:
     """A cheap round trip, for the Test button on the settings page."""
-    events = stream(conn, "Reply with the single word: ready.",
-                    [{"role": "user", "content": "ready?"}], [])
+    events = list(stream(conn, "Reply with the single word: ready.",
+                         [{"role": "user", "content": "ready?"}], []))
+    if not any(e.kind in ("text", "tool", "usage") for e in events):
+        raise ProviderError(NOT_A_PROVIDER)
     text = "".join(e.text for e in events if e.kind == "text")
     return {"ok": True, "model": conn.model, "reply": text.strip()[:120]}

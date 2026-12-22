@@ -39,7 +39,8 @@ devices and sensors in PRTG (see [Writing to PRTG](#writing-to-prtg)).
    switches off.
 3. On the **PRTG** page, add the connection: a name, the URL of the PRTG web
    interface, the API key, how often Danbyte will read PRTG, TLS verification,
-   and whether the connection is enabled. Press **Test connection**.
+   and whether the connection is enabled. Press **Test connection**. *The
+   server's answer isn't from PRTG* means the address leads to something else.
 
 The API key is write-only. The form shows whether one is stored, never the key;
 leaving the field blank keeps the stored key. Changing the URL to another host

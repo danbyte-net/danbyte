@@ -32,7 +32,7 @@ _factory = APIRequestFactory()
 # also drops shapes an assistant has no use for.
 _ALWAYS_STRIP = {
     "permissions", "password", "secret", "secrets", "token", "api_key",
-    "private_key", "secret_params", "psk", "key_hash",
+    "private_key", "secret_params", "psk", "ppk", "key_hash",
 }
 _DROP_SUFFIXES = ("_thumbnail",)
 
@@ -493,8 +493,21 @@ def _looks_like_id(text: str) -> bool:
     return True
 
 
+def _refuse_masked(payload, slug: str) -> None:
+    """"•••" is how Danbyte shows a secret it hides, never one to store."""
+    from .redact import hidden_values
+
+    names = hidden_values(payload, slug)
+    if names:
+        raise ToolError(
+            f"{', '.join(names)}: ••• stands for a hidden value and can't be saved. Leave "
+            "the field out to keep what is stored, or ask the person for the real value."
+        )
+
+
 def create_object(principal, slug: str, payload: dict, *, settings_row=None) -> dict:
     resolved, prefix, viewset = resolve(slug, settings_row)
+    _refuse_masked(payload, resolved)
     request = _factory.post(f"/api/{prefix}/", payload or {}, format="json")
     status, body = _dispatch(principal, viewset, {"post": "create"}, request)
     _refuse(status, body, slug=resolved, what="that payload")
@@ -519,6 +532,7 @@ def post_action(principal, slug: str, action: str, payload: dict, *,
 
 def update_object(principal, slug: str, ident: str, payload: dict, *, settings_row=None) -> dict:
     resolved, prefix, viewset = resolve(slug, settings_row)
+    _refuse_masked(payload, resolved)
     pk = _identify(principal, resolved, prefix, viewset, ident, settings_row)
     request = _factory.patch(f"/api/{prefix}/{pk}/", payload or {}, format="json")
     status, body = _dispatch(

@@ -7,7 +7,6 @@ writes are even possible.
 """
 from __future__ import annotations
 
-import json
 import logging
 import time
 from dataclasses import dataclass
@@ -26,7 +25,7 @@ from rest_framework.views import APIView
 from auth_api.token_auth import ApiTokenAuthentication
 from integrations.toggles import integration_enabled
 
-from . import dispatch, protocol, tools
+from . import protocol, redact, tools
 from .dispatch import ToolError
 from .models import AgentCall, AgentSettings
 
@@ -91,55 +90,6 @@ def _rate_limited(token, messages: int = 1) -> bool:
     return count > RATE_LIMIT
 
 
-MASK = "•••"
-# A key carrying one of these holds a credential wherever it sits. "key"
-# also covers api_key, private_key and key_hash; "credential" the encrypted
-# credential blobs.
-_SECRET_WORDS = ("password", "passphrase", "secret", "token", "key", "psk", "credential")
-
-
-def _digest(arguments: dict) -> dict:
-    """Arguments as given, minus anything that smells like a credential.
-
-    Masked at every level, not only the top one: a write's values sit
-    inside ``payload``, and a refused write is logged as well (#326). A
-    key is judged by its name and by what the secret classifier says about
-    the target type, so a notification channel's ``config`` is masked
-    while a site's is kept.
-    """
-    arguments = arguments or {}
-    secret_names = dispatch.secret_field_names(
-        dispatch.model_of(str(arguments.get("type") or ""))
-    )
-    return _mask(json.loads(json.dumps(arguments, default=str)), secret_names)
-
-
-def _mask(value, secret_names: frozenset[str]):
-    if isinstance(value, dict):
-        return {
-            key: MASK if _is_secret(key, secret_names) else _mask(val, secret_names)
-            for key, val in value.items()
-        }
-    if isinstance(value, list):
-        return [_mask(v, secret_names) for v in value[:20]]
-    if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
-        # Tools also take an object sent as JSON text, so a payload can
-        # arrive as a string; mask what it holds rather than storing it raw.
-        try:
-            parsed = json.loads(value)
-        except ValueError:
-            return value
-        if isinstance(parsed, (dict, list)):
-            masked = _mask(parsed, secret_names)
-            return masked if masked != parsed else value
-    return value
-
-
-def _is_secret(key, secret_names: frozenset[str]) -> bool:
-    name = str(key).lower()
-    return name in secret_names or any(word in name for word in _SECRET_WORDS)
-
-
 def _log(ctx: Context, tool_name: str, arguments: dict, *, rows: int, ms: int,
          wrote: bool, error: str = "") -> None:
     try:
@@ -147,8 +97,8 @@ def _log(ctx: Context, tool_name: str, arguments: dict, *, rows: int, ms: int,
             tenant=ctx.tenant, user=ctx.user, token=ctx.token,
             token_name=getattr(ctx.token, "name", ""), client=ctx.client,
             tool=tool_name, object_type=str((arguments or {}).get("type") or "")[:64],
-            arguments=_digest(arguments), rows=rows, ms=ms, wrote=wrote,
-            error=error[:2000],
+            arguments=redact.digest(arguments), rows=rows, ms=ms, wrote=wrote,
+            error=redact.scrub(error, arguments)[:2000],
         )
     except Exception:  # noqa: BLE001 - the log must never break the answer
         logger.warning("could not record agent call %s", tool_name, exc_info=True)

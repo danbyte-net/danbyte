@@ -20,7 +20,7 @@ from api.viewsets import TenantScopedViewSet
 
 from .models import DnsDrift, DnsRecord, DnsZone
 from .toggles import IntegrationToggleMixin
-from .winrm_client import WinRMError, ps_str, run_json
+from .winrm_client import WinRMError, ps_str, rows_of, run_json
 
 
 class DnsZoneSerializer(serializers.ModelSerializer):
@@ -166,10 +166,9 @@ class DnsZoneViewSet(BulkEditMixin, IntegrationToggleMixin, TenantScopedViewSet)
     }}}}) | ConvertTo-Json -Depth 4
 """
         try:
-            data = run_json(zone.connection, script)
+            rows = rows_of(run_json(zone.connection, script))
         except WinRMError as exc:
             return Response({"ok": False, "error": str(exc)}, status=502)
-        rows = data if isinstance(data, list) else ([data] if data else [])
         return Response({"ok": True, "records": rows})
 
 

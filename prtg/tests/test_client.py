@@ -295,7 +295,7 @@ class ReadTests(_Live):
         self.fake.fail = (200, "<html><body>Welcome to PRTG</body></html>")
         with self.assertRaises(PrtgError) as ctx:
             self.client_for().status()
-        self.assertIn("did not return PRTG JSON", str(ctx.exception))
+        self.assertIn("isn't from PRTG", str(ctx.exception))
 
     def test_a_server_error(self):
         self.fake.fail = (500, '<div class="errormsg">Internal error</div>')

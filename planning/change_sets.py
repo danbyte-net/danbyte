@@ -877,7 +877,7 @@ def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> 
         if not merged and not emptied:
             raise ValidationError({"detail": "Nothing changed.", "code": "nothing_changed"})
         pc.payload, pc.before = json_safe(merged), {} if maker is not None else was
-        out["display"] = display_rows(run.tenant, model, pc.payload, was)
+        out["display"] = display_rows(run.tenant, model, pc.payload, was) + _left_out(pc)
         saved, data, _made = run.write(pc)
         try:
             _check_deferred()
@@ -895,6 +895,13 @@ def _collect_update(run, cs, graph, changes, model, pk, own, payload, maker) -> 
         pc.save()
     _touch(cs, run.user)
     return Collected(pc, out["data"])
+
+
+def _left_out(pc) -> list[dict]:
+    """The rows saying a secret was taken out of this change (migration 0016).
+    No payload key stands behind them, so a display worked out again would
+    lose them."""
+    return [d for d in pc.display or [] if d.get("left_out")]
 
 
 def _merge_edit(pc, changed, before, submitted=None) -> tuple[dict, dict]:
@@ -1020,7 +1027,8 @@ def settle(change_set, change_id, field, keep, user) -> None:
         pc.before.pop(key, None)
     with suspended():
         if pc.payload:
-            pc.display = display_rows(pc.tenant, model, pc.payload, pc.before)
+            pc.display = (
+                display_rows(pc.tenant, model, pc.payload, pc.before) + _left_out(pc))
             pc.save(update_fields=["payload", "before", "display", "updated_at"])
         else:
             pc.delete()
@@ -1097,7 +1105,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
             row["name"] = name_of(obj)[:120]
             row["display"] = display_rows(run.tenant, model, pc.payload,
                                           pc.before if pc.kind == PlannedChangeKind.UPDATE
-                                          else None)
+                                          else None) + _left_out(pc)
         if pc.kind == PlannedChangeKind.CREATE:
             row["also"] = _counts(made)
     report = {"ok": not failed and bool(rows), "errors": [], "rows": rows}

@@ -67,6 +67,8 @@ BODY_LIMIT = 15_000
 WRITE_GAP = 0.25
 #: How long a metascan may take before Danbyte gives up on it.
 METASCAN_SECONDS = 60
+#: JSON, but not what API v2 answers with (#584).
+NOT_PRTG_V2 = "The answer isn't from PRTG's API v2. Check its address."
 
 
 class PrtgNotFound(PrtgError):
@@ -172,7 +174,7 @@ class PrtgV2Client:
         try:
             return resp.json()
         except ValueError as exc:
-            raise PrtgError("PRTG API v2 answered with something that is not JSON.") from exc
+            raise PrtgError(NOT_PRTG_V2) from exc
 
     def get(self, path: str, params=None):
         return self._json(self._call("GET", path, params=params))
@@ -183,8 +185,8 @@ class PrtgV2Client:
         while True:
             page = self.get(path, {**(params or {}), "limit": PAGE_LIMIT, "offset": offset})
             if not isinstance(page, list):
-                raise PrtgError("PRTG API v2 returned a list in an unexpected shape.")
-            out.extend(page)
+                raise PrtgError(NOT_PRTG_V2)
+            out.extend(row for row in page if isinstance(row, dict))
             if len(page) < PAGE_LIMIT:
                 return out
             offset += len(page)
@@ -193,7 +195,10 @@ class PrtgV2Client:
 
     def version(self) -> str:
         data = self.get("/version")
-        return str((data or {}).get("prtg_version") or "").rstrip("+").strip()
+        version = data.get("prtg_version") if isinstance(data, dict) else None
+        if not isinstance(version, str) or not version.strip():
+            raise PrtgError(NOT_PRTG_V2)
+        return version.rstrip("+").strip()
 
     def probes(self) -> list:
         return self.list_all("/experimental/probes")
@@ -210,13 +215,16 @@ class PrtgV2Client:
         return self.list_all("/experimental/sensors", {"filter": filter} if filter else None)
 
     def device(self, objid) -> dict:
-        return self.get(f"/devices/{objid}")
+        data = self.get(f"/devices/{objid}")
+        if not isinstance(data, dict):
+            raise PrtgError(NOT_PRTG_V2)
+        return data
 
     def kinds(self, parent) -> list:
         """What can be created under ``parent``: ``[{kind, name, creatable,
         hints, flags, metascan_field, ...}]``."""
         data = self.get(f"/experimental/schemas/{parent}", {"limit": 0})
-        return data if isinstance(data, list) else []
+        return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
     def post_schema(self, parent, kind: str) -> dict:
         """The settings a new ``kind`` under ``parent`` takes, every section
@@ -224,7 +232,8 @@ class PrtgV2Client:
         data = self.get(f"/experimental/schemas/{parent}/post",
                         {"kind": kind, "include": "all_sections"})
         if isinstance(data, dict) and "components" in data:
-            data = ((data.get("components") or {}).get("schemas") or {})
+            data = data["components"]
+            data = data.get("schemas") if isinstance(data, dict) else None
         if isinstance(data, dict) and "modifyItemSchema" in data:
             data = data["modifyItemSchema"]
         return data if isinstance(data, dict) else {}
@@ -232,7 +241,7 @@ class PrtgV2Client:
     def device_templates(self) -> list:
         """PRTG's device templates: ``[{file_name, id, name, ...}]``."""
         data = self.get("/experimental/devices/templates")
-        return data if isinstance(data, list) else []
+        return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
 
     # ── writes ───────────────────────────────────────────────────────
 
@@ -393,11 +402,14 @@ def _table(data) -> list[dict]:
     if isinstance(headers, list):
         names = [h.get("name") if isinstance(h, dict) else str(h) for h in headers]
     else:
-        names = list(headers.get("values") or [])
+        names = headers.get("values") if isinstance(headers, dict) else None
+        names = names if isinstance(names, list) else []
     out = []
-    for row in data.get("rows") or []:
+    rows = data.get("rows")
+    for row in rows if isinstance(rows, list) else []:
         values = row.get("values") if isinstance(row, dict) else row
-        values = list(values or [])
+        if not isinstance(values, list):
+            continue
         keys = names if len(names) >= len(values) else [*names, *range(len(names), len(values))]
         out.append({str(k): v for k, v in zip(keys, values, strict=False)})
     return out

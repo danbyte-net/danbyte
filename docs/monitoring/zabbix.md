@@ -28,7 +28,9 @@ surface work over it unchanged.
 3. On the **Zabbix** page, add the connection - frontend URL, token, TLS
    verification - and press **Test**. It reports the Zabbix version and how
    many hosts the token can see, which is the fastest way to notice a token
-   scoped to nothing.
+   scoped to nothing. *The server's answer isn't from a Zabbix API* means the
+   address leads to something else: another web server, or a proxy or gateway
+   that answers in Zabbix's place.
 4. Create a **monitoring engine** of kind *Zabbix*, and **link it to the
    connection** on the connection's form. The link is explicit: an engine reads
    through the connection it is attached to and no other, so a second Zabbix

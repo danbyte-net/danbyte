@@ -23,6 +23,7 @@ from rest_framework.exceptions import ValidationError
 
 from api.editable_fields import field_for, serializer_for
 from api.field_labels import label_for_field, label_for_name
+from core.secret_fields import is_secret_field
 
 # Sentinel: the object has no such attribute (so we cannot diff that key).
 _ABSENT = object()
@@ -189,12 +190,35 @@ _SECRET_KEY = re.compile(
 )
 
 
+#: What a plan shows for a secret it doesn't hold.
+LEFT_OUT = "Left out, type it again"
+
+
+def left_out_rows(model, payload: dict, kept: dict) -> list[dict]:
+    """``display`` rows for the filled secrets :func:`strip_secrets` dropped,
+    so a plan says what applying it will not do."""
+    return [
+        {"field": k, "label": _label_of(model, k), "from": "", "to": LEFT_OUT,
+         "left_out": True}
+        for k, v in payload.items() if k not in kept and v not in (None, "")
+    ]
+
+
+def _is_secret_key(model, name: str) -> bool:
+    """A credential by its name, or by what the classifier says of its field
+    (a webhook's extra headers)."""
+    if _SECRET_KEY.search(name):
+        return True
+    field = _model_field(model, name)
+    return field is not None and is_secret_field(model, field)
+
+
 def strip_secrets(model, payload: dict) -> dict:
     """Drop credential fields the target serializer accepts but never returns.
 
     A plan is *stored* and readable by everyone who can see the task, so a payload
     may never carry a secret: ``password`` on a user, a webhook signing key. Both
-    conditions must hold - the name looks like a credential **and** the serializer
+    conditions must hold - the field is a credential **and** the serializer
     is write-only for it, i.e. the API itself refuses to read it back. A readable
     field can be diffed and shown, so it is not one of these.
 
@@ -211,7 +235,7 @@ def strip_secrets(model, payload: dict) -> dict:
     secret = {
         name
         for name, field in fields.items()
-        if getattr(field, "write_only", False) and _SECRET_KEY.search(name)
+        if getattr(field, "write_only", False) and _is_secret_key(model, name)
     }
     return {k: v for k, v in payload.items() if k not in secret}
 

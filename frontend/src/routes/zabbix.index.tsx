@@ -80,9 +80,10 @@ function ZabbixPage() {
       // wrong, and that is the whole point of pressing the button.
       if (r.ok) toast.success(r.detail)
       else toast.error(r.detail)
-      void qc.invalidateQueries({ queryKey: ["zabbix-connections"] })
     },
     onError: (e) => apiErrorToast(e),
+    // A failed test answers 502 and is recorded too.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["zabbix-connections"] }),
   })
 
   const sync = useMutation({
@@ -326,7 +327,12 @@ function ConnectionCard({
       ? [
           {
             label: "Last error",
-            value: <Badge variant="destructive">{conn.last_error}</Badge>,
+            value: (
+              // A sentence, not a status: it wraps where a badge is cut off.
+              <span className="break-words whitespace-normal text-destructive">
+                {conn.last_error}
+              </span>
+            ),
           },
         ]
       : []),
