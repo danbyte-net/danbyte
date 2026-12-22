@@ -99,7 +99,8 @@ COLLECTABLE: frozenset[str] = frozenset({
     # Circuits, tunnels, wireless
     "api.provider", "api.providernetwork", "api.circuit", "api.circuittype",
     "api.circuittermination", "api.tunnel", "api.tunnelgroup",
-    "api.tunneltermination", "api.wirelesslan", "api.wirelesslangroup",
+    "api.tunneltermination", "api.ipsecprofile", "api.wirelesslan",
+    "api.wirelesslangroup",
     # Virtual machines
     "api.cluster", "api.clustergroup", "api.clustertype", "api.virtualmachine",
     "api.vminterface",
