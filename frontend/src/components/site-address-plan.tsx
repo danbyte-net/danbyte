@@ -123,7 +123,7 @@ export function SiteAddressPlanDialog({
       <DialogContent
         size="6xl"
         aria-describedby={undefined}
-        className="max-h-[85vh]"
+        className="flex max-h-[85vh] flex-col overflow-hidden [--plan-bg:var(--popover)] [--plan-top:0px]"
       >
         <DialogHeader>
           <DialogTitle className="flex items-baseline gap-3">
@@ -138,7 +138,10 @@ export function SiteAddressPlanDialog({
             </Link>
           </DialogTitle>
         </DialogHeader>
-        <SiteAddressPlan siteId={site.id} />
+        {/* Only the plan scrolls: the title and the close button stay. */}
+        <div className="-mx-6 -mb-6 min-h-0 overflow-y-auto overscroll-contain px-6 pb-6">
+          <SiteAddressPlan siteId={site.id} />
+        </div>
       </DialogContent>
     </Dialog>
   )
@@ -209,95 +212,94 @@ function StretchView({
       onFocus={(e) => point(e.target)}
       onBlur={clear}
     >
-      <Section
-        title={
-          <span
-            data-row={only?.id}
-            className="flex items-center gap-2 font-mono text-[13px] font-medium tracking-normal normal-case"
-          >
-            {only ? (
-              <Link
-                to="/prefixes/$id"
-                params={{ id: only.id }}
-                className="link"
-              >
-                {only.cidr}
-              </Link>
-            ) : (
-              `${group.first} - ${group.last}`
-            )}
-          </span>
-        }
-        badge={
-          <>
-            {group.vrf && (
-              <Badge variant="secondary" className="font-normal">
-                {group.vrf.name}
-              </Badge>
-            )}
-            {only && <DescriptionCell row={only} />}
-            {only?.reserved ? (
-              <ReservedPill row={only} />
-            ) : (
-              only && <RoleCell row={only} placeholder="No role" />
-            )}
-          </>
-        }
-        actions={
-          <>
-            <span className="num text-xs whitespace-nowrap text-muted-foreground">
-              {leafUse != null
-                ? `${Math.round(leafUse)}% used`
-                : group.free && `${group.free} free`}
+      {/* The bar stays in sight over the rows it lights up for. A page's
+          scroll area has 1.5rem of padding, which sticking counts from. */}
+      <div className="sticky top-(--plan-top,-1.5rem) z-20 bg-(--plan-bg,var(--background)) pt-1 pb-3">
+        <Section
+          title={
+            <span
+              data-row={only?.id}
+              className="flex items-center gap-2 font-mono text-[13px] font-medium tracking-normal normal-case"
+            >
+              {only ? (
+                <Link
+                  to="/prefixes/$id"
+                  params={{ id: only.id }}
+                  className="link"
+                >
+                  {only.cidr}
+                </Link>
+              ) : (
+                `${group.first} - ${group.last}`
+              )}
             </span>
-            {only?.permissions.add_child && (
-              <AddButton onClick={() => onAdd({ parent: only })}>
-                Add child
-              </AddButton>
-            )}
-          </>
-        }
-      >
-        <div
-          role="group"
-          aria-label={`What ${only?.cidr ?? `${group.first} - ${group.last}`} is split into`}
-          className="relative h-2.5 overflow-hidden rounded-[3px] bg-muted"
-          style={{ width: `${width}%` }}
+          }
+          badge={
+            <>
+              {group.vrf && (
+                <Badge variant="secondary" className="font-normal">
+                  {group.vrf.name}
+                </Badge>
+              )}
+              {only && <DescriptionCell row={only} />}
+              {only?.reserved ? (
+                <ReservedPill row={only} />
+              ) : (
+                only && <RoleCell row={only} placeholder="No role" />
+              )}
+            </>
+          }
+          actions={
+            <>
+              <span className="num text-xs whitespace-nowrap text-muted-foreground">
+                {leafUse != null
+                  ? `${Math.round(leafUse)}% used`
+                  : group.free && `${group.free} free`}
+              </span>
+              {only?.permissions.add_child && (
+                <AddButton onClick={() => onAdd({ parent: only })}>
+                  Add child
+                </AddButton>
+              )}
+            </>
+          }
         >
-          {segments.map((s) => (
-            <BarSegment
-              key={s.path.join() + s.label}
-              segment={s}
-              onClick={() =>
-                s.add
-                  ? onAdd({ parent: s.add.block, gap: s.add.cidr })
-                  : goTo(s.path.at(-1)!)
-              }
-            />
-          ))}
-        </div>
-        {rows.length > 0 && (
-          <div className="mt-3">
-            <PlanTable
-              rows={rows}
-              indented={!only}
-              vlans={vlans}
-              onAdd={onAdd}
-            />
+          <div
+            role="group"
+            aria-label={`What ${only?.cidr ?? `${group.first} - ${group.last}`} is split into`}
+            className="relative h-2.5 overflow-hidden rounded-[3px] bg-muted"
+            style={{ width: `${width}%` }}
+          >
+            {segments.map((s) => (
+              <BarSegment
+                key={s.path.join() + s.label}
+                segment={s}
+                onClick={() =>
+                  s.add
+                    ? onAdd({ parent: s.add.block, gap: s.add.cidr })
+                    : goTo(s.path.at(-1)!)
+                }
+              />
+            ))}
           </div>
-        )}
-        {(more.prefixes > 0 || more.free > 0) && (
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Not shown:{" "}
-            {[
-              more.prefixes && `${more.prefixes.toLocaleString()} prefixes`,
-              more.free && `${more.free.toLocaleString()} free`,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          </p>
-        )}
-      </Section>
+        </Section>
+      </div>
+      {rows.length > 0 && (
+        <div>
+          <PlanTable rows={rows} indented={!only} vlans={vlans} onAdd={onAdd} />
+        </div>
+      )}
+      {(more.prefixes > 0 || more.free > 0) && (
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          Not shown:{" "}
+          {[
+            more.prefixes && `${more.prefixes.toLocaleString()} prefixes`,
+            more.free && `${more.free.toLocaleString()} free`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+      )}
     </div>
   )
 }
