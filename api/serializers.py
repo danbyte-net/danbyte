@@ -4329,6 +4329,12 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         if site_changed:
             self._validate_site(attrs, rack)
         self._validate_station(attrs)
+        if inst is not None and _changes(inst, attrs, "site"):
+            from .io_systems import check_device_site
+            from .visible_ips import named
+
+            check_device_site(inst, attrs["site"], lambda row, slug, fallback: named(
+                row, self.context, slug, fallback))
         if rack is not None and changed("rack", "device_type", "cooling_method"):
             # The rack's cooling takes the device (#434). Judged when the
             # placement, the type or the device's own method changes, so a
@@ -4565,8 +4571,12 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
         slot; joining without one takes the next free slot. The controller
         stays in its station, and moves site only on its own."""
         from . import stations
+        from .visible_ips import may_name, named
 
         inst = self.instance
+
+        def call(st):
+            return named(st, self.context, "station", "the station")
 
         def get(f):
             return attrs.get(f, getattr(inst, f, None))
@@ -4580,7 +4590,7 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             old = inst.station
             if old.controller_id == inst.pk:
                 raise serializers.ValidationError({"station_id": (
-                    f"{inst.name} is {old.name}'s controller: give the station "
+                    f"{inst.name} is the controller of {call(old)}: give the station "
                     "another controller first.")})
         if station is None:
             if get("station_slot") is not None:
@@ -4591,12 +4601,15 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             return
         slot = get("station_slot")
         joining = inst is None or inst.station_id != station.pk
+        if joining and not may_name(station, self.context, "station"):
+            raise serializers.ValidationError({"station_id": (
+                f'Invalid pk "{station.pk}" - object does not exist.')})
         if slot is None or (joining and "station_slot" not in attrs):
             slot = attrs["station_slot"] = stations.next_slot(
                 station, exclude=getattr(inst, "pk", None))
         if slot < station.first_slot:
             raise serializers.ValidationError(
-                {"station_slot": f"{station.name}'s slots start at {station.first_slot}."})
+                {"station_slot": f"{call(station)}'s slots start at {station.first_slot}."})
         if slot > stations.MAX_SLOT:
             raise serializers.ValidationError(
                 {"station_slot": f"At most {stations.MAX_SLOT}."})
@@ -4604,7 +4617,8 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             pk=getattr(inst, "pk", None)).first()
         if clash is not None:
             raise serializers.ValidationError({"station_slot": (
-                f"Slot {slot} is taken by {clash.name}; the next free one is "
+                f"Slot {slot} is taken by "
+                f"{named(clash, self.context, 'device', 'another device')}; the next free one is "
                 f"{stations.next_slot(station)}.")})
         controller = station.controller
         site = get("site")
@@ -4613,17 +4627,24 @@ class DeviceSerializer(ArrivalSerializerMixin, TableSerializerMixin, StatusSeria
             site_id = site.pk if site else None
             if others.exclude(site_id=site_id).exists():
                 raise serializers.ValidationError({"site_id": (
-                    f"{inst.name} is {station.name}'s controller and its modules "
+                    f"{inst.name} is the controller of {call(station)} and its modules "
                     "stay at their site: move them with it, or take them out first.")})
-        elif controller is not None and (site.pk if site else None) != controller.site_id:
-            if site is None and controller.site is not None and "site" not in attrs:
-                attrs["site"] = controller.site
+            return
+        # The station's site is its controller's, or where it was when its
+        # controller was deleted.
+        home = controller.site if controller is not None else station.site
+        if controller is None and home is None:
+            return
+        if (site.pk if site else None) != (home.pk if home else None):
+            if site is None and home is not None and "site" not in attrs:
+                attrs["site"] = home
             else:
-                where = controller.site.name if controller.site else "no site"
+                where = home.name if home else "no site"
                 field = "site_id" if "site" in attrs and "station" not in attrs \
                     else "station_id"
                 raise serializers.ValidationError({field: (
-                    f"{station.name} is at {where}; its modules must be too.")})
+                    f"{call(station)[:1].upper()}{call(station)[1:]} is at {where}; "
+                    "its modules must be too.")})
 
     def _validate_cabinet(self, attrs) -> None:
         """A device in a DIN-rail cabinet (#277): never in a rack as well, at
@@ -12443,6 +12464,8 @@ class StationSerializer(
     controller_slot = serializers.IntegerField(
         write_only=True, required=False, min_value=0, max_value=999,
     )
+    #: There is a controller, one the caller may not view.
+    controller_hidden = serializers.SerializerMethodField()
     site = serializers.SerializerMethodField()
     members = serializers.SerializerMethodField()
     member_count = serializers.SerializerMethodField()
@@ -12455,28 +12478,41 @@ class StationSerializer(
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_controller(self, obj):
+        from .visible_ips import may_name
+
         c = obj.controller
-        return {"id": str(c.id), "name": c.name, "slot": c.station_slot} if c else None
+        if not may_name(c, self.context, "device"):
+            return None
+        return {"id": str(c.id), "name": c.name, "slot": c.station_slot}
+
+    def get_controller_hidden(self, obj) -> bool:
+        from .visible_ips import may_name
+
+        c = obj.controller
+        return c is not None and not may_name(c, self.context, "device")
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_site(self, obj):
-        c = obj.controller
-        site = c.site if c is not None else None
+        site = obj.site
         return {"id": str(site.id), "name": site.name} if site else None
 
-    @staticmethod
-    def _members(obj):
-        if "members" in getattr(obj, "_prefetched_objects_cache", {}):
-            return list(obj.members.all())
+    def _members(self, obj):
+        """The members the caller may view; ``member_count`` counts them
+        all."""
         from .stations import members
+        from .visible_ips import may_name
 
-        return members(obj)
+        if "members" in getattr(obj, "_prefetched_objects_cache", {}):
+            rows = list(obj.members.all())
+        else:
+            rows = members(obj)
+        return [d for d in rows if may_name(d, self.context, "device")]
 
     def get_member_count(self, obj) -> int:
         n = getattr(obj, "member_n", None)
         if n is not None:
             return n
-        return len(self._members(obj))
+        return obj.members.count()
 
     @extend_schema_field(serializers.ListField())
     @detail_only(None)
@@ -12523,9 +12559,25 @@ class StationSerializer(
         return layout(self._members(obj))
 
     def validate_controller_id(self, value):
+        from .visible_ips import may_name, named
+
+        inst = self.instance
+        if not may_name(value, self.context, "device"):
+            raise serializers.ValidationError(
+                f'Invalid pk "{value.pk}" - object does not exist.')
+        if inst is not None and inst.controller_id not in (None, value.pk) and not may_name(
+                inst.controller, self.context, "device"):
+            raise serializers.ValidationError(
+                "The station has a controller you may not view.")
+        if inst is not None and inst.controller_id is None and inst.site_id is not None \
+                and value.site_id != inst.site_id:
+            raise serializers.ValidationError(
+                f"The station is at {inst.site.name}: pick a controller there.")
         if value.station_id and (self.instance is None or value.station_id != self.instance.pk):
             raise serializers.ValidationError(
-                f"{value.name} is in {value.station.name} already: take it out there first.")
+                f"{value.name} is in "
+                f"{named(value.station, self.context, 'station', 'another station')} "
+                "already: take it out there first.")
         if self.instance is not None and value.station_id != self.instance.pk:
             others = self.instance.members.exclude(site_id=value.site_id)
             if others.exists():
@@ -12545,6 +12597,8 @@ class StationSerializer(
         return value
 
     def validate(self, attrs):
+        from .visible_ips import named
+
         attrs = super().validate(attrs)
         inst = self.instance
         if inst is None and attrs.get("controller") is None:
@@ -12554,7 +12608,7 @@ class StationSerializer(
             low = inst.members.filter(station_slot__lt=first).order_by("station_slot").first()
             if low is not None:
                 raise serializers.ValidationError({"first_slot": (
-                    f"{low.name} is in slot {low.station_slot}: renumber it first.")})
+                    f"{named(low, self.context, 'device', 'A module')} is in slot {low.station_slot}: renumber it first.")})
         slot = attrs.get("controller_slot")
         if slot is not None and slot < first:
             raise serializers.ValidationError(
@@ -12565,7 +12619,8 @@ class StationSerializer(
                 pk=getattr(controller, "pk", None)).first()
             if clash is not None:
                 raise serializers.ValidationError(
-                    {"controller_slot": f"Slot {slot} is taken by {clash.name}."})
+                    {"controller_slot": f"Slot {slot} is taken by "
+                     f"{named(clash, self.context, 'device', 'another device')}."})
         return attrs
 
     def _seat_controller(self, station, slot):
@@ -12601,7 +12656,8 @@ class StationSerializer(
 
     class Meta:
         model = Station
-        fields = ["id", "numid", "name", "controller", "controller_id", "controller_slot",
+        fields = ["id", "numid", "name", "controller", "controller_hidden",
+                  "controller_id", "controller_slot",
                   "first_slot", "site", "members", "member_count", "layout",
                   "description", "comments", "tags", "tag_ids", "custom_fields",
                   "created_at", "updated_at"]

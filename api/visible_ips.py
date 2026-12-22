@@ -143,6 +143,33 @@ def visible_children(data, context, slug, tenant_path) -> list:
     return [row for row in rows if row.pk in allowed]
 
 
+def visible_devices(request):
+    """The active tenant's devices the caller may view, unevaluated."""
+    from auth_api import rbac
+
+    from .models import Device
+    from .views import _get_active_tenant
+
+    tenant = _get_active_tenant(request)
+    return rbac.restrict_queryset(
+        Device.objects.filter(tenant=tenant), request.user, tenant, "device", "view")
+
+
+def may_name(row, context, slug) -> bool:
+    """Whether a response may name ``row`` (with a ``tenant`` of its own) to
+    its caller. Without a request there is no caller to hide it from."""
+    if row is None:
+        return False
+    return context.get("request") is None or bool(
+        visible_children([row], context, slug, "tenant"))
+
+
+def named(row, context, slug, fallback: str) -> str:
+    """``row``'s name for a message, or ``fallback`` when the caller may not
+    view it."""
+    return row.name if may_name(row, context, slug) else fallback
+
+
 def outside_ip(obj, context, tenant_id):
     """A tunnel end's outside address when the caller may view it."""
     if obj.outside_ip_id is None:

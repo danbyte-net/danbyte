@@ -257,6 +257,7 @@ from .port_part_views import PortPartViewSet
 from .rack_kit_views import RackKitViewSet
 from .rack_pathway_views import RackPathwayViewSet
 from .cable_way_views import CableWayViewSet
+from .io_systems_api import IoDeviceViewSet, IoSystemViewSet
 from .viewsets import (
     AggregateViewSet,
     AntennaTemplateViewSet,
@@ -438,6 +439,8 @@ router.register(r"l2vpns",        L2VPNViewSet,       basename="l2vpn")
 router.register(r"l2vpn-terminations", L2VPNTerminationViewSet, basename="l2vpn-termination")
 router.register(r"virtual-chassis", VirtualChassisViewSet, basename="virtual-chassis")
 router.register(r"stations", StationViewSet, basename="station")
+router.register(r"io-systems", IoSystemViewSet, basename="io-system")
+router.register(r"io-devices", IoDeviceViewSet, basename="io-device")
 router.register(r"power-panels",  PowerPanelViewSet,  basename="power-panel")
 router.register(r"power-feeds",   PowerFeedViewSet,   basename="power-feed")
 router.register(r"cooling-sources", CoolingSourceViewSet, basename="cooling-source")

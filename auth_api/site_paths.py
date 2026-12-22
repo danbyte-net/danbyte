@@ -124,8 +124,10 @@ SITE_PATHS: dict[str, str] = {
     "vlangroup": "site|cluster__site",
     "iprange": "prefix__site",
     "virtualchassis": "master__site",
-    # A PLC station is its controller's, and its modules share that site.
-    "station": "controller__site",
+    # A PLC station and an I/O system are at their controller's site, stored
+    # so it outlives the controller; their devices share it.
+    "station": "site",
+    "iosystem": "site",
     "fhrpgroupassignment": "interface__device__site|vm_interface__vm__site",
     "l2vpntermination": "interface__device__site|vm_interface__vm__site|vlan__site",
     "tunneltermination": "interface__device__site|vm_interface__vm__site",

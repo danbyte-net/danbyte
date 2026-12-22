@@ -138,6 +138,8 @@ for _e in [
                    route="/cabinets/$id"),
     ReferenceModel("station", "Stations", "api.Station", "/api/stations/",
                    route="/stations/$id"),
+    ReferenceModel("iosystem", "I/O systems", "api.IoSystem", "/api/io-systems/",
+                   route="/io-systems/$id"),
     ReferenceModel("site", "Sites", "api.Site", "/api/sites/",
                    route="/sites/$id"),
     ReferenceModel("location", "Locations", "api.Location",

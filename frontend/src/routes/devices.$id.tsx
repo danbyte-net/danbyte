@@ -18,6 +18,7 @@ import { ShowOnSiteMap } from "@/components/show-on-site-map"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ChevronDown,
+  CircuitBoard,
   Plus,
   RefreshCw,
   Truck,
@@ -31,12 +32,14 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { toast } from "sonner"
 
 import { api, DEFAULT_DEVICE_FIELD_VISIBILITY } from "@/lib/api"
+import { apiAll } from "@/lib/api-all"
 import { PROFILE_LABELS, fmtMm } from "@/lib/din-geometry"
 import type {
   Device,
   Model3DEffective,
   DeviceType,
   DeviceFieldVisibility,
+  IoDevice,
   Interface,
   Rack,
   SnmpDriftItem,
@@ -219,6 +222,8 @@ import { AssignIpDialog } from "@/components/assign-ip-dialog"
 import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import type { AssignIpTarget } from "@/components/assign-ip-dialog"
 import { useMe, objCan } from "@/lib/use-me"
+import { ioDeviceText } from "@/lib/io-systems"
+import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
 import { canStartCable } from "@/lib/cable-rights"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import { Switch } from "@/components/ui/switch"
@@ -250,6 +255,7 @@ const DEVICE_TABS = [
   "ips",
   "components",
   "photo-ports",
+  "io-systems",
   "monitoring",
   "sensors",
   "snmp",
@@ -365,6 +371,13 @@ function Body({ device: d }: { device: Device }) {
   const canDelete = objCan(d, "delete", canDo("device", "delete"))
   const [deleting, setDeleting] = useState<Device | null>(null)
   const [syncingType, setSyncingType] = useState(false)
+  // The I/O systems it controls (#570). With none the tab shows only once
+  // opened from the menu, which is where the first one is added.
+  const canViewIo = canDo("iosystem", "view")
+  const ioSystems = useIoSystems({ controller: d.id }, canViewIo)
+  const ioCount = ioSystems.data?.count ?? 0
+  const canAddIo =
+    canViewIo && canDo("iosystem", "add") && ioSystems.isSuccess && !ioCount
   const canSend = canDo("delivery", "add") && !!d.site
   // On its way already: the menu opens that delivery instead.
   const onTheWay = useOnTheWay("device", d.id, canSend)
@@ -479,8 +492,16 @@ function Body({ device: d }: { device: Device }) {
         </>
       }
       more={
-        (canDo("device", "add") || (canEdit && d.device_type) || canSend) && (
+        (canDo("device", "add") ||
+          (canEdit && d.device_type) ||
+          canSend ||
+          canAddIo) && (
           <>
+            {canAddIo && (
+              <DropdownMenuItem onSelect={() => setTab("io-systems")}>
+                <CircuitBoard className="h-3.5 w-3.5" /> I/O systems
+              </DropdownMenuItem>
+            )}
             {canSend &&
               (onTheWay ? (
                 <DropdownMenuItem
@@ -586,6 +607,15 @@ function Body({ device: d }: { device: Device }) {
         // Only when the type has a rack-face photo to place markers on.
         ...(d.device_type?.front_image || d.device_type?.rear_image
           ? [{ value: "photo-ports", label: "Photo ports" }]
+          : []),
+        ...(canViewIo && (ioCount > 0 || tab === "io-systems")
+          ? [
+              {
+                value: "io-systems",
+                label: "I/O systems",
+                count: ioCount || undefined,
+              },
+            ]
           : []),
         { value: "monitoring", label: "Monitoring" },
         ...(hasPrtg
@@ -772,6 +802,15 @@ function Body({ device: d }: { device: Device }) {
       <DetailTab value="photo-ports">
         <DevicePhotoPortsTab device={d} />
       </DetailTab>
+      {canViewIo && (
+        <DetailTab value="io-systems">
+          <IoSystemsPane
+            scope={{ controller: d.id }}
+            controllerId={d.id}
+            siteId={d.site?.id}
+          />
+        </DetailTab>
+      )}
       <DetailTab value="services">
         <ServicesPane
           parent={{ kind: "device", id: d.id }}
@@ -1049,6 +1088,11 @@ function DeviceOverview({
 }) {
   const { humanIds, canDo } = useMe()
   const nav = useNavigate({ from: "/devices/$id" })
+  const ioMemberships = useQuery({
+    queryKey: ["io-devices", "device", d.id],
+    queryFn: () => apiAll<IoDevice>(`/api/io-devices/?device=${d.id}`),
+    enabled: canDo("iosystem", "view"),
+  })
   // Hovered utilization-card state - lights matching ports on the panel.
   const [portGlow, setPortGlow] = useState<CableState | null>(null)
   const openPorts = (state: CableState | null, kind: PortKind) => {
@@ -1380,6 +1424,45 @@ function DeviceOverview({
           },
         ]
       : null
+  // The I/O systems it is a device in (#570), each a link to its
+  // controller's tab.
+  const io = ioMemberships.data?.results ?? []
+  const ioRows: KvRow[] = [
+    {
+      label: "I/O device",
+      value: (
+        <div className="grid gap-1">
+          {io.map((m) => (
+            <span key={m.id} className="inline-flex items-baseline gap-2">
+              {m.io_system.controller ? (
+                <Link
+                  to="/devices/$id"
+                  params={{ id: m.io_system.controller.id }}
+                  search={{ tab: "io-systems" }}
+                  className="link whitespace-nowrap"
+                >
+                  {ioDeviceText(m)}
+                </Link>
+              ) : (
+                <Link
+                  to="/io-systems/$id"
+                  params={{ id: m.io_system.id }}
+                  className="link whitespace-nowrap"
+                >
+                  {ioDeviceText(m)}
+                </Link>
+              )}
+              {m.device_name && (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {m.device_name}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+  ]
   const locationRows: KvRow[] = [
     {
       label: "Site",
@@ -1613,6 +1696,7 @@ function DeviceOverview({
       {(d.cooling_count ?? 0) > 0 && <DeviceCoolingPathCard deviceId={d.id} />}
       <KvCard title="Location" rows={locationRows} />
       {stationRows && <KvCard title="Station" rows={stationRows} />}
+      {io.length > 0 && <KvCard title="I/O" rows={ioRows} />}
       <Model3DCard
         kind="devices"
         id={d.id}

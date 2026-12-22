@@ -83,6 +83,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "api.servicetemplate": "/service-templates/$id",
   "api.site": "/sites/$id",
   "api.station": "/stations/$id",
+  "api.iosystem": "/io-systems/$id",
   "api.status": "/statuses/$id",
   "api.tunnel": "/tunnels/$id",
   "api.tunnelgroup": "/tunnel-groups/$id",

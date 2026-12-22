@@ -191,7 +191,8 @@ to its [virtual chassis](virtual-chassis.md) - membership is set in the
 **Stack membership** section of the device's edit form. A module of a PLC
 [station](stations.md) shows **Slot N of <station>** there instead, and a
 **Station** card on the Overview; the edit form's **Station** section sets
-it.
+it. A device in an [I/O system](stations.md#io-systems) has an **I/O** card
+with its number and PROFINET name, and a controller an **I/O systems** tab.
 
 The tab you're on is part of the URL (`?tab=components`), and so is the
 **sub-tab** inside the Components tab (`?sub=power`). So

@@ -105,6 +105,8 @@ export function buildStationColumns<T extends Station = Station>(
           >
             {row.original.controller.name}
           </Link>
+        ) : row.original.controller_hidden ? (
+          <span className="text-xs text-muted-foreground">Hidden</span>
         ) : (
           dash
         ),

@@ -67,6 +67,10 @@ class ApiConfig(AppConfig):
         from . import stack_cables
 
         stack_cables.connect_signals()
+        # A station and an I/O system are where their controller is.
+        from . import controller_site
+
+        controller_site.connect_signals()
         # The `tunnels` block of a device or VM render: each tunnel end with
         # its far end(s) resolved, WireGuard keys and ports included.
         from .export_templates import register_context_provider

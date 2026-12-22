@@ -110,6 +110,59 @@ With **Rail order differs**, two buttons fix it either way:
 - **Search** finds stations by name, description and controller, and a
   device by its station's name.
 
+## I/O systems
+
+An **I/O system** lists the I/O devices a controller talks to over one bus: a
+PROFINET IO system, a PROFIBUS DP network, an EtherNet/IP or Modbus TCP scan
+list. Each I/O device is an ordinary device with the number and name the
+controller knows it by. A remote station joins by its interface module; its
+other modules come with the station.
+
+The **I/O systems** tab is on the station page, for the systems its modules
+control, and on the device page of a controller. For a device that controls
+none yet, open it with **More ▸ I/O systems**.
+
+For example, *Line-2-PLC* runs a PROFINET line with two remote stations and a
+drive:
+
+1. On the station page, open **I/O systems** and click **Add I/O system**.
+   The controller is filled in. Name it `Line 2`, leave **Protocol** at
+   PROFINET, set **Number** to `100` and click **Create I/O system**.
+2. Click **Add I/O device**. Pick the interface module `ET200-A-IM`, keep the
+   suggested **Device number** `1`, and type `et200sp-line2-a` as its
+   **PROFINET name**. **Add another** saves it and goes on with number 2.
+3. Add `ET200-B-IM` as `et200sp-line2-b` and the drive `DRV-07` as
+   `g120-conveyor`, then click **Add**.
+
+| Number | PROFINET name | Device | Type | Station | Status | Primary IP |
+|---|---|---|---|---|---|---|
+| 1 | `et200sp-line2-a` | ET200-A-IM | IM 155-6 PN HF | Remote A | Active | 10.20.2.11 |
+| 2 | `et200sp-line2-b` | ET200-B-IM | IM 155-6 PN HF | Remote B | Active | 10.20.2.12 |
+| 3 | `g120-conveyor` | DRV-07 | CU240E-2 PN | - | Active | 10.20.2.21 |
+
+The Overview of `DRV-07` now has an **I/O** card: *I/O device 3 on Line 2*,
+linking to the controller's I/O systems tab.
+
+The rules:
+
+- A device is in an I/O system once, and a number or a name is used once in
+  it. Names are compared without case. Number and name may both be blank.
+- The I/O system is at its controller's site, and its I/O devices must be
+  too. While they share an I/O system, neither the controller nor an I/O
+  device moves to another site: not on its form, with its rack or by a
+  delivery. A controller with no I/O devices takes the I/O system along.
+- A **PROFIBUS address** is 0 to 126.
+- A **PROFINET name** has lowercase letters, digits, hyphens and dots, at most
+  240 characters and 63 between dots. No part starts or ends with a hyphen,
+  and the name can't look like an IP address or a port (`port-001`).
+
+**Remove** takes a device out of the I/O system, and deleting the I/O system
+drops the whole list; the devices stay. Deleting a device removes it from its
+I/O systems. Deleting the controller leaves the I/O system at its site
+without one: open it from search, or from one of its I/O devices, and pick a
+new controller at that site under **Edit**. The change log of the I/O system
+has each I/O device added, changed or removed.
+
 ## I/O on device types
 
 A device type has an **I/O** section (shown for DIN-rail types): the counts of
@@ -122,14 +175,34 @@ without its own falls back to its model pack's `meta.io` (see
 
 Deleting a station leaves its modules as plain devices, without a station or
 slot; each release is in the device's change log. Deleting the controller
-leaves the station without one until you pick another.
+leaves the station at its site without one until you pick another there.
+
+## Moving to another site
+
+A station and an I/O system are always at their controller's site and move
+with it. A rack move or a delivery that would leave some of a station's
+modules behind is refused: send all of them, or take the module out first.
+
+Cancelling or declining a delivery puts devices back where they came from,
+except one that has joined a station or an I/O system at the new site since.
+It stays there, and the dialog says so.
 
 ## Permissions
 
 Stations are an object type of their own (`station`). A permission limited
-to sites limits stations by their controller's site. Moving, adding or
+to sites limits stations by their site, which they keep when the controller is
+deleted. Moving, adding or
 taking out modules changes devices, so it also needs the right to change
 (or add) those devices.
+
+I/O systems are a type of their own too (`iosystem`), limited by their site
+in the same way. Adding, changing and removing I/O devices
+needs the right to change the I/O system. The site roles hold it where they
+hold stations.
+
+A controller, module or I/O device you may not view is not named: it reads
+**Hidden**, also in the change log and search. A hidden controller can't be
+replaced; **None** means there is none.
 
 ## API
 
@@ -140,16 +213,28 @@ taking out modules changes devices, so it also needs the right to change
 | `POST /api/stations/{id}/reorder/` | `{order: [device ids]}`, every member once: the slots in this order. |
 | `POST /api/stations/{id}/match-rail/` | Renumber the slots in rail order. |
 | `POST /api/stations/{id}/rearrange-rail/` | Move the modules on the rail into slot order. |
+| `/api/io-systems/` | I/O systems. Filters: `controller`, `station` (its controller's), `site`, `protocol`, `search` (name, description, controller name, custom fields). |
+| `/api/io-devices/` | The devices in I/O systems. Filters: `io_system`, `device`, `controller`, `search` (names and description). |
 | `/api/devices/?station={id}` | A station's devices. |
 | `/api/topology/?collapse_stations=0` | The map with each station's modules as their own cards; by default they are folded into the controller's (`station.module_count`, `modules`, `inner`). |
 | `/api/device-types/?din_profile=ts35` | Types that mount on a rail profile. |
 
 A station is written with `name`, `controller_id`, `controller_slot`,
 `first_slot`, `description`, `comments`, `tag_ids` and `custom_fields`, and
-read back with `controller` (`{id, name, slot}`), `site`, `member_count` and,
+read back with `controller` (`{id, name, slot}`, null without one, or when you
+may not view it: then `controller_hidden` is true), `site`, `member_count` and,
 on the detail, `members` and `layout` (`placed`, `rails`, `cabinets`,
 `loose`, `order`, `rail`). A device is moved into a station with
 `station_id` and `station_slot`, and reads back `station`
 (`{id, name, slot, is_controller}`). A device type's `io` is
 `{di, dq, ai, aq, voltage}`; `io_effective` adds the pack's fallback and a
 `summary`.
+
+An I/O system is written with `name`, `controller_id`, `protocol` (`profinet`,
+`profibus`, `ethernet_ip`, `modbus_tcp` or `other`), `number`, `description`,
+`tag_ids` and `custom_fields`, and read back with `controller` (`{id, name}`),
+`controller_hidden`, `site`, `protocol_display` and `device_count`. An I/O
+device is written with `io_system_id`, `device_id`, `device_number`,
+`device_name` and `description`, and read back with `io_system` (`{id, name, protocol, controller}`) and
+`device` (`{id, name, device_type, station, status, primary_ip}`, null when
+you may not view it). Both have `bulk-delete/`.

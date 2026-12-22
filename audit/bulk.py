@@ -196,6 +196,23 @@ def log_rail_change(instance, old, new) -> None:
     _entry(instance, ChangeAction.UPDATE, changes, current_user(), current_request_id()).save()
 
 
+def log_io_device_changes(changes) -> None:
+    """Record I/O devices added to, changed in or taken out of their I/O
+    systems, on each system's own entry: it is at the system's site, who may
+    read the system reads it, and it outlives the device. ``changes`` are
+    ``(io_system, old, new)``, ``old`` and ``new`` an ``api.io_systems.
+    summary`` or None for not there."""
+    from api.io_systems import history_diff
+
+    user, rid = current_user(), current_request_id()
+    entries = [
+        _entry(system, ChangeAction.UPDATE, {"devices": history_diff(old, new)}, user, rid)
+        for system, old, new in changes if old != new
+    ]
+    if entries:
+        ChangeLogEntry.objects.bulk_create(entries)
+
+
 def apply_and_log_bulk_tags(
     qs, add_tag_ids, remove_tag_ids, tenant=None, request=None
 ) -> None:

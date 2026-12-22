@@ -14724,10 +14724,13 @@ export interface Station {
   id: string
   numid: number | null
   name: string
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
   controller: { id: string; name: string; slot: number | null } | null
+  controller_hidden: boolean
   first_slot: 0 | 1
   site: { id: string; name: string } | null
-  /** Detail only (null on the list). */
+  /** Detail only (null on the list); those the caller may view. */
   members: StationMember[] | null
   member_count: number
   layout: StationLayout | null
@@ -14748,6 +14751,77 @@ export interface StationWritePayload {
   comments?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>
+}
+
+/** The bus of an I/O system (#570). */
+export type IoProtocol =
+  "profinet" | "profibus" | "ethernet_ip" | "modbus_tcp" | "other"
+
+/** /api/io-systems/ - the I/O devices one controller talks to. */
+export interface IoSystem {
+  id: string
+  numid: number | null
+  name: string
+  /** Null once deleted, or - `controller_hidden` - when the caller may not
+   * view it. */
+  controller: { id: string; name: string } | null
+  controller_hidden: boolean
+  protocol: IoProtocol
+  protocol_display: string
+  number: number | null
+  site: { id: string; name: string } | null
+  device_count: number
+  description: string
+  tags: Tag[]
+  custom_fields: Record<string, unknown>
+  permissions?: ObjectPerms
+  created_at: string
+  updated_at: string
+}
+
+export interface IoSystemWritePayload {
+  name?: string
+  controller_id?: string
+  protocol?: IoProtocol
+  number?: number | null
+  description?: string
+  tag_ids?: number[]
+  custom_fields?: Record<string, unknown>
+}
+
+/** /api/io-devices/ - a device in an I/O system. */
+export interface IoDevice {
+  id: string
+  io_system: {
+    id: string
+    name: string
+    protocol: IoProtocol
+    controller: { id: string; name: string } | null
+  }
+  /** Null when the caller may not view it. */
+  device: {
+    id: string
+    name: string
+    device_type: { id: string; name: string } | null
+    station: { id: string; name: string } | null
+    status: StatusMini | null
+    primary_ip: { id: string; ip_address: string; dns_name: string } | null
+  } | null
+  /** PROFINET device number or PROFIBUS address. */
+  device_number: number | null
+  /** PROFINET name. */
+  device_name: string
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+export interface IoDeviceWritePayload {
+  io_system_id?: string
+  device_id?: string
+  device_number?: number | null
+  device_name?: string
+  description?: string
 }
 
 /** What "Add module" answers: the new device, and whether it went on the
