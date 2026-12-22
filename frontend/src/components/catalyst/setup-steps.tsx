@@ -35,11 +35,15 @@ export function DevicesStep({
   onGroups,
   interfaces,
   onInterfaces,
+  modules,
+  onModules,
 }: {
   groups: CatalystSetup["groups"]
   onGroups: (v: CatalystSetup["groups"]) => void
   interfaces: boolean
   onInterfaces: (v: boolean) => void
+  modules: boolean
+  onModules: (v: boolean) => void
 }) {
   const roles = usePickerOptions(
     "device-roles-picker",
@@ -83,20 +87,47 @@ export function DevicesStep({
           ))}
         </div>
       </Section>
-      <Section title="Interfaces">
-        <div className="flex items-center gap-3 text-sm">
-          <Switch
-            aria-label="Read interfaces"
+      <Section title="Parts">
+        <div className="space-y-2.5">
+          <PartSwitch
+            label="Read interfaces"
             checked={interfaces}
-            onCheckedChange={onInterfaces}
-          />
-          <span className="font-medium whitespace-nowrap">Read interfaces</span>
-          <InfoTip>
+            onChange={onInterfaces}
+          >
             Name, description, state, MAC address and MTU. A port the device
             already has under a short name, such as Gi1/0/1, is the same port.
-          </InfoTip>
+          </PartSwitch>
+          <PartSwitch
+            label="Read modules"
+            checked={modules}
+            onChange={onModules}
+          >
+            Network modules, line cards, power supplies and fans, for device
+            types that have module bays. One call per device, so a first sync of
+            many switches takes some minutes longer.
+          </PartSwitch>
         </div>
       </Section>
+    </div>
+  )
+}
+
+function PartSwitch({
+  label,
+  checked,
+  onChange,
+  children,
+}: {
+  label: string
+  checked: boolean
+  onChange: (v: boolean) => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <Switch aria-label={label} checked={checked} onCheckedChange={onChange} />
+      <span className="font-medium whitespace-nowrap">{label}</span>
+      <InfoTip>{children}</InfoTip>
     </div>
   )
 }
@@ -256,12 +287,13 @@ const RULES: { value: CatalystRule; label: string }[] = [
 export function FieldsStep({
   fields,
   rules,
-  interfaces,
+  off,
   onChange,
 }: {
   fields: CatalystSetup["fields"]
   rules: Record<string, CatalystRule>
-  interfaces: boolean
+  /** Fields the setup does not read. */
+  off: string[]
   onChange: (v: Record<string, CatalystRule>) => void
 }) {
   return (
@@ -270,12 +302,12 @@ export function FieldsStep({
       <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
         When both differ
         <InfoTip>
-          A blank in Danbyte is always filled. A software version somebody typed
-          by hand is never replaced.
+          A blank in Danbyte, or an empty module bay, is always filled. A
+          software version somebody typed by hand is never replaced.
         </InfoTip>
       </span>
       {fields
-        .filter((f) => interfaces || f.field !== "interfaces")
+        .filter((f) => !off.includes(f.field))
         .map((f) => (
           <Fragment key={f.field}>
             <span className="font-medium">{f.label}</span>

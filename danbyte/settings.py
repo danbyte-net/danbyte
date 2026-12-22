@@ -538,7 +538,7 @@ CORS_ALLOWED_ORIGINS = os.getenv(
     "CORS_ALLOWED_ORIGINS", "http://localhost:3000"
 ).split(",")
 # Readable by a cross-origin client: the unknown-parameter notice on lists.
-CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "Warning"]
+CORS_EXPOSE_HEADERS = ["X-Danbyte-Unknown-Params", "X-Danbyte-Unknown-Fields", "Warning"]
 # CSRF trusted origins. In DEBUG, allow any RFC1918 host on port 3000
 # (matches the Vite dev server reachable from phones / other LAN boxes).
 # Django's CSRF_TRUSTED_ORIGINS doesn't support wildcards on the host

@@ -100,8 +100,16 @@ record.
 
 **Close** puts a set away without merging; it can be reopened.
 
-A set holds up to 1,000 changes. A review or merge that takes more than 45
-seconds is undone and says so: split the set.
+A set holds up to 1,000 changes. A review that takes more than 45 seconds is
+undone and says so: split the set.
+
+A set of more than 100 changes, or one whose review took more than 10 seconds,
+merges as a [background run](import-export.md#large-files): the button counts
+along, you can close the page, and the bell says whether it went live. It is
+the same single step - all of it or nothing - and may take up to 90 seconds.
+Until it is through, others can't create objects of the types it makes. Such a
+merge can be cancelled from **Integrations → Import**, and then nothing of it
+goes live.
 
 ## Approval
 
@@ -183,7 +191,7 @@ should review.
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
 | `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
-| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks |
+| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live` |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |

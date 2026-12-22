@@ -42,6 +42,20 @@ class SearchIndexCostTests(TestCase):
         entry = SearchEntry.objects.get(object_type="site", object_id=site.pk)
         self.assertIn("b", entry.body.split())
 
+    def test_deletes_are_written_together(self):
+        rows = [Site.objects.create(tenant=self.tenant, name=f"s{i}") for i in range(3)]
+        ids = [r.pk for r in rows]
+        with patch.object(search_index, "unindex") as single:
+            with search_index.deferred():
+                Site.objects.filter(pk__in=ids[:2]).delete()
+                sid = transaction.savepoint()
+                rows[2].delete()
+                transaction.savepoint_rollback(sid)
+            single.assert_not_called()
+        self.assertEqual(
+            list(SearchEntry.objects.filter(object_id__in=ids).values_list("object_id", flat=True)),
+            [ids[2]])
+
     def test_a_row_that_was_undone_gets_no_entry(self):
         with search_index.deferred(), transaction.atomic():
             site = Site.objects.create(tenant=self.tenant, name="HQ")

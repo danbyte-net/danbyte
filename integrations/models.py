@@ -38,6 +38,8 @@ class Webhook(TimestampedModel):
     on_create = models.BooleanField(default=True)
     on_update = models.BooleanField(default=True)
     on_delete = models.BooleanField(default=False)
+    # One message when an import is through, beside those per object.
+    on_import = models.BooleanField(default=False, db_default=False)
 
     payload_url = models.URLField(max_length=512)
     http_method = models.CharField(
@@ -72,7 +74,7 @@ class Webhook(TimestampedModel):
 
     def matches(self, slug: str, event: str) -> bool:
         """Does this webhook fire for ``slug`` on ``event`` (created/updated/
-        deleted)?"""
+        deleted/import_finished)?"""
         if not self.enabled:
             return False
         types = self.object_types or []
@@ -82,6 +84,7 @@ class Webhook(TimestampedModel):
             "created": self.on_create,
             "updated": self.on_update,
             "deleted": self.on_delete,
+            "import_finished": self.on_import,
         }.get(event, False)
 
 
@@ -2062,6 +2065,10 @@ class CatalystConnection(AddressPlacementMixin, TimestampedModel):
     #: ``role`` is the id of the role new devices of that kind get, or None.
     groups = models.JSONField(default=list, blank=True)
     read_interfaces = models.BooleanField(default=True)
+    read_modules = models.BooleanField(default=True, db_default=True)
+    #: What a person last chose per device model on an accept:
+    #: ``{device type id: {bay: module type id, or "" for empty}}``.
+    module_choices = models.JSONField(default=dict, blank=True, db_default={})
     poll_interval_minutes = models.PositiveIntegerField(default=360)
     #: Days a device may be missing before that is raised for review.
     grace_days = models.PositiveSmallIntegerField(default=7)
@@ -2071,7 +2078,8 @@ class CatalystConnection(AddressPlacementMixin, TimestampedModel):
         max_length=8, choices=[("ok", "OK"), ("failed", "Failed")], blank=True, default="")
     last_sync_error = models.TextField(blank=True, default="")
     last_sync_counts = models.JSONField(default=dict, blank=True)
-    #: Models no device type matches: ``[{"manufacturer", "model", "count"}]``.
+    #: Models no device type matches, and parts no module type matches:
+    #: ``[{"kind": "device" or "module", "manufacturer", "model", "count"}]``.
     unmatched_models = models.JSONField(default=list, blank=True)
     #: End of the last run without an error. Null: the next one is a first
     #: run, and what it proposes waits for a person in every mode.
@@ -2184,7 +2192,8 @@ class CatalystLink(TimestampedModel):
     matched_by = models.CharField(
         max_length=10, choices=MATCH_CHOICES, blank=True, default="")
     #: ``{field: the controller's value}`` where Danbyte's value was chosen:
-    #: quiet until the controller says something else.
+    #: quiet until the controller says something else. ``bays_left`` holds the
+    #: module bays a person left empty, with what was offered for them.
     kept = models.JSONField(default=dict, blank=True)
     last_seen_at = models.DateTimeField(null=True, blank=True)
     missing_since = models.DateTimeField(null=True, blank=True)
@@ -2274,6 +2283,27 @@ class CatalystPage(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["connection", "step", "number"], name="uniq_catalyst_page")
+        ]
+
+
+class CatalystParts(models.Model):
+    """The modules, power supplies and fans of one controller record, as last
+    read. Kept between runs, because reading them takes a call per device."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.ForeignKey(
+        CatalystConnection, on_delete=models.CASCADE, related_name="parts")
+    ext_id = models.CharField(max_length=64)
+    #: Digest of the serial numbers, models and line cards it had then.
+    mark = models.CharField(max_length=64)
+    read_at = models.DateTimeField()
+    #: ``[{"p": part number, "s": serial, "n": name, "k": kind}]``.
+    rows = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["ext_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "ext_id"], name="uniq_catalyst_parts")
         ]
 
 

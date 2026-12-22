@@ -33,10 +33,10 @@ import {
   IDS_PER_CALL,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 // Floating action bar that sits at the bottom of /prefixes whenever the
 // user has selected rows. Edit is a Link to /prefixes/bulk-edit (real
@@ -260,16 +260,7 @@ function BulkDeleteConfirm({
   const m = useMutation({
     mutationFn: async () =>
       sumOf(
-        await runBatches(
-          ids,
-          IDS_PER_CALL,
-          (part) =>
-            api<{ deleted: number }>("/api/prefixes/bulk-delete/", {
-              method: "POST",
-              body: JSON.stringify({ ids: part }),
-            }),
-          setProgress
-        ),
+        await bulkWrite("/api/prefixes/bulk-delete/", ids, {}, setProgress),
         (r) => r.deleted
       ),
     onSuccess: (deleted) => {

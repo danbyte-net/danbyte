@@ -131,3 +131,12 @@ class RBACViewSetMixin:
 
     def get_permissions(self):
         return [*super().get_permissions(), RBACObjectPermission()]
+
+    def initial(self, request, *args, **kwargs):
+        """After every check of the view: a long bulk edit or delete that may
+        run in the background goes to a run (``api.bulk_runs``)."""
+        super().initial(request, *args, **kwargs)
+        if getattr(self, "action", None) in ("bulk_update", "bulk_delete"):
+            from api.bulk_runs import hand_over
+
+            hand_over(self, request)

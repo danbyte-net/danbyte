@@ -30,15 +30,24 @@ from .catalyst_apply import NeedsChoice, Refused, accept
 from .catalyst_client import CatalystClient, CatalystError
 from .catalyst_diagnostics import CallLog
 from .catalyst_fields import SiteTree, device_row, digest, member_rows, port_row, site_row, text
+from .catalyst_modules import MAX_PARTS, part_row
 from .catalyst_plan import Config, Inventory, Planner
-from .models import CatalystChange, CatalystConnection, CatalystLink, CatalystPage, CatalystRun
+from .models import (
+    CatalystChange,
+    CatalystConnection,
+    CatalystLink,
+    CatalystPage,
+    CatalystParts,
+    CatalystRun,
+)
+from .servicenow_fields import TypeIndex
 from .toggles import integration_enabled
 
 log = logging.getLogger("danbyte.external_sync")
 
 C = CatalystChange
 R = CatalystRun
-STEPS = ("sites", "assigned", "devices", "stacks", "interfaces")
+STEPS = ("sites", "assigned", "devices", "stacks", "interfaces", "modules")
 #: Seconds one run may spend talking to the controller, and the job around it.
 SYNC_BUDGET = 3000
 JOB_TIMEOUT = 5400
@@ -47,6 +56,10 @@ QUEUED_TTL = timedelta(hours=2)
 #: What an unfinished run read is worth this long.
 RESUME_FOR = timedelta(hours=12)
 RETRY_SECONDS = 900
+#: Devices whose modules one run reads, a call each: the new and changed ones
+#: first, then those read longest ago.
+MODULE_READS = 300
+MODULES_AGAIN = timedelta(days=7)
 #: Interfaces kept of one controller.
 MAX_PORTS = 500_000
 KEEP_RUNS = 100
@@ -333,6 +346,52 @@ class Reader:
         if not self._done():
             self._walk(api.INTERFACES, "interfaces", keep, total=state["total"])
 
+    def _modules(self) -> None:
+        """What sits in the bays, for the devices whose type has any."""
+        if self.quick or not self.config.modules:
+            return
+        state, conn = self.store.state, self.store.conn
+        if state.get("module_ids") is None:
+            state["module_ids"] = module_reads(conn, self._wanted(), timezone.now())
+        ids = state["module_ids"]
+        while (index := state.get("index") or 0) < len(ids):
+            ext_id, mark = ids[index]
+            try:
+                rows = self._equipment(ext_id)
+                state["modules_failed"] = 0
+            except CatalystError as exc:
+                failed = state["modules_failed"] = state.get("modules_failed", 0) + 1
+                if exc.code in api.FATAL or exc.code == "forbidden" or failed >= 3:
+                    raise
+                self.client.log.note("unreadable_modules")
+            else:
+                CatalystParts.objects.update_or_create(
+                    connection=conn, ext_id=ext_id,
+                    defaults={"mark": mark, "read_at": timezone.now(), "rows": rows})
+            self.store.save("modules", [], index=index + 1)
+
+    def _equipment(self, ext_id: str) -> list[dict]:
+        state, raw = self.store.state, None
+        if not state.get("equipment_by_type"):
+            try:
+                raw = api.rows_of(self.client.get(api.EQUIPMENT, ext_id=ext_id))
+            except CatalystError as exc:
+                if exc.code != "refused":
+                    raise
+                state["equipment_by_type"] = True  # 2.3.5 wants to be told which
+        if raw is None:
+            raw = [r for kind in ("PowerSupply", "Fan") for r in api.rows_of(
+                self.client.get(api.EQUIPMENT, ext_id=ext_id, params={"type": kind}))]
+        rows = [r for x in raw if isinstance(x, dict) and (r := part_row(x))]
+        self.client.log.rows(api.EQUIPMENT, len(rows), odd=len(raw) - len(rows))
+        if any(r.get("k") not in ("power", "fan") for r in rows):
+            state["equipment_full"] = True
+        if not state.get("equipment_full"):
+            # An older release: the modules themselves are another call.
+            page = self.client.page(api.MODULES, params={"deviceId": ext_id})
+            rows += [r for x in page.rows if (r := part_row(x))]
+        return rows[:MAX_PARTS]
+
     def _inventory(self) -> Inventory:
         out = Inventory(placed="assigned" not in self.store.state["problems"])
         out.sites = list(self.store.rows("sites"))
@@ -342,6 +401,9 @@ class Reader:
         out.devices = list(self.store.rows("devices"))
         for r in self.store.rows("stacks"):
             out.members[r["d"]] = r["m"]
+        if not self.quick and self.config.modules:
+            out.parts = dict(CatalystParts.objects.filter(
+                connection=self.store.conn).values_list("ext_id", "rows"))
         met = set()
         for r in self.store.rows("interfaces"):
             if len(met) >= MAX_PORTS:
@@ -351,6 +413,37 @@ class Reader:
                 met.add(mark)
                 out.ports.setdefault(r["dev"], []).append(r)
         return out
+
+
+def module_reads(conn, devices: list[dict], now) -> list[list[str]]:
+    """``[[device id, mark]]`` to read the modules of: never read or changed
+    since, then those not read for a week, at most :data:`MODULE_READS`."""
+    from .catalyst_modules import Modules
+    from .catalyst_plan import MAKER
+
+    types, modules = TypeIndex(conn.tenant), Modules(conn)
+    cache: dict[str, bool] = {}
+
+    def has_bays(model: str) -> bool:
+        if model not in cache:
+            found = types.match(MAKER, [model]) or types.match("", [model])
+            cache[model] = bool(found and modules.types.of(found))
+        return cache[model]
+
+    known = {p.ext_id: p for p in CatalystParts.objects.filter(connection=conn).defer("rows")}
+    fresh, old, met = [], [], set()
+    for d in devices:
+        if d["id"] in met or not any(has_bays(m) for m in d["models"] if m):
+            continue
+        met.add(d["id"])
+        mark = digest([d["serials"], d["models"], d.get("cards", "")])
+        last = known.get(d["id"])
+        if last is None or last.mark != mark:
+            fresh.append([d["id"], mark])
+        elif now - last.read_at >= MODULES_AGAIN:
+            old.append((last.read_at, [d["id"], mark]))
+    old.sort(key=lambda x: x[0])
+    return [*fresh, *(row for _at, row in old)][:MODULE_READS]
 
 
 def member_devices(answer, spot: str) -> list[dict]:
@@ -521,6 +614,7 @@ def scan(conn, store: Stored, calls: CallLog, *, now) -> dict:
             "addresses_skipped", "not_chosen", "left_out")},
         "devices": met, "complete": complete, "hidden": max((total or 0) - got, 0),
         "interfaces": sum(len(p) for p in read.ports.values()),
+        "modules": sum(len(p) for p in read.parts.values()),
         "stacks": sum(1 for u in planner.units if u.stack and u.stack["master"]),
         "calls": sum(c["calls"] for c in calls.calls.values()),
         "skipped_by": dict(planner.skipped.most_common(20)),
@@ -533,6 +627,8 @@ def scan(conn, store: Stored, calls: CallLog, *, now) -> dict:
     CatalystLink.objects.filter(connection=conn, pk__in=planner.seen_links).update(
         last_seen_at=now, missing_since=None)
     if complete:
+        CatalystParts.objects.filter(connection=conn).exclude(
+            ext_id__in={d["id"] for d in read.devices}).delete()
         counts["missing"] = flag_missing(conn, now)
         drop_stale(conn, now)
     else:
@@ -660,13 +756,21 @@ def drop_stale(conn, now, kinds=None) -> None:
     rows.delete()
 
 
+def only_guesses(change) -> bool:
+    """Nothing in it but modules that are likely and not certain: those wait
+    for a person."""
+    entries = (change.detail or {}).get("entries") or []
+    return change.kind == C.UPDATE and bool(entries) and all(
+        e["field"] == "modules" and not e.get("certain") for e in entries)
+
+
 def apply_unattended(conn, tally: dict) -> None:
     """Automatic mode: accept what needs no person, sites first. ``tally``
     gets the number accepted per kind."""
     for kinds in ((C.SITE,), (C.NEW, C.LINK, C.UPDATE)):
-        ids = list(C.objects.filter(
+        ids = [(c.pk, c.kind) for c in C.objects.filter(
             connection=conn, kind__in=kinds, ignored=False, needs_choice=False, held=False,
-        ).order_by("name").values_list("pk", "kind"))
+        ).order_by("name").iterator(chunk_size=200) if not only_guesses(c)]
         for n, (pk, kind) in enumerate(ids):
             if n % 50 == 0:
                 fresh = _load(conn.pk)

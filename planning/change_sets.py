@@ -99,7 +99,8 @@ COLLECTABLE: frozenset[str] = frozenset({
     # Circuits, tunnels, wireless
     "api.provider", "api.providernetwork", "api.circuit", "api.circuittype",
     "api.circuittermination", "api.tunnel", "api.tunnelgroup",
-    "api.tunneltermination", "api.wirelesslan", "api.wirelesslangroup",
+    "api.tunneltermination", "api.ipsecprofile", "api.wirelesslan",
+    "api.wirelesslangroup",
     # Virtual machines
     "api.cluster", "api.clustergroup", "api.clustertype", "api.virtualmachine",
     "api.vminterface",
@@ -1028,9 +1029,10 @@ def settle(change_set, change_id, field, keep, user) -> None:
 
 # ─── Review and merge ────────────────────────────────────────────────────────
 
-def _run_all(run, cs, deadline, watch=None) -> dict:
+def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
     """Run every change of ``cs`` in the open transaction and report.
-    ``watch`` compares the compliance rules around it (compliance.whatif)."""
+    ``watch`` compares the compliance rules around it (compliance.whatif);
+    ``tick(done)`` hears of every change and may raise to stop."""
     graph = Graph(cs.changes())
     order = graph.ordered()
     # Live rows first, all of them, before anything is written: a change in
@@ -1055,9 +1057,11 @@ def _run_all(run, cs, deadline, watch=None) -> dict:
             [key for pc, key in live if pc.kind == PlannedChangeKind.DELETE]))
     wrote: list = []
     rows, failed = [], set()
-    for pc in order:
+    for n, pc in enumerate(order):
         if time.monotonic() > deadline:
             raise TooLong
+        if tick is not None:
+            tick(n)
         row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
                "type_label": label_of_type(pc.object_type), "name": pc.title,
                "object_id": str(pk_in(model_for_label(pc.object_type), pc.object_id)),
@@ -1156,8 +1160,9 @@ def _keep(change_set, user, report, revision) -> None:
 
 
 def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
-          past_rule=None) -> dict:
-    """Put the whole set live, or nothing of it.
+          past_rule=None, seconds=None, tick=None) -> dict:
+    """Put the whole set live, or nothing of it. ``seconds`` is how long it
+    may take, ``tick`` see :func:`_run_all`.
 
     Needs ``merge`` on change sets. Where the tenant asks for a second person,
     only an approved set goes live (:class:`NotApproved`), unless
@@ -1177,7 +1182,7 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
     if not rbac.has_action(user, tenant, SLUG, "merge"):
         raise PermissionDenied("You need the right to merge change sets.")
     report: dict = {}
-    deadline = time.monotonic() + RUN_SECONDS
+    deadline = time.monotonic() + (seconds or RUN_SECONDS)
     moved = outdated = False
     must = approval.required(tenant)
     rules = whatif.rules_for(tenant, blocking=True)
@@ -1205,7 +1210,7 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             if past:
                 why += f", past a rule that blocks it: {past}"
             with cause(why):
-                report = _run_all(Run(tenant, user, outer), cs, deadline, watch)
+                report = _run_all(Run(tenant, user, outer), cs, deadline, watch, tick)
             if seen is not None:
                 report["checks"] = seen
             moved = bool(token) and report["ok"] and report["token"] != token

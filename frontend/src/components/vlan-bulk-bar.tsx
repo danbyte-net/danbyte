@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router"
 import { Pencil, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { api, type VLAN } from "@/lib/api"
+import { type VLAN } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -18,6 +18,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 export interface VlanBulkBarProps {
   selected: VLAN[]
@@ -93,11 +95,12 @@ function BulkDeleteConfirm({
 }) {
   const qc = useQueryClient()
   const m = useMutation({
-    mutationFn: () =>
-      api<{ deleted: number }>("/api/vlans/bulk-delete/", {
-        method: "POST",
-        body: JSON.stringify({ ids }),
-      }),
+    mutationFn: async () => ({
+      deleted: sumOf(
+        await bulkWrite("/api/vlans/bulk-delete/", ids),
+        (r) => r.deleted
+      ),
+    }),
     onSuccess: (res) => {
       toast.success(
         `Deleted ${res.deleted} VLAN${res.deleted === 1 ? "" : "s"}.`

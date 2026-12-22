@@ -355,8 +355,10 @@ A type is found by manufacturer and part number, then by model name. A
 [local copy](../dcim/device-catalog.md#local-copies) of a type is never the
 match: its origin is. Danbyte
 never creates a type: import it from the
-[device library](../dcim/device-catalog.md#importing-from-the-netbox-devicetype-library), and the next full run proposes it for the
-devices that have none.
+[device library](../dcim/model-packs.md#browse-the-library), where **Find in the
+library** on an unmatched model searches for it, and the next full run proposes
+it for the devices that have none. A Catalyst 9000 ordering code
+(`C9300-48P-A`) without a type of its own takes its hardware's (`C9300-48P`).
 
 Skipped: records without a name, virtual servers, and new records that are
 *Retired* or *Absent* in ServiceNow.

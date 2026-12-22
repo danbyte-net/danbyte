@@ -208,25 +208,29 @@ optional.
     models, photos, photo ports and LEDs. It opens the same dialog as
     **Settings → Device library**, and shows for users who may install packs.
 
-### Importing from the NetBox devicetype-library
+### Importing from the device library {#importing-from-the-netbox-devicetype-library}
 
-You rarely have to type a hardware model in by hand. The community
+You rarely have to type a hardware model in by hand. **Import from library** on
+the Device types and Module types pages opens
+[Browse library](model-packs.md#browse-the-library) on that kind of type:
+search for the part number, then **Add** it, or **Get pack** when it has a 3D
+model. It works with and without internet on the server.
+
+The definitions without a 3D model come from the community
 [devicetype-library](https://github.com/netbox-community/devicetype-library)
-(public domain) holds thousands of ready-made definitions, and Danbyte's
-component templates use the same taxonomy - so they import 1:1. Click
-**Import from library** on the Device types page and either:
+(public domain), whose component templates use the same taxonomy as Danbyte's,
+so they import 1:1.
 
-- paste **GitHub links** to `.yaml` files in the library (one per line -
-  regular `blob` links work, they're converted automatically),
-- paste a **folder link** - a `/tree/` URL such as
-  `…/device-types/Cisco` - to import every device type in it (one
-  manufacturer at a time; the importer lists the folder over the GitHub API
-  and pulls each file),
-- paste the **YAML itself**, or
-- **upload** the `.yaml` files.
+For anything that isn't in the list, **Link or file…** on that page takes:
 
-The whole `device-types` folder is thousands of files - too many for one
-synchronous import, so pull it a manufacturer (or a few) at a time.
+- **GitHub links** to `.yaml` files, one per line (regular `blob` links work),
+- a **folder link**, a `/tree/` URL such as `…/device-types/Cisco`, to import
+  every type in it (one manufacturer at a time; it runs in the background),
+- the **YAML itself**, or
+- **files**: `.yaml` files, or a `.zip` of them to pick from in the list.
+
+The elevation images a file declares are downloaded with it from the community
+project, except for a type added from the list, which asks first.
 
 Manufacturers are created as needed. Everything Danbyte models - interfaces,
 console/console-server ports, power ports/outlets, front/rear ports,
@@ -238,9 +242,10 @@ without a cooling method or heat output. **Module-type files** (`module-types/�
 files** (`rack-types/…`) import through the same dialog - auto-detected, so a
 mixed paste works; the keys a rack-type file may carry, Danbyte's own
 `max_power_w`, `cooling_capability` and `cooling_capacity_w` among them, are
-listed under [Rack types](racks.md#rack-types). The Module types and Rack types pages open the same
-dialog from the same **Import from library** button, right after
-**Import / Export** on all three pages (CSV round-trips live in that menu).
+listed under [Rack types](racks.md#rack-types). On the
+Rack types page **Import from library** opens the dialog itself, as the list
+holds no rack types. The button is right after **Import / Export** on all three
+pages (CSV round-trips live in that menu).
 **Every construct in the library schema now maps** - anything unrecognised in
 a file would still be reported, never silently dropped.
 
@@ -303,7 +308,9 @@ Library files that already write the stack member as NetBox's
 `{vc_position:1}` need no option: it is always read as `{position}`
 (`{vc_position:N}` as `{position:N}`).
 
-**Server without internet access?** Tick **Fetch with my browser**. The links
+**Server without internet access?** [Browse library](model-packs.md#without-internet)
+works through your browser or from a file. For links, tick **Fetch with my
+browser** in the dialog. The links
 you pasted - single files or a whole `/tree/` folder - are downloaded by your
 browser (GitHub allows that cross-origin) and the YAML text is sent to Danbyte,
 exactly as if you had pasted it; the server never contacts GitHub. The tick is
@@ -361,10 +368,10 @@ markers.
 
 Deletion runs through `POST /api/device-types/bulk-delete/` (`{ids}`) and
 returns `{"deleted": n}` - a count of **types**, not of the templates that
-cascaded with them. The bar sends 100 types per call, one call after another -
-a library's worth of templates in one request outruns the request timeout -
-and the button counts the calls (*Deleting… 3 / 8*). A call that fails stops
-the run and the message says how many types went; the rest stay selected (see
+cascaded with them. More than 100 types go to a background run - a library's
+worth of templates in one request outruns the request timeout - and the button
+counts along in hundreds (*Deleting… 3 / 8*). If one is refused the run stops
+and the message says how many types went; the rest stay selected (see
 [Large selections](../features/table-preferences.md#large-selections)). The
 submitted ids are re-checked server-side against your
 tenant and, where the deployment scopes catalogs per site, your site scope: an
@@ -1460,6 +1467,15 @@ it, the device type does not define it (as a template or a faceplate or photo
 marker), and it was created no earlier than the module. Anything else stays
 the device's own - it survives removing the module, and you delete it by hand
 if it was the module's.
+
+A port under its short name counts as the same port: `Te1/1/1` is adopted and
+takes the module's spelling, `TenGigabitEthernet1/1/1`.
+
+An empty bay may say **Suggested**: a module that fits the bay has all the ports
+in that slot and no others. **Install** beside it installs that one and adopts
+the ports; **Other…** opens the dialog. Power supplies and fans are never
+suggested this way. In the API it is `suggested_type` on
+`/api/module-bays/?device=<id>`.
 
 ### A module type's 3D model {#module-3d-model}
 

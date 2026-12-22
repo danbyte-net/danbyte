@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import {
-  api,
   type SiteBulkUpdateFields,
   type SiteGatewayPolicy,
   type TagOption,
@@ -24,6 +23,8 @@ import { EditPageShell } from "@/components/edit-page-shell"
 import { FieldEditor, useFieldEditorOptions } from "@/components/forms"
 import type { BulkFieldSpec } from "@/components/forms/field-spec"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { invalidateSiteViews } from "@/lib/site-cache"
 
 const MARKER_FIELDS: BulkFieldSpec[] = [
@@ -62,7 +63,7 @@ function BulkEditSitesPage() {
   const back = () => nav({ to: "/sites" })
 
   const m = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const fields: SiteBulkUpdateFields = {}
       if (policy !== KEEP) fields.gateway_policy = policy as SiteGatewayPolicy
       if (marker.color !== undefined) fields.color = marker.color
@@ -72,10 +73,10 @@ function BulkEditSitesPage() {
       if (Object.keys(fields).length === 0) {
         throw new Error("Pick at least one field to update.")
       }
-      return api<{ updated: number }>("/api/sites/bulk-update/", {
-        method: "POST",
-        body: JSON.stringify({ ids, fields }),
+      const answers = await bulkWrite("/api/sites/bulk-update/", ids, {
+        fields,
       })
+      return { updated: sumOf(answers, (r) => r.updated) }
     },
     onSuccess: (res) => {
       toast.success(

@@ -34,6 +34,7 @@ from rest_framework.response import Response
 from audit.bulk import apply_and_log_bulk_tags, log_bulk_delete, log_bulk_update
 from auth_api import working_site
 from auth_api.drf import RBACViewSetMixin, restrict_for_view
+from core.body_fields import NamesUnknownFieldsMixin
 from core.errors import NETWORK_ERRORS, public_error
 from core.models import Organization, Tag, Tenant, TenantGroup
 from core.tags import TAGS, tags_of
@@ -52,7 +53,7 @@ from .bulk_update import (  # noqa: F401
     _bulk_status_offered,
 )
 from .bulk_validation import clean_bulk_updates
-from . import listed
+from . import key_exchange, listed
 from .list_table import TableListMixin
 from .site_equipment import SiteEquipmentMixin
 from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
@@ -97,6 +98,7 @@ from .port_state import (
     interface_state,
     snmp_observed,
 )
+from .module_fit import align_ports
 from .models import (
     _TEMPLATE_MARKER_KIND,
     normalise_ip_term,
@@ -3643,23 +3645,9 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         types (and any manufacturers minted along the way) are LOCAL to their
         site - the raw import path skips the post-save guard, so resolve the
         one editable site here (or fail if their scope spans several)."""
-        from core.effective_settings import separation_enabled
+        from .devicetype_import import import_owning_site
 
-        if request.user.is_superuser or not separation_enabled(tenant):
-            return None
-        from auth_api import rbac
-
-        editable = rbac.editable_sites(request.user, tenant)
-        if not isinstance(editable, set):
-            return None
-        if len(editable) != 1:
-            raise PermissionDenied(
-                "Site-scoped import needs exactly one editable site - yours "
-                "spans several, so imported types have no home."
-            )
-        return Site.objects.filter(
-            tenant=tenant, pk=next(iter(editable))
-        ).first()
+        return import_owning_site(request.user, tenant)
 
     def _run_dict(self, run):
         return {
@@ -7805,6 +7793,8 @@ class ModuleViewSet(ModuleRemoveMixin, TenantScopedViewSet):
         # Stamp the module's interfaces and power ports onto the host device;
         # with adopt_components, take over same-named components it has.
         adopt = self._flag("adopt_components")
+        if adopt:
+            align_ports(serializer.instance)  # Te1/1/1 is TenGigabitEthernet1/1/1
         self._install_report = self._install(
             lambda m: install_module_report(m, adopt=adopt), serializer.instance
         )
@@ -10089,6 +10079,9 @@ class SecretPSKViewSetMixin:
         return serializer.validated_data.pop("psk", "")
 
     def _apply_psk(self, obj, value) -> None:
+        self._apply_key(obj, value, "psk", self.psk_field)
+
+    def _apply_key(self, obj, value, name, field) -> None:
         """None clears; a value stores; blank leaves the stored key alone."""
         from monitoring.secret_store import SecretStoreError
 
@@ -10096,12 +10089,12 @@ class SecretPSKViewSetMixin:
             return
         try:
             if value is None:
-                obj.clear_psk()
+                getattr(obj, f"clear_{name}")()
             else:
-                obj.store_psk(value)
+                getattr(obj, f"store_{name}")(value)
         except SecretStoreError as exc:
-            raise ValidationError({self.psk_field: str(exc)}) from exc
-        obj.save(update_fields=["psk_secret_path", "psk_secret_provider"])
+            raise ValidationError({field: str(exc)}) from exc
+        obj.save(update_fields=[f"{name}_secret_path", f"{name}_secret_provider"])
 
     def perform_create(self, serializer):
         from django.db import transaction
@@ -10123,17 +10116,20 @@ class SecretPSKViewSetMixin:
     def reveal_psk(self, request, pk=None):
         """Return the PSK. Requires the ``reveal`` verb (type and row gates),
         is audited, and fails closed when no secret store is enabled."""
+        return self._reveal_key("psk", self.psk_field)
+
+    def _reveal_key(self, name, field):
         from monitoring.secret_store import SecretStoreDisabled, SecretStoreError
 
         obj = self.get_object()
         try:
-            psk = obj.resolve_psk()
+            value = getattr(obj, f"resolve_{name}")()
         except (SecretStoreDisabled, SecretStoreError) as exc:
             raise ValidationError({"detail": str(exc)}) from exc
-        self._audit_reveal(obj)
-        return Response({"psk": psk})
+        self._audit_reveal(obj, field)
+        return Response({name: value})
 
-    def _audit_reveal(self, obj):
+    def _audit_reveal(self, obj, field=None):
         """Revealing writes no model change, so nothing else would log it -
         same trail the device-credential reveal leaves."""
         from audit.context import current_request_id, current_via
@@ -10152,7 +10148,7 @@ class SecretPSKViewSetMixin:
             object_id=str(obj.pk),
             object_repr=str(obj),
             object_site_id=entry_site_id(obj),
-            changes={"revealed": self.psk_field},
+            changes={"revealed": field or self.psk_field},
             request_id=current_request_id(),
             via=current_via() or "system",
         )
@@ -11247,11 +11243,18 @@ class TunnelGroupViewSet(TenantScopedViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
-class IPSecProfileViewSet(SecretPSKViewSetMixin, TenantScopedViewSet):
-    """Crypto profiles. The pre-shared key (#168) is write-only and lives in
-    the secret store; the mixin moves it and reveals it under audit."""
+class IPSecProfileViewSet(
+    NamesUnknownFieldsMixin, SecretPSKViewSetMixin, TenantScopedViewSet
+):
+    """Crypto profiles. The pre-shared key (#168) and the post-quantum one
+    (#583) are write-only and live in the secret store; the mixin moves them
+    and reveals them under audit."""
 
     psk_object_label = "IPsec profile"
+    rbac_action_map = {
+        **SecretPSKViewSetMixin.rbac_action_map,
+        "reveal_ppk": "reveal", "key_exchanges": "view",
+    }
     queryset = IPSecProfile.objects.all().order_by(NATURAL_NAME)
     serializer_class = IPSecProfileSerializer
     pagination_class = StandardPagination
@@ -11282,6 +11285,46 @@ class IPSecProfileViewSet(SecretPSKViewSetMixin, TenantScopedViewSet):
                 status=drf_status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        value = serializer.validated_data.pop("ppk", "")
+        with transaction.atomic():
+            super().perform_create(serializer)
+            self._apply_key(serializer.instance, value, "ppk", "ppk")
+
+    def perform_update(self, serializer):
+        value = serializer.validated_data.pop("ppk", "")
+        with transaction.atomic():
+            super().perform_update(serializer)
+            self._apply_key(serializer.instance, value, "ppk", "ppk")
+
+    @extend_schema(request=None, responses={200: inline_serializer(
+        "IPSecProfilePPK", {"ppk": serializers.CharField()})})
+    @action(detail=True, methods=["post"], url_path="reveal-ppk")
+    def reveal_ppk(self, request, pk=None):
+        """Return the post-quantum pre-shared key, under the same rules as
+        the PSK: the ``reveal`` verb, an audit entry, a configured store."""
+        return self._reveal_key("ppk", "ppk")
+
+    @extend_schema(responses={200: inline_serializer(
+        "KeyExchangeMethod", {
+            "number": serializers.IntegerField(),
+            "name": serializers.CharField(),
+            "label": serializers.CharField(),
+            "judgement": serializers.ChoiceField(
+                choices=["weak", "fine", "quantum_safe"]),
+            "additional": serializers.CharField(
+                help_text="Its name in additional_key_exchanges; empty when it can't go there."),
+        }, many=True)}, filters=False)
+    @action(detail=False, methods=["get"], url_path="key-exchanges", pagination_class=None)
+    def key_exchanges(self, request):
+        """The key exchange groups a profile can name, from the one list in
+        ``api.key_exchange``."""
+        return Response([
+            {"number": m.number, "name": m.name, "label": m.label,
+             "judgement": m.judgement, "additional": m.key}
+            for m in key_exchange.METHODS
+        ])
 
 
 class TunnelViewSet(TenantScopedViewSet):
@@ -11329,6 +11372,16 @@ class TunnelViewSet(TenantScopedViewSet):
                 val = self.request.query_params.get(param)
                 if val:
                     qs = qs.filter(**{field: val})
+            safety = self.request.query_params.get("quantum_safety", "")
+            wanted = {v.strip() for v in safety.split(",") if v.strip()}
+            if wanted:
+                offered = [*key_exchange.LABELS, key_exchange.NOT_SAFE]
+                if not wanted <= set(offered):
+                    raise ValidationError({"quantum_safety": f"Use one of {', '.join(offered)}."})
+                qs = key_exchange.filter_tunnels(
+                    qs, wanted,
+                    IPSecProfile.objects.filter(tenant=_get_active_tenant(self.request)),
+                )
             device = self.request.query_params.get("device")
             if device:
                 qs = qs.filter(

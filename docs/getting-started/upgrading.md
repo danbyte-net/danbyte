@@ -754,6 +754,13 @@ The step *Let the browser sync vulnerability data* stays up until the site's
 CSP names `services.nvd.nist.gov`; it is only needed for the Browser update
 source, and a mirror host set there must be added by hand.
 
+From 0.22 the device library can be read through your browser when the server
+has no internet ([Without
+internet](../dcim/model-packs.md#without-internet)), so `connect-src` gains
+`https://danbyte-net.github.io`. The step *Let the browser read the device
+library* stays up until the site's CSP names that host. Until then an offline
+server offers the file upload only.
+
 Also from 0.20, `script-src` in the nginx CSP gains `'wasm-unsafe-eval'`,
 which lets WebAssembly compile and allows no `eval`: a [3D
 model](../dcim/device-catalog.md#3d-models) packed with `gltfpack -c` is

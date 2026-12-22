@@ -43,6 +43,12 @@ DOCUMENTED = {
         switchPort dadProtocol dadRecoveryReloadEnabled domainNumber inDadRecoveryMode
         swVirtualStatus switchMembers bandwidth svlMemberEndPoints svlMemberNumber
         svlMemberPepSettings""",
+    "network-device/{id}/equipment": """response version operationalStateCode productId
+        serialNumber vendorEquipmentType description instanceUuid name manufacturer type""",
+    "network-device/module": """response version assemblyNumber assemblyRevision attributeInfo
+        containmentEntity description entityPhysicalIndex id isFieldReplaceable
+        isReportingAlarmsAllowed manufacturer moduleIndex name operationalStateCode partNumber
+        serialNumber vendorEquipmentType""",
     "interface": """response version addresses address ipAddress ipMask isInverseMask type
         adminStatus className description name deviceId duplex id ifIndex instanceTenantId
         instanceUuid interfaceType ipv4Address ipv4Mask isisSupport lastOutgoingPacketTime
@@ -198,6 +204,8 @@ def surprises(log: dict) -> dict:
         "site": ("id", "parentId", "name", "additionalInfo"),
         "networkDevices/assignedToSite": ("deviceId", "siteId"),
         "network-device/{id}/stack": ("stackSwitchInfo",),
+        "network-device/{id}/equipment": ("productId", "serialNumber", "name"),
+        "network-device/module": ("partNumber", "serialNumber", "name"),
     }
     out = {}
     for call, fields in (log.get("fields") or {}).items():
@@ -294,7 +302,7 @@ def report(conn) -> dict:
             "port": "other" if re.search(r":\d+$", conn.address) else "443",
             "address_is_ip": _is_address(conn.address.rsplit(":", 1)[0].strip("[]")),
             "kinds": [g["key"] for g in conn.groups or [] if g.get("key") in dict(GROUPS)],
-            "read_interfaces": conn.read_interfaces,
+            "read_interfaces": conn.read_interfaces, "read_modules": conn.read_modules,
             "sites_mapped": conn.site_maps.count(),
         },
         "last_test": {
@@ -316,7 +324,7 @@ def report(conn) -> dict:
             "could_not_apply": conn.changes.exclude(error="").count(),
         },
         "models_without_a_type": [
-            {"model": m.get("model"), "count": m.get("count")}
+            {"model": m.get("model"), "count": m.get("count"), "kind": m.get("kind", "device")}
             for m in (conn.unmatched_models or [])[:100]],
     }
     for part in ("test", "preview", "run"):

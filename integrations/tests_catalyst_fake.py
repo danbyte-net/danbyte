@@ -76,6 +76,29 @@ def member(number: int, serial, model="C9300-24P", role="MEMBER", state="READY",
             "switchPriority": 15 if role == "MASTER" else 1, **extra}
 
 
+def part(name, product, serial="", kind="", **extra) -> dict:
+    """One piece of equipment, by the documented fields."""
+    return {"operationalStateCode": "OK", "productId": product, "serialNumber": serial,
+            "vendorEquipmentType": kind, "description": "", "instanceUuid": f"u-{serial or name}",
+            "name": name, "manufacturer": "Cisco Systems, Inc.", **extra}
+
+
+def chassis_parts(number: int, serial: str, uplink="C9300-NM-8X", psus=("PWR-C1-715WAC-P",),
+                  fans=3, model="C9300-24P") -> list[dict]:
+    """What one switch has in its bays, named after its stack member."""
+    at = f"Switch {number}"
+    rows = [part(at, model, serial, "Chassis"),
+            part(f"{at} - Temperature Sensor", "", "", "Other"),
+            part(f"{at} - Processor", "", "", "PROCESSOR"),
+            part(f"Te{number}/1/1", "SFP-10G-LR", f"O{serial}", "SFP")]
+    if uplink:
+        rows.append(part(f"{at} FRU Uplink Module 1", uplink, f"N{serial}", "Module"))
+    rows += [part(f"{at} - Power Supply {'AB'[i]}", p, f"P{serial}{i}", "PowerSupply")
+             for i, p in enumerate(psus)]
+    return rows + [part(f"{at} - FAN {i} - T2", "FAN-T2", "", "Fan")
+                   for i in range(1, fans + 1)]
+
+
 class FakeController:
     """``old``: a release without the newer site calls. ``answers`` maps a
     path to ``(status, headers, body)`` or an exception, used every time;
@@ -89,6 +112,7 @@ class FakeController:
         self.devices: list = []
         self.ports: list = []
         self.members: dict[str, list] = {}
+        self.equipment: dict[str, list] = {}
         self.sites: list[dict] = []
         self.assigned: dict[str, str] = {}
         self.sent: list = []
@@ -170,6 +194,21 @@ class FakeController:
                 return 404, {}, {"response": {"errorCode": "NOT_FOUND"}}
             return 200, {}, {"response": {"deviceId": m.group(1), "stackPortInfo": [],
                                           "stackSwitchInfo": self.members[m.group(1)]}}
+        if m := re.fullmatch(r"network-device/([^/]+)/equipment", call):
+            rows, kind = self.equipment.get(m.group(1), []), params.get("type")
+            if self.old and kind not in ("PowerSupply", "Fan"):
+                return 400, {}, {"response": {"errorCode": "BAD_REQUEST"}}
+            return 200, {}, {"response": [
+                r for r in rows if not kind or r["vendorEquipmentType"] == kind]}
+        if call == "network-device/module":
+            if not params.get("deviceId"):
+                return 400, {}, {"response": {"errorCode": "BAD_REQUEST"}}
+            return self._page([
+                {"id": r["instanceUuid"], "name": r["name"], "partNumber": r["productId"],
+                 "serialNumber": r["serialNumber"], "vendorEquipmentType": "Module",
+                 "isFieldReplaceable": "TRUE", "containmentEntity": "0"}
+                for r in self.equipment.get(params["deviceId"], [])
+                if r["vendorEquipmentType"] == "Module"], params)
         if call == "interface":
             return self._page(self.ports, params)
         if call == "interface/count":
@@ -265,7 +304,18 @@ def campus(**kw) -> FakeController:
         out = [(f"GigabitEthernet{number}/0/{i}", {
             "description": f"Room {i}" if i % 6 == 0 else "",
             "adminStatus": "DOWN" if i % 11 == 0 else "UP"}) for i in range(1, 25)]
-        return out + [f"TenGigabitEthernet{number}/1/{i}" for i in range(1, 5)]
+        if model == "C9300-24P" and uplink == "C9300-NM-2Q":
+            return out + [f"FortyGigabitEthernet{number}/1/{i}" for i in (1, 2)]
+        return out + [f"TenGigabitEthernet{number}/1/{i}" for i in range(1, 9)]
+
+    def bays(count, serial_of):
+        """What the controller tells of the bays: nothing for every fourth
+        switch, and now and then a part nobody has a type for."""
+        if number % 4 == 0:
+            return []
+        psu = "PWR-C1-9999WAC-P" if number % 50 == 1 else "PWR-C1-715WAC-P"
+        return [r for m in range(1, count + 1) for r in chassis_parts(
+            m, serial_of(m), uplink, (psu,) * (1 + number % 2))]
 
     whole = [("Vlan1", {"interfaceType": "Virtual"}), ("Null0", {"interfaceType": "Virtual"}),
              ("GigabitEthernet0/0", {"description": "Management"})]
@@ -276,6 +326,7 @@ def campus(**kw) -> FakeController:
         at = floors[number % 3]
         name = f"sw-{CITIES[(number % len(buildings)) // 2][:3].lower()}-{number:03d}"
         kind = {"role": "ACCESS"}
+        uplink = "C9300-NM-2Q" if number % 9 == 0 else "C9300-NM-8X"
         model = "C9300-24P"
         if number % 25 == 0:
             kind, model = {"role": "DISTRIBUTION"}, "C9500-24Y4C"
@@ -284,15 +335,19 @@ def campus(**kw) -> FakeController:
         if number <= 40 and 300 - made > 2:
             size = 2 + number % 2
             serials = [f"FOC{number:04d}S{m}A" for m in range(1, size + 1)]
-            fake.add(name, ", ".join(serials), at, model=", ".join([model] * size), **kind,
+            key = fake.add(name, ", ".join(serials), at, model=", ".join([model] * size), **kind,
                      ports=[*whole, *(p for m in range(1, size + 1) for p in ports(m, model))],
                      members=[member(m, s, model, "MASTER" if m == 1 else "MEMBER")
                               for m, s in enumerate(serials, 1)])
             made += size
+            fake.equipment[key] = bays(size, lambda m, s=serials: s[m - 1])
         else:
-            fake.add(name, f"FCW{number:04d}L0{number % 10}", spot if number % 7 == 0 else at,
+            serial = f"FCW{number:04d}L0{number % 10}"
+            key = fake.add(name, serial, spot if number % 7 == 0 else at,
                      model=model, ports=[*whole, *ports(1, model)], **kind)
             made += 1
+            if model == "C9300-24P":
+                fake.equipment[key] = bays(1, lambda m, s=serial: s)
     for n in (1, 2):
         fake.add(f"wlc-{n}", f"9ZZ{n:04d}WLCX", buildings[0][0], model="C9800-40-K9",
                  family="Wireless Controller", type="Cisco Catalyst 9800-40 Wireless Controller",

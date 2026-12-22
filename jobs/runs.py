@@ -17,17 +17,20 @@ and the deployment :data:`MAX_RUNNING`; the rest wait their turn.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import logging
+import threading
 import time
 import uuid
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
 from . import run_files
-from .models import BackgroundRun, RunIssue
+from .models import BackgroundRun, RunIssue, RunOutbox
 
 log = logging.getLogger("danbyte.runs")
 
@@ -45,6 +48,8 @@ SLICE_SECONDS = 60
 FILE_DAYS = 7
 KEEP_DAYS = 90
 JOB_TIMEOUT = 6 * 3600
+#: How long an ``Idempotency-Key`` is remembered.
+KEY_HOURS = 24
 #: How long a batch waits for a lock a colleague's save holds. Below the
 #: database's own deadlock check (1 s), so in a tangle the batch gives way
 #: and not the person.
@@ -69,6 +74,10 @@ class QueueDown(Exception):
     """The job queue cannot be reached, so nothing was started."""
 
 
+class KeyReused(Exception):
+    """An ``Idempotency-Key`` that already started something else."""
+
+
 class _Lost(Exception):
     """The run is no longer this worker's."""
 
@@ -86,9 +95,13 @@ class Handler:
     #: False: the work is made in one go by :meth:`whole` and starts over when
     #: its worker dies (a file is written whole or not at all).
     batched = True
+    #: The work of :meth:`whole` is one long transaction, in which the run
+    #: can't say that it is alive: a second connection does it.
+    one_transaction = False
 
-    def open(self, run):
-        """Load what the work needs, once per pickup. Kept in memory only."""
+    def open(self, run, beat):
+        """Load what the work needs, once per pickup. May set ``run.total``
+        and ``run.params``; call ``beat()`` when it takes long."""
         return None
 
     def cause(self, run) -> str:
@@ -105,12 +118,24 @@ class Handler:
         raise NotImplementedError
 
     def whole(self, run, opened, request, tenant, beat) -> None:
-        """Do it all in one go. Call ``beat(done)`` every second or so."""
+        """Do it all in one go. Call ``beat(done)`` often."""
         raise NotImplementedError
+
+    def verdict(self, run) -> tuple[str, str]:
+        """``(state, detail)`` of a run whose work is through."""
+        return BackgroundRun.DONE, ""
+
+    def ended(self, run) -> None:
+        """The run is over, one way or another. In the transaction that says
+        so."""
 
     def issues_file(self, run):
         """``(file, extension)`` with the units that failed and why."""
         raise NotImplementedError
+
+    def page(self, run) -> str:
+        """Where the bell's message leads."""
+        return f"/import/runs/{run.pk}"
 
     def notice(self, run) -> tuple[str, str]:
         """``(title, body)`` for the bell when the run ended by itself."""
@@ -167,9 +192,14 @@ def _logged_as(run, user, handler):
 
 
 def create(request, tenant, *, kind, title, object_type="", params=None, total=None,
-           done=0, input_name="", chunks=None) -> BackgroundRun:
+           done=0, input_name="", chunks=None, content=None) -> BackgroundRun:
     """Keep the input, open the run and ask a worker for it. Nothing stays
-    behind when the queue is down (:class:`QueueDown`)."""
+    behind when the queue is down (:class:`QueueDown`).
+
+    A request with an ``Idempotency-Key`` it already sent in the last
+    :data:`KEY_HOURS` gets the run that one started; :class:`KeyReused` when
+    it asks for something else now. ``content`` is what tells one call from
+    another; without it, the parameters and the input do."""
     from audit.context import current_request_id, current_via
 
     if not queue_up():
@@ -182,11 +212,31 @@ def create(request, tenant, *, kind, title, object_type="", params=None, total=N
         request_id=current_request_id() or uuid.uuid4().hex,
         kind=kind, title=title[:200], object_type=object_type, params=params or {},
         total=total, done=done, input_name=input_name[:255],
+        idempotency_key=request.headers.get("Idempotency-Key", "").strip()[:200],
     )
+    seen = hashlib.sha256(json.dumps(
+        [kind, object_type, content if content is not None else run.params],
+        sort_keys=True, default=str).encode())
     try:
         if chunks is not None:
-            run_files.write(run_files.input_path(run), chunks)
-        run.save()
+            run_files.write(run_files.input_path(run), _hashed(
+                chunks, seen if content is None else None))
+        if run.idempotency_key:
+            run.fingerprint = seen.hexdigest()
+            earlier = _earlier(run)
+            if earlier is not None:
+                run_files.remove(run.pk)
+                return earlier
+        try:
+            with transaction.atomic():
+                run.save()
+        except IntegrityError:
+            # The same call twice at the same moment.
+            earlier = _earlier(run)
+            if earlier is None:
+                raise
+            run_files.remove(run.pk)
+            return earlier
         if not nudge(run):
             raise QueueDown
     except BaseException:
@@ -194,6 +244,26 @@ def create(request, tenant, *, kind, title, object_type="", params=None, total=N
         BackgroundRun.objects.filter(pk=run.pk, state=BackgroundRun.QUEUED).delete()
         raise
     return run
+
+
+def _hashed(chunks, digest):
+    for chunk in chunks:
+        if digest is not None:
+            digest.update(chunk)
+        yield chunk
+
+
+def _earlier(run) -> BackgroundRun | None:
+    """The run this person already started with the same key."""
+    mine = BackgroundRun.objects.filter(
+        tenant_id=run.tenant_id, user_id=run.user_id, idempotency_key=run.idempotency_key)
+    # An old key is free again.
+    mine.filter(created_at__lt=timezone.now() - timedelta(hours=KEY_HOURS)).update(
+        idempotency_key="")
+    found = mine.first()
+    if found is not None and found.fingerprint != run.fingerprint:
+        raise KeyReused
+    return found
 
 
 def queue_up() -> bool:
@@ -303,7 +373,10 @@ def work(run_id) -> str:
         handler = HANDLERS.get(run.kind)
         if handler is None:
             raise Stop("This version of Danbyte does not know this kind of work.")
-        opened = handler.open(run)
+        opened = handler.open(run, _beater(run.pk, holder))
+        if not BackgroundRun.objects.filter(pk=run.pk, holder=holder).update(
+                total=run.total, params=run.params, heartbeat_at=timezone.now()):
+            raise _Lost
         if handler.batched:
             if not _batches(run, holder, handler, opened):
                 return "handed back"
@@ -364,37 +437,110 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
             request, tenant = acting(run)
             with _logged_as(run, request.user, handler):
                 finished = handler.step(run, opened, request, tenant, limit)
+            outbox = _write_down(run)
             run.heartbeat_at = timezone.now()
             if not careful:
                 run.attempts = 0
             run.save(update_fields=[
-                "done", "counts", "total", "heartbeat_at", "attempts", "updated_at"])
+                "done", "counts", "total", "params", "heartbeat_at", "attempts",
+                "updated_at"])
     except DatabaseError as exc:
         if is_lock_conflict(exc):
             raise Busy from exc
         raise
+    if outbox is not None:
+        outbox.delete()  # queued by the commit
     return finished
+
+
+def _write_down(run) -> RunOutbox | None:
+    """Save the webhook calls this transaction will make, with its rows."""
+    from integrations.webhooks import waiting
+
+    calls = waiting()
+    if not calls:
+        return None
+    # As JSON the way the queue would take them: ids and dates as text.
+    return RunOutbox.objects.create(run=run, calls=json.loads(json.dumps(calls, default=str)))
+
+
+def _beater(run_id, holder):
+    """``beat(done=None)``: say the run is alive, about once a second at most;
+    raises when it was cancelled or taken over."""
+    last = 0.0
+
+    def beat(done=None):
+        nonlocal last
+        if time.monotonic() - last < 1:
+            return
+        last = time.monotonic()
+        fields = {"heartbeat_at": timezone.now()}
+        if done is not None:
+            fields["done"] = done
+        mine = BackgroundRun.objects.filter(pk=run_id, holder=holder,
+                                            state=BackgroundRun.RUNNING)
+        if not mine.filter(cancel_requested=False).update(**fields):
+            raise _Cancelled if mine.exists() else _Lost
+
+    return beat
+
+
+class _Pulse:
+    """Keeps a run alive from a thread with its own connection, while the
+    work sits in one transaction. ``beat(done)`` then only notes how far it is
+    and raises once the thread has found the run cancelled or taken over."""
+
+    SECONDS = 2
+
+    def __init__(self, run_id, holder):
+        self._beater = _beater(run_id, holder)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._done = None
+        self._ended: Exception | None = None
+
+    def __enter__(self):
+        self._thread.start()
+        return self._note
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+
+    def _note(self, done=None):
+        self._done = done
+        if self._ended is not None:
+            raise self._ended
+
+    def _run(self):
+        try:
+            while not self._stop.wait(self.SECONDS):
+                try:
+                    self._beater(self._done)
+                except (_Lost, _Cancelled) as exc:
+                    self._ended = exc
+                    return
+                except DatabaseError:
+                    log.warning("background run: a heartbeat failed", exc_info=True)
+        finally:
+            connection.close()
 
 
 def _whole(run, holder, handler, opened) -> None:
     from auth_api import rbac
 
-    def beat(done=None):
-        fields = {"heartbeat_at": timezone.now()}
-        if done is not None:
-            fields["done"] = done
-        mine = BackgroundRun.objects.filter(pk=run.pk, holder=holder,
-                                            state=BackgroundRun.RUNNING)
-        if not mine.filter(cancel_requested=False).update(**fields):
-            raise _Cancelled if mine.exists() else _Lost
-
-    with rbac.short_memo():
+    pulse = _Pulse(run.pk, holder) if handler.one_transaction else contextlib.nullcontext(
+        _beater(run.pk, holder))
+    with pulse as beat, rbac.short_memo():
         request, tenant = acting(run)
         with _logged_as(run, request.user, handler):
             handler.whole(run, opened, request, tenant, beat)
-    beat()
-    run.save(update_fields=[
-        "done", "counts", "total", "output_name", "output_size", "updated_at"])
+    # Through: a cancel that came in meanwhile is too late.
+    if not BackgroundRun.objects.filter(
+            pk=run.pk, holder=holder, state=BackgroundRun.RUNNING).update(
+                done=run.done, counts=run.counts, total=run.total, output_name=run.output_name,
+                output_size=run.output_size, heartbeat_at=timezone.now()):
+        raise _Lost
 
 
 def is_lock_conflict(exc: BaseException) -> bool:
@@ -427,6 +573,9 @@ def _close(run, state, detail="") -> None:
     run.holder = None
     run.cancel_requested = False
     run.save()
+    handler = HANDLERS.get(run.kind)
+    if handler is not None:
+        handler.ended(run)
 
 
 def _end(run_id, holder, state, detail="") -> None:
@@ -438,17 +587,25 @@ def _end(run_id, holder, state, detail="") -> None:
                .filter(pk=run_id, holder=holder, state=BackgroundRun.RUNNING).first())
         if run is None:
             return
-        _close(run, state, detail)
         handler = HANDLERS.get(run.kind)
+        if state == BackgroundRun.DONE:
+            state, detail = handler.verdict(run)
+        _close(run, state, detail)
+        outbox = _write_down(run)
         if state != BackgroundRun.CANCELLED and run.user is not None and handler is not None:
             title, body = handler.notice(run)
             Notification.push([run.user], kind="background_run", title=title, body=body,
-                              url=f"/import/runs/{run.pk}", tenant=run.tenant)
+                              url=handler.page(run), tenant=run.tenant)
+    if outbox is not None:
+        outbox.delete()
     kick()
 
 
 def stopped_at(run) -> str:
-    """ "Stopped at row 3,398" - the first unit that was not done."""
+    """ "Stopped at row 3,398" - the first unit that was not done. Empty when
+    all of them were looked at: ``detail`` then says what came of it."""
+    if run.total is not None and run.done >= run.total:
+        return ""
     unit = HANDLERS[run.kind].unit if run.kind in HANDLERS else "row"
     return f"Stopped at {unit} {run.done + 1:,}"
 
@@ -473,7 +630,7 @@ def cancel(run_id) -> BackgroundRun | None:
 
 def can_continue(run) -> bool:
     return (run.state in (BackgroundRun.FAILED, BackgroundRun.CANCELLED)
-            and (run.total is None or run.done < run.total)
+            and run.total is not None and run.done < run.total
             and (run.files_until is None or run.files_until > timezone.now()))
 
 
@@ -508,9 +665,23 @@ def sweep() -> dict:
     for run in BackgroundRun.objects.filter(
             state=BackgroundRun.RUNNING, heartbeat_at__lt=now - STALE):
         picked += nudge(run)
+    _send_left_behind(now)
     if now.minute == 0:
         _ask_tidy()
     return {"picked_up": picked, "started": kick()}
+
+
+def _send_left_behind(now) -> None:
+    """Queue the webhook calls of batches whose worker died before it could."""
+    from integrations.webhooks import send_again
+
+    if not RunOutbox.objects.filter(created_at__lt=now - STALE).exists() or not queue_up():
+        return
+    with transaction.atomic():
+        for left in RunOutbox.objects.select_for_update(skip_locked=True).filter(
+                created_at__lt=now - STALE):
+            send_again(left.calls)
+            left.delete()
 
 
 def _ask_tidy() -> None:

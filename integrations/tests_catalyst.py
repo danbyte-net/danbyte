@@ -336,7 +336,7 @@ class ConnectionApiTests(APITestCase):
                 got, c = self._test(campus(old=old))
                 self.assertEqual((got["status"], got["version"]), ("ok", "2.3.7.9-70301"), got)
                 self.assertEqual({k["key"]: k["status"] for k in got["checks"]}, dict.fromkeys(
-                    ("version", "devices", "sites", "assigned", "interfaces"), "readable"))
+                    ("version", "devices", "sites", "assigned", "interfaces", "modules"), "readable"))
                 self.assertEqual(c.version, "2.3.7.9-70301")
 
     def test_connection_test_says_what_is_closed(self):

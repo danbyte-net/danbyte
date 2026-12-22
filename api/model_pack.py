@@ -808,7 +808,9 @@ def _match(model_cls, tenant, data):
     """The existing type a YAML doc describes: same manufacturer (by name)
     and part number - or, without a part number, the same name; failing
     both, a type with no part number named after the pack's model or part
-    number. Returns
+    number, then one added from the library's community types
+    (api.community_library) with the YAML's slug or its very name: the pack
+    may have corrected the part number. Returns
     (type, None) or (None, why-not) when ambiguous.
 
     A site's local copy of a type (``copied_from`` set) is never the match:
@@ -832,7 +834,28 @@ def _match(model_cls, tenant, data):
         if any(f.name == "model" for f in model_cls._meta.fields):
             same |= Q(model__iexact=name) | Q(model__iexact=pn)
         hits = _prefer_global(qs.filter(part_number="").filter(same))
+    if not hits and pn:
+        from django.db.models import Q
+
+        from .community_library import PACK_ID
+
+        # Case apart, a part number is the same one.
+        hits = _prefer_global(qs.filter(part_number__iexact=pn))
+        if not hits:
+            same = Q(name__iexact=name)
+            if slug := str(data.get("slug") or "").strip():
+                same |= Q(pack_state__pack__slug=slug)
+            hits = _prefer_global(qs.filter(same, pack_state__pack__id=PACK_ID))
     if len(hits) > 1:
+        # Two community files may give one part number (a chassis and its
+        # bundle): of types added from them, the one named like this YAML.
+        from .community_library import PACK_ID
+
+        named = [h for h in _prefer_global(qs.filter(part_number__iexact=pn))
+                 if h.name.casefold() == name.casefold()
+                 and ((h.pack_state or {}).get("pack") or {}).get("id") == PACK_ID]
+        if len(named) == 1:
+            return named[0], None
         return None, f"more than one {mfr} type has part number {pn or name} - skipped."
     return (hits[0] if hits else None), None
 

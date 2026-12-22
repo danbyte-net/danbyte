@@ -416,6 +416,25 @@ def _vuln_csp_allows_browser_sync() -> bool:
     return "services.nvd.nist.gov" in text
 
 
+_LIBRARY_HOST = "https://danbyte-net.github.io"
+_NGINX_LIBRARY_CSP = f"""\
+# in /etc/nginx/sites-available/danbyte.conf, in the Content-Security-Policy:
+#   connect-src: add {_LIBRARY_HOST}
+#   (or the host of your own MODEL_PACK_CATALOG_URL)
+grep -q danbyte-net.github.io /etc/nginx/sites-available/danbyte.conf || \\
+sudo sed -i "s|\\(connect-src [^;]*\\);|\\1 {_LIBRARY_HOST};|" \\
+    /etc/nginx/sites-available/danbyte.conf
+sudo nginx -t && sudo systemctl reload nginx"""
+
+
+def _library_csp_allows_browser() -> bool:
+    """Done when the site's CSP lets the browser read the device library."""
+    text = _site_config()
+    if text is None:
+        return False
+    return "danbyte-net.github.io" in text
+
+
 _NGINX_WASM_CSP = """\
 # in /etc/nginx/sites-available/danbyte.conf, in the Content-Security-Policy:
 #   script-src: add 'wasm-unsafe-eval' (WebAssembly compile only, not eval)
@@ -638,6 +657,24 @@ def _no_secret_orphans() -> bool:
 
 # Newest first.
 NOTES: tuple[UpgradeNote, ...] = (
+    UpgradeNote(
+        id="0.22.0-nginx-library-csp",
+        version="0.22.0",
+        title="Let the browser read the device library",
+        body=(
+            "When the server can't reach the device library, Browse library can "
+            "read it through your browser instead. The nginx "
+            "Content-Security-Policy needs the library's host in connect-src; "
+            "until then an offline server only offers the file upload. Not "
+            "needed when the server has internet. Root runs this from the bundle "
+            "of this release, never from the app directory."
+        ),
+        snippet=_NGINX_LIBRARY_CSP,
+        docs="dcim/model-packs/#without-internet",
+        platforms=("systemd",),
+        check=_library_csp_allows_browser,
+        host=True,
+    ),
     UpgradeNote(
         id=PREFIX_CLEANUP_NOTE,
         version="0.19.2",

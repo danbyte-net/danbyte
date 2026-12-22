@@ -32,6 +32,8 @@ class RemoteBulkDeleteMixin(SafeBulkDeleteMixin):
     list has a bulk edit too."""
 
     rbac_action_map = {"bulk_delete": "delete"}
+    #: A run may repeat a batch; the server would already have let go of it.
+    background_bulk = False
 
     def bulk_destroy(self, rows) -> None:
         refused = self._bulk_refused = []

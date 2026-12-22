@@ -82,6 +82,9 @@ interface EnumFacet<TRow> {
   /** Show the group only while it filters: a link sets it, and the rail is
    * where it is undone. Offered otherwise it would list every row. */
   onlyWhenActive?: boolean
+  /** Options that stand for several buckets ("Not quantum-safe"), listed
+   * first: one tick instead of one per bucket. */
+  unions?: { value: string; label: string; of: string[] }[]
 }
 
 interface TagsFacet<TRow> {
@@ -437,6 +440,19 @@ function useFilterEngine<TRow>(
             }
           })
           .sort((a, b) => b.count - a.count || naturalCompare(a.label, b.label))
+        for (const u of def.unions ?? []) {
+          const count = u.of
+            .filter((v) => v in buckets)
+            .reduce((n, v) => n + buckets[v].count, 0)
+          if (count)
+            map[id].unshift({
+              value: u.value,
+              label: u.label,
+              count,
+              color: undefined,
+              textColor: undefined,
+            })
+        }
       } else if (def.kind === "tags") {
         const tags: Record<string, FacetOption> = {}
         for (const r of rows) {
@@ -524,7 +540,12 @@ function useFilterEngine<TRow>(
           const set = s as Set<string>
           if (set.size === 0) continue
           const v = def.get(row)
-          if (v === null || v === undefined || !set.has(v)) return false
+          if (v === null || v === undefined) return false
+          if (
+            !set.has(v) &&
+            !def.unions?.some((u) => set.has(u.value) && u.of.includes(v))
+          )
+            return false
         } else if (def.kind === "tags") {
           const set = s as Set<string>
           if (set.size === 0) continue
@@ -611,6 +632,7 @@ function renderFacetRail<TRow>({
   selectedValues,
   toggleValue,
   setRange,
+  noExpression = false,
 }: {
   facets: FacetEntry<TRow>[]
   options: Record<string, FacetOption[]>
@@ -622,25 +644,28 @@ function renderFacetRail<TRow>({
   selectedValues: (id: string) => Set<string>
   toggleValue: (id: string, value: string) => void
   setRange: (id: string, next: RangeState) => void
+  noExpression?: boolean
 }): React.ReactNode {
   if (facets.length === 0 && !railExtras) return null
   return (
     <FilterRail>
       {railExtras}
-      <HideableFacet
-        id={EXPR_FACET_ID}
-        label="Advanced"
-        active={exprText.trim() !== ""}
-      >
-        {(onHide) => (
-          <ExpressionFilter
-            value={exprText}
-            onChange={setExprText}
-            rows={rows}
-            onHide={onHide}
-          />
-        )}
-      </HideableFacet>
+      {!noExpression && (
+        <HideableFacet
+          id={EXPR_FACET_ID}
+          label="Advanced"
+          active={exprText.trim() !== ""}
+        >
+          {(onHide) => (
+            <ExpressionFilter
+              value={exprText}
+              onChange={setExprText}
+              rows={rows}
+              onHide={onHide}
+            />
+          )}
+        </HideableFacet>
+      )}
       {facets.map(({ id, def }) => {
         const label = def.label ?? id
         if (def.kind === "range") {
@@ -764,6 +789,8 @@ export interface ServerTableFilterOpts extends UrlTableFilterOpts {
   extra?: ServerFacetExtra[]
   /** The counts, from `<list>/facets/`. */
   counts?: ServerFacets
+  /** The server's list takes no advanced filter: leave it off the rail. */
+  noExpression?: boolean
 }
 
 export interface UseServerTableFiltersResult<TRow> extends Omit<
@@ -896,9 +923,9 @@ export function useServerTableFilters<TRow>(
       const text = v ? writeFacet(v) : undefined
       if (text) out[`f_${id}`] = text
     }
-    if (exprAst) out.expr = JSON.stringify(exprAst)
+    if (exprAst && !opts.noExpression) out.expr = JSON.stringify(exprAst)
     return out
-  }, [facets, selection, exprAst])
+  }, [facets, selection, exprAst, opts.noExpression])
 
   let activeCount = exprAst ? 1 : 0
   for (const v of Object.values(selection)) {
@@ -917,6 +944,7 @@ export function useServerTableFilters<TRow>(
     selectedValues,
     toggleValue,
     setRange,
+    noExpression: opts.noExpression,
   })
   const { snapshot, restore } = useSnapshot(
     selection,

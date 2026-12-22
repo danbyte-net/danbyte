@@ -36,6 +36,7 @@ _SECRET_MODEL_FIELDS = {
 # snapshot, export or template that walks a row must refuse these by name.
 SECRET_ACCESSORS = frozenset({
     "resolve_psk", "store_psk", "clear_psk",
+    "resolve_ppk", "store_ppk", "clear_ppk",
     "resolve_secret", "store_managed_secret", "delete_managed_secret",
 })
 

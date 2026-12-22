@@ -2,9 +2,8 @@
 how one batch goes, and what they tell the person who started them."""
 from __future__ import annotations
 
-import io as _io
 import json
-import time
+import tempfile
 
 from django.db import transaction
 
@@ -15,7 +14,10 @@ from jobs.models import RunIssue
 from jobs.runs import Handler, Stop, create, register, stopped_at
 
 from .io import io_for
+from .io_files import RowStore, Source, TooManyRows
 
+#: Failed rows an Excel file is made for; a sheet is built in memory.
+MAX_FAILED_SHEET = 5000
 #: The column a failed-rows file carries beside the file's own. An import
 #: ignores it, so the corrected file can be sent as it is.
 REASON = "import_error"
@@ -33,42 +35,81 @@ def _tally(counts: dict, words) -> str:
 # ── import ───────────────────────────────────────────────────────────────────
 
 
-def start_import(request, tenant, handler, rows, *, done=0, filename="", fmt="csv",
-                 dry_run=False):
-    lines = (json.dumps(r, separators=(",", ":"), default=str).encode() + b"\n" for r in rows)
+def start_import(request, tenant, handler, source, rows, *, stop, done=0, filename="",
+                 dry_run=False, only_if_valid=False, limit=None):
+    """``rows`` is the read :class:`RowStore`, or ``None`` when the file was
+    too large to read in the request: the run then keeps it as it came."""
+    # What was sent, however far this request got with reading it.
+    content = ([source.digest(), dry_run, only_if_valid, done, limit]
+               if request.headers.get("Idempotency-Key") else None)
+    params = {"dry_run": dry_run, "format": source.fmt}
+    if only_if_valid and not dry_run:
+        # Look at every row first; `start` is where the import then begins.
+        params.update(only_if_valid=True, checking=True, start=done)
+    if rows is None:
+        source.fh.seek(0)
+        chunks = iter(lambda: source.fh.read(1 << 20), b"")
+        params["unread"] = True
+        total = None
+    else:
+        # The columns in the file's own order, which the database would not keep.
+        chunks, total = rows.chunks(stop), stop
+        params["columns"] = list(rows.columns)
     return create(
         request, tenant, kind="import", title=type_label(handler.slug),
-        object_type=handler.slug,
-        # The columns in the file's own order, which the database would not keep.
-        params={"dry_run": dry_run, "format": fmt,
-                "columns": [c for c in dict.fromkeys(k for r in rows for k in r) if c]},
-        total=len(rows), done=done, input_name=filename or f"{handler.slug}.{fmt}",
-        chunks=lines,
+        object_type=handler.slug, params=params, total=total, done=done,
+        input_name=filename or f"{handler.slug}.{source.fmt}", chunks=chunks,
+        content=content,
     )
 
 
-class _Rows:
-    """The kept rows, read as they are needed."""
+def import_finished(tenant_id, slug, run_id="", **outcome) -> None:
+    """The one webhook message about a whole import. A small file imported
+    directly has no run, so no id."""
+    from integrations import webhooks
 
-    def __init__(self, path):
-        with open(path, "rb") as fh:
-            self.lines = fh.read().splitlines()
+    webhooks.import_finished(tenant_id, slug, run_id, outcome)
 
-    def __len__(self):
-        return len(self.lines)
 
-    def __getitem__(self, i):
-        return json.loads(self.lines[i])
+def is_check(run) -> bool:
+    """Whether the run writes nothing now: a check, or the check that comes
+    before an import that wants every row to be fine."""
+    return bool(run.params.get("dry_run") or run.params.get("checking"))
 
 
 class ImportRun(Handler):
     kind = "import"
 
-    def open(self, run):
+    def open(self, run, beat):
+        path = run_files.input_path(run)
         try:
-            return _Rows(run_files.input_path(run))
+            if run.params.get("unread"):
+                self._read(run, path, beat)
+            return RowStore.open(path)
         except FileNotFoundError:
             raise Stop("The uploaded file is no longer there.") from None
+
+    @staticmethod
+    def _read(run, path, beat) -> None:
+        """Turn the file as it came into rows, once."""
+        from .io_import import UNREADABLE_FILE
+
+        rows = RowStore()
+        try:
+            with open(path, "rb") as fh:
+                source = Source.of_file(fh, f"x.{run.params['format']}", path.stat().st_size)
+                source.read_into(rows, beat=beat)
+        except FileNotFoundError:
+            raise
+        except TooManyRows as exc:
+            raise Stop(str(exc)) from None
+        except UNREADABLE_FILE as exc:
+            raise Stop(f"Couldn't parse file: {exc}") from None
+        if run.done >= len(rows):
+            raise Stop(f"The file has {len(rows)} rows.")
+        run_files.write(path, rows.chunks())
+        run.total = len(rows)
+        run.params = {**run.params, "columns": list(rows.columns), "unread": False}
 
     def cause(self, run) -> str:
         return f"Import: {run.input_name}"
@@ -81,7 +122,7 @@ class ImportRun(Handler):
             raise Stop("This object type isn't importable.")
         try:
             importer = RowImporter(request, tenant, handler, model, run.object_type,
-                                   dry_run=bool(run.params.get("dry_run")))
+                                   dry_run=is_check(run))
         except Refused as exc:
             raise Stop(str(exc)) from None
         out = importer.batch(opened, run.done, limit=limit or BATCH_ROWS)
@@ -93,7 +134,12 @@ class ImportRun(Handler):
             RunIssue(run=run, number=e["row"], message=e["error"], data=opened[e["row"] - 1])
             for e in out.errors)
         last = run.done >= len(opened)
-        if last and not run.params.get("dry_run") and (
+        if last and run.params.get("checking") and not run.counts["failed"]:
+            run.params["checking"] = False
+            run.done = run.params["start"]
+            run.counts = {}
+            return False
+        if last and not is_check(run) and (
                 run.counts.get("created") or run.counts.get("updated")):
             # The rules about connections judge the rows that came in.
             from compliance.runs import request_run
@@ -101,8 +147,29 @@ class ImportRun(Handler):
             transaction.on_commit(lambda: request_run(tenant.pk))
         return last
 
+    def verdict(self, run):
+        if run.params.get("checking"):
+            failed = run.counts["failed"]
+            run.counts = {"failed": failed}  # what the check found new is not there
+            return run.FAILED, (
+                f"Nothing was imported: {failed:,} of {run.total - run.params['start']:,} rows "
+                f"{'has an error' if failed == 1 else 'have errors'}.")
+        return run.DONE, ""
+
+    def ended(self, run):
+        if run.params.get("dry_run") or (run.state == run.CANCELLED and not run.counts):
+            return
+        nothing = is_check(run)
+        import_finished(
+            run.tenant_id, run.object_type, run.pk, state=run.state, file=run.input_name,
+            total=run.total, created=0 if nothing else run.counts.get("created", 0),
+            updated=0 if nothing else run.counts.get("updated", 0),
+            failed=run.counts.get("failed", 0), detail=run.detail, started_by=run.user_name)
+
     def notice(self, run):
-        dry = run.params.get("dry_run")
+        if run.state == run.FAILED and run.done >= (run.total or 0):
+            return f"{run.title}: nothing imported", run.detail
+        dry = is_check(run)
         words = (("created", "new" if dry else "created"),
                  ("updated", "to update" if dry else "updated"), ("failed", "failed"))
         tally = _tally(run.counts, words) or "no rows"
@@ -112,13 +179,16 @@ class ImportRun(Handler):
 
     def issues_file(self, run):
         """The rows that failed, as they came plus the reason, in the format
-        they came in: ``(bytes, extension)``."""
+        they came in - CSV when they are too many for a sheet."""
         fmt = run.params.get("format") or "csv"
-        rows = [{**i.data, REASON: i.message} for i in run.issues.order_by("number")]
+        if fmt == "xlsx" and run.counts.get("failed", 0) > MAX_FAILED_SHEET:
+            fmt = "csv"
+        rows = ({**i.data, REASON: i.message}
+                for i in run.issues.order_by("number").iterator(chunk_size=500))
         cols = [c for c in run.params.get("columns") or [] if c != REASON] + [REASON]
         from .io_views import write_rows
 
-        buf = _io.BytesIO()
+        buf = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)  # noqa: SIM115
         write_rows(buf, rows, cols, fmt, run.object_type)
         return buf, fmt
 
@@ -142,7 +212,7 @@ class ExportRun(Handler):
     kind = "export"
     batched = False
 
-    def open(self, run):
+    def open(self, run, beat):
         if not run.params.get("selected"):
             return None
         try:
@@ -176,13 +246,10 @@ class ExportRun(Handler):
         run.done = 0
 
         def paced(objs, to_row):
-            last = time.monotonic()
             for obj in objs:
                 yield to_row(obj)
                 run.done += 1
-                if time.monotonic() - last > 1:
-                    last = time.monotonic()
-                    beat(run.done)
+                beat(run.done)
 
         def write(path):
             with open(path, "wb") as fh:

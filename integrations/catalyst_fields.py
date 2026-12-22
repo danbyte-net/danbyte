@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from api import software_versions
-from api.anchor_names import long_form
+from api.module_fit import port_key
 
 from .models import CatalystFieldMap
 from .servicenow_fields import _address, digest, identity, side
@@ -32,6 +32,7 @@ FIELDS = {
     "primary_ip": ("Management address", KEEP),
     "stack": ("Stack", KEEP),
     "interfaces": ("Interfaces", KEEP),
+    "modules": ("Modules", KEEP),
 }
 
 #: The kinds of device the setup offers. A record is in exactly one.
@@ -188,6 +189,7 @@ def device_row(row: dict) -> dict:
         "ip": ip, "family": family, "role": role, "group": group_of(family, kind, role),
         "status": text(row, "collectionStatus", "managementState"),
         "mac": mac(text(row, "macAddress")),
+        "cards": digest([text(row, "lineCardId", limit=4000), text(row, "lineCardCount")]),
     }
 
 
@@ -246,6 +248,8 @@ class Unit:
     #: ``{"size", "priority", "master"}`` for a stack member.
     stack: dict | None = None
     ports: list[dict] = field(default_factory=list)
+    #: Modules, power supplies and fans of the whole record.
+    parts: list[dict] = field(default_factory=list)
     key: str = ""
     problem: str = ""
 
@@ -304,19 +308,8 @@ _NOT_PORTS = re.compile(
     r"^(null|bluetooth|stacksub|stackport|stack|unrouted|control|async|voice|embedded|nvi|"
     r"cpp|capwap|service-?engine)", re.I)
 _VIRTUAL = re.compile(r"^(vlan|loopback|tunnel|port-channel|bdi|nve|virtual)", re.I)
-#: Beside api.anchor_names: families that are never on a faceplate.
-_MORE_SHORT = {"vl": "vlan", "lo": "loopback", "tu": "tunnel"}
 _MEMBER_PORT = re.compile(r"^[A-Za-z][A-Za-z-]*\s?(\d+)/\d+/\d+")
 _MAC = re.compile(r"[0-9a-f]{12}")
-
-
-def port_key(name: str) -> str:
-    """``Gi1/0/1`` and ``GigabitEthernet1/0/1`` give the same key."""
-    name = " ".join((name or "").split())
-    m = re.fullmatch(r"([A-Za-z]+)\s?(\d.*)", name)
-    if m and m.group(1).casefold() in _MORE_SHORT:
-        name = _MORE_SHORT[m.group(1).casefold()] + m.group(2)
-    return long_form(name).casefold().replace(" ", "")
 
 
 def mac(value: str) -> str:
@@ -458,7 +451,7 @@ def version_fields(row: dict, version: str, now=None) -> dict:
     return {f: getattr(held, f) for f in changed}
 
 
-def compare(theirs: dict, row: dict, rules: dict, *, have=None, ports=None,
+def compare(theirs: dict, row: dict, rules: dict, *, have=None, ports=None, modules=None,
             linking=False) -> list[dict]:
     """The fields that differ: ``{field, label, mode, danbyte, catalyst}``.
 
@@ -472,6 +465,9 @@ def compare(theirs: dict, row: dict, rules: dict, *, have=None, ports=None,
             entry = _ports_entry(have or [], ports or [], rule, linking)
             if entry:
                 out.append(entry)
+            continue
+        if name == "modules":
+            out += modules or []  # catalyst_modules.Modules.entries
             continue
         their, our = theirs.get(name), ours_all[name]
         if not their or not their["value"] or _same(name, their["value"], our["value"]):
