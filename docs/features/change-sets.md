@@ -113,16 +113,22 @@ goes live.
 
 ## Undo a merge {#undo}
 
-**Undo merge** on a merged set's page prepares a new change set, *Undo Office
-Utrecht*, and reviews it. Nothing is put back yet. The table shows what will
-happen: what the merge added is deleted, what it changed goes back, and what it
-deleted comes back with its ids, its ports, cables, tags and custom fields.
-**Put back** does all of it in one step, or nothing.
+**Undo merge** on a merged set's page prepares *Undo Office Utrecht* and
+reviews it. Nothing is undone yet. The table shows what will happen: what the
+merge added is deleted, what it changed goes back, and what it deleted comes back
+with its ids, its ports, cables, tags and custom fields. **Undo** asks once more,
+naming the objects, and does all of it in one step, or nothing.
 
-It is a change set like any other. The same rights, compliance rules and
-approval apply, checked for the person who undoes it, and a large one runs in
-the background. The two sets link to each other, and an undo can be undone. It
-takes no other changes.
+You are then back on the set's own page. It reads **Undone**, by whom and when,
+and offers **Merge again**, which works the same way and makes it **Merged** once
+more. You can go back and forth as often as you like: it stays one set with one
+state. Under **Steps** is every time, with a link to what it did.
+
+An undo in preparation is a change set like any other. The same rights,
+compliance rules and approval apply, checked for the person who does it, and a
+large one runs in the background. It takes no other changes, and there is one at
+a time: the button opens the one that exists. While it waits for a review or an
+approval, it is in the list of change sets.
 
 **Work done since the merge is kept**, unless you choose otherwise:
 
@@ -144,7 +150,8 @@ anything back, for each deleted object:
 - Its links to PRTG, Zabbix, Oxidized and other connections.
 - What monitoring and discovery had recorded about it.
 
-A merge can be undone for 30 days, and its page says until when. By then others
+A merge can be undone for 30 days, and an undo merged again for as long; the
+page says until when. By then others
 have built on it, and what was deleted should be gone at some point, so the copy
 of the old state is removed. In place of the button, the page says why when a
 merge can't be undone: it is too long ago, it was merged before this existed
@@ -202,7 +209,7 @@ the approvers too when it waits for them. Merge it, or close it.
 | Start one | **add** on change sets |
 | Add to it, review, submit, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
 | Merge | **merge** on change sets, and those same rights |
-| Undo a merge | **add** and **change** on change sets to prepare it, **merge** to put it back, and for each object the right it takes: **delete** what was added, **change** what was changed, **add** what comes back |
+| Undo a merge | **add** and **change** on change sets to prepare it, **merge** to undo it, and for each object the right it takes: **delete** what was added, **change** what was changed, **add** what comes back |
 | Approve, send back | **approve** on change sets; to approve, those same rights |
 | Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
 | Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
@@ -224,7 +231,7 @@ should review.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed` |
+| `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed`. Finished undos are not listed; they are in the `events` of their set |
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
 | `POST /api/change-sets/{id}/review/` | Review it |
@@ -234,7 +241,7 @@ should review.
 | `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it, `mine` deletes it |
-| `POST /api/change-sets/{id}/undo/` | Of a merged set: prepare and review its undo. `201` with that change set, to be merged like any other. A set's own `undo` has `until`, or `blocked` with the reason; `undone_by` and `undoes` link the two |
+| `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
 | `GET /api/change-sets/types/` | The object types a set takes |
 

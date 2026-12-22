@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ChangeSet, ChangeSetChange } from "@/lib/api"
-import { KeepOrDelete, UndoButton, UndoWord } from "./undo"
+import { KeepOrDelete, UndoButton, UndoWord, roundWords } from "./undo"
 
 const canDo = vi.fn((..._: string[]) => true)
 
@@ -15,14 +15,22 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
 }))
 
+const UNDO = {
+  redo: false,
+  blocked: "",
+  until: "2027-01-21T10:00:00Z",
+  open: null,
+}
+
 const merged = (over: object = {}) =>
   ({
     id: "s1",
     name: "Office",
     state: "merged",
-    undoes: null,
-    undone_by: null,
-    undo: { blocked: "", until: "2027-01-21T10:00:00Z" },
+    origin: null,
+    redo: false,
+    undone_at: null,
+    undo: UNDO,
     ...over,
   }) as unknown as ChangeSet
 
@@ -51,7 +59,9 @@ describe("undoing a merge", () => {
   })
 
   it("gives the reason in place of the button", () => {
-    const set = merged({ undo: { blocked: "Too long ago.", until: null } })
+    const set = merged({
+      undo: { ...UNDO, blocked: "Too long ago.", until: null },
+    })
     show(
       <>
         <UndoButton set={set} hidden={false} />
@@ -62,20 +72,47 @@ describe("undoing a merge", () => {
     screen.getByText("Too long ago.")
   })
 
-  it("is not offered once undone, without the right, or on half a set", () => {
-    const by = { id: "u", name: "Undo Office", state: "merged", by: "anna" }
-    show(<UndoButton set={merged({ undone_by: by })} hidden={false} />)
+  it("is the way forward once undone", () => {
+    const set = merged({ state: "undone", undo: { ...UNDO, redo: true } })
+    show(
+      <>
+        <UndoButton set={set} hidden={false} />
+        <UndoWord set={set} changes={[]} />
+      </>
+    )
+    expect(button()).toBeNull()
+    screen.getByRole("button", { name: "Merge again" })
+    screen.getByText(/^Can be merged again until .*2027/)
+  })
+
+  it("shows the one being prepared", () => {
+    const open = { id: "u", name: "Undo Office", state_label: "Open" }
+    show(<UndoWord set={merged({ undo: { ...UNDO, open } })} changes={[]} />)
+    screen.getByText("Undo Office")
+    screen.getByText("Open")
+  })
+
+  it("is not offered on an undo, without the right, or on half a set", () => {
+    show(<UndoButton set={merged({ undo: null })} hidden={false} />)
     show(<UndoButton set={merged()} hidden />)
     canDo.mockReturnValue(false)
     show(<UndoButton set={merged()} hidden={false} />)
     expect(button()).toBeNull()
   })
 
+  it("never stacks names", () => {
+    const origin = { id: "s0", name: "wewe" }
+    expect(roundWords(merged({ origin })).title).toBe("Undo wewe?")
+    expect(roundWords(merged({ origin, redo: true })).title).toBe(
+      "Merge wewe again?"
+    )
+  })
+
   it("says what can't be brought back", () => {
     const change = { id: "c", name: "sw1", lost: ["Stored password or key"] }
     show(
       <UndoWord
-        set={merged({ state: "open", undoes: { id: "s0", name: "Retire" } })}
+        set={merged({ state: "open", origin: { id: "s0", name: "Retire" } })}
         changes={[change as unknown as ChangeSetChange]}
       />
     )

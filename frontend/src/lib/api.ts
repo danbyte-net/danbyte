@@ -13031,7 +13031,7 @@ export interface PlanningPlannedChange {
 /** Changes prepared together and merged in one step
  * (docs/features/change-sets.md). */
 export type ChangeSetState =
-  "open" | "submitted" | "approved" | "merged" | "closed"
+  "open" | "submitted" | "approved" | "merged" | "undone" | "closed"
 
 export interface ChangeSet {
   id: string
@@ -13040,19 +13040,20 @@ export interface ChangeSet {
   state: ChangeSetState
   state_label: string
   counts: { create: number; update: number; delete: number; restore: number }
-  /** The merged set this one undoes. */
-  undoes: { id: string; name: string } | null
-  /** The set that undoes this one: put back, or still being prepared. On its
-   * own page only, as `undo`. */
-  undone_by: {
-    id: string
-    name: string
-    state: ChangeSetState
-    at: string | null
-    by: string | null
+  /** Of an undo, or of merging again after one (`redo`): the set it belongs
+   * to, where a person goes on. */
+  origin: { id: string; name: string } | null
+  redo: boolean
+  undone_at: string | null
+  undone_by_username: string | null
+  /** Of a merged set, on its own page: what is next, undoing it or (`redo`)
+   * merging it again; until when, or why not; and the one being prepared. */
+  undo: {
+    redo: boolean
+    blocked: string
+    until: string | null
+    open: { id: string; name: string; state_label: string } | null
   } | null
-  /** Of a merged set: until when it can be undone, or why it can't. */
-  undo: { blocked: string; until: string | null } | null
   revision: number
   /** The last review still describes the set. */
   reviewed: boolean
@@ -13155,6 +13156,8 @@ export interface ChangeSetChanges {
     /** Why the reader can't be that person; "" when they can. */
     blocked: string
   }
+  /** Of an undo or merging again: what it does to which objects. */
+  in_words: string[]
   events: ChangeSetEvent[]
 }
 
@@ -13171,10 +13174,13 @@ export interface ChangeSetEvent {
     | "closed"
     | "reopened"
     | "undone"
+    | "merged_again"
   label: string
   by: string
   comment: string
   at: string
+  /** The change set that undid it or merged it again. */
+  round: { id: string; name: string } | null
 }
 
 /** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */
