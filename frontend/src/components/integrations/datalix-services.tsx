@@ -161,6 +161,7 @@ export function DatalixServices({ source }: { source: VirtualizationSource }) {
       variant="outline"
       size="sm"
       disabled={read.isPending}
+      writes="POST /api/virtualization-sources/{}/test/"
       onClick={() => read.mutate()}
     >
       <RefreshCw className="h-3.5 w-3.5" />
@@ -187,6 +188,7 @@ export function DatalixServices({ source }: { source: VirtualizationSource }) {
             disabled={
               save.isPending || source.syncing || !(changed || undecided)
             }
+            writes="POST /api/virtualization-sources/{}/services/"
             onClick={() => save.mutate()}
           >
             {save.isPending ? "Saving…" : "Save and sync"}
