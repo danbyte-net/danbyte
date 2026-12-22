@@ -10,7 +10,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models.expressions import RawSQL
 from django.test.utils import CaptureQueriesContext
 from django.urls import URLResolver, get_resolver
@@ -99,6 +99,14 @@ class PictureTests(_Look):
             got = self.look(f"/api/sites/{site.pk}/", shows="reviewed")
             self.assertEqual(got["description"], "mine too")
 
+    def test_a_summary_that_was_never_built_is_live(self):
+        """Not the set's devices alone. The live read builds it."""
+        Device.objects.create(tenant=self.tenant, name="old", device_type=self.dtype)
+        self.office()
+        self.review()
+        self.look("/api/port-utilization/", shows="live")
+        self.assertEqual(self.look("/api/port-utilization/")["count"], 2)
+
     def test_the_picture_goes_when_the_set_is_done(self):
         self.office()
         token = self.review()["review"]["token"]
@@ -144,6 +152,11 @@ ALWAYS_LIVE = re.compile(r"^/api/(monitoring/(engine-health|stats)/|model-packs/
                          r"|dns-zones/[^/]+/records/)")
 
 
+#: The first read of these makes their row, or builds their summary.
+_MAKES_ITS_ROW = re.compile(
+    r"settings/$|^/api/monitoring/engines/|^/api/(?:port-utilization|macs)/$")
+
+
 def answers(get, paths) -> dict:
     """``{path: (status, body without times)}``."""
     out = {}
@@ -156,6 +169,15 @@ def answers(get, paths) -> dict:
             body = r.get("Content-Type")
         out[path] = (r.status_code, body)
     return out
+
+
+@contextlib.contextmanager
+def let_go():
+    """The block's locks end with it. A test is one transaction, and one that
+    reads every table would hold thousands."""
+    with transaction.atomic():
+        yield
+        transaction.set_rollback(True)
 
 
 def settled(value):
@@ -226,10 +248,20 @@ class SameAsReplayTests(_EveryType, _Look):
         self.assertTrue(self.review()["review"]["ok"])
         paths = self.paths(made)
         self.assertGreater(len(paths), 600)
-        before = answers(self.client.get, paths)
+
+        def live_now(path):
+            if _MAKES_ITS_ROW.search(path):
+                return self.client.get(path)
+            with let_go():
+                return self.client.get(path)
+
+        for path in filter(_MAKES_ITS_ROW.search, paths):
+            live_now(path)
+        before = answers(live_now, paths)
 
         def alone(path):
-            with contextlib.suppress(private.NotHere), private.private(), rbac.short_memo():
+            with (contextlib.suppress(private.NotHere), let_go(), private.private(),
+                  rbac.short_memo()):
                 r = self.client.get(path)
             return r
 
@@ -256,7 +288,9 @@ class SameAsReplayTests(_EveryType, _Look):
             elif settled(looked[path]) != settled(replayed[path]) and not _HISTORY.search(path):
                 wrong.append((path, first_difference(
                     settled(looked[path]), settled(replayed[path]))))
-        self.assertEqual(answers(self.client.get, paths), before)
+        after = answers(live_now, paths)
+        self.assertEqual([(p, first_difference(after[p][1], before[p][1]))
+                          for p in paths if after[p] != before[p]], [])
         self.assertEqual(wrong, [])
         self.assertEqual([p for p in live if not ALWAYS_LIVE.match(p)], [])
 
@@ -314,6 +348,7 @@ class RightsTests(_Look):
             "b": [{"kind": "interface", "id": str(b.pk)}]},
                   status=202)
         self.review()
+        self.client.get("/api/port-utilization/")  # builds its summary
         viewer = self.member("local", self.TYPES, ["view"], sites=[self.here])
         self.as_user(viewer)
         got = self.look("/api/devices/")
@@ -375,15 +410,19 @@ class RightsTests(_Look):
         self.assertIn(r.status_code, (401, 403))
 
     def test_files_are_live_or_nothing(self):
-        for path in ("/api/devices/export/", "/api/inventory/ansible/", "/api/sites/?format=csv"):
-            r = self.client.get(path, HTTP_X_DANBYTE_VIEW=str(self.set.pk))
+        view = {"HTTP_X_DANBYTE_VIEW": str(self.set.pk)}
+        r = self.client.post("/api/io/device/export/", {"fmt": "csv"}, format="json", **view)
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "not_live"))
+        for path in ("/api/devices/report/", "/api/inventory/ansible/", "/api/sites/?format=csv"):
+            r = self.client.get(path, **view)
             self.assertEqual((r.status_code, r.json()["code"]), (409, "not_live"), path)
 
     def test_without_the_header_everything_is_live(self):
         self.office()
         self.review()
-        for path in ("/api/devices/", "/api/devices/export/", "/api/inventory/ansible/"):
+        for path in ("/api/devices/", "/api/inventory/ansible/"):
             r = self.client.get(path)
+            self.assertEqual(r.status_code, 200, path)
             self.assertNotIn("utr-sw1", r.content.decode(), path)
 
     def test_no_credential_is_kept(self):
@@ -607,14 +646,22 @@ class DoneWhenTests(_Look):
         monitoring's inventory."""
         paths = ["/api/sites/", "/api/racks/", "/api/devices/", "/api/cables/", "/api/vlans/",
                  "/api/prefixes/", "/api/search/?q=utr", "/api/topology/", "/api/lifecycle/",
-                 "/api/devices/export/", "/api/inventory/ansible/", "/api/monitoring/statuses/"]
-        before = answers(self.client.get, paths)
+                 "/api/inventory/ansible/", "/api/monitoring/stats/"]
+
+        def exported():
+            r = self.client.post("/api/io/device/export/", {"fmt": "csv"}, format="json")
+            self.assertEqual(r.status_code, 200)
+            return b"".join(r.streaming_content)
+
+        before, files = answers(self.client.get, paths), exported()
+        self.assertEqual({status for status, _body in before.values()}, {200})
         self.branch_office()
         self.review()
         self.assertEqual(self.look("/api/cables/")["count"], 40)
         for path in paths[:9]:
             self.look(path)
         self.assertEqual(answers(self.client.get, paths), before)
+        self.assertEqual(exported(), files)
         self.assertEqual(set(self.count().values()), {0})
 
     def test_a_failed_merge_changes_nothing(self):

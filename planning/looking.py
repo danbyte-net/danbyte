@@ -37,6 +37,7 @@ from functools import cache
 from django.db import DatabaseError, connection, transaction
 from django.db.models import BooleanField, CharField, IntegerField, TextField, UUIDField
 
+from api import list_summaries
 from auth_api import rbac
 from core import looking as private_looking
 from core.looking import NotHere
@@ -87,15 +88,20 @@ class After(RowJournal):
         self.tables: dict = {}
         self.gone: dict = {}
         self.step = 1
+        self.marked: dict = {}
         self._since = None
 
     @contextlib.contextmanager
     def following(self):
-        with connection.cursor() as cur:
-            cur.execute("SELECT pg_current_xact_id()::text::numeric % 4294967296")
-            self._since = str(int(cur.fetchone()[0]))
-        with connection.execute_wrapper(self):
-            yield self
+        # In a savepoint of its own: whatever it writes has an id from here on.
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute("SELECT (pg_snapshot_xmax(pg_current_snapshot())::text::numeric "
+                            "% 4294967296)::bigint::text")
+                self._since = cur.fetchone()[0]
+            with (list_summaries.hearing() as self.marked,
+                  connection.execute_wrapper(self)):
+                yield self
 
     def _look(self, sql, params, many):
         head = sql.lstrip()[:6].upper()
@@ -117,17 +123,19 @@ class After(RowJournal):
     def read(self, tenant) -> dict:
         """``{model: ([row, …], [id, …])}`` as the trial leaves them. Inside
         its transaction."""
-        from api import list_summaries
-
         with connection.execute_wrapper(self):
             for kind in list_summaries.kinds():
-                list_summaries.flush(kind, tenant)
+                list_summaries.refresh_heard(kind, tenant, self.marked)
         out = {}
         for table, model in self.tables.items():
             with connection.cursor() as cur:
                 cur.execute(
                     f'SELECT to_jsonb(t)::text FROM "{table}" t '
-                    "WHERE age(t.xmin) <= age(%s::text::xid)", [self._since])
+                    # Written since, and by this transaction: what somebody
+                    # else saved meanwhile is no longer in progress.
+                    "WHERE age(t.xmin) <= age(%s::text::xid) AND pg_xact_status(("
+                    "pg_current_xact_id()::text::numeric - age(t.xmin))::text::xid8"
+                    ") = 'in progress'", [self._since])
                 rows = [json.loads(r[0]) for r in cur.fetchall()]
             here = {str(r[model._meta.pk.column]) for r in rows}
             out[model] = (rows, sorted(self.gone.get(table, set()) - here))
