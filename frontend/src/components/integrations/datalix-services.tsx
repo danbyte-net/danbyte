@@ -7,6 +7,7 @@ import { RefreshCw } from "lucide-react"
 import { api } from "@/lib/api"
 import type { DatalixService, VirtualizationSource } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useWorkingSet } from "@/lib/change-set"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -52,15 +53,17 @@ export function DatalixServices({
     onSuccess: refresh,
     onError: (e) => apiErrorToast(e),
   })
-  // A new source has no list yet: read it once, unasked.
+  // A new source has no list yet: read it once, unasked. Not in a change
+  // set, which would refuse it.
+  const collecting = !!useWorkingSet()
   const asked = useRef(false)
   const { mutate: readNow } = read
   const empty = query.isSuccess && rows.length === 0
   useEffect(() => {
-    if (!empty || !canEdit || asked.current) return
+    if (!empty || !canEdit || collecting || asked.current) return
     asked.current = true
     readNow()
-  }, [empty, canEdit, readNow])
+  }, [empty, canEdit, collecting, readNow])
 
   // What the person switched, over what is stored.
   const [edits, setEdits] = useState<Record<string, boolean>>({})
@@ -169,6 +172,7 @@ export function DatalixServices({
       variant="outline"
       size="sm"
       disabled={read.isPending}
+      writes="POST /api/virtualization-sources/{}/test/"
       onClick={() => read.mutate()}
     >
       <RefreshCw className="h-3.5 w-3.5" />
@@ -201,6 +205,7 @@ export function DatalixServices({
             <Button
               size="sm"
               disabled={save.isPending || !changed.length}
+              writes="POST /api/virtualization-sources/{}/services/"
               onClick={() => save.mutate()}
             >
               {save.isPending ? "Saving…" : "Save and sync"}

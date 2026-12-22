@@ -180,6 +180,7 @@ function LinkActions({
     return (
       <span className="flex justify-end gap-1">
         <Button
+          writes="POST /api/planning/planned-changes/{}/accept/"
           size="xs"
           variant="outline"
           disabled={busy}
@@ -188,6 +189,7 @@ function LinkActions({
           Accept
         </Button>
         <Button
+          writes="POST /api/planning/planned-changes/{}/reject/"
           size="xs"
           variant="ghost"
           disabled={busy}
@@ -201,6 +203,7 @@ function LinkActions({
     return (
       <span className="flex justify-end">
         <Button
+          writes="POST /api/planning/planned-changes/{}/cancel/"
           size="xs"
           variant="ghost"
           disabled={busy}
@@ -316,6 +319,7 @@ export function buildPlannedColumns(
         ) : row.original.kind === "change" && opts.canApply ? (
           <span className="flex justify-end gap-1">
             <Button
+              writes="POST /api/planning/planned-changes/{}/apply/"
               size="xs"
               variant="outline"
               disabled={opts.busyId === row.original.id}
@@ -324,6 +328,7 @@ export function buildPlannedColumns(
               Apply
             </Button>
             <Button
+              writes="POST /api/planning/planned-changes/{}/cancel/"
               size="xs"
               variant="ghost"
               disabled={opts.busyId === row.original.id}

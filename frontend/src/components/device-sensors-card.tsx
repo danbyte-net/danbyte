@@ -129,6 +129,7 @@ export function DeviceSensorsCard({
           <div className="flex flex-wrap justify-end gap-1.5">
             {deviceId && (
               <Button
+                writes="POST /api/monitoring/devices/{}/oid-walk/"
                 size="sm"
                 variant="outline"
                 onClick={() => setExploring(true)}
@@ -138,6 +139,7 @@ export function DeviceSensorsCard({
             )}
             <OutsideGate type="monitoring.snmpsensor">
               <Button
+                writes="POST /api/monitoring/snmp-sensors/"
                 size="sm"
                 variant="outline"
                 onClick={() => setAdding(true)}
@@ -147,6 +149,7 @@ export function DeviceSensorsCard({
             </OutsideGate>
             {deviceId && rows.length > 0 && (
               <Button
+                writes="POST /api/monitoring/devices/{}/sensor-poll/"
                 size="sm"
                 variant="outline"
                 onClick={() => poll.mutate()}
@@ -200,6 +203,7 @@ export function DeviceSensorsCard({
                   <IconTip label="Edit">
                     <OutsideGate type="monitoring.snmpsensor">
                       <Button
+                        writes="POST /api/monitoring/snmp-sensors/"
                         size="icon"
                         variant="ghost"
                         className="ml-auto h-6 w-6"
@@ -555,6 +559,7 @@ export function SensorDialog({
           <div className="flex items-center justify-between">
             {editing ? (
               <Button
+                writes="DELETE /api/monitoring/snmp-sensors/{}/"
                 type="button"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
@@ -575,6 +580,7 @@ export function SensorDialog({
                 Cancel
               </Button>
               <Button
+                writes="POST /api/monitoring/snmp-sensors/"
                 type="submit"
                 disabled={!name.trim() || !oid.trim() || save.isPending}
               >

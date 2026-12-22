@@ -469,6 +469,7 @@ function IPDetailBody({ ip }: { ip: IPAddress }) {
       actions={
         <>
           <Button
+            writes="POST /api/monitoring/ips/{}/check-now/"
             variant="outline"
             size="sm"
             onClick={() => checkNow.mutate()}

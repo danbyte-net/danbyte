@@ -172,6 +172,8 @@ def acting(run):
                    else gone) from None
     if request.auth is not None and request.auth.read_only:
         raise Stop("The API token that started this is now read-only.")
+    if request.auth is not None and request.auth.mode != "full" and run.kind != "export":
+        raise Stop("The API token that started this may only propose changes now.")
     return request, tenant
 
 

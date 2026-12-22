@@ -184,6 +184,7 @@ export function AlertAckButton({ a }: { a: MonitoringAlert }) {
 
   return (
     <Button
+      writes="POST /api/monitoring/alerts/{}/ack/"
       variant="ghost"
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-foreground"

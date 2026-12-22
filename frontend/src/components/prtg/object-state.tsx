@@ -179,6 +179,7 @@ export function AddToPrtgNowButton({
   if (!canDo("prtgchange", "change")) return null
   return (
     <Button
+      writes="POST /api/prtg/changes/apply-object/"
       size="sm"
       disabled={add.isPending}
       onClick={() => add.mutate()}

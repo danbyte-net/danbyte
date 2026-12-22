@@ -591,6 +591,9 @@ export function CableForm({
         )
       )}
       <FormFooter
+        writes={
+          propose ? "POST /api/planning/planned-changes/link/" : undefined
+        }
         onCancel={onCancel}
         cancelLabel={added.length > 0 ? "Done" : "Cancel"}
         submitting={pending}

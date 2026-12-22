@@ -166,7 +166,10 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       }
       more={
         canDo("blueprint", "add") && (
-          <DropdownMenuItem onSelect={() => setCapturing(true)}>
+          <DropdownMenuItem
+            writes="POST /api/blueprints/capture/"
+            onSelect={() => setCapturing(true)}
+          >
             <DraftingCompass className="h-3.5 w-3.5" /> Save as blueprint
           </DropdownMenuItem>
         )
@@ -414,6 +417,7 @@ function SiteAccessPanel({
           )}
         </p>
         <Button
+          writes="POST /api/rbac/site-role/"
           size="sm"
           className="ml-auto shrink-0"
           onClick={() => setAdding(true)}
@@ -612,6 +616,7 @@ function SitePrefixesTable({
         )}
         {canDoAt("prefix", "add", siteId) && (
           <Button
+            writes="POST /api/rbac/site-role/"
             size="sm"
             className={canDoAt("prefix", "change", siteId) ? "" : "ml-auto"}
             onClick={() => setAdding(true)}

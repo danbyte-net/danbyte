@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
 import { api } from "@/lib/api"
-import type { ChangeSet, ChangeSetState } from "@/lib/api"
+import type { ChangeSet, ChangeSetField, ChangeSetState } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { workIn } from "@/lib/change-set"
 import { Badge } from "@/components/ui/badge"
@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormText, FormTextarea, useFieldErrors } from "@/components/forms"
+import { PlanFields, planBody, planOf } from "@/components/change-sets/plan"
 
 const STATE: Record<
   ChangeSetState,
@@ -87,11 +88,20 @@ const isData = (q: { queryKey: readonly unknown[] }) =>
 export function ChangeSetDialog({
   set,
   initialName = "",
+  plan = false,
+  needed = [],
+  then,
   onOpenChange,
 }: {
   /** Present = edit. */
   set?: ChangeSet
   initialName?: string
+  /** Also the risk, the planned time and what else approvers go by. */
+  plan?: boolean
+  /** What has to be filled in before it can be submitted. */
+  needed?: ChangeSetField[]
+  /** What saving goes on to: submitting it. */
+  then?: { label: string; pending: string; run: () => Promise<unknown> }
   onOpenChange: (open: boolean) => void
 }) {
   const qc = useQueryClient()
@@ -99,19 +109,24 @@ export function ChangeSetDialog({
   const work = useWorkIn()
   const [name, setName] = useState(set?.name ?? initialName)
   const [description, setDescription] = useState(set?.description ?? "")
+  const [fields, setFields] = useState(() => planOf(set))
   const { fieldErrors, handleApiError } = useFieldErrors()
   const save = useMutation({
-    mutationFn: () =>
-      api<ChangeSet>(
+    mutationFn: async () => {
+      const saved = await api<ChangeSet>(
         set ? `/api/change-sets/${set.id}/` : "/api/change-sets/",
         {
           method: set ? "PATCH" : "POST",
           body: JSON.stringify({
             name: name.trim(),
             description: description.trim(),
+            ...(plan ? planBody(fields) : {}),
           }),
         }
-      ),
+      )
+      await then?.run()
+      return saved
+    },
     onSuccess: (saved) => {
       invalidateChangeSets(qc)
       onOpenChange(false)
@@ -126,10 +141,14 @@ export function ChangeSetDialog({
   })
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent size="md">
+      <DialogContent size={plan ? "lg" : "md"}>
         <DialogHeader>
           <DialogTitle>
-            {set ? "Edit change set" : "New change set"}
+            {then
+              ? `${then.label}: ${set?.name}`
+              : set
+                ? "Edit change set"
+                : "New change set"}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -139,20 +158,31 @@ export function ChangeSetDialog({
             if (name.trim() && !save.isPending) save.mutate()
           }}
         >
-          <FormText
-            label="Name"
-            value={name}
-            onChange={setName}
-            required
-            placeholder="Office Utrecht"
-            error={fieldErrors.name}
-          />
+          {!then && (
+            <FormText
+              label="Name"
+              value={name}
+              onChange={setName}
+              required
+              placeholder="Office Utrecht"
+              error={fieldErrors.name}
+            />
+          )}
           <FormTextarea
             label="Description"
             value={description}
             onChange={setDescription}
+            required={needed.includes("description")}
             error={fieldErrors.description}
           />
+          {plan && (
+            <PlanFields
+              value={fields}
+              onChange={setFields}
+              needed={needed}
+              errors={fieldErrors}
+            />
+          )}
           {/* Not FormFooter: this saves the set itself, in any mode. */}
           <div className="mt-2 flex justify-end gap-2">
             <Button
@@ -164,7 +194,9 @@ export function ChangeSetDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={!name.trim() || save.isPending}>
-              {save.isPending ? "Saving…" : set ? "Save" : "Create"}
+              {save.isPending
+                ? (then?.pending ?? "Saving…")
+                : (then?.label ?? (set ? "Save" : "Create"))}
             </Button>
           </div>
         </form>

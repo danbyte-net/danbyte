@@ -217,6 +217,7 @@ export function PrefixRenumberDialog({
               />
             </div>
             <Button
+              writes="POST /api/prefixes/{}/renumber/"
               variant="outline"
               disabled={!ready || run.isPending}
               onClick={() => run.mutate(true)}
@@ -305,6 +306,7 @@ export function PrefixRenumberDialog({
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/prefixes/{}/renumber/"
               variant="destructive"
               disabled={run.isPending}
               onClick={(e) => {

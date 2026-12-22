@@ -149,6 +149,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
             <CheckProgress run={checkRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-check-now/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"
@@ -178,6 +179,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
             <DiscoverProgress run={discoverRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-discover/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -305,24 +306,29 @@ function SwitchVrf({ sw }: { sw: VirtualSwitch }) {
         it.
       </p>
       <div className="max-w-xs">
-        <FormCombobox
-          label="VRF"
-          value={sw.vrf?.id ?? null}
-          onChange={(v) => {
-            const next = v ?? null
-            // Ignore autofill-driven changes - only a real gesture saves (#125).
-            if (!isUserInitiated() || next === (sw.vrf?.id ?? null)) return
-            save.mutate(next)
-          }}
-          noneLabel="Follow the sync source"
-          disabled={!canEdit || save.isPending}
-          options={(vrfs.data?.results ?? []).map((v) => ({
-            value: v.id,
-            label: v.name,
-          }))}
-          searchPlaceholder="Search VRFs…"
-          emptyText="No VRFs."
-        />
+        <WriteGate
+          writes="PATCH /api/virtual-switches/{}/"
+          className="flex [&>*]:w-full"
+        >
+          <FormCombobox
+            label="VRF"
+            value={sw.vrf?.id ?? null}
+            onChange={(v) => {
+              const next = v ?? null
+              // Ignore autofill-driven changes - only a real gesture saves (#125).
+              if (!isUserInitiated() || next === (sw.vrf?.id ?? null)) return
+              save.mutate(next)
+            }}
+            noneLabel="Follow the sync source"
+            disabled={!canEdit || save.isPending}
+            options={(vrfs.data?.results ?? []).map((v) => ({
+              value: v.id,
+              label: v.name,
+            }))}
+            searchPlaceholder="Search VRFs…"
+            emptyText="No VRFs."
+          />
+        </WriteGate>
       </div>
     </section>
   )
@@ -409,28 +415,30 @@ function SwitchNetworks({
             : "Follow the source"
           const current = net.vrf && !net.vrf.inherited ? net.vrf.id : INHERIT
           return (
-            <Combobox
-              aria-label="VRF"
-              value={current}
-              onChange={(v) => {
-                if (!v || v === current) return
-                setVrf.mutate({
-                  id: net.id,
-                  vrfId: v === INHERIT ? null : v,
-                })
-              }}
-              options={[
-                { value: INHERIT, label: inheritLabel },
-                ...(vrfs.data?.results ?? []).map((v) => ({
-                  value: v.id,
-                  label: v.name,
-                })),
-              ]}
-              searchPlaceholder="Search VRFs…"
-              emptyText="No VRFs."
-              disabled={setVrf.isPending}
-              className="h-7 w-44 text-xs"
-            />
+            <WriteGate writes="PATCH /api/virt-networks/{}/">
+              <Combobox
+                aria-label="VRF"
+                value={current}
+                onChange={(v) => {
+                  if (!v || v === current) return
+                  setVrf.mutate({
+                    id: net.id,
+                    vrfId: v === INHERIT ? null : v,
+                  })
+                }}
+                options={[
+                  { value: INHERIT, label: inheritLabel },
+                  ...(vrfs.data?.results ?? []).map((v) => ({
+                    value: v.id,
+                    label: v.name,
+                  })),
+                ]}
+                searchPlaceholder="Search VRFs…"
+                emptyText="No VRFs."
+                disabled={setVrf.isPending}
+                className="h-7 w-44 text-xs"
+              />
+            </WriteGate>
           )
         },
       },

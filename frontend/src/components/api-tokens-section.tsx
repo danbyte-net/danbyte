@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Check, Copy, KeyRound } from "lucide-react"
 
-import {
-  api,
-  type ApiToken,
-  type ApiTokenCreated,
-  type TenantPicker,
+import { api } from "@/lib/api"
+import type {
+  ApiToken,
+  ApiTokenCreated,
+  TenantPicker,
+  WriteMode,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Button } from "@/components/ui/button"
@@ -15,7 +16,17 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
-import { Field, FormCheckbox, FormCombobox } from "@/components/forms"
+import { Field, FormCombobox } from "@/components/forms"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
+  WriteModeBadge,
+  WriteModeChoice,
+  lowestMode,
+} from "@/components/write-mode"
 import { RowActions } from "@/components/row-actions"
 import { timeAgo } from "@/components/cells/time-ago"
 import { SettingsCard } from "@/components/settings/settings-card"
@@ -25,7 +36,7 @@ export function ApiTokensSection() {
   const qc = useQueryClient()
   const [name, setName] = useState("")
   const [tenantId, setTenantId] = useState<string | null>(null)
-  const [readOnly, setReadOnly] = useState(false)
+  const [picked, setPicked] = useState<WriteMode>("full")
   const [created, setCreated] = useState<ApiTokenCreated | null>(null)
   const [copied, setCopied] = useState(false)
 
@@ -39,6 +50,14 @@ export function ApiTokensSection() {
     staleTime: 10 * 60_000,
   })
 
+  const modes = useQuery({
+    queryKey: ["api-tokens", "modes"],
+    queryFn: () =>
+      api<Partial<Record<string, WriteMode>>>("/api/api-tokens/modes/"),
+  })
+  const most = (tenantId && modes.data?.[tenantId]) || "full"
+  const mode = lowestMode(picked, most)
+
   const create = useMutation({
     mutationFn: () =>
       api<ApiTokenCreated>("/api/api-tokens/", {
@@ -46,13 +65,12 @@ export function ApiTokensSection() {
         body: JSON.stringify({
           name: name.trim(),
           tenant_id: tenantId,
-          scope: readOnly ? "read" : "full",
+          scope: mode,
         }),
       }),
     onSuccess: (t) => {
       setCreated(t)
       setName("")
-      setReadOnly(false)
       setCopied(false)
       qc.invalidateQueries({ queryKey: ["api-tokens"] })
     },
@@ -77,9 +95,14 @@ export function ApiTokensSection() {
       header: "Name",
       flex: true,
       cell: (t) => (
-        <span className="flex items-center gap-1.5 font-medium">
-          <KeyRound className="size-3.5 text-muted-foreground" />
-          {t.name}
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="grid min-w-0">
+            <span className="truncate">{t.name}</span>
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">
+              {t.prefix}…
+            </span>
+          </span>
           {t.is_expired && (
             <Badge variant="secondary" className="text-[10px]">
               expired
@@ -95,24 +118,20 @@ export function ApiTokensSection() {
     },
     {
       id: "scope",
-      header: "Scope",
+      header: "Access",
       cell: (t) =>
-        t.scope === "read" ? (
-          <Badge variant="secondary" className="text-[10px]">
-            read only
-          </Badge>
+        t.mode === t.scope ? (
+          <WriteModeBadge mode={t.mode} />
         ) : (
-          <span className="text-xs text-muted-foreground">full</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <WriteModeBadge mode={t.mode} />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>This tenant allows no more</TooltipContent>
+          </Tooltip>
         ),
-    },
-    {
-      id: "prefix",
-      header: "Prefix",
-      cell: (t) => (
-        <span className="font-mono text-[11px] text-muted-foreground">
-          {t.prefix}…
-        </span>
-      ),
     },
     {
       id: "last_used",
@@ -129,6 +148,7 @@ export function ApiTokensSection() {
       align: "right",
       cell: (t) => (
         <RowActions
+          removes="DELETE /api/api-tokens/{}/"
           deleteLabel="Revoke"
           // Guard in the handler rather than disabling the button: one
           // in-flight revoke shouldn't make the row's action jump.
@@ -151,12 +171,12 @@ export function ApiTokensSection() {
       }
     >
       {created && (
-        <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <div className="min-w-0 rounded-md border border-emerald-300 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
           <p className="text-xs font-medium text-emerald-800 dark:text-emerald-200">
             Copy your new token now - it won't be shown again.
           </p>
           <div className="mt-2 flex items-center gap-2">
-            <code className="flex-1 truncate rounded bg-background px-2 py-1.5 font-mono text-xs">
+            <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1.5 font-mono text-xs">
               {created.key}
             </code>
             <Button
@@ -207,17 +227,18 @@ export function ApiTokensSection() {
             emptyText="No tenants."
           />
           <Button
+            writes="POST /api/api-tokens/"
             onClick={() => create.mutate()}
             disabled={!name.trim() || !tenantId || create.isPending}
           >
             {create.isPending ? "Creating..." : "Create token"}
           </Button>
         </div>
-        <FormCheckbox
-          label="Read only"
-          hint="Refused for every write, whatever your own permissions allow."
-          checked={readOnly}
-          onChange={setReadOnly}
+        <WriteModeChoice
+          label="What it may do"
+          value={mode}
+          onChange={setPicked}
+          most={most}
         />
       </div>
     </SettingsCard>

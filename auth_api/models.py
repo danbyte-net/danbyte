@@ -18,9 +18,12 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils.functional import cached_property
 
 from core.models import TimestampedModel
 from monitoring.secrets import EncryptedJSONField
+
+from . import write_modes
 
 
 def avatar_upload_to(instance, filename) -> str:
@@ -648,12 +651,10 @@ class ApiToken(TimestampedModel):
     last_used_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     # ``read`` refuses every unsafe method at the authentication layer, so it
-    # holds for every view regardless of its own permission classes.
-    scope = models.CharField(
-        max_length=8,
-        choices=[("full", "Full"), ("read", "Read only")],
-        default="full",
-    )
+    # holds for every view regardless of its own permission classes; ``propose``
+    # lets a write only into a change set (planning.proposing). What counts is
+    # ``mode``: the tenant may allow less.
+    scope = models.CharField(max_length=8, choices=write_modes.CHOICES, default="full")
     # ``run`` tokens are minted by the platform for one script run: hidden from
     # the owner's token list, short-lived, purged once expired.
     kind = models.CharField(
@@ -661,6 +662,8 @@ class ApiToken(TimestampedModel):
         choices=[("user", "User"), ("run", "Run")],
         default="user",
     )
+    # The script run a ``run`` token was made for.
+    run_id = models.UUIDField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -668,9 +671,16 @@ class ApiToken(TimestampedModel):
     def __str__(self) -> str:
         return f"{self.name} ({self.prefix}…)"
 
+    @cached_property
+    def mode(self) -> str:
+        """``full``, ``propose`` or ``read``: its scope, or less when the tenant
+        allows less."""
+        kind = "script" if self.kind == "run" else "token"
+        return write_modes.lowest(self.scope, write_modes.cap(self.tenant_id, kind))
+
     @property
     def read_only(self) -> bool:
-        return self.scope == "read"
+        return self.mode == write_modes.READ
 
     @property
     def is_expired(self) -> bool:

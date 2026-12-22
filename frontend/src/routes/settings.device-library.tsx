@@ -72,6 +72,7 @@ function DeviceLibrarySettingsPage() {
             </Button>
             {limits.data?.can_install && (
               <Button
+                writes="POST /api/model-packs/"
                 size="sm"
                 variant="outline"
                 onClick={() => setInstalling(true)}

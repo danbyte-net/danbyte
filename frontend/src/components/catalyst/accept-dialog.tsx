@@ -91,6 +91,7 @@ export function CatalystAcceptDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/catalyst-changes/module-models/"
             autoFocus
             disabled={loading}
             onClick={() =>

@@ -163,6 +163,7 @@ export function VulnerabilityMappingCard({
               <span className="flex gap-1">
                 <OutsideGate type="ProductMappingViewSet">
                   <Button
+                    writes="POST /api/vulnerabilities/mappings/"
                     variant="ghost"
                     size="sm"
                     className="h-6 px-2"
@@ -172,6 +173,7 @@ export function VulnerabilityMappingCard({
                   </Button>
                 </OutsideGate>
                 <Button
+                  writes="DELETE /api/vulnerabilities/mappings/{}/"
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2"
@@ -206,7 +208,12 @@ export function VulnerabilityMappingCard({
       )}
       {canEdit && (
         <OutsideGate type="ProductMappingViewSet">
-          <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
+          <Button
+            writes="POST /api/vulnerabilities/mappings/"
+            variant="outline"
+            size="sm"
+            onClick={() => setEditing("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> Map product
           </Button>
         </OutsideGate>
@@ -376,6 +383,7 @@ export function MappingDialog({
             />
           )}
           <FormFooter
+            writes="POST /api/vulnerabilities/mappings/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={mapping ? "Save mapping" : "Map"}

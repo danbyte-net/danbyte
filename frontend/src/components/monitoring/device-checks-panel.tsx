@@ -131,6 +131,7 @@ export function DeviceChecksPanel({
           <>
             {(data.rollup.flapping ?? 0) > 0 && (
               <Button
+                writes="POST /api/monitoring/devices/{}/flapping/clear/"
                 variant="outline"
                 size="sm"
                 onClick={() => confirmCalm.mutate()}

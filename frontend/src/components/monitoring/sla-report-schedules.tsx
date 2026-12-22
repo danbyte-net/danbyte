@@ -89,6 +89,7 @@ export function SlaReportSchedules({
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
             <Button
+              writes="POST /api/monitoring/sla-report-schedules/{}/send-now/"
               size="icon-sm"
               variant="ghost"
               aria-label="Send now"
@@ -98,6 +99,7 @@ export function SlaReportSchedules({
               <Send className="h-3.5 w-3.5" />
             </Button>
             <Button
+              writes="POST /api/monitoring/sla-report-schedules/"
               size="icon-sm"
               variant="ghost"
               aria-label="Edit schedule"
@@ -122,7 +124,11 @@ export function SlaReportSchedules({
     <div className="space-y-4">
       {canEdit && (
         <div className="flex justify-end">
-          <Button size="sm" onClick={() => setEditing("new")}>
+          <Button
+            writes="POST /api/monitoring/sla-report-schedules/"
+            size="sm"
+            onClick={() => setEditing("new")}
+          >
             <Plus className="h-3.5 w-3.5" /> New schedule
           </Button>
         </div>
@@ -144,6 +150,7 @@ export function SlaReportSchedules({
         onSaved={refresh}
       />
       <ConfirmDialog
+        writes="DELETE /api/monitoring/sla-report-schedules/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this schedule?"
@@ -359,7 +366,11 @@ function ScheduleForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button
+          writes="POST /api/monitoring/sla-report-schedules/"
+          type="submit"
+          disabled={save.isPending}
+        >
           {save.isPending ? "Saving…" : s ? "Save" : "Create"}
         </Button>
       </DialogFooter>

@@ -74,6 +74,7 @@ export function HostKeysPanel({
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
         <div className="flex items-center gap-2">
           <Button
+            writes="POST /api/discovery/host-keys/accept/"
             size="sm"
             disabled={n === 0 || accept.isPending}
             onClick={() => accept.mutate()}

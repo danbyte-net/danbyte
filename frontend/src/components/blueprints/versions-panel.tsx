@@ -165,6 +165,7 @@ export function BlueprintVersionsPanel({
         <VersionDiff base={base} rows={rows} pair={pair} onPair={setPair} />
       )}
       <ConfirmDialog
+        writes="POST /api/blueprints/{}/versions/{}/restore/"
         open={!!restoring}
         onOpenChange={(o) => !o && setRestoring(null)}
         title={restoring ? `Restore v${restoring.version}?` : "Restore"}

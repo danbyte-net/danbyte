@@ -202,6 +202,7 @@ export function CatalystReview({
                   {selected.length.toLocaleString()} selected
                 </span>
                 <Button
+                  writes="POST /api/catalyst-changes/{}-selected/"
                   size="sm"
                   variant="outline"
                   disabled={busy}
@@ -217,6 +218,7 @@ export function CatalystReview({
                 </Button>
                 {!ignored && (
                   <Button
+                    writes="POST /api/catalyst-changes/module-models/"
                     size="sm"
                     disabled={busy}
                     onClick={() => setAsking(selected)}
@@ -229,6 +231,7 @@ export function CatalystReview({
               !ignored &&
               ready.length > 0 && (
                 <Button
+                  writes="POST /api/catalyst-changes/module-models/"
                   size="sm"
                   variant="outline"
                   disabled={busy}

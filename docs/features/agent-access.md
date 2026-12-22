@@ -33,6 +33,10 @@ and the **Agent access** page is hidden; opened by link, it says agent
 access is off. Both are per tenant, and both
 need a tenant admin.
 
+With writes on, **Settings → Tenant policy → Tokens, scripts and assistants →
+Assistants** can keep them to **Propose only**: what an assistant changes goes into
+a [change set](change-sets.md#propose-only) for a person to review and merge.
+
 Turning the first one on adds **Integrations → Agent access**, where you
 connect a client, set limits and read the call log.
 
@@ -40,7 +44,8 @@ connect a client, set limits and read the call log.
 
 Make an API token first, under **Settings → Preferences → API tokens**. A
 **read-only** token is the right default: it cannot write even if writes
-are on and the assistant is asked to.
+are on and the assistant is asked to. A **propose-only** token writes into a change
+set, never live, also where assistants may write live.
 
 The Agent access page prints the exact snippet for each client with this
 deployment's own URL. In short:
@@ -147,6 +152,9 @@ has no port name of its own.
   a logged-in browser session.
 - **Read-only means read-only.** A read-scope token is refused before any
   tool runs.
+- **Propose only means propose only.** Each tool that writes puts it in a change
+  set, or is refused. The answer never says created, updated or deleted: it names
+  the change set and gives the assistant the sentence to pass on.
 - **Secrets never leave.** Credentials are write-only in the API already;
   on top of that, anything the secret classifier recognises is stripped
   from every answer.

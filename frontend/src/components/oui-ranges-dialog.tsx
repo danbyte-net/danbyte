@@ -126,6 +126,7 @@ export function OuiRangesDialog({
             align: "right" as const,
             cell: (r: OuiRange) => (
               <RowActions
+                removes="DELETE /api/oui-ranges/{}/"
                 deleteLabel="Remove"
                 onDelete={() => !remove.isPending && remove.mutate(r.id)}
               />

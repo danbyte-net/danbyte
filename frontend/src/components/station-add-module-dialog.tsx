@@ -271,6 +271,9 @@ export function StationAddModuleDialog({
             <p className="text-xs text-destructive">{fieldErrors.detail}</p>
           )}
           <FormFooter
+            writes={
+              mode === "new" ? "POST /api/stations/{}/add-module/" : undefined
+            }
             onCancel={() => onOpenChange(false)}
             submitting={pending}
             disabled={!ready}

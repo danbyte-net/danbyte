@@ -212,6 +212,7 @@ export function InstallDialog({
             error={fieldErrors.status_id}
           />
           <FormFooter
+            writes="POST /api/sites/{}/equipment/install/"
             onCancel={onClose}
             submitting={save.isPending}
             submitLabel={`Install ${rows.length}`}

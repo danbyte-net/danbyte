@@ -18,6 +18,8 @@ export function RowActions({
   deleteLabel = "Delete",
   extra,
   outside,
+  edits,
+  removes,
 }: {
   /** Edit route (e.g. "/manufacturers/$id/edit") + its params. */
   editTo?: LinkProps["to"]
@@ -30,6 +32,9 @@ export function RowActions({
   extra?: React.ReactNode
   /** Why this row can't be changed in the change set the tab works in. */
   outside?: string | null
+  /** The requests Edit and Delete make (change-sets/write-gate.tsx). */
+  edits?: string
+  removes?: string
 }) {
   return (
     <div className="flex items-center justify-end gap-0.5">
@@ -37,6 +42,7 @@ export function RowActions({
       {onEdit && !editTo && (
         <OutsideGate why={outside}>
           <Button
+            writes={edits}
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -65,6 +71,7 @@ export function RowActions({
       {onDelete && (
         <OutsideGate why={outside}>
           <Button
+            writes={removes}
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-muted-foreground hover:text-destructive"

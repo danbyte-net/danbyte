@@ -6,6 +6,8 @@ import { usePlanTarget } from "@/lib/save-object"
 import { usePageMode } from "@/components/change-sets/page-mode"
 
 export interface FormFooterProps {
+  /** The request submitting makes (change-sets/write-gate.tsx). */
+  writes?: string
   onCancel: () => void
   submitting?: boolean
   submitLabel?: string
@@ -48,6 +50,7 @@ export function FormFooter({
   cancelLabel = "Cancel",
   secondary,
   disabled,
+  writes,
   className,
 }: FormFooterProps) {
   // In plan mode this button does not write, so it must not say "Save". Done
@@ -105,7 +108,7 @@ export function FormFooter({
       >
         {cancelLabel}
       </Button>
-      <Button type="submit" disabled={submitting || disabled}>
+      <Button type="submit" disabled={submitting || disabled} writes={writes}>
         {submitting
           ? (submittingLabel ?? pendingLabel(submitLabel))
           : submitLabel}

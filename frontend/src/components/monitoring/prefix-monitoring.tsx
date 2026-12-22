@@ -82,7 +82,11 @@ export function PrefixMonitoring({
         <DiscoverNowButton prefixId={prefix.id} onDone={() => q.refetch()} />
         <NotifyMeButton prefix={prefix.id} />
         <OutsideGate type="monitoring.checkassignment">
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/templates/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add prefix check
           </Button>
         </OutsideGate>
@@ -360,6 +364,7 @@ function AssignmentRow({
           </Select>
 
           <Button
+            writes="DELETE /api/monitoring/assignments/{}/"
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-muted-foreground hover:text-destructive"

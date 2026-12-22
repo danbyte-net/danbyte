@@ -218,7 +218,11 @@ function PrtgPage() {
       count={connections.data ? all.length : undefined}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/prtg/connections/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add connection
           </Button>
         )
@@ -354,6 +358,7 @@ function PrtgPage() {
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/prtg/connections/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Remove ${deleting?.name ?? "this connection"}?`}
@@ -666,6 +671,7 @@ function ConnectionCards({
         footer={footer(
           <>
             <Button
+              writes="POST /api/prtg/connections/{}/test/"
               size="sm"
               variant="outline"
               disabled={testing}
@@ -673,11 +679,17 @@ function ConnectionCards({
             >
               {testing ? "Testing…" : "Test connection"}
             </Button>
-            <Button size="sm" variant="outline" onClick={onEdit}>
+            <Button
+              writes="PATCH /api/prtg/connections/{}/"
+              size="sm"
+              variant="outline"
+              onClick={onEdit}
+            >
               Edit
             </Button>
             {canDelete && (
               <Button
+                writes="DELETE /api/prtg/connections/{}/"
                 size="sm"
                 variant="ghost"
                 className="ml-auto text-destructive hover:text-destructive"
@@ -696,6 +708,7 @@ function ConnectionCards({
         layout="flush"
         footer={footer(
           <Button
+            writes="POST /api/prtg/connections/{}/status-now/"
             size="sm"
             variant="outline"
             disabled={reading || !conn.api_key_set}
@@ -715,6 +728,7 @@ function ConnectionCards({
         layout="flush"
         footer={footer(
           <Button
+            writes="POST /api/prtg/connections/{}/plan-now/"
             size="sm"
             variant="outline"
             disabled={planning || !conn.api_key_set}
@@ -786,6 +800,7 @@ function PushSetup({
       footer={
         <div className="flex w-full flex-wrap items-center gap-2">
           <Button
+            writes="POST /api/prtg/connections/{}/rotate-hook-token/"
             size="sm"
             variant="outline"
             disabled={rotate.isPending}
@@ -1369,6 +1384,7 @@ function PrtgConnectionForm({
       />
 
       <FormFooter
+        writes="POST /api/prtg/connections/"
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={isEdit ? "Save changes" : "Add connection"}

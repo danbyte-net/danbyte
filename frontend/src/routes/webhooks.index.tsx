@@ -36,6 +36,7 @@ function TestButton({ webhook }: { webhook: Webhook }) {
   })
   return (
     <Button
+      writes="POST /api/webhooks/{}/test/"
       variant="ghost"
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-foreground"

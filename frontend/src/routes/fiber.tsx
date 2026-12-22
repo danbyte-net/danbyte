@@ -102,6 +102,7 @@ function FiberSettingsPage() {
               <RotateCcw className="h-3.5 w-3.5" /> Reset to TIA-598-C
             </Button>
             <Button
+              writes="POST /api/fiber-settings/"
               size="sm"
               className="h-8 text-xs"
               disabled={!dirty || save.isPending}

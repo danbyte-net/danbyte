@@ -134,6 +134,7 @@ export function CertificateObjectPicker({
         />
       </div>
       <Button
+        writes="POST /api/monitoring/certificate-assignments/"
         type="button"
         size="sm"
         disabled={!objectId || assign.isPending}

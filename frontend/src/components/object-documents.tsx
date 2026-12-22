@@ -147,6 +147,7 @@ export function ObjectDocuments({
             <OutsideSet what="Documents">
               {(blocked) => (
                 <Button
+                  writes="POST /api/documents/"
                   disabled={blocked}
                   size="sm"
                   variant="outline"
@@ -160,6 +161,7 @@ export function ObjectDocuments({
             <OutsideSet what="Documents">
               {(blocked) => (
                 <Button
+                  writes="POST /api/documents/"
                   disabled={blocked}
                   size="sm"
                   variant="outline"
@@ -648,6 +650,7 @@ function DocumentFormDialog({
           />
 
           <FormFooter
+            writes="POST /api/documents/"
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
             submitLabel={isEdit ? "Save changes" : "Save"}
@@ -821,6 +824,7 @@ function DocumentDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={del.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/documents/{}/"
             className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
             disabled={del.isPending}
             onClick={(e) => {

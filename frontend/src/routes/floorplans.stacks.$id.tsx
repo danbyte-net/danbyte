@@ -44,7 +44,12 @@ function FloorPlanStackPage() {
       <h1 className="mb-4 text-base font-semibold">{stack.name}</h1>
       <EmptyState title="No floors yet.">
         {canDo("floorplan", "add") ? (
-          <Button size="sm" className="mt-3" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/floor-plan-stacks/{}/floors/"
+            size="sm"
+            className="mt-3"
+            onClick={() => setAdding(true)}
+          >
             Add floor
           </Button>
         ) : (

@@ -182,6 +182,7 @@ export function PinToggle({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          writes="POST /api/prtg/sensor-pins/"
           variant="ghost"
           size="icon-xs"
           aria-label={label}
@@ -441,6 +442,7 @@ export function PinnedSensorsCard({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
+                      writes="POST /api/prtg/sensor-pins/"
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Unpin from Overview"

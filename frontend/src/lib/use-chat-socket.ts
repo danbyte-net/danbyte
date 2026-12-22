@@ -169,7 +169,7 @@ export function useChatSocket() {
         text,
         conversation: conversation.current ?? undefined,
         context: context ?? undefined,
-        // The assistant then only reads: it can't write into a change set.
+        // What the assistant writes then goes into this change set.
         change_set: workingSet()?.id,
       })
     )

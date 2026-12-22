@@ -145,6 +145,7 @@ function PlaceQuestion({
           {mayCreate && place.similar.length === 0 && !siteId && (
             <Button
               disabled={answer.isPending}
+              writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
               {answer.isPending ? "Saving…" : `Create site “${place.name}”`}
@@ -191,6 +192,7 @@ function PlaceQuestion({
           {siteId && (
             <Button
               disabled={answer.isPending}
+              writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(false)}
             >
               {answer.isPending ? "Saving…" : `Use ${siteName ?? "this site"}`}
@@ -200,6 +202,7 @@ function PlaceQuestion({
             <Button
               variant="outline"
               disabled={answer.isPending}
+              writes="POST /api/virtualization-sources/{}/places/"
               onClick={() => answer.mutate(true)}
             >
               Create “{place.name}”

@@ -254,7 +254,11 @@ export function SiteRoleDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button
+              writes="POST /api/rbac/site-role/"
+              type="submit"
+              disabled={!canSubmit}
+            >
               {mutation.isPending ? "Creating…" : "Create site role"}
             </Button>
           </DialogFooter>

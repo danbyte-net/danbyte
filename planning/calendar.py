@@ -12,6 +12,8 @@ boards by default and returns the three dated things planning knows about:
   outages. These are *not* board-scoped: a carrier's window matters to whoever
   is scheduling work no matter which board they look at, so the board filter
   deliberately leaves them in place.
+- **change sets** (#582) planned for a time, next to the maintenance windows
+  they should not run into. The board filter leaves them in place too.
 - **deliveries** on their way or being prepared, on their expected day -
   read through the reader's delivery grants, and left out by a board filter.
 
@@ -120,6 +122,7 @@ def calendar_payload(request, start: date, end: date, board=None) -> dict:
         "milestones": [_milestone_entry(m) for m in milestones],
         "changes": _change_entries(changes, start, end),
         "events": _event_entries(request, start, end),
+        "change_sets": _change_set_entries(request, start, end),
         "deliveries": [] if board else _delivery_entries(request, start, end),
     }
 
@@ -213,6 +216,26 @@ def _delivery_entries(request, start: date, end: date) -> list[dict]:
         }
         for d in rows
     ]
+
+
+def _change_set_entries(request, start: date, end: date) -> list[dict]:
+    """Change sets planned for a time in the window, shaped like the events."""
+    from .change_set_access import SLUG, fence
+    from .models import ChangeSet, ChangeSetState
+
+    tenant = _get_active_tenant(request)
+    if tenant is None or not rbac.has_action(request.user, tenant, SLUG, "view"):
+        return []
+    sets = fence(ChangeSet.objects.filter(tenant=tenant), request.user, tenant).filter(
+        planned_from__date__lte=end, planned_to__date__gte=start,
+    ).exclude(state=ChangeSetState.CLOSED).order_by("planned_from")
+    return [{
+        "id": str(cs.id), "key": str(cs.id), "kind": "change_set", "name": cs.name,
+        "status_name": cs.get_state_display(), "status_color": "", "provider_name": "",
+        "starts_at": cs.planned_from.isoformat(), "ends_at": cs.planned_to.isoformat(),
+        "etr": None, "is_open": cs.state != ChangeSetState.MERGED, "impact_count": 0,
+        "recurrence_summary": "",
+    } for cs in sets]
 
 
 def _event_entries(request, start: date, end: date) -> list[dict]:

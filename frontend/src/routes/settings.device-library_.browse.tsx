@@ -247,6 +247,7 @@ function BrowseLibraryPage() {
           )}
           {source === "file" ? (
             <Button
+              writes="DELETE /api/model-packs/library/offer/"
               size="sm"
               variant="outline"
               disabled={close.isPending}
@@ -258,6 +259,7 @@ function BrowseLibraryPage() {
             source &&
             (source === "browser" || canInstall) && (
               <Button
+                writes="POST /api/model-packs/library/offer/"
                 size="sm"
                 variant="outline"
                 disabled={refresh.isPending}
@@ -270,6 +272,7 @@ function BrowseLibraryPage() {
           )}
           {canAdd.size > 0 && (
             <Button
+              writes="POST /api/device-types/import-folder/"
               size="sm"
               variant="outline"
               onClick={() => setImporting(true)}

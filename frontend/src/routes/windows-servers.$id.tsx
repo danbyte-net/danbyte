@@ -167,6 +167,7 @@ function Body({ conn }: { conn: WindowsConnection }) {
       actions={
         <>
           <Button
+            writes="POST /api/windows-connections/{}/test/"
             variant="outline"
             size="sm"
             disabled={test.isPending}
@@ -177,6 +178,7 @@ function Body({ conn }: { conn: WindowsConnection }) {
           </Button>
           {canChange && (
             <Button
+              writes="POST /api/windows-connections/{}/sync/"
               variant="outline"
               size="sm"
               disabled={syncNow.isPending}
@@ -658,6 +660,7 @@ function DriftCell({
         {label}
       </Badge>
       <Button
+        writes="POST /api/dhcp-reservations/{}/resolve/"
         variant="ghost"
         size="sm"
         className="h-6 px-1.5 text-[11px]"
@@ -667,6 +670,7 @@ function DriftCell({
         Accept
       </Button>
       <Button
+        writes="POST /api/dhcp-reservations/{}/resolve/"
         variant="ghost"
         size="sm"
         className="h-6 px-1.5 text-[11px]"

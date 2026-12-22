@@ -194,7 +194,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
   {
     key: "ai_writes_enabled",
     label: "Agent access: allow writes",
-    info: "A write still needs the token's own create/change/delete permission, and a delete has to name the object it removes. Every change is recorded in the change log under that account.",
+    info: "A write still needs the token's own create/change/delete permission, and a delete has to name the object it removes. Every change is recorded in the change log under that account. Tenant policy can keep assistants to proposing.",
     description:
       "Also let an assistant create, edit and delete objects. Leave this off if you want questions answered but nothing changed.",
   },

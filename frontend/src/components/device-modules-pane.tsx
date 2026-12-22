@@ -686,6 +686,11 @@ export function InstallModuleDialog({
               Cancel
             </Button>
             <Button
+              writes={
+                mode === "install" && fromStock
+                  ? "POST /api/inventory-items/{}/install-module/"
+                  : undefined
+              }
               type="submit"
               disabled={
                 (fromStock ? !stockId : mode !== "edit" && !moduleTypeId) ||

@@ -101,6 +101,7 @@ function CompliancePage() {
             </span>
           )}
           <Button
+            writes="POST /api/compliance/run/"
             size="sm"
             variant="outline"
             onClick={() => {

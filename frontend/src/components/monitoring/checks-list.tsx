@@ -311,6 +311,7 @@ export function ChecksList({
             </span>
             <span className="h-4 w-px bg-border" />
             <Button
+              writes="POST /api/monitoring/flapping/clear/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

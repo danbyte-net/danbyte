@@ -554,6 +554,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                       </Button>
                       {canStage && (
                         <Button
+                          writes="POST /api/blueprints/{}/stage/"
                           variant="outline"
                           size="sm"
                           disabled={!plan?.ok || busy}
@@ -563,6 +564,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                         </Button>
                       )}
                       <Button
+                        writes="POST /api/blueprints/{}/deploy/"
                         size="sm"
                         disabled={!plan?.ok || busy}
                         onClick={() =>
@@ -574,6 +576,7 @@ function WizardBody({ onOpenChange, blueprintId, siteId }: DeployWizardProps) {
                         {apply.isPending ? "Applying…" : "Apply"}
                       </Button>
                       <ConfirmDialog
+                        writes="POST /api/blueprints/{}/deploy/"
                         open={confirming}
                         onOpenChange={setConfirming}
                         title="Apply with warnings?"

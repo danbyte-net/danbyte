@@ -3,6 +3,7 @@ them, merge all or nothing - and that nothing of it reaches the live data, the
 queue or another tenant before the merge."""
 from __future__ import annotations
 
+import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -309,6 +310,67 @@ class CollectTests(_Sets):
         self.assertEqual(got["count"], 1)
         self.assertIn("gateway_policy", got["results"][0])
         self.assertEqual(self.get(f"/api/racks/?site={site['id']}")["results"], [])
+
+    def test_the_ticked_rows_of_a_list(self):
+        """The dialog asks first (``dry_run``), then deletes; both answer like
+        the list's own bulk delete."""
+        live = Site.objects.create(tenant=self.tenant, name="Busy")
+        rack = Rack.objects.create(tenant=self.tenant, name="R", site=live)
+        free = [Site.objects.create(tenant=self.tenant, name=f"S{n}") for n in range(3)]
+        new = self.post("/api/sites/", {"name": "Mine"})["id"]
+        self.patch(f"/api/sites/{free[0].pk}/", {"description": "x"})
+        ids = [str(s.pk) for s in (live, *free)] + [new]
+
+        def ask(body, status):
+            r = self.client.post("/api/sites/bulk-delete/", body, format="json", **self._h())
+            self.assertEqual(r.status_code, status, r.content)
+            return r.json()
+
+        got = ask({"ids": ids, "dry_run": True}, 200)
+        self.assertEqual((got["deleted"], [s["name"] for s in got["skipped"]]), (4, ["Busy"]))
+        self.assertIn("rack", got["skipped"][0]["reason"])
+        self.assertEqual(self.set.changes().count(), 2)
+        got = ask({"ids": ids}, 202)
+        self.assertEqual((got["deleted"], len(got["skipped"])), (4, 1))
+        # Its new site is out of the set again, and the edit gave way.
+        self.assertEqual([(c.kind, c.title) for c in self.set.changes()],
+                         [("delete", "S0"), ("delete", "S1"), ("delete", "S2")])
+        self.assertEqual(Site.objects.count(), 4)
+        # Once its rack goes in this set, it can go too.
+        ask({"ids": [str(live.pk)]}, 400)
+        self.delete(f"/api/racks/{rack.pk}/")
+        self.assertEqual(ask({"ids": [str(live.pk)]}, 202)["deleted"], 1)
+        ask({"ids": [str(live.pk)] * 201}, 202)
+        ask({"ids": [str(uuid.uuid4()) for _ in range(201)]}, 400)
+        self.assertTrue(self.review()["review"]["ok"])
+
+    def test_a_refused_list_is_not_dressed_up(self):
+        """Only a list asked for what is under a new object comes back empty;
+        any other refusal stays one, whatever the set would add."""
+        site = self.post("/api/sites/", {"name": "Utrecht"})["id"]
+        self.post("/api/racks/", {"name": "R1", "site_id": site, "u_height": 42})
+        Rack.objects.create(tenant=self.tenant, name="Live", site=Site.objects.create(
+            tenant=self.tenant, name="Old"))
+
+        def ask(path):
+            r = self.client.get(path, **self._h())
+            return r.status_code, r.json()
+
+        code, got = ask(f"/api/racks/?site={site}")
+        self.assertEqual((code, [r["name"] for r in got["results"]], got["count"]),
+                         (200, ["R1"], 1))
+        # These lists know no ?picker, and the live rows must not go unsaid.
+        scope = self.post("/api/dhcp-scopes/", {
+            "name": "S", "subnet": "10.6.0.0/24", "start_range": "10.6.0.10",
+            "end_range": "10.6.0.99"})["id"]
+        self.post("/api/dhcp-reservations/", {
+            "scope": scope, "ip": "10.6.0.20", "mac": "aa:bb:cc:00:11:22"})
+        code, got = ask(f"/api/dhcp-reservations/?scope={scope}")
+        self.assertEqual((code, got["count"]), (200, 1))
+        for path in ("/api/dhcp-scopes/?picker=1", "/api/dhcp-reservations/?picker=1",
+                     f"/api/dhcp-reservations/?scope={scope}&picker=1"):
+            self.assertEqual(ask(path)[0], 400, path)
+            self.assertIn("picker", str(ask(path)[1]))
 
     def test_pickers_offer_the_new_objects_first(self):
         Site.objects.create(tenant=self.tenant, name="Amsterdam")

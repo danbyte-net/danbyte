@@ -1,3 +1,4 @@
+import { useWhyWrite } from "@/components/change-sets/write-gate"
 import {
   Fragment,
   Suspense,
@@ -176,7 +177,9 @@ export function StationView({
       onClose={() => setPicked(null)}
     />
   )
-  const draggable = canEdit && !reorder.isPending && members.length > 1
+  const fixed = !!useWhyWrite("POST /api/stations/{}/reorder/")
+  const draggable =
+    canEdit && !fixed && !reorder.isPending && members.length > 1
 
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
@@ -201,6 +204,7 @@ export function StationView({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
+                    writes="POST /api/stations/{}/{}/"
                     size="sm"
                     variant="outline"
                     className="h-7"
@@ -217,6 +221,7 @@ export function StationView({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
+                    writes="POST /api/stations/{}/{}/"
                     size="sm"
                     variant="outline"
                     className="h-7"

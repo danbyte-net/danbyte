@@ -332,6 +332,7 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
               </Button>
               {hasImage && (
                 <Button
+                  writes="DELETE /api/tenant-settings/report-cover/"
                   variant="ghost"
                   size="sm"
                   disabled={busy !== null}

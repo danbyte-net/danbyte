@@ -119,6 +119,7 @@ export function HousekeepingCard() {
                 : "Nothing stale."}
           </span>
           <Button
+            writes="POST /api/backups/housekeeping/"
             variant="outline"
             size="sm"
             disabled={run.isPending || rows.length === 0}

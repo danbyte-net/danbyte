@@ -138,6 +138,7 @@ function WorkersControl({ workers }: { workers: WorkerConfig }) {
           className="w-24"
         />
         <Button
+          writes="POST /api/system/services/workers/"
           size="sm"
           onClick={() => apply.mutate()}
           disabled={!dirty || !valid || apply.isPending}

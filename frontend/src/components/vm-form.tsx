@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
@@ -641,16 +642,26 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
       </FormColumns>
 
       {groupsDraft.show && (
-        <ApplicationGroupsField
-          value={groupsDraft.ids}
-          onChange={groupsDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/application-group-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <ApplicationGroupsField
+            value={groupsDraft.ids}
+            onChange={groupsDraft.setIds}
+          />
+        </WriteGate>
       )}
       {profilesDraft.show && (
-        <DeviceProfilesField
-          value={profilesDraft.ids}
-          onChange={profilesDraft.setIds}
-        />
+        <WriteGate
+          writes="POST /api/device-profile-assignments/set/"
+          className="flex [&>*]:w-full"
+        >
+          <DeviceProfilesField
+            value={profilesDraft.ids}
+            onChange={profilesDraft.setIds}
+          />
+        </WriteGate>
       )}
 
       <FormTags

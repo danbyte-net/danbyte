@@ -69,6 +69,7 @@ export function ScopeHostsPanel({ id }: { id: string }) {
         exemptAction: (h) =>
           canChange(h) ? (
             <Button
+              writes="POST /api/discovery/exempt/"
               size="sm"
               variant="ghost"
               className="h-7"
@@ -190,6 +191,7 @@ export function ExemptActions({
     <>
       {([true, false] as const).map((value) => (
         <Button
+          writes="POST /api/discovery/exempt/"
           key={String(value)}
           size="sm"
           variant="ghost"

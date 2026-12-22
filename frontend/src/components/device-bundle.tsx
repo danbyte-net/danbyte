@@ -319,6 +319,7 @@ export function ImportBundleDialog({
           {!done && (
             <>
               <Button
+                writes="POST /api/device-types/import-bundle/"
                 variant="outline"
                 onClick={() => check.mutate()}
                 disabled={!text.trim() || check.isPending}
@@ -326,6 +327,7 @@ export function ImportBundleDialog({
                 {check.isPending ? "Checking…" : "Preview"}
               </Button>
               <Button
+                writes="POST /api/device-types/import-bundle/"
                 onClick={() => apply.mutate()}
                 disabled={!preview || apply.isPending}
                 title={!preview ? "Preview it first" : undefined}

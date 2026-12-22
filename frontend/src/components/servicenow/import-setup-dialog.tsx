@@ -456,6 +456,7 @@ function Wizard({
             ) : (
               <>
                 <Button
+                  writes="PUT /api/servicenow-connections/{}/setup/"
                   variant="outline"
                   size="sm"
                   disabled={busy}
@@ -463,7 +464,12 @@ function Wizard({
                 >
                   {busy && !save.variables ? "Saving…" : "Save"}
                 </Button>
-                <Button size="sm" disabled={busy} onClick={() => submit(true)}>
+                <Button
+                  writes="PUT /api/servicenow-connections/{}/setup/"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => submit(true)}
+                >
                   {busy && save.variables ? "Saving…" : "Save and sync now"}
                 </Button>
               </>
@@ -472,6 +478,7 @@ function Wizard({
         </footer>
       </div>
       <ConfirmDialog
+        writes="PUT /api/servicenow-connections/{}/setup/"
         open={confirming !== null}
         onOpenChange={(o) => !o && setConfirming(null)}
         title={`Save with ${noSite} ${noSite === 1 ? "device" : "devices"} without a site?`}

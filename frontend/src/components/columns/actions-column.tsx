@@ -29,6 +29,9 @@ export interface ActionsColumnOpts<T> {
   extra?: (row: T) => React.ReactNode
   /** Why a row can't be changed in the change set the tab works in. */
   outside?: (row: T) => string | null
+  /** The requests Edit and Delete make (change-sets/write-gate.tsx). */
+  edits?: string
+  removes?: string
 }
 
 export function actionsColumn<T>(
@@ -53,6 +56,8 @@ export function actionsColumn<T>(
           deleteLabel={opts.deleteLabel}
           extra={opts.extra?.(r)}
           outside={opts.outside?.(r)}
+          edits={opts.edits}
+          removes={opts.removes}
         />
       )
     },

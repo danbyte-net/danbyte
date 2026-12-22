@@ -172,6 +172,16 @@ def calendar_ics(request):
             f"DESCRIPTION:{_escape((e['provider_name'] or 'Internal') + ' · ' + e['status_name'])}",
             "END:VEVENT",
         ]
+    for e in data["change_sets"]:
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:change-set-{e['id']}@danbyte",
+            f"DTSTART:{_stamp(e['starts_at'])}",
+            f"DTEND:{_stamp(e['ends_at'])}",
+            f"SUMMARY:{_escape('Change set: ' + e['name'])}",
+            f"DESCRIPTION:{_escape(e['status_name'])}",
+            "END:VEVENT",
+        ]
     lines.append("END:VCALENDAR")
 
     body = "\r\n".join(_fold(line) for line in lines) + "\r\n"

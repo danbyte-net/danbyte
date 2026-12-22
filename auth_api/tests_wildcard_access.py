@@ -99,7 +99,7 @@ class BuiltinGroupEngineTests(TestCase):
         acts = {g: rbac.effective_actions(u, self.tenant) for g, u in self.users.items()}
         self.assertEqual(
             acts["Administrator"]["prefix"], {*CRUD, "view_credits", "view_cost", "deploy",
-                                                 "merge", "approve"})
+                                                 "merge", "approve", "approve_business"})
         self.assertEqual(acts["Operator"]["prefix"], {"view", "add", "change", "merge"})
         self.assertEqual(acts["Read-only"]["prefix"], {"view"})
         self.assertEqual(acts["Operator"]["script"], {"view", "add", "change", "merge"})

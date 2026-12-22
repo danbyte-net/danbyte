@@ -125,6 +125,7 @@ export function JournalPanel({
                 </SelectContent>
               </Select>
               <Button
+                writes="POST /api/journal/"
                 size="sm"
                 className="ml-auto"
                 disabled={!comments.trim() || add.isPending}
@@ -213,6 +214,7 @@ function JournalRow({
               <Pencil className="h-3.5 w-3.5" />
             </Button>
             <Button
+              writes="DELETE /api/journal/{}/"
               variant="ghost"
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-destructive"
@@ -238,6 +240,7 @@ function JournalRow({
               Cancel
             </Button>
             <Button
+              writes="PATCH /api/journal/{}/"
               size="sm"
               disabled={!draft.trim() || save.isPending}
               onClick={() => save.mutate()}

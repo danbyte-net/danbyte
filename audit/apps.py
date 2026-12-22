@@ -244,6 +244,7 @@ AUDITED_MODELS = [
     "planning.Milestone",
     "planning.PlannedChange",
     "planning.ChangeSet",
+    "planning.ApprovalRule",
     "deliveries.Delivery",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",

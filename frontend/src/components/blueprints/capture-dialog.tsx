@@ -221,6 +221,7 @@ function CaptureBody({
           Cancel
         </Button>
         <Button
+          writes="POST /api/blueprints/capture/"
           disabled={
             !site ||
             chosen.length === 0 ||

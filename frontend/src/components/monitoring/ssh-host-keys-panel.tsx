@@ -163,6 +163,7 @@ export function SSHHostKeysPanel({
           <div className="flex justify-end gap-1">
             {k.observed && !k.uploaded && (
               <Button
+                writes="POST /api/monitoring/ssh-host-keys/{}/accept-observed/"
                 size="sm"
                 variant="outline"
                 disabled={accept.isPending}
@@ -172,6 +173,7 @@ export function SSHHostKeysPanel({
               </Button>
             )}
             <Button
+              writes="DELETE /api/monitoring/ssh-host-keys/{}/"
               size="icon"
               variant="ghost"
               className="size-7"
@@ -195,6 +197,7 @@ export function SSHHostKeysPanel({
         canManage ? (
           <OutsideGate type="monitoring.sshhostkey">
             <Button
+              writes="POST /api/monitoring/ssh-host-keys/"
               size="sm"
               variant="outline"
               onClick={() => setUploadOpen(true)}
@@ -353,6 +356,7 @@ function UploadSSHHostKeyDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/ssh-host-keys/"
             type="button"
             disabled={!line.trim() || upload.isPending}
             onClick={() => upload.mutate()}

@@ -89,6 +89,7 @@ function RackTypesPage() {
               import the device types use. */}
           {canAdd && canImport && (
             <Button
+              writes="POST /api/device-types/import-folder/"
               size="sm"
               variant="outline"
               onClick={() => setImporting(true)}

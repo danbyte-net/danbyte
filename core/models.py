@@ -1208,6 +1208,10 @@ class Tenant(TimestampedModel):
         return self.name
 
 
+#: What a token, a script or an assistant may write (auth_api.write_modes).
+WRITE_MODES = [("full", "Write live"), ("propose", "Propose only"), ("read", "Read only")]
+
+
 class TenantSettings(TimestampedModel):
     """Per-tenant overrides of selected :class:`DeploymentSettings` groups.
 
@@ -1298,9 +1302,21 @@ class TenantSettings(TimestampedModel):
     # rights there (docs/features/deliveries.md); off leaves sending to
     # people who may change devices at both ends. Tenant-only, no mirror.
     sites_may_send = models.BooleanField(default=True, db_default=True)
-    # A second person must approve a change set before it is merged
-    # (docs/features/change-sets.md). Tenant-only, no mirror.
+    # Whether change sets need approval at all. The rules say which and by whom
+    # (planning.ApprovalRule); this follows them, and on without any rule it
+    # asks for one technical approval on every set, as it did before the rules.
     change_sets_need_approval = models.BooleanField(default=False, db_default=False)
+    # What a set must say before it is submitted for a business approval
+    # (planning.approval_rules.FIELDS); null is the default choice.
+    change_set_fields = models.JSONField(null=True, blank=True)
+    # The most an API token, a script and an assistant may do here
+    # (auth_api.write_modes): it wins over what each one is set to.
+    max_token_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
+    max_script_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
+    max_agent_mode = models.CharField(
+        max_length=8, choices=WRITE_MODES, default="full", db_default="full")
 
     # ─── date & time display (its OWN override group, mirrors Deployment) ──
     # Same reasoning as separation/popover: changing the date format must not

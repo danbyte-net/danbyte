@@ -161,6 +161,7 @@ export function ImportCertificatesDialog({
             {result ? "Close" : "Cancel"}
           </Button>
           <Button
+            writes="POST /api/monitoring/certificates/import-bundle/"
             type="button"
             disabled={!pem.trim() || run.isPending}
             onClick={() => run.mutate()}

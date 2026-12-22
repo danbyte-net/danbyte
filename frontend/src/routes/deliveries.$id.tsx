@@ -111,7 +111,11 @@ function Body({ d }: { d: DeliveryDetail }) {
       add={
         d.can.confirm &&
         open.some((i) => i.can_change) && (
-          <Button size="sm" onClick={() => setDialog("confirm")}>
+          <Button
+            writes="POST /api/deliveries/{}/confirm/"
+            size="sm"
+            onClick={() => setDialog("confirm")}
+          >
             <PackageCheck className="h-3.5 w-3.5" /> Confirm delivery
           </Button>
         )
@@ -120,6 +124,7 @@ function Body({ d }: { d: DeliveryDetail }) {
         <>
           {d.can.send && (
             <Button
+              writes="POST /api/deliveries/{}/send/"
               size="sm"
               variant="outline"
               disabled={send.isPending}
@@ -131,6 +136,7 @@ function Body({ d }: { d: DeliveryDetail }) {
           )}
           {d.can.edit && (
             <Button
+              writes="POST /api/deliveries/{}/confirm/"
               size="sm"
               variant="outline"
               onClick={() => setDialog("edit")}
@@ -140,6 +146,7 @@ function Body({ d }: { d: DeliveryDetail }) {
           )}
           {d.can.decline && (
             <Button
+              writes="POST /api/deliveries/{}/confirm/"
               size="sm"
               variant="outline"
               onClick={() => setDialog("decline")}
@@ -149,6 +156,7 @@ function Body({ d }: { d: DeliveryDetail }) {
           )}
           {d.can.cancel && (
             <Button
+              writes="POST /api/deliveries/{}/confirm/"
               size="sm"
               variant="outline"
               onClick={() => setDialog("cancel")}
@@ -474,6 +482,7 @@ function PutBackDialog({
             </div>
           )}
           <FormFooter
+            writes="POST /api/deliveries/{}/{}/"
             onCancel={onClose}
             cancelLabel="Back"
             submitting={run.isPending}
@@ -562,7 +571,11 @@ function EditDialog({
             onChange={setNote}
             error={fieldErrors.note}
           />
-          <FormFooter onCancel={onClose} submitting={save.isPending} />
+          <FormFooter
+            writes="PATCH /api/deliveries/{}/"
+            onCancel={onClose}
+            submitting={save.isPending}
+          />
         </form>
       </DialogContent>
     </Dialog>

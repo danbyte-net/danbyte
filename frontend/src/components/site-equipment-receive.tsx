@@ -220,6 +220,7 @@ export function ReceiveDialog({
             )}
           </div>
           <FormFooter
+            writes="POST /api/sites/{}/equipment/receive/"
             onCancel={onClose}
             submitting={save.isPending}
             submitLabel={`Receive ${rows.length}`}

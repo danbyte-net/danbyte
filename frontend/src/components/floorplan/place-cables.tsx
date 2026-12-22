@@ -464,6 +464,7 @@ export function PlaceCablesPanel({
       onClose={onClose}
       footer={
         <Button
+          writes="POST /api/floor-plans/{}/cable-plan/"
           size="sm"
           disabled={!ticked.length || preview.isFetching}
           onClick={() => onApply({ rows: routed, ticks, suggestions })}

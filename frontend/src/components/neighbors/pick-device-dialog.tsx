@@ -75,6 +75,7 @@ export function PickDeviceDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/neighbors/{}/match/"
             onClick={() => save.mutate()}
             disabled={!device || save.isPending}
           >

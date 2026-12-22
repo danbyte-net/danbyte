@@ -210,6 +210,7 @@ export function SiteAddSpaceDialog({
             error={fieldErrors.description}
           />
           <FormFooter
+            writes="POST /api/prefixes/site-space/"
             onCancel={onClose}
             submitting={create.isPending}
             submitLabel="Create"

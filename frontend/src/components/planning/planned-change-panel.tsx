@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -200,6 +201,7 @@ function ApplyPastRules({
           </Button>
           {may && (
             <Button
+              writes="POST /api/planning/planned-changes/{}/apply/"
               disabled={pending || (blocked && !reason.trim())}
               onClick={() => onApply(blocked ? reason.trim() : undefined)}
             >
@@ -400,6 +402,7 @@ function ChangeSetRow({
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {canApply && (
               <Button
+                writes="POST /api/planning/planned-changes/{}/"
                 size="sm"
                 variant="secondary"
                 disabled={act.isPending}
@@ -413,6 +416,7 @@ function ChangeSetRow({
               </Button>
             )}
             <Button
+              writes="POST /api/planning/planned-changes/{}/"
               size="sm"
               variant="ghost"
               disabled={act.isPending}
@@ -428,14 +432,16 @@ function ChangeSetRow({
             >
               Cancel
             </Button>
-            <button
-              type="button"
-              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
-              title="Remove this plan"
-              onClick={() => remove.mutate()}
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <WriteGate writes="DELETE /api/planning/planned-changes/{}/">
+              <button
+                type="button"
+                className="rounded p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                title="Remove this plan"
+                onClick={() => remove.mutate()}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </WriteGate>
           </span>
         )}
       </div>
@@ -491,6 +497,7 @@ function ChangeSetRow({
               Leave it alone
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/planning/planned-changes/{}/"
               disabled={act.isPending}
               onClick={(e) => {
                 e.preventDefault()

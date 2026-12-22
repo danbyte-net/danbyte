@@ -142,6 +142,7 @@ function ComponentPopoverSettings() {
             {canManageDeployment && (
               <span className="flex items-center gap-0.5">
                 <Button
+                  writes="PUT /api/deployment/component-popover/"
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
@@ -152,6 +153,7 @@ function ComponentPopoverSettings() {
                   <ChevronUp className="h-3.5 w-3.5" />
                 </Button>
                 <Button
+                  writes="PUT /api/deployment/component-popover/"
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
@@ -162,6 +164,7 @@ function ComponentPopoverSettings() {
                   <ChevronDown className="h-3.5 w-3.5" />
                 </Button>
                 <Button
+                  writes="PUT /api/deployment/component-popover/"
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 text-muted-foreground hover:text-destructive"
@@ -187,6 +190,7 @@ function ComponentPopoverSettings() {
             <div className="flex flex-wrap gap-1.5">
               {remaining.map((key) => (
                 <Button
+                  writes="PUT /api/deployment/component-popover/"
                   key={key}
                   variant="outline"
                   size="sm"
@@ -199,6 +203,7 @@ function ComponentPopoverSettings() {
             </div>
           )}
           <Button
+            writes="PUT /api/deployment/component-popover/"
             variant="ghost"
             size="sm"
             className="text-muted-foreground"
