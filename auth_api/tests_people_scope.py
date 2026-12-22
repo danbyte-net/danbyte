@@ -57,8 +57,10 @@ class Base(APITestCase):
     @classmethod
     def member(cls, username, name, tenant=None):
         first, _, last = name.partition(" ")
+        # A number that is not found in an answer by chance.
+        pk = {"id": 918273645} if username == "zubo" else {}
         u = User.objects.create_user(username, f"{username}@example.com", "x",
-                                     first_name=first, last_name=last)
+                                     first_name=first, last_name=last, **pk)
         UserProfile.objects.create(user=u, role="custom").tenants.add(tenant or cls.tenant)
         return u
 
