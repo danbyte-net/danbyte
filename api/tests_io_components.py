@@ -167,6 +167,15 @@ class ComponentImportTests(APITestCase):
                          [("ge0", "uplink"), ("ge1", ""), ("ge9", "extra")])
         self.assertEqual(ports.get(name="ge0").type, "1000base-t")
 
+    def test_yes_and_no_as_people_write_them(self):
+        words = {"true": True, "TRUE": True, "Yes": True, "1": True, "false": False, "no": False}
+        self.ok("interface", [{"device": "sw1", "name": f"p{i}", "enabled": w}
+                              for i, w in enumerate(words)])
+        self.assertEqual([p.enabled for p in self.sw1.interfaces.order_by("name")],
+                         list(words.values()))
+        body = self.send("interface", [{"device": "sw1", "name": "x", "enabled": "maybe"}])
+        self.assertEqual(len(body["errors"]), 1)
+
     def test_a_row_must_name_its_device(self):
         Interface.objects.create(device=self.sw1, name="ge0")
         body = self.send("interface", [{"name": "ge0", "description": "x"}])

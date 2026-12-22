@@ -348,7 +348,13 @@ def _coerce(field, value, tenant, user=None, scope=None):
         return None if field.null else ""
     if field.is_relation:
         return _resolve_fk(field, value, tenant, user, scope=scope)
+    if isinstance(value, str) and field.get_internal_type() == "BooleanField":
+        value = _BOOLEANS.get(value.lower(), value)
     return field.to_python(value)
+
+
+#: How people and spreadsheets write a yes or a no, any case.
+_BOOLEANS = {"true": True, "yes": True, "1": True, "false": False, "no": False, "0": False}
 
 
 def plain_db_error(exc: BaseException) -> str:
