@@ -5,6 +5,7 @@
 * ``GET    /api/deliveries/<id>/`` - one, with its rows.
 * ``PATCH  /api/deliveries/<id>/`` - date, carrier, tracking, note,
   responsible person; while being prepared, its rows.
+* ``GET    /api/deliveries/<id>/activity/`` - what happened to it, latest first.
 * ``DELETE /api/deliveries/<id>/`` - one being prepared, or closed.
 * ``POST   /api/deliveries/send/`` - start one and send it (``prepare`` saves
   it unsent; ``dry_run`` answers what would happen).
@@ -35,7 +36,7 @@ from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 
-from . import access, services
+from . import access, activity, services
 from .models import Delivery, DeliveryItem, DeliveryNotice
 
 
@@ -62,6 +63,8 @@ class DeliverySerializer(serializers.ModelSerializer):
     arrival = serializers.SerializerMethodField()
     counts = serializers.SerializerMethodField()
     can = serializers.SerializerMethodField()
+    #: In the list only: the last thing somebody did to it.
+    last_activity = serializers.SerializerMethodField()
 
     class Meta:
         model = Delivery
@@ -69,7 +72,8 @@ class DeliverySerializer(serializers.ModelSerializer):
             "id", "numid", "display", "state", "state_label", "destination", "origin",
             "supplier", "from_name", "to_name", "responsible", "carrier", "tracking",
             "expected_on", "note", "sent_by", "sent_at", "closed_by", "closed_at",
-            "declined", "reason", "arrival", "counts", "can", "created_at", "updated_at",
+            "declined", "reason", "arrival", "counts", "can", "last_activity",
+            "created_at", "updated_at",
         ]
         read_only_fields = fields
 
@@ -93,6 +97,9 @@ class DeliverySerializer(serializers.ModelSerializer):
 
     def get_arrival(self, obj) -> str | None:
         return services.arrival_state(obj)
+
+    def get_last_activity(self, obj) -> dict | None:
+        return (self.context.get("last") or {}).get(obj.pk)
 
     def get_counts(self, obj) -> dict:
         names = ("n_devices", "n_parts", "n_open", "n_delivered", "n_missing", "n_damaged")
@@ -202,7 +209,7 @@ class DeliveryViewSet(TenantScopedViewSet):
     rbac_action_map = {
         "send_new": "add", "send_one": "view", "cancel": "view", "decline": "view",
         "confirm": "view", "destinations": "view", "card": "view", "card_close": "view",
-        "on_the_way": "view", "recipients": "add",
+        "on_the_way": "view", "recipients": "add", "activity": "view",
         # Checked against the sender side in the service.
         "partial_update": "view", "destroy": "view",
     }
@@ -251,6 +258,20 @@ class DeliveryViewSet(TenantScopedViewSet):
         if tenant is not None and self.request.user.is_authenticated:
             ctx["rights"] = _rights(self.request.user, tenant)
         return ctx
+
+    def get_serializer(self, *args, **kwargs):
+        ser = super().get_serializer(*args, **kwargs)
+        if self.action == "list" and args:
+            ser.context["last"] = activity.last_of([d.pk for d in args[0]])
+        return ser
+
+    @extend_schema(summary="What happened to a delivery", responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get"])
+    def activity(self, request, pk=None):
+        """``{results: [...]}``, latest first: what was done and by whom, who
+        was told and how that went, and the journal notes."""
+        d = self.get_object()
+        return Response({"results": activity.lines(request, self._tenant_or_403(), d)})
 
     def create(self, request, *args, **kwargs):
         return Response({"detail": "Use /api/deliveries/send/."},

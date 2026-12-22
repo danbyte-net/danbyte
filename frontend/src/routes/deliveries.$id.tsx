@@ -7,12 +7,10 @@ import { toast } from "sonner"
 import { api } from "@/lib/api"
 import type { Delivery, DeliveryDetail, DeliveryItemRow } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import { useDateFormat } from "@/lib/datetime"
 import { useEquipmentChanged } from "@/lib/site-equipment"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { DeleteButton } from "@/components/action-ribbon"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
-import { JournalPanel } from "@/components/audit/journal-panel"
 import { DateText } from "@/components/columns/support-contract-columns"
 import { ConfirmDeliveryDialog } from "@/components/delivery-confirm-dialog"
 import {
@@ -21,6 +19,7 @@ import {
   DeliveryItemBadge,
   DeliveryStateBadge,
 } from "@/components/delivery-bits"
+import { DeliveryActivityList } from "@/components/delivery-activity"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { EmptyState } from "@/components/empty-state"
 import {
@@ -66,11 +65,17 @@ function DeliveryPage() {
   return <Body d={q.data} />
 }
 
-type Tab = "overview" | "journal" | "history"
+type Tab = "overview" | "history"
 type Dlg = "confirm" | "decline" | "cancel" | "edit" | null
 
 function Body({ d }: { d: DeliveryDetail }) {
-  const [tab, setTab] = useUrlTab<Tab>("overview")
+  const [tab, setTab] = useUrlTab<Tab>(
+    "overview",
+    "tab",
+    ["overview", "history"],
+    // Its notes are in the activity now.
+    { journal: "overview" }
+  )
   const [dialog, setDialog] = useState<Dlg>(null)
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -79,6 +84,7 @@ function Body({ d }: { d: DeliveryDetail }) {
     changed()
     void qc.invalidateQueries({ queryKey: ["delivery", d.id] })
     void qc.invalidateQueries({ queryKey: ["deliveries"] })
+    void qc.invalidateQueries({ queryKey: ["delivery-activity", d.id] })
     void qc.invalidateQueries({ queryKey: ["delivery-card"] })
   }
   const send = useMutation({
@@ -189,7 +195,6 @@ function Body({ d }: { d: DeliveryDetail }) {
       }
       tabs={[
         { value: "overview", label: "Overview" },
-        { value: "journal", label: "Journal" },
         { value: "history", label: "Change log" },
       ]}
       tab={tab}
@@ -197,9 +202,6 @@ function Body({ d }: { d: DeliveryDetail }) {
     >
       <DetailTab value="overview">
         <Overview d={d} />
-      </DetailTab>
-      <DetailTab value="journal">
-        <JournalPanel objectType="deliveries.delivery" objectId={d.id} />
       </DetailTab>
       <DetailTab value="history">
         <ChangeLogPanel objectType="deliveries.delivery" objectId={d.id} />
@@ -242,7 +244,6 @@ function Body({ d }: { d: DeliveryDetail }) {
 }
 
 function Overview({ d }: { d: DeliveryDetail }) {
-  const { formatDateTime } = useDateFormat()
   const site = (s: Delivery["origin"], fallback: string) =>
     s?.id ? (
       <Link to="/sites/$id" params={{ id: s.id }} className="link">
@@ -263,56 +264,35 @@ function Overview({ d }: { d: DeliveryDetail }) {
     },
     { label: "Responsible", value: d.responsible?.display_name || dash },
   ]
-  const trail: KvRow[] = [
-    {
-      label: "Sent",
-      value: d.sent_at
-        ? `${formatDateTime(d.sent_at)}${d.sent_by ? ` by ${d.sent_by.display_name}` : ""}`
-        : dash,
-    },
-    ...(d.closed_at
-      ? [
-          {
-            label: d.declined
-              ? "Declined"
-              : d.state === "cancelled"
-                ? "Cancelled"
-                : "Closed",
-            value: `${formatDateTime(d.closed_at)}${d.closed_by ? ` by ${d.closed_by.display_name}` : ""}`,
-          },
-        ]
-      : []),
-    ...(d.reason ? [{ label: "Reason", value: d.reason }] : []),
-  ]
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <KvCard title="Delivery" rows={rows} />
-        <div className="grid content-start gap-4">
-          <KvCard title="Trail" rows={trail} />
-          {d.note && (
-            <section>
-              <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
-                Message
-              </h2>
-              <p className="rounded-lg border border-border bg-card px-3 py-2 text-sm whitespace-pre-wrap">
-                {d.note}
-              </p>
-            </section>
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid min-w-0 gap-6">
+        <section>
+          <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
+            {contentsText(d.counts.devices, d.counts.parts)}
+          </h2>
+          <ContentsTable items={d.items} />
+          {d.hidden > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {d.hidden} more you may not view
+            </p>
           )}
-        </div>
+        </section>
+        <DeliveryActivityList id={d.id} />
       </div>
-      <section>
-        <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
-          {contentsText(d.counts.devices, d.counts.parts)}
-        </h2>
-        <ContentsTable items={d.items} />
-        {d.hidden > 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {d.hidden} more you may not view
-          </p>
+      <div className="grid gap-6">
+        <KvCard title="Delivery" rows={rows} />
+        {d.note && (
+          <section>
+            <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
+              Message
+            </h2>
+            <p className="rounded-lg border border-border bg-card px-3 py-2 text-sm whitespace-pre-wrap">
+              {d.note}
+            </p>
+          </section>
         )}
-      </section>
+      </div>
     </div>
   )
 }

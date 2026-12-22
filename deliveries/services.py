@@ -30,8 +30,10 @@ from api.models import Device, InventoryItem, Site, Status
 from auth_api import rbac
 from auth_api.people_scope import for_viewer
 
-from . import access
-from .models import Delivery, DeliveryItem
+from . import access, activity
+from .models import Delivery, DeliveryEvent, DeliveryItem
+
+Kind = DeliveryEvent.Kind
 
 #: The most rows one delivery takes.
 ROW_CAP = 500
@@ -604,7 +606,10 @@ def send(request, tenant, body, delivery_id=None) -> dict:
                                 name=parts[pk].name) for pk in part_ids])
         if not prepare:
             _move(delivery, devices, parts, status, separation, tenant)
-            _journal(delivery, user, f"Sent to {dest.name}.")
+        activity.log(delivery, Kind.MADE if prepare else Kind.SENT, user,
+                     rows=[activity.row(i) for i in delivery.items.filter(
+                         state__in=DeliveryItem.OPEN_STATES)],
+                     to=delivery.to_name, **{"from": delivery.from_name})
     if not prepare:
         from . import notify
 
@@ -754,17 +759,6 @@ def _move(delivery, devices, parts, status, separation, tenant):
     DeliveryItem.objects.bulk_update(list(items.values()), ["before", "after", "name"])
 
 
-def _journal(delivery, user, text: str, kind: str = "info"):
-    from audit.models import JournalEntry
-
-    JournalEntry.objects.create(
-        tenant=delivery.tenant, object_type="deliveries.delivery",
-        object_id=str(delivery.pk), object_site_id=delivery.destination_id,
-        created_by=_user(user), author_name=getattr(user, "username", "") or "",
-        kind=kind, comments=text,
-    )
-
-
 # ─── Change ──────────────────────────────────────────────────────────────────
 
 def update(request, tenant, delivery_id, body) -> Delivery:
@@ -780,6 +774,8 @@ def update(request, tenant, delivery_id, body) -> Delivery:
         if not d.is_open:
             raise ValidationError({"detail": "This delivery is closed."})
         changed = []
+        was = _told_apart(d)
+        rows = []
         if "expected_on" in body:
             new = _date(body.get("expected_on"), "expected_on")
             if new != d.expected_on:
@@ -794,8 +790,12 @@ def update(request, tenant, delivery_id, body) -> Delivery:
         if ("devices" in body or "parts" in body):
             if d.state != Delivery.PREPARING:
                 raise ValidationError({"detail": "Its rows are fixed once it is sent."})
-            _replace_rows(request, tenant, d, body)
+            rows = _replace_rows(request, tenant, d, body)
         d.save()
+        now = _told_apart(d)
+        changes = [{"field": f, "from": was[f], "to": now[f]} for f in now if now[f] != was[f]]
+        if changes or rows:
+            activity.log(d, Kind.CHANGED, user, changes=changes, rows=rows)
         if "expected_on" in changed and d.state in Delivery.UNDER_WAY:
             # The open rows show the new date as theirs.
             open_items = d.items.filter(state__in=DeliveryItem.OPEN_STATES)
@@ -811,7 +811,17 @@ def update(request, tenant, delivery_id, body) -> Delivery:
     return d
 
 
-def _replace_rows(request, tenant, d, body):
+def _told_apart(d) -> dict:
+    """The fields the activity list tells the change of."""
+    who = d.responsible
+    return {"expected_on": _v(d.expected_on), "carrier": d.carrier, "tracking": d.tracking,
+            "note": d.note,
+            "responsible": {"id": who.pk, "name": who.get_full_name() or who.get_username()}
+            if who else None}
+
+
+def _replace_rows(request, tenant, d, body) -> list:
+    """Returns what was added and taken out, for the activity list."""
     device_ids = _ids(body.get("devices", [i.device_id for i in d.items.all() if i.device_id]),
                       "devices")
     part_ids = _ids(body.get("parts", [i.part_id for i in d.items.all() if i.part_id]), "parts")
@@ -831,15 +841,18 @@ def _replace_rows(request, tenant, d, body):
                                "rows": {str(b): {"detail": "In another delivery."}
                                         for b in busy}})
     keep = set(device_ids) | set(part_ids)
-    d.items.filter(state__in=DeliveryItem.OPEN_STATES).exclude(
-        Q(device_id__in=keep) | Q(part_id__in=keep)).delete()
+    out = d.items.filter(state__in=DeliveryItem.OPEN_STATES).exclude(
+        Q(device_id__in=keep) | Q(part_id__in=keep))
+    told = [activity.row(i, DeliveryItem.REMOVED) for i in out]
+    out.delete()
     have = {i.device_id or i.part_id for i in d.items.filter(
         state__in=DeliveryItem.OPEN_STATES)}
-    DeliveryItem.objects.bulk_create(
-        [DeliveryItem(delivery=d, kind="device", device_id=pk, name=devices[pk].name)
-         for pk in device_ids if pk not in have]
-        + [DeliveryItem(delivery=d, kind="part", part_id=pk, name=parts[pk].name)
-           for pk in part_ids if pk not in have])
+    new = ([DeliveryItem(delivery=d, kind="device", device_id=pk, name=devices[pk].name)
+            for pk in device_ids if pk not in have]
+           + [DeliveryItem(delivery=d, kind="part", part_id=pk, name=parts[pk].name)
+              for pk in part_ids if pk not in have])
+    DeliveryItem.objects.bulk_create(new)
+    return told + [activity.row(i, "added") for i in new]
 
 
 # ─── Put back: cancel and decline ────────────────────────────────────────────
@@ -885,8 +898,9 @@ def cancel(request, tenant, delivery_id, body, *, decline=False) -> dict:
         d.closed_by = _user(user)
         d.closed_at = timezone.now()
         d.save()
-        word = "Declined" if decline else "Cancelled"
-        _journal(d, user, f"{word}." + (f" {reason}" if reason else ""))
+        activity.log(d, Kind.DECLINED if decline else Kind.CANCELLED, user, comment=reason,
+                     rows=[activity.row(i, DeliveryItem.RETURNED) for i in items], moved=moved,
+                     **{"from": d.from_name})
     from api.search_index import reindex_rows
 
     reindex_rows(Device, [i.device_id for i in items if i.device_id])
@@ -1215,12 +1229,8 @@ def confirm(request, tenant, delivery_id, body) -> dict:
         DeliveryItem.objects.bulk_update(
             changed, ["state", "note", "confirmed_by", "confirmed_at", "updated_at"])
         closed = settle(d)
-        counts = {o: sum(1 for i in changed if i.state == o) for o in
-                  (DeliveryItem.DELIVERED, DeliveryItem.MISSING, DeliveryItem.DAMAGED)}
-        _journal(d, user, "Confirmed: " + ", ".join(
-            f"{n} {label}" for label, n in (("delivered", counts["delivered"]),
-                                            ("missing", counts["missing"]),
-                                            ("damaged", counts["damaged"])) if n) + ".")
+        activity.log(d, Kind.CONFIRMED, user, state=d.state,
+                     rows=[activity.row(i, note=i.note) for i in changed])
     from api.search_index import reindex_rows
 
     reindex_rows(Device, objs["device"])
@@ -1271,6 +1281,7 @@ def settle(d: Delivery) -> bool:
         d.closed_at = timezone.now()
         if not delivered and not d.reason:
             d.reason = "Nothing left in it."
+            activity.log(d, Kind.CLOSED, comment=d.reason)
     elif delivered and d.state == Delivery.SENT:
         d.state = Delivery.PARTLY
     if d.state != before:
@@ -1300,7 +1311,7 @@ def reconcile(model, changes: dict) -> None:
     who = current_user()
     who = who if getattr(who, "pk", None) else None
     now = timezone.now()
-    touched = {}
+    touched, did = {}, {}
     for i in items:
         c = changes[getattr(i, field)]
         d = i.delivery
@@ -1317,9 +1328,18 @@ def reconcile(model, changes: dict) -> None:
             continue
         i.save(update_fields=["state", "note", "confirmed_by", "confirmed_at", "updated_at"])
         touched[d.pk] = d
+        did.setdefault(d.pk, []).append(activity.row(i, note=i.note))
     for d in touched.values():
         locked = Delivery.objects.select_for_update().get(pk=d.pk)
-        if settle(locked) and locked.state == Delivery.DELIVERED:
+        at = timezone.now()
+        closed = settle(locked)
+        for kind, rows in ((Kind.CONFIRMED, [r for r in did[d.pk]
+                                             if r["state"] == DeliveryItem.DELIVERED]),
+                           (Kind.REMOVED, [r for r in did[d.pk]
+                                           if r["state"] == DeliveryItem.REMOVED])):
+            if rows:
+                activity.log(locked, kind, who, at=at, rows=rows, state=locked.state)
+        if closed and locked.state == Delivery.DELIVERED:
             from . import notify
 
             pk = locked.pk
