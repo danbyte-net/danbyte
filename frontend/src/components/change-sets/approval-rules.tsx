@@ -19,7 +19,13 @@ import { QueryError } from "@/components/query-error"
 import { RowActions } from "@/components/row-actions"
 import { IdMultiSelect } from "@/components/cells/id-multi-select"
 import type { IdOption } from "@/components/cells/id-multi-select"
-import { FormRow, FormSelect, Field, useFieldErrors } from "@/components/forms"
+import {
+  Field,
+  FormCombobox,
+  FormRow,
+  FormSelect,
+  useFieldErrors,
+} from "@/components/forms"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
 import { Button } from "@/components/ui/button"
@@ -305,17 +311,14 @@ function RuleDialog({
             error={fieldErrors[k]}
           />
           {ask[k] > 0 && (
-            <FormSelect
+            <FormCombobox
               label="From"
               value={group[k] === null ? null : String(group[k])}
-              onChange={(v) => {
-                // "" is the select finding its value before the option is
-                // there, and no choice: taking it would widen the rule to
-                // anybody.
-                if (v !== "")
-                  setGroup((g) => ({ ...g, [k]: v ? Number(v) : null }))
-              }}
+              onChange={(v) =>
+                setGroup((g) => ({ ...g, [k]: v ? Number(v) : null }))
+              }
               noneLabel="Anybody with the right"
+              placeholder="Anybody with the right"
               options={(o?.groups ?? []).map((g) => ({
                 value: String(g.id),
                 label: g.name,
