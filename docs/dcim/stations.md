@@ -57,15 +57,21 @@ The **Overview** draws the station three ways:
 - **Front** - the modules as they hang, at true scale, with their photos and
   live ports as the cabinet plate draws them. Slot numbers sit above each
   module; its name, a **Controller** badge for the controller, and its status
-  below. Where every module is on one rail in slot order, the real offsets
+  below. When one of them is wider than its module, none are written: hover a
+  module, or read the **Slots** table. Where every module is on one rail in slot order, the real offsets
   are kept, so a gap on the rail is a gap here. Otherwise the modules are
   packed side by side, with a missing slot number drawn as a gap.
 - **Schematic** - one block per slot, coloured by the module's role, with its
   I/O summary (for example `16 DI 24 V DC`).
-- **3D** - the cabinet in 3D, cut to the station's modules, without its door.
-  A station that hangs in no cabinet, or across several, has no 3D view.
+- **3D** - a station whose modules all hang in one cabinet shows that cabinet,
+  cut to them, without its door. Any other station is drawn by itself: its
+  modules side by side in slot order on a mounting rail, true to size, an
+  empty slot as a gap. Each module is its type's
+  [3D model](device-catalog.md#3d-models), or a plain body with its front photo. Drag
+  to turn it, scroll to zoom; **Front** and **Rear** look straight at it, and
+  **PNG** saves the view.
 
-Hover a module for its type, order number, serial, firmware and I/O. Click it
+Hover a module for its status, type, order number, serial, firmware and I/O. Click it
 for a panel with the same facts, **Open device** and **Take out**.
 
 **Drag** a module sideways to move it to another slot; the slots are
@@ -210,6 +216,7 @@ replaced; **None** means there is none.
 |---|---|
 | `/api/stations/` | Stations. Filters: `site`, `controller`, `search` (name, description, controller name, custom fields). |
 | `POST /api/stations/{id}/add-module/` | Create a module: `device_type_id`, `name`, optional `role_id`, `status_id`, `slot`. Answers `{device: {id, name, slot}, placed, note}`. |
+| `GET /api/stations/{id}/models/` | `{devices: {id: model}}`: the 3D model of each module that has one, as `/api/cabinets/{id}/models/` answers for a cabinet. |
 | `POST /api/stations/{id}/reorder/` | `{order: [device ids]}`, every member once: the slots in this order. |
 | `POST /api/stations/{id}/match-rail/` | Renumber the slots in rail order. |
 | `POST /api/stations/{id}/rearrange-rail/` | Move the modules on the rail into slot order. |
