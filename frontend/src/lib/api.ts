@@ -14355,6 +14355,8 @@ export interface ImportResult {
   updated?: number
   errors: { row: number; error: string; action?: string }[]
   dry_run: boolean
+  /** False for a check, and when `only_if_valid` found an error. */
+  imported?: boolean
   preview?: {
     row: number
     action: "create" | "update"
@@ -14373,6 +14375,8 @@ export interface BackgroundRun {
   title: string
   object_type: string
   dry_run: boolean
+  /** It wants every row to be fine, and is looking at them now. */
+  checking: boolean
   state: "queued" | "running" | "done" | "cancelled" | "failed"
   /** Why a queued run has not started. */
   waiting: string
@@ -14523,6 +14527,8 @@ export const ioFields = (slug: string) =>
 
 export interface ImportOptions {
   dry_run: boolean
+  /** Check every row first; import nothing when one has an error. */
+  only_if_valid?: boolean
   /** Stop after this many rows. */
   limit?: number
   /** First row to import, counted from 1. */

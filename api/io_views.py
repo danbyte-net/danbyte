@@ -586,6 +586,10 @@ DIRECT_ROWS = 200
                 required=False,
                 help_text="When true, validate and preview without committing.",
             ),
+            "only_if_valid": serializers.BooleanField(
+                required=False,
+                help_text="Check every row first and import nothing when one has an error.",
+            ),
             "background": serializers.BooleanField(
                 required=False,
                 help_text=f"Hand more than {DIRECT_ROWS} rows to a background run.",
@@ -605,7 +609,8 @@ DIRECT_ROWS = 200
             response=OpenApiTypes.OBJECT,
             description=(
                 "Import outcome: ``total``, ``created``, ``updated``, ``errors`` "
-                "(per-row), ``dry_run``, ``preview`` (per-row when dry-run), "
+                "(per-row), ``imported`` (false for a check, and when ``only_if_valid`` "
+                "found an error), ``dry_run``, ``preview`` (per-row when dry-run), "
                 "``not_processed`` and ``continue_from`` (null when every row was done). "
                 "``total`` is null when a ``limit`` stopped the reading of a very large file."
             ),
@@ -625,6 +630,7 @@ def io_import_view(request, slug):
         return res
     tenant, handler, model = res
     dry_run = truthy(request.data.get("dry_run"))
+    only_if_valid = truthy(request.data.get("only_if_valid")) and not dry_run
     try:
         importer = RowImporter(request, tenant, handler, model, slug, dry_run=dry_run)
     except Refused as exc:
@@ -663,7 +669,20 @@ def io_import_view(request, slug):
 
         return _run_response(lambda: start_import(
             request, tenant, handler, source, rows if whole else None, stop=stop, done=start,
-            filename=filename, dry_run=dry_run))
+            filename=filename, dry_run=dry_run, only_if_valid=only_if_valid))
+
+    if only_if_valid:
+        began = time.monotonic()
+        look = RowImporter(request, tenant, handler, model, slug, dry_run=True).run(
+            rows, start, stop, deadline)
+        # Importing takes about as long as looking did.
+        if look.end < stop or (
+                deadline is not None and 2 * time.monotonic() - began > deadline):
+            return Response({"detail": "Checking and importing this file takes too long to do in "
+                                       "one request. Nothing was imported. Send it with "
+                                       "background=true."}, status=413)
+        if look.errors:
+            return _import_answer(rows, whole, look, dry_run=False, imported=False)
 
     from audit.context import cause
 
@@ -673,8 +692,15 @@ def io_import_view(request, slug):
         from compliance.runs import request_run
 
         request_run(tenant.pk)
+    return _import_answer(rows, whole, out, dry_run=dry_run, imported=not dry_run)
+
+
+def _import_answer(rows, whole, out, *, dry_run, imported):
     left = len(rows) - out.end
+    if not (dry_run or imported):
+        out.created = out.updated = 0
     return Response({
+        "imported": imported,
         # A first look at a large sheet does not wait for its last row.
         "total": len(rows) if whole else None, "created": out.created, "updated": out.updated,
         "errors": out.errors, "dry_run": dry_run, "preview": out.preview,

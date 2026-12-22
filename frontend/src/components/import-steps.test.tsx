@@ -55,6 +55,7 @@ const run = (over: Partial<BackgroundRunDetail> = {}): BackgroundRunDetail => ({
   title: "Devices",
   object_type: "device",
   dry_run: false,
+  checking: false,
   state: "running",
   waiting: "",
   total: 5000,
@@ -214,4 +215,29 @@ it("names the row a run stopped at and offers its files", async () => {
   expect(
     screen.getByText("Failed rows").closest("a")?.getAttribute("href")
   ).toBe("/api/background-runs/r1/failed-rows/")
+})
+
+it("wants every row to be fine when asked", async () => {
+  mocks.send.mockResolvedValueOnce(checked({ errors: [] }))
+  start()
+  await screen.findByText(/First 200/)
+  fireEvent.click(screen.getByLabelText(/Only if every row is fine/))
+  const looking = run({ checking: true, counts: { created: 2300 } })
+  mocks.send.mockResolvedValueOnce({ run: looking })
+  mocks.run.mockResolvedValue(looking)
+  fireEvent.click(screen.getByText("Import"))
+  await screen.findByText("Checking 2,300 of 5,000")
+  expect(mocks.send).toHaveBeenLastCalledWith(
+    "device",
+    source,
+    expect.objectContaining({ only_if_valid: true })
+  )
+})
+
+it("does not send what it has seen an error in", async () => {
+  mocks.send.mockResolvedValueOnce(checked())
+  start()
+  await screen.findByText(/First 200/)
+  fireEvent.click(screen.getByLabelText(/Only if every row is fine/))
+  expect(screen.getByText<HTMLButtonElement>("Import").disabled).toBe(true)
 })

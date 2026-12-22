@@ -322,6 +322,44 @@ class ImportRunTests(RunCase):
         self.assertEqual(run_files.stored_ids(), [])
 
 
+class OnlyIfValidTests(RunCase):
+    """"Only if every row is fine": a check of all rows, then the import."""
+
+    def test_one_bad_row_and_nothing_is_imported(self):
+        run_id = self.start([*self.names(120), {"name": ""}], only_if_valid=True)
+        self.assertEqual(runs.work(run_id), "done")
+        run = self.get(run_id)
+        self.assertEqual((run["state"], run["stopped_at"], run["can_continue"]),
+                         ("failed", "", False))
+        self.assertEqual(run["detail"], "Nothing was imported: 1 of 121 rows has an error.")
+        self.assertEqual([i["row"] for i in run["issues"]], [121])
+        self.assertTrue(run["can_download_failed"])
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(Notification.objects.get().title, "Sites: nothing imported")
+
+    def test_all_fine_and_it_goes_on_to_import(self):
+        run_id = self.start(self.names(120), only_if_valid=True, start_row=11)
+        with self.die_at(77), self.assertRaises(Killed):
+            runs.work(run_id)
+        run = self.get(run_id)
+        self.assertEqual((run["checking"], run["done"], self.count()), (True, 60, 0))
+        self.silence(run_id)
+        self.assertEqual(runs.work(run_id), "done")
+        run = self.get(run_id)
+        self.assertEqual((run["state"], run["checking"], run["counts"]["created"]),
+                         ("done", False, 110))
+        self.assertEqual(self.count(), 110)
+
+    def test_a_small_file(self):
+        body = self.send([*self.names(1), {"name": ""}], only_if_valid=True).json()
+        self.assertEqual((body["imported"], body["created"], len(body["errors"])), (False, 0, 1))
+        self.assertEqual(self.count(), 0)
+        body = self.send(self.names(2), only_if_valid=True).json()
+        self.assertEqual((body["imported"], body["created"], self.count()), (True, 2, 2))
+        with mock.patch.object(io_views, "_export_seconds", return_value=0.0):
+            self.assertEqual(self.send(self.names(2), only_if_valid=True).status_code, 413)
+
+
 class LargeFileTests(RunCase):
     """Files are read row by row; one too slow to read in the request is read
     by the run."""

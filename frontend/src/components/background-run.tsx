@@ -175,7 +175,7 @@ export function RunPanel({
   const active = isRunActive(run)
   const failed = run.counts.failed ?? 0
   const stopping = run.cancelling || (act.isPending && active)
-  const said = tally(run.counts, run.dry_run)
+  const said = tally(run.counts, run.dry_run || run.checking)
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid grid-cols-1 gap-2">
@@ -188,13 +188,15 @@ export function RunPanel({
                 ? "Reading the file…"
                 : active
                   ? [
-                      progressText(run),
+                      run.checking
+                        ? `Checking ${progressText(run)}`
+                        : progressText(run),
                       failed && `${failed.toLocaleString()} failed`,
                     ]
                       .filter(Boolean)
                       .join(", ")
                   : run.state === "failed"
-                    ? run.stopped_at
+                    ? run.stopped_at || run.detail
                     : run.state === "cancelled"
                       ? `${progressText(run)} rows done${failed ? `, ${failed.toLocaleString()} failed` : ""}`
                       : said || "Nothing done"}
@@ -239,7 +241,7 @@ export function RunPanel({
         {active && hint && (
           <p className="text-xs text-muted-foreground">{hint}</p>
         )}
-        {run.state === "failed" && (
+        {run.state === "failed" && run.stopped_at && (
           <p className="text-xs text-muted-foreground">
             {run.detail} {said && `${said} so far.`}
           </p>

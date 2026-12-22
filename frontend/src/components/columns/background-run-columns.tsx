@@ -19,11 +19,10 @@ export function runResult(run: BackgroundRun): string {
   if (run.state === "running" && run.total === null) return "Reading the file…"
   if (isRunActive(run)) {
     const failed = run.counts.failed ?? 0
-    return failed
-      ? `${progressText(run)}, ${failed.toLocaleString()} failed`
-      : progressText(run)
+    const at = `${run.checking ? "Checking " : ""}${progressText(run)}`
+    return failed ? `${at}, ${failed.toLocaleString()} failed` : at
   }
-  if (run.state === "failed") return run.stopped_at
+  if (run.state === "failed") return run.stopped_at || run.detail
   if (run.state === "cancelled") return `${progressText(run)} rows done`
   return tally(run.counts, run.dry_run) || "Nothing to do"
 }

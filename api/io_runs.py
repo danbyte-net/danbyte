@@ -36,10 +36,13 @@ def _tally(counts: dict, words) -> str:
 
 
 def start_import(request, tenant, handler, source, rows, *, stop, done=0, filename="",
-                 dry_run=False):
+                 dry_run=False, only_if_valid=False):
     """``rows`` is the read :class:`RowStore`, or ``None`` when the file was
     too large to read in the request: the run then keeps it as it came."""
     params = {"dry_run": dry_run, "format": source.fmt}
+    if only_if_valid and not dry_run:
+        # Look at every row first; `start` is where the import then begins.
+        params.update(only_if_valid=True, checking=True, start=done)
     if rows is None:
         source.fh.seek(0)
         chunks = iter(lambda: source.fh.read(1 << 20), b"")
@@ -54,6 +57,12 @@ def start_import(request, tenant, handler, source, rows, *, stop, done=0, filena
         object_type=handler.slug, params=params, total=total, done=done,
         input_name=filename or f"{handler.slug}.{source.fmt}", chunks=chunks,
     )
+
+
+def is_check(run) -> bool:
+    """Whether the run writes nothing now: a check, or the check that comes
+    before an import that wants every row to be fine."""
+    return bool(run.params.get("dry_run") or run.params.get("checking"))
 
 
 class ImportRun(Handler):
@@ -101,7 +110,7 @@ class ImportRun(Handler):
             raise Stop("This object type isn't importable.")
         try:
             importer = RowImporter(request, tenant, handler, model, run.object_type,
-                                   dry_run=bool(run.params.get("dry_run")))
+                                   dry_run=is_check(run))
         except Refused as exc:
             raise Stop(str(exc)) from None
         out = importer.batch(opened, run.done, limit=limit or BATCH_ROWS)
@@ -113,7 +122,12 @@ class ImportRun(Handler):
             RunIssue(run=run, number=e["row"], message=e["error"], data=opened[e["row"] - 1])
             for e in out.errors)
         last = run.done >= len(opened)
-        if last and not run.params.get("dry_run") and (
+        if last and run.params.get("checking") and not run.counts["failed"]:
+            run.params["checking"] = False
+            run.done = run.params["start"]
+            run.counts = {}
+            return False
+        if last and not is_check(run) and (
                 run.counts.get("created") or run.counts.get("updated")):
             # The rules about connections judge the rows that came in.
             from compliance.runs import request_run
@@ -121,8 +135,18 @@ class ImportRun(Handler):
             transaction.on_commit(lambda: request_run(tenant.pk))
         return last
 
+    def verdict(self, run):
+        if run.params.get("checking"):
+            failed = run.counts["failed"]
+            return run.FAILED, (
+                f"Nothing was imported: {failed:,} of {run.total - run.params['start']:,} rows "
+                f"{'has an error' if failed == 1 else 'have errors'}.")
+        return run.DONE, ""
+
     def notice(self, run):
-        dry = run.params.get("dry_run")
+        if run.state == run.FAILED and run.done >= (run.total or 0):
+            return f"{run.title}: nothing imported", run.detail
+        dry = is_check(run)
         words = (("created", "new" if dry else "created"),
                  ("updated", "to update" if dry else "updated"), ("failed", "failed"))
         tally = _tally(run.counts, words) or "no rows"

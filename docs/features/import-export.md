@@ -58,6 +58,12 @@ done, and **Integrations → Import** lists your recent imports and exports.
 - **Files** are kept for 7 days, the entry in the list for 90. Only you and the
   tenant's administrators can see a run, download its files or cancel it.
 
+**Only if every row is fine** checks all rows first and imports nothing when one
+of them has an error. It is a check followed by an import, not one big
+transaction: a row can still fail if something changes in between, and then the
+others stay imported. A row that refers to another new row of the same file
+fails the check, because the check saves nothing.
+
 Background runs need the job queue (Redis and a worker). Without it, files of up
 to 200 rows still work and larger ones are refused before anything is saved.
 
@@ -273,7 +279,7 @@ sw-01,xe-0/1/0,10gbase-x-sfpp,,,,,ae1
 it answers:
 
 ```json
-{"total": 5000, "created": 3397, "updated": 0, "errors": [], "dry_run": false,
+{"total": 5000, "created": 3397, "updated": 0, "errors": [], "imported": true, "dry_run": false,
  "preview": [], "not_processed": 1603, "continue_from": 3398}
 ```
 
@@ -289,6 +295,7 @@ large file was not read to its end.
 | `dry_run` | Check only. `preview` then lists each row's action and changes. |
 | `start_row` | First row to import, counted from 1. |
 | `limit` | Stop after this many rows. |
+| `only_if_valid` | Check every row first; with an error nothing is imported and `imported` is `false`. |
 | `background` | Hand a file of more than 200 rows to a background run: the answer is `202` with a `run`. A smaller file is answered directly. `503` when there is no job queue. |
 | `filename` | Named in the change log and in the list of runs. |
 

@@ -109,6 +109,10 @@ class Handler:
         """Do it all in one go. Call ``beat(done)`` often."""
         raise NotImplementedError
 
+    def verdict(self, run) -> tuple[str, str]:
+        """``(state, detail)`` of a run whose work is through."""
+        return BackgroundRun.DONE, ""
+
     def issues_file(self, run):
         """``(file, extension)`` with the units that failed and why."""
         raise NotImplementedError
@@ -372,7 +376,8 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
             if not careful:
                 run.attempts = 0
             run.save(update_fields=[
-                "done", "counts", "total", "heartbeat_at", "attempts", "updated_at"])
+                "done", "counts", "total", "params", "heartbeat_at", "attempts",
+                "updated_at"])
     except DatabaseError as exc:
         if is_lock_conflict(exc):
             raise Busy from exc
@@ -455,8 +460,10 @@ def _end(run_id, holder, state, detail="") -> None:
                .filter(pk=run_id, holder=holder, state=BackgroundRun.RUNNING).first())
         if run is None:
             return
-        _close(run, state, detail)
         handler = HANDLERS.get(run.kind)
+        if state == BackgroundRun.DONE:
+            state, detail = handler.verdict(run)
+        _close(run, state, detail)
         if state != BackgroundRun.CANCELLED and run.user is not None and handler is not None:
             title, body = handler.notice(run)
             Notification.push([run.user], kind="background_run", title=title, body=body,
@@ -465,7 +472,10 @@ def _end(run_id, holder, state, detail="") -> None:
 
 
 def stopped_at(run) -> str:
-    """ "Stopped at row 3,398" - the first unit that was not done."""
+    """ "Stopped at row 3,398" - the first unit that was not done. Empty when
+    all of them were looked at: ``detail`` then says what came of it."""
+    if run.total is not None and run.done >= run.total:
+        return ""
     unit = HANDLERS[run.kind].unit if run.kind in HANDLERS else "row"
     return f"Stopped at {unit} {run.done + 1:,}"
 
