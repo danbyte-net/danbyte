@@ -122,6 +122,10 @@ def run_netbox_import(run_id: str) -> None:
         run.secrets = {}  # a migration credential must not outlive the migration
         run.finished_at = timezone.now()
         run.save()
+    if run.status == "success" and not run.dry_run:
+        from compliance.runs import request_run
+
+        request_run(run.tenant_id)
 
 
 def enqueue_netbox_import(tenant, url, token, *, dry_run, update_existing,

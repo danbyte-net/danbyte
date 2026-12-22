@@ -10184,6 +10184,7 @@ class PowerFeed(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     TYPE_CHOICES = [("primary", "Primary"), ("redundant", "Redundant")]
     SUPPLY_CHOICES = [("ac", "AC"), ("dc", "DC")]
     PHASE_CHOICES = [("single", "Single phase"), ("three", "Three phase")]
+    SIDE_CHOICES = [("A", "A"), ("B", "B")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
@@ -10205,6 +10206,12 @@ class PowerFeed(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     supply = models.CharField(max_length=4, choices=SUPPLY_CHOICES, default="ac")
     phase = models.CharField(
         max_length=8, choices=PHASE_CHOICES, default="single"
+    )
+    # Which half of a redundant supply it belongs to. Not an outlet's feed leg,
+    # which is the phase.
+    side = models.CharField(
+        max_length=1, choices=SIDE_CHOICES, blank=True, default="", db_default="",
+        help_text="The A or B side of a redundant supply. Blank = not recorded.",
     )
     voltage = models.IntegerField(null=True, blank=True, help_text="Volts.")
     amperage = models.PositiveIntegerField(null=True, blank=True, help_text="Amps.")

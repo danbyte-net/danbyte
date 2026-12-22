@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 
 import type {
+  ComplianceConnectionResult,
   ComplianceOffender,
   CompliancePackRule,
   ComplianceRule,
@@ -105,6 +106,7 @@ export function RuleResult({
     | "error"
     | "not_checked"
     | "judged"
+    | "unknown"
   >
   enabled?: boolean
 }) {
@@ -129,12 +131,22 @@ export function RuleResult({
       First {rule.judged.toLocaleString()} checked
     </span>
   )
-  if (rule.violations === 0)
-    return short
-      ? part
-        ? note && short
-        : short
-      : badge && <Badge variant="success">OK</Badge>
+  // Too little is documented to say: neither OK nor a failure.
+  const unknown = !!rule.unknown && (
+    <Link
+      to="/compliance-rules/$id"
+      params={{ id: rule.id }}
+      search={{ tab: "results", state: "unknown" } as never}
+      className="rounded-[5px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <Badge variant="outline">{rule.unknown.toLocaleString()} unknown</Badge>
+    </Link>
+  )
+  if (rule.violations === 0) {
+    if (unknown) return badge && unknown
+    if (short) return note && short
+    return badge && <Badge variant="success">OK</Badge>
+  }
   const open = rule.open ?? rule.violations
   const triaged = rule.violations - open
   const multi = (rule.object_types?.length ?? 1) > 1
@@ -170,6 +182,7 @@ export function RuleResult({
           {triaged.toLocaleString()} triaged
         </Link>
       )}
+      {note && unknown}
       {note && short}
     </span>
   )
@@ -269,7 +282,9 @@ function PackRuleResult({ rule: r }: { rule: CompliancePackRule }) {
     return (
       <span className="inline-flex items-center gap-2">
         <Badge variant="secondary">Update</Badge>
-        <span className={muted}>{parts.join(" · ")}</span>
+        <span className={`${muted} whitespace-normal`}>
+          {parts.join(" · ")}
+        </span>
       </span>
     )
   }
@@ -296,6 +311,9 @@ function PackRuleResult({ rule: r }: { rule: CompliancePackRule }) {
           ? countOf(r.object_types[0], scope)
           : `${scope.toLocaleString()} objects`}
       </span>
+      {!!r.unknown && (
+        <span className={muted}>· {r.unknown.toLocaleString()} unknown</span>
+      )}
       {r.state === "removed" && <span className={muted}>· Deleted before</span>}
     </span>
   )
@@ -568,6 +586,46 @@ export function ruleColumns({
         <span className="text-[12px] text-muted-foreground">
           {ruleSummary(row.original)}
         </span>
+      ),
+    },
+  ]
+}
+
+// ─── Connection results ──────────────────────────────────────────────────────
+
+/** What a connection rule found, one row per object of one state. */
+export function connectionResultColumns(): ColumnDef<ComplianceConnectionResult>[] {
+  return [
+    {
+      id: "object",
+      accessorKey: "object_repr",
+      header: "Object",
+      cell: ({ row: { original: r } }) => (
+        <ObjectLink
+          objectType={r.object_type}
+          id={r.object_id}
+          label={r.object_repr}
+        />
+      ),
+    },
+    {
+      id: "result",
+      accessorKey: "detail",
+      header: "Result",
+      cell: ({ row: { original: r } }) => (
+        <ViolationDetail
+          detail={r.detail}
+          link={r.link}
+          className="text-muted-foreground"
+        />
+      ),
+    },
+    {
+      id: "site",
+      accessorKey: "site_name",
+      header: "Site",
+      cell: ({ row: { original: r } }) => (
+        <span className="text-muted-foreground">{r.site_name || "-"}</span>
       ),
     },
   ]

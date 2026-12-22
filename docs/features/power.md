@@ -52,6 +52,7 @@ specific rack.
 | **Phase** | single-phase or three-phase. |
 | **Voltage** | the supply voltage (volts). |
 | **Amperage** | the rated current (amps). |
+| **Side** | A or B, the half of a redundant supply the feed belongs to. Optional; the [power on two feeds](compliance.md#power-feeds) rule reads it. It is not an outlet's feed leg, which is the phase. |
 | **Max utilization** | a percentage ceiling - the most of this feed you plan to draw. |
 
 ### Open a feed or a panel
@@ -122,7 +123,7 @@ are untouched, and tags are added or removed rather than replaced.
 
 | List | Bulk-editable fields |
 |---|---|
-| Power feeds | status, type, supply, phase, voltage, amperage, max utilization, power panel, rack, tags |
+| Power feeds | status, type, supply, phase, side, voltage, amperage, max utilization, power panel, rack, tags |
 | Power panels | site, location, tags |
 
 Each value is checked as the edit form checks it. One bad value, or a move

@@ -32,6 +32,11 @@ const SUPPLIES = [
   { value: "ac", label: "AC" },
   { value: "dc", label: "DC" },
 ]
+const SIDES = [
+  { value: "A", label: "A" },
+  { value: "B", label: "B" },
+  { value: "none", label: "Not recorded" },
+]
 const PHASES = [
   { value: "single", label: "Single phase" },
   { value: "three", label: "Three phase" },
@@ -78,6 +83,13 @@ export function PowerFeedBulkBar({
     { key: "type", label: "Type", kind: "options", options: TYPES },
     { key: "supply", label: "Supply", kind: "options", options: SUPPLIES },
     { key: "phase", label: "Phase", kind: "options", options: PHASES },
+    {
+      key: "side",
+      label: "Side",
+      kind: "options",
+      options: SIDES,
+      expand: (v) => ({ side: v === "none" ? "" : v }),
+    },
     { key: "voltage", label: "Voltage", kind: "int" },
     { key: "amperage", label: "Amperage", kind: "int" },
     { key: "max_utilization", label: "Max utilization", kind: "int" },

@@ -425,6 +425,7 @@ GENERIC_LINK_SCOPING: dict[str, str] = {
     "monitoring.slamember": "the SLA viewsets keep members the caller may view (_visible_keys)",
     "api.imageattachment": "served only nested under its parent's own detail endpoint",
     "api.searchentry": "search re-checks every hit with rbac.restrict_queryset",
+    "compliance.complianceresult": "a rule's results list the objects the caller may view",
     "compliance.compliancetriage": "written by the triage endpoint, which checks each object",
     "monitoring.monitoringenginebinding": "binding endpoint checks the bound object's scope",
     "monitoring.snmpprofilebinding": "binding endpoint checks the target's scope",

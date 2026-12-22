@@ -41,7 +41,11 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import type { SelectOption } from "@/components/forms"
-import { ExpressionBuilder, MAX_GROUPS } from "@/components/filter-expression"
+import {
+  ExpressionBuilder,
+  MAX_GROUPS,
+  RefPills,
+} from "@/components/filter-expression"
 import type { FieldSpec } from "@/components/filter-expression"
 import {
   OBJECT_TYPE_LABEL,
@@ -65,7 +69,22 @@ const CHECKS: { value: ComplianceCheck; label: string }[] = [
   { value: "coverage", label: "Support coverage" },
   { value: "software_target", label: "Software target" },
   { value: "vulnerabilities", label: "Known vulnerabilities" },
+  { value: "uplinks", label: "Uplinks" },
+  { value: "power_feeds", label: "Power on two feeds" },
+  { value: "single_point", label: "Single point of failure" },
 ]
+/** The checks on connections judge one type each; picking one sets it. */
+const CHECK_TYPE: Partial<Record<ComplianceCheck, string>> = {
+  uplinks: "device",
+  power_feeds: "device",
+  single_point: "site",
+}
+const DEVICE_ROLES = {
+  model: "devicerole",
+  api: "/api/device-roles/",
+  badge: "color" as const,
+  noun: "device role",
+}
 // The single-field checks from before conditions: offered only on a rule
 // that already uses one, with Convert to conditions.
 const LEGACY_CHECKS: { value: ComplianceCheck; label: string }[] = [
@@ -82,13 +101,15 @@ const LEGACY = new Set(LEGACY_CHECKS.map((c) => c.value))
 // device's.
 const PLATFORM_TYPES = new Set(["device", "virtualmachine"])
 export const suits = (check: ComplianceCheck, types: string[]) =>
-  check === "eol_status" ||
-  check === "software_target" ||
-  check === "vulnerabilities"
-    ? types.every((t) => PLATFORM_TYPES.has(t))
-    : check === "coverage"
-      ? types.every((t) => t === "device")
-      : true
+  CHECK_TYPE[check] !== undefined
+    ? types.length === 1 && types[0] === CHECK_TYPE[check]
+    : check === "eol_status" ||
+        check === "software_target" ||
+        check === "vulnerabilities"
+      ? types.every((t) => PLATFORM_TYPES.has(t))
+      : check === "coverage"
+        ? types.every((t) => t === "device")
+        : true
 
 const EOL_FAIL_ON: SelectOption[] = [
   { value: "eol", label: "End of life" },
@@ -246,6 +267,11 @@ export function ComplianceRuleForm({
   const [cvssMin, setCvssMin] = useState<string>(
     rule?.cvss_min != null ? String(Number(rule.cvss_min)) : "9"
   )
+  const [minCount, setMinCount] = useState(String(rule?.min_count ?? 2))
+  const [uplinkRoles, setUplinkRoles] = useState<string[]>(
+    rule?.uplink_roles ?? []
+  )
+  const [countMembers, setCountMembers] = useState(rule?.count_members ?? false)
   const {
     fieldErrors,
     handleApiError,
@@ -332,6 +358,9 @@ export function ComplianceRuleForm({
     include_software:
       check === "eol_status" && eolFailOn !== "unknown" && includeSoftware,
     ...vulnFields(check, vulnFailOn, cvssMin),
+    min_count: check === "uplinks" ? Number(minCount) || null : null,
+    uplink_roles: check === "uplinks" ? uplinkRoles : [],
+    count_members: check === "uplinks" && countMembers,
   }
 
   const save = useMutation({
@@ -369,7 +398,12 @@ export function ComplianceRuleForm({
         toast.error("Fix the marked conditions.")
         return
       }
-      if (b && ("vuln_fail_on" in b || "cvss_min" in b)) {
+      if (
+        b &&
+        ["vuln_fail_on", "cvss_min", "min_count", "uplink_roles"].some(
+          (k) => k in b
+        )
+      ) {
         const msg = handleApiError(err)
         if (msg) toast.error(msg)
         return
@@ -380,7 +414,7 @@ export function ComplianceRuleForm({
 
   const legacyRule = LEGACY.has(check)
   const checkOptions = [
-    ...CHECKS.filter((c) => suits(c.value, types)),
+    ...CHECKS.filter((c) => CHECK_TYPE[c.value] || suits(c.value, types)),
     ...(legacyRule ? LEGACY_CHECKS.filter((c) => c.value === check) : []),
   ]
 
@@ -563,7 +597,24 @@ export function ComplianceRuleForm({
             label="Check"
             required
             value={check}
-            onChange={(v) => setCheck((v as ComplianceCheck) ?? "expression")}
+            onChange={(v) => {
+              const next = (v as ComplianceCheck) ?? "expression"
+              setCheck(next)
+              const only = CHECK_TYPE[next]
+              if (only && !suits(next, types)) setTypes([only])
+              // Which devices need uplinks is nearly always a role.
+              if (next === "uplinks" && scope.items.length === 0)
+                setScope(
+                  andWith(scope, {
+                    kind: "rule",
+                    id: treeId(),
+                    field: "role",
+                    cmp: "in",
+                    value: "",
+                    values: [],
+                  })
+                )
+            }}
             options={checkOptions}
           />
           {legacyRule && (
@@ -663,6 +714,41 @@ export function ComplianceRuleForm({
             hint="The device's support and warranty coverage"
           />
         )}
+        {check === "uplinks" && (
+          <>
+            <div className="grid gap-3 @md:grid-cols-[10rem_1fr]">
+              <FormText
+                label="At least"
+                required
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                value={minCount}
+                onChange={setMinCount}
+                error={fieldErrors.min_count}
+              />
+              <Field
+                label="Different devices with role"
+                required
+                group
+                error={fieldErrors.uplink_roles}
+              >
+                <RefPills
+                  source={DEVICE_ROLES}
+                  values={uplinkRoles}
+                  onChange={setUplinkRoles}
+                  refs={rule?.refs}
+                />
+              </Field>
+            </div>
+            <FormCheckbox
+              label="Count stack members separately"
+              checked={countMembers}
+              onChange={setCountMembers}
+            />
+          </>
+        )}
         {check === "software_target" && (
           <FormCheckbox
             label="Fail without a version"
@@ -736,7 +822,9 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
   const [showSample, setShowSample] = useState(false)
   const ready =
     (body.object_types as string[]).length > 0 &&
-    (body.check_type !== "expression" || body.condition !== null)
+    (body.check_type !== "expression" || body.condition !== null) &&
+    (body.check_type !== "uplinks" ||
+      (body.uplink_roles as string[]).length > 0)
   const q = useQuery({
     queryKey: ["compliance-preview", debounced],
     queryFn: () =>
@@ -761,7 +849,11 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
           Preview
         </span>
         {!ready ? (
-          <span className="text-muted-foreground">Add a condition.</span>
+          <span className="text-muted-foreground">
+            {body.check_type === "uplinks"
+              ? "Pick a role."
+              : "Add a condition."}
+          </span>
         ) : q.isError ? (
           <span className="text-muted-foreground">
             Fix the rule to preview it.
@@ -782,6 +874,14 @@ function PreviewStrip({ body }: { body: Record<string, unknown> }) {
                     .map(([, r]) => r.failing.toLocaleString())
                     .join(" · ")}`}
             </span>
+            {byType.some(([, r]) => r.unknown) && (
+              <span className="whitespace-nowrap text-muted-foreground">
+                unknown{" "}
+                {byType
+                  .map(([, r]) => (r.unknown ?? 0).toLocaleString())
+                  .join(" · ")}
+              </span>
+            )}
             {byType.some(([, r]) => r.sample.length) && (
               <Button
                 type="button"

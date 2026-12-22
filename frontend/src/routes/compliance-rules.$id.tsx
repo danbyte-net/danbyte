@@ -37,7 +37,9 @@ import {
   isFailing,
 } from "@/components/columns/compliance-columns"
 import { DeleteRule } from "@/components/compliance/delete-rule-dialog"
+import { ConnectionResults } from "@/components/compliance/connection-results"
 import {
+  CONNECTION_CHECKS,
   OBJECT_TYPE_LABEL,
   SeverityBadge,
   ruleSummary,
@@ -92,6 +94,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
   // Fetched up front so the Results tab wears its count; the panel
   // reads the same query rather than running the engine a second time.
   const violations = useRuleViolations(r.id)
+  // A connection check is read from its last background run.
+  const connected = CONNECTION_CHECKS.has(r.check_type)
+  const judgedAt = connected
+    ? violations.data?.result?.checked_at
+    : violations.data?.evaluated_at
 
   return (
     <DetailShell
@@ -127,10 +134,11 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
           subtitle={
             <span className="text-xs text-muted-foreground">
               {r.object_type_label} · {ruleSummary(r)}
-              {violations.data?.evaluated_at && (
+              {judgedAt && (
                 <>
                   {" "}
-                  · evaluated <TimeCell iso={violations.data.evaluated_at} />
+                  · {connected ? "checked" : "evaluated"}{" "}
+                  <TimeCell iso={judgedAt} />
                 </>
               )}
             </span>
@@ -168,13 +176,22 @@ function Body({ rule: r }: { rule: ComplianceRule }) {
             <Markdown source={r.remediation} />
           </div>
         )}
-        <AffectedObjects
-          violations={violations}
-          ruleId={r.id}
-          ruleName={r.name}
-          objectTypes={r.object_types.length ? r.object_types : [r.object_type]}
-          enabled={r.enabled}
-        />
+        {connected ? (
+          <ConnectionResults
+            rule={r}
+            notChecked={violations.data?.result?.not_checked}
+          />
+        ) : (
+          <AffectedObjects
+            violations={violations}
+            ruleId={r.id}
+            ruleName={r.name}
+            objectTypes={
+              r.object_types.length ? r.object_types : [r.object_type]
+            }
+            enabled={r.enabled}
+          />
+        )}
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="compliance.compliancerule" objectId={r.id} />
@@ -243,8 +260,12 @@ function RuleOverview({
     },
   ]
 
-  const check: KvRow[] =
-    r.check_type === "expression"
+  const check: KvRow[] = CONNECTION_CHECKS.has(r.check_type)
+    ? [
+        { label: "Check type", value: r.check_type_display || r.check_type },
+        { label: "Must have", value: ruleSummary({ ...r, scope: null }) },
+      ]
+    : r.check_type === "expression"
       ? [
           { label: "Check type", value: r.check_type_display || r.check_type },
           {

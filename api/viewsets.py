@@ -10825,7 +10825,7 @@ class PowerFeedViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedView
     queryset = PowerFeed.objects.all().order_by(NATURAL_NAME)
     serializer_class = PowerFeedSerializer
     pagination_class = StandardPagination
-    bulk_str_fields = ("type", "supply", "phase")
+    bulk_str_fields = ("type", "supply", "phase", "side")
     bulk_int_fields = ("voltage", "amperage", "max_utilization")
     bulk_fk_fields = {"status_id": Status, "power_panel_id": PowerPanel, "rack_id": Rack}
     bulk_tags = True
@@ -10866,6 +10866,7 @@ class PowerFeedViewSet(SafeBulkDeleteMixin, ComponentBulkMixin, TenantScopedView
                 ("power_panel", "power_panel_id"),
                 ("rack", "rack_id"),
                 ("status", "status"),
+                ("side", "side"),
             ):
                 val = self.request.query_params.get(param)
                 if val:

@@ -28,7 +28,8 @@ from django.db import transaction
 
 from core.expressions import validate as validate_expression
 
-from .models import CompliancePack, ComplianceRule
+from .models import CONNECTION_CHECKS, CompliancePack, ComplianceRule
+from .runs import request_run
 
 # ─── building a rule's expressions ───────────────────────────────────────────
 
@@ -54,6 +55,11 @@ def _cmp(key, op, value):
 ACTIVE = {"kind": "slug", "field": "status", "cmp": "in", "slug": "active"}
 NO_LOOPBACKS = {"kind": "slug", "field": "address_roles", "cmp": "not_in",
                 "slug": "loopback", "optional": True}
+#: The roles an access switch and what it hangs off usually have.
+ACCESS_ROLES = ("access-switch", "access")
+UPLINK_ROLES = ("distribution-switch", "distribution", "core-switch", "core")
+_ACCESS = {"kind": "slug", "field": "role", "cmp": "in", "slug": ACCESS_ROLES,
+           "missing": "No access switch role"}
 #: A subnet hosts live in: no host route and no point-to-point link.
 _SUBNET = _cmp("point_to_point", "=", "false")
 #: Gear that has a serial number and an address of its own.
@@ -73,6 +79,9 @@ class PackRule:
     check_type: str = "expression"
     #: Parameters of a computed check (``eol_fail_on``, ...).
     params: dict = field(default_factory=dict)
+    #: Ticked when the pack is first shown. One that leans on how a network
+    #: is documented is offered unticked, and not as an update.
+    suggested: bool = True
 
     @property
     def spec(self) -> str:
@@ -213,6 +222,24 @@ DATA_QUALITY = Pack(
             f"Add a **Description**, a **Role** or a **VLAN**. {_BULK}",
             condition=_any(_set("description"), _set("prefix_role"), _set("vlan")),
         ),
+        PackRule(
+            "switch-uplinks", "Access switches have two uplinks", "warning",
+            ("device",), _all(ACTIVE, _ACCESS),
+            "Two different distribution or core switches, read from the cables. A stack "
+            "counts as one device.",
+            "Cable the switch to a second distribution switch, or document the cable that "
+            "is there.",
+            check_type="uplinks", params={"min_count": 2, "uplink_roles": UPLINK_ROLES},
+            suggested=False,
+        ),
+        PackRule(
+            "device-power", "Redundant power supplies are on two feeds", "warning",
+            ("device",), _all(ACTIVE, _cmp("dual_supply", "=", "true")),
+            "Active devices with two or more power supplies, followed through their PDUs "
+            "to the power feeds.",
+            "Move a supply to a PDU on the other feed, or document the power cables.",
+            check_type="power_feeds", suggested=False,
+        ),
     ),
 )
 
@@ -223,7 +250,8 @@ PACKS: dict[str, Pack] = {DATA_QUALITY.key: DATA_QUALITY}
 
 _PARAMS = {"eol_fail_on": "", "coverage_fail_on": "", "vuln_fail_on": "", "cvss_min": None,
            "include_software": False, "fail_on_unknown": False, "field": "", "pattern": "",
-           "tag": "", "cf_key": ""}
+           "tag": "", "cf_key": "", "min_count": None, "uplink_roles": [],
+           "count_members": False}
 
 #: The parts of a rule an update decides on one by one. A check and its
 #: parameters go together, and so do the types and the scope over them.
@@ -268,6 +296,17 @@ class Resolver:
             )
         return rows.filter(slug=slug).first()
 
+    def _slugs(self, ref, node, types) -> list[str]:
+        """The ids of the tenant's rows a node names, in the order given."""
+        slugs = node["slug"] if isinstance(node["slug"], tuple) else (node["slug"],)
+        found = []
+        for slug in slugs:
+            for t in types:
+                row = self._row(ref, slug, t)
+                if row is not None and str(row.pk) not in found:
+                    found.append(str(row.pk))
+        return found
+
     def _expr(self, node, types):
         if node is None:
             return None
@@ -277,15 +316,11 @@ class Resolver:
         if node["kind"] != "slug":
             return node
         ref = self.registry.of(types[0])[node["field"]].ref
-        found = []
-        for t in types:
-            row = self._row(ref, node["slug"], t)
-            if row is not None and str(row.pk) not in found:
-                found.append(str(row.pk))
+        found = self._slugs(ref, node, types)
         if not found:
             if node.get("optional"):
                 return None
-            raise CannotAdd(f"No {node['slug'].capitalize()} status")
+            raise CannotAdd(node.get("missing") or f"No {node['slug'].capitalize()} status")
         return {"kind": "cmp", "field": node["field"], "cmp": node["cmp"], "values": found}
 
     def values(self, spec: PackRule) -> dict:
@@ -293,6 +328,12 @@ class Resolver:
         no row the rule cannot do without."""
         types = list(spec.types)
         field_for = self.registry.field_for(types)
+        params = {**_PARAMS, **spec.params}
+        if params["uplink_roles"]:
+            params["uplink_roles"] = self._slugs(
+                "devicerole", {"slug": params["uplink_roles"]}, types)
+            if not params["uplink_roles"]:
+                raise CannotAdd("No distribution or core switch role")
         return {
             "name": spec.name, "description": spec.description,
             "remediation": spec.remediation, "severity": spec.severity,
@@ -300,7 +341,7 @@ class Resolver:
             "scope": validate_expression(self._expr(spec.scope, types), field_for),
             "check_type": spec.check_type,
             "condition": validate_expression(self._expr(spec.condition, types), field_for),
-            **_PARAMS, **spec.params,
+            **params,
         }
 
 
@@ -317,12 +358,17 @@ def _norm(value):
         return {**value, "values": sorted(value["values"])}
     if isinstance(value, str):
         return value.strip()
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return sorted(value)
     return value
 
 
 def _unit(source, fields) -> list:
-    get = source.get if isinstance(source, dict) else lambda f: getattr(source, f)
-    return [_norm(get(f)) for f in fields]
+    """The values of ``fields``. A field an older snapshot lacks had its
+    default then."""
+    if isinstance(source, dict):
+        return [_norm(source.get(f, _PARAMS.get(f))) for f in fields]
+    return [_norm(getattr(source, f)) for f in fields]
 
 
 def edited_units(rule) -> list[str]:
@@ -331,7 +377,7 @@ def edited_units(rule) -> list[str]:
     given = (rule.pack_state or {}).get("values") or {}
     return [
         label for _key, label, fields in UNITS
-        if all(f in given for f in fields) and _unit(rule, fields) != _unit(given, fields)
+        if fields[0] in given and _unit(rule, fields) != _unit(given, fields)
     ]
 
 
@@ -360,7 +406,7 @@ def pending(rule, spec: PackRule, resolver: Resolver) -> dict | None:
         want, have = _unit(new, fields), _unit(rule, fields)
         if want == have:
             continue
-        if all(f in given for f in fields):
+        if fields[0] in given:
             was = _unit(given, fields)
             if want == was:
                 continue  # edited here, and not what this update is about
@@ -427,7 +473,7 @@ def updates_in(found: list[Entry]) -> int:
     since they were added, or new in the pack. None for a pack not in use."""
     if all(e.state == "new" for e in found):
         return 0
-    return sum(1 for e in found if e.state == "new" or (
+    return sum(1 for e in found if (e.state == "new" and e.spec.suggested) or (
         e.update is not None and (e.update["take"] or e.update["keep"])))
 
 
@@ -437,6 +483,7 @@ def apply(tenant, pack: Pack, add: list[str], update: bool) -> dict:
     is an ordinary save, so the change log has it. Returns ``{"added": n,
     "updated": n, "kept": n, "skipped": [{key, reason}]}``."""
     resolver = Resolver(tenant)
+    connected = False
     result = {"added": 0, "updated": 0, "kept": 0, "skipped": []}
     with transaction.atomic():
         CompliancePack.objects.get_or_create(tenant=tenant, pack=pack.key)
@@ -465,6 +512,7 @@ def apply(tenant, pack: Pack, add: list[str], update: bool) -> dict:
                 tenant=tenant, pack=pack.key, pack_rule=spec.key,
                 pack_state={"spec": spec.spec, "values": values}, **values)
             result["added"] += 1
+            connected = connected or spec.check_type in CONNECTION_CHECKS
             if spec.key not in added:
                 added.append(spec.key)
         # Seen now, whether picked or left out. Rules from an older release
@@ -473,6 +521,8 @@ def apply(tenant, pack: Pack, add: list[str], update: bool) -> dict:
         if offered != record.offered or added != record.added:
             record.offered, record.added = offered, added
             record.save()
+    if connected or (update and result["updated"]):
+        request_run(tenant.pk)
     return result
 
 

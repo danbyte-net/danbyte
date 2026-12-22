@@ -131,7 +131,7 @@ export function ComplianceOverview({
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 lg:space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4 2xl:grid-cols-7">
         <Kpi
           label="Rules"
           value={t.rules}
@@ -150,9 +150,8 @@ export function ComplianceOverview({
           onClick={() => patch({ failing: failingOnly ? undefined : "1" })}
         />
         <Kpi
-          label="Objects in violation"
+          label="Failing objects"
           value={t.objects_in_violation}
-          badge={t.acknowledged + t.snoozed > 0 ? `${t.open} open` : undefined}
           onClick={() => violations({ state: "open" })}
         />
         {SEVERITIES.map((s) => (
@@ -179,6 +178,7 @@ export function ComplianceOverview({
           <CardDescription>
             Worst first
             {t.not_checked ? ` · ${t.not_checked} not checked` : ""}
+            {t.unknown ? ` · ${t.unknown} unknown` : ""}
           </CardDescription>
           <div className="col-span-full mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="relative w-full sm:w-64">
