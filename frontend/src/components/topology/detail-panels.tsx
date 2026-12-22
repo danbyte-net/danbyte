@@ -9,6 +9,7 @@ import type {
   TopoEdge,
   TopoNode,
   TopoProviderNetworkData,
+  TopoUnknownNeighborData,
 } from "@/lib/api"
 import { fmtKbps } from "@/lib/speed"
 import { useCableTypeLabel } from "@/lib/use-dcim-choices"
@@ -18,13 +19,19 @@ import { CheckStatusBadge } from "@/components/monitoring/status-badge"
 import { BarButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 import { PanelRow, PanelSection, PanelShell } from "@/components/map-panel"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { TruncatedText } from "@/components/ui/truncated-text"
+import { TimeCell } from "@/components/cells/time-ago"
+import { useMe } from "@/lib/use-me"
+import { kindCount } from "@/lib/neighbors"
 
 import { clusterCardOf } from "./clusters"
 import type { BundleMember } from "./edge-semantics"
 import type { GroupEdgeInfo, TopoGroupData } from "./group-node"
 import { sharedLag } from "./lag-bundles"
 import { isProviderNetwork } from "./provider-network-node"
+import { isUnknownNeighbor } from "./unknown-neighbor-node"
 
 // The panels the topology map opens over its canvas: one for a device, a
 // cable, a bundle of parallel cables, a site or location card, the line
@@ -71,6 +78,8 @@ interface NodePanelProps {
 export function NodePanel(props: NodePanelProps) {
   if (isProviderNetwork(props.data))
     return <ProviderNetworkPanel data={props.data} onClose={props.onClose} />
+  if (isUnknownNeighbor(props.data))
+    return <UnknownNeighborPanel data={props.data} onClose={props.onClose} />
   if (clusterCardOf(props.data))
     return (
       <ClusterCardPanel
@@ -361,6 +370,116 @@ export function CircuitPanel({ data: d, onClose, line }: EdgePanelProps) {
         </>
       )}
       {line && <PanelSection label="Line">{line}</PanelSection>}
+    </PanelShell>
+  )
+}
+
+/** Undocumented neighbours (#581): one box, or a switch's many. */
+export function UnknownNeighborPanel({
+  data: d,
+  onClose,
+}: {
+  data: TopoUnknownNeighborData
+  onClose: () => void
+}) {
+  const { canDo } = useMe()
+  const canAdd = canDo("device", "add")
+  const one = d.count > 1 ? null : d.neighbors[0]
+  const onOneSwitch =
+    new Set(d.neighbors.map((n) => n.device.id)).size === 1
+      ? d.neighbors[0].device
+      : null
+  const list = (
+    <OpenLink
+      to="/neighbours"
+      search={onOneSwitch ? { device: onOneSwitch.id } : {}}
+    >
+      Open neighbours
+    </OpenLink>
+  )
+  if (one)
+    return (
+      <PanelShell
+        label="Unknown neighbour"
+        title={d.name}
+        onClose={onClose}
+        footer={
+          <>
+            {canAdd && one.state === "unknown" && (
+              <OpenLink to="/devices/new" search={{ neighbour: one.id }}>
+                Add this device
+              </OpenLink>
+            )}
+            {list}
+          </>
+        }
+      >
+        {one.state === "ambiguous" && (
+          <PanelRow label="Device">
+            <Badge variant="warning">Several devices fit</Badge>
+          </PanelRow>
+        )}
+        <PanelRow label="Kind">{one.kind_label}</PanelRow>
+        {one.platform && <PanelRow label="Type">{one.platform}</PanelRow>}
+        {one.address && (
+          <PanelRow label="Address">
+            <span className="font-mono">{one.address}</span>
+          </PanelRow>
+        )}
+        {one.mac && (
+          <PanelRow label="MAC">
+            <span className="font-mono">{one.mac}</span>
+          </PanelRow>
+        )}
+        {one.vendor && <PanelRow label="Vendor">{one.vendor.name}</PanelRow>}
+        <PanelRow label="Last seen">
+          <TimeCell iso={one.last_seen} />
+        </PanelRow>
+        <PanelSection label="Seen on">
+          {d.neighbors.map((n) => (
+            <div key={n.id} className="py-0.5">
+              {n.device.name}{" "}
+              <span className="font-mono text-muted-foreground">
+                {n.port_name}
+                {n.remote_port && ` ↔ ${n.remote_port}`}
+              </span>
+            </div>
+          ))}
+        </PanelSection>
+      </PanelShell>
+    )
+  return (
+    <PanelShell
+      label="Unknown neighbours"
+      title={onOneSwitch?.name ?? d.name}
+      onClose={onClose}
+      footer={list}
+    >
+      <p className="text-[12px]">{d.kinds.map(kindCount).join(", ")}</p>
+      <PanelSection label="Ports">
+        <div className="divide-y divide-border">
+          {d.neighbors.map((n) => (
+            <div key={n.id} className="flex items-center gap-2 py-1">
+              <span className="shrink-0 font-mono text-muted-foreground">
+                {n.port_name}
+              </span>
+              <TruncatedText className="min-w-0 flex-1">
+                {n.label}
+              </TruncatedText>
+              {canAdd && n.state === "unknown" && (
+                <Link
+                  to="/devices/new"
+                  search={{ neighbour: n.id }}
+                  className="link shrink-0"
+                  aria-label={`Add ${n.label}`}
+                >
+                  Add
+                </Link>
+              )}
+            </div>
+          ))}
+        </div>
+      </PanelSection>
     </PanelShell>
   )
 }

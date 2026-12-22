@@ -22,6 +22,7 @@ export const OVERRIDE_KEYS = [
   "lag",
   "portname",
   "deps",
+  "unknown",
   "clusters",
   "levels",
   "device",
