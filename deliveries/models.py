@@ -17,6 +17,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from api.models import NumIdMixin
 from core.models import Tenant, TimestampedModel
@@ -227,3 +228,69 @@ class DeliveryNotice(models.Model):
             models.UniqueConstraint(fields=["delivery", "user"], name="uniq_delivery_notice"),
         ]
         indexes = [models.Index(fields=["user", "seen_at"])]
+
+
+def FORGET_ADDRESS(collector, field, sub_objs, using):
+    """``on_delete`` for the account of somebody who was told: their name
+    stays, their address goes."""
+    collector.add_field_update(field, None, sub_objs)
+    collector.add_field_update(DeliveryEvent._meta.get_field("address"), "", sub_objs)
+
+
+class DeliveryEvent(models.Model):
+    """One thing that happened to a delivery, written with it and never
+    edited (``deliveries.activity``). Being told is one row per recipient."""
+
+    class Kind(models.TextChoices):
+        MADE = "made", "Made"
+        SENT = "sent", "Sent"
+        CHANGED = "changed", "Changed"
+        CONFIRMED = "confirmed", "Confirmed"
+        REMOVED = "removed", "Taken out"
+        DECLINED = "declined", "Declined"
+        CANCELLED = "cancelled", "Cancelled"
+        CLOSED = "closed", "Closed"
+        LATE = "late", "Overdue"
+        TOLD = "told", "Told"
+
+    class Mail(models.TextChoices):
+        """What became of the mail to one recipient. Empty: not known, for
+        one from before this was kept."""
+
+        SENT = "sent", "Email sent"
+        FAILED = "failed", "Email failed"
+        NO_ADDRESS = "no_address", "Email not sent: no address"
+        TURNED_OFF = "turned_off", "Email not sent: turned off in their preferences"
+        NO_SERVER = "no_server", "Email not sent: no mail server is set up"
+
+    id = models.BigAutoField(primary_key=True)
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    at = models.DateTimeField(default=timezone.now)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )
+    #: The name as it was, for when the account is gone.
+    user_name = models.CharField(max_length=255, blank=True, default="")
+    #: What they wrote: a reason.
+    comment = models.TextField(blank=True, default="")
+    #: By kind: ``from``, ``to``, ``rows``, ``changes``, ``state``, ``due``;
+    #: for being told ``about``, the kind of event it was about.
+    data = models.JSONField(default=dict, blank=True)
+    # Being told: who, or a site's shared mailbox, and how.
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=FORGET_ADDRESS, null=True, blank=True,
+        related_name="+",
+    )
+    recipient_name = models.CharField(max_length=255, blank=True, default="")
+    address = models.CharField(max_length=254, blank=True, default="")
+    bell = models.BooleanField(default=False)
+    mail = models.CharField(max_length=10, choices=Mail.choices, blank=True, default="")
+
+    class Meta:
+        ordering = ["-at", "-id"]
+        indexes = [models.Index(fields=["delivery", "-at"])]
+
+    def __str__(self) -> str:
+        return f"{self.delivery_id}: {self.kind}"

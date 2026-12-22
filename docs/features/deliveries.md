@@ -99,6 +99,37 @@ rows stay open and can be confirmed later. A row sent with its own status keeps
 it, with its serial number and asset tag. Once every row is delivered the
 delivery is *Delivered*; until then it is *Partly delivered*.
 
+## Activity
+
+The delivery's page lists its devices and parts, and under them **Activity**: what
+happened, latest first, with who did it and what they wrote.
+
+| Line | Says |
+|---|---|
+| Made, Sent | From where to where, and how much. |
+| Changed | The date, carrier, tracking, message or responsible person, before and after; rows added or taken out while it was being prepared. |
+| Told | Who got the bell, and what became of the email: sent, failed, or not sent because there is no address, they turned it off in their preferences, or no mail server is set up. |
+| Confirmed | What was received, missing or damaged, with the note on each row, and whether the delivery is complete. |
+| Taken out | A row moved elsewhere, fitted in a device or deleted by hand. |
+| Declined, Cancelled | The reason, and what went back. |
+| Overdue | Once, when both sides are told. |
+| Note | What somebody wrote with **Add note**. You can edit and delete your own. |
+
+Several of one kind within ten minutes are one line, which opens for each device
+or person. *Email sent* means the mail server took it; whether it reached the
+person is not known here.
+
+People at both sites see the activity. Devices and parts you may not view are
+counted, not named; people follow [whose names people see](../access/local-it.md#whose-names-they-see).
+An email address shows only to people who may view users, and the address of the
+shared mailbox to people who may view the site.
+
+A delivery from before 0.22.0-dev2 shows what was stored at the time: when it was
+made, sent, edited, confirmed and closed, and who was told. Whether emails went
+out was not kept, so nothing is said of it.
+
+The list of deliveries can show **Last activity**; turn it on under **Columns**.
+
 ## Cancel and decline
 
 **Cancel delivery** is for the sender, while nothing has been confirmed.
@@ -185,6 +216,7 @@ owner.
 |---|---|
 | `GET /api/deliveries/` | The list. `?state=`, `?open=true`, `?site=`, `?device=`, `?part=`, `?search=`. |
 | `GET /api/deliveries/{id}/` | One delivery, with `items` and `hidden` (rows the reader may not view). |
+| `GET /api/deliveries/{id}/activity/` | What happened, latest first: `kind`, `at`, `by`, `text`, `comment`, `rows` with `hidden`, `changes`, `told` (`name`, `bell`, `mail`) and `note` for a journal note. |
 | `PATCH /api/deliveries/{id}/` | `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. |
 | `DELETE /api/deliveries/{id}/` | One being prepared, or closed. |
 | `POST /api/deliveries/send/` | `destination_id`, `devices`, `parts`, and optionally `status_id` (or `keep_status: true`), `expected_on`, `carrier`, `tracking`, `note`, `responsible_id`. `dry_run: true` answers the preview only; `prepare: true` saves it unsent. `supplier` instead of a sending site records a delivery from outside: its rows are already planned at the destination. |
@@ -198,5 +230,5 @@ owner.
 
 A preview or send answers `rows` (`blocked`, `notes`), `blocked`, `from`, `to`,
 `status`, `told` (`people`, `mailbox`) and `checks_keep_running`. A refused
-send answers 400 with the same body. Deliveries have numbers, a journal and a
+send answers 400 with the same body. Deliveries have numbers, notes and a
 [change log](change-log.md), and every device and part moved has its own entry.

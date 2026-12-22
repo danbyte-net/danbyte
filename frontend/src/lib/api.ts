@@ -22823,6 +22823,8 @@ export interface Delivery {
     decline: boolean
     delete: boolean
   }
+  /** In the list only: the last thing somebody did to it. */
+  last_activity: { label: string; at: string; by: string | null } | null
   created_at: string
   updated_at: string
 }
@@ -22852,6 +22854,56 @@ export interface DeliveryDetail extends Delivery {
   /** Rows the reader may not view: counted, not named. */
   hidden: number
 }
+
+/** One line of what happened to a delivery (`…/activity/`), latest first. */
+export interface DeliveryActivity {
+  id: string
+  kind:
+    | "made"
+    | "sent"
+    | "changed"
+    | "confirmed"
+    | "removed"
+    | "declined"
+    | "cancelled"
+    | "closed"
+    | "late"
+    | "told"
+    | "note"
+  label: string
+  at: string
+  by: DeliveryActor | null
+  text: string
+  /** What they wrote: a reason, a row's note, a journal note. */
+  comment: string
+  rows: {
+    id: string
+    kind: "device" | "part"
+    name: string
+    state: DeliveryItemState | "added"
+    outcome: string
+    note: string
+    object_id: string | null
+  }[]
+  /** Rows the reader may not view: counted, not named. */
+  hidden: number
+  changes: { field: string; label: string; from: string; to: string }[]
+  told: {
+    person: DeliveryActor | null
+    name: string
+    /** Only for whoever may see it. */
+    address: string
+    bell: boolean
+    mail: "" | "sent" | "failed" | "no_address" | "turned_off" | "no_server"
+    mail_label: string
+  }[]
+  /** A mail to one of them failed. */
+  failed: boolean
+  due: string | null
+  note: { id: string; can_edit: boolean } | null
+}
+
+export type DeliveryActor = DeliveryPerson & { avatar?: UserAvatarInfo | null }
 
 /** "On the way from X, due 3 Jan" on a device or an Equipment row. */
 export interface DeliveryBadge {
