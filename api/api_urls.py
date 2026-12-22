@@ -843,6 +843,8 @@ urlpatterns = [
     path("outpost/", include("monitoring.outpost_urls")),
     # Background job queue admin (RQ introspection) - gated on jobs.manage.
     path("jobs/", include("jobs.api_urls")),
+    # Imports and exports that run in the background, and their files.
+    path("background-runs/", include("jobs.runs_urls")),
     path("backups/", include("backups.api_urls")),
     path("scripts/", include("scripting.api_urls")),
     path("agent/", include("agents.api_urls")),
