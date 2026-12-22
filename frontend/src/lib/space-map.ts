@@ -292,6 +292,36 @@ export function bandLines(
   return out
 }
 
+/** One name above the rows: a prefix, or neighbours too small for a name each. */
+export interface BandGroup extends LabelBand {
+  /** Its prefixes, in address order. */
+  members: LabelBand[]
+}
+
+/**
+ * The names of a map with too many prefixes to name each: the outermost ones,
+ * and neighbours of the same `kind` whose names don't fit one after the other
+ * under one name.
+ */
+export function bandGroups(
+  bands: readonly LabelBand[],
+  kind: (id: string) => string,
+  need: (id: string) => number,
+  width: number
+): BandGroup[] {
+  const outer = bands.filter((b) => b.depth === 0)
+  const out: (BandGroup & { small: boolean })[] = []
+  outer.forEach((b, i) => {
+    const small = need(b.id) > ((outer.at(i + 1)?.start ?? 1) - b.start) * width
+    const last = out.at(-1)
+    if (small && last?.small && kind(last.id) === kind(b.id)) {
+      last.members.push(b)
+      last.end = b.end
+    } else out.push({ ...b, members: [b], small })
+  })
+  return out
+}
+
 /** Where the labelled prefixes inside `root` sit, outermost first. */
 export function labelBands(
   root: string,

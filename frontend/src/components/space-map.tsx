@@ -24,6 +24,7 @@ import type {
   SpaceMapSpan,
 } from "@/lib/api"
 import {
+  bandGroups,
   bandLines,
   blockAt,
   cellActions,
@@ -36,7 +37,11 @@ import {
   runAt,
   supernetOf,
 } from "@/lib/space-map"
-import type { SpaceMapAction, SpaceMapCellKind } from "@/lib/space-map"
+import type {
+  BandGroup,
+  SpaceMapAction,
+  SpaceMapCellKind,
+} from "@/lib/space-map"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { cn, cssColor } from "@/lib/utils"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -204,8 +209,13 @@ export function SpaceMap({
     }),
     [data]
   )
-  /** The new-prefix form, with the site of the prefix the block is in. */
-  async function gotoCreatePrefix(cidr: string, holderId: string) {
+  /** The new-prefix form, with the site and role of the prefix the block is
+   * in. `roleId`: the role the map shows there, from further out if need be. */
+  async function gotoCreatePrefix(
+    cidr: string,
+    holderId: string,
+    roleId: string | null | undefined
+  ) {
     const holder = await qc
       .fetchQuery({
         queryKey: ["prefix", holderId],
@@ -213,6 +223,7 @@ export function SpaceMap({
         staleTime: 30_000,
       })
       .catch(() => null)
+    const role = roleId ?? holder?.role?.id
     nav({
       to: "/prefixes/new",
       search: {
@@ -220,6 +231,7 @@ export function SpaceMap({
         vrf: vrfId ?? undefined,
         site: holder?.site?.id,
         location: undefined,
+        ...(role ? { role } : {}),
         ...(returnTo ? { from: returnTo } : {}),
       },
     })
@@ -266,7 +278,6 @@ export function SpaceMap({
           <LabelBands
             root={data.root ?? current ?? rootCidr}
             marks={marks}
-            more={data.labels_more ?? 0}
             width={width}
             onZoom={(cidr) => zoomTo([...zoom, cidr])}
           />
@@ -333,7 +344,8 @@ export function SpaceMap({
                       void gotoCreatePrefix(
                         cell.cidr,
                         (cell.room && cell.prefix_id) ||
-                          (context?.id ?? prefixId)
+                          (context?.id ?? prefixId),
+                        cell.role ?? context?.role?.id
                       )
                     }
                     onCreateIp={() =>
@@ -1235,23 +1247,27 @@ function RolePills({ roles: all }: { roles: readonly PrefixRoleRef[] }) {
 const LABEL_H = 42
 /** Up to this many, every prefix is named above the rows. */
 const MAX_NAMED = 24
+/** Lines of names past that. */
+const MAX_LINES = 3
+/** Prefixes a group's menu lists; the rest are in the rows. */
+const MAX_LISTED = 12
 
 /**
- * The prefixes over the aligned rows, each once: a line in the role's colour,
- * grey without one, across the block it is, and its name under it. One inside
- * another is on a line below, over its own part; so is one whose name would
- * run into the next.
+ * The prefixes over the aligned rows: a line in the role's colour, grey without
+ * one, across the block each is, with its name under it. While there are few,
+ * all of them, one inside another on a line below. Past that only the
+ * outermost, small neighbours of one role under one name - the rows show the
+ * rest. A name always shows whole; one that would run into the next goes a
+ * line down.
  */
 function LabelBands({
   root,
   marks,
-  more,
   width,
   onZoom,
 }: {
   root: string
   marks: Marks
-  more: number
   width: number
   onZoom: (cidr: string) => void
 }) {
@@ -1269,46 +1285,65 @@ function LabelBands({
     }
   for (const p of plain)
     all[p.id] = { cidr: p.cidr, name: p.description || p.cidr, description: "" }
+
   const bands = labelBands(root, all)
-  if (!bands.length) return null
-  const need = (id: string) =>
+  if (!bands.length || !width) return null
+  const textWidth = (name: string, description: string, cidr = "") =>
     Math.min(
-      300,
+      320,
       16 +
-        Math.max(
-          (all[id].name.length + all[id].description.length + 1) * 7,
-          all[id].cidr.length * 6.8
-        )
+        Math.max((name.length + description.length + 1) * 7, cidr.length * 6.8)
     )
-  // Few enough to name them all; past that, a name shows where it fits.
-  const lines = bands.length <= MAX_NAMED ? bandLines(bands, need, width) : null
-  const line = (b: (typeof bands)[number]) => lines?.[b.id].line ?? b.depth
-  const depth = Math.max(...bands.map(line)) + 1
+  const need = (id: string) =>
+    textWidth(all[id].name, all[id].description, all[id].cidr)
+  const few = bands.length <= MAX_NAMED
+  const groups: BandGroup[] = few
+    ? bands.map((b) => ({ ...b, members: [b] }))
+    : bandGroups(bands, (id) => all[id].role?.id ?? "", need, width)
+  const text = (g: BandGroup) =>
+    g.members.length === 1
+      ? all[g.id]
+      : {
+          cidr: "",
+          name: all[g.id].role?.name ?? `${g.members.length} prefixes`,
+          description: all[g.id].role ? `${g.members.length} prefixes` : "",
+          role: all[g.id].role,
+        }
+  const lines = bandLines(
+    groups,
+    (id) => {
+      const t = text(groups.find((g) => g.id === id)!)
+      return textWidth(t.name, t.description, t.cidr)
+    },
+    width
+  )
+  // A full map keeps its names to a few lines; the rows show the rest.
+  const shown = few
+    ? groups
+    : groups.filter((g) => lines[g.id].line < MAX_LINES)
+  const depth = Math.max(...shown.map((g) => lines[g.id].line)) + 1
   return (
     <section aria-label="Prefixes">
       <div className="relative" style={{ height: depth * LABEL_H }}>
-        {bands.map((b, i) => {
-          const { cidr, name, description, role } = all[b.id]
-          const start = b.start * width
-          const block = (b.end - b.start) * width
-          const next = bands.slice(i + 1).find((o) => o.depth === b.depth)
-          // As wide as its block, or its name when that is wider - never on
-          // into the space after it.
-          const room = Math.min(
-            lines ? Infinity : ((next?.start ?? 1) - b.start) * width,
-            Math.max(block, need(b.id))
-          )
-          const fits = !!lines || room >= name.length * 7.5 + 4
-          const left = lines?.[b.id].left ?? start
-          const note = b.id in labels ? insideNote(labels[b.id]) : "Prefix"
+        {shown.map((g) => {
+          const { cidr, name, description, role } = text(g)
+          const { left, line } = lines[g.id]
+          // Moved in from the right edge: the name ends at its line.
+          const moved = left < g.start * width - 1
+          const one = g.members.length === 1
+          const note = !one
+            ? ""
+            : g.id in labels
+              ? insideNote(labels[g.id])
+              : "Prefix"
           return (
-            <DropdownMenu key={b.id}>
+            <DropdownMenu key={g.id}>
               <Tooltip disableHoverableContent>
                 <TooltipTrigger asChild>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      data-holder={b.id}
+                      data-holder={one ? g.id : undefined}
                       aria-label={[
                         cidr,
                         name === cidr ? "" : name,
@@ -1317,66 +1352,100 @@ function LabelBands({
                       ]
                         .filter(Boolean)
                         .join(", ")}
-                      className="absolute cursor-pointer overflow-hidden rounded-[2px] pt-1 text-left text-xs leading-4 whitespace-nowrap outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                      className={cn(
+                        "absolute cursor-pointer overflow-hidden rounded-[2px] pt-1 text-left text-xs leading-4 whitespace-nowrap outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring",
+                        moved && "text-right"
+                      )}
                       style={{
                         left,
-                        width: Math.max(6, (fits ? room : block) - 4),
-                        top: line(b) * LABEL_H,
+                        // As wide as its block, or its name when that is
+                        // wider - never on into the space after it.
+                        width:
+                          Math.max(
+                            (g.end - g.start) * width,
+                            textWidth(name, description, cidr)
+                          ) - 4,
+                        top: line * LABEL_H,
                         height: LABEL_H - 2,
                       }}
                     >
-                      <RoleLine
-                        role={role}
-                        style={{
-                          left: start - left,
-                          right: "auto",
-                          width: Math.max(3, block - 1),
-                        }}
-                      />
-                      {fits && (
-                        <>
-                          <span className="flex gap-2">
-                            <span className={cn(name === cidr && "font-mono")}>
-                              {name}
-                            </span>
-                            <span className="truncate text-muted-foreground">
-                              {description}
-                            </span>
-                          </span>
-                          {name !== cidr && room >= cidr.length * 6.8 + 4 && (
-                            <span className="block font-mono text-[11px] text-muted-foreground">
-                              {cidr}
-                            </span>
-                          )}
-                        </>
+                      {g.members.map((m) => (
+                        <RoleLine
+                          key={m.id}
+                          role={role}
+                          style={{
+                            left: m.start * width - left,
+                            right: "auto",
+                            width: Math.max(3, (m.end - m.start) * width - 1),
+                          }}
+                        />
+                      ))}
+                      <span
+                        className={cn("flex gap-2", moved && "justify-end")}
+                      >
+                        <span className={cn(name === cidr && "font-mono")}>
+                          {name}
+                        </span>
+                        <span className="truncate text-muted-foreground">
+                          {description}
+                        </span>
+                      </span>
+                      {cidr && name !== cidr && (
+                        <span className="block font-mono text-[11px] text-muted-foreground">
+                          {cidr}
+                        </span>
                       )}
                     </button>
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
                 <TooltipContent
                   variant="panel"
-                  className="flex-col items-start gap-1 whitespace-nowrap"
+                  className={cn(
+                    NO_FADE,
+                    "flex-col items-start gap-1 whitespace-nowrap"
+                  )}
                 >
-                  <span className="flex items-center gap-2">
-                    <span className="font-mono font-medium">{cidr}</span>
-                    {role && <RolePills roles={[role]} />}
-                  </span>
-                  {(role ? description : name !== cidr && name) && (
+                  {g.members.slice(0, MAX_LISTED).map((m) => (
+                    <span key={m.id} className="flex items-center gap-2">
+                      <span className="font-mono font-medium">
+                        {all[m.id].cidr}
+                      </span>
+                      {one && role && <RolePills roles={[role]} />}
+                      {!one && (
+                        <span className="max-w-60 truncate text-muted-foreground">
+                          {all[m.id].role
+                            ? all[m.id].description
+                            : all[m.id].name !== all[m.id].cidr &&
+                              all[m.id].name}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                  {g.members.length > MAX_LISTED && (
+                    <span className="text-muted-foreground">
+                      and {g.members.length - MAX_LISTED} more
+                    </span>
+                  )}
+                  {one && (role ? description : name !== cidr && name) && (
                     <span className="max-w-72 truncate">
                       {role ? description : name}
                     </span>
                   )}
-                  <span className="text-muted-foreground">{note}</span>
+                  {note && (
+                    <span className="text-muted-foreground">{note}</span>
+                  )}
                 </TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="start" className="w-max">
-                <DropdownMenuItem asChild>
-                  <Link to="/prefixes/$id" params={{ id: b.id }}>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                    <MenuLabel verb="Open" cidr={cidr} />
-                  </Link>
-                </DropdownMenuItem>
-                {isDescendable(cidr) && (
+                {g.members.slice(0, MAX_LISTED).map((m) => (
+                  <DropdownMenuItem key={m.id} asChild>
+                    <Link to="/prefixes/$id" params={{ id: m.id }}>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      <MenuLabel verb="Open" cidr={all[m.id].cidr} />
+                    </Link>
+                  </DropdownMenuItem>
+                ))}
+                {one && isDescendable(cidr) && (
                   <DropdownMenuItem onSelect={() => onZoom(cidr)}>
                     <ZoomIn className="h-3.5 w-3.5" />
                     <MenuLabel verb="Zoom into" cidr={cidr} />
@@ -1387,11 +1456,6 @@ function LabelBands({
           )
         })}
       </div>
-      {more > 0 && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          {more.toLocaleString()} more
-        </p>
-      )}
     </section>
   )
 }

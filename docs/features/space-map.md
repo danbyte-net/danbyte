@@ -53,7 +53,9 @@ A thin line runs along the top of everything in a prefix: in the colour of its
 - **Aligned** names each prefix once, above the rows, with its description and
   CIDR. One inside another - Management inside IT - sits on a line below, over
   its own part, and so does one whose name would run into the next. With more
-  than 24 prefixes on the map, only those with a role are named there.
+  than 24 prefixes on the map, only the outermost are named there, and small
+  neighbours with the same role share one name (*OT 7 prefixes*); point at it
+  for the list.
 - **Grid** names the role on the first chip of its block in each row.
 
 The roles on screen follow the legend. Without roles the map works the same,
@@ -92,7 +94,7 @@ Blocks too small to split further (IPv4 `/31`, IPv6 `/128`) have no
 **Zoom into …**.
 
 **New prefix …** opens the new-prefix form with that block pre-filled
-and the site and VRF of the smallest prefix containing it, so you
+and the site, role and VRF of the smallest prefix containing it, so you
 only confirm and save. Saving (or cancelling) brings you back to the map, zoomed
 where you were, with the new prefix drawn - so the next block is one click away.
 **Register an IP here** does the same.

@@ -18,6 +18,8 @@ export const Route = createFileRoute("/prefixes/new")({
     vrf: typeof s.vrf === "string" ? s.vrf : undefined,
     site: typeof s.site === "string" ? s.site : undefined,
     location: typeof s.location === "string" ? s.location : undefined,
+    // Optional, like clone: a child starts with the role of its parent.
+    ...(typeof s.role === "string" ? { role: s.role } : {}),
     ...(typeof s.clone === "string" ? { clone: s.clone } : {}),
     // Optional, like clone: the VLAN page's "Add prefix" seeds it - the same
     // spread trick, so existing Links needn't pass vlan: undefined.
@@ -34,7 +36,7 @@ export const Route = createFileRoute("/prefixes/new")({
 })
 
 function NewPrefixPage() {
-  const { cidr, vrf, site, location, vlan, clone, from, free } =
+  const { cidr, vrf, site, location, role, vlan, clone, from, free } =
     Route.useSearch()
   const nav = useNavigate()
   const goBack = useReturnTo(from)
@@ -66,6 +68,7 @@ function NewPrefixPage() {
             vrfId: vrf ?? null,
             siteId: site ?? null,
             locationId: location ?? null,
+            roleId: role ?? null,
             vlanId: vlan ?? null,
             freeBlock: free,
           }}

@@ -517,8 +517,8 @@ from .views import (
     _build_space_map,
     _get_active_tenant,
     _next_available_ips,
-    SPACE_MAP_MAX_NAMES,
     _space_map_next_row,
+    _space_map_plain,
     _subnet_details,
     reparent_ips_out_of_batch,
 )
@@ -1854,9 +1854,9 @@ class PrefixViewSet(
             "roles": roles,
             "labels": {k: {**labelled[k], **v} for k, v in facts.items()},
             "labels_more": len(labelled) - len(facts),
-            # The prefixes without a role, named beside the labels while there
-            # are few enough to name them all.
-            "plain": plain if len(plain) + len(facts) <= SPACE_MAP_MAX_NAMES else [],
+            # The prefixes without a role, named beside the labels: all of them
+            # while they are few, else only those in no other prefix here.
+            "plain": _space_map_plain(plain, label_nets, len(facts)),
             **_details(),
             "rows": rows,
             # The row a deeper=+1 request would add, or None.

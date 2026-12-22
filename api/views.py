@@ -419,6 +419,29 @@ def _space_map_run_row(net, prefixlen, *, tops, kids, ip_ints, ranges, hidden=fr
 SPACE_MAP_MAX_LABELS = 256
 #: Up to this many prefixes in all, those without a role are named too.
 SPACE_MAP_MAX_NAMES = 24
+#: The outermost ones it sends past that.
+SPACE_MAP_MAX_PLAIN = 256
+
+
+def _space_map_plain(plain, labels, named) -> list[dict]:
+    """Which of ``plain`` - the prefixes without a role, ``{id, cidr, ...}`` -
+    the map names beside ``named`` labels: all while they are few, else the
+    ones no other prefix on the map holds."""
+    import ipaddress
+
+    if len(plain) + named <= SPACE_MAP_MAX_NAMES:
+        return plain
+    rows = [(ipaddress.ip_network(p["cidr"]), p) for p in plain]
+    rows += [(net, None) for net in labels]
+    rows.sort(key=lambda r: (int(r[0].network_address), r[0].prefixlen))
+    out, end = [], -1
+    for net, row in rows:
+        if int(net.network_address) <= end:
+            continue
+        end = int(net.broadcast_address)
+        if row is not None:
+            out.append(row)
+    return out[:SPACE_MAP_MAX_PLAIN]
 
 
 def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):

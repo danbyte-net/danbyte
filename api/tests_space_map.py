@@ -605,7 +605,12 @@ class LabelTests(SpaceMapCase):
         self.assertNotIn(str(hidden.pk), str(data))
         for i in range(24):
             self._label(f"10.20.{50 + i // 8}.{i % 8 * 32}/27", None)
-        self.assertEqual(self._get(self.root)["plain"], [])
+        # Too many to name: the ones in no other prefix.
+        self._label("10.20.33.0/24", None)
+        plain = [p["cidr"] for p in self._get(self.root)["plain"]]
+        self.assertEqual(len(plain), 25)
+        self.assertIn("10.20.32.0/20", plain)
+        self.assertNotIn("10.20.33.0/24", plain)
 
     def test_a_deep_row_tells_a_prefix_from_what_it_blocks(self):
         self._label("10.20.4.0/27", None)

@@ -16,20 +16,15 @@ with it:
 | You start from… | The new prefix inherits… |
 |---|---|
 | The **Add prefix** button on the prefix list | Nothing - it starts as a top-level block. |
-| **More ▸ Add child prefix** on a prefix's detail page | The **site**, **VLAN**, and **VRF** of the parent prefix. |
-| A free slot in the **Children** tab, or a free chip in the [Space map](space-map.md) | The **site**, **VLAN**, and **VRF** of the smallest existing prefix that contains the new block. |
+| **More ▸ Add child prefix** on a prefix's detail page | The **site**, **role** and **VRF** of the parent prefix. |
+| A free row in the prefix list, an available chip in the [Space map](space-map.md), or **Add child** in a site's [address plan](#address-plan) | The **site**, **role** and **VRF** of the smallest existing prefix that contains the new block. |
 
-When inheritance applies, the form shows a small green chip confirming what's
-being carried over, so you can see at a glance where the values came from:
-
-> ✓ Inheriting **site + VLAN** from parent `10.0.10.0/24`
-
-Fill in the remaining fields - status, role, description, gateway, tags - and
-save.
+They are only filled in for you: change any of them before you save. A prefix
+inside Lab starts as Lab, and you can still make it Management.
 
 !!! tip "Let the children inherit"
     Building out a network under a parent? Use **Add child prefix** instead of
-    the global **Add prefix** button. You'll skip re-picking the site, VLAN, and
+    the global **Add prefix** button. You'll skip re-picking the site, role and
     VRF every time, and you won't accidentally split a block across the wrong
     VRF.
 

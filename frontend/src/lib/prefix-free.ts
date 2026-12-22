@@ -25,6 +25,8 @@ export interface FreeMark {
   prefixlen: number
   family: 4 | 6
   parentId: string
+  /** The parent's role: what a prefix made here starts with. */
+  roleId?: string
   /** "more" rows: how many blocks are not shown. */
   more?: number
   /** "more" rows: the rest can be fetched (else the row links to the map). */
@@ -153,8 +155,9 @@ export function layoutFreeRows(rows: NestedPrefix[], o: LayoutOpts): ListRow[] {
         kind: "more",
         cidr: p.cidr,
         prefixlen: 0,
-        family: (p.family ?? 4),
+        family: p.family ?? 4,
         parentId: p.id,
+        ...(p.role ? { roleId: p.role.id } : {}),
         more: total - shown,
         expandable:
           !o.expanded.has(p.id) && (fetched < total || shown < fetched),
@@ -255,6 +258,7 @@ export function createSearch(row: ListRow): {
   site: string | undefined
   location: undefined
   free: string
+  role?: string
 } {
   return {
     cidr: row.cidr,
@@ -262,5 +266,6 @@ export function createSearch(row: ListRow): {
     site: (row as Prefix).site?.id ?? undefined,
     location: undefined,
     free: row.cidr,
+    ...(row._free?.roleId ? { role: row._free.roleId } : {}),
   }
 }

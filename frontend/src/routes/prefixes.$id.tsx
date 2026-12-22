@@ -316,8 +316,9 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
                 search={{
                   cidr: undefined,
                   vrf: p.vrf?.id,
-                  site: undefined,
+                  site: p.site?.id,
                   location: undefined,
+                  ...(p.role ? { role: p.role.id } : {}),
                 }}
                 icon={<Plus className="h-3.5 w-3.5" />}
               >

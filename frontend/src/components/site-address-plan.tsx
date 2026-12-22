@@ -696,7 +696,8 @@ function AddChildDialog({
   const gapLen = gap ? Number(gap.split("/")[1]) : null
   const lengths = childLengths(parent, gapLen)
   const [length, setLength] = useState<number>(lengths[0])
-  const [roleId, setRoleId] = useState<string | null>(null)
+  // What goes in a prefix is mostly for the same thing.
+  const [roleId, setRoleId] = useState<string | null>(parent.role?.id ?? null)
   const [description, setDescription] = useState("")
   const [cidr, setCidr] = useState<string | null>(null)
 

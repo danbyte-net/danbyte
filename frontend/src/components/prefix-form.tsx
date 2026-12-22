@@ -47,6 +47,8 @@ export interface PrefixFormInitial {
   vrfId?: string | null
   siteId?: string | null
   locationId?: string | null
+  /** The role of the prefix it goes in. */
+  roleId?: string | null
   vlanId?: string | null
   /** A free block (from a free row's Create): the form offers its sizes,
    * each at the block's start. */
@@ -93,7 +95,9 @@ export function PrefixForm({
   const [statusId, setStatusId] = useState<string | null>(
     seed?.status?.id ?? null
   )
-  const [roleId, setRoleId] = useState<string | null>(seed?.role?.id ?? null)
+  const [roleId, setRoleId] = useState<string | null>(
+    seed?.role?.id ?? initial?.roleId ?? null
+  )
   const [vrfId, setVrfId] = useState<string | null>(
     seed?.vrf?.id ?? initial?.vrfId ?? null
   )

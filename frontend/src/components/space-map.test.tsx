@@ -406,7 +406,11 @@ describe("SpaceMap", () => {
     apiMock.mockImplementation((path) =>
       path.includes("space-map")
         ? maps(path)
-        : Promise.resolve({ id: "p18", site: { id: "north" } })
+        : Promise.resolve({
+            id: "p18",
+            site: { id: "north" },
+            role: { id: "lab" },
+          })
     )
     renderMap("10.196.192.0/18", { returnTo: "/prefixes/p18?tab=map" })
     openMenu(
@@ -421,6 +425,7 @@ describe("SpaceMap", () => {
         vrf: undefined,
         site: "north",
         location: undefined,
+        role: "lab",
         from: "/prefixes/p18?tab=map",
       },
     })

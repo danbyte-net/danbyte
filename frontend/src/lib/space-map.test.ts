@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { SpaceMapCell } from "@/lib/api"
 import {
+  bandGroups,
   bandLines,
   cellActions,
   cellKind,
@@ -398,5 +399,31 @@ describe("bandLines", () => {
   })
   it("keeps a name at the right edge on the map", () => {
     expect(at.last.left).toBe(900)
+  })
+})
+
+describe("bandGroups", () => {
+  const role: Record<string, string> = { a: "ot", b: "ot", c: "ot", d: "m" }
+  const bands = labelBands("10.0.0.0/18", {
+    big: { cidr: "10.0.0.0/19" },
+    in: { cidr: "10.0.1.0/24" },
+    a: { cidr: "10.0.32.0/24" },
+    b: { cidr: "10.0.33.0/24" },
+    c: { cidr: "10.0.34.0/24" },
+    d: { cidr: "10.0.35.0/24" },
+  })
+  const groups = bandGroups(
+    bands,
+    (id) => role[id] ?? "",
+    () => 100,
+    1000
+  )
+  it("names the outermost, and small neighbours of one role together", () => {
+    expect(groups.map((g) => g.members.map((m) => m.id))).toEqual([
+      ["big"],
+      ["a", "b", "c"],
+      ["d"],
+    ])
+    expect(groups[1].end).toBeCloseTo(35 / 64)
   })
 })
