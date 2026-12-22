@@ -216,10 +216,11 @@ def enqueue_deploy(target, device_ids, *, event="manual", attempt=1, retry_of=No
         attempt=attempt, retry_of=retry_of, object_type=object_type, dry_run=bool(dry_run),
     )
     try:
-        import django_rq
+        from jobs import followups
 
-        django_rq.get_queue("low").enqueue(
+        followups.enqueue(
             dispatch_deploy, str(target.id), [str(d) for d in device_ids],
+            kind="deploy", tenant_id=target.tenant_id,
             event=event, run_id=str(run.id), object_type=object_type, user_id=user_id,
             dry_run=bool(dry_run),
         )

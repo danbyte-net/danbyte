@@ -86,7 +86,8 @@ def _fire(instance, event: str) -> None:
         hook_ids = _listening(tenant_id, slug, event)
         if hook_ids:
             transaction.on_commit(_Delivery(
-                hook_ids, event, slug, str(getattr(instance, "pk", "")), _field_dict(instance)))
+                hook_ids, event, slug, str(getattr(instance, "pk", "")), _field_dict(instance),
+                str(tenant_id)))
     except Exception:  # noqa: BLE001 - never break the originating save
         logger.exception("webhook dispatch failed (%s)", event)
 
@@ -107,7 +108,8 @@ def import_finished(tenant_id, slug, object_id, data) -> None:
         hook_ids = _listening(tenant_id, slug, "import_finished")
         if hook_ids:
             transaction.on_commit(
-                _Delivery(hook_ids, "import_finished", slug, str(object_id), data))
+                _Delivery(hook_ids, "import_finished", slug, str(object_id), data,
+                          str(tenant_id)))
     except Exception:  # noqa: BLE001 - never break the import
         logger.exception("webhook dispatch failed (import_finished)")
 
@@ -136,15 +138,15 @@ def send_again(calls) -> None:
         _enqueue(*args)
 
 
-def _enqueue(hook_ids, event, slug, object_id, data) -> None:
+def _enqueue(hook_ids, event, slug, object_id, data, tenant_id="") -> None:
     """Queue one delivery per webhook. Runs after commit, so a failure here
     (a down Redis) is logged and never reaches the committed request."""
-    try:
-        import django_rq
+    from jobs import followups
 
-        queue = django_rq.get_queue("low")
+    try:
         for hook_id in hook_ids:
-            queue.enqueue(deliver_webhook, hook_id, event, slug, object_id, data)
+            followups.enqueue(deliver_webhook, hook_id, event, slug, object_id, data,
+                              kind="webhook", tenant_id=tenant_id)
     except Exception:  # noqa: BLE001
         logger.exception("webhook enqueue failed (%s)", event)
 
