@@ -34,10 +34,12 @@ so the interactive docs work on **airgapped** installs with no CDN access.
   it, or the tenant is deactivated - superusers included), every request with
   the token is refused with 401 `This API token's tenant is no longer
   available to its user.`; it never moves to another tenant. Restoring the
-  access makes the token work again, on the same tenant. Tick
+  access makes the token work again, on the same tenant. Pick
   **Read only** when creating one and every write is refused with 403 no
   matter what the owning user may do - the right choice for reporting,
-  inventory pulls, and AI assistants. Tokens are created and revoked from a
+  inventory pulls, and AI assistants.
+  With **Propose only** a write goes into a change set instead of live, answered
+  with `202` and `"proposed": true` ([how](../features/change-sets.md#propose-only)). Tokens are created and revoked from a
   signed-in session only: a request authenticated with a token can't create,
   list or revoke tokens. One user holds at most 25 unexpired tokens
   (`API_MAX_TOKENS_PER_USER`, see [Settings](settings.md#drf)); creating

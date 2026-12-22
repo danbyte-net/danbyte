@@ -75,7 +75,7 @@ class _Base(APITestCase):
                                             site=self.site, device_type=dtype, role=role)
 
     def ctx(self, writes=False):
-        return loop.context_for(self.user, self.tenant, writes=writes)
+        return loop.context_for(self.user, self.tenant, mode="full" if writes else "read")
 
     def _answer(self, streams, writes=False, question="which devices are at Aarhus?"):
         """Drive the loop with one canned model reply per turn."""

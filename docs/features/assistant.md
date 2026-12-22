@@ -121,9 +121,14 @@ deploys**: you review and deploy from the blueprint's page.
 - It **cannot change anything** unless *Agent access: allow writes* is on.
   With writes off it says so plainly. With writes on, a change follows your
   own permissions and lands in the change log with **Via: Assistant** and
-  your own name in the User column. There is no separate approval step: it
+  your own name in the User column. It
   asks first when it would be guessing, and otherwise makes the change you
   asked for. It can't save `•••` as a password or key.
+- Where assistants may only [propose](change-sets.md#propose-only), it puts its
+  changes in a change set, one per conversation, and answers *I've put this in
+  change set … for review* with the link. The card under the answer says
+  **proposed** and links there too. While you work in a change set it adds to that
+  one. Scripts and blueprints can't be proposed, so it shows you those to paste.
 - Every lookup is recorded on **Integrations → Agent access → Recent
   calls**, with the client shown as `chat`.
 - It stops after several rounds of looking things up, so a confused model

@@ -78,6 +78,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "sites_may_send",
             # a second person approves a change set
             "change_sets_need_approval",
+            "max_token_mode",
+            "max_script_mode",
+            "max_agent_mode",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",
