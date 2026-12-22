@@ -9,6 +9,7 @@ import {
   type DnsZone,
   type Paginated,
 } from "@/lib/api"
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import {
   FormFooter,
   FormSelect,
@@ -67,8 +68,9 @@ export function DnsRecordDialog({
 
   const zones = useQuery({
     queryKey: ["dns-zones", "picker"],
-    queryFn: () => api<Paginated<DnsZone>>("/api/dns-zones/?page_size=500"),
-    enabled: open && !zoneId && !isEdit,
+    queryFn: () =>
+      api<Paginated<DnsZone>>("/api/dns-zones/?picker=1&page_size=500"),
+    enabled: open && !isEdit,
   })
 
   const [zone, setZone] = useState("")
@@ -117,6 +119,10 @@ export function DnsRecordDialog({
     },
   })
 
+  const outside = useOnServer("dns")(
+    record?.connection ??
+      zones.data?.results.find((z) => z.id === zone)?.connection
+  )
   const valid = zone && name.trim() && data.trim()
 
   return (
@@ -143,7 +149,7 @@ export function DnsRecordDialog({
                 value: z.id,
                 label: z.name,
               }))}
-              error={fieldErrors.zone}
+              error={outside ?? fieldErrors.zone}
               searchPlaceholder="Search zones…"
               emptyText="No zones."
             />
@@ -180,9 +186,13 @@ export function DnsRecordDialog({
             placeholder="optional (zone default)"
             error={fieldErrors.ttl}
           />
+          {outside && (zoneId || isEdit) && (
+            <p className="text-xs text-destructive">{outside}</p>
+          )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
+            disabled={!!outside}
             submitLabel={isEdit ? "Save changes" : "Add record"}
           />
         </form>

@@ -1,3 +1,4 @@
+import { useOnServer } from "@/components/change-sets/on-a-server"
 import { useMemo, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -79,6 +80,7 @@ function DhcpReservationsPage() {
   const rows = query.data?.results ?? []
   const scopeLabel = scope ? rows[0]?.scope_display : undefined
 
+  const onServer = useOnServer("dhcp")
   const columns = useMemo(
     () =>
       buildDhcpReservationColumns<DhcpReservation>({
@@ -88,6 +90,7 @@ function DhcpReservationsPage() {
             ? {
                 onEdit: canChange ? setEditing : undefined,
                 onDelete: canDelete ? (r) => del.mutate(r) : undefined,
+                outside: (r) => onServer(r.connection),
                 deleteLabel: "Delete reservation",
               }
             : undefined,

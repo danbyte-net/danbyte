@@ -15,6 +15,7 @@ import type {
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -114,24 +115,28 @@ export function AddSensorButtons({
   if (!can) return null
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-7"
-        onClick={() => setAdding(true)}
-      >
-        <Plus className="h-3.5 w-3.5" />
-        Add sensor
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-7"
-        onClick={() => setDiscovering(true)}
-      >
-        <Radar className="h-3.5 w-3.5" />
-        Discover
-      </Button>
+      <OutsideGate type="prtg.prtgsensorprofile">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          onClick={() => setAdding(true)}
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add sensor
+        </Button>
+      </OutsideGate>
+      <OutsideGate type="prtg.prtgsensorprofile">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          onClick={() => setDiscovering(true)}
+        >
+          <Radar className="h-3.5 w-3.5" />
+          Discover
+        </Button>
+      </OutsideGate>
       {adding && (
         <AddSensorDialog
           target={target}

@@ -9,6 +9,7 @@ import type { SSHHostKey } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -192,13 +193,15 @@ export function SSHHostKeysPanel({
       description={`the key the ${hostNoun(hostField)} is expected to present on port 22, and what's observed`}
       actions={
         canManage ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setUploadOpen(true)}
-          >
-            <Upload className="h-3.5 w-3.5" /> Add host key
-          </Button>
+          <OutsideGate type="monitoring.sshhostkey">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setUploadOpen(true)}
+            >
+              <Upload className="h-3.5 w-3.5" /> Add host key
+            </Button>
+          </OutsideGate>
         ) : undefined
       }
     >

@@ -7,6 +7,7 @@ import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
 import { Badge } from "@/components/ui/badge"
@@ -110,9 +111,15 @@ export function DeviceCredentialsCard({
         <h3 className="text-sm font-semibold">Credentials</h3>
         <Badge variant="secondary">{rows.length}</Badge>
         {canAdd && (
-          <Button size="sm" className="ml-auto" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Add credential
-          </Button>
+          <OutsideGate type="monitoring.devicecredential">
+            <Button
+              size="sm"
+              className="ml-auto"
+              onClick={() => setAdding(true)}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add credential
+            </Button>
+          </OutsideGate>
         )}
       </div>
       {q.isLoading ? (
@@ -147,26 +154,30 @@ export function DeviceCredentialsCard({
                 {canReveal && c.secret_set && <RevealButton id={c.id} />}
                 {canChange && (
                   <IconTip label="Edit">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8"
-                      onClick={() => setEditing(c)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
+                    <OutsideGate type="monitoring.devicecredential">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        onClick={() => setEditing(c)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    </OutsideGate>
                   </IconTip>
                 )}
                 {canDelete && (
                   <IconTip label="Delete">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => setDeleting(c)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <OutsideGate type="monitoring.devicecredential">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => setDeleting(c)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </OutsideGate>
                   </IconTip>
                 )}
               </div>

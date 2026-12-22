@@ -15,7 +15,6 @@ import type {
   ContactRoleOption,
   Paginated,
 } from "@/lib/api"
-import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { SimpleTable } from "@/components/ui/simple-table"
@@ -296,18 +295,14 @@ export function ContactsPanel({
               ))}
             </SelectContent>
           </Select>
-          <OutsideSet what="Contacts on an object">
-            {(blocked) => (
-              <Button
-                type="button"
-                size="sm"
-                disabled={blocked || !contactId || add.isPending}
-                onClick={() => add.mutate()}
-              >
-                <Plus className="h-3.5 w-3.5" /> Attach
-              </Button>
-            )}
-          </OutsideSet>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!contactId || add.isPending}
+            onClick={() => add.mutate()}
+          >
+            <Plus className="h-3.5 w-3.5" /> Attach
+          </Button>
         </div>
       </div>
     </Section>

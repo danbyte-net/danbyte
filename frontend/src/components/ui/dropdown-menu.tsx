@@ -2,6 +2,8 @@ import * as React from "react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { NoFieldControl } from "@/components/ui/field-control"
+import { FormLinkGate } from "@/components/change-sets/form-link-gate"
+import { isFormPage } from "@/lib/change-set-request"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
@@ -76,7 +78,14 @@ function DropdownMenuItem({
   inset?: boolean
   variant?: "default" | "destructive"
 }) {
-  return (
+  const to =
+    props.asChild &&
+    React.isValidElement<{ to?: unknown }>(props.children) &&
+    typeof props.children.props.to === "string" &&
+    isFormPage(props.children.props.to)
+      ? props.children.props.to
+      : null
+  const item = (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
@@ -87,6 +96,13 @@ function DropdownMenuItem({
       )}
       {...props}
     />
+  )
+  return to ? (
+    <FormLinkGate to={to} className="flex [&>*]:w-full">
+      {item}
+    </FormLinkGate>
+  ) : (
+    item
   )
 }
 

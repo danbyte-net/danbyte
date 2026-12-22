@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router"
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import type { DeployRun } from "@/lib/api"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Section } from "@/components/ui/section"
@@ -87,10 +88,12 @@ export function DeviceDeployPanel({
     >
       <div className="space-y-3 rounded-lg border border-border p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => setOpen(true)}>
-            <Rocket className="size-4" />
-            Deploy
-          </Button>
+          <OutsideGate type="integrations.deployrun">
+            <Button onClick={() => setOpen(true)}>
+              <Rocket className="size-4" />
+              Deploy
+            </Button>
+          </OutsideGate>
           <Link to="/pipelines" className="link text-xs">
             Pipelines
           </Link>

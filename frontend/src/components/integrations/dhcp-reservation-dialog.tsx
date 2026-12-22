@@ -1,11 +1,19 @@
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Plus } from "lucide-react"
 
-import { api, type DhcpReservation, type DhcpScope } from "@/lib/api"
+import {
+  api,
+  type Paginated,
+  type DhcpReservation,
+  type DhcpScope,
+} from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
+import { useOnServer } from "@/components/change-sets/on-a-server"
+import { useWorkingSet } from "@/lib/change-set"
+import { allSites } from "@/lib/use-working-site"
 import {
   Dialog,
   DialogContent,
@@ -24,7 +32,7 @@ import { DhcpScopeDialog } from "@/components/integrations/dhcp-scope-dialog"
  * first - the row only exists once the server accepted it. Scope and IP are
  * fixed after creation (that's how Windows keys reservations). */
 export function DhcpReservationDialog({
-  scopes,
+  scopes: live,
   reservation,
   onOpenChange,
 }: {
@@ -34,6 +42,17 @@ export function DhcpReservationDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const qc = useQueryClient()
+  // In a change set: also the scopes it makes, which the page's list lacks.
+  const set = useWorkingSet()
+  const offered = useQuery({
+    queryKey: ["dhcp-scopes", "picker", set?.id],
+    queryFn: () =>
+      api<Paginated<DhcpScope>>(
+        allSites("/api/dhcp-scopes/?picker=1&page_size=500")
+      ),
+    enabled: !!set && !reservation,
+  })
+  const scopes = offered.data?.results ?? live
   const { canDo } = useMe()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const isEdit = !!reservation
@@ -78,6 +97,9 @@ export function DhcpReservationDialog({
 
   const ready = mac.trim() && (isEdit || (ip.trim() && scope))
   const selectedScope = scopes.find((s) => s.id === scope)
+  const outside = useOnServer("dhcp")(
+    reservation ? reservation.connection : selectedScope?.connection
+  )
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -107,7 +129,7 @@ export function DhcpReservationDialog({
                       s.is_local ? " · local" : ""
                     }`,
                   }))}
-                  error={fieldErrors.scope}
+                  error={outside ?? fieldErrors.scope}
                   searchPlaceholder="Search scopes…"
                   emptyText="No scopes."
                 />
@@ -159,14 +181,17 @@ export function DhcpReservationDialog({
             placeholder="optional"
             error={fieldErrors.description}
           />
-          <p className="text-[11px] text-muted-foreground">
-            {selectedScope?.is_local
-              ? "Local scope - the reservation is stored in Danbyte only."
-              : "Saving writes the reservation to the DHCP server immediately."}
-          </p>
+          {!outside && (
+            <p className="text-[11px] text-muted-foreground">
+              {selectedScope?.is_local
+                ? "Local scope - the reservation is stored in Danbyte only."
+                : "Saving writes the reservation to the DHCP server immediately."}
+            </p>
+          )}
           <FormFooter
             onCancel={() => onOpenChange(false)}
             submitting={save.isPending}
+            disabled={!!outside}
             submitLabel={isEdit ? "Save changes" : "Create"}
           />
         </form>

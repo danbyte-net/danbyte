@@ -11,6 +11,7 @@ import {
   type Status,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { IconTip } from "@/components/icon-tip"
 import { Input } from "@/components/ui/input"
@@ -135,9 +136,15 @@ export function DeviceSensorsCard({
                 <Search className="h-3.5 w-3.5" /> Explore OIDs
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-              <Plus className="h-3.5 w-3.5" /> Sensor
-            </Button>
+            <OutsideGate type="monitoring.snmpsensor">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setAdding(true)}
+              >
+                <Plus className="h-3.5 w-3.5" /> Sensor
+              </Button>
+            </OutsideGate>
             {deviceId && rows.length > 0 && (
               <Button
                 size="sm"
@@ -191,14 +198,16 @@ export function DeviceSensorsCard({
                 )}
                 {canWrite && (
                   <IconTip label="Edit">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="ml-auto h-6 w-6"
-                      onClick={() => setEditing(s)}
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </Button>
+                    <OutsideGate type="monitoring.snmpsensor">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="ml-auto h-6 w-6"
+                        onClick={() => setEditing(s)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                    </OutsideGate>
                   </IconTip>
                 )}
               </div>

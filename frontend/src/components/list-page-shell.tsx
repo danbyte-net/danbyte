@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { SavedViews, type SavedViewsProps } from "@/components/saved-views"
 import { FacetVisibilityProvider } from "@/components/filter-rail"
 import { AllSitesButton } from "@/components/site-switcher"
@@ -193,7 +194,7 @@ export function ListPageShell({
             )}
             <div className="ml-auto flex grow flex-wrap items-center justify-end gap-2">
               {actions}
-              {add}
+              <OutsideGate>{add}</OutsideGate>
             </div>
           </header>
           {/* Focusable, so a keyboard can scroll it when the content has

@@ -24,6 +24,8 @@ import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { KvCard, dash, type KvRow } from "@/components/kv-card"
 import { QueryError } from "@/components/query-error"
+import { useOnServer } from "@/components/change-sets/on-a-server"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { RowActions } from "@/components/row-actions"
 import { TimeCell } from "@/components/cells/time-ago"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
@@ -450,6 +452,7 @@ function Reservations({
   const qc = useQueryClient()
   const { canDo } = useMe()
   const canAdd = canDo("dhcpreservation", "add")
+  const onServer = useOnServer("dhcp")
   const canEdit = canDo("dhcpreservation", "change")
   const canDelete = canDo("dhcpreservation", "delete")
   const [creating, setCreating] = useState(false)
@@ -573,11 +576,12 @@ function Reservations({
           <RowActions
             onEdit={canEdit ? () => setEditing(row.original) : undefined}
             onDelete={canDelete ? () => del.mutate(row.original) : undefined}
+            outside={onServer("here")}
           />
         ),
       },
     ],
-    [canEdit, canDelete, del, resolve]
+    [canEdit, canDelete, del, resolve, onServer]
   )
 
   return (
@@ -592,9 +596,11 @@ function Reservations({
           </InfoTip>
         </h3>
         {canAdd && scopes.length > 0 && (
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus className="h-3.5 w-3.5" /> New reservation
-          </Button>
+          <OutsideGate why={onServer("here")}>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus className="h-3.5 w-3.5" /> New reservation
+            </Button>
+          </OutsideGate>
         )}
       </div>
       {query.data && rows.length === 0 ? (

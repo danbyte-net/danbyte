@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { Badge } from "@/components/ui/badge"
+import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -160,14 +161,16 @@ export function VulnerabilityMappingCard({
             </span>
             {canEdit && (
               <span className="flex gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2"
-                  onClick={() => setEditing(r.mapping)}
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Change
-                </Button>
+                <OutsideGate type="ProductMappingViewSet">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2"
+                    onClick={() => setEditing(r.mapping)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Change
+                  </Button>
+                </OutsideGate>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -202,9 +205,11 @@ export function VulnerabilityMappingCard({
         <KvCard title="Vulnerability data" rows={kv} />
       )}
       {canEdit && (
-        <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
-          <Plus className="h-3.5 w-3.5" /> Map product
-        </Button>
+        <OutsideGate type="ProductMappingViewSet">
+          <Button variant="outline" size="sm" onClick={() => setEditing("new")}>
+            <Plus className="h-3.5 w-3.5" /> Map product
+          </Button>
+        </OutsideGate>
       )}
       {editing && (
         <MappingDialog

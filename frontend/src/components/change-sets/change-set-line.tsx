@@ -50,12 +50,15 @@ export function ChangeSetLine() {
   }, [touched.data, id])
   const types = useQuery({
     queryKey: ["change-set-types"],
-    queryFn: () => api<{ types: string[] }>("/api/change-sets/types/"),
+    queryFn: () =>
+      api<{ types: string[]; refused: Record<string, string> }>(
+        "/api/change-sets/types/"
+      ),
     enabled: !!id,
     staleTime: Infinity,
   })
   useEffect(() => {
-    if (types.data) setCollectable(types.data.types)
+    if (types.data) setCollectable(types.data.types, types.data.refused)
   }, [types.data])
 
   // Each collected write makes the set's page, the counts and every picker

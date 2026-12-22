@@ -8,6 +8,9 @@ import {
   madeBy,
   onChangeSetEvents,
   pageCollects,
+  setCollectable,
+  whyOutside,
+  whyPageOutside,
   setMade,
   workIn,
 } from "./change-set"
@@ -133,9 +136,30 @@ describe("pageCollects", () => {
     ["/settings/admin", false],
     ["/users/new", false],
     ["/ips/bulk-edit", false],
+    // Parts of the app go by the type they are about.
+    ["/prtg", false],
+    ["/monitoring", false],
+    ["/dhcp-scopes", false],
     // A form this list doesn't know: better to say so than to let it fill.
     ["/silences/new", false],
   ])("%s → %s", (path, takes) => {
     expect(pageCollects(path, types)).toBe(takes)
+  })
+})
+
+describe("why a page is outside", () => {
+  it("gives the server's reason, and none while live", () => {
+    setCollectable(["integrations.dhcpscope"], {
+      "monitoring.alertrule": "Monitoring settings can't go into one yet",
+    })
+    workIn(null)
+    expect(whyPageOutside("/silences/new")).toBeNull()
+    workIn(SET)
+    expect(whyPageOutside("/dhcp-scopes")).toBeNull()
+    expect(whyPageOutside("/alert-rules/new")).toBe(
+      "Monitoring settings can't go into one yet"
+    )
+    expect(whyOutside("api.document")).toMatch(/can’t go into a change set/)
+    workIn(null)
   })
 })
