@@ -40,6 +40,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { DatePicker } from "@/components/ui/date-picker"
 import { Textarea } from "@/components/ui/textarea"
 import {
   HoverCard,
@@ -752,10 +753,9 @@ function RuleValue({
     )
   if (kind === "date")
     return (
-      <Input
-        type="date"
+      <DatePicker
         value={rule.value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={setValue}
         aria-label="Date"
         className="h-8 min-w-0 flex-1 text-[12px]"
       />
