@@ -326,7 +326,7 @@ class LastSeenTests(Base):
 
     def reset(self):
         last_seen._told.clear()
-        cache.clear()
+        cache.delete(f"last-seen:{self.ada.pk}")
 
     def at(self):
         return LastSeen.objects.filter(user=self.ada).values_list("at", flat=True).first()
