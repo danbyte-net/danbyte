@@ -312,6 +312,11 @@ apply a plan for them, including one staged before 0.17.
     Nothing applies itself either: a planned change is documentation until a
     human confirms the work happened. There is no scheduler.
 
+Applying does what saving on the object's own page does: a new device gets the
+ports of its type, a new prefix the gateway of its site's policy, and a device
+that moves in its stack its new port names. The object is locked from the check
+of its live value until the write.
+
 **Only real changes are recorded.** The form submits its whole payload, as it
 always does; the server validates it through the object's own serializer and
 keeps only the keys that differ. Saving without changing anything records
