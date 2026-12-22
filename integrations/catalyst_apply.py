@@ -631,7 +631,7 @@ def _store_link(change, device, matched_by: str, kept: dict) -> None:
         # Not an edit of the link: the same device, seen under its present name.
         links.filter(pk=link.pk).update(
             kept=_merged(link.kept, kept), key=change.key, ext_id=change.ext_id, member=member,
-            name=change.name)
+            name=change.name, **_reach(change))
         return
     if links.filter(device=device).exclude(pk=link.pk if link else None).exists():
         raise Refused("The device is linked to another controller record.")
@@ -640,7 +640,14 @@ def _store_link(change, device, matched_by: str, kept: dict) -> None:
     link.key, link.ext_id, link.member = change.key, change.ext_id, member
     link.device, link.matched_by, link.kept = device, matched_by, kept
     link.name, link.last_seen_at, link.missing_since = change.name, change.last_seen_at, None
+    for name, value in _reach(change).items():
+        setattr(link, name, value)
     link.save()
+
+
+def _reach(change) -> dict:
+    said = ((change.detail or {}).get("info") or {}).get("reach")
+    return {} if said is None else {"reachable": said}
 
 
 def _merged(old: dict, new: dict) -> dict:

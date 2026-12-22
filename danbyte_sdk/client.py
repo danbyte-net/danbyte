@@ -42,6 +42,15 @@ class Record(dict):
 
     version: str = ""
 
+    #: The change set this write was proposed in, ``{id, name, url, detail}``, or
+    #: None when it is live. A script that may only propose always gets one: its
+    #: object exists only in that set until a person merges it.
+    change_set: dict | None = None
+
+    @property
+    def proposed(self) -> bool:
+        return self.change_set is not None
+
 
 def _retry_after(headers) -> float:
     """Seconds a 429's ``Retry-After`` asks for, 1 to 30."""
@@ -76,6 +85,7 @@ class Client:
         self.token = token or os.environ.get("DANBYTE_TOKEN", "")
         self.timeout = timeout
         self.retries = retries
+        self._told: set = set()
 
     # ─── plumbing ───────────────────────────────────────────────────────
 
@@ -107,10 +117,16 @@ class Client:
                     if not raw:
                         return None
                     got = json.loads(raw)
+                    if not isinstance(got, dict):
+                        return got
                     tag = (getattr(resp, "headers", None) or {}).get("ETag")
-                    if tag and isinstance(got, dict):
+                    into = got.get("change_set") if got.get("proposed") is True else None
+                    if tag or into:
                         got = Record(got)
-                        got.version = tag
+                        got.version = tag or ""
+                        got.change_set = into
+                    if into:
+                        self._say_proposed(into)
                     return got
             except urllib.error.HTTPError as exc:
                 raw = exc.read()
@@ -134,6 +150,13 @@ class Client:
                 last = exc
             time.sleep(0.5 * (attempt + 1))
         raise ApiError(0, str(last), path)
+
+    def _say_proposed(self, into: dict) -> None:
+        """Once per change set, in the run's log: nothing of this is live."""
+        if into.get("id") in self._told:
+            return
+        self._told.add(into.get("id"))
+        print(f"{into.get('detail')} {into.get('url', '')}", flush=True)
 
     def _local(self, link: str) -> str:
         """A ``next`` link as a path on this install. Behind a proxy it may
@@ -209,9 +232,10 @@ class Client:
         object changed since is left alone: :class:`ApiError` 412."""
         return self.request("PATCH", f"{_endpoint(kind)}/{id_}/", data=data, version=version)
 
-    def delete(self, kind: str, id_: str, *, version: str = "") -> None:
-        """Delete, ``version`` as in :meth:`update`."""
-        self.request("DELETE", f"{_endpoint(kind)}/{id_}/", version=version)
+    def delete(self, kind: str, id_: str, *, version: str = "") -> dict | None:
+        """Delete, ``version`` as in :meth:`update`. None, or the
+        :class:`Record` of the proposal when the script may only propose."""
+        return self.request("DELETE", f"{_endpoint(kind)}/{id_}/", version=version)
 
     def search(self, q: str, *, kind: str = "", limit: int = 50) -> list[dict]:
         """The global search, same ranking as the palette."""

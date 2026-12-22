@@ -282,7 +282,10 @@ export function buildVmColumns<T extends VirtualMachine = VirtualMachine>(
       header: ({ column }) => <SortHeader column={column} label="Power" />,
       cell: ({ row }) =>
         row.original.power_state ? (
-          <PowerBadge state={row.original.power_state} />
+          <PowerBadge
+            state={row.original.power_state}
+            status={row.original.status}
+          />
         ) : (
           dash
         ),

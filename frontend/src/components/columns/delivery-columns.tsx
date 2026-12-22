@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import type { Delivery } from "@/lib/api"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
-import { timeAgoColumn } from "@/components/cells/time-ago"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { DateText } from "@/components/columns/support-contract-columns"
 import {
   ArrivalBadge,
@@ -25,6 +25,7 @@ export type DeliveryColumnId =
   | "expected_on"
   | "carrier"
   | "responsible"
+  | "last_activity"
   | "updated"
 
 const ORDER: DeliveryColumnId[] = [
@@ -36,6 +37,7 @@ const ORDER: DeliveryColumnId[] = [
   "expected_on",
   "carrier",
   "responsible",
+  "last_activity",
   "updated",
 ]
 
@@ -140,6 +142,33 @@ export function buildDeliveryColumns(
         ) : (
           dash
         ),
+    }),
+    last_activity: () => ({
+      id: "last_activity",
+      accessorFn: (d) => d.last_activity?.at ?? "",
+      header: ({ column }) => (
+        <SortHeader column={column} label="Last activity" />
+      ),
+      cell: ({ row }) => {
+        const last = row.original.last_activity
+        return last ? (
+          <span className="text-xs whitespace-nowrap">
+            {last.label}
+            {last.by && ` by ${last.by}`} <TimeCell iso={last.at} />
+          </span>
+        ) : (
+          dash
+        )
+      },
+      meta: {
+        defaultHidden: true,
+        export: {
+          value: (d: Delivery) =>
+            [d.last_activity?.label, d.last_activity?.by]
+              .filter(Boolean)
+              .join(" by "),
+        },
+      },
     }),
     updated: () => timeAgoColumn<Delivery>({ get: (d) => d.updated_at }),
   }

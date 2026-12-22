@@ -34,12 +34,15 @@ ADMIN_DEPLOY_VERBS: tuple[str, ...] = ("deploy",)
 # grant that names change sets (object_types.NAMED_ONLY_VERBS).
 MERGE_VERBS: tuple[str, ...] = ("merge",)
 APPROVE_VERBS: tuple[str, ...] = ("approve",)
+# The business approval, in 0076: administrators have it until they give it to
+# the people who decide when things go live.
+BUSINESS_VERBS: tuple[str, ...] = ("approve_business",)
 
 # (group, description, actions, object types)
 BUILTINS = [
     ("Administrator", "Full access to everything.",
      ["view", "add", "change", "delete", *MONEY_VERBS, *ADMIN_DEPLOY_VERBS,
-      *MERGE_VERBS, *APPROVE_VERBS],
+      *MERGE_VERBS, *APPROVE_VERBS, *BUSINESS_VERBS],
      ["*", *ACCESS_TYPES]),
     ("Operator",
      "Create and edit, but not delete. No access to users, groups or permissions.",

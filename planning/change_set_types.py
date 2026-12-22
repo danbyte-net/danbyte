@@ -106,7 +106,7 @@ NEVER: dict[str, str] = {
              "monitoring.sshhostkey", "monitoring.issuer", "monitoring.certificate",
              "monitoring.certificaterequest", "monitoring.notificationchannel",
              "routing.routingkeychain", "backups.backuptarget"),
-    **_group("Settings are saved right away", "FiberSettingsViewSet"),
+    **_group("Settings are saved right away", "FiberSettingsViewSet", "planning.approvalrule"),
     **_group("This is only yours, so it is saved right away",
              "BookmarkViewSet", "BookmarkFolderViewSet", "SavedFilterViewSet",
              "DashboardViewSet", "api.topologyview", "monitoring.notificationsubscription"),

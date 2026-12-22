@@ -151,6 +151,7 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
         <>
           {canScan && (
             <Button
+              writes="POST /api/discovery/profiles/{}/run/"
               size="sm"
               disabled={run.isPending || busy || !!p.blocked_reason}
               onClick={() => setConfirming(true)}

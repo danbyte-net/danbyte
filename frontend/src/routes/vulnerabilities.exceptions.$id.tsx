@@ -149,6 +149,7 @@ function Body({ ex }: { ex: VulnException }) {
         <>
           {canChange && (
             <Button
+              writes="POST /api/vulnerability-exceptions/"
               size="sm"
               variant="outline"
               onClick={() => setEditing(true)}

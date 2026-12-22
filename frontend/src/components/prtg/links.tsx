@@ -181,6 +181,7 @@ export function PrtgLinks({
       )}
 
       <ConfirmDialog
+        writes="DELETE /api/prtg/links/{}/"
         open={!!unlinking}
         onOpenChange={(o) => !o && setUnlinking(null)}
         title={`Unlink ${unlinking ? prtgParentName(unlinking) || "this device" : "this device"}?`}

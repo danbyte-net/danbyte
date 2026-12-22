@@ -256,7 +256,10 @@ function EngineBindingMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel>Subnet engine</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => save.mutate(null)}>
+        <DropdownMenuItem
+          writes="PUT /api/monitoring/engine-binding/prefix/{}/"
+          onSelect={() => save.mutate(null)}
+        >
           Inherit
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -264,6 +267,7 @@ function EngineBindingMenu({
           .filter((engine) => engine.enabled)
           .map((engine) => (
             <DropdownMenuItem
+              writes="PUT /api/monitoring/engine-binding/prefix/{}/"
               key={engine.id}
               onSelect={() => save.mutate(engine.id)}
             >

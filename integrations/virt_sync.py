@@ -39,6 +39,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
+from collections import Counter
 from datetime import timedelta
 from functools import partial
 
@@ -446,7 +447,7 @@ def _link_vnet(sdn, cluster, guest, iface_name, vnet_id, now, mac="") -> int:
     return 1
 
 
-def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts):
+def _sdn_post_pass(source, sdn, cluster_name, *, cluster_for, warnings, counts, **_pass):
     """After the guests: every VNet gets its row (an unused one too, for the
     network plan), then the opt-in cables from VNets."""
     from .models import VirtGuest
@@ -731,7 +732,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
         s.name.lower(): s
         for s in Site.objects.filter(tenant=source.tenant).only("id", "name")
     }
+    if source.site_id:
+        site_by_name = {}  # the source names the site itself
     warnings: list[str] = list(extra_warnings or [])
+    nowhere: Counter = Counter()  # places nobody said the site of
     with transaction.atomic():
         # Clusters are containers - only materialise one when a guest actually
         # lands on it (so a review-mode source with nothing accepted stays
@@ -780,6 +784,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             # Back from the dead: a guest that reappears starts its grace
             # period over rather than resuming a part-spent one (#160).
             guest.missing_since = None
+            guest.facts = r.get("facts") or {}
             guest.save()
             # Skipped, not absent. `seen` already has this vmid, so a powered
             # off guest is never a candidate for pruning - it exists, we are
@@ -795,7 +800,7 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             guest_cluster = partial(
                 cluster_for, guest_cluster_name, r.get("cluster_group") or ""
             )
-            guest_path = placement.PlacementPath(
+            guest_path = r.get("path") or placement.PlacementPath(
                 datacenter=r.get("datacenter") or "",
                 cluster=guest_cluster_name,
                 host=r.get("node") or "",
@@ -807,15 +812,28 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 # worked.
                 ips=_reported_ips((details.get(key) or {}).get("ips")),
             )
+            if guest.place != (stored := guest_path.stored()):
+                guest.place = stored
+                guest.save(update_fields=["place"])
             place = placement.resolve(
                 guest_path, rules, site_by_name=site_by_name
             )
+            if not place.ok and source.site_id:
+                place = placement.Placement(source.site, None, "the source's site")
             # Only worth saying when placement could plausibly have worked -
             # a deployment with no sites and no rules isn't using this, and
             # nagging it every pass would be noise. Duplicates collapse in
             # record_skipped, so this is one line per distinct location.
-            if not place.ok and (rules or site_by_name):
+            if not place.ok and source.kind == "datalix":
+                # Somebody has to say where it is; until then it waits.
+                if guest.vm_id is None or guest.vm.site_id is None:
+                    nowhere[guest_path.asked] += 1
+                if guest.vm_id is None:
+                    continue
+            elif not place.ok and (rules or site_by_name):
                 warnings.append(placement.unplaced_warning(guest_path))
+                if guest.vm_id is None or guest.vm.site_id is None:
+                    nowhere[guest_path.asked] += 1
             _reconcile_guest(source, guest_cluster, guest_cluster_name, guest, r,
                              apply, now, counts, fresh_changes, place, warnings,
                              present=present)
@@ -857,7 +875,8 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                     sync_meta_fn(guest, d.get("meta"))
 
         if post_fn is not None:
-            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts)
+            post_fn(cluster_for=cluster_for, warnings=warnings, counts=counts,
+                    seen=seen, fresh_changes=fresh_changes, unplaced=nowhere)
 
         # Guests gone from the hypervisor.
         grace = timedelta(days=source.auto_prune_after_days)
@@ -876,6 +895,11 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
                 counts["vms_missing_intended"] = (
                     counts.get("vms_missing_intended", 0) + 1
                 )
+                continue
+            if source.kind == "datalix" and (gone.vm_id or gone.device_id):
+                # A cancelled service: marked in every mode, never deleted.
+                _queue_change(gone, "gone", {}, now, fresh_changes)
+                counts["vms_missing"] = counts.get("vms_missing", 0) + 1
                 continue
             if gone.vm_id and gone.created_vm:
                 if now - gone.missing_since < grace:
@@ -931,8 +955,10 @@ def _run_pass(source, cluster_name, resources, details, now, counts,
             f"this source's Address VRF."
         )
     source.record_skipped(warnings, summary=summary)
-    source.save(update_fields=["last_sync_at", "last_sync_status",
-                               "last_sync_error", "last_sync_skipped"])
+    source.unplaced = [{"scope": scope, "name": name, "count": n}
+                       for (scope, name), n in sorted(nowhere.items())]
+    source.save(update_fields=["last_sync_at", "last_sync_status", "last_sync_error",
+                               "last_sync_skipped", "unplaced"])
     for line in warnings:
         logger.warning("%s", line)
     logger.info("%s sync %s (%s): %s", label, source.name, source.sync_mode, counts)
@@ -1305,7 +1331,8 @@ def _reconcile_guest(source, cluster, cluster_name, guest, resource, apply, now,
             counts["vms_created"] += 1
         else:
             detail = {"name": name, "node": guest.node, "kind": guest.kind,
-                      "cluster": cluster_name, **_nonnull(specs)}
+                      "cluster": cluster_name, **_nonnull(specs),
+                      **(resource.get("detail") or {})}
             _queue_change(guest, "new_guest", detail, now, fresh_changes)
         return
 
@@ -1479,14 +1506,15 @@ def _queue_change(guest, kind, detail, now, fresh_changes) -> None:
 
     row, created = VirtChange.objects.get_or_create(
         guest=guest, kind=kind,
-        defaults={"source": guest.source, "vm": guest.vm, "detail": detail,
-                  "last_seen_at": now},
+        defaults={"source": guest.source, "vm": guest.vm, "device": guest.device,
+                  "detail": detail, "last_seen_at": now},
     )
     if not created:
         row.detail = detail
         row.vm = guest.vm
+        row.device = guest.device
         row.last_seen_at = now
-        row.save(update_fields=["detail", "vm", "last_seen_at"])
+        row.save(update_fields=["detail", "vm", "device", "last_seen_at"])
     else:
         logger.info("queued %s change for review: %s",
                     kind, guest.vm.name if guest.vm_id else guest.key())
@@ -1512,6 +1540,7 @@ _CLUSTER_TYPE = {
     "proxmox": ("Proxmox VE", "proxmox-ve"),
     "vcenter": ("VMware vCenter", "vmware-vcenter"),
     "vcloud": ("VMware Cloud Director", "vmware-cloud-director"),
+    "datalix": ("Datalix", "datalix"),
 }
 
 
@@ -1812,6 +1841,15 @@ def _platform_key(name: str) -> str:
     text = re.sub(r"\(?\b(32|64)[- ]?bit\)?", " ", (name or "").lower())
     text = re.sub(r"[^a-z0-9]+", " ", text)
     return " ".join(text.split())
+
+
+def _platform_known(tenant, name: str):
+    """The platform somebody made for ``name``, or None. Never a new one."""
+    from api.models import Platform
+
+    key = _platform_key(name)
+    return next((p for p in Platform.objects.filter(tenant=tenant).only("id", "name", "slug")
+                 if key and key in (_platform_key(p.name), _platform_key(p.slug))), None)
 
 
 def _platform_for(tenant, name: str):

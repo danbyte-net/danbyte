@@ -13,7 +13,7 @@ from jobs.models import BackgroundRun
 
 from . import change_sets as engine
 from . import merge_runs
-from .models import ChangeSet
+from .models import ApprovalRule, ChangeSet
 from .tests_change_sets import _Sets
 
 
@@ -180,8 +180,8 @@ class MergeRunTests(_Sets):
     def test_a_missing_approval_stops_it(self):
         self.office()
         run_id = self.start()
-        with mock.patch("planning.approval.required", return_value=True):
-            self.assertEqual(runs.work(run_id), "stopped")
+        ApprovalRule.objects.create(tenant=self.tenant, technical=1)
+        self.assertEqual(runs.work(run_id), "stopped")
         self.assertTrue(self.run_of(run_id)["detail"])
         self.assertFalse(Site.objects.filter(name="Utrecht").exists())
 

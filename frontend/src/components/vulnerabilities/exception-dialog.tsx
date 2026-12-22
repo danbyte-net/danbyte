@@ -541,6 +541,7 @@ function Body({
           Cancel
         </Button>
         <Button
+          writes="POST /api/vulnerability-exceptions/"
           type="submit"
           disabled={save.isPending || (!editing && !bodies.length)}
         >

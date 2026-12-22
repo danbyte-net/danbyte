@@ -192,6 +192,7 @@ function OutlinesStep({
           Skip
         </Button>
         <Button
+          writes="POST /api/floor-plans/{}/import-outlines/"
           type="button"
           disabled={busy || ticked.size === 0}
           onClick={() => void add()}
@@ -344,6 +345,7 @@ function RefreshForm({
           {failed ? "Close" : "Cancel"}
         </Button>
         <Button
+          writes="POST /api/floor-plans/{}/background/"
           type="button"
           disabled={busy || failed}
           onClick={() => void refresh()}
@@ -540,6 +542,7 @@ function ExpandForm({
           Cancel
         </Button>
         <Button
+          writes="POST /api/floor-plans/{}/expand/"
           type="button"
           disabled={busy || !!ef.error}
           onClick={() => void apply()}

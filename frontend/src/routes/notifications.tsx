@@ -365,6 +365,7 @@ function AdminTab() {
           canWrite ? (
             <div className="flex justify-end">
               <Button
+                writes="DELETE /api/monitoring/subscriptions/{}/"
                 size="sm"
                 variant="ghost"
                 disabled={delM.isPending}
@@ -391,7 +392,11 @@ function AdminTab() {
           be self-removed.
         </p>
         {canWrite && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/monitoring/subscriptions/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add subscription
           </Button>
         )}
@@ -555,6 +560,7 @@ function AddSubscriptionDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/subscriptions/"
             disabled={!ready || save.isPending}
             onClick={() => save.mutate()}
           >

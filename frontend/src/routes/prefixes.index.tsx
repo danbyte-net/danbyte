@@ -545,6 +545,7 @@ function PrefixesPage() {
             <TableActions ioType="prefix" extraExports={[reportItem]} />
             {planTarget && canCreateIn(planTarget.id) && (
               <Button
+                writes="POST /api/prefixes/{}/plan/"
                 size="sm"
                 variant="outline"
                 onClick={() => setPlanning(true)}

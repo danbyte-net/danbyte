@@ -23,6 +23,15 @@ export interface ChatCardData {
   facts: ChatCardFact[]
   created?: boolean
   updated?: boolean
+  /** Went into a change set instead of live. */
+  proposed?: "create" | "update" | "delete" | null
+  change_set?: { id: string; name: string } | null
+}
+
+const PROPOSED = {
+  create: "proposed",
+  update: "change proposed",
+  delete: "delete proposed",
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -54,6 +63,9 @@ export function ChatCard({ card }: { card: ChatCardData }) {
             {card.created && <Badge variant="success">created</Badge>}
             {card.updated && !card.created && (
               <Badge variant="warning">updated</Badge>
+            )}
+            {card.proposed && (
+              <Badge variant="info">{PROPOSED[card.proposed]}</Badge>
             )}
             {card.status && (
               <ColorBadge name={card.status.name} color={card.status.color} />
@@ -92,6 +104,19 @@ export function ChatCard({ card }: { card: ChatCardData }) {
             <FactRow key={fact.label} fact={fact} />
           ))}
         </dl>
+      )}
+
+      {card.change_set && (
+        <div className="flex items-center gap-1.5 border-t border-border px-3 py-2 text-[12px]">
+          <span className="text-muted-foreground">For review in</span>
+          <Link
+            to="/change-sets/$id"
+            params={{ id: card.change_set.id }}
+            className="link min-w-0 truncate font-medium"
+          >
+            {card.change_set.name}
+          </Link>
+        </div>
       )}
 
       {placed && (

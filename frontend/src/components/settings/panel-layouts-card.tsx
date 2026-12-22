@@ -237,6 +237,7 @@ export function PanelLayoutsCard() {
           )}
           {row && (
             <Button
+              writes="DELETE /api/panel-layouts/{}/"
               variant="ghost"
               size="sm"
               disabled={remove.isPending}

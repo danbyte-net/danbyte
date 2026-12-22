@@ -272,7 +272,12 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
       title="Targets"
       description="Where archives are stored."
       footer={
-        <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+        <Button
+          writes="POST /api/backups/targets/"
+          size="sm"
+          variant="outline"
+          onClick={() => setEditing("new")}
+        >
           Add target
         </Button>
       }
@@ -320,17 +325,27 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => test.mutate({ t })}>
+                    <DropdownMenuItem
+                      writes="POST /api/backups/targets/{}/test/"
+                      onClick={() => test.mutate({ t })}
+                    >
                       Test
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => scan.mutate(t)}>
+                    <DropdownMenuItem
+                      writes="POST /api/backups/targets/{}/scan/"
+                      onClick={() => scan.mutate(t)}
+                    >
                       Scan for archives
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setEditing(t)}>
+                    <DropdownMenuItem
+                      writes="POST /api/backups/targets/"
+                      onClick={() => setEditing(t)}
+                    >
                       Edit
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      writes="DELETE /api/backups/targets/{}/"
                       variant="destructive"
                       onClick={() => setRemoving(t)}
                     >
@@ -372,6 +387,7 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/backups/targets/{}/test/"
               onClick={(e) => {
                 e.preventDefault()
                 if (hostKey)
@@ -402,6 +418,7 @@ function TargetsCard({ kinds }: { kinds: StorageKind[] }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/backups/targets/{}/"
               onClick={() => removing && remove.mutate(removing)}
             >
               {remove.isPending ? "Deleting…" : "Delete"}
@@ -561,6 +578,7 @@ function TargetDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/backups/targets/"
             onClick={() => save.mutate()}
             disabled={save.isPending || !name.trim()}
           >
@@ -619,7 +637,12 @@ function SchedulesCard() {
       title="Schedules"
       description="Recurring backups with retention."
       footer={
-        <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+        <Button
+          writes="POST /api/backups/targets/"
+          size="sm"
+          variant="outline"
+          onClick={() => setEditing("new")}
+        >
           Add schedule
         </Button>
       }
@@ -666,6 +689,7 @@ function SchedulesCard() {
               header: "",
               cell: (s: BackupSchedule) => (
                 <Switch
+                  writes="PATCH /api/backups/schedules/{}/"
                   checked={s.enabled}
                   onCheckedChange={() => toggle.mutate(s)}
                   aria-label="Enabled"
@@ -684,14 +708,21 @@ function SchedulesCard() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => run.mutate(s)}>
+                    <DropdownMenuItem
+                      writes="POST /api/backups/schedules/{}/run/"
+                      onClick={() => run.mutate(s)}
+                    >
                       <Play className="size-3.5" /> Run now
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setEditing(s)}>
+                    <DropdownMenuItem
+                      writes="POST /api/backups/targets/"
+                      onClick={() => setEditing(s)}
+                    >
                       Edit
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      writes="DELETE /api/backups/schedules/{}/"
                       variant="destructive"
                       onClick={() => setRemoving(s)}
                     >
@@ -728,6 +759,7 @@ function SchedulesCard() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/backups/schedules/{}/"
               onClick={() => removing && remove.mutate(removing)}
             >
               {remove.isPending ? "Deleting..." : "Delete"}
@@ -863,6 +895,7 @@ function ScheduleDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/backups/schedules/"
             onClick={() => save.mutate()}
             disabled={
               save.isPending || !name.trim() || !target || !components.length
@@ -1017,12 +1050,16 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
                     </a>
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    writes="POST /api/backups/{}/restore/"
                     onClick={() => setRestoring(b)}
                     disabled={!!status?.restore_in_progress}
                   >
                     <RotateCcw className="size-3.5" /> Restore…
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => protect.mutate(b)}>
+                  <DropdownMenuItem
+                    writes="POST /api/backups/{}/protect/"
+                    onClick={() => protect.mutate(b)}
+                  >
                     {b.protected ? (
                       <>
                         <LockOpen className="size-3.5" /> Unprotect
@@ -1037,6 +1074,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                writes="DELETE /api/backups/{}/"
                 variant="destructive"
                 disabled={b.protected || isActive(b.status)}
                 onClick={() => setRemoving(b)}
@@ -1067,6 +1105,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
             }}
           />
           <Button
+            writes="POST /api/backups/upload/"
             size="sm"
             variant="outline"
             onClick={() => fileRef.current?.click()}
@@ -1076,6 +1115,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
             {upload.isPending ? "Uploading..." : "Upload backup"}
           </Button>
           <Button
+            writes="POST /api/backups/"
             size="sm"
             onClick={() => setBackupNow(true)}
             disabled={!!status?.restore_in_progress}
@@ -1142,6 +1182,7 @@ function BackupsCard({ status }: { status: BackupsStatus | undefined }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/backups/{}/"
               onClick={() => removing && remove.mutate(removing)}
             >
               {remove.isPending ? "Deleting..." : "Delete"}
@@ -1214,6 +1255,7 @@ function BackupNowDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/backups/"
             onClick={() => create.mutate()}
             disabled={create.isPending || components.length === 0}
           >
@@ -1377,6 +1419,7 @@ function RestoreDialog({
                 Cancel
               </Button>
               <Button
+                writes="POST /api/backups/{}/restore/"
                 variant="destructive"
                 onClick={() => start.mutate()}
                 disabled={

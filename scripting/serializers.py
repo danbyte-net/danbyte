@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from api.serializers import ObjectPermsSerializerMixin
 from auth_api.people_scope import PersonId, PersonName, keep_hidden, people_list
+from auth_api.write_modes import MODES, PROPOSE
 from core.cadence import Cadence, CadenceError, Retention
 
 from .models import MAX_TIMEOUT, Script, ScriptOutput, ScriptRun
@@ -20,7 +21,7 @@ PARAM_TYPES = ("string", "text", "integer", "decimal", "boolean", "choice", "obj
 # any of them un-approves a trusted script (#317).
 EXECUTED_FIELDS = ("source", "language", "params_schema", "schedule_params")
 # How much a run's token may do; a higher rank is wider access.
-_SCOPE_RANK = {"read": 0, "full": 1}
+_SCOPE_RANK = {mode: rank for rank, mode in enumerate(MODES)}
 
 
 def validate_params_schema(value):
@@ -191,6 +192,11 @@ class ScriptSerializer(ObjectPermsSerializerMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"visibility": ["You cannot publish a script to everyone."]}
                 )
+        if attrs.get("token_scope") == PROPOSE and (
+                instance is not None and instance.trusted):
+            raise serializers.ValidationError({"token_scope": [
+                "A trusted script reaches the database directly, so it can't be kept to "
+                "proposing. Withdraw its trust first."]})
         if request is not None:
             self._check_share_targets(attrs, request)
             if instance is not None:
@@ -338,6 +344,16 @@ class ScriptRunSerializer(serializers.ModelSerializer):
 class ScriptRunDetailSerializer(ScriptRunSerializer):
     """The run page: everything above plus the log and the code that ran."""
 
+    #: The change set it proposed, when it only proposes.
+    change_set = serializers.SerializerMethodField()
+
+    def get_change_set(self, obj) -> dict | None:
+        from planning.models import ChangeSet
+
+        cs = ChangeSet.objects.filter(proposer_key=f"run:{obj.pk}").order_by(
+            "-created_at").first()
+        return cs and {"id": str(cs.pk), "name": cs.name}
+
     class Meta(ScriptRunSerializer.Meta):
-        fields = [*ScriptRunSerializer.Meta.fields, "log", "source"]
+        fields = [*ScriptRunSerializer.Meta.fields, "log", "source", "change_set"]
         read_only_fields = fields

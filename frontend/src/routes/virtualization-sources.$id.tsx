@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { Copy, Plug, RefreshCw } from "lucide-react"
+import { Copy, Download, Plug, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -34,6 +34,14 @@ import { EditButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VirtChangesPanel } from "@/components/integrations/virt-changes-dialog"
+import { DatalixServices } from "@/components/integrations/datalix-services"
+import { VirtPlaces } from "@/components/integrations/virt-places"
+import {
+  DatalixSyncLine,
+  syncStateText,
+} from "@/components/integrations/virt-sync-state"
+import { PreviewBadge } from "@/components/preview-badge"
+import { PatternField } from "@/components/integrations/pattern-field"
 import { NetworkPlanPanel } from "@/components/integrations/network-plan-panel"
 import { SourceDialog } from "./virtualization-sources.index"
 
@@ -93,6 +101,7 @@ function SourceDetailPage() {
   const { id } = Route.useParams()
   const [tab, setTab] = useUrlTab<
     | "overview"
+    | "services"
     | "review"
     | "vms"
     | "hosts"
@@ -106,6 +115,7 @@ function SourceDetailPage() {
     queryKey: ["virtualization-source", id],
     queryFn: () =>
       api<VirtualizationSource>(`/api/virtualization-sources/${id}/`),
+    refetchInterval: (q) => (q.state.data?.syncing ? 1500 : false),
   })
   const ruleCount = useQuery({
     queryKey: ["virt-placement-rules", id],
@@ -135,10 +145,29 @@ function SourceDetailPage() {
     qc.invalidateQueries({ queryKey: ["source-vms", id] })
     qc.invalidateQueries({ queryKey: ["source-vms-list", id] })
   }
+  // A background run that just ended has changed what the tabs show.
+  const syncedAt = query.data?.last_sync_at
+  const seenSync = useRef(syncedAt)
+  useEffect(() => {
+    const before = seenSync.current
+    seenSync.current = syncedAt
+    if (before === undefined || before === syncedAt) return
+    for (const key of [
+      "source-vms",
+      "source-vms-list",
+      "source-hosts",
+      "source-hosts-list",
+      "virt-changes",
+      "datalix-services",
+    ])
+      void qc.invalidateQueries({ queryKey: [key] })
+  }, [syncedAt, qc])
   const syncNow = useMutation({
     mutationFn: () =>
       api<{
         ok: boolean
+        queued?: boolean
+        state?: "queued" | "waiting" | "running"
         vms?: number
         interfaces?: number
         ips?: number
@@ -152,6 +181,10 @@ function SourceDetailPage() {
     onSuccess: (r) => {
       if (!r.ok) {
         toast.error(r.error || "Sync failed")
+      } else if (r.queued) {
+        if (r.state === "running")
+          toast.info("A sync is running. Another one follows it.")
+        else toast.success("Sync asked for")
       } else {
         let base = `Synced: ${r.vms ?? 0} VMs, ${r.interfaces ?? 0} interfaces, ${r.ips ?? 0} IPs`
         if (r.hosts) base += `, ${r.hosts} host${r.hosts === 1 ? "" : "s"}`
@@ -192,6 +225,7 @@ function SourceDetailPage() {
       toast.success(`Connected - ${name}${summary}`, {
         description: r.detail || undefined,
       })
+      void qc.invalidateQueries({ queryKey: ["datalix-services", id] })
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -203,6 +237,16 @@ function SourceDetailPage() {
   // Only Cloud Director serves a tested-version figure, and it is the only
   // kind whose rows below differ - so it doubles as the flag for both.
   const cloudDirector = !!source.api_version_tested
+  const datalix = source.kind === "datalix"
+  const syncing = syncNow.isPending || !!source.syncing
+  // What is going on and what has to be answered, above every tab that a
+  // person may be waiting on.
+  const notice = (
+    <>
+      {datalix && <DatalixSyncLine source={source} />}
+      <VirtPlaces source={source} />
+    </>
+  )
   const rows: KvRow[] = [
     { label: "Platform", value: source.kind_display },
     {
@@ -215,6 +259,9 @@ function SourceDetailPage() {
     },
     ...(cloudDirector
       ? [{ label: "API version", value: <ApiVersion source={source} /> }]
+      : []),
+    ...(datalix
+      ? [{ label: "Site", value: source.site_name || "Asked per data center" }]
       : []),
     { label: "Mode", value: source.sync_mode },
     { label: "Address VRF", value: source.vrf_name || dash },
@@ -238,90 +285,111 @@ function SourceDetailPage() {
       ),
     },
   ]
+  if (source.resting)
+    rows.push({
+      label: "Next try",
+      value: (
+        <span className="flex items-center gap-2">
+          <TimeCell iso={source.resting.until} />
+          <InfoTip>
+            It failed {source.resting.times} times in a row, so it is tried less
+            often. Sync now does not wait.
+          </InfoTip>
+        </span>
+      ),
+    })
   // Cloud Director exposes neither per-VM disks nor the hosts underneath, so
   // those two rows would report a setting that cannot act.
-  const imports: KvRow[] = [
-    ...(cloudDirector
-      ? []
-      : [{ label: "Disks", value: source.sync_disks ? "Yes" : "No" }]),
-    {
-      label: "Switches & networks",
-      value: source.sync_networks ? "Yes" : "No",
-    },
-    ...(source.kind === "proxmox"
-      ? [
-          {
-            label: "Cables from VNets",
-            value: source.cables_from_vnets ? "Yes" : "No",
-          },
-          { label: "VNet zone", value: source.vnet_zone || dash },
-          {
-            label: "VNet names",
-            value: source.vnet_name_pattern ? (
-              <span className="font-mono">{source.vnet_name_pattern}</span>
-            ) : (
-              dash
-            ),
-          },
-          { label: "VNet tags", value: source.vnet_tag_range || dash },
-        ]
-      : []),
-    ...(cloudDirector
-      ? []
-      : [
-          {
-            label: "Hosts as devices",
-            value: source.sync_hosts ? "Yes" : "No",
-          },
-        ]),
-    { label: "Platforms", value: source.sync_platforms ? "Yes" : "No" },
-    {
-      label: "VM groups",
-      value: source.sync_vm_groups
-        ? cloudDirector
-          ? "vApps"
-          : source.kind === "vcenter"
-            ? "Folders"
-            : "Pools"
-        : "No",
-    },
-    ...(cloudDirector
-      ? [
-          {
-            label: "External addresses",
-            value: source.sync_nat ? "As NAT rules" : "No",
-          },
-          {
-            label: "vApp templates",
-            value: source.sync_templates ? "Imported" : "Skipped",
-          },
-        ]
-      : []),
-    {
-      label: "Interface MTU",
-      value: source.sync_vm_interface_mtu ? "Yes" : "No",
-    },
-    {
-      label: "Powered-off VMs",
-      value: source.skip_offline_vms ? "Skipped" : "Synced",
-    },
-    {
-      label: "Delete removed VMs",
-      value: source.auto_prune
-        ? source.auto_prune_after_days === 0
-          ? "On the next sync"
-          : `After ${source.auto_prune_after_days} days missing`
-        : "No - kept and flagged",
-    },
-    ...(source.kind === "vcenter"
-      ? [
-          {
-            label: "Host hardware",
-            value: source.sync_host_hardware ? "Yes" : "No",
-          } satisfies KvRow,
-        ]
-      : []),
-  ]
+  const imports: KvRow[] = datalix
+    ? [
+        { label: "Servers in Danbyte", value: source.services_chosen },
+        { label: "KVM servers", value: "As virtual machines" },
+        { label: "Dedicated servers", value: "As devices" },
+        { label: "Assigned networks", value: "As prefixes" },
+        { label: "Cancelled servers", value: "Kept and flagged" },
+      ]
+    : [
+        ...(cloudDirector
+          ? []
+          : [{ label: "Disks", value: source.sync_disks ? "Yes" : "No" }]),
+        {
+          label: "Switches & networks",
+          value: source.sync_networks ? "Yes" : "No",
+        },
+        ...(source.kind === "proxmox"
+          ? [
+              {
+                label: "Cables from VNets",
+                value: source.cables_from_vnets ? "Yes" : "No",
+              },
+              { label: "VNet zone", value: source.vnet_zone || dash },
+              {
+                label: "VNet names",
+                value: source.vnet_name_pattern ? (
+                  <span className="font-mono">{source.vnet_name_pattern}</span>
+                ) : (
+                  dash
+                ),
+              },
+              { label: "VNet tags", value: source.vnet_tag_range || dash },
+            ]
+          : []),
+        ...(cloudDirector
+          ? []
+          : [
+              {
+                label: "Hosts as devices",
+                value: source.sync_hosts ? "Yes" : "No",
+              },
+            ]),
+        { label: "Platforms", value: source.sync_platforms ? "Yes" : "No" },
+        {
+          label: "VM groups",
+          value: source.sync_vm_groups
+            ? cloudDirector
+              ? "vApps"
+              : source.kind === "vcenter"
+                ? "Folders"
+                : "Pools"
+            : "No",
+        },
+        ...(cloudDirector
+          ? [
+              {
+                label: "External addresses",
+                value: source.sync_nat ? "As NAT rules" : "No",
+              },
+              {
+                label: "vApp templates",
+                value: source.sync_templates ? "Imported" : "Skipped",
+              },
+            ]
+          : []),
+        {
+          label: "Interface MTU",
+          value: source.sync_vm_interface_mtu ? "Yes" : "No",
+        },
+        {
+          label: "Powered-off VMs",
+          value: source.skip_offline_vms ? "Skipped" : "Synced",
+        },
+        {
+          label: "Delete removed VMs",
+          value: source.auto_prune
+            ? source.auto_prune_after_days === 0
+              ? "On the next sync"
+              : `After ${source.auto_prune_after_days} days missing`
+            : "No - kept and flagged",
+        },
+        ...(source.kind === "vcenter"
+          ? [
+              {
+                label: "Host hardware",
+                value: source.sync_host_hardware ? "Yes" : "No",
+              } satisfies KvRow,
+            ]
+          : []),
+      ]
 
   return (
     <DetailShell
@@ -336,6 +404,7 @@ function SourceDetailPage() {
       actions={
         <>
           <Button
+            writes="POST /api/virtualization-sources/{}/test/"
             variant="outline"
             size="sm"
             disabled={test.isPending}
@@ -346,14 +415,28 @@ function SourceDetailPage() {
           </Button>
           {canDo("virtualizationsource", "change") && (
             <Button
+              writes="POST /api/virtualization-sources/{}/sync/"
               size="sm"
-              disabled={syncNow.isPending}
+              disabled={syncing || (datalix && !source.enabled)}
               onClick={() => syncNow.mutate()}
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${syncNow.isPending ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
               />
-              {syncNow.isPending ? "Syncing…" : "Sync now"}
+              {datalix && !source.enabled
+                ? "Source is off"
+                : syncStateText(source.syncing) ||
+                  (syncing ? "Syncing…" : "Sync now")}
+            </Button>
+          )}
+          {datalix && canDo("virtualizationsource", "change") && (
+            <Button variant="outline" size="sm" asChild>
+              <a
+                href={`/api/virtualization-sources/${id}/diagnostics/`}
+                download
+              >
+                <Download className="h-3.5 w-3.5" /> Download diagnostics
+              </a>
             </Button>
           )}
         </>
@@ -362,23 +445,39 @@ function SourceDetailPage() {
         <DetailHero
           title={source.name}
           badges={
-            <SyncStatusBadge
-              status={source.last_sync_status}
-              error={source.last_sync_error}
-              skipped={skipped}
-            />
+            <>
+              <SyncStatusBadge
+                status={source.last_sync_status}
+                error={source.last_sync_error}
+                skipped={skipped}
+              />
+              {datalix && <PreviewBadge product="Datalix account" />}
+            </>
           }
         />
       }
       tabs={[
         { value: "overview", label: "Overview" },
+        ...(datalix
+          ? [
+              {
+                value: "services",
+                label: "Services",
+                count: source.services_new || undefined,
+              },
+            ]
+          : []),
         {
           value: "review",
           label: "Review",
           count: source.pending_count || undefined,
         },
         { value: "vms", label: "Virtual machines", count: vmCount },
-        { value: "hosts", label: "Hosts", count: hostCount },
+        {
+          value: "hosts",
+          label: datalix ? "Devices" : "Hosts",
+          count: hostCount,
+        },
         ...(source.kind === "proxmox"
           ? [{ value: "plan", label: "Network plan" }]
           : []),
@@ -394,28 +493,52 @@ function SourceDetailPage() {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <KvCard title="Connection" rows={rows} />
-          <KvCard title="What it imports" rows={imports} />
+        <div className="space-y-4">
+          {notice}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <KvCard title="Connection" rows={rows} />
+            <KvCard title="What it imports" rows={imports} />
+          </div>
         </div>
       </DetailTab>
 
+      {datalix && (
+        <DetailTab value="services">
+          <div className="space-y-4">
+            {notice}
+            <DatalixServices
+              source={source}
+              onReview={() => setTab("review")}
+              onChosen={() => {
+                toast.success("Saved")
+                setTab(source.sync_mode === "auto" ? "vms" : "review")
+              }}
+            />
+          </div>
+        </DetailTab>
+      )}
+
       <DetailTab value="vms">
-        <SourceVms sourceId={source.id} />
+        <div className="space-y-4">
+          {notice}
+          <SourceVms sourceId={source.id} />
+        </div>
       </DetailTab>
 
       <DetailTab value="review">
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {notice}
           <p className="text-xs text-muted-foreground">
-            Danbyte only reads from a hypervisor - accepting a change writes to
-            the Danbyte inventory, never to {source.name}.
+            Danbyte only reads from {datalix ? "Datalix" : "a hypervisor"} -
+            accepting a change writes to the Danbyte inventory, never to{" "}
+            {source.name}.
           </p>
           <VirtChangesPanel source={source} />
         </div>
       </DetailTab>
 
       <DetailTab value="hosts">
-        <SourceHosts sourceId={id} />
+        <SourceHosts sourceId={id} datalix={datalix} />
       </DetailTab>
 
       {source.kind === "proxmox" && (
@@ -508,7 +631,13 @@ function SourceVms({ sourceId }: { sourceId: string }) {
  * There is no foreign key from a Device to a source - the link is that the
  * source syncs VMs onto them, or into a cluster they belong to. Ticking
  * "Create hosts as devices" is what puts them here in the first place. */
-function SourceHosts({ sourceId }: { sourceId: string }) {
+function SourceHosts({
+  sourceId,
+  datalix,
+}: {
+  sourceId: string
+  datalix: boolean
+}) {
   const { humanIds } = useMe()
   const query = useQuery({
     queryKey: ["source-hosts-list", sourceId],
@@ -536,6 +665,12 @@ function SourceHosts({ sourceId }: { sourceId: string }) {
   )
   if (query.isError) return <QueryError error={query.error} />
   const rows = query.data?.results ?? []
+  if (!query.isLoading && rows.length === 0 && datalix)
+    return (
+      <EmptyState title="No devices yet.">
+        Dedicated servers appear here once you accept them.
+      </EmptyState>
+    )
   if (!query.isLoading && rows.length === 0)
     return (
       <EmptyState title="No hosts linked yet.">
@@ -554,7 +689,7 @@ function SourceHosts({ sourceId }: { sourceId: string }) {
       flexColumn="name"
       embedded
       searchable
-      searchPlaceholder="Search hosts…"
+      searchPlaceholder={datalix ? "Search devices…" : "Search hosts…"}
     />
   )
 }
@@ -846,6 +981,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         enableHiding: false,
         cell: ({ row }) => (
           <RowActions
+            removes="DELETE /api/virt-placement-rules/{}/"
             onEdit={canEdit ? () => startEdit(row.original) : undefined}
             onDelete={canEdit ? () => del.mutate(row.original) : undefined}
             deleteLabel="Remove"
@@ -865,18 +1001,18 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         host: found.data.host,
       }
     : {}
-  const suggestions = byScope[scope] ?? []
   const canSave = pattern.trim().length > 0 && !!siteId && !save.isPending
 
   return (
     <div className="space-y-4">
+      <VirtPlaces source={source} />
       {/* The tip is part of the sentence, so it must not wrap onto a line of
           its own - inline-flex keeps the trailing word and the icon together. */}
       <p className="max-w-prose text-sm text-muted-foreground">
-        Which site a synced host or VM belongs to, decided by where it sits in
-        the{" "}
+        Which site a synced host or VM belongs to, decided by where it sits{" "}
+        {source.kind === "datalix" ? "at" : "in the"}{" "}
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
-          hypervisor.
+          {source.kind === "datalix" ? "Datalix." : "hypervisor."}
           <InfoTip>
             The nearest match wins: host beats folder beats cluster beats
             datacenter, and a folder rule also covers everything nested under
@@ -908,7 +1044,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
           <p className="text-xs font-medium">
             {editingId ? "Edit rule" : "Add a rule"}
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-start">
             <FormSelect
               label="Match on"
               value={scope}
@@ -918,10 +1054,12 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
               }}
               options={SCOPES}
             />
-            <FormText
-              label="Pattern"
+            <PatternField
+              source={source}
+              scope={scope}
               value={pattern}
               onChange={setPattern}
+              live={byScope[scope] ?? []}
               placeholder={PATTERN_HINT[scope] ?? "Lab*  ·  regex:^dc-0[12]$"}
               info={
                 scope === "ip"
@@ -966,7 +1104,11 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
             />
           </div>
           <div className="flex items-center gap-2">
-            <Button disabled={!canSave} onClick={() => save.mutate()}>
+            <Button
+              writes="POST /api/virt-placement-rules/"
+              disabled={!canSave}
+              onClick={() => save.mutate()}
+            >
               {save.isPending
                 ? "Saving…"
                 : editingId
@@ -980,24 +1122,6 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
             )}
           </div>
 
-          {suggestions.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                Found on this source:
-              </span>
-              {suggestions.map((name) => (
-                <Button
-                  key={name}
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 font-mono text-[11px]"
-                  onClick={() => setPattern(name)}
-                >
-                  {name}
-                </Button>
-              ))}
-            </div>
-          )}
           {found.isError && (
             <p className="text-xs text-muted-foreground">
               Couldn&rsquo;t read what this source contains - type a pattern by

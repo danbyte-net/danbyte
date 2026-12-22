@@ -327,6 +327,7 @@ export function DeviceTypeStudioDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/device-types/{}/studio/"
             disabled={!result || save.isPending}
             onClick={() => save.mutate()}
           >

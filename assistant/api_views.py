@@ -11,6 +11,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from agents.views import agent_mode
 from auth_api.permissions import can_manage_deployment
 from core.models import DeploymentSettings
 from core.stored_secret import MOVED, origin, require_again
@@ -62,7 +63,8 @@ def assistant_status(request):
         "enabled": integration_enabled(tenant, "ai_chat"),
         "configured": configured,
         "model": model,
-        "writes_enabled": integration_enabled(tenant, "ai_writes"),
+        "writes_enabled": agent_mode(tenant) != "read",
+        "mode": agent_mode(tenant),
         "conversations": Conversation.objects.filter(
             user=request.user, tenant=tenant
         ).aggregate(n=Count("id"))["n"],

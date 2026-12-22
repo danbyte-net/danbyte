@@ -398,6 +398,7 @@ export function PrefixPlanDialog({
               onChange={setGrowth}
             />
             <Button
+              writes="POST /api/prefixes/{}/plan/"
               variant="outline"
               disabled={!ready || run.isPending}
               onClick={() => run.mutate(true)}
@@ -449,6 +450,7 @@ export function PrefixPlanDialog({
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/prefixes/{}/plan/"
               disabled={run.isPending}
               onClick={(e) => {
                 e.preventDefault()

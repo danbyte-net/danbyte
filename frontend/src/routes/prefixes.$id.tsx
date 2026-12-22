@@ -327,18 +327,27 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
               </MenuLink>
             )}
             {canAddIp && canShowAvailable && (
-              <DropdownMenuItem onSelect={() => setShowPool(true)}>
+              <DropdownMenuItem
+                writes="POST /api/prefixes/{}/populate/"
+                onSelect={() => setShowPool(true)}
+              >
                 <Layers className="h-3.5 w-3.5" /> Add pool
               </DropdownMenuItem>
             )}
             {canAddChild &&
               (p.has_descendants || p.status?.slug === "container") && (
-                <DropdownMenuItem onSelect={() => setShowPlan(true)}>
+                <DropdownMenuItem
+                  writes="POST /api/prefixes/{}/plan/"
+                  onSelect={() => setShowPlan(true)}
+                >
                   <LayoutList className="h-3.5 w-3.5" /> Plan subnets…
                 </DropdownMenuItem>
               )}
             {canEditPrefix && (
-              <DropdownMenuItem onSelect={() => setShowRenumber(true)}>
+              <DropdownMenuItem
+                writes="POST /api/prefixes/{}/renumber/"
+                onSelect={() => setShowRenumber(true)}
+              >
                 <ArrowRightLeft className="h-3.5 w-3.5" /> Renumber…
               </DropdownMenuItem>
             )}

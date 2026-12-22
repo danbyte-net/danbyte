@@ -3,16 +3,18 @@ resolved by accept (apply) or ignore (dismiss)."""
 from __future__ import annotations
 
 from rest_framework import serializers
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from api.models import VRF, Location, Site
+from api.models import VRF, Device, Location, Site
 from api.serializers import (
     StatusMiniSerializer,
     TenantScopedModelSerializer,
     TenantScopedPrimaryKeyRelatedField,
 )
 from api.viewsets import TenantScopedViewSet
+from auth_api import rbac
 
 from .models import VirtChange, VirtNetwork, VirtPlacementRule
 from .toggles import IntegrationToggleMixin
@@ -90,7 +92,6 @@ class VirtNetworkSerializer(serializers.ModelSerializer):
         queryset - worked out once per response, not per network. None
         without a request (nothing to scope by): no VMs."""
         from api.models import VirtualMachine
-        from auth_api import rbac
 
         cache = self.context.setdefault("_visible_vms", {})
         if source.tenant_id not in cache:
@@ -198,7 +199,8 @@ class VirtNetworkViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
 
 class VirtChangeSerializer(serializers.ModelSerializer):
-    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    kind_display = serializers.SerializerMethodField()
+    detail = serializers.SerializerMethodField()
     source_name = serializers.CharField(source="source.name", read_only=True)
     #: Null on a hypervisor that keys guests by string - see guest_key.
     vmid = serializers.IntegerField(source="guest.vmid", read_only=True)
@@ -206,6 +208,25 @@ class VirtChangeSerializer(serializers.ModelSerializer):
     guest_key = serializers.SerializerMethodField()
     node = serializers.CharField(source="guest.node", read_only=True)
     vm_name = serializers.SerializerMethodField()
+    #: The devices a "Which device is it?" may mean, those the reader may see.
+    candidates = serializers.SerializerMethodField()
+
+    def get_kind_display(self, obj) -> str:
+        if obj.kind == "new_guest" and obj.source.kind == "datalix":
+            return "New VM"
+        return obj.get_kind_display()
+
+    def get_detail(self, obj) -> dict:
+        # Its devices go out in ``candidates``, by what the reader may see.
+        return {k: v for k, v in (obj.detail or {}).items() if k != "candidates"}
+
+    def get_candidates(self, obj) -> list[dict]:
+        ids = (obj.detail or {}).get("candidates")
+        view = self.context.get("view")
+        if not ids or view is None:
+            return []
+        return [{"id": str(pk), "name": name} for pk, name in view.visible_devices().filter(
+            pk__in=ids).order_by("name").values_list("id", "name")]
 
     def get_guest_key(self, obj) -> str:
         return str(obj.guest.key() or "")
@@ -213,15 +234,22 @@ class VirtChangeSerializer(serializers.ModelSerializer):
     def get_vm_name(self, obj):
         if obj.vm_id:
             return obj.vm.name
+        if obj.device_id:
+            return obj.device.name
         return (obj.detail or {}).get("name", "")
 
     class Meta:
         model = VirtChange
         fields = ["id", "source", "source_name", "kind", "kind_display",
-                  "vmid", "guest_key", "node", "vm", "vm_name", "detail",
+                  "vmid", "guest_key", "node", "vm", "device", "vm_name", "detail", "candidates",
                   "ignored",
                   "last_seen_at"]
         read_only_fields = fields
+
+
+class _DeviceChoice(serializers.Serializer):
+    device_id = TenantScopedPrimaryKeyRelatedField(
+        source="device", queryset=Device.objects.all(), required=False, allow_null=True)
 
 
 class VirtChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
@@ -232,7 +260,7 @@ class VirtChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     integration_keys = ("virtualization",)
     tenant_field = "source__tenant"
     http_method_names = ["get", "post"]
-    queryset = VirtChange.objects.select_related("source", "guest", "vm").order_by(
+    queryset = VirtChange.objects.select_related("source", "guest", "vm", "device").order_by(
         "kind", "guest__vmid", "guest__ext_id"
     )
     serializer_class = VirtChangeSerializer
@@ -255,12 +283,43 @@ class VirtChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             qs = qs.filter(ignored=False)
         return qs
 
+    def visible_devices(self):
+        tenant = self._tenant_or_403()
+        return rbac.restrict_queryset(
+            Device.objects.filter(tenant=tenant), self.request.user, tenant, "device", "view")
+
+    def _accept_datalix(self, request, change):
+        """Accept with the caller's own rights on what it writes. ``device_id``
+        names the device a dedicated server is; null adds a new one."""
+        from . import datalix_sync
+
+        device = None
+        if change.kind in ("new_device", "match_device"):
+            if change.kind == "match_device" and "device_id" not in request.data:
+                raise serializers.ValidationError(
+                    {"device_id": "Choose the device, or add the server as a new one."})
+            ser = _DeviceChoice(data=request.data, context={"request": request})
+            ser.is_valid(raise_exception=True)
+            device = ser.validated_data.get("device")
+            if device is not None and not self.visible_devices().filter(pk=device.pk).exists():
+                raise serializers.ValidationError({"device_id": "Unknown device."})
+        try:
+            notes = datalix_sync.accept(
+                change.pk, tenant=self._tenant_or_403(), user=request.user, device=device)
+        except datalix_sync.Gone as exc:
+            return Response({"detail": str(exc)}, status=404)
+        except datalix_sync.Refused as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"ok": True, "notes": notes})
+
     @action(detail=True, methods=["post"])
     def accept(self, request, pk=None):
         """Apply this change to the inventory."""
         from .virt_sync import apply_change
 
         change = self.get_object()
+        if change.source.kind == "datalix":
+            return self._accept_datalix(request, change)
         apply_change(change)
         return Response({"ok": True})
 
@@ -349,3 +408,40 @@ class VirtPlacementRuleViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         qs = super().get_queryset()
         src = self.request.query_params.get("source") if self.request else None
         return qs.filter(source_id=src) if src else qs
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def provider_facts(request):
+    """What the provider's own page says about a rented server:
+    ``?virtual_machine=<id>`` or ``?device=<id>``. For whoever may see that
+    record; empty for one that no provider rents out."""
+    import uuid
+
+    from api.models import VirtualMachine
+    from api.views import _get_active_tenant
+
+    from .models import VirtGuest
+    from .toggles import integration_enabled
+
+    tenant = _get_active_tenant(request)
+    for key, model, field in (("virtual_machine", VirtualMachine, "vm"),
+                              ("device", Device, "device")):
+        try:
+            pk = uuid.UUID(request.query_params.get(key, ""))
+        except ValueError:
+            continue
+        if not integration_enabled(tenant, "virt_datalix"):
+            break
+        seen = rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant), request.user, tenant,
+            model._meta.model_name, "view").filter(pk=pk)
+        guest = VirtGuest.objects.filter(
+            source__tenant=tenant, source__kind="datalix", **{f"{field}__in": seen},
+        ).select_related("source").first()
+        if guest is not None and guest.facts:
+            return Response({
+                "source": {"id": str(guest.source_id), "name": guest.source.name},
+                "service": guest.ext_id, "read_at": guest.last_seen_at, "facts": guest.facts})
+        break
+    return Response({"source": None, "service": "", "read_at": None, "facts": {}})

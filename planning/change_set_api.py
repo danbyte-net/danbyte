@@ -21,10 +21,12 @@ from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
-from . import approval, change_set_types, merge_runs
+from . import approval, change_set_types, change_set_writes, merge_runs, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
+from .approval_api import ApprovalActions, approval_json, plainly, sites_of
+from .approval_rules import missing
 from .models import ChangeSet, ChangeSetEvent, ChangeSetState, PlannedChange, PlannedChangeKind
 from .planned_changes import model_for_label
 
@@ -44,6 +46,8 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     #: What a merged set's page offers, there only: ``redo`` when that is
     #: merging it again, until when, why not, and the round being prepared.
     undo = serializers.SerializerMethodField()
+    #: What proposed it, when that was not a person: ``{kind, name}``.
+    proposer = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
 
@@ -53,9 +57,13 @@ class ChangeSetSerializer(serializers.ModelSerializer):
             "origin", "redo", "undone_at", "undone_by_username", "undo",
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
+            "proposer",
             "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
             "merged_at", "merged_by_username", "merge_reason", "closed_at", "created_at",
             "updated_at",
+            # What the people who approve go by, besides the changes.
+            "risk", "planned_from", "planned_to", "impact", "rollback", "change_number",
+            "change_url",
         ]
         read_only_fields = [
             "state", "revision", "reviewed_at", "created_by", "submitted_at", "approved_at",
@@ -68,6 +76,26 @@ class ChangeSetSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Give the change set a name.")
         return value
+
+    def validate_change_url(self, value):
+        if value and not value.lower().startswith(("http://", "https://")):
+            raise serializers.ValidationError("A link starts with https:// or http://.")
+        return value
+
+    def validate(self, attrs):
+        cs = self.instance
+        start = attrs.get("planned_from", cs.planned_from if cs else None)
+        end = attrs.get("planned_to", cs.planned_to if cs else None)
+        if (start is None) != (end is None):
+            raise serializers.ValidationError(
+                {"planned_to" if start else "planned_from": "Give both, or neither."})
+        if start and end <= start:
+            raise serializers.ValidationError({"planned_to": "It ends before it starts."})
+        return attrs
+
+    def get_proposer(self, obj) -> dict | None:
+        return {"kind": obj.proposer_kind, "name": obj.proposer_name} if (
+            obj.proposer_kind) else None
 
     def _alone(self) -> bool:
         return getattr(self.context.get("view"), "action", None) != "list"
@@ -171,7 +199,7 @@ def _steps(cs) -> list[dict]:
     return steps
 
 
-class ChangeSetViewSet(TenantScopedViewSet):
+class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     """Changes prepared together, reviewed, and merged in one transaction."""
 
     queryset = ChangeSet.objects.select_related(
@@ -182,10 +210,13 @@ class ChangeSetViewSet(TenantScopedViewSet):
     rbac_action_map = {
         "changes": "view", "types": "view", "marks": "view", "touched": "view",
         "review": "change", "submit": "change", "approve": "approve",
-        "send_back": "approve", "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
+        # Either approver sends back: approval.may_send_back.
+        "send_back": "view", "approve_business": "approve_business", "waiting": "view",
+        "report": "view",
+        "merge": "merge", "close": "change", "reopen": "change", "take_out": "change",
         "settle": "change", "undo": "add",
     }
-    extra_query_params = ("state",)
+    extra_query_params = ("state", "waiting", "without_approval")
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -194,7 +225,10 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
         qs = access.fence(qs, self.request.user, tenant, _action_for(self, self.request))
         state = self.request.query_params.get("state")
-        if self.action == "list":
+        narrowed = self._narrow(self.request, qs) if self.action == "list" else None
+        if narrowed is not None:
+            qs = narrowed
+        elif self.action == "list":
             # An undo is found here while somebody has to do something with it;
             # after that it is part of its set's page.
             qs = qs.filter(Q(origin=None) | Q(state__in=ChangeSetState.live()))
@@ -210,19 +244,26 @@ class ChangeSetViewSet(TenantScopedViewSet):
         caller's own."""
 
     def perform_create(self, serializer):
-        serializer.save(tenant=self._tenant_or_403(), created_by=self.request.user)
+        serializer.save(tenant=self._tenant_or_403(), created_by=self.request.user,
+                        **proposing.stamp_of(self.request))
 
     def perform_update(self, serializer):
         if serializer.instance.state == ChangeSetState.MERGED:
             raise ValidationError("A merged change set is history and can't be edited.")
-        serializer.save()
+        before = {f: getattr(serializer.instance, f) for f in approval.DECIDED}
+        had = missing(serializer.instance)
+        with transaction.atomic():
+            cs = serializer.save()
+            approval.edited(cs, self.request.user, before)
+            approval.check_fields(cs, had)
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["get"], url_path="types")
     def types(self, request):
         """The object types a change set takes, and per type (or viewset
-        without one) that it doesn't, the reason."""
-        return Response({"types": sorted(engine.COLLECTABLE),
+        without one) that it doesn't, the reason. ``writes``: the rules for a
+        request (:mod:`planning.change_set_writes`)."""
+        return Response({"types": sorted(engine.COLLECTABLE), "writes": change_set_writes.rules(),
                          "refused": {**change_set_types.LATER, **change_set_types.NEVER}})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -245,6 +286,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
         review = cs.review if cs.review_revision == cs.revision else None
         checks = (review or {}).get("checks")
         found = {r["change"]: r for r in (review or {}).get("rows", [])}
+        where = sites_of(request, cs, rows)
         return Response({
             "changes": [change_row(pc, found.get(str(pc.pk))) for pc in rows],
             "hidden": hidden,
@@ -264,12 +306,10 @@ class ChangeSetViewSet(TenantScopedViewSet):
                                   if cs.state != ChangeSetState.MERGED else frozenset()),
                     "may_override": whatif.may_override(request.user, cs.tenant)},
             },
-            "approval": {
-                "required": approval.required(cs.tenant),
-                # Why the reader can't be the second person; "" when they can.
-                "blocked": approval.why_not(request.user, cs.tenant, cs) or (
-                    "You can't see every change in it." if hidden else ""),
-            },
+            "approval": approval_json(request, cs, hidden),
+            # What it does and where, for whoever doesn't read the changes.
+            "plainly": plainly(cs, rows, where),
+            "sites": where,
             # Of an undo or its way back: what merging it does, in sentences.
             "in_words": undoing.in_words(cs, [
                 pc for pc in rows
@@ -365,12 +405,15 @@ class ChangeSetViewSet(TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):
         """Be the second person. ``{token}`` is the review's. The set runs as
-        the caller first, so every right it needs is theirs."""
+        the caller first, so every right it needs is theirs. A person does this,
+        signed in: never an API token."""
+        proposing.by_a_person(request)
         cs, token = self._whole(request), self._token(request)
         if self._in_background(request, cs):
             return _run_response(lambda: merge_runs.start_review(request, cs, token))
         try:
-            approval.approve(cs.tenant, request.user, cs, token=token, outer=request)
+            approval.approve(cs.tenant, request.user, cs, token=token, outer=request,
+                             comment=request.data.get("comment"))
         except engine.NotReviewed:
             return _review_again()
         except (engine.Busy, engine.TooLong) as exc:
@@ -381,6 +424,7 @@ class ChangeSetViewSet(TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="send-back")
     def send_back(self, request, pk=None):
         """``{comment}``: say what has to change. The set is open again."""
+        proposing.by_a_person(request)
         cs = self._whole(request)
         body = request.data if isinstance(request.data, dict) else {}
         approval.send_back(cs.tenant, request.user, cs, body.get("comment"))
@@ -404,14 +448,17 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
         A compliance rule set to block that would newly fail answers 409 with
         ``code`` ``rule_blocked``; ``{past_rule}``, a reason, goes past it for
-        whoever holds ``override_block`` on compliance rules.
+        whoever holds ``override_block`` on compliance rules. An approved set
+        outside its planned time answers ``outside_window``;
+        ``{outside_window}``, a reason, merges it now all the same.
 
         With ``background`` a large set merges as a background run: 202 and
         the ``run``."""
         cs = self._whole(request)
         token = self._token(request)
         why = {"unapproved": request.data.get("reason"),
-               "past_rule": request.data.get("past_rule")}
+               "past_rule": request.data.get("past_rule"),
+               "outside": request.data.get("outside_window")}
         if truthy(request.data.get("background")):
             if merge_runs.is_large(cs):
                 return _run_response(lambda: merge_runs.start(request, cs, token, why))
@@ -483,7 +530,7 @@ def _come_back(exc) -> Response:
 
 #: What keeps a set from going live without being anybody's mistake.
 NOT_MERGED = (whatif.Blocked, engine.NotReviewed, engine.NotApproved,
-              engine.ApprovalOutdated, engine.Busy, engine.TooLong)
+              engine.ApprovalOutdated, engine.OutsideWindow, engine.Busy, engine.TooLong)
 
 _WHY_NOT = {
     engine.NotReviewed: ("Something changed since the review. Review it again.", "not_reviewed"),
@@ -491,6 +538,8 @@ _WHY_NOT = {
     engine.ApprovalOutdated: (
         "Live data changed, so this comes out differently from what was approved. "
         "Nothing was merged. Review and submit it again.", "approval_outdated"),
+    engine.OutsideWindow: (
+        "It is approved for another time. Give a reason to merge it now.", "outside_window"),
     engine.Busy: ("Somebody else is saving one of these objects right now. Try again.", "busy"),
 }
 

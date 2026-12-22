@@ -151,7 +151,11 @@ function OxidizedPage() {
       count={connections.data ? all.length : undefined}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/oxidized/connections/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add connection
           </Button>
         )
@@ -211,6 +215,7 @@ function OxidizedPage() {
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/oxidized/connections/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Remove ${deleting?.name ?? "this connection"}?`}
@@ -357,6 +362,7 @@ function ConnectionCard({
         {canManage && (
           <div className="flex shrink-0 items-center gap-2">
             <Button
+              writes="POST /api/oxidized/connections/{}/test/"
               size="sm"
               variant="outline"
               disabled={testing}
@@ -365,6 +371,7 @@ function ConnectionCard({
               {testing ? "Testing…" : "Test"}
             </Button>
             <Button
+              writes="POST /api/oxidized/connections/{}/sync/"
               size="sm"
               variant="outline"
               disabled={syncing}
@@ -373,11 +380,21 @@ function ConnectionCard({
               <RefreshCw className="h-3.5 w-3.5" />
               {syncing ? "Syncing…" : "Sync nodes"}
             </Button>
-            <Button size="sm" variant="outline" onClick={onEdit}>
+            <Button
+              writes="PATCH /api/oxidized/connections/{}/"
+              size="sm"
+              variant="outline"
+              onClick={onEdit}
+            >
               Edit
             </Button>
             {canDelete && (
-              <Button size="sm" variant="ghost" onClick={onDelete}>
+              <Button
+                writes="DELETE /api/oxidized/connections/{}/"
+                size="sm"
+                variant="ghost"
+                onClick={onDelete}
+              >
                 Remove
               </Button>
             )}
@@ -477,6 +494,7 @@ function UnmatchedNodes({
               enableHiding: false,
               cell: ({ row }) => (
                 <Button
+                  writes="POST /api/oxidized/links/"
                   size="sm"
                   variant="outline"
                   onClick={() => setPinning(row.original)}
@@ -541,6 +559,7 @@ function UnmatchedNodes({
               Cancel
             </Button>
             <Button
+              writes="POST /api/oxidized/links/"
               disabled={!targetId || pin.isPending}
               onClick={() => pin.mutate()}
             >
@@ -629,6 +648,7 @@ function LinkedNodes({
                 extra: (link) =>
                   canConfirm && link.proposed ? (
                     <Button
+                      writes="POST /api/oxidized/links/{}/confirm/"
                       size="sm"
                       variant="outline"
                       disabled={confirming !== undefined}
@@ -684,6 +704,7 @@ function LinkedNodes({
         }
       />
       <ConfirmDialog
+        writes="DELETE /api/oxidized/links/{}/"
         open={!!unlinking}
         onOpenChange={(o) => !o && setUnlinking(null)}
         title={`Unlink ${(unlinking?.device ?? unlinking?.virtual_machine)?.name ?? "this node"}?`}
@@ -728,6 +749,7 @@ function BulkConfirm({ ids, onDone }: { ids: string[]; onDone: () => void }) {
   if (ids.length === 0) return null
   return (
     <Button
+      writes="POST /api/oxidized/links/bulk-confirm/"
       size="sm"
       variant="ghost"
       className="h-7 px-2"
@@ -906,6 +928,7 @@ function ConnectionForm({
         <FormCheckbox label="Enabled" checked={enabled} onChange={setEnabled} />
       </FormSection>
       <FormFooter
+        writes="POST /api/oxidized/connections/"
         onCancel={onCancel}
         submitting={mutation.isPending}
         submitLabel={isEdit ? "Save changes" : "Add connection"}

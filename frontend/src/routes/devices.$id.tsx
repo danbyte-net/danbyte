@@ -235,6 +235,7 @@ import { IoSystemsPane, useIoSystems } from "@/components/io-systems-pane"
 import { canStartCable } from "@/lib/cable-rights"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import { Switch } from "@/components/ui/switch"
+import { ProviderFactsCard } from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { deviceConnectHost } from "@/lib/connect-host"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
@@ -510,7 +511,10 @@ function Body({ device: d }: { device: Device }) {
           canAddIo) && (
           <>
             {canFollow && (
-              <DropdownMenuItem onSelect={() => setFollowing(true)}>
+              <DropdownMenuItem
+                writes="POST /api/discovery/follow/"
+                onSelect={() => setFollowing(true)}
+              >
                 <Waypoints className="h-3.5 w-3.5" /> Follow neighbours
               </DropdownMenuItem>
             )}
@@ -532,7 +536,10 @@ function Body({ device: d }: { device: Device }) {
                   <Truck className="h-3.5 w-3.5" /> Open delivery
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem onSelect={() => setSending(true)}>
+                <DropdownMenuItem
+                  writes="POST /api/deliveries/send/"
+                  onSelect={() => setSending(true)}
+                >
                   <Truck className="h-3.5 w-3.5" /> Send to site
                 </DropdownMenuItem>
               ))}
@@ -547,6 +554,7 @@ function Body({ device: d }: { device: Device }) {
               >
                 {(blocked) => (
                   <DropdownMenuItem
+                    writes="POST /api/devices/{}/sync-from-type/"
                     disabled={blocked}
                     onSelect={() => setSyncingType(true)}
                   >
@@ -1744,6 +1752,7 @@ function DeviceOverview({
       <KvCard title="Device" rows={deviceRows} />
       <KvCard title="Management" rows={managementRows} />
       <KvCard title="Hardware" rows={hardwareRows} />
+      <ProviderFactsCard target={{ device: d.id }} />
       <DeviceCoverageCard
         deviceId={d.id}
         expected={(d.coverage?.contracts ?? 0) > 0}
@@ -2423,6 +2432,7 @@ function DeviceInterfacesPane({
             )}
             {canSync && (
               <Button
+                writes="POST /api/monitoring/devices/{}/snmp/sync/"
                 size="sm"
                 variant="outline"
                 disabled={sync.isPending}

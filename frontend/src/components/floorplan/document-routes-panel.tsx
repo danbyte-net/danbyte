@@ -159,6 +159,7 @@ export function DocumentRoutesPanel({
       onClose={onClose}
       footer={
         <Button
+          writes="POST /api/floor-plans/{}/bulk/"
           size="sm"
           disabled={!ticked.length || save.isPending}
           onClick={() => save.mutate()}

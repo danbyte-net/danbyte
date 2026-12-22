@@ -171,7 +171,12 @@ function SecretStoreCard() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={doSave}>Switch</AlertDialogAction>
+            <AlertDialogAction
+              writes="PUT /api/deployment/email/"
+              onClick={doSave}
+            >
+              Switch
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -459,7 +464,10 @@ function SessionsCard() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={() => endAll.mutate()}>
+              <AlertDialogAction
+                writes="POST /api/deployment/end-all-sessions/"
+                onClick={() => endAll.mutate()}
+              >
                 End all sessions
               </AlertDialogAction>
             </AlertDialogFooter>

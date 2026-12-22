@@ -11,7 +11,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Truck, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, GitMerge, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
@@ -143,7 +143,7 @@ export function CalendarTimeGrid({
     [dates, allDayTasks]
   )
   const lanes = bars.reduce((n, b) => Math.max(n, b.lane + 1), 0)
-  const events = data?.events ?? []
+  const events = [...(data?.events ?? []), ...(data?.change_sets ?? [])]
   const milestones = data?.milestones ?? []
   const changes = data?.changes ?? []
   const deliveries = data?.deliveries ?? []
@@ -456,18 +456,21 @@ function TaskBar({
 function EventBlock({ seg }: { seg: Segment }) {
   const e = seg.event
   const outage = e.kind === "outage"
+  const set = e.kind === "change_set"
   const top = (seg.startMin / 60) * HOUR_H
   const height = Math.max(((seg.endMin - seg.startMin) / 60) * HOUR_H, 18)
   const width = 100 / seg.lanes
   return (
     <Link
-      to="/maintenance/$id/edit"
+      to={set ? "/change-sets/$id" : "/maintenance/$id/edit"}
       params={{ id: e.id }}
       className={cn(
         "absolute z-[5] overflow-hidden rounded-[4px] border px-1.5 py-0.5 text-[10.5px] leading-tight",
         outage
           ? "border-red-500/50 bg-red-500/15 hover:bg-red-500/25"
-          : "border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25"
+          : set
+            ? "border-border bg-muted hover:bg-accent"
+            : "border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25"
       )}
       style={{
         top,
@@ -475,11 +478,15 @@ function EventBlock({ seg }: { seg: Segment }) {
         left: `${seg.lane * width}%`,
         width: `calc(${width}% - 3px)`,
       }}
-      title={`${e.name} · ${e.provider_name || "Internal"} · ${e.status_name}`}
+      title={[e.name, set ? "" : e.provider_name || "Internal", e.status_name]
+        .filter(Boolean)
+        .join(" · ")}
     >
       <span className="flex items-center gap-1 font-medium">
         {outage ? (
           <Zap className="h-2.5 w-2.5 shrink-0 text-red-600 dark:text-red-400" />
+        ) : set ? (
+          <GitMerge className="h-2.5 w-2.5 shrink-0 text-primary" />
         ) : (
           <Wrench className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}

@@ -87,6 +87,7 @@ export function TenantDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/tenants/{}/"
             variant="destructive"
             disabled={m.isPending || !matches}
             onClick={(e) => {

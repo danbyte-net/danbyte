@@ -195,14 +195,32 @@ class Transcript:
             })
 
 
-def context_for(user, tenant, *, writes: bool):
+PROPOSING = """
+
+You can't change anything live here. What you create, update or delete goes
+into a change set, for a person to review and merge. So:
+
+* Say so with the sentence in `tell_the_person`, link included. Never say that
+  something is created, updated, deleted or done.
+* Use the id a proposed object comes with in the next steps, as if it existed.
+  It has no page yet, so do not link to it; link to the change set.
+* Some things can't be proposed. The tool says why: pass that on."""
+
+
+def context_for(user, tenant, *, mode: str = "read", conversation=None, into=None):
     """The same Context the MCP endpoint builds, minus a token: a chat runs
-    as the signed-in person, so row caps and allowed types still apply."""
+    as the signed-in person, so row caps and allowed types still apply.
+
+    ``mode`` is what the assistant may write (auth_api.write_modes). While the
+    person works in a change set, ``into``, it can only add to that one."""
     from agents.views import Context
+    from auth_api import write_modes
+    from planning.proposing import assistant
 
     settings_row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     return Context(user=user, token=None, tenant=tenant, settings=settings_row,
-                   writes_enabled=writes, client="chat")
+                   mode=write_modes.lowest(mode, write_modes.PROPOSE) if into else mode,
+                   client="chat", proposer=assistant(user, conversation), into=into)
 
 
 @contextlib.contextmanager
@@ -245,6 +263,8 @@ def preview_of(payload) -> dict | None:
     if not isinstance(payload, dict):
         return None
     obj = payload.get("object")
+    if payload.get("proposed") == "delete":
+        obj = {"id": payload.get("id"), "name": payload.get("was")}
     if not isinstance(obj, dict) or not obj.get("id"):
         return None
     kind = str(payload.get("type") or "")
@@ -329,6 +349,9 @@ def preview_of(payload) -> dict | None:
         "facts": facts[:8],
         "created": bool(payload.get("created")),
         "updated": bool(payload.get("updated")),
+        # Went into a change set: which, and what it would do there.
+        "proposed": payload.get("proposed") or None,
+        "change_set": payload.get("change_set") if payload.get("proposed") else None,
     }
 
 
@@ -372,7 +395,8 @@ def run_tool(ctx, name: str, arguments: dict) -> tuple[str, int, str, dict | Non
         _record(ctx, name, arguments, rows=0, ms=_ms(started), wrote=False, error=repr(exc))
         return f"{name} could not complete.", 0, str(exc), None
     rows = _rows_in(payload)
-    _record(ctx, name, arguments, rows=rows, ms=_ms(started), wrote=tool.writes)
+    _record(ctx, name, arguments, rows=rows, ms=_ms(started),
+            wrote=tool.writes and "proposed" not in payload)
     return _shorten(payload), rows, "", preview_of(payload)
 
 
@@ -423,7 +447,7 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
     """
     transcript = Transcript(provider=conn.provider, messages=list(history))
     transcript.user(question)
-    system = SYSTEM + looking_at(context)
+    system = SYSTEM + (PROPOSING if ctx.mode == "propose" else "") + looking_at(context)
     tool_specs = [t.spec() for t in tool_registry.available(writes=ctx.writes_enabled)]
     full_text: list[str] = []
     tokens_in = tokens_out = 0

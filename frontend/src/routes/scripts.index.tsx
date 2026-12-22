@@ -80,6 +80,7 @@ function ScriptsPage() {
           extra: (s) =>
             s.permissions?.run && s.enabled ? (
               <Button
+                writes="POST /api/scripts/{}/run/"
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -117,7 +118,11 @@ function ScriptsPage() {
       search={{ value: q, onChange: setQ, placeholder: "Search scripts" }}
       actions={
         canDo("script", "add") ? (
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button
+            writes="POST /api/scripts/"
+            size="sm"
+            onClick={() => setCreating(true)}
+          >
             New script
           </Button>
         ) : null

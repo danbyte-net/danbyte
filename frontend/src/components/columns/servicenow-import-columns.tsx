@@ -110,8 +110,11 @@ export function changeSummary(c: ServiceNowChange): string {
 
 export function buildServiceNowChangeColumns({
   selectable,
+  accepting,
 }: {
   selectable: boolean
+  /** Rows a running accept has yet to come to. */
+  accepting?: ReadonlySet<string>
 }): ColumnDef<ServiceNowChange, unknown>[] {
   return [
     ...(selectable ? [selectionColumn<ServiceNowChange>()] : []),
@@ -143,6 +146,11 @@ export function buildServiceNowChangeColumns({
             kind={row.original.kind}
             label={assetLabel(row.original)}
           />
+          {accepting?.has(row.original.id) && (
+            <Badge variant="outline" className="text-[10px]">
+              Accepting…
+            </Badge>
+          )}
           {row.original.needs_choice && row.original.kind !== "ambiguous" && (
             <Badge variant="warning" className="text-[10px]">
               {row.original.kind === "new"

@@ -33,6 +33,7 @@ import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Field } from "@/components/forms/field"
 import { FormText } from "@/components/forms/text"
+import { WriteModeBadge } from "@/components/write-mode"
 import { CheckList } from "@/components/forms/check-list"
 
 export const Route = createFileRoute("/agent-access")({
@@ -69,9 +70,7 @@ function AgentAccessPage() {
           <Badge variant={data.enabled ? "success" : "secondary"}>
             {data.enabled ? "On" : "Off"}
           </Badge>
-          <Badge variant={data.writes_enabled ? "warning" : "secondary"}>
-            {data.writes_enabled ? "Reading and writing" : "Reading only"}
-          </Badge>
+          <WriteModeBadge mode={data.mode} />
           <Link to="/settings/integrations" className="link text-xs">
             Change in Settings → Integrations
           </Link>

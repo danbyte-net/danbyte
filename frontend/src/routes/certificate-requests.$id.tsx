@@ -161,7 +161,11 @@ function Body({ req }: { req: CertificateRequest }) {
       actions={
         canDo("certificaterequest", "change") &&
         req.status !== "issued" && (
-          <Button size="sm" onClick={() => setImportOpen(true)}>
+          <Button
+            writes="POST /api/monitoring/certificate-requests/{}/import-issued/"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
             <Upload className="h-3.5 w-3.5" /> Import issued
           </Button>
         )
@@ -266,6 +270,7 @@ function Body({ req }: { req: CertificateRequest }) {
               Cancel
             </Button>
             <Button
+              writes="DELETE /api/monitoring/certificate-requests/{}/"
               variant="destructive"
               type="button"
               disabled={del.isPending}
@@ -411,6 +416,7 @@ function AcmeTab({
               <div className="flex gap-2 sm:col-span-2">
                 {selected?.dns_provider ? (
                   <Button
+                    writes="POST /api/monitoring/certificate-requests/{}/acme-issue/"
                     size="sm"
                     disabled={
                       !issuerId ||
@@ -423,6 +429,7 @@ function AcmeTab({
                   </Button>
                 ) : (
                   <Button
+                    writes="POST /api/monitoring/certificate-requests/{}/acme-order/"
                     size="sm"
                     disabled={
                       !issuerId ||
@@ -511,6 +518,7 @@ function OrderCard({
         </div>
         {canFinalize && (
           <Button
+            writes="POST /api/monitoring/certificate-requests/{}/acme-finalize/"
             size="sm"
             variant="outline"
             disabled={finalize.isPending}
@@ -627,6 +635,7 @@ function ImportIssuedDialog({
             Cancel
           </Button>
           <Button
+            writes="POST /api/monitoring/certificate-requests/{}/import-issued/"
             type="button"
             disabled={!pem.trim() || imp.isPending}
             onClick={() => imp.mutate()}

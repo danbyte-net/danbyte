@@ -687,6 +687,7 @@ export type RBACAction =
   | "scan"
   | "deploy"
   | "approve"
+  | "approve_business"
   | "merge"
   | "merge_unapproved"
   | "override_block"
@@ -12560,7 +12561,14 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  /** Whether there are approval rules (`/api/change-sets/rules/`). */
   change_sets_need_approval?: boolean
+  /** Null: the default choice. */
+  change_set_fields?: ChangeSetField[] | null
+  /** The most a token, a script and an assistant may do in this tenant. */
+  max_token_mode?: WriteMode
+  max_script_mode?: WriteMode
+  max_agent_mode?: WriteMode
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -12905,6 +12913,8 @@ export interface PlanningCalendar {
   milestones: PlanningCalendarMilestone[]
   changes: PlanningCalendarChange[]
   events: PlanningCalendarEvent[]
+  /** Change sets planned for a time in the window, like events. */
+  change_sets?: PlanningCalendarEvent[]
   /** Open deliveries expected in the window; empty with a board filter. */
   deliveries?: PlanningCalendarDelivery[]
 }
@@ -12949,7 +12959,7 @@ export interface PlanningCalendarMilestone {
 /** A maintenance window or outage on the calendar (issue #20). */
 export interface PlanningCalendarEvent {
   id: string
-  kind: "maintenance" | "outage"
+  kind: "maintenance" | "outage" | "change_set"
   status_name: string
   status_color: string
   name: string
@@ -13079,6 +13089,8 @@ export interface ChangeSet {
   reviewed_at: string | null
   created_by: number | null
   created_by_username: string | null
+  /** What proposed it, when that was not a person. */
+  proposer: { kind: "token" | "script" | "assistant"; name: string } | null
   submitted_at: string | null
   submitted_by_username: string | null
   approved_at: string | null
@@ -13090,6 +13102,60 @@ export interface ChangeSet {
   closed_at: string | null
   created_at: string
   updated_at: string
+  /** What the people who approve go by, besides the changes. */
+  risk: ChangeSetRisk
+  planned_from: string | null
+  planned_to: string | null
+  impact: string
+  rollback: string
+  change_number: string
+  change_url: string
+}
+
+/** Empty: nobody chose one, which a rule counts as high. */
+export type ChangeSetRisk = "" | "low" | "medium" | "high"
+
+export type ApprovalKind = "technical" | "business"
+
+/** One line of what a set needs, with who gave it. */
+export interface ChangeSetAsk {
+  kind: ApprovalKind
+  label: string
+  people: number
+  /** Only from this group; "" for anybody with the right. */
+  group: string
+  why: string[]
+  given: { by: string; at: string; comment: string }[]
+  /** Why nobody is left to give it, or "". */
+  problem: string
+}
+
+/** What a set has to say before a business approval. */
+export type ChangeSetField =
+  "description" | "risk" | "planned" | "impact" | "rollback" | "change_number"
+
+/** `/api/change-sets/rules/`: when change sets need approval. */
+export interface ApprovalRule {
+  id: string
+  when: "always" | "sites" | "types" | "tags" | "roles" | "risk" | "deletes"
+  match: string[]
+  technical: number
+  business: number
+  technical_group: number | null
+  business_group: number | null
+  condition: string
+  technical_group_name: string
+  business_group_name: string
+  problem: string
+}
+
+export interface ApprovalRuleOptions {
+  types: { value: string; label: string }[]
+  /** Per group, how many of its members can give each approval. */
+  groups: { id: number; name: string; technical: number; business: number }[]
+  anybody: { technical: number; business: number }
+  /** The group the caller may have made for those who only decide. */
+  group_to_make: string | null
 }
 
 export interface ChangeSetConflict {
@@ -13175,11 +13241,28 @@ export interface ChangeSetChanges {
     rules?: RuleChecks | null
   } | null
   approval: {
-    /** The tenant asks for a second person. */
+    /** A rule asks for approval of this set. */
     required: boolean
-    /** Why the reader can't be that person; "" when they can. */
+    met: boolean
+    /** Some rules can tell only once it is reviewed. */
+    later: boolean
+    /** Why the reader can't give the technical approval; "" when they can. */
     blocked: string
+    /** The business approval is asked for, and why the reader can't give it. */
+    business: boolean
+    business_blocked: string
+    may_send_back: boolean
+    /** A mark of the risk, time and texts shown; sent back with a decision. */
+    plan: string
+    missing: ChangeSetField[]
+    /** Now is not the time it is approved for. */
+    outside: boolean
+    asks: ChangeSetAsk[]
   }
+  /** What it does, for whoever doesn't read the changes. */
+  plainly: string[]
+  /** The sites it changes something at; `shared`: also what is at no site. */
+  sites: { names: string[]; shared: boolean }
   /** Of an undo or merging again: what it does to which objects. */
   in_words: string[]
   /** A large undo is reviewed and approved in the background: the reader's
@@ -13199,11 +13282,13 @@ export interface ChangeSetEvent {
   kind:
     | "submitted"
     | "approved"
+    | "approved_business"
     | "sent_back"
     | "withdrawn"
     | "merged"
     | "merged_unapproved"
     | "past_rule"
+    | "outside_window"
     | "closed"
     | "reopened"
     | "undone"
@@ -14790,13 +14875,17 @@ export function ioImport(
 }
 
 // ─── API tokens (runner auth) ──────────────────────────────────────────
+/** What an API token, a script or an assistant may write. */
+export type WriteMode = "full" | "propose" | "read"
+
 export interface ApiToken {
   id: string
   name: string
   tenant: { id: string; name: string }
   prefix: string
-  /** `read` tokens are refused for every unsafe method. */
-  scope: "full" | "read"
+  scope: WriteMode
+  /** What it may do now: `scope`, or less when the tenant allows less. */
+  mode: WriteMode
   /** `run` tokens are platform-minted and never listed here. */
   kind: "user" | "run"
   last_used_at: string | null
@@ -17900,7 +17989,7 @@ export interface DnsLiveRecord {
 export interface VirtualizationSource {
   id: string
   name: string
-  kind: "proxmox" | "vcenter" | "vcloud"
+  kind: "proxmox" | "vcenter" | "vcloud" | "datalix"
   kind_display: string
   host: string
   port: number
@@ -17960,6 +18049,25 @@ export interface VirtualizationSource {
   /** What the last run saw but couldn't record - an address with no
    * prefix, a host with no matching site. Not errors. */
   last_sync_skipped: string[]
+  /** Where servers go when no placement rule matches. */
+  site_id: string | null
+  site_name: string | null
+  /** A sync that waits or runs, and how far it is. */
+  syncing: {
+    state: "waiting" | "running"
+    done: number | null
+    of: number | null
+  } | null
+  /** Failed several times in a row: when it is tried again by itself. */
+  resting: { times: number; until: string } | null
+  /** Places nobody said the site of. */
+  unplaced: { scope: string; name: string; count: number }[]
+  last_sync_counts: Partial<
+    Record<"vms" | "hosts" | "vms_created" | "devices_created", number>
+  >
+  /** Datalix: services brought in, and servers nobody decided on yet. */
+  services_chosen: number
+  services_new: number
   enabled: boolean
   pending_count: number
   last_sync_at: string | null
@@ -17969,6 +18077,37 @@ export interface VirtualizationSource {
   last_sync_log: string
   created_at: string
   updated_at: string
+}
+
+/** A service of a Datalix account. Only chosen ones are ever read. */
+export interface DatalixService {
+  id: string
+  name: string
+  product: string
+  /** Blank for a service that is no server. */
+  kind: "kvm" | "dedicated" | ""
+  /** Unix seconds; 0 when Datalix gives none. */
+  expires: number
+  gone: boolean
+  /** Null until somebody decides. */
+  chosen: boolean | null
+  /** `other` is no server; `place` waits for somebody to say its site. */
+  state: "other" | "off" | "unread" | "place" | "review" | "ignored" | "here"
+  power_state: string
+  record: {
+    type: "vm" | "device"
+    id: string
+    name: string
+    status: StatusMini | null
+  } | null
+}
+
+/** "Where is Frankfurt am Main?", with the sites it may be. */
+export interface VirtPlaceQuestion {
+  scope: string
+  name: string
+  count: number
+  similar: { id: string; name: string }[]
 }
 
 export interface VirtPlacementRule {
@@ -17995,6 +18134,10 @@ export interface VirtChange {
     | "removed_guest"
     | "iface_extra"
     | "iface_change"
+    | "new_device"
+    | "match_device"
+    | "new_prefix"
+    | "gone"
   kind_display: string
   /** Null on a hypervisor that keys guests by string. */
   vmid: number | null
@@ -18002,8 +18145,12 @@ export interface VirtChange {
   guest_key: string
   node: string
   vm: string | null
+  device: string | null
+  /** The VM's or the device's name. */
   vm_name: string
   detail: Record<string, unknown>
+  /** match_device: the devices it may be, those you may see. */
+  candidates: { id: string; name: string }[]
   ignored: boolean
   last_seen_at: string | null
 }
@@ -18234,7 +18381,7 @@ export interface Script {
   language: ScriptLanguage
   source: string
   params_schema: ScriptParam[]
-  token_scope: "full" | "read"
+  token_scope: WriteMode
   timeout_seconds: number
   trusted: boolean
   run_as: "caller" | "owner"
@@ -18293,6 +18440,8 @@ export interface ScriptRun {
 export interface ScriptRunDetail extends ScriptRun {
   log: string
   source: string
+  /** What it proposed, when it only proposes. */
+  change_set: { id: string; name: string } | null
 }
 
 // ─── Agent access (MCP) (/api/agent/) ────────────────────────────────────────
@@ -18302,6 +18451,7 @@ export interface AgentSettings {
   max_rows: number
   log_retention_days: number
   enabled: boolean
+  mode: WriteMode
   writes_enabled: boolean
   known_types: string[]
 }
@@ -19381,11 +19531,34 @@ export interface ServiceNowChange {
   updated_at: string
 }
 
-/** POST /api/servicenow-changes/accept-selected/ */
-export interface ServiceNowBulkResult {
+/** GET /api/<catalyst|servicenow>-connections/<id>/accepting/: an accept that runs by
+ * itself, as anybody who sees the review list may see it. */
+export interface ImportAccepting extends Pick<
+  BackgroundRun,
+  | "id"
+  | "state"
+  | "waiting"
+  | "done"
+  | "counts"
+  | "detail"
+  | "cancelling"
+  | "started_by"
+  | "mine"
+  | "created_at"
+  | "started_at"
+  | "finished_at"
+> {
+  total: number
+  may_stop: boolean
+}
+
+/** POST /api/<catalyst|servicenow>-changes/accept-selected/ */
+export interface ImportBulkResult {
   accepted: number
   needs_choice: number
   failed: { id: string; name: string; detail: string }[]
+  /** Not reached in time: send them again. */
+  left?: string[]
 }
 
 export interface ServiceNowLink {
@@ -19689,15 +19862,6 @@ export interface CatalystChange {
   updated_at: string
 }
 
-/** POST /api/catalyst-changes/accept-selected/ */
-export interface CatalystBulkResult {
-  accepted: number
-  needs_choice: number
-  failed: { id: string; name: string; detail: string }[]
-  /** Not reached in time: send them again. */
-  left: string[]
-}
-
 export interface CatalystLink {
   id: string
   connection: string
@@ -19705,6 +19869,12 @@ export interface CatalystLink {
   name: string
   member: number
   device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  device_type: { id: string; name: string } | null
+  role: { id: string; name: string; color: string; icon: string } | null
+  stack: { id: string; name: string } | null
+  /** Whether Catalyst Center reached it; "" when it does not say. */
+  reachable: "yes" | "no" | ""
   matched_by: string
   matched_by_display: string
   last_seen_at: string | null
@@ -22823,6 +22993,8 @@ export interface Delivery {
     decline: boolean
     delete: boolean
   }
+  /** In the list only: the last thing somebody did to it. */
+  last_activity: { label: string; at: string; by: string | null } | null
   created_at: string
   updated_at: string
 }
@@ -22852,6 +23024,56 @@ export interface DeliveryDetail extends Delivery {
   /** Rows the reader may not view: counted, not named. */
   hidden: number
 }
+
+/** One line of what happened to a delivery (`…/activity/`), latest first. */
+export interface DeliveryActivity {
+  id: string
+  kind:
+    | "made"
+    | "sent"
+    | "changed"
+    | "confirmed"
+    | "removed"
+    | "declined"
+    | "cancelled"
+    | "closed"
+    | "late"
+    | "told"
+    | "note"
+  label: string
+  at: string
+  by: DeliveryActor | null
+  text: string
+  /** What they wrote: a reason, a row's note, a journal note. */
+  comment: string
+  rows: {
+    id: string
+    kind: "device" | "part"
+    name: string
+    state: DeliveryItemState | "added"
+    outcome: string
+    note: string
+    object_id: string | null
+  }[]
+  /** Rows the reader may not view: counted, not named. */
+  hidden: number
+  changes: { field: string; label: string; from: string; to: string }[]
+  told: {
+    person: DeliveryActor | null
+    name: string
+    /** Only for whoever may see it. */
+    address: string
+    bell: boolean
+    mail: "" | "sent" | "failed" | "no_address" | "turned_off" | "no_server"
+    mail_label: string
+  }[]
+  /** A mail to one of them failed. */
+  failed: boolean
+  due: string | null
+  note: { id: string; can_edit: boolean } | null
+}
+
+export type DeliveryActor = DeliveryPerson & { avatar?: UserAvatarInfo | null }
 
 /** "On the way from X, due 3 Jan" on a device or an Equipment row. */
 export interface DeliveryBadge {

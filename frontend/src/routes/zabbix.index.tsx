@@ -144,7 +144,11 @@ function ZabbixPage() {
       count={connections.data ? all.length : undefined}
       add={
         canAdd && (
-          <Button size="sm" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/zabbix/connections/"
+            size="sm"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add connection
           </Button>
         )
@@ -235,6 +239,7 @@ function ZabbixPage() {
         }}
       />
       <ConfirmDialog
+        writes="DELETE /api/zabbix/connections/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Remove ${deleting?.name ?? "this connection"}?`}
@@ -436,6 +441,7 @@ function ConnectionCard({
 
   const syncButton = (
     <Button
+      writes="POST /api/zabbix/connections/{}/sync/"
       size="sm"
       variant="outline"
       disabled={syncing || provisioningOff}
@@ -456,6 +462,7 @@ function ConnectionCard({
         {canManage && (
           <div className="flex shrink-0 items-center gap-2">
             <Button
+              writes="POST /api/zabbix/connections/{}/test/"
               size="sm"
               variant="outline"
               disabled={testing}
@@ -477,11 +484,21 @@ function ConnectionCard({
             ) : (
               syncButton
             )}
-            <Button size="sm" variant="outline" onClick={onEdit}>
+            <Button
+              writes="PATCH /api/zabbix/connections/{}/"
+              size="sm"
+              variant="outline"
+              onClick={onEdit}
+            >
               Edit
             </Button>
             {canDelete && (
-              <Button size="sm" variant="ghost" onClick={onDelete}>
+              <Button
+                writes="DELETE /api/zabbix/connections/{}/"
+                size="sm"
+                variant="ghost"
+                onClick={onDelete}
+              >
                 Remove
               </Button>
             )}

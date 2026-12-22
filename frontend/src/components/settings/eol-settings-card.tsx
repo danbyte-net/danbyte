@@ -172,6 +172,7 @@ export function EolSettingsCard() {
       />
       <div className="flex flex-wrap gap-2">
         <Button
+          writes="POST /api/eol/refresh/"
           variant="outline"
           disabled={!live || running || refresh.isPending}
           onClick={() => refresh.mutate()}
@@ -179,6 +180,7 @@ export function EolSettingsCard() {
           {running || refresh.isPending ? "Refreshing…" : "Refresh now"}
         </Button>
         <Button
+          writes="POST /api/eol/import/"
           variant="outline"
           disabled={!live || upload.isPending}
           onClick={() => fileRef.current?.click()}

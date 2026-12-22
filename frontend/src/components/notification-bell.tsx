@@ -3,6 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { Bell } from "lucide-react"
 
 import { api } from "@/lib/api"
+import { useWaitingSets } from "@/lib/change-set-waiting"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -48,6 +50,7 @@ export function NotificationBell() {
     refetchInterval: 60_000,
     staleTime: 30_000,
   })
+  const waiting = useWaitingSets()
   const unread = q.data?.unread ?? 0
   const rows = q.data?.results ?? []
 
@@ -111,6 +114,16 @@ export function NotificationBell() {
             </button>
           )}
         </div>
+        {waiting.count > 0 && (
+          <Link
+            to="/change-sets"
+            search={{ view: "waiting" } as never}
+            className="flex items-center justify-between border-b border-border px-3 py-2 text-[12.5px] font-medium hover:bg-muted/60"
+          >
+            Change sets waiting for you
+            <Badge variant="warning">{waiting.count}</Badge>
+          </Link>
+        )}
         <div className="max-h-96 overflow-y-auto">
           {rows.length === 0 && (
             <p className="px-3 py-8 text-center text-[12px] text-muted-foreground">

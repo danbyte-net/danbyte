@@ -310,6 +310,7 @@ export function PrtgPolicies({
         }
       />
       <ConfirmDialog
+        writes="DELETE /api/prtg/policies/{}/"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this policy?"

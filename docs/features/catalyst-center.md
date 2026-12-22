@@ -216,7 +216,20 @@ On the device page, an empty bay that the device's own ports explain says
 
 Filter on the left by change, site, kind and state. **Accept … ready** accepts
 everything the filters show that needs no choice, so filtering on a site accepts
-that site. It runs in batches and can be stopped; what was accepted stays.
+that site.
+
+More than ten changes are accepted in a
+[background run](import-export.md#large-files): close the page and it goes on.
+Where the button was, the page counts along, "Accepting 312 of 796…", also after a
+reload and for everybody else who sees the review list. Open it for the details.
+Whoever started it, or a tenant administrator, can **Stop** it; what was accepted
+stays. At the end the page, and the bell of whoever started it, say how many were
+accepted, need a choice or failed. **Show** lists only what was not accepted,
+also when a later sync has compared it again.
+
+A connection has one accept at a time. A sync may read Catalyst Center meanwhile,
+but it compares only once the accept is through; until then its run says
+**Paused**. An accept started while a sync compares waits for it.
 
 | Change | Accepting it |
 | --- | --- |
@@ -238,6 +251,13 @@ library** searches the [device library](../dcim/model-packs.md#browse-the-librar
 for it. After adding the type, the model leaves this list and the next sync
 proposes it. A Catalyst 9000 ordering code (`C9300-48P-A`) without a type of its
 own takes its hardware's (`C9300-48P`).
+
+## Linked devices
+
+**Linked** lists which device each record in Catalyst Center is. Filter it by
+state (present or missing), site, type, role, reachability, stack and how it was
+matched. Reachability is what Catalyst Center said when the last sync saw the
+device. **Unlink** leaves the device as it is on both sides.
 
 ## Runs
 
@@ -297,7 +317,8 @@ site roles do not include these types; grant them separately.
 | `POST /api/catalyst-connections/<id>/preview/` | What a setup would propose. |
 | `POST /api/catalyst-connections/<id>/sync/` | Queue a run. |
 | `GET /api/catalyst-connections/<id>/runs/`, `…/models/` | Runs, and models without a type. |
-| `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. `module-models` answers what an accept of some ids asks about modules; `modules` on an accept is the answer. |
+| `GET /api/catalyst-connections/<id>/accepting/` | The accept going on, else the last one, as `run`. `?ids=1` adds the changes it has not come to. `?left=<run id>` answers the changes that run could not accept, for a week. |
+| `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. `accept-selected` with `"background": true` takes up to 10,000 ids of one connection: more than 10 start a background run (`202` with `run`), or answer `409` when one is going on. `module-models` answers what an accept of some ids asks about modules; `modules` on an accept is the answer. |
 | `/api/catalyst-links/` | Linked devices. `DELETE` unlinks. |
 
 Every change an accept makes is in the change log with the cause *Catalyst Center

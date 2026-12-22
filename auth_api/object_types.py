@@ -25,7 +25,7 @@ from django.apps import apps
 CRUD_ACTIONS = ["view", "add", "change", "delete"]
 ACTIONS = [*CRUD_ACTIONS, "connect", "reveal", "subscribe", "grant_superuser", "run", "trust",
            "view_credits", "set_default", "view_config", "view_cost", "provision", "scan",
-           "deploy", "approve", "merge", "merge_unapproved", "override_block"]
+           "deploy", "approve", "approve_business", "merge", "merge_unapproved", "override_block"]
 
 # Verbs a "*" grant never carries, whatever it lists: they reach a type only
 # through a grant that names it. merge_unapproved gets past the second person a
@@ -72,9 +72,10 @@ CAPABILITY_VERBS: dict[str, list[str]] = {
     # add; each object still needs add on its own type at that site.
     "blueprint": ["deploy"],
     # A change set (#582). merge: put it live, each change still needing its own
-    # live right. approve: be the second person. merge_unapproved: merge without
+    # live right. approve: be the second person. approve_business: decide
+    # whether and when it goes live, without any right to edit. merge_unapproved: merge without
     # one where the tenant asks for it (NAMED_ONLY_VERBS).
-    "changeset": ["approve", "merge", "merge_unapproved"],
+    "changeset": ["approve", "approve_business", "merge", "merge_unapproved"],
     # Put a change live although a rule set to block merging would newly fail
     # (#580), with a reason. NAMED_ONLY_VERBS.
     "compliancerule": ["override_block"],

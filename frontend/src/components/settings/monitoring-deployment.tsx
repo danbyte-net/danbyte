@@ -207,6 +207,7 @@ function EmailDigestCard() {
           </Field>
           <div>
             <Button
+              writes="POST /api/tenant-settings/digest/test/"
               variant="outline"
               size="sm"
               disabled={testDigest.isPending}

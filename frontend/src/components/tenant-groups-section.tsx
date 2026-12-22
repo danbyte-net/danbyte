@@ -214,6 +214,7 @@ export function TenantGroupsSection() {
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/tenant-groups/{}/"
               variant="destructive"
               disabled={deleteMutation.isPending}
               onClick={(e) => {

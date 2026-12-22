@@ -60,7 +60,12 @@ export function ImportBlueprintButton() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/blueprints/import/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <Upload className="h-3.5 w-3.5" /> Import
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -196,6 +201,7 @@ function ImportBody({ onClose }: { onClose: () => void }) {
           </Button>
         )}
         <Button
+          writes="POST /api/blueprints/import/"
           disabled={text === null || !name.trim() || run.isPending}
           onClick={() => run.mutate()}
         >

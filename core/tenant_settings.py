@@ -76,8 +76,13 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "allow_site_editor_delegation",
             # deliveries between sites
             "sites_may_send",
-            # a second person approves a change set
+            # whether change sets need approval (the rules: change-sets/rules/),
+            # and what one must say before a business approval
             "change_sets_need_approval",
+            "change_set_fields",
+            "max_token_mode",
+            "max_script_mode",
+            "max_agent_mode",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",
@@ -197,6 +202,15 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             )
         return attrs
 
+    def validate_change_set_fields(self, value):
+        from planning.approval_rules import FIELDS
+
+        if value is None:
+            return None
+        if not isinstance(value, list) or set(map(str, value)) - set(FIELDS):
+            raise serializers.ValidationError(f"Any of: {', '.join(FIELDS)}.")
+        return [f for f in FIELDS if f in value]
+
     def validate_document_extra_extensions(self, value):
         from api.document_files import clean_extra_extensions
 
@@ -229,9 +243,17 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             secrets = dict(instance.secrets or {})
             secrets["password"] = pw
             instance.secrets = secrets
+        # Behind the old switch are the rules now: on makes the one it stood
+        # for, off takes that one away.
+        asks = validated_data.pop("change_sets_need_approval", None)
         for field, value in validated_data.items():
             setattr(instance, field, value)
         instance.save()
+        if asks is not None and asks != instance.change_sets_need_approval:
+            from planning.approval_rules import set_simple
+
+            set_simple(instance.tenant, asks)
+            instance.refresh_from_db()
         return instance
 
 
@@ -583,7 +605,6 @@ def floorplan_popover_view(request):
     """The EFFECTIVE floor-plan popover config for the active tenant - readable
     by any member, since the canvas needs it to render a popover at all."""
     from api.views import _get_active_tenant
-
     from core.effective_settings import effective_floorplan_popover
 
     tenant = _get_active_tenant(request)

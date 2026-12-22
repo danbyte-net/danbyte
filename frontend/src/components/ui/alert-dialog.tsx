@@ -156,14 +156,15 @@ function AlertDialogAction({
   variant = "default",
   size = "default",
   children,
+  writes,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
-  Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  Pick<React.ComponentProps<typeof Button>, "variant" | "size" | "writes">) {
   // In a change set the delete is prepared, not done; the hundred delete
   // dialogs all end in this button.
   const collecting = !!useWorkingSet()
   return (
-    <Button variant={variant} size={size} asChild>
+    <Button variant={variant} size={size} writes={writes} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
         className={cn(className)}

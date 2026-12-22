@@ -138,6 +138,7 @@ export function VulnerabilitiesTab({
               extra: (r) =>
                 r.resolved_at ? null : (
                   <Button
+                    writes="POST /api/vulnerability-exceptions/"
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -249,7 +250,11 @@ export function VulnerabilitiesTab({
             <span className="text-xs text-muted-foreground">
               {openSelected.length} selected
             </span>
-            <Button size="sm" onClick={() => setExcepting(openSelected)}>
+            <Button
+              writes="POST /api/vulnerability-exceptions/"
+              size="sm"
+              onClick={() => setExcepting(openSelected)}
+            >
               Add exception
             </Button>
           </div>

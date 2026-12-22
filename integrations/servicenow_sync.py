@@ -19,13 +19,15 @@ from contextlib import contextmanager
 from datetime import UTC, timedelta
 from itertools import batched
 
-import django_rq
 from django.db import connection as db_connection
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from core import sync_lanes
+
 from . import servicenow_runs as runs_
+from .accept_runs import alone, going
 from .models import (
     ServiceNowAsset,
     ServiceNowChange,
@@ -56,6 +58,9 @@ OVERLAP = timedelta(hours=14)
 FULL_PASS_HOUR = 2
 RETRY_SECONDS = 900
 LOCK_CLASS = 0x534E  # "SN"
+
+
+WAITS = "An accept was going on. It starts again when that is through."
 
 
 class Stopped(Exception):
@@ -131,15 +136,35 @@ def run_sync(conn_id: str, full: bool = False) -> dict:
         with connection_lock(conn_id) as got:
             if not got:
                 return {"skipped": "running"}
-            result = _run(conn, full)
-            if result.get("skipped") == "setup-changed":
-                # Again under the new setup, if its save asked for a run.
-                conn = _load(conn_id)
-                why = skip_reason(conn) or ("" if conn.setup_sync else "waiting")
-                result = {"skipped": why} if why else _run(conn, True)
-            return result
+            with alone(conn_id) as free:
+                result = _run(conn, full) if free else _wait(conn, full)
+                if result.get("skipped") == "setup-changed":
+                    # Again under the new setup, if its save asked for a run.
+                    conn = _load(conn_id)
+                    why = skip_reason(conn) or ("" if conn.setup_sync else "waiting")
+                    result = {"skipped": why} if why else _run(conn, True)
+        if not free and going(conn_id) is None:
+            go_on(conn)  # it ended before the record was there
+        return result
     finally:
         ServiceNowConnection.objects.filter(pk=conn_id).update(queued_at=None)
+
+
+def _wait(conn, full: bool) -> dict:
+    """An accept is going on. The record says so, and :func:`go_on` finds it."""
+    record = ServiceNowRun(
+        tenant_id=conn.tenant_id, connection=conn, started_at=timezone.now(), full=full)
+    runs_.finish(record, state=ServiceNowRun.STOPPED, error=WAITS)
+    return {"skipped": "accepting"}
+
+
+def go_on(conn) -> None:
+    """The accept a run waited for is through."""
+    last = conn.runs.order_by("-started_at").first()
+    if last is None or last.error != WAITS or skip_reason(_load(conn.pk)):
+        return
+    ServiceNowConnection.objects.filter(pk=conn.pk).update(queued_at=None)
+    enqueue(conn.pk, full=last.full)
 
 
 #: What a run that stopped early says in its record.
@@ -451,16 +476,24 @@ def apply_unattended(conn, tally: dict | None = None) -> int:
 # ─── Queueing ────────────────────────────────────────────────────────────────
 
 
+def lane(conn_id) -> str:
+    return f"servicenow-{conn_id}"
+
+
 def enqueue(conn_id, *, full: bool = False, queue=None) -> bool:
     """Queue a run unless one is queued or going; True when this call did."""
     now = timezone.now()
     took = ServiceNowConnection.objects.filter(pk=conn_id).filter(
         Q(queued_at=None) | Q(queued_at__lt=now - QUEUED_TTL)).update(queued_at=now)
     if not took:
-        return False
+        # One is there already. If a person asks and it only waits, its place
+        # behind the scheduled work is taken by theirs.
+        return full and sync_lanes.submit(
+            lane(conn_id), run_sync, str(conn_id), full, timeout=JOB_TIMEOUT, asked=True,
+        ) == sync_lanes.QUEUED
     try:
-        (queue or django_rq.get_queue("low")).enqueue(
-            run_sync, str(conn_id), full, job_timeout=JOB_TIMEOUT)
+        sync_lanes.put(lane(conn_id), run_sync, str(conn_id), full, timeout=JOB_TIMEOUT,
+                       asked=full, queue=queue)
     except Exception:
         ServiceNowConnection.objects.filter(pk=conn_id).update(queued_at=None)
         raise
@@ -483,5 +516,6 @@ def enqueue_due(now=None, queue=None) -> int:
         for conn in ServiceNowConnection.objects.filter(
             enabled=True, tenant__is_active=True, setup_at__isnull=False,
         ).select_related("tenant")
-        if not skip_reason(conn) and due(conn, now)
+        if not skip_reason(conn) and due(conn, now) and not going(conn.pk)
+        and not sync_lanes.resting(lane(conn.pk), now=now)
     )

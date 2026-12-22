@@ -374,6 +374,7 @@ function WizardBody({ onOpenChange, deploymentId, label }: UpgradeWizardProps) {
               )}
               {step === "settings" ? (
                 <Button
+                  writes="POST /api/blueprint-deployments/{}/upgrade-plan/"
                   size="sm"
                   disabled={busy || !plan}
                   onClick={() => {
@@ -387,6 +388,7 @@ function WizardBody({ onOpenChange, deploymentId, label }: UpgradeWizardProps) {
               ) : (
                 <>
                   <Button
+                    writes="POST /api/blueprint-deployments/{}/upgrade-plan/"
                     variant="outline"
                     size="sm"
                     disabled={busy || !plan}
@@ -399,6 +401,7 @@ function WizardBody({ onOpenChange, deploymentId, label }: UpgradeWizardProps) {
                   </Button>
                   {canStage && (
                     <Button
+                      writes="POST /api/blueprint-deployments/{}/stage-upgrade/"
                       variant="outline"
                       size="sm"
                       disabled={!plan?.ok || busy}
@@ -408,6 +411,7 @@ function WizardBody({ onOpenChange, deploymentId, label }: UpgradeWizardProps) {
                     </Button>
                   )}
                   <Button
+                    writes="POST /api/blueprint-deployments/{}/upgrade/"
                     size="sm"
                     disabled={!plan?.ok || busy}
                     onClick={() =>
@@ -419,6 +423,7 @@ function WizardBody({ onOpenChange, deploymentId, label }: UpgradeWizardProps) {
                     {apply.isPending ? "Applying…" : "Apply"}
                   </Button>
                   <ConfirmDialog
+                    writes="POST /api/blueprint-deployments/{}/upgrade/"
                     open={confirming}
                     onOpenChange={setConfirming}
                     title={

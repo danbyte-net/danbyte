@@ -95,13 +95,18 @@ function CertificatesPage() {
         canDo("certificate", "add") ? (
           <div className="flex items-center gap-2">
             <Button
+              writes="POST /api/monitoring/certificates/import-bundle/"
               size="sm"
               variant="outline"
               onClick={() => setImportOpen(true)}
             >
               <FileUp className="h-3.5 w-3.5" /> Import bundle
             </Button>
-            <Button size="sm" onClick={() => setUploadOpen(true)}>
+            <Button
+              writes="POST /api/monitoring/certificates/"
+              size="sm"
+              onClick={() => setUploadOpen(true)}
+            >
               <Upload className="h-3.5 w-3.5" /> Upload certificate
             </Button>
           </div>

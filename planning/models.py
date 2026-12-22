@@ -20,7 +20,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 
-from core.models import Tenant, TimestampedModel, TaggableMixin
+from core.models import TaggableMixin, Tenant, TimestampedModel
 
 
 class Board(TaggableMixin, TimestampedModel):
@@ -338,6 +338,60 @@ class ChangeSetState(models.TextChoices):
         return (cls.OPEN, cls.SUBMITTED, cls.APPROVED)
 
 
+class ChangeSetRisk(models.TextChoices):
+    LOW = "low", "Low"
+    MEDIUM = "medium", "Medium"
+    HIGH = "high", "High"
+
+
+class ApprovalKind(models.TextChoices):
+    """The two kinds of approval, which say nothing about each other. Technical:
+    somebody who could make every change themselves looked at it. Business:
+    somebody who need not edit anything decides whether and when it goes live."""
+
+    TECHNICAL = "technical", "Technical"
+    BUSINESS = "business", "Business"
+
+
+class ApprovalRule(TimestampedModel):
+    """When a tenant's change sets need approval, and by how many people
+    (:mod:`planning.approval_rules`). Every rule that applies to a set counts,
+    so their order says nothing."""
+
+    class When(models.TextChoices):
+        ALWAYS = "always", "Always"
+        SITES = "sites", "Something changes at"
+        TYPES = "types", "It changes"
+        TAGS = "tags", "It touches something tagged"
+        ROLES = "roles", "It touches a device with role"
+        RISK = "risk", "The risk is at least"
+        DELETES = "deletes", "It deletes something"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="approval_rules")
+    when = models.CharField(max_length=8, choices=When.choices, default=When.ALWAYS)
+    # The ids, type labels or risk ``when`` is about, and the names they had:
+    # a rule whose site, tag or role is deleted counts for every set and says so.
+    match = models.JSONField(default=list, blank=True)
+    names = models.JSONField(default=dict, blank=True)
+    # How many people of each kind, 0 for none of that kind.
+    technical = models.PositiveSmallIntegerField(default=0)
+    business = models.PositiveSmallIntegerField(default=0)
+    # Only members of this group count. No foreign key: with the group deleted
+    # nobody meets the rule, instead of everybody.
+    technical_group = models.IntegerField(null=True, blank=True)
+    business_group = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        from .approval_rules import sentence
+
+        return sentence(self)[:200]
+
+
 class ChangeSet(TimestampedModel):
     """Changes prepared together and put live in one transaction (#582).
 
@@ -416,12 +470,35 @@ class ChangeSet(TimestampedModel):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
         blank=True, related_name="+",
     )
+    # What the people who approve decide on besides the changes. The reason is
+    # the description. No risk chosen counts as high where a rule asks for it.
+    risk = models.CharField(max_length=6, choices=ChangeSetRisk.choices, blank=True,
+                            default="", db_default="")
+    planned_from = models.DateTimeField(null=True, blank=True)
+    planned_to = models.DateTimeField(null=True, blank=True)
+    impact = models.TextField(blank=True, default="", db_default="")
+    rollback = models.TextField(blank=True, default="", db_default="")
+    change_number = models.CharField(max_length=64, blank=True, default="", db_default="")
+    change_url = models.URLField(max_length=500, blank=True, default="", db_default="")
+    # The approvals that were asked for when it was submitted and when it was
+    # merged, with the rules that asked: kept with the set, whatever becomes
+    # of the rules.
+    asked = models.JSONField(null=True, blank=True)
+
     # When its people were last told that nothing happens to it.
     reminded_at = models.DateTimeField(null=True, blank=True)
+    # What started it, when that was not a person at a page: "token", "script"
+    # or "assistant", its name as it was, and the key planning.proposing finds
+    # the set by when the same proposer writes again.
+    proposer_kind = models.CharField(max_length=12, blank=True, default="", db_default="")
+    proposer_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    proposer_key = models.CharField(max_length=80, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["-updated_at"]
         indexes = [
+            models.Index(fields=["proposer_key"], name="idx_changeset_proposer",
+                         condition=~models.Q(proposer_key="")),
             models.Index(fields=["tenant", "state"], name="idx_changeset_tenant_state"),
         ]
 
@@ -451,6 +528,34 @@ class MergeCopy(models.Model):
         return f"copy of {self.change_set_id}"
 
 
+class ChangeSetApproval(models.Model):
+    """One person's approval of a change set as it is now. Withdrawing it
+    deletes the row; that it was there stays in :class:`ChangeSetEvent`."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    change_set = models.ForeignKey(
+        ChangeSet, on_delete=models.CASCADE, related_name="approvals")
+    kind = models.CharField(max_length=9, choices=ApprovalKind.choices)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    # The name as it was, for when the account is gone.
+    user_name = models.CharField(max_length=255, blank=True, default="")
+    comment = models.TextField(blank=True, default="")
+    # The outcome they approved (the review's token).
+    token = models.CharField(max_length=40, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["change_set", "kind", "user"],
+                                    name="uniq_change_set_approval"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.change_set_id}: {self.kind} by {self.user_name}"
+
+
 class ChangeSetEvent(models.Model):
     """What happened to a change set on its way: submitted, approved, sent back
     with a comment. Written with the state it leads to and never edited."""
@@ -458,11 +563,13 @@ class ChangeSetEvent(models.Model):
     class Kind(models.TextChoices):
         SUBMITTED = "submitted", "Submitted"
         APPROVED = "approved", "Approved"
+        APPROVED_BUSINESS = "approved_business", "Approved for the business"
         SENT_BACK = "sent_back", "Sent back"
         WITHDRAWN = "withdrawn", "Approval withdrawn"
         MERGED = "merged", "Merged"
         MERGED_UNAPPROVED = "merged_unapproved", "Merged without approval"
         PAST_RULE = "past_rule", "Past a blocking rule"
+        OUTSIDE = "outside_window", "Outside the planned time"
         CLOSED = "closed", "Closed"
         REOPENED = "reopened", "Reopened"
         # Not written: read off the set's rounds (planning.undo.rounds_of).

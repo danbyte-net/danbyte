@@ -8,10 +8,14 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
+from . import write_modes
 from .models import ApiToken, generate_api_key, hash_api_key
 
 User = get_user_model()
@@ -47,15 +51,17 @@ class ApiTokenSerializer(serializers.ModelSerializer):
     tenant = serializers.SerializerMethodField()
     is_expired = serializers.BooleanField(read_only=True)
     tenant_id = serializers.UUIDField(write_only=True)
+    #: What it may do now: ``scope``, or less when the tenant allows less.
+    mode = serializers.CharField(read_only=True)
 
     def get_tenant(self, obj):
         return {"id": str(obj.tenant_id), "name": obj.tenant.name}
 
     class Meta:
         model = ApiToken
-        fields = ["id", "name", "tenant", "tenant_id", "prefix", "scope", "kind",
+        fields = ["id", "name", "tenant", "tenant_id", "prefix", "scope", "mode", "kind",
                   "last_used_at", "expires_at", "is_expired", "created_at"]
-        read_only_fields = ["id", "prefix", "kind", "last_used_at", "is_expired",
+        read_only_fields = ["id", "prefix", "mode", "kind", "last_used_at", "is_expired",
                             "created_at"]
 
 
@@ -83,6 +89,12 @@ class ApiTokenViewSet(viewsets.ModelViewSet):
                 {"tenant_id": "You don't have access to that tenant."},
                 status=400,
             )
+        scope = ser.validated_data.get("scope", write_modes.FULL)
+        most = write_modes.cap(tenant.pk, "token")
+        if write_modes.lowest(scope, most) != scope:
+            return Response({"scope": ["API tokens in this tenant may only "
+                                       + ("propose changes." if most == write_modes.PROPOSE
+                                          else "read.")]}, status=400)
         key = generate_api_key()
         with transaction.atomic():
             # Lock the user row so parallel creates can't each see room left.
@@ -101,8 +113,17 @@ class ApiTokenViewSet(viewsets.ModelViewSet):
                 key_hash=hash_api_key(key),
                 prefix=key[:11],
                 expires_at=ser.validated_data.get("expires_at"),
-                scope=ser.validated_data.get("scope", "full"),
+                scope=scope,
             )
         data = ApiTokenSerializer(token).data
         data["key"] = key  # shown once, never again
         return Response(data, status=201)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"])
+    def modes(self, request):
+        """``{tenant id: the most a token may do there}`` for your tenants."""
+        from auth_api.permissions import user_tenants
+
+        return Response({str(t.pk): write_modes.cap(t.pk, "token")
+                         for t in user_tenants(request.user)})

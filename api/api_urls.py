@@ -168,6 +168,7 @@ from integrations.virt_api import (
     VirtChangeViewSet,
     VirtNetworkViewSet,
     VirtPlacementRuleViewSet,
+    provider_facts,
 )
 from routing.topology import bgp_topology_view
 from routing.viewsets import (
@@ -774,6 +775,7 @@ urlpatterns = [
     # NetBox instance migration (tenant-admin; runs on the RQ low queue).
     path("integrations/settings/", integration_settings,
          name="integration-settings"),
+    path("provider-facts/", provider_facts, name="provider-facts"),
     path("integrations/enabled/", integrations_enabled,
          name="integrations-enabled"),
     path("netbox-import/test/", netbox_test, name="netbox-import-test"),

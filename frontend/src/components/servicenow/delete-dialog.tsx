@@ -50,6 +50,7 @@ export function ServiceNowDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={del.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/servicenow-connections/{}/"
             variant="destructive"
             disabled={del.isPending}
             onClick={(e) => {

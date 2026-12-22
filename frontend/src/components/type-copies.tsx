@@ -104,7 +104,12 @@ export function CopyToSiteButton({
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/{}/{}/copy/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <CopyPlus className="h-3.5 w-3.5" />
         Copy to site
       </Button>
@@ -205,6 +210,7 @@ export function CopyToSiteDialog({
               error={fieldErrors.name}
             />
             <FormFooter
+              writes="POST /api/{}/{}/copy/"
               onCancel={onClose}
               submitting={copy.isPending}
               submitLabel="Copy"
@@ -377,6 +383,7 @@ export function CopyChangesCard({
           canMerge &&
           d && (
             <Button
+              writes="POST /api/{}/{}/merge/"
               size="sm"
               variant="outline"
               disabled={d.local.length === 0}
@@ -558,6 +565,7 @@ export function MergeBackDialog({
             disabled={!removable}
           />
           <FormFooter
+            writes="POST /api/{}/{}/merge/"
             onCancel={onClose}
             submitting={merge.isPending}
             submitLabel="Merge"
@@ -603,7 +611,12 @@ export function MoveMembersButton({
   if (targets.length === 0) return null
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/{}/{}/copy/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <ArrowRightLeft className="h-3.5 w-3.5" />
         Move to…
       </Button>
@@ -743,6 +756,7 @@ export function MoveMembersDialog({
             </div>
           )}
           <FormFooter
+            writes="POST /api/{}/{}/{}/"
             onCancel={onClose}
             submitting={move.isPending}
             submitLabel={`Move ${picked.length || ""}`.trim()}

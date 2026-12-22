@@ -14,6 +14,7 @@ export type IntegrationSettings = {
   virt_proxmox_enabled: boolean
   virt_vcenter_enabled: boolean
   virt_vcloud_enabled: boolean
+  virt_datalix_enabled: boolean
   ai_access_enabled: boolean
   ai_writes_enabled: boolean
   ai_chat_enabled: boolean
@@ -93,6 +94,17 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
     info: "Reads over the Cloud Director API with an organization-scoped account. The API version is negotiated, and Danbyte never writes to the hypervisor.",
     description:
       "Import organizations, VDCs, vApps, virtual machines, their interfaces and addresses into the existing cluster and VM inventory.",
+    configure: { to: "/virtualization-sources", label: "Sources" },
+  },
+  {
+    key: "virt_datalix_enabled",
+    label: "Datalix sync",
+    vendor: "datalix",
+    names: ["datalix"],
+    preview: true,
+    info: "Reads over the Datalix API with an API key; a read-only key is enough. You choose which servers are read, and Danbyte never writes to Datalix.",
+    description:
+      "Import KVM servers as virtual machines and dedicated servers as devices, with their addresses and networks.",
     configure: { to: "/virtualization-sources", label: "Sources" },
   },
   {
@@ -182,7 +194,7 @@ export const INTEGRATION_CARDS: IntegrationCard[] = [
   {
     key: "ai_writes_enabled",
     label: "Agent access: allow writes",
-    info: "A write still needs the token's own create/change/delete permission, and a delete has to name the object it removes. Every change is recorded in the change log under that account.",
+    info: "A write still needs the token's own create/change/delete permission, and a delete has to name the object it removes. Every change is recorded in the change log under that account. Tenant policy can keep assistants to proposing.",
     description:
       "Also let an assistant create, edit and delete objects. Leave this off if you want questions answered but nothing changed.",
   },

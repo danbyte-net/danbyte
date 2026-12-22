@@ -20,6 +20,7 @@ from api.status_registry import seed_builtin_statuses
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
+from core.tests_sync_lanes import lanes
 
 from . import servicenow_sync as sync
 from .models import (
@@ -792,7 +793,7 @@ class ImportApiTests(APITestCase):
 
     def call(self, fake, method, path, body=None):
         with resolves_to(PUBLIC_IP), fake.patch(), mock.patch(
-            "integrations.servicenow_sync.django_rq") as rq:
+            "core.sync_lanes.django_rq") as rq:
             r = getattr(self.client, method)(
                 self.base + path, body, **({"format": "json"} if body is not None else {}))
         self.enqueued = rq.get_queue.return_value.enqueue
@@ -949,8 +950,14 @@ class ImportApiTests(APITestCase):
         self.assertEqual((r.status_code, r.json()["code"]), (502, "not_json"))
 
     def test_sync_now(self):
-        self.assertTrue(self.call(self.fake(), "post", "sync/").json()["queued"])
-        self.assertFalse(self.call(self.fake(), "post", "sync/").json()["queued"])
+        with lanes() as (low, high):
+            # One of the schedule waits: the person's takes its place.
+            sync.enqueue(self.conn.pk)
+            self.assertEqual((low.count, high.count), (1, 0))
+            self.assertTrue(self.client.post(self.base + "sync/").json()["queued"])
+            self.assertEqual((low.count, high.count), (0, 1))
+            self.assertFalse(self.client.post(self.base + "sync/").json()["queued"])
+            self.assertEqual(high.count, 1)
         ServiceNowConnection.objects.update(queued_at=None, setup_at=None)
         self.assertEqual(self.call(self.fake(), "post", "sync/").status_code, 400)
 

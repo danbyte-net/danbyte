@@ -14,6 +14,8 @@ import logging
 import django_rq
 from django.utils import timezone
 
+from core import sync_lanes
+
 from .toggles import integration_enabled
 
 logger = logging.getLogger("danbyte.external_sync")
@@ -65,9 +67,10 @@ def enqueue_due_syncs() -> dict:
             (conn.dhcp_enabled and integration_enabled(conn.tenant, "dhcp"))
             or (conn.dns_enabled and integration_enabled(conn.tenant, "dns"))
         )
-        if wants and _due(conn, now):
-            q.enqueue(run_windows_sync, str(conn.id), job_timeout=600)
-            queued += 1
+        key = windows_lane(conn.id)
+        if wants and _due(conn, now) and not sync_lanes.resting(key, now=now):
+            queued += sync_lanes.submit(
+                key, run_windows_sync, str(conn.id), timeout=600, queue=q) == sync_lanes.QUEUED
     from . import catalyst_sync
     from .servicenow_sync import enqueue_due
 
@@ -81,6 +84,7 @@ def enqueue_due_syncs() -> dict:
 
 def run_virt_sync(source_id: str) -> dict:
     """RQ job: sync one virtualization source (Proxmox or vCenter)."""
+    from .datalix_sync import sync_datalix
     from .models import VirtualizationSource
     from .virt_sync import (
         record_virt_failure,
@@ -102,6 +106,7 @@ def run_virt_sync(source_id: str) -> dict:
     engine = {
         "vcenter": sync_vcenter,
         "vcloud": sync_vcloud,
+        "datalix": sync_datalix,
     }.get(source.kind, sync_proxmox)
     from .synclog import capture_sync_log, text_of
     from .virt_client import VirtAPIError
@@ -130,8 +135,28 @@ def run_virt_sync(source_id: str) -> dict:
     fresh = text_of(log)
     combined = f"{source.last_sync_log}\n{fresh}".strip() if fresh else source.last_sync_log
     source.last_sync_log = "\n".join(combined.split("\n")[-100:])
-    source.save(update_fields=["last_sync_log"])
+    source.last_sync_counts = {} if "error" in result else result
+    source.save(update_fields=["last_sync_log", "last_sync_counts"])
     return result
+
+
+#: A Datalix account is read at the pace of its request limit.
+BACKGROUND_TIMEOUT = 60 * 60
+
+
+def virt_lane(source_id) -> str:
+    return f"virt-{source_id}"
+
+
+def windows_lane(conn_id) -> str:
+    return f"windows-{conn_id}"
+
+
+def ask_for_virt_sync(source_id) -> str:
+    """A person wants a sync now, and does not wait for it: ahead of all
+    scheduled work, and once more after one that is already running."""
+    return sync_lanes.submit(virt_lane(source_id), run_virt_sync, str(source_id),
+                             timeout=BACKGROUND_TIMEOUT, asked=True, again=True)
 
 
 def enqueue_due_virt_syncs() -> int:
@@ -146,9 +171,12 @@ def enqueue_due_virt_syncs() -> int:
         # manual sources only sync on demand - the beat leaves them alone.
         if source.sync_mode == "manual":
             continue
+        key = virt_lane(source.id)
         if integration_enabled(source.tenant, f"virt_{source.kind}") and _due(
             source, now
-        ):
-            q.enqueue(run_virt_sync, str(source.id), job_timeout=600)
-            queued += 1
+        ) and not sync_lanes.resting(key, now=now):
+            queued += sync_lanes.submit(
+                key, run_virt_sync, str(source.id), queue=q,
+                timeout=BACKGROUND_TIMEOUT if source.kind == "datalix" else 600,
+            ) == sync_lanes.QUEUED
     return queued

@@ -174,6 +174,7 @@ function NeighboursPage() {
                 )}
                 {open && n.state === "ambiguous" && (
                   <Button
+                    writes="POST /api/monitoring/neighbors/{}/match/"
                     size="xs"
                     variant="outline"
                     onClick={() => setPicking(n)}
@@ -184,6 +185,7 @@ function NeighboursPage() {
                 {open && n.state === "unknown" && (
                   <IconTip label="Link to a device">
                     <Button
+                      writes="POST /api/monitoring/neighbors/{}/match/"
                       variant="ghost"
                       size="icon-sm"
                       className="text-muted-foreground"
@@ -196,6 +198,7 @@ function NeighboursPage() {
                 {(open || n.ignored) && (
                   <IconTip label={n.ignored ? "Stop ignoring" : "Ignore"}>
                     <Button
+                      writes="POST /api/monitoring/neighbors/ignore/"
                       variant="ghost"
                       size="icon-sm"
                       className="text-muted-foreground"
@@ -277,6 +280,7 @@ function NeighboursPage() {
       actions={
         canFollow && (
           <Button
+            writes="POST /api/discovery/follow/"
             size="sm"
             variant="outline"
             onClick={() => setFollowing(true)}
@@ -335,6 +339,7 @@ function NeighboursPage() {
             </span>
             <span className="h-4 w-px bg-border" />
             <Button
+              writes="POST /api/monitoring/neighbors/ignore/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

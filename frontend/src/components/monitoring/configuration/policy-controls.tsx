@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { type ReactNode } from "react"
 import {
   Check,
@@ -71,182 +72,184 @@ export function PolicyControls<T extends { id: string }>({
   // Same on/off treatment as the prefix page's "Auto-discover" button:
   // filled primary when active, outline when off, spinner while saving.
   return (
-    <div className="inline-flex items-center gap-1">
-      <Button
-        type="button"
-        variant={monitoringActive ? "default" : "outline"}
-        size="sm"
-        disabled={pending}
-        title={monitoringActive ? "Disable monitoring" : "Enable monitoring"}
-        onClick={() =>
-          save({
-            row,
-            patch: { enabled: !monitoringActive, inherit: false },
-          })
-        }
-      >
-        {pending ? (
-          <Spinner data-icon="inline-start" />
-        ) : (
-          <Check data-icon="inline-start" />
-        )}
-        <span>Monitor</span>
-      </Button>
-      {discover && (
+    <WriteGate writes="POST /api/monitoring/policies/" className="block">
+      <div className="inline-flex items-center gap-1">
         <Button
           type="button"
-          variant={discover.active ? "default" : "outline"}
+          variant={monitoringActive ? "default" : "outline"}
           size="sm"
-          disabled={discover.disabled || discover.pending}
-          title="Periodically discover IPs in this subnet"
-          onClick={discover.onClick}
+          disabled={pending}
+          title={monitoringActive ? "Disable monitoring" : "Enable monitoring"}
+          onClick={() =>
+            save({
+              row,
+              patch: { enabled: !monitoringActive, inherit: false },
+            })
+          }
         >
-          {discover.pending ? (
+          {pending ? (
             <Spinner data-icon="inline-start" />
           ) : (
-            <ScanSearch data-icon="inline-start" />
+            <Check data-icon="inline-start" />
           )}
-          <span>Discover</span>
+          <span>Monitor</span>
         </Button>
-      )}
-      <PolicyFilterButton
-        policy={policy}
-        disabled={pending}
-        onSave={(patch) => save({ row, patch })}
-      />
-      {showTarget && (
+        {discover && (
+          <Button
+            type="button"
+            variant={discover.active ? "default" : "outline"}
+            size="sm"
+            disabled={discover.disabled || discover.pending}
+            title="Periodically discover IPs in this subnet"
+            onClick={discover.onClick}
+          >
+            {discover.pending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <ScanSearch data-icon="inline-start" />
+            )}
+            <span>Discover</span>
+          </Button>
+        )}
+        <PolicyFilterButton
+          policy={policy}
+          disabled={pending}
+          onSave={(patch) => save({ row, patch })}
+        />
+        {showTarget && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                title="Which of the device's IPs these checks run against"
+              >
+                <Crosshair data-icon="inline-start" />
+                <span>{targetLabel(policy?.target)}</span>
+                <ChevronDown data-icon="inline-end" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuLabel>Apply to</DropdownMenuLabel>
+              {TARGET_OPTIONS.map((opt) => (
+                <DropdownCheckItem
+                  key={opt.value}
+                  checked={(policy?.target ?? "all") === opt.value}
+                  onCheckedChange={() =>
+                    save({ row, patch: { target: opt.value } })
+                  }
+                >
+                  {opt.label}
+                </DropdownCheckItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              title="Which of the device's IPs these checks run against"
+              title="Profiles, templates, and inheritance"
             >
-              <Crosshair data-icon="inline-start" />
-              <span>{targetLabel(policy?.target)}</span>
+              <ListChecks data-icon="inline-start" />
+              <span>{policySummary(policy)}</span>
+              {policy?.interval_seconds != null && (
+                <span className="text-muted-foreground">
+                  · {freqShort(policy.interval_seconds)}
+                </span>
+              )}
               <ChevronDown data-icon="inline-end" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuLabel>Apply to</DropdownMenuLabel>
-            {TARGET_OPTIONS.map((opt) => (
+          <DropdownMenuContent align="end" className="w-72">
+            <DropdownMenuLabel>Policy</DropdownMenuLabel>
+            <DropdownCheckItem
+              checked={inherited}
+              onCheckedChange={(checked) =>
+                save({ row, patch: { inherit: checked, enabled: true } })
+              }
+            >
+              Follow global
+            </DropdownCheckItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Frequency</DropdownMenuLabel>
+            {FREQ_OPTIONS.map((opt) => (
               <DropdownCheckItem
-                key={opt.value}
-                checked={(policy?.target ?? "all") === opt.value}
+                key={opt.label}
+                checked={(policy?.interval_seconds ?? null) === opt.value}
                 onCheckedChange={() =>
-                  save({ row, patch: { target: opt.value } })
+                  save({ row, patch: { interval_seconds: opt.value } })
                 }
               >
                 {opt.label}
               </DropdownCheckItem>
             ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Profiles</DropdownMenuLabel>
+            {profiles.length === 0 ? (
+              <DropdownMenuItem disabled>No profiles</DropdownMenuItem>
+            ) : (
+              profiles.map((profile) => (
+                <DropdownCheckItem
+                  key={profile.id}
+                  checked={(policy?.profiles ?? []).includes(profile.id)}
+                  onCheckedChange={(checked) =>
+                    save({
+                      row,
+                      patch: {
+                        enabled: true,
+                        profiles: toggleId(
+                          policy?.profiles ?? [],
+                          profile.id,
+                          !!checked
+                        ),
+                      },
+                    })
+                  }
+                >
+                  {profile.name}
+                </DropdownCheckItem>
+              ))
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Templates</DropdownMenuLabel>
+            {templates.length === 0 ? (
+              <DropdownMenuItem disabled>No templates</DropdownMenuItem>
+            ) : (
+              templates.map((template) => (
+                <DropdownCheckItem
+                  key={template.id}
+                  checked={(policy?.templates ?? []).includes(template.id)}
+                  onCheckedChange={(checked) =>
+                    save({
+                      row,
+                      patch: {
+                        enabled: true,
+                        templates: toggleId(
+                          policy?.templates ?? [],
+                          template.id,
+                          !!checked
+                        ),
+                      },
+                    })
+                  }
+                >
+                  <span>{template.name}</span>
+                  <Badge variant="secondary" className="ml-auto text-[10px]">
+                    {template.kind}
+                  </Badge>
+                </DropdownCheckItem>
+              ))
+            )}
+            {/* Mounted only while the menu is open, so 500 rows cost nothing. */}
+            <PolicyDiscoveryItems policyId={policy?.id} />
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            title="Profiles, templates, and inheritance"
-          >
-            <ListChecks data-icon="inline-start" />
-            <span>{policySummary(policy)}</span>
-            {policy?.interval_seconds != null && (
-              <span className="text-muted-foreground">
-                · {freqShort(policy.interval_seconds)}
-              </span>
-            )}
-            <ChevronDown data-icon="inline-end" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuLabel>Policy</DropdownMenuLabel>
-          <DropdownCheckItem
-            checked={inherited}
-            onCheckedChange={(checked) =>
-              save({ row, patch: { inherit: checked, enabled: true } })
-            }
-          >
-            Follow global
-          </DropdownCheckItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Frequency</DropdownMenuLabel>
-          {FREQ_OPTIONS.map((opt) => (
-            <DropdownCheckItem
-              key={opt.label}
-              checked={(policy?.interval_seconds ?? null) === opt.value}
-              onCheckedChange={() =>
-                save({ row, patch: { interval_seconds: opt.value } })
-              }
-            >
-              {opt.label}
-            </DropdownCheckItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Profiles</DropdownMenuLabel>
-          {profiles.length === 0 ? (
-            <DropdownMenuItem disabled>No profiles</DropdownMenuItem>
-          ) : (
-            profiles.map((profile) => (
-              <DropdownCheckItem
-                key={profile.id}
-                checked={(policy?.profiles ?? []).includes(profile.id)}
-                onCheckedChange={(checked) =>
-                  save({
-                    row,
-                    patch: {
-                      enabled: true,
-                      profiles: toggleId(
-                        policy?.profiles ?? [],
-                        profile.id,
-                        !!checked
-                      ),
-                    },
-                  })
-                }
-              >
-                {profile.name}
-              </DropdownCheckItem>
-            ))
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Templates</DropdownMenuLabel>
-          {templates.length === 0 ? (
-            <DropdownMenuItem disabled>No templates</DropdownMenuItem>
-          ) : (
-            templates.map((template) => (
-              <DropdownCheckItem
-                key={template.id}
-                checked={(policy?.templates ?? []).includes(template.id)}
-                onCheckedChange={(checked) =>
-                  save({
-                    row,
-                    patch: {
-                      enabled: true,
-                      templates: toggleId(
-                        policy?.templates ?? [],
-                        template.id,
-                        !!checked
-                      ),
-                    },
-                  })
-                }
-              >
-                <span>{template.name}</span>
-                <Badge variant="secondary" className="ml-auto text-[10px]">
-                  {template.kind}
-                </Badge>
-              </DropdownCheckItem>
-            ))
-          )}
-          {/* Mounted only while the menu is open, so 500 rows cost nothing. */}
-          <PolicyDiscoveryItems policyId={policy?.id} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+      </div>
+    </WriteGate>
   )
 }
 

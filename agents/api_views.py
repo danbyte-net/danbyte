@@ -14,6 +14,7 @@ from integrations.toggles import integration_enabled
 
 from .dispatch import known_types
 from .models import MAX_ROWS_CEILING, AgentCall, AgentSettings
+from .views import agent_mode
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
@@ -71,7 +72,8 @@ def agent_settings(request):
         ser.save()
     data = AgentSettingsSerializer(row).data
     data["enabled"] = integration_enabled(tenant, "ai")
-    data["writes_enabled"] = integration_enabled(tenant, "ai_writes")
+    data["mode"] = agent_mode(tenant)
+    data["writes_enabled"] = data["mode"] != "read"
     data["known_types"] = known_types()
     return Response(data)
 
@@ -112,7 +114,8 @@ def agent_connect(request):
     return Response({
         "url": url,
         "enabled": integration_enabled(tenant, "ai"),
-        "writes_enabled": integration_enabled(tenant, "ai_writes"),
+        "writes_enabled": agent_mode(tenant) != "read",
+        "mode": agent_mode(tenant),
         "clients": [
             {
                 "id": "claude-code",

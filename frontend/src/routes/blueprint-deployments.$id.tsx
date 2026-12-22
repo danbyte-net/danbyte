@@ -159,6 +159,7 @@ function Body({ d }: { d: BlueprintDeployment }) {
         d.can_upgrade &&
         !planned && (
           <Button
+            writes="POST /api/blueprint-deployments/{}/upgrade-plan/"
             variant="outline"
             size="sm"
             onClick={() => setUpgrading(true)}
@@ -171,6 +172,7 @@ function Body({ d }: { d: BlueprintDeployment }) {
       remove={
         d.can_remove && (
           <Button
+            writes="POST /api/blueprint-deployments/{}/remove/"
             variant="outline"
             size="sm"
             className="text-destructive"

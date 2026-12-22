@@ -15,6 +15,7 @@ import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { KvCard, dash, mono } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
+import { useConnectionAccepting } from "@/components/integrations/accepting"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -110,14 +111,22 @@ export function ServiceNowConnectionDetail({
   const canReview = canDo("servicenowchange", "view")
   const canLinks = canDo("servicenowlink", "view")
   const counts = useServiceNowChangeCounts(conn.id, canReview)
+  const accepting = useConnectionAccepting("servicenow", conn.id, {
+    enabled: canReview,
+    onReview: tab === "review",
+  })
   const sync = useMutation({
     mutationFn: () =>
-      api<{ queued: boolean }>(`/api/servicenow-connections/${conn.id}/sync/`, {
-        method: "POST",
-        body: "{}",
-      }),
+      api<{ queued: boolean; waits: boolean }>(
+        `/api/servicenow-connections/${conn.id}/sync/`,
+        {
+          method: "POST",
+          body: "{}",
+        }
+      ),
     onSuccess: (r) => {
-      if (r.queued) toast.success("Sync started")
+      if (r.waits) toast.info("The sync starts when the accept is through.")
+      else if (r.queued) toast.success("Sync started")
       else toast.info("A sync is already running.")
       refreshServiceNow(qc)
     },
@@ -173,6 +182,7 @@ export function ServiceNowConnectionDetail({
           <>
             {conn.setup_at && (
               <Button
+                writes="POST /api/servicenow-connections/{}/sync/"
                 size="sm"
                 disabled={syncing || !conn.enabled}
                 onClick={() => sync.mutate()}
@@ -182,6 +192,7 @@ export function ServiceNowConnectionDetail({
               </Button>
             )}
             <Button
+              writes="PUT /api/servicenow-connections/{}/setup/"
               variant={conn.setup_at ? "outline" : "default"}
               size="sm"
               onClick={() => setImporting(true)}
@@ -189,6 +200,7 @@ export function ServiceNowConnectionDetail({
               <ListChecks className="h-3.5 w-3.5" /> Import setup
             </Button>
             <Button
+              writes="POST /api/servicenow-connections/{}/test/"
               variant="outline"
               size="sm"
               disabled={test.isPending}
@@ -223,6 +235,7 @@ export function ServiceNowConnectionDetail({
                 </Badge>
               )}
               <ServiceNowTestBadge conn={conn} detail />
+              {accepting.badge}
             </>
           }
           subtitle={
@@ -273,6 +286,7 @@ export function ServiceNowConnectionDetail({
             <ServiceNowReview
               id={conn.id}
               canChange={canDo("servicenowchange", "change")}
+              accepting={accepting.review}
             />
           )}
         </DetailTab>
@@ -301,6 +315,7 @@ export function ServiceNowConnectionDetail({
       <DetailTab value="history">
         <ChangeLogPanel objectType={OBJECT_TYPE} objectId={conn.id} />
       </DetailTab>
+      {accepting.dialog}
       {editing && (
         <ServiceNowConnectionDialog
           connection={conn}

@@ -118,6 +118,7 @@ function DnsRecordsPage() {
         bulkImport
       />
       <ConfirmDialog
+        writes="POST /api/dns-records/import_unmatched/"
         open={addingAll}
         onOpenChange={setAddingAll}
         title="Add all to IPAM"

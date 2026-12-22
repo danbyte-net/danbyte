@@ -259,6 +259,7 @@ export function RequestCertificateDialog({
                 Cancel
               </Button>
               <Button
+                writes="POST /api/monitoring/certificate-requests/"
                 type="button"
                 disabled={!cn.trim() || gen.isPending}
                 onClick={() => gen.mutate()}

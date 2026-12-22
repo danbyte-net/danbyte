@@ -1,3 +1,4 @@
+import { PageGate } from "@/components/change-sets/write-gate"
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -328,6 +329,7 @@ export function DenySubnetsField({ active }: { active: boolean }) {
             Cancel
           </Button>
           <Button
+            writes="PATCH /api/discovery/settings/"
             type="button"
             size="sm"
             disabled={save.isPending}
@@ -393,5 +395,9 @@ export function HostDiscoverySettings() {
   const status = useDiscoveryStatus()
   if (status.isLoading) return <Loading />
   if (!status.data?.deployment) return null
-  return <HostDiscoveryBody status={status.data} />
+  return (
+    <PageGate className="block">
+      <HostDiscoveryBody status={status.data} />
+    </PageGate>
+  )
 }

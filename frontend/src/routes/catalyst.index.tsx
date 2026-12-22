@@ -51,6 +51,7 @@ export function CatalystPage() {
             const testing = isPending && testingId === r.id
             return (
               <Button
+                writes="POST /api/catalyst-connections/{}/test/"
                 variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-xs"

@@ -249,6 +249,7 @@ export function VmDriftCard({
               r.first ? (
                 <span className="flex justify-end gap-1 whitespace-nowrap">
                   <Button
+                    writes="POST /api/virt-changes/{}/{}/"
                     size="sm"
                     variant={removes(r) ? "destructive" : "outline"}
                     className="h-7 px-2 text-xs"
@@ -264,6 +265,7 @@ export function VmDriftCard({
                     {removes(r) ? "Delete interface" : "Use hypervisor's"}
                   </Button>
                   <Button
+                    writes="POST /api/virt-changes/{}/{}/"
                     size="sm"
                     variant="ghost"
                     className="h-7 px-2 text-xs"
@@ -310,6 +312,7 @@ export function VmDriftCard({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="POST /api/virt-changes/{}/{}/"
               variant={confirm && removes(confirm) ? "destructive" : "default"}
               onClick={(e) => {
                 e.preventDefault()
@@ -643,7 +646,12 @@ export function VmProvisionButton({ vm }: { vm: VirtualMachine }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        writes="POST /api/virtual-machines/{}/provision/"
+        size="sm"
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <Rocket className="h-3.5 w-3.5" /> Provision
       </Button>
       <DeployDialog

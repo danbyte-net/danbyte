@@ -81,6 +81,7 @@ export function IpBulkBar({ selected, onCleared, returnTo }: IpBulkBarProps) {
             <CheckProgress run={checkRun.run} dense />
           ) : (
             <Button
+              writes="POST /api/monitoring/bulk-check-now/"
               size="sm"
               variant="ghost"
               className="h-7 px-2"

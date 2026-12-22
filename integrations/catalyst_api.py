@@ -29,6 +29,7 @@ from auth_api import rbac
 
 from . import catalyst_apply as apply_
 from . import catalyst_sync as sync_
+from .accept_runs import CATALYST, AcceptingActions, Ids, hand_over
 from .catalyst_client import (
     CatalystClient,
     CatalystError,
@@ -58,8 +59,6 @@ PREVIEW_BUDGET = 40
 PREVIEW_ROWS = 2000
 #: One accept takes tens of milliseconds, a stack of full switches more.
 MAX_BULK = 50
-#: Rows the modules are asked about at once.
-MAX_ASKED = 10_000
 #: Seconds after which a batch hands back what it did not get to.
 BULK_SECONDS = 25
 
@@ -76,7 +75,7 @@ def _visible_devices(request, tenant):
         Device.objects.filter(tenant=tenant), request.user, tenant, "device", "view")
 
 
-def _visible_module_types(request):
+def visible_module_types(request):
     from api.views import _get_active_tenant
 
     tenant = _get_active_tenant(request)
@@ -313,8 +312,10 @@ def save_setup(conn, config: Config) -> None:
     CatalystChange.objects.filter(connection=conn, ignored=False).delete()
 
 
-class CatalystConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
+class CatalystConnectionViewSet(
+    AcceptingActions, IntegrationToggleMixin, TenantScopedViewSet):
     integration_keys = ("catalyst",)
+    accept_source = CATALYST
     queryset = CatalystConnection.objects.select_related("tenant", "vrf").order_by("name")
     serializer_class = CatalystConnectionSerializer
     # They read the controller with the stored login, or what it answered:
@@ -335,12 +336,7 @@ class CatalystConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         request = self.request
         if not rbac.has_action(request.user, tenant, "catalystchange", "view"):
             return qs
-        rows = rbac.restrict_queryset(
-            CatalystChange.objects.filter(tenant=tenant, ignored=False),
-            request.user, tenant, "catalystchange", "view")
-        if not request.user.is_superuser:
-            rows = rows.filter(Q(device=None) | Q(
-                device__in=_visible_devices(request, tenant).values("pk")))
+        rows = CATALYST.visible(request, tenant).filter(ignored=False)
         count = rows.filter(connection=OuterRef("pk")).order_by().values(
             "connection").annotate(n=Count("pk")).values("n")
         return qs.annotate(open_review=Coalesce(Subquery(count), 0))
@@ -664,7 +660,7 @@ class _BayPicks(serializers.DictField):
         if len(picks) > 200:
             raise serializers.ValidationError("Too many bays.")
         ids = {_uuid(v, "modules") for v in picks.values() if v}
-        if ids - set(_visible_module_types(self.context["request"]).filter(
+        if ids - set(visible_module_types(self.context["request"]).filter(
                 pk__in=ids).values_list("pk", flat=True)):
             raise serializers.ValidationError("Unknown module type.")
         return picks
@@ -700,12 +696,9 @@ class _PickSerializer(serializers.Serializer):
         source="device", queryset=Device.objects.all(), allow_null=True)
 
 
-class _ModelsSerializer(serializers.Serializer):
-    ids = serializers.ListField(
-        child=serializers.UUIDField(), allow_empty=False, max_length=MAX_ASKED)
-
-
 class _AcceptSelectedSerializer(serializers.Serializer):
+    #: Hand more than a few to a background run.
+    background = serializers.BooleanField(required=False, default=False)
     #: ``{device type id: {bay: module type id or ""}}``: the answer for every
     #: device of that type in the batch. Left out: only what is certain, and
     #: what was chosen for the type before.
@@ -782,7 +775,7 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             **self.get_serializer_context(), "candidates": self._named([change]),
             "interfaces": apply_.port_list(change, rules),
             "modules": apply_.bay_list(
-                change, modules, set(map(str, _visible_module_types(
+                change, modules, set(map(str, visible_module_types(
                     self.request).values_list("pk", flat=True))))}).data
 
     def retrieve(self, request, *args, **kwargs):
@@ -863,10 +856,19 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     def accept_selected(self, request):
         """Accept up to 50 rows, each on its own. Rows that need a choice are
         left alone and counted in ``needs_choice``; ``left`` lists the ids a
-        slow batch did not get to."""
+        slow batch did not get to.
+
+        With ``background`` up to 10,000 rows of one connection: more than 10
+        go to a background run (``202`` with ``run``), and ``409`` when the
+        connection has one already."""
         ask = _AcceptSelectedSerializer(data=request.data, context={"request": request})
         ask.is_valid(raise_exception=True)
         bays = ask.validated_data.get("modules")
+        handed = hand_over(
+            request, CATALYST, self.get_queryset(), {"modules": bays},
+            lambda conn: bays and apply_.remember_modules(conn.pk, conn.tenant, bays))
+        if handed is not None:
+            return handed
         tenant, stop = self._tenant_or_403(), time.monotonic() + BULK_SECONDS
         shared: dict = {}
         out = {"accepted": 0, "needs_choice": 0, "failed": [], "left": []}
@@ -895,13 +897,13 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
                     {"id": str(change.pk), "name": change.name, "detail": str(exc)})
         return Response(out)
 
-    @extend_schema(request=_ModelsSerializer, responses=OpenApiTypes.OBJECT)
+    @extend_schema(request=Ids, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["post"], url_path="module-models")
     def module_models(self, request):
         """What accepting these rows asks about modules: one entry per device
         type with bays, with what is known already and the types that fit.
         Changes nothing."""
-        ser = _ModelsSerializer(data=request.data)
+        ser = Ids(data=request.data)
         ser.is_valid(raise_exception=True)
         rows = list(self.get_queryset().filter(
             pk__in=ser.validated_data["ids"], ignored=False,
@@ -912,7 +914,7 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
                 .exclude(kept={}).values_list("connection_id", "key", "kept")}
         for row in rows:
             row.bays_left = left.get((row.connection_id, row.key))
-        visible = set(map(str, _visible_module_types(request).values_list("pk", flat=True)))
+        visible = set(map(str, visible_module_types(request).values_list("pk", flat=True)))
         by_conn: dict = {}
         for row in rows:
             if row.connection.read_modules:
@@ -953,12 +955,34 @@ class CatalystLinkSerializer(serializers.ModelSerializer):
     matched_by_display = serializers.CharField(source="get_matched_by_display", read_only=True)
     last_sync_at = serializers.DateTimeField(source="connection.last_sync_at", read_only=True)
 
+    site = serializers.SerializerMethodField()
+    device_type = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
+    stack = serializers.SerializerMethodField()
+
     def get_device(self, obj) -> dict | None:
         return {"id": str(obj.device_id), "name": obj.device.name} if obj.device_id else None
+
+    def get_site(self, obj) -> dict | None:
+        site = obj.device.site
+        return {"id": str(site.pk), "name": site.name} if site else None
+
+    def get_device_type(self, obj) -> dict | None:
+        found = obj.device.device_type
+        return {"id": str(found.pk), "name": found.model} if found else None
+
+    def get_role(self, obj) -> dict | None:
+        r = obj.device.role
+        return {"id": str(r.pk), "name": r.name, "color": r.color, "icon": r.icon} if r else None
+
+    def get_stack(self, obj) -> dict | None:
+        found = obj.device.virtual_chassis
+        return {"id": str(found.pk), "name": found.name} if found else None
 
     class Meta:
         model = CatalystLink
         fields = ["id", "connection", "connection_name", "name", "member", "device",
+                  "site", "device_type", "role", "stack", "reachable",
                   "matched_by", "matched_by_display", "last_seen_at", "missing_since",
                   "last_sync_at", "created_at"]
         read_only_fields = fields
@@ -970,7 +994,9 @@ class CatalystLinkViewSet(IntegrationToggleMixin, TenantScopedViewSet):
 
     integration_keys = ("catalyst",)
     http_method_names = ["get", "delete", "head", "options"]
-    queryset = CatalystLink.objects.select_related("connection", "device").order_by("name", "id")
+    queryset = CatalystLink.objects.select_related(
+        "connection", "device__site", "device__device_type", "device__role",
+        "device__virtual_chassis").order_by("name", "id")
     serializer_class = CatalystLinkSerializer
 
     def get_queryset(self):

@@ -62,6 +62,7 @@ export function ProfileDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/discovery/profiles/{}/"
             variant="destructive"
             disabled={m.isPending}
             onClick={(e) => {

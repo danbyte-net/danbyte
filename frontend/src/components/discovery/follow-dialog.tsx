@@ -203,6 +203,7 @@ function FollowForm({
           Cancel
         </Button>
         <Button
+          writes="POST /api/discovery/follow/"
           onClick={() => start.mutate()}
           disabled={
             start.isPending ||

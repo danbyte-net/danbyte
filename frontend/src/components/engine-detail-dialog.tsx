@@ -387,6 +387,7 @@ export function EngineDetailDialog({
 
             <div className="flex justify-end">
               <Button
+                writes="PATCH /api/monitoring/engines/{}/"
                 size="sm"
                 className="h-8 text-xs"
                 disabled={save.isPending}

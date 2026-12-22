@@ -309,6 +309,7 @@ function ModelPackPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              writes="DELETE /api/model-packs/{}/"
               disabled={forget.isPending}
               onClick={(e) => {
                 e.preventDefault()

@@ -19,13 +19,15 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from itertools import batched
 
-import django_rq
 from django.db import connection as db_connection
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core import sync_lanes
+
 from . import catalyst_client as api
+from .accept_runs import alone, going
 from .catalyst_apply import NeedsChoice, Refused, accept
 from .catalyst_client import CatalystClient, CatalystError
 from .catalyst_diagnostics import CallLog
@@ -67,7 +69,12 @@ MAX_PROBLEMS = 100
 LOCK_CLASS = 0x4343  # "CC"
 #: The run goes on later from where it stood.
 PAUSES = ("rate_limited", "timeout")
+WAITS = "Goes on when the accept is through."
 DIED = "The run ended without a result."
+
+
+class Waits(Exception):
+    """An accept is going on: what was read is compared once it is through."""
 
 
 class Stopped(Exception):
@@ -515,16 +522,25 @@ def _run(conn) -> dict:
     calls = CallLog((conn.progress or {}).get("log") if _resumable(conn, now) else None)
     store = Stored(conn, calls, now)
     try:
-        counts = scan(conn, store, calls, now=now)
-        problems = counts.pop("problems_list")
-        if conn.sync_mode == "auto":
-            applied: dict = {}
-            apply_unattended(conn, tally=applied)
-            counts["applied"] = applied
-            CatalystConnection.objects.filter(pk=conn.pk).update(last_sync_counts=counts)
+        read, version = fetch(conn, store, calls)
+        with alone(conn.pk) as free:
+            if not free:
+                raise Waits
+            counts = scan(conn, store, calls, read, version, now=now)
+            problems = counts.pop("problems_list")
+            if conn.sync_mode == "auto":
+                applied: dict = {}
+                apply_unattended(conn, tally=applied)
+                counts["applied"] = applied
+                CatalystConnection.objects.filter(pk=conn.pk).update(last_sync_counts=counts)
         _close(record, R.OK, counts=counts, problems=problems)
         store.clear()
         remember(conn, "run", calls, state="ok", resumed=store.resumed)
+    except Waits:
+        _close(record, R.PAUSED, error=WAITS)
+        CatalystConnection.objects.filter(pk=conn.pk).update(retry_at=timezone.now())
+        remember(conn, "run", calls, state="paused", code="accepting", resumed=store.resumed)
+        return {"skipped": "accepting"}
     except Stopped as exc:
         clear_progress(conn.pk)
         _close(record, R.STOPPED, error=_STOPPED.get(str(exc), str(exc)))
@@ -589,9 +605,20 @@ def remember(conn, part: str, calls: CallLog, **about) -> None:
             diagnostics={**(row.diagnostics or {}), part: body})
 
 
-def scan(conn, store: Stored, calls: CallLog, *, now) -> dict:
-    """Read, compare and queue."""
-    first = conn.last_full_at is None
+def waits_for_accept(conn) -> bool:
+    """Everything is read and only the comparison is due."""
+    return (_resumable(conn, timezone.now())
+            and (conn.progress or {}).get("step", 0) >= len(STEPS))
+
+
+def go_on(conn) -> None:
+    """The accept a run waited for is through."""
+    if waits_for_accept(conn):
+        enqueue(conn.pk, asked=True)
+
+
+def fetch(conn, store: Stored, calls: CallLog) -> tuple[Inventory, str]:
+    """What the controller has, and its version."""
     config = Config.stored(conn)
     with CatalystClient(conn, budget=SYNC_BUDGET, patient=True, log=calls) as client:
         try:
@@ -600,7 +627,13 @@ def scan(conn, store: Stored, calls: CallLog, *, now) -> dict:
             if exc.code in api.FATAL and exc.code != "api_unauthorized":
                 raise
             version = ""
-        read = Reader(client, config, store).run()
+        return Reader(client, config, store).run(), version
+
+
+def scan(conn, store: Stored, calls: CallLog, read: Inventory, version: str, *, now) -> dict:
+    """Compare and queue."""
+    first = conn.last_full_at is None
+    config = Config.stored(conn)
     planner = Planner(conn, config, read)
     outcomes = planner.outcomes(tick=store.check)
     # Fewer than the controller counts means it held some back.
@@ -624,8 +657,9 @@ def scan(conn, store: Stored, calls: CallLog, *, now) -> dict:
     for rows in batched(outcomes, 200, strict=False):
         store.check()
         store_changes(conn, rows, held=first, now=now)
-    CatalystLink.objects.filter(connection=conn, pk__in=planner.seen_links).update(
-        last_seen_at=now, missing_since=None)
+    for reachable, met_links in planner.seen_links.items():
+        CatalystLink.objects.filter(connection=conn, pk__in=met_links).update(
+            last_seen_at=now, missing_since=None, reachable=reachable)
     if complete:
         CatalystParts.objects.filter(connection=conn).exclude(
             ext_id__in={d["id"] for d in read.devices}).delete()
@@ -788,16 +822,24 @@ def apply_unattended(conn, tally: dict) -> None:
 # ─── Queueing ────────────────────────────────────────────────────────────────
 
 
+def lane(conn_id) -> str:
+    return f"catalyst-{conn_id}"
+
+
 def enqueue(conn_id, *, asked: bool = False, queue=None) -> bool:
     """Queue a run unless one is queued or going; True when this call did."""
     now = timezone.now()
     took = CatalystConnection.objects.filter(pk=conn_id).filter(
         Q(queued_at=None) | Q(queued_at__lt=now - QUEUED_TTL)).update(queued_at=now)
     if not took:
-        return False
+        # One is there already. If a person asks and it only waits, its place
+        # behind the scheduled work is taken by theirs.
+        return asked and sync_lanes.submit(
+            lane(conn_id), run_sync, str(conn_id), asked, timeout=JOB_TIMEOUT, asked=True,
+        ) == sync_lanes.QUEUED
     try:
-        (queue or django_rq.get_queue("low")).enqueue(
-            run_sync, str(conn_id), asked, job_timeout=JOB_TIMEOUT)
+        sync_lanes.put(lane(conn_id), run_sync, str(conn_id), asked, timeout=JOB_TIMEOUT,
+                       asked=asked, queue=queue)
     except Exception:
         CatalystConnection.objects.filter(pk=conn_id).update(queued_at=None)
         raise
@@ -825,4 +867,7 @@ def enqueue_due(now=None, queue=None) -> int:
             enabled=True, tenant__is_active=True, setup_at__isnull=False,
         ).select_related("tenant")
         if not skip_reason(conn) and due(conn, now)
+        # Read already, or about to be: it would only wait.
+        and not (waits_for_accept(conn) and going(conn.pk))
+        and not sync_lanes.resting(lane(conn.pk), now=now)
     )

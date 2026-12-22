@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 
+import { useWorkingSet } from "@/lib/change-set"
 import type { PrtgDeviceLink } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { FormCheckbox } from "@/components/forms"
@@ -53,7 +54,9 @@ export function PrtgDeleteOption({
   const canWrite = useCanWritePrtg()
   const links = usePrtgLinks(parent ?? { device: "" }, !!parent && canWrite)
   const rows = links.data ?? []
-  const show = !!parent && canWrite && rows.length > 0
+  // Not in a change set: PRTG is changed at once.
+  const collecting = !!useWorkingSet()
+  const show = !!parent && canWrite && rows.length > 0 && !collecting
   // Nothing to offer: the delete keeps PRTG as it is.
   useEffect(() => {
     if (!show) onChange(KEEP_IN_PRTG, true)

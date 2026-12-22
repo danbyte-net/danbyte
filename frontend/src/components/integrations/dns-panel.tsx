@@ -208,6 +208,7 @@ export function DnsPanel({ conn }: { conn: WindowsConnection }) {
           canResolve ? (
             <span className="flex gap-1">
               <Button
+                writes="POST /api/dns-drifts/{}/resolve/"
                 variant="ghost"
                 size="sm"
                 className="h-6 px-1.5 text-[11px]"
@@ -219,6 +220,7 @@ export function DnsPanel({ conn }: { conn: WindowsConnection }) {
                 Accept
               </Button>
               <Button
+                writes="POST /api/dns-drifts/{}/resolve/"
                 variant="ghost"
                 size="sm"
                 className="h-6 px-1.5 text-[11px]"

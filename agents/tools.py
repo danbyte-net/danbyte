@@ -18,6 +18,7 @@ from typing import Any
 from django.utils import timezone
 
 from auth_api.people_scope import current as people_now
+from auth_api.write_modes import FULL, PROPOSE
 
 from . import dispatch
 from .dispatch import ToolError
@@ -65,7 +66,9 @@ def _types(ctx, **_kw) -> dict:
         if not dispatch.can(ctx.user, ctx.tenant, slug, "view"):
             continue
         out.append({"type": slug, "count": dispatch.visible_count(ctx.user, ctx.tenant, slug)})
-    return {"types": out, "writes_enabled": ctx.writes_enabled}
+    return {"types": out, "writes_enabled": ctx.writes_enabled,
+            **({"writes": "proposed in a change set, for a person to review and merge"}
+               if ctx.mode == PROPOSE else {})}
 
 
 def _search(ctx, q: str = "", type: str = "", limit: int = 20, **_kw) -> dict:
@@ -502,7 +505,7 @@ def _script_guide(ctx, **_kw) -> dict:
     )
     from scripting.serializers import PARAM_TYPES
 
-    may_write = dispatch.can(ctx.user, ctx.tenant, "script", "add") and ctx.writes_enabled
+    may_write = dispatch.can(ctx.user, ctx.tenant, "script", "add") and ctx.mode == FULL
     return {
         "what": (
             "Danbyte stores and runs Python scripts. A person opens one at "
@@ -638,7 +641,7 @@ def _blueprint_guide(ctx, **_kw) -> dict:
     from blueprints import schema
     from blueprints.examples import EXAMPLES
 
-    may_write = dispatch.can(ctx.user, ctx.tenant, "blueprint", "add") and ctx.writes_enabled
+    may_write = dispatch.can(ctx.user, ctx.tenant, "blueprint", "add") and ctx.mode == FULL
     params = {
         t: sorted(schema._PARAM_KEYS.get(t, set())) for t in schema.PARAM_TYPES
     }
@@ -974,6 +977,8 @@ def _connect(ctx, a_device: str = "", a_port: str = "", b_device: str = "", b_po
     if status:
         payload["status"] = status
     result = dispatch.create_object(ctx.principal, "cable", payload, settings_row=ctx.settings)
+    if "proposed" in result:
+        return {**result, "would_connect": f"{a['what']} to {b['what']}"}
     result["connected"] = f"{a['what']} to {b['what']}"
     return result
 

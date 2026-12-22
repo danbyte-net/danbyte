@@ -400,6 +400,7 @@ export function SnapshotForm({
           Cancel
         </Button>
         <Button
+          writes="POST /api/floor-plans/{}/map/"
           type="button"
           disabled={busy || !frame || !tiles || !!error || (area && !changed)}
           onClick={() => void capture()}

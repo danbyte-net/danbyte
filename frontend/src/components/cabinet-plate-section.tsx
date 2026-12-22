@@ -205,6 +205,7 @@ export function CabinetPlateSection({
               {actions}
               {canArrange && !scene && (
                 <Button
+                  writes="POST /api/cabinets/{}/arrange/"
                   size="sm"
                   variant="ghost"
                   className="-my-1 h-6 px-2 text-xs"

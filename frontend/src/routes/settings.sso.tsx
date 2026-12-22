@@ -162,7 +162,12 @@ function IdentityProviders() {
         description="Each enabled provider becomes a button on the login page."
         layout="plain"
         footer={
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Button
+            writes="POST /api/identity-providers/"
+            size="sm"
+            variant="outline"
+            onClick={() => setAdding(true)}
+          >
             <Plus className="h-3.5 w-3.5" /> Add provider
           </Button>
         }
@@ -683,6 +688,7 @@ function ProviderDialog({
           />
 
           <FormFooter
+            writes="POST /api/identity-providers/"
             onCancel={() => onOpenChange(false)}
             submitting={mutation.isPending}
             submitLabel={isEdit ? "Save changes" : "Create provider"}
@@ -783,6 +789,7 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
                 )}
               </span>
               <Button
+                writes="DELETE /api/sso-group-mappings/{}/"
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
@@ -827,6 +834,7 @@ function GroupMappings({ provider }: { provider: IdentityProvider }) {
         )}
         <div>
           <Button
+            writes="POST /api/sso-group-mappings/"
             type="button"
             onClick={() => add.mutate()}
             disabled={add.isPending || !idpGroup.trim() || !groupId}
@@ -874,6 +882,7 @@ function DeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={m.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            writes="DELETE /api/identity-providers/{}/"
             className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
             disabled={m.isPending}
             onClick={(e) => {

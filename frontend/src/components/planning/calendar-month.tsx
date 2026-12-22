@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core"
-import { CalendarClock, Flag, Truck, Wrench, Zap } from "lucide-react"
+import { CalendarClock, Flag, GitMerge, Truck, Wrench, Zap } from "lucide-react"
 
 import type {
   PlanningCalendar,
@@ -195,7 +195,7 @@ export function CalendarMonth({
     }
     // A window spans days; mark each day it touches. The entry carries times,
     // so the tooltip still says exactly when inside the day.
-    for (const e of data?.events ?? []) {
+    for (const e of [...(data?.events ?? []), ...(data?.change_sets ?? [])]) {
       const from = e.starts_at.slice(0, 10)
       const to = (e.ends_at ?? e.etr ?? e.starts_at).slice(0, 10)
       for (let d = from; d <= to; d = nextDay(d)) {
@@ -283,16 +283,30 @@ export function CalendarMonth({
                                   "flex cursor-default items-center gap-1 truncate text-[11px]",
                                   e.kind === "outage"
                                     ? "text-red-600 dark:text-red-400"
-                                    : "text-amber-600 dark:text-amber-400",
+                                    : e.kind === "maintenance"
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-muted-foreground",
                                   !e.is_open && "opacity-50"
                                 )}
                               >
                                 {e.kind === "outage" ? (
                                   <Zap className="h-3 w-3 shrink-0" />
-                                ) : (
+                                ) : e.kind === "maintenance" ? (
                                   <Wrench className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <GitMerge className="h-3 w-3 shrink-0 text-primary" />
                                 )}
-                                <span className="truncate">{e.name}</span>
+                                {e.kind === "change_set" ? (
+                                  <Link
+                                    to="/change-sets/$id"
+                                    params={{ id: e.id }}
+                                    className="truncate hover:text-foreground"
+                                  >
+                                    {e.name}
+                                  </Link>
+                                ) : (
+                                  <span className="truncate">{e.name}</span>
+                                )}
                               </span>
                             </TooltipTrigger>
                             <TooltipContent
@@ -417,6 +431,12 @@ export function CalendarMonth({
   )
 }
 
+const EVENT_LABEL: Record<PlanningCalendarEvent["kind"], string> = {
+  outage: "Outage",
+  maintenance: "Maintenance",
+  change_set: "Change set",
+}
+
 function EventTip({ event }: { event: PlanningCalendarEvent }) {
   const when =
     event.recurrence_summary ||
@@ -429,10 +449,12 @@ function EventTip({ event }: { event: PlanningCalendarEvent }) {
   return (
     <>
       <p className="font-medium">
-        {event.kind === "outage" ? "Outage" : "Maintenance"}: {event.name}
+        {EVENT_LABEL[event.kind]}: {event.name}
       </p>
       <p className="text-muted-foreground">
-        {event.provider_name || "Internal"} · {event.status_name}
+        {event.kind !== "change_set" &&
+          `${event.provider_name || "Internal"} · `}
+        {event.status_name}
         {event.impact_count
           ? ` · ${event.impact_count} object${event.impact_count === 1 ? "" : "s"} impacted`
           : ""}

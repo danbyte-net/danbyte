@@ -110,6 +110,7 @@ export function useRackSyncType(rack: Rack) {
     <OutsideSet what="A sync from the type" className="block [&>*]:w-full">
       {(blocked) => (
         <DropdownMenuItem
+          writes="POST /api/racks/{}/sync-from-type/"
           disabled={blocked || run.isPending}
           onSelect={() => run.mutate(false)}
         >
@@ -218,6 +219,7 @@ export function useRackSyncType(rack: Rack) {
           </Button>
           {!inStep && (
             <Button
+              writes="POST /api/racks/{}/sync-from-type/"
               size="sm"
               disabled={run.isPending}
               onClick={() => run.mutate(true)}

@@ -1,3 +1,4 @@
+import { WriteGate } from "@/components/change-sets/write-gate"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -111,21 +112,26 @@ export function MonitoringEngineField({
   const offered = new Set(options.map((o) => o.value))
 
   return (
-    <FormSelect
-      label={LABEL}
-      hint={HINT}
-      info={info}
-      value={picked.value ?? INHERIT}
-      onChange={(v) => {
-        // Only a pick of an offered row, under a real gesture, is a change
-        // worth keeping. The hidden native select reports its own changes -
-        // autofill on load (#125), or "" when the stored engine is no longer
-        // offered (#324) - and neither is a user clearing the binding.
-        if (!v || !offered.has(v) || !isUserInitiated()) return
-        picked.pick(v === INHERIT ? null : v)
-      }}
-      options={options}
-      disabled={disabled || save.isPending}
-    />
+    <WriteGate
+      writes="PUT /api/monitoring/engine-binding/{}/{}/"
+      className="flex [&>*]:w-full"
+    >
+      <FormSelect
+        label={LABEL}
+        hint={HINT}
+        info={info}
+        value={picked.value ?? INHERIT}
+        onChange={(v) => {
+          // Only a pick of an offered row, under a real gesture, is a change
+          // worth keeping. The hidden native select reports its own changes -
+          // autofill on load (#125), or "" when the stored engine is no longer
+          // offered (#324) - and neither is a user clearing the binding.
+          if (!v || !offered.has(v) || !isUserInitiated()) return
+          picked.pick(v === INHERIT ? null : v)
+        }}
+        options={options}
+        disabled={disabled || save.isPending}
+      />
+    </WriteGate>
   )
 }

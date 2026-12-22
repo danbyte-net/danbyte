@@ -20,8 +20,8 @@ from django.dispatch import receiver
 from api.models import Device, InventoryItem
 from audit.bulk import bulk_updated
 
-from . import services
-from .models import DeliveryItem
+from . import activity, services
+from .models import DeliveryEvent, DeliveryItem
 
 _FIELDS = {"site": "site_id", "status": "status_id", "device": "device_id"}
 
@@ -77,8 +77,13 @@ def _bulk(sender, rows, updates, per_row=None, **kwargs):
 @receiver(pre_delete, sender=InventoryItem, dispatch_uid="deliveries_part_deleted")
 def _deleted(sender, instance, **kwargs):
     field = "device" if sender is Device else "part"
-    ids = list(DeliveryItem.objects.filter(
-        **{field: instance}, state__in=DeliveryItem.OPEN_STATES,
-    ).values_list("delivery_id", flat=True))
-    if ids:
+    items = list(DeliveryItem.objects.filter(
+        **{field: instance}, state__in=DeliveryItem.OPEN_STATES).select_related("delivery"))
+    if items:
+        from audit.context import current_user
+
+        for i in items:
+            activity.log(i.delivery, DeliveryEvent.Kind.REMOVED, current_user(),
+                         rows=[activity.row(i, DeliveryItem.REMOVED, "Deleted.")])
+        ids = [i.delivery_id for i in items]
         transaction.on_commit(lambda: services.settle_ids(ids))

@@ -459,6 +459,7 @@ function MacVendorsCard() {
           />
         </Field>
         <Button
+          writes="POST /api/oui/import/"
           variant="outline"
           disabled={!url.trim() || running || start.isPending || downloading}
           onClick={() => void fetchUrl()}
@@ -466,6 +467,7 @@ function MacVendorsCard() {
           {downloading ? "Downloading..." : "Fetch"}
         </Button>
         <Button
+          writes="POST /api/oui/import/"
           variant="outline"
           disabled={running || start.isPending}
           onClick={() => fileRef.current?.click()}
@@ -547,6 +549,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
           }}
         />
         <Button
+          writes="POST /api/deployment/favicon/"
           variant="outline"
           size="sm"
           disabled={busy !== null}
@@ -556,6 +559,7 @@ function LogoField({ logoUrl }: { logoUrl: string | null }) {
         </Button>
         {logoUrl && (
           <Button
+            writes="DELETE /api/deployment/favicon/"
             variant="ghost"
             size="sm"
             disabled={busy !== null}
@@ -642,6 +646,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
           }}
         />
         <Button
+          writes="POST /api/deployment/logo/"
           variant="outline"
           size="sm"
           disabled={busy !== null}
@@ -651,6 +656,7 @@ function FaviconField({ faviconUrl }: { faviconUrl: string | null }) {
         </Button>
         {faviconUrl && (
           <Button
+            writes="DELETE /api/deployment/logo/"
             variant="ghost"
             size="sm"
             disabled={busy !== null}

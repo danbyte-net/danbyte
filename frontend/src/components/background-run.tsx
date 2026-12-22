@@ -31,11 +31,11 @@ const VARIANT = {
   failed: "destructive",
 } as const
 
-export function RunStateBadge({ run }: { run: BackgroundRun }) {
+export function RunStateBadge({ run }: { run: Pick<BackgroundRun, "state"> }) {
   return <Badge variant={VARIANT[run.state]}>{LABEL[run.state]}</Badge>
 }
 
-export const isRunActive = (run: BackgroundRun) =>
+export const isRunActive = (run: Pick<BackgroundRun, "state">) =>
   run.state === "queued" || run.state === "running"
 
 /** What a run does, in a word. */
@@ -43,6 +43,7 @@ export const runKind = (run: BackgroundRun) =>
   run.dry_run ? "Check" : (KIND[run.kind] ?? "Import")
 
 const KIND: Partial<Record<string, string>> = {
+  accept: "Accept",
   export: "Export",
   edit: "Edit",
   delete: "Delete",
@@ -55,12 +56,14 @@ type Outcomes = BackgroundRun["counts"]
 /** "4,950 created, 50 failed": the outcomes that happened. */
 export function tally(counts: Outcomes, dryRun = false): string {
   const words: [string, string][] = [
+    ["accepted", "accepted"],
     ["created", dryRun ? "new" : "created"],
     ["updated", dryRun ? "to update" : "updated"],
     ["deleted", "deleted"],
     ["exported", "rows"],
     ["merged", "merged"],
     ["skipped", "kept"],
+    ["needs_choice", "need a choice"],
     ["failed", dryRun ? "with errors" : "failed"],
   ]
   return words
@@ -70,7 +73,7 @@ export function tally(counts: Outcomes, dryRun = false): string {
 }
 
 /** "2,300 of 5,000", for as far as it got. */
-export const progressText = (run: BackgroundRun) =>
+export const progressText = (run: Pick<BackgroundRun, "done" | "total">) =>
   run.total === null
     ? run.done.toLocaleString()
     : `${run.done.toLocaleString()} of ${run.total.toLocaleString()}`
@@ -98,7 +101,11 @@ export function useBackgroundRun(id: string) {
   return query
 }
 
-function Bar({ run }: { run: BackgroundRun }) {
+export function ProgressBar({
+  run,
+}: {
+  run: Pick<BackgroundRun, "done" | "total">
+}) {
   const pct = run.total ? Math.min(100, (run.done / run.total) * 100) : 0
   return (
     <div
@@ -190,7 +197,16 @@ export function RunPanel({
   if (!run) return <Loading />
 
   const active = isRunActive(run)
-  const failed = run.counts.failed ?? run.counts.skipped ?? 0
+  // An accept leaves those that need a choice as well.
+  const failed =
+    (run.counts.failed ?? run.counts.skipped ?? 0) +
+    (run.counts.needs_choice ?? 0)
+  const left =
+    run.kind === "import"
+      ? "failed"
+      : run.kind === "accept"
+        ? "not accepted"
+        : "kept"
   const stopping = run.cancelling || (act.isPending && active)
   const said = tally(run.counts, run.dry_run || run.checking)
   return (
@@ -208,8 +224,7 @@ export function RunPanel({
                       run.checking
                         ? `Checking ${progressText(run)}`
                         : progressText(run),
-                      failed &&
-                        `${failed.toLocaleString()} ${run.kind === "import" ? "failed" : "kept"}`,
+                      failed && `${failed.toLocaleString()} ${left}`,
                     ]
                       .filter(Boolean)
                       .join(", ")
@@ -251,12 +266,16 @@ export function RunPanel({
             <Button asChild variant="outline" size="sm">
               <a href={backgroundRunFile(id, "failed-rows")} download>
                 <Download />{" "}
-                {run.kind === "import" ? "Failed rows" : "Kept objects"}
+                {run.kind === "import"
+                  ? "Failed rows"
+                  : run.kind === "accept"
+                    ? "Not accepted"
+                    : "Kept objects"}
               </a>
             </Button>
           )}
         </div>
-        {active && <Bar run={run} />}
+        {active && <ProgressBar run={run} />}
         {active && hint && (
           <p className="text-xs text-muted-foreground">{hint}</p>
         )}

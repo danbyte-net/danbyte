@@ -140,6 +140,7 @@ function DeviceTypesPage() {
               {/* A bundle is a whole configured model - templates, faceplate,
                   photo ports, sensors - not just catalog rows. */}
               <Button
+                writes="POST /api/device-types/import-bundle/"
                 size="sm"
                 variant="outline"
                 onClick={() => setImportingBundle(true)}
@@ -152,6 +153,7 @@ function DeviceTypesPage() {
               the same dialog as Settings → Device library. */}
           {packLimits.data?.can_install && (
             <Button
+              writes="POST /api/model-packs/"
               size="sm"
               variant="outline"
               onClick={() => setInstallingPack(true)}
@@ -163,6 +165,7 @@ function DeviceTypesPage() {
               rides the `change` grant, not `add`. */}
           {canEdit && (
             <Button
+              writes="POST /api/device-types/reimport-images/"
               size="sm"
               variant="outline"
               onClick={() => setReimportingImages(true)}

@@ -15,6 +15,8 @@ Each connector has its own page:
   switches and port-groups, over the vSphere REST API.
 - **[VMware Cloud Director](virt-vcloud.md)** - organizations, VDCs, vApps,
   VMs and their addresses, over the Cloud Director API.
+- **[Datalix](virt-datalix.md)** - rented KVM and dedicated servers, their
+  addresses and networks, over the Datalix API.
 - **[ServiceNow](servicenow.md)** - devices and sites from the CMDB, over the
   Table API.
 - **[Cisco Catalyst Center](catalyst-center.md)** - switches, routers, access
@@ -26,8 +28,8 @@ Everything is agentless. This page covers the ground rules they all share.
 
 Every integration ships **off**. A tenant admin enables them under
 **Settings → Integrations** - one card each for DHCP sync, DNS sync, and one
-per hypervisor: **Proxmox VE sync**, **vCenter sync** and **Cloud Director
-sync** are separate switches, so an install running more than one can stop
+per hypervisor: **Proxmox VE sync**, **vCenter sync**, **Cloud Director
+sync** and **Datalix sync** are separate switches, so an install running more than one can stop
 one without touching the others' sources. (Upgrading from the single combined switch turns both on if
 it was on, so nothing changes.) A toggle governs the **sync machinery
 only**: while it's
@@ -39,6 +41,18 @@ server) or a local scope, and the sync never touches them.
 
 The connections and sources of a **deactivated tenant** are skipped: the beat
 queues nothing for them, and a sync already queued returns without running.
+
+## When a sync runs
+
+Scheduled syncs wait on the `low` queue with the other background work. One you
+start yourself goes ahead of all of it: most run at once, while Datalix, Catalyst
+Center and ServiceNow use the `high` queue, which nothing scheduled fills. If a
+scheduled sync of the same connection was still waiting, yours takes its place.
+
+A connection never has two syncs waiting. One that failed twice in a row is
+tried less often: after 5, 10, 20 minutes and so on, up to an hour (10 minutes
+for Zabbix and PRTG). A sync that works, or a change to the connection, ends
+that. **Sync now** never waits for it.
 
 ## Where things live
 
@@ -81,11 +95,11 @@ connect. Test connection tells you exactly that when the target isn't listed.
 else, such as a proxy or gateway that answers in its place. A sync that gets
 such an answer fails and changes nothing: it is never read as an empty server.
 
-ServiceNow's cloud is public and needs no entry.
+ServiceNow's cloud and Datalix are public and need no entry.
 
 None of these clients follows a redirect: a `3xx` answer fails Test connection
 and sync with the address it pointed at, so point the source there instead. The
-Proxmox, vCenter, Cloud Director, ServiceNow and Catalyst Center clients also pin the connection to the
+Proxmox, vCenter, Cloud Director, Datalix, ServiceNow and Catalyst Center clients also pin the connection to the
 address that passed the check.
 
 ## Vendor names and logos
@@ -194,14 +208,25 @@ address rule outranks the rest because it names one machine. *Weight* only break
 within one level, so overriding a single machine never means re-thinking the
 order of everything else.
 
+**The pattern field offers what was found.** It lists the names of the chosen
+level from the last sync with how many servers each covers, those no rule
+reaches yet first. It stays free text for `Lab*` or `regex:…`. Under it stands
+what the pattern matches right now (*Matches 3 of 12: …*), or that it matches
+none. A source that has not synced since this was added has no counts yet.
+
+**Where is …?** A place with neither a rule nor a site of its name is a question
+on the source's page. The answer, one of your sites or a new one, becomes a
+placement rule and starts a sync. Until then servers of a hypervisor are
+added without a site; [Datalix](virt-datalix.md#which-site) servers wait.
+
 ### What it will not do
 
 - **It never writes to a hypervisor.** The client can log in and read; there
   is no code path that creates, changes or deletes anything on vCenter or
   Proxmox. Accepting a change writes to the Danbyte inventory only, in every
   sync mode.
-- **It never creates a site.** Sites are physical facts you own. A rule points
-  at a real site, and the hierarchy only ever *matches* one by name. When
+- **It never creates a site by itself.** Sites are physical facts you own. A rule
+  points at a real site, and the hierarchy only ever *matches* one by name. When
   nothing matches, nothing is placed and the connection's **Last sync** badge
   says which name it couldn't resolve and what to do about it.
 - **It never overwrites a site you set.** Placement is blank-fill, like

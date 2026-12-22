@@ -1,4 +1,3 @@
-
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
@@ -117,6 +116,7 @@ export function SlaTemplateLine({
         canDo("slaagreement", "change") &&
         canDo("slatemplate", "view") && (
           <Button
+            writes="POST /api/monitoring/sla-agreements/{}/sync-template/"
             size="sm"
             variant="link"
             className="h-auto p-0"

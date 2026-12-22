@@ -65,6 +65,7 @@ export function ServiceNowLinksPanel({ id }: { id: string }) {
         searchPlaceholder="Filter records…"
       />
       <ConfirmDialog
+        writes="DELETE /api/servicenow-links/{}/"
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Unlink ${removing?.name ?? ""}?`}

@@ -8,6 +8,7 @@ import socket
 import uuid
 from unittest import mock
 
+import django_rq
 from django.apps import apps
 from django.core.files.storage import FileSystemStorage
 from django.core.mail import EmailMessage
@@ -96,17 +97,22 @@ class PlacedTests(SimpleTestCase):
 
 @contextlib.contextmanager
 def nothing_leaves(case):
-    """Fails the test on a call, mail, queued job or file from inside."""
+    """Fails the test on a call, mail, queued job or file from inside. Asking
+    our own Redis is no call: a source's page reads there whether it syncs."""
     left = []
+    redis = django_rq.get_connection("default").connection_pool.connection_kwargs
+    ours = (redis.get("host"), redis.get("port"))
 
-    def trap(what):
-        def go(*args, **_kw):
+    def trap(what, passes=None):
+        def go(*args, **kw):
+            if passes is not None and args[:2] == ours:
+                return passes(*args, **kw)
             left.append(f"{what}: {args[1:3]}")
             raise AssertionError(left[-1])
         return go
 
     with (mock.patch.object(socket, "create_connection", trap("connection")),
-          mock.patch.object(socket, "getaddrinfo", trap("lookup")),
+          mock.patch.object(socket, "getaddrinfo", trap("lookup", socket.getaddrinfo)),
           mock.patch.object(EmailMessage, "send", trap("mail")),
           mock.patch.object(Queue, "enqueue", trap("job")),
           mock.patch.object(FileSystemStorage, "save", trap("file")),
@@ -357,6 +363,34 @@ class EveryTypeTests(_Undo):
         now = snapshot(*self.labels)
         for table in self.labels:
             self.assertEqual(facts(table, now), facts(table, before), table)
+
+    def test_a_range_of_ports_for_a_type(self):
+        """Gi1/0/[1-48]: the form adds one template per port."""
+        self.labels = ["api.interfacetemplate", "api.interface", "api.devicetype"]
+        before = snapshot(*self.labels)
+        cs, dt = self.new_set("Ports"), str(self.dtype.pk)
+        names = [f"Te1/1/{n}" for n in range(1, 49)]
+        for name in names:
+            self.post("/api/interface-templates/", {
+                "device_type_id": dt, "name": name, "type": "10gbase-x-sfpp"}, cs=cs)
+        # A second one of a name in the set is refused, as it is live.
+        self.post("/api/interface-templates/", {
+            "device_type_id": dt, "name": names[7]}, cs=cs, status=400)
+        # A switch of the type in the same set brings them along.
+        dev = self.post("/api/devices/", {
+            "name": "new", "device_type_id": dt, "role_id": str(self.role.pk),
+            "site_id": str(self.site.pk)}, cs=cs)["id"]
+        with nothing_leaves(self):
+            self.go(cs)
+        self.assertEqual(set(self.dtype.interface_templates.filter(
+            name__startswith="Te").values_list("name", flat=True)), set(names))
+        self.assertEqual(Interface.objects.filter(
+            device_id=dev, name__startswith="Te").count(), 48)
+        undo = self.undo(cs)
+        self.assertEqual(self.rows(undo)["in_words"],
+                         ["Deletes 48 interface templates and 1 device."])
+        self.go(undo)
+        self.assert_same(before)
 
     def test_each_goes_in_live_and_back(self):
         from .tests_change_sets import FIRST_TYPES

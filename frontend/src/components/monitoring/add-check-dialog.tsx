@@ -213,6 +213,7 @@ export function AddCheckDialog({
           )}
 
           <FormFooter
+            writes="POST /api/monitoring/templates/"
             onCancel={() => onOpenChange(false)}
             submitting={m.isPending}
             submitLabel="Add check"

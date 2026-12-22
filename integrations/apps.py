@@ -6,7 +6,13 @@ class IntegrationsConfig(AppConfig):
     name = "integrations"
 
     def ready(self):
-        from . import dispatch, drift_history, script_targets, webhooks
+        from . import (
+            accept_runs,  # noqa: F401 - registers the accept run
+            dispatch,
+            drift_history,
+            script_targets,
+            webhooks,
+        )
 
         webhooks.connect()
         dispatch.connect()

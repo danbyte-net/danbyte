@@ -621,6 +621,7 @@ class IntegrationSettings(TimestampedModel):
     virt_proxmox_enabled = models.BooleanField(default=False)
     virt_vcenter_enabled = models.BooleanField(default=False)
     virt_vcloud_enabled = models.BooleanField(default=False, db_default=False)
+    virt_datalix_enabled = models.BooleanField(default=False, db_default=False)
     # Agent access (MCP): an assistant reaching this tenant's data with the
     # permissions of the API token it authenticates with. Writes need the
     # second switch as well, so reading can be on with nothing changeable.
@@ -764,14 +765,15 @@ class VirtualizationSource(AddressPlacementMixin, TimestampedModel):
 
     ``kind`` picks the client. Credentials are kind-shaped - Proxmox:
     ``{"token_id": "user@realm!name", "secret": "..."}``; vCenter and Cloud
-    Director: ``{"username": ..., "password": ...}`` - and write-only through
-    the API.
+    Director: ``{"username": ..., "password": ...}``; Datalix, whose host is
+    fixed: ``{"secret": ...}`` - and write-only through the API.
     """
 
     KIND_CHOICES = [
         ("proxmox", "Proxmox VE"),
         ("vcenter", "VMware vCenter"),
         ("vcloud", "VMware Cloud Director"),
+        ("datalix", "Datalix"),
     ]
 
     #: How discovered changes reach the inventory. ``auto`` mirrors the
@@ -801,6 +803,22 @@ class VirtualizationSource(AddressPlacementMixin, TimestampedModel):
     sync_mode = models.CharField(max_length=8, choices=MODE_CHOICES, default="review")
     poll_interval_minutes = models.PositiveIntegerField(default=10)
     enabled = models.BooleanField(default=True)
+    #: Where a guest goes when no placement rule matches. Blank falls back to
+    #: a site named after its datacenter or cluster.
+    site = models.ForeignKey(
+        "api.Site", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    #: Datalix: the services of the account as last listed, with what was said
+    #: about each: ``[{id, name, product, kind, expires, gone, chosen}]``.
+    #: ``chosen`` is null until somebody decides. Only chosen ones are read.
+    services = models.JSONField(default=list, blank=True, db_default=[])
+    #: Datalix: the shape of the last answers, without their values.
+    diagnostics = models.JSONField(default=dict, blank=True, db_default={})
+    #: Places no rule and no site answers to, as the last pass saw them:
+    #: ``[{scope, name, count}]``. The page asks where each one is.
+    unplaced = models.JSONField(default=list, blank=True, db_default=[])
+    #: What the last good pass counted.
+    last_sync_counts = models.JSONField(default=dict, blank=True, db_default={})
 
     # Granular sync scope (under the tenant's virtualization master toggle).
     #: Per-disk inventory (VirtualDisk rows) in addition to aggregate disk_gb.
@@ -1252,7 +1270,8 @@ class VirtGuest(TimestampedModel):
     already had are adopted and never deleted by sync.
     """
 
-    KIND_CHOICES = [("qemu", "QEMU"), ("lxc", "LXC"), ("vmware", "VMware VM")]
+    KIND_CHOICES = [("qemu", "QEMU"), ("lxc", "LXC"), ("vmware", "VMware VM"),
+                    ("dedi", "Dedicated server")]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     source = models.ForeignKey(
@@ -1274,8 +1293,19 @@ class VirtGuest(TimestampedModel):
         related_name="virt_guests",
     )
     created_vm = models.BooleanField(default=False)
+    #: A dedicated server is a device, not a VM. Never deleted by sync.
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="virt_guests",
+    )
     power_state = models.CharField(max_length=16, blank=True, default="")
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    #: Where it sits, by every name a placement rule may use, as last read:
+    #: :meth:`integrations.placement.PlacementPath.stored`.
+    place = models.JSONField(default=dict, blank=True, db_default={})
+    #: What the provider's own page says about a rented server, for the VM's or
+    #: device's *At Datalix* card. Not in the change log: it is their record.
+    facts = models.JSONField(default=dict, blank=True, db_default={})
     #: First pass that did not see this guest. Cleared the moment it comes
     #: back, so a hypervisor blip does not eat into the prune delay.
     missing_since = models.DateTimeField(null=True, blank=True)
@@ -1323,6 +1353,11 @@ class VirtChange(TimestampedModel):
         ("removed_guest", "VM removed from hypervisor"),
         ("iface_extra", "Interface not on hypervisor"),
         ("iface_change", "Interface fields differ"),
+        # A provider's dedicated servers and the networks it assigns (Datalix).
+        ("new_device", "New server"),
+        ("match_device", "Which device is it?"),
+        ("new_prefix", "New network"),
+        ("gone", "No longer at the provider"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1335,6 +1370,10 @@ class VirtChange(TimestampedModel):
     kind = models.CharField(max_length=16, choices=KIND_CHOICES)
     vm = models.ForeignKey(
         "api.VirtualMachine", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="virt_changes",
+    )
+    device = models.ForeignKey(
+        "api.Device", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="virt_changes",
     )
     # For new_guest: the proposed VM attributes. For spec_change:
@@ -2195,6 +2234,9 @@ class CatalystLink(TimestampedModel):
     #: quiet until the controller says something else. ``bays_left`` holds the
     #: module bays a person left empty, with what was offered for them.
     kept = models.JSONField(default=dict, blank=True)
+    #: Whether the controller reached it when it was last seen: ``yes``,
+    #: ``no``, or "" when it did not say.
+    reachable = models.CharField(max_length=3, blank=True, default="", db_default="")
     last_seen_at = models.DateTimeField(null=True, blank=True)
     missing_since = models.DateTimeField(null=True, blank=True)
 
