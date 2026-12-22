@@ -42,6 +42,8 @@ from django.db.models.functions import Concat
 from django.dispatch import Signal
 from django.utils import timezone
 
+from auth_api.write_modes import FULL, PROPOSE, cap
+
 from . import sandbox, tokens
 from .models import ScriptOutput, ScriptRun
 
@@ -397,6 +399,11 @@ def run_script(run_id: str) -> ScriptRun | None:
     try:
         if run.run_as_user is None:
             raise RunnerError("This script has no user to run as.")
+        if run.trusted and (run.script.token_scope == PROPOSE
+                            or cap(run.script.tenant_id, "script") != FULL):
+            # The database knows no propose only.
+            raise RunnerError("A trusted script reaches the database directly, and scripts "
+                              "may not write live in this tenant, so it was not run.")
         confinement = confine(run, work, pump)
         token, key = tokens.mint(run)
         env = base_env(run, key, work, outputs)

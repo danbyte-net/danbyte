@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.text_versions import TextVersionsMixin
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
+from auth_api.write_modes import PROPOSE
 
 from .models import Script, ScriptOutput, ScriptRun
 from .runner import cancel, create_run, enqueue
@@ -87,6 +88,10 @@ class ScriptViewSet(TextVersionsMixin, BulkEditMixin, TenantScopedViewSet):
         directly, so this is deliberately a separate grant."""
         script = self.get_object()
         wanted = bool(request.data.get("trusted", True))
+        if wanted and script.token_scope == PROPOSE:
+            return Response({"detail": "This script only proposes changes. A trusted script "
+                                       "reaches the database directly, so set what it may do to "
+                                       "something else first."}, status=400)
         if script.trusted != wanted:
             # A model save, not a queryset update, so the change log records
             # who approved or withdrew the code (#317).

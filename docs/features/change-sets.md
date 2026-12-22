@@ -79,7 +79,8 @@ the server as you save, and no review can take that back. Choosing a server in
 the form says so there. A set is refused in the same way when a scope in it was
 given a server in the meantime.
 
-The assistant only reads while you work in a set.
+What the [assistant](assistant.md) changes while you work in a set goes into that
+set.
 
 ## Review
 
@@ -235,6 +236,76 @@ A grant on **All object types** never carries that right, whatever else it
 lists: give it with a grant that names **Change sets**. No built-in role has it;
 superusers do.
 
+## Propose only {#propose-only}
+
+An API token, a [script](scripts.md) and an [assistant](assistant.md) each have a
+mode:
+
+| Mode | A change it makes |
+| --- | --- |
+| **Write live** | Is saved right away |
+| **Propose only** | Goes into a change set. A person reviews and merges it |
+| **Read only** | Is refused |
+
+Pick it when you make the token, or under **API access** on the script. Tokens
+and scripts that existed before keep what they had.
+
+**Settings → Tenant policy → Tokens, scripts and assistants** sets the most each
+of the three may do in the tenant. It wins over what a single token or script is
+set to, from the next request on. A signed-in person is not limited by it, also
+not the one whose token it is.
+
+**The change set makes itself**, with the first change, and is named after what
+proposed it:
+
+| Proposed by | One set for |
+| --- | --- |
+| A token | Everything it changes, until a person submits, merges or closes that set. The next change starts another |
+| A script | One run. The run's page links to it |
+| The assistant | One conversation. While you work in a change set it adds to that one instead |
+
+The list reads **Proposed by the API token backup-sync**, and so does the set's
+page. The change log says it too after the merge. The account behind a token or
+script gets the bell when a new set is started.
+
+**A person decides.** A proposal is reviewed, approved and merged like any other
+set. The account it was made with counts as its author, and whoever started the
+script counts too, so neither can be the second person. An API token never
+approves or sends back, whatever its mode. One that may write live can merge.
+
+**What a set does not take is refused**, with the reason and `409`: bulk edits,
+imports, files, settings, users, runs, everything under
+[Not in a set](#types). So is naming a change set that the token did not start.
+Questions that only read, such as reports, exports and previews, work.
+
+A propose-only token may also start a set by name, edit its name and
+description, review it, take a change out, submit it and close it, for the sets
+it started. The account needs **add** and **change** on change sets, besides the
+rights on the objects.
+
+**Trusted scripts** can't be propose only: they reach the database directly,
+where nothing is held back. Where the tenant allows scripts less than writing
+live, a trusted script does not run and its run says why.
+
+The answer to a proposed write can't be taken for a saved one:
+
+```json
+{
+  "id": "0b6c…", "name": "UTR-R1",
+  "proposed": true,
+  "change_set": {
+    "id": "987b…", "name": "backup-sync, 22 Dec", "url": "/change-sets/987b…",
+    "detail": "Proposed in the change set backup-sync, 22 Dec. Nothing is live until a person has reviewed and merged it."
+  }
+}
+```
+
+It has status `202`, not `200` or `201`, and the set's id in the header
+`X-Danbyte-Proposed`. Use the object's `id` in the next requests: they go into the
+same set. Lists and pages stay live, so read the set's new objects with
+`X-Danbyte-Change-Set`. In a script `db.create()` and the like return a record
+with `proposed` and `change_set`, and the run's log says it once.
+
 ## Quiet sets
 
 When nothing happens to a set for 30 days, whoever worked on it is told once, and
@@ -297,5 +368,6 @@ The answer is `202` instead of `201`: the object as it would be saved, with
 the id it will have, and `change_set`. Use that id in later requests to the
 same set. A write a set cannot take answers `409` with `code`
 `change_set_refused`, and one to a merged, closed or unknown set
-`change_set_not_open`; neither writes anything. A script or integration that
-sends the header on every request can therefore only propose.
+`change_set_not_open`; neither writes anything. The header is a choice of the
+caller. To hold a script or integration to proposing, make its token
+[propose only](#propose-only).

@@ -34,7 +34,9 @@ RUN_AS = [
     ("owner", "The script's owner"),
 ]
 
-TOKEN_SCOPES = [("full", "Read and write"), ("read", "Read only")]
+TOKEN_SCOPES = [
+    ("full", "Read and write"), ("propose", "Read and propose"), ("read", "Read only"),
+]
 
 RUN_STATUS = [
     ("queued", "Queued"),

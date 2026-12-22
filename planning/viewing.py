@@ -20,15 +20,15 @@ import re
 import uuid
 
 from django.db import DatabaseError, OperationalError, connection, transaction
-from django.http import JsonResponse
-from rest_framework.exceptions import PermissionDenied
+from django.http import Http404, JsonResponse
+from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.settings import api_settings
 
 from core.looking import NotHere
 from core.trial import KeptLocal
 
-from .models import ChangeSet, ChangeSetState
+from .models import ChangeSetState
 
 log = logging.getLogger(__name__)
 
@@ -80,28 +80,24 @@ class ViewMiddleware:
 
 
 def _named_set(request, named):
-    """``(set, user)``: one of the active tenant that this person may see."""
-    from api.views import _get_active_tenant
-    from auth_api import rbac
-
-    from . import change_set_access as access
+    """``(set, user)``, asked for through its own endpoint: whoever can read
+    the set there, person or token, can look at it, and nobody else."""
+    from .change_set_api import ChangeSetViewSet
 
     drf = Request(request, authenticators=[
         c() for c in api_settings.DEFAULT_AUTHENTICATION_CLASSES])
-    user = drf.user
-    if not getattr(user, "is_authenticated", False):
+    if not getattr(drf.user, "is_authenticated", False):
         raise PermissionDenied
-    tenant = _get_active_tenant(drf)
+    view = ChangeSetViewSet()
+    view.request, view.action, view.args, view.format_kwarg = drf, "retrieve", (), None
+    view.kwargs = {"pk": str(named)}
     try:
-        pk = uuid.UUID(str(named))
-    except ValueError:
-        return None, user
-    if tenant is None:
-        return None, user
-    qs = rbac.restrict_queryset(
-        ChangeSet.objects.filter(pk=pk, tenant=tenant, state__in=ChangeSetState.live()),
-        user, tenant, access.SLUG, "view")
-    return access.fence(qs, user, tenant, "view").first(), user
+        uuid.UUID(str(named))
+        view.check_permissions(drf)
+        cs = view.get_object()
+    except (ValueError, APIException, Http404):
+        return None, drf.user
+    return (cs if cs.state in ChangeSetState.live() else None), drf.user
 
 
 def see(cs, user, request, view_func, args, kwargs):

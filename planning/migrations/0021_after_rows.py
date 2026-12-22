@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('planning', '0018_undo_rounds'),
+        ('planning', '0019_proposer'),
     ]
 
     operations = [

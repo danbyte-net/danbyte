@@ -113,6 +113,18 @@ function ScriptRunPage() {
                 ? ` (started by ${run.started_by_name})`
                 : ""}
             </span>
+            {run.change_set && (
+              <span>
+                Proposed in{" "}
+                <Link
+                  to="/change-sets/$id"
+                  params={{ id: run.change_set.id }}
+                  className="link font-medium"
+                >
+                  {run.change_set.name}
+                </Link>
+              </span>
+            )}
             {run.exit_code != null && <span>Exit code {run.exit_code}</span>}
             <FormCheckbox
               label="Follow"

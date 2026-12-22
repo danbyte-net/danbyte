@@ -421,10 +421,18 @@ class ChangeSet(TimestampedModel):
     )
     # When its people were last told that nothing happens to it.
     reminded_at = models.DateTimeField(null=True, blank=True)
+    # What started it, when that was not a person at a page: "token", "script"
+    # or "assistant", its name as it was, and the key planning.proposing finds
+    # the set by when the same proposer writes again.
+    proposer_kind = models.CharField(max_length=12, blank=True, default="", db_default="")
+    proposer_name = models.CharField(max_length=150, blank=True, default="", db_default="")
+    proposer_key = models.CharField(max_length=80, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["-updated_at"]
         indexes = [
+            models.Index(fields=["proposer_key"], name="idx_changeset_proposer",
+                         condition=~models.Q(proposer_key="")),
             models.Index(fields=["tenant", "state"], name="idx_changeset_tenant_state"),
         ]
 

@@ -22,12 +22,14 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from auth_api import write_modes
 from auth_api.people_scope import answering
 from auth_api.token_auth import ApiTokenAuthentication
 from integrations.toggles import integration_enabled
+from planning.proposing import proposer_of
 
 from . import protocol, redact, tools
-from .dispatch import ToolError
+from .dispatch import Principal, ToolError
 from .models import AgentCall, AgentSettings
 
 logger = logging.getLogger(__name__)
@@ -63,12 +65,20 @@ class Context:
     token: Any
     tenant: Any
     settings: AgentSettings
-    writes_enabled: bool
+    #: What the tools may write: ``read``, ``propose`` or ``full``.
+    mode: str
     client: str = ""
+    #: Who proposes, and the change set a person chose for it.
+    proposer: Any = None
+    into: str | None = None
+
+    @property
+    def writes_enabled(self) -> bool:
+        return self.mode in (write_modes.PROPOSE, write_modes.FULL)
 
     @property
     def principal(self):
-        return (self.user, self.token)
+        return Principal(self.user, self.token, self.tenant, self.mode, self.proposer, self.into)
 
     @property
     def max_rows(self) -> int:
@@ -115,7 +125,7 @@ def _handle(message: dict, ctx: Context) -> dict | None:
 
         ctx.client = str((params.get("clientInfo") or {}).get("name") or "")[:120]
         return protocol.result(request_id, protocol.initialize_result(
-            system_version().get("version", "")
+            system_version().get("version", ""), ctx.mode
         ))
     if method in ("notifications/initialized", "notifications/cancelled"):
         return None
@@ -174,8 +184,13 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
         ))
     ms = int((time.monotonic() - started) * 1000)
     rows = _rows_in(payload)
-    _log(ctx, name, arguments, rows=rows, ms=ms, wrote=tool.writes)
+    _log(ctx, name, arguments, rows=rows, ms=ms, wrote=tool.writes and not _proposed(payload))
     return protocol.result(request_id, protocol.tool_result(payload))
+
+
+def _proposed(payload) -> bool:
+    """A write that went into a change set: nothing was written live."""
+    return isinstance(payload, dict) and "proposed" in payload
 
 
 def _rows_in(payload) -> int:
@@ -192,6 +207,11 @@ def _rows_in(payload) -> int:
 
 class MCPView(APIView):
     """The whole protocol surface: one JSON-RPC exchange per request."""
+
+    #: A propose-only token may call it (planning.proposing): every tool that
+    #: writes is decided about on its own (agents.dispatch).
+    asks_for_each_tool = True
+
 
     authentication_classes = [ApiTokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -282,15 +302,20 @@ def _reject(code: int, message: str, *, status: int, headers: dict | None = None
     return Response(protocol.error(None, code, message), status=status, headers=headers)
 
 
+def agent_mode(tenant) -> str:
+    """The most an assistant may write in ``tenant``: nothing until agent
+    writes are on, then what the tenant's policy says."""
+    if not integration_enabled(tenant, "ai_writes"):
+        return write_modes.READ
+    return write_modes.cap(tenant.pk, "agent")
+
+
 def _context(request, tenant) -> Context:
     settings_row, _ = AgentSettings.objects.get_or_create(tenant=tenant)
     token = getattr(request, "auth", None)
-    writes = (
-        integration_enabled(tenant, "ai_writes")
-        and not bool(getattr(token, "read_only", False))
-    )
+    mode = write_modes.lowest(token.mode, agent_mode(tenant)) if token else write_modes.READ
     return Context(
         user=request.user, token=token, tenant=tenant, settings=settings_row,
-        writes_enabled=writes,
+        mode=mode, proposer=proposer_of(token) if token else None,
         client=str(request.headers.get("User-Agent", ""))[:120],
     )

@@ -31,7 +31,7 @@ from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import F, ForeignKey, IntegerField
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.relations import ManyRelatedField, PrimaryKeyRelatedField
 from rest_framework.serializers import ListSerializer
 
@@ -89,6 +89,10 @@ RUN_SECONDS = 45
 
 #: How long a write waits for a row somebody else is saving.
 LOCK_TIMEOUT = "5s"
+
+
+#: How the change log names what proposed a set.
+PROPOSED_THROUGH = {"token": "the API token ", "script": "the script ", "assistant": "the "}
 
 
 class Busy(Exception):
@@ -728,7 +732,10 @@ def collect(tenant, user, change_set, model, action, *, payload=None, pk=None, o
             created_by=user, position=_next_position(changes))
         return _save_create(run, cs, graph, pc, model)
 
-    pk = str(id_in(model, pk))
+    try:
+        pk = str(id_in(model, pk))
+    except ValueError:
+        raise NotFound from None
     maker = graph.maker.get(pk)
     own = next((c for c in changes if str(c.object_id) == pk and c.object_type == label
                 and c.kind != PlannedChangeKind.CREATE), None)
@@ -1451,6 +1458,8 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
                 unapproved = _reason_to_skip(tenant, user, unapproved)
             author = cs.created_by.username if cs.created_by_id else "somebody"
             why = f"Change set {cs.name}, prepared by {author}"
+            if cs.proposer_kind:
+                why += f" through {PROPOSED_THROUGH.get(cs.proposer_kind, '')}{cs.proposer_name}"
             if approved:
                 why += f", approved by {cs.approved_by.username if cs.approved_by_id else '?'}"
             elif skipped:
