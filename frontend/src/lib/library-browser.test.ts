@@ -29,10 +29,14 @@ beforeEach(() => {
       return Promise.resolve(
         body === undefined
           ? new Response("", { status: 404 })
-          : new Response(body, {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            })
+          : Object.assign(
+              new Response(body, {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              }),
+              // Node's own Blob is not the one jsdom's FormData takes.
+              { blob: () => Promise.resolve(new Blob([body])) }
+            )
       )
     })
   )
