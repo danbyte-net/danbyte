@@ -23,6 +23,7 @@ from rest_framework.exceptions import ValidationError
 
 #: field key → label, by kind; computed blocks last. The settings page
 #: lists them in this order.
+from auth_api.people_scope import current as people_now
 FIELDS: dict[str, dict[str, str]] = {
     "device": {
         "role": "Role",
@@ -364,7 +365,7 @@ class CustomFieldReader:
         from customization.object_registry import resolve_labels
         from customization.scopes import object_matches_scope
 
-        values = obj.custom_fields or {}
+        values = people_now().custom_fields(obj.custom_fields or {})
         out = []
         for key in self.keys if keys is None else keys:
             d = self.visible.get(key)

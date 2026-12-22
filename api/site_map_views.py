@@ -17,6 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api import rbac
+from auth_api.people_scope import current as people_now
 from core.models import DeploymentSettings
 from core.tags import TAGS, TAGS_ATTR, tags_of
 
@@ -305,7 +306,7 @@ def site_map(request):
                  "color": t.color, "text_color": t.text_color}
                 for t in tags_of(d)
             ],
-            "custom_fields": d.custom_fields or {},
+            "custom_fields": people_now().custom_fields(d.custom_fields or {}),
             # A same-origin path keeps a non-443 port (#557).
             "front_image": (
                 d.device_type.front_image.url

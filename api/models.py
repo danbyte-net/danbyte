@@ -9782,9 +9782,13 @@ class Contact(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         "auth.User", on_delete=models.SET_NULL, null=True, blank=True,
         editable=False, related_name="linked_contacts",
     )
+    # The id of the account it was, once ``user`` is cleared: whoever could
+    # not see that person's name still can't (auth_api.people_scope). A number,
+    # not a link, so it outlives a deleted account.
+    account_was = models.BigIntegerField(null=True, blank=True, editable=False)
 
     #: Columns the round-trip export/import leaves out (api.bulk_import).
-    IO_SKIP_FIELDS = ("user",)
+    IO_SKIP_FIELDS = ("user", "account_was")
 
     class Meta:
         ordering = ["name"]

@@ -48,6 +48,7 @@ from api.object_writes import (
 from audit.context import cause, suspended
 from audit.site_capture import entry_site_id
 from auth_api import rbac
+from auth_api.people_scope import as_stored
 from compliance import whatif
 from compliance.models import CONNECTION_CHECKS
 from compliance.runs import request_run
@@ -437,6 +438,7 @@ def _check_secrets(model, payload) -> dict:
 def diff_live(obj, payload, serializer) -> tuple[dict, dict]:
     """``(changed, before)`` of an edit of ``obj``: only what differs from the
     live value. Custom fields are compared one by one."""
+    payload = as_stored(obj, payload)
     readable = None
     changed, before = {}, {}
     fields = serializer.fields

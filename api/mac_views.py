@@ -35,6 +35,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api import rbac, working_site
+from auth_api.people_scope import current as people_now
 from core.models import Tag
 from core.tags import TAGS, tags_of
 
@@ -265,7 +266,7 @@ def _mac_object(
         "tags": _tags_json(m, seen_tags),
     }
     if with_custom_fields:
-        obj["custom_fields"] = m.custom_fields or {}
+        obj["custom_fields"] = people_now().custom_fields(m.custom_fields or {})
     return obj
 
 

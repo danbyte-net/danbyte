@@ -236,7 +236,7 @@ def _visibility_q(request):
     from api.models import Contact
 
     seen = Contact.objects.filter(
-        Q(user__isnull=True) | Q(user__in=people.ids), tenant=_get_active_tenant(request),
+        people.contacts(), tenant=_get_active_tenant(request),
     ).annotate(key=Cast("pk", CharField())).values("key")
     return q & (~Q(object_type="api.contact") | Q(object_id__in=seen))
 
@@ -603,14 +603,17 @@ class ChangeLogSerializer(serializers.ModelSerializer):
         for key in ("pre_change", "post_change"):
             snap = data.get(key)
             if isinstance(snap, dict):
-                data[key] = {k: people.stored(v) if v and NAME_COLUMN.match(k) else v
+                data[key] = {k: people.custom_fields(v) if k in ("custom_fields", "cf_values")
+                             else people.stored(v) if v and NAME_COLUMN.match(k) else v
                              for k, v in snap.items()}
         changes = data.get("changes")
         if isinstance(changes, dict):
             data["changes"] = {
                 k: {side: people.stored(v) if v and side in ("old", "new") else v
                     for side, v in diff.items()}
-                if NAME_COLUMN.match(k) and isinstance(diff, dict) else diff
+                if NAME_COLUMN.match(k) and isinstance(diff, dict)
+                else {side: people.custom_fields(v) for side, v in diff.items()}
+                if k in ("custom_fields", "cf_values") and isinstance(diff, dict) else diff
                 for k, diff in changes.items()}
         return data
 

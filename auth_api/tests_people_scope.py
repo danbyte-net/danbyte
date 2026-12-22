@@ -57,8 +57,10 @@ class Base(APITestCase):
     @classmethod
     def member(cls, username, name, tenant=None):
         first, _, last = name.partition(" ")
+        # A number that is not found in an answer by chance.
+        pk = {"id": 918273645} if username == "zubo" else {}
         u = User.objects.create_user(username, f"{username}@example.com", "x",
-                                     first_name=first, last_name=last)
+                                     first_name=first, last_name=last, **pk)
         UserProfile.objects.create(user=u, role="custom").tenants.add(tenant or cls.tenant)
         return u
 
@@ -386,6 +388,102 @@ class AnswerTests(Base):
         self.assertIsNone(r.json()["responsible"])
         pc.refresh_from_db()
         self.assertEqual(pc.responsible, self.zubo)
+
+    def person_field(self, value, device=None):
+        from customization.models import CustomField
+
+        CustomField.objects.create(tenant=self.tenant, key="buddy", label="Buddy",
+                                   type="object", related_model="user",
+                                   applies_to=["device"])
+        dev = device or self.device(self.a)
+        dev.custom_fields = {"buddy": str(value), "rackside": "left"}
+        dev.save()
+        return dev
+
+    def test_a_person_in_a_custom_field(self):
+        dev = self.person_field(self.zubo.pk)
+        url = f"/api/devices/{dev.pk}/"
+        self.as_(self.ada)
+        cf = self.client.get(url).json()["custom_fields"]
+        self.assertEqual(cf, {"buddy": ANOTHER, "rackside": "left"})
+        r = self.client.get(
+            "/api/customization/object-labels/", {"model": "user", "ids": ANOTHER}).json()
+        self.assertEqual(r["results"][0]["label"], ANOTHER)
+        r = self.client.get(
+            "/api/customization/object-labels/", {"model": "user", "ids": self.zubo.pk}).json()
+        self.assertEqual(r["results"], [])
+
+        # The form sends back what it showed.
+        r = self.client.patch(
+            url, {"custom_fields": {**cf, "rackside": "right"}}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        dev.refresh_from_db()
+        self.assertEqual(dev.custom_fields,
+                         {"buddy": str(self.zubo.pk), "rackside": "right"})
+        # Nobody hidden is picked by number.
+        self.assertNotIn(str(self.zubo.pk), r.content.decode())
+        mine = self.device(self.a, "sw2")
+        r = self.client.patch(f"/api/devices/{mine.pk}/",
+                              {"custom_fields": {"buddy": str(self.zubo.pk)}}, format="json")
+        self.assertEqual(r.status_code, 400)
+        # Somebody seen replaces them, and it can be emptied.
+        r = self.client.patch(
+            url, {"custom_fields": {"buddy": str(self.abel.pk)}}, format="json")
+        self.assertEqual(r.json()["custom_fields"], {"buddy": str(self.abel.pk)})
+        # Head office reads the account.
+        self.as_(self.head)
+        self.assertEqual(self.client.get(url).json()["custom_fields"]["buddy"],
+                         str(self.abel.pk))
+
+    def test_a_custom_field_export_reads_back(self):
+        dev = self.person_field(self.zubo.pk)
+        self.as_(self.ada)
+        r = self.client.get("/api/io/device/export/?fmt=json")
+        text = b"".join(r.streaming_content).decode() if r.streaming else r.content.decode()
+        self.assertIn(ANOTHER, text)
+        self.assertNotIn(str(self.zubo.pk), text)
+        r = self.client.post("/api/io/device/import/", {
+            "rows": [{"id": str(dev.pk),
+                      "custom_fields": '{"buddy": "Another user", "rackside": "top"}'}],
+            "dry_run": False}, format="json")
+        self.assertEqual(r.json().get("errors"), [], r.content)
+        dev.refresh_from_db()
+        self.assertEqual(dev.custom_fields,
+                         {"buddy": str(self.zubo.pk), "rackside": "top"})
+
+    def test_a_plan_leaves_hidden_people_alone(self):
+        from planning.diffing import diff_update
+
+        dev = self.person_field(self.zubo.pk)
+        with answering(self.ada, self.tenant):
+            changed, _before, _rows = diff_update(
+                dev, {"custom_fields": {"buddy": ANOTHER, "rackside": "left"}})
+            self.assertEqual(changed, {})
+            changed, _before, _rows = diff_update(
+                dev, {"custom_fields": {"buddy": ANOTHER, "rackside": "up"}})
+        self.assertEqual(changed["custom_fields"],
+                         {"buddy": str(self.zubo.pk), "rackside": "up"})
+
+    def test_the_contact_of_an_account_that_went(self):
+        """Off or deleted: whoever could not see the name still can't."""
+        self.grant([], ["contact", "contactassignment"]).users.add(self.ada, self.zubo)
+        for user in (self.zubo, self.abel):
+            Contact.objects.create(tenant=self.tenant, name=user.get_full_name(), user=user)
+
+        def names(user):
+            self.as_(user)
+            return {c["name"] for c in self.client.get("/api/contacts/").json()["results"]}
+
+        self.assertEqual(names(self.ada), {"Abel Group"})
+        for user in (self.zubo, self.abel):
+            user.is_active = False
+            user.save()
+        self.assertFalse(Contact.objects.filter(user__isnull=False).exists())
+        self.assertEqual(names(self.ada), {"Abel Group"})
+        self.assertEqual(names(self.head), {"Abel Group", "Zubo Hiddenson"})
+        self.zubo.delete()
+        self.assertEqual(names(self.ada), {"Abel Group"})
+        self.assertEqual(names(self.head), {"Abel Group", "Zubo Hiddenson"})
 
     def test_an_export_reads_back(self):
         from planning.models import Board, Task, TaskStatus

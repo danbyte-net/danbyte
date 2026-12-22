@@ -59,6 +59,8 @@ class People:
         self._ids: frozenset | None = None
         self._names: frozenset | None = None
         self._others: frozenset | None = None
+        self._person_fields: dict | None = None
+        self._hidden_contacts: frozenset | None = None
 
     # ── who ────────────────────────────────────────────────────────────
     @property
@@ -112,7 +114,58 @@ class People:
         label = obj._meta.label_lower
         if label == "auth.user":
             return not self.sees(obj.pk)
-        return label == "api.contact" and not self.sees(obj.user_id)
+        return label == "api.contact" and not self.sees(
+            obj.user_id if obj.user_id is not None else obj.account_was)
+
+    def contacts(self, prefix: str = "") -> Q:
+        """The contacts the viewer may read: plain ones, and those that are,
+        or were until the account went, somebody they see."""
+        if self.everyone:
+            return Q()
+        user, was = f"{prefix}user", f"{prefix}account_was"
+        return Q(**{f"{user}__in": self.ids}) | Q(**{f"{user}__isnull": True}) & (
+            Q(**{f"{was}__isnull": True}) | Q(**{f"{was}__in": self.ids}))
+
+    # ── custom fields that name a person ───────────────────────────────
+    @property
+    def person_fields(self) -> dict:
+        """``{key: "user" | "contact"}`` of the tenant's custom fields that
+        point at a person."""
+        if self._person_fields is None:
+            self._person_fields = person_fields(self.tenant)
+        return self._person_fields
+
+    def _is_hidden_value(self, kind: str, value) -> bool:
+        if isinstance(value, dict):
+            value = value.get("id")
+        if value in (None, "", ANOTHER):
+            return False
+        if kind == "user":
+            return not self.sees(value)
+        if self._hidden_contacts is None:
+            from api.models import Contact
+
+            self._hidden_contacts = frozenset(
+                str(pk) for pk in Contact.objects.filter(tenant=self.tenant)
+                .exclude(self.contacts()).values_list("pk", flat=True))
+        return str(value) in self._hidden_contacts
+
+    def custom_value(self, key: str, value):
+        """One custom field's value: "Another user" in place of the id of
+        somebody hidden."""
+        if self.everyone or value in (None, "", []):
+            return value
+        kind = self.person_fields.get(key)
+        if kind is None:
+            return value
+        if isinstance(value, list):
+            return [ANOTHER if self._is_hidden_value(kind, v) else v for v in value]
+        return ANOTHER if self._is_hidden_value(kind, value) else value
+
+    def custom_fields(self, values):
+        if self.everyone or not isinstance(values, dict) or not values:
+            return values
+        return {k: self.custom_value(k, v) for k, v in values.items()}
 
     # ── how they read ──────────────────────────────────────────────────
     def username(self, user) -> str | None:
@@ -233,7 +286,9 @@ class People:
             return values
         out = {}
         for key, v in values.items():
-            if _related(model, key) == "auth.user":
+            if key == "custom_fields":
+                v = self.custom_fields(v)
+            elif _related(model, key) == "auth.user":
                 v = ([i for i in v if self.sees(i)] if isinstance(v, list) else self.id(v))
             out[key] = v
         return out
@@ -247,8 +302,16 @@ class People:
         return [
             {k: v if k in ("field", "label") else self.scrub(v) for k, v in r.items()}
             if isinstance(r, dict) and _related(model, r.get("field"))
-            in ("auth.user", "api.contact") else r
+            in ("auth.user", "api.contact") else self._custom_line(r)
             for r in rows]
+
+    def _custom_line(self, row):
+        field = row.get("field") if isinstance(row, dict) else None
+        if not isinstance(field, str) or not field.startswith("custom_fields."):
+            return row
+        key = field.removeprefix("custom_fields.")
+        return {k: v if k in ("field", "label") else self.custom_value(key, v)
+                for k, v in row.items()}
 
     def mentions(self, text):
         """What people write to each other is theirs; only an ``@name`` of
@@ -279,6 +342,50 @@ class People:
             return F(name)
         return Case(When(**{f"{link}__in": self.ids}, then=F(name)), default=Value(""),
                     output_field=CharField())
+
+
+def person_fields(tenant) -> dict:
+    if tenant is None:
+        return {}
+    from customization.models import CustomField
+
+    return dict(CustomField.objects.filter(
+        tenant=tenant, type="object", related_model__in=("user", "contact"),
+    ).values_list("key", "related_model"))
+
+
+def restore_custom_fields(values, stored, tenant):
+    """``values`` as sent, with whoever read as "Another user" back in place
+    from ``stored``; without one there, the value is left out."""
+    if not isinstance(values, dict) or not any(
+            v == ANOTHER or isinstance(v, list) and ANOTHER in v for v in values.values()):
+        return values
+    fields, stored, out = person_fields(tenant), stored or {}, {}
+    for key, v in values.items():
+        if key in fields and (v == ANOTHER or isinstance(v, list) and ANOTHER in v):
+            if key in stored:
+                out[key] = stored[key]
+        else:
+            out[key] = v
+    return out
+
+
+def as_stored(obj, payload: dict, tenant=None) -> dict:
+    """An edit of ``obj`` as a form sent it, with the hidden people the form
+    could not show put back: a plan keeps what the person changed, no more."""
+    people, out = current(), dict(payload)
+    if isinstance(out.get("custom_fields"), dict):
+        out["custom_fields"] = restore_custom_fields(
+            out["custom_fields"], getattr(obj, "custom_fields", None),
+            tenant or people.tenant)
+    if people.everyone:
+        return out
+    for key, v in payload.items():
+        if v is None and _related(type(obj), key) in ("auth.user", "api.contact"):
+            held = getattr(obj, key.removesuffix("_id"), None)
+            if held is not None and people.hides(held):
+                del out[key]
+    return out
 
 
 def _related(model, key) -> str | None:
@@ -397,10 +504,10 @@ def _workmates(user, tenant, sites) -> set:
         "created_by_id", "responsible_id", "sent_by_id", "closed_by_id")
     if sites:
         add(Contact.objects.filter(
-            tenant=tenant, user__isnull=False,
-            pk__in=ContactAssignment.objects.filter(
+            tenant=tenant, pk__in=ContactAssignment.objects.filter(
                 tenant=tenant, object_type="api.site",
-                object_id__in=[str(s) for s in sites]).values("contact_id")), "user_id")
+                object_id__in=[str(s) for s in sites]).values("contact_id")),
+            "user_id", "account_was")
     out.discard(None)
     return out
 
@@ -490,6 +597,40 @@ class PersonId(serializers.Field):
 
     def to_representation(self, value):
         return current().id(getattr(value, "pk", value))
+
+
+class CustomFieldsField(serializers.JSONField):
+    """``custom_fields``: somebody hidden in a person field reads "Another
+    user", stays when that comes back, and cannot be picked by number."""
+
+    def to_representation(self, value):
+        return current().custom_fields(super().to_representation(value))
+
+    def to_internal_value(self, data):
+        data = super().to_internal_value(data)
+        if not isinstance(data, dict):
+            return data
+        people = current()
+        obj = getattr(self.parent, "instance", None)
+        held = (getattr(obj, self.source, None) if hasattr(obj, "_meta") else None) or {}
+        data = restore_custom_fields(
+            data, held, getattr(obj, "tenant", None) or people.tenant)
+        if not people.everyone:
+            for key, v in data.items():
+                if v != held.get(key) and people.custom_value(key, v) != v:
+                    raise serializers.ValidationError({key: "No such person."})
+        return data
+
+
+class MasksCustomFields:
+    """Serializer mixin: the stored custom-field values go out through
+    :class:`CustomFieldsField`."""
+
+    def build_standard_field(self, field_name, model_field):
+        cls, kwargs = super().build_standard_field(field_name, model_field)
+        if field_name in ("custom_fields", "cf_values"):
+            cls = CustomFieldsField
+        return cls, kwargs
 
 
 class PeopleField(serializers.PrimaryKeyRelatedField):

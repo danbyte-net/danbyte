@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 
 import type { ReferenceModelMeta } from "@/lib/custom-fields"
+import { ANOTHER_USER } from "@/lib/people"
 import { DevicePicker } from "@/components/device-picker"
 import { IpPicker } from "@/components/ip-picker"
 import { ObjectPicker } from "@/components/object-picker"
@@ -51,15 +52,18 @@ export function CfObjectPicker({
   pickLimit,
   excludeIds,
 }: CfObjectPickerProps) {
+  // Somebody whose name the reader may not see: nothing to look up, and the
+  // form keeps the value unless another one is picked.
+  const hidden = value === ANOTHER_USER
   const common = {
     label,
     hint,
-    value,
+    value: hidden ? null : value,
     onChange,
-    noneLabel: "-",
+    noneLabel: hidden ? undefined : "-",
     customFieldId,
     disabled,
-    placeholder,
+    placeholder: hidden ? ANOTHER_USER : placeholder,
     onPickMany,
     pickLimit,
     excludeIds,
@@ -83,7 +87,7 @@ export function CfObjectPicker({
 function GenericRefPicker({
   refMeta,
   ...rest
-}: CfObjectPickerProps & { noneLabel: string }) {
+}: CfObjectPickerProps & { noneLabel?: string }) {
   const spec = useMemo<ObjectPickerSpec<AnyRow, AnyRow>>(() => {
     const labelOf = (o: AnyRow) =>
       String(o[refMeta.label_field] ?? (o as { name?: string }).name ?? o.id)

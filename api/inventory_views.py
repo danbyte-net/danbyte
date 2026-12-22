@@ -29,6 +29,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from auth_api.rbac import restrict_queryset
+from auth_api.people_scope import current as people_now
 from core.tags import TAGS, tags_of
 
 from .config_context import render_config_context
@@ -64,7 +65,7 @@ def _iface_dict(iface) -> dict:
         ),
         "ip_addresses": [_ip_dict(ip) for ip in iface.ip_addresses.all()],
         "tags": [t.slug for t in tags_of(iface)],
-        "custom_fields": iface.custom_fields or {},
+        "custom_fields": people_now().custom_fields(iface.custom_fields or {}),
     }
 
 
@@ -160,7 +161,7 @@ def device_hostvars(d, *, providers: bool = True) -> dict:
             "tags": [t.slug for t in tags_of(d)],
             # User-defined custom fields, keyed by field name. A playbook can
             # read e.g. ``danbyte.custom_fields.install_btop`` to gate a task.
-            "custom_fields": d.custom_fields or {},
+            "custom_fields": people_now().custom_fields(d.custom_fields or {}),
             # The device's interfaces (name/type/mtu/mac/vlan/assigned IPs),
             # so network plays can iterate ``danbyte.interfaces``.
             "interfaces": [_iface_dict(i) for i in d.interfaces.all()],
@@ -216,7 +217,7 @@ def _vm_iface_dict(iface) -> dict:
         ),
         "ip_addresses": [_ip_dict(ip) for ip in iface.ip_addresses.all()],
         "tags": [t.slug for t in tags_of(iface)],
-        "custom_fields": iface.custom_fields or {},
+        "custom_fields": people_now().custom_fields(iface.custom_fields or {}),
     }
 
 
@@ -267,7 +268,7 @@ def vm_hostvars(vm) -> dict:
             "memory_mb": vm.memory_mb,
             "disk_gb": vm.disk_gb,
             "tags": [t.slug for t in tags_of(vm)],
-            "custom_fields": vm.custom_fields or {},
+            "custom_fields": people_now().custom_fields(vm.custom_fields or {}),
             "interfaces": [_vm_iface_dict(i) for i in vm.interfaces.all()],
             **_software_vars(vm),
         },

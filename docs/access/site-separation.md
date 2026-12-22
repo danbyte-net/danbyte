@@ -343,6 +343,13 @@ What to expect:
   the person did not exist. Counts of rows stay right.
 - A hidden person on a task, a planned change, a delivery or an agreement stays
   on it when you save. An import leaves cells that say *Another user* alone.
+- A [custom field](../features/tags-and-custom-fields.md) that holds a hidden
+  person reads *Another user*, also in the API and in templates. Sending that
+  text back keeps the person in place.
+- When an account is deactivated or deleted, its
+  [contact](../features/contacts.md#people-as-contacts) stays hidden from those
+  who could not see the person. Contacts whose account went before this version
+  can't be told apart from plain ones and stay visible.
 - The [change log](../features/change-log.md) keeps every name. Administrators
   and head office read it whole.
 - A picture is refused to somebody who may not see its person, also by its
@@ -353,11 +360,9 @@ What to expect:
 Not covered, because Danbyte cannot know who is meant or who reads it:
 
 - text people type: a name in a note, a description or a contact that is not
-  linked to an account. A mention (`@name`) is covered;
+  linked to an account. A mention (`@name`) reads Another user;
 - messages to a shared channel or mailbox and [webhooks](../features/webhooks.md).
-  The alert messages and the daily digest leave names out when this is on;
-- a person picked in a custom field reads Another user, but the API gives the
-  field's value, a number.
+  The alert messages and the daily digest leave names out when this is on.
 
 ## Rollout notes
 

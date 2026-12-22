@@ -88,7 +88,8 @@ def contact_for_user(tenant, user):
         if twin is not None:
             twin.user = user
             twin.email = email
-            twin.save(update_fields=["user", "email", "updated_at"])
+            twin.account_was = None
+            twin.save(update_fields=["user", "email", "account_was", "updated_at"])
             return twin, False
     try:
         with transaction.atomic():
@@ -112,7 +113,8 @@ def unlink_user_contacts(user) -> None:
 
     for contact in Contact.objects.filter(user=user):
         contact.user = None
-        contact.save(update_fields=["user", "updated_at"])
+        contact.account_was = user.pk
+        contact.save(update_fields=["user", "account_was", "updated_at"])
 
 
 def sync_user_contacts(user) -> None:

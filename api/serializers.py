@@ -26,7 +26,7 @@ from core.hidden_fields import PermissionHiddenFieldsMixin, hidden_related_spec
 from core.models import Tag, Tenant, TenantGroup
 from core.tags import tags_of
 from auth_api.people_scope import ANOTHER as ANOTHER_USER
-from auth_api.people_scope import keep_hidden
+from auth_api.people_scope import MasksCustomFields, keep_hidden
 from auth_api.people_scope import current as people_now
 from .listed import ListedManySerializer, listed
 from .list_table import TableSerializerMixin
@@ -698,7 +698,7 @@ class ObjectPermsSerializerMixin(serializers.Serializer):
         return allowed
 
 
-class TaggableSerializerMixin:
+class TaggableSerializerMixin(MasksCustomFields):
     """Persist ``tags`` for serializers backed by django-taggit's
     ``TaggableManager``. Without this, DRF's default ``create()`` /
     ``update()`` silently drops the value because ``tags`` isn't a real
@@ -766,7 +766,7 @@ def resolve_tag_ids(request, value, field: str = "tag_ids") -> list:
     return ser.validated_data["tag_ids"]
 
 
-class CustomFieldsSerializerMixin:
+class CustomFieldsSerializerMixin(MasksCustomFields):
     """Field-level validation of ``custom_fields`` against the active tenant's
     custom-field definitions. Subclasses set ``cf_model`` to the model slug
     (e.g. ``"prefix"``) and include ``custom_fields`` in ``Meta.fields``.

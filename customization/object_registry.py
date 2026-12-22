@@ -209,18 +209,6 @@ def _member_labels(ref: ReferenceModel, qs, tenant, user):
     return None
 
 
-def _hidden_people(ids, shown, tenant, user) -> list[dict]:
-    """The members among ``ids`` whose names ``user`` may not see."""
-    from auth_api.people_api import tenant_members
-    from auth_api.people_scope import ANOTHER, for_viewer
-
-    if tenant is None or for_viewer(user, tenant).everyone:
-        return []
-    left = set(ids) - {u.pk for u in shown}
-    return [{"id": str(pk), "label": ANOTHER, "route": None, "hidden": True}
-            for pk in tenant_members(tenant).filter(pk__in=left).values_list("pk", flat=True)]
-
-
 def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[dict]:
     """Bulk id → {id, label, route} for display of object-field values.
     Unknown ids are silently dropped (the caller shows the raw id).
@@ -235,6 +223,11 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
     ref = reference_model(slug)
     if ref is None or not ids:
         return []
+    # What a person field reads for somebody the caller may not see.
+    from auth_api.people_scope import ANOTHER
+
+    hidden = ([{"id": ANOTHER, "label": ANOTHER, "route": None, "hidden": True}]
+              if ANOTHER in ids and slug in ("user", "contact") else [])
     # A malformed stored value (not a UUID, not a number) would make the
     # whole batch's query fail; it is only an unknown id.
     pk = ref.model._meta.pk
@@ -245,7 +238,7 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
         except (ValidationError, TypeError, ValueError):
             continue
     if not valid:
-        return []
+        return hidden
     qs = ref.model.objects.filter(pk__in=valid)
     if ref.select_related:
         qs = qs.select_related(*ref.select_related)
@@ -264,8 +257,6 @@ def resolve_labels(slug: str, ids: list[str], tenant=None, user=None) -> list[di
                 if qs is None:
                     return []
     rows = list(qs)
-    hidden = [] if user is None or ref.model._meta.label_lower != "auth.user" else (
-        _hidden_people(valid, rows, tenant, user))
     # A name built from related rows reads as the caller may read it - a
     # generated flow's with an end they may not view as Hidden (#453).
     masker = None
