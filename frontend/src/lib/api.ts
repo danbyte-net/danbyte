@@ -11302,6 +11302,49 @@ export interface CompliancePreview {
     }
   >
   error: string | null
+  /** Why there is nothing to judge on yet, or null. */
+  not_checked?: string | null
+}
+
+/** One pack of GET /api/compliance/packs/. */
+export interface CompliancePackMini {
+  key: string
+  name: string
+  description: string
+  /** Rules in the pack, and how many of them are added. */
+  rules: number
+  added: number
+  /** Rules changed in the pack since they were added, or new in it. */
+  updates: number
+}
+
+/** One rule of a pack as the tenant has it. */
+export interface CompliancePackRule {
+  key: string
+  name: string
+  description: string
+  severity: ComplianceSeverity
+  object_types: string[]
+  object_type_label: string
+  /** `skipped`: left out before. `removed`: added once and deleted. */
+  state: "new" | "skipped" | "added" | "removed"
+  rule_id: string | null
+  /** What an update changes, and which edits made here it keeps. */
+  update: { take: string[]; keep: string[] } | null
+  /** Counts over what the reader may view; null once added. */
+  in_scope: number | null
+  failing: number | null
+  not_checked: string | null
+  /** Why it cannot be added, or null. */
+  error: string | null
+}
+
+/** Response of GET /api/compliance/packs/<key>/. */
+export interface CompliancePack {
+  key: string
+  name: string
+  description: string
+  rules: CompliancePackRule[]
 }
 
 export interface ComplianceRule {
@@ -11330,8 +11373,8 @@ export interface ComplianceRule {
   cf_key: string
   /** eol_status checks: eol | ending | unknown. */
   eol_fail_on?: "" | "eol" | "ending" | "unknown"
-  /** coverage checks (#421): expired | expiring. */
-  coverage_fail_on?: "" | "expired" | "expiring"
+  /** coverage checks (#421): expired | expiring | lapsed. */
+  coverage_fail_on?: "" | "expired" | "expiring" | "lapsed"
   /** software_target checks (#395): a blank software version fails too. */
   fail_on_unknown?: boolean
   /** eol_status checks (#436): installed software counts too. */
@@ -11340,6 +11383,8 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** The pack it was added from, and the parts edited since. */
+  pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
   updated_at: string
 }
@@ -11366,6 +11411,8 @@ export interface ComplianceViolation {
   state?: ComplianceTriageState
   acknowledged_at?: string | null
   acknowledged_by?: string
+  /** When the acknowledgement ends; null = no end date. */
+  acknowledged_until?: string | null
   /** Set only while the snooze runs. */
   snoozed_until?: string | null
   note?: string
@@ -11382,6 +11429,10 @@ export interface ComplianceRuleResult {
   by_type?: Record<string, number>
   /** Why the rule could not be judged (Broken), or null. */
   error?: string | null
+  /** Why there is nothing to judge it on: it neither passes nor fails. */
+  not_checked?: string | null
+  /** How many objects the check got through, when not all of them. */
+  judged?: number | null
   severity: ComplianceSeverity
   violations: number
   open?: number
@@ -11418,6 +11469,8 @@ export interface ComplianceSummary {
     disabled_rules: number
     passing: number
     failing: number
+    not_checked?: number
+    broken?: number
     violations: number
     open: number
     acknowledged: number
@@ -11520,6 +11573,8 @@ export interface DeviceComplianceStatus {
   all_clear: boolean
   total: number
   violations: DeviceComplianceViolation[]
+  /** Enabled rules for devices with nothing to judge on yet. */
+  not_checked?: { rule_id: string; rule_name: string; reason: string }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */

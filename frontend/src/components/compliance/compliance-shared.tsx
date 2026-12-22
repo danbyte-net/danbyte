@@ -177,6 +177,8 @@ export function exprSummary(
     return `${label} ${e.cmp === "in" ? "is" : "is not"} ${list}`
   }
   const scalar = e
+  if (scalar.cmp === "=" && scalar.value === "true") return label
+  if (scalar.cmp === "=" && scalar.value === "false") return `not ${label}`
   if (scalar.cmp === "matches") return `${label} ~ /${scalar.value}/`
   if (scalar.cmp === "not_matches") return `${label} !~ /${scalar.value}/`
   return `${label} ${SCALAR_WORDS[scalar.cmp] ?? scalar.cmp} ${scalar.value}`
@@ -222,6 +224,8 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
           : "platform must not be end of life"
     case "coverage": {
       const scope = r.tag ? `devices tagged “${r.tag}”` : "devices"
+      if (r.coverage_fail_on === "lapsed")
+        return `${scope} must not have expired coverage`
       return r.coverage_fail_on === "expiring"
         ? `${scope} must have coverage beyond the warning window`
         : `${scope} must have active coverage`
@@ -286,6 +290,9 @@ export function invalidateCompliance(qc: QueryClient) {
     "compliance-evaluate",
     "compliance-summary",
     "compliance-rule-violations",
+    "compliance-packs",
+    "compliance-pack",
+    "device-compliance",
   ])
     void qc.invalidateQueries({ queryKey: [key] })
 }
