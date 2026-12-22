@@ -12428,6 +12428,11 @@ export interface DeploymentSettings {
   smtp_password?: string
   email_from: string
   public_base_url: string
+  /** Where links lead now; "" = messages go out without links. Read-only. */
+  links_to: string
+  /** The address this browser uses, to confirm; "" when one is set or the
+   * server can't trust it. Read-only. */
+  address_proposed: string
   webhook_timeout: number
   outbound_proxy: string
   deployment_name: string
@@ -12524,6 +12529,8 @@ export interface SiteSettingsPayload {
     smtp_security: SmtpSecurity
     smtp_username: string
     email_from: string
+    /** "" while Danbyte's address is not set: mails have no links. */
+    links_to: string
   }
 }
 
@@ -12536,6 +12543,8 @@ export interface TenantSettingsDefaults {
   smtp_security: SmtpSecurity
   smtp_username: string
   email_from: string
+  /** "" while Danbyte's address is not set: mails have no links. */
+  links_to: string
   device_field_visibility: Record<string, boolean>
   human_ids_enabled: boolean
   enhanced_site_separation: boolean

@@ -21,6 +21,7 @@ import {
   SettingsGrid,
   SettingsHeader,
 } from "@/components/settings/settings-card"
+import { AddressCard, LinksMissing } from "@/components/settings/address-card"
 import { SmtpFields } from "@/components/settings/smtp-fields"
 import { EmailPreviewFrame } from "@/components/settings/email-preview-frame"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
@@ -147,6 +148,8 @@ function DeploymentEmail() {
           />
         </SettingsCard>
 
+        <AddressCard />
+
         <TestCard
           endpoint="/api/deployment/email/test/"
           description="Verifies the relay above. Save first if you just changed it."
@@ -167,7 +170,7 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
   const templates = useQuery({
     queryKey: ["email-templates"],
     queryFn: () =>
-      api<{ templates: { key: string; label: string }[] }>(
+      api<{ templates: { key: string; label: string; group: string }[] }>(
         "/api/deployment/email/templates/"
       ),
   })
@@ -200,11 +203,19 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
     >
       <div className="grid gap-3">
         {list.length > 0 && current && (
-          <SegmentedTabs
-            value={current}
-            onValueChange={setKey}
-            items={list.map((t) => ({ value: t.key, label: t.label }))}
-          />
+          <div className="max-w-md">
+            <FormCombobox
+              label="Mail"
+              value={current}
+              onChange={setKey}
+              options={list.map((t) => ({
+                value: t.key,
+                label: `${t.group}: ${t.label}`,
+              }))}
+              searchPlaceholder="Search mails…"
+              emptyText="No mail found."
+            />
+          </div>
         )}
         {current && <EmailPreviewFrame key={current} template={current} />}
         <div className="flex flex-wrap items-end gap-2">
@@ -231,7 +242,7 @@ function TemplatesCard({ enabled }: { enabled: boolean }) {
             onClick={() => send.mutate("all")}
             disabled={send.isPending || !enabled}
           >
-            Send all
+            {`Send all ${list.length}`}
           </Button>
         </div>
         <p className="text-[11px] text-muted-foreground">
@@ -293,41 +304,44 @@ function TenantEmail() {
 
   const dep = form.deployment_defaults
   return (
-    <SettingsGrid>
-      <SettingsCard
-        title="Mail server"
-        description="This tenant's alert and invite email. Override to use a tenant-specific relay and From address."
-        inherit={{
-          overridden: form.override_email,
-          onChange: (v) => setForm({ ...form, override_email: v }),
-          summary: (
-            <RelaySummary
-              enabled={dep.email_enabled}
-              host={dep.smtp_host}
-              from={dep.email_from}
-              what="Deployment"
-            />
-          ),
-        }}
-        onSave={() => save.mutate()}
-        dirty={JSON.stringify(form) !== JSON.stringify(q.data) || !!password}
-        saving={save.isPending}
-        saveLabel="Save mail server"
-      >
-        <SmtpFields
-          value={form}
-          onChange={(k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))}
-          password={password}
-          onPasswordChange={setPassword}
-          passwordError={fieldErrors.smtp_password}
-        />
-      </SettingsCard>
+    <div className="space-y-4">
+      <LinksMissing linksTo={dep.links_to} />
+      <SettingsGrid>
+        <SettingsCard
+          title="Mail server"
+          description="This tenant's alert and invite email. Override to use a tenant-specific relay and From address."
+          inherit={{
+            overridden: form.override_email,
+            onChange: (v) => setForm({ ...form, override_email: v }),
+            summary: (
+              <RelaySummary
+                enabled={dep.email_enabled}
+                host={dep.smtp_host}
+                from={dep.email_from}
+                what="Deployment"
+              />
+            ),
+          }}
+          onSave={() => save.mutate()}
+          dirty={JSON.stringify(form) !== JSON.stringify(q.data) || !!password}
+          saving={save.isPending}
+          saveLabel="Save mail server"
+        >
+          <SmtpFields
+            value={form}
+            onChange={(k, v) => setForm((f) => (f ? { ...f, [k]: v } : f))}
+            password={password}
+            onPasswordChange={setPassword}
+            passwordError={fieldErrors.smtp_password}
+          />
+        </SettingsCard>
 
-      <TestCard
-        endpoint="/api/tenant-settings/email/test/"
-        description="Uses this tenant's effective relay - the override when on, else the deployment one."
-      />
-    </SettingsGrid>
+        <TestCard
+          endpoint="/api/tenant-settings/email/test/"
+          description="Uses this tenant's effective relay - the override when on, else the deployment one."
+        />
+      </SettingsGrid>
+    </div>
   )
 }
 
@@ -416,6 +430,8 @@ function SiteEmail() {
           emptyText="No sites."
         />
       </div>
+
+      <LinksMissing linksTo={parent?.links_to} />
 
       {!form ? (
         <p className="text-sm text-muted-foreground">Loading…</p>

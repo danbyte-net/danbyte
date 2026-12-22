@@ -349,6 +349,17 @@ class ChecklistTests(_Base):
         self.assertEqual(self.items()["email"]["to"], "/settings/email")
         self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/tenant-email")
 
+    def test_address(self):
+        self.assertFalse(self.done("address"))
+        ds = DeploymentSettings.load()
+        ds.public_base_url = "danbyte.example.com"  # nothing a link can start with
+        ds.save()
+        self.assertFalse(self.done("address"))
+        ds.public_base_url = "https://danbyte.example.com"
+        ds.save()
+        self.assertTrue(self.done("address"))
+        self.assertNotIn("address", self.items(self.tadmin))
+
     def test_backups(self):
         from backups.models import BackupSchedule
         from backups.seeds import default_target

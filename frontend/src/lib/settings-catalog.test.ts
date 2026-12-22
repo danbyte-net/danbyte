@@ -38,6 +38,7 @@ const EXTRA_SOURCES: Record<string, string[]> = {
     "src/components/settings/report-cover-card.tsx",
     "src/components/vulnerabilities/policy-card.tsx",
   ],
+  email: ["src/components/settings/address-card.tsx"],
   branding: ["src/components/settings/vulnerability-settings-card.tsx"],
 }
 
