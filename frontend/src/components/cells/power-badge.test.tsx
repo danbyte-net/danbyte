@@ -2,7 +2,8 @@
 import { cleanup, render } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { PowerBadge } from "./power-badge"
+import type { StatusMini } from "@/lib/api"
+import { PowerBadge, powerDiffers } from "./power-badge"
 
 afterEach(cleanup)
 
@@ -26,5 +27,19 @@ describe("PowerBadge (#514)", () => {
 
   it("renders nothing for a VM no sync tracks", () => {
     expect(badge(null)).toBeNull()
+  })
+})
+
+describe("power against status", () => {
+  const status = (slug: string) => ({ slug, name: slug }) as StatusMini
+  it("says when the two go against each other", () => {
+    expect(powerDiffers("stopped", status("active"))).toMatch(/server is off/)
+    expect(powerDiffers("running", status("offline"))).toMatch(/is running/)
+  })
+  it("is silent otherwise", () => {
+    expect(powerDiffers("running", status("active"))).toBe("")
+    expect(powerDiffers("stopped", status("planned"))).toBe("")
+    expect(powerDiffers("migrating", status("active"))).toBe("")
+    expect(powerDiffers("stopped", null)).toBe("")
   })
 })

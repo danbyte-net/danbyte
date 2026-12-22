@@ -39,6 +39,7 @@ import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildVirtualizationSourceColumns } from "@/components/columns/virtualization-source-columns"
 import { SafeBulkEditBar } from "@/components/safe-bulk-edit-bar"
+import { syncStateText } from "@/components/integrations/virt-sync-state"
 import { VirtChangesDialog } from "@/components/integrations/virt-changes-dialog"
 import { useUrlSearch } from "@/lib/url-filters"
 
@@ -120,7 +121,7 @@ function VirtualizationSourcesPage() {
       api<{
         ok: boolean
         queued?: boolean
-        already?: boolean
+        state?: "queued" | "waiting" | "running"
         vms?: number
         interfaces?: number
         ips?: number
@@ -133,8 +134,9 @@ function VirtualizationSourcesPage() {
       }),
     onSuccess: (r) => {
       if (r.queued) {
-        if (r.already) toast.info("A sync is already running.")
-        else toast.success("Sync started")
+        if (r.state === "running")
+          toast.info("A sync is running. Another one follows it.")
+        else toast.success("Sync asked for")
       } else if (r.ok) {
         let base = `Synced: ${r.vms ?? 0} VMs, ${r.interfaces ?? 0} interfaces, ${r.ips ?? 0} IPs`
         if (r.hosts) base += `, ${r.hosts} host${r.hosts === 1 ? "" : "s"}`
@@ -165,7 +167,8 @@ function VirtualizationSourcesPage() {
           // every row's button into "Syncing…" and reads as syncing them all.
           extra: (r) => {
             const syncing =
-              r.syncing || (syncNow.isPending && syncNow.variables?.id === r.id)
+              !!r.syncing ||
+              (syncNow.isPending && syncNow.variables?.id === r.id)
             const testing = test.isPending && test.variables?.id === r.id
             return (
               <>
@@ -190,7 +193,8 @@ function VirtualizationSourcesPage() {
                     onClick={() => syncNow.mutate(r)}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    {syncing ? "Syncing…" : "Sync"}
+                    {syncStateText(r.syncing) ||
+                      (syncing ? "Syncing…" : "Sync")}
                   </Button>
                 )}
               </>
@@ -438,6 +442,7 @@ export function SourceDialog({
   const spec = specFor(kind)
   const provider = spec.auth === "key"
   const [siteId, setSiteId] = useState<string | null>(source?.site_id ?? null)
+  const [oneSite, setOneSite] = useState(!!source?.site_id)
   const sites = useQuery({
     queryKey: ["sites-picker"],
     queryFn: () => apiAll<{ id: string; name: string }>("/api/sites/?picker=1"),
@@ -532,7 +537,7 @@ export function SourceDialog({
             name: name.trim(),
             kind,
             ...(secret.trim() ? { secret: secret.trim() } : {}),
-            site_id: siteId,
+            site_id: oneSite ? siteId : null,
             sync_mode: syncMode,
             poll_interval_minutes: Number(interval) || 10,
             vrf_id: vrfId || null,
@@ -620,7 +625,7 @@ export function SourceDialog({
         }
       : { id: tokenId, setId: setTokenId, secret, setSecret }
   const valid = provider
-    ? name.trim() && (isEdit || secret.trim())
+    ? name.trim() && (isEdit || secret.trim()) && (!oneSite || siteId)
     : name.trim() && host.trim() && (isEdit || (cred.id.trim() && cred.secret))
 
   const vrfPicker = (info?: string, hint?: string) => (
@@ -692,20 +697,29 @@ export function SourceDialog({
                 info="Make a read-only key in the Datalix customer area. Danbyte only reads."
                 required={!isEdit}
               />
-              <FormCombobox
-                label="Site"
-                info="Where the servers go. A placement rule on the source can send some of them elsewhere."
-                value={siteId}
-                onChange={setSiteId}
-                placeholder="Pick a site"
-                noneLabel="None"
-                options={(sites.data?.results ?? []).map((s) => ({
-                  value: s.id,
-                  label: s.name,
-                }))}
-                searchPlaceholder="Search sites…"
-                emptyText="No sites."
+              <FormSelect
+                label="Where the servers are"
+                value={oneSite ? "one" : "ask"}
+                onChange={(v) => setOneSite(v === "one")}
+                options={[
+                  { value: "ask", label: "Ask per data center" },
+                  { value: "one", label: "All servers at one site" },
+                ]}
               />
+              {oneSite && (
+                <FormCombobox
+                  label="Site"
+                  value={siteId}
+                  onChange={setSiteId}
+                  placeholder="Pick a site"
+                  options={(sites.data?.results ?? []).map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                  }))}
+                  searchPlaceholder="Search sites…"
+                  emptyText="No sites."
+                />
+              )}
             </>
           )}
           {spec.apiVersion && (

@@ -236,6 +236,7 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
   const [confirm, setConfirm] = useState<VirtChange | null>(null)
   const [linking, setLinking] = useState<VirtChange | null>(null)
   const datalix = source.kind === "datalix"
+  const going = datalix && !!source.syncing
   const qc = useQueryClient()
   // Intended VMs of this source: taking the hypervisor's values on one
   // overwrites what Danbyte holds as intent, so it asks first.
@@ -411,7 +412,12 @@ export function VirtChangesPanel({ source }: { source: VirtualizationSource }) {
 
   return (
     <>
-      {query.data && rows.length === 0 ? (
+      {query.data &&
+      rows.length === 0 &&
+      (going ||
+        source.unplaced
+          .length) ? // What it says instead stands above: a sync going on, or a question.
+      null : query.data && rows.length === 0 ? (
         <EmptyState title="Nothing to review.">
           {datalix
             ? "New servers and changes appear here after the next sync."

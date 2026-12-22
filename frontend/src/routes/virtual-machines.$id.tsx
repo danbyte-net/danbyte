@@ -92,6 +92,10 @@ import {
   usePackagesTab,
 } from "@/components/discovery/packages-tab"
 import { DeviceCredentialsCard } from "@/components/device-credentials-card"
+import {
+  ProviderFactsCard,
+  useProviderFacts,
+} from "@/components/integrations/provider-facts"
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { vmConnectHost } from "@/lib/connect-host"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
@@ -175,6 +179,10 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
   const vuln = useVulnSettings()
   const drift = useVmDrift(vm.id, vm.drift_count > 0)
   const pkgs = usePackagesTab("virtual_machine", vm.id)
+  // Where the provider says SSH listens, unless it is the usual port.
+  const rentedPort = useProviderFacts({ virtual_machine: vm.id }).data?.facts
+    .port
+  const sshPort = rentedPort === 22 ? undefined : rentedPort
   const nav = useNavigate()
   const [deleting, setDeleting] = useState<VirtualMachine | null>(null)
   const openDelete = useCallback(() => setDeleting(vm), [vm])
@@ -226,7 +234,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       exports={<SpecSheetMenuItems kind="vm" id={vm.id} />}
       actions={
         <>
-          <HostConnectMenu host={vmConnectHost(vm)} />
+          <HostConnectMenu host={{ ...vmConnectHost(vm), sshPort }} />
           {vm.intended && canDo("virtualmachine", "provision") && (
             <VmProvisionButton vm={vm} />
           )}
@@ -239,7 +247,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           badges={
             <>
               <StatusBadge status={vm.status} />
-              <PowerBadge state={vm.power_state} />
+              <PowerBadge state={vm.power_state} status={vm.status} />
               {vm.intended && (
                 <Badge variant="outline" className="gap-1 text-[10px]">
                   <Target className="h-3 w-3" />
@@ -554,7 +562,7 @@ function VmOverview({
             label: "Power",
             value: (
               <span className="flex items-center gap-2">
-                <PowerBadge state={vm.power_state} />
+                <PowerBadge state={vm.power_state} status={vm.status} />
                 {vm.power_state_at && (
                   <span className="text-xs text-muted-foreground">
                     as of <TimeCell iso={vm.power_state_at} />
@@ -756,6 +764,7 @@ function VmOverview({
         <div className="min-w-0 space-y-6">
           <KvCard title="Virtual machine" rows={vmRows} />
           <KvCard title="Placement" rows={placementRows} />
+          <ProviderFactsCard target={{ virtual_machine: vm.id }} />
         </div>
         <div className="min-w-0 space-y-6">
           {/* All clear: one line beside the first card. */}

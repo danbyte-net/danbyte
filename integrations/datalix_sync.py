@@ -24,8 +24,10 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from api import vrf_placement
+from api.serializers import StatusMiniSerializer
 from audit.context import cause
 from auth_api import rbac
+from core import sync_lanes
 
 from . import placement
 from .datalix_client import DatalixClient
@@ -35,6 +37,7 @@ from .virt_sync import (
     _apply_placement,
     _attach_ips,
     _clear_change,
+    _platform_known,
     _queue_change,
     _run_pass,
     _sync_vcloud_interfaces,
@@ -243,14 +246,33 @@ def _link(guest, device, place=None) -> None:
     logger.info("linked %r to an existing device", device.name)
 
 
+def _place_name(row: dict) -> str:
+    """What the question about a server's place calls it."""
+    return row.get("city") or row.get("center") or "Unknown data center"
+
+
+def _path(source, row: dict) -> placement.PlacementPath:
+    """The provider's names for where a server is. Its cluster and host are
+    not Danbyte's: they only place it."""
+    center = [row["center"]] if row.get("center") else []
+    return placement.PlacementPath(
+        datacenter=_place_name(row), cluster=row.get("at_cluster") or "",
+        host=row.get("at_host") or "", ips=list(row.get("ips") or []),
+        more={"datacenter": [c for c in center if c != _place_name(row)]},
+        also={"cluster": [source.name], "host": center})
+
+
+def _where(row: dict) -> dict:
+    """What a proposal keeps to place its server when it is accepted."""
+    return {k: row.get(k) or "" for k in ("city", "center", "at_cluster", "at_host")}
+
+
 def _place(source, row: dict) -> placement.Placement:
     """Where a server goes: a rule, the source's site, or a site named after
     the city. The same order the shared pass uses for virtual machines."""
     from api.models import Site
 
-    path = placement.PlacementPath(
-        datacenter=row.get("city") or "", cluster=source.name, host=row.get("center") or "",
-        ips=list(row.get("ips") or []))
+    path = _path(source, row)
     rules = list(source.placement_rules.select_related("site", "location"))
     by_name = {} if source.site_id else {
         s.name.lower(): s for s in Site.objects.filter(tenant=source.tenant)}
@@ -263,13 +285,15 @@ def _place(source, row: dict) -> placement.Placement:
 # ─── The pass ────────────────────────────────────────────────────────────────
 
 
-def _resource(row: dict) -> dict:
+def _resource(source, row: dict) -> dict:
     """A KVM server as the shared pass wants it."""
     return {
         "ext_id": row["id"], "name": row["name"], "kind": "qemu", "node": row["center"],
-        "datacenter": row["city"], "status": _power(row["status"]), "maxcpu": row["cores"],
+        "path": _path(source, row), "status": _power(row["status"]), "maxcpu": row["cores"],
         "maxmem": row["memory_mb"] * MB, "maxdisk": row["disk_mb"] * MB,
-        "detail": {**_net_of(row), "city": row["city"], "center": row["center"]},
+        "facts": row["facts"], "detail": {
+            **_net_of(row), **_where(row),
+            "ostype": row["facts"].get("ostype", ""), "uplink": row["facts"].get("uplink", 0)},
     }
 
 
@@ -327,6 +351,55 @@ def chosen_ids(source) -> set[str]:
     return {s["id"] for s in source.services if s.get("chosen")}
 
 
+def service_rows(source, *, user) -> list[dict]:
+    """The services with what became of each: ``state`` is ``other`` (no
+    server), ``off``, ``unread``, ``place`` (nobody said where it is),
+    ``review``, ``ignored`` or ``here``, then with ``record``."""
+    from api.models import Device, VirtualMachine
+
+    from .models import VirtChange, VirtGuest
+
+    tenant = source.tenant
+    guests = {g.ext_id: g for g in VirtGuest.objects.filter(source=source).select_related(
+        "vm__status", "device__status")}
+    changes = {c.guest_id: c for c in VirtChange.objects.filter(
+        source=source, kind__in=("new_guest", "new_device", "match_device"))}
+    seen = {
+        "vm": set(rbac.restrict_queryset(VirtualMachine.objects.filter(
+            tenant=tenant, virt_guests__source=source), user, tenant, "virtualmachine", "view",
+        ).values_list("pk", flat=True)),
+        "device": set(rbac.restrict_queryset(Device.objects.filter(
+            tenant=tenant, virt_guests__source=source), user, tenant, "device", "view",
+        ).values_list("pk", flat=True)),
+    }
+    out = []
+    for s in source.services:
+        guest, row = guests.get(s["id"]), {**s, "power_state": "", "record": None}
+        if not s["kind"]:
+            row["state"] = "other"
+        elif not s["chosen"]:
+            row["state"] = "off"
+        elif guest is None:
+            row["state"] = "unread"
+        else:
+            row["power_state"] = guest.power_state
+            kind = "vm" if guest.vm_id else "device" if guest.device_id else ""
+            if kind:
+                row["state"] = "here"
+                record = getattr(guest, kind)
+                if record.pk in seen[kind]:
+                    row["record"] = {
+                        "type": kind, "id": str(record.pk), "name": record.name,
+                        "status": StatusMiniSerializer(record.status).data
+                        if record.status_id else None}
+            else:
+                change = changes.get(guest.pk)
+                row["state"] = "place" if change is None else (
+                    "ignored" if change.ignored else "review")
+        out.append(row)
+    return out
+
+
 def _settle(source, rows, listed, seen) -> None:
     """The servers this pass did not read. One that is no longer chosen is let
     go of, with its record as it is; one that is still at Datalix was only not
@@ -341,7 +414,8 @@ def _settle(source, rows, listed, seen) -> None:
             seen.add(guest.pk)
 
 
-def _after_guests(source, rows, listed, now, *, warnings, counts, seen, fresh_changes, **_pass) -> None:
+def _after_guests(source, rows, listed, now, *, warnings, counts, seen, fresh_changes,
+                  unplaced, **_pass) -> None:
     from .models import VirtGuest
 
     _settle(source, rows, listed, seen)
@@ -357,11 +431,20 @@ def _after_guests(source, rows, listed, now, *, warnings, counts, seen, fresh_ch
             guest.kind, guest.node = "dedi", row["center"]
             guest.power_state = _power(row["status"])
             guest.last_seen_at, guest.missing_since = now, None
+            guest.facts, guest.place = row["facts"], _path(source, row).stored()
             guest.save()
             seen.add(guest.pk)
+            counts["hosts"] += 1
+            if not place.ok and not (guest.device_id and guest.device.site_id):
+                unplaced["datacenter", _place_name(row)] += 1
+                if not guest.device_id:
+                    continue
             _dedicated(source, guest, row, place, auto, now, warnings, counts, fresh_changes)
         if guest is None or not (guest.vm_id or guest.device_id):
             continue
+        if guest.created_vm and guest.vm.status_id is None:
+            guest.vm.save(update_fields=_started(guest.vm))
+        _fill_in(guest, row["facts"].get("ostype", ""), row["facts"].get("uplink", 0))
         warnings.extend(f"{row['name']}: {odd} could not be read" for odd in row["odd"])
         wanted = _wanted_prefixes(source, row, prefixes)
         if wanted and auto:
@@ -384,14 +467,12 @@ def _propose_networks(guest, row, wanted, now, fresh_changes) -> None:
     VirtChange.objects.filter(guest=guest, kind="new_prefix", ignored=True).exclude(
         detail__prefixes=wanted).update(ignored=False)
     _queue_change(guest, "new_prefix", {
-        **_net_of(row), "name": row["name"], "prefixes": wanted,
-        "city": row["city"], "center": row["center"]}, now, fresh_changes)
+        **_net_of(row), "name": row["name"], "prefixes": wanted, **_where(row)}, now, fresh_changes)
 
 
 def _dedicated(source, guest, row, place, auto, now, warnings, counts, fresh_changes) -> None:
     from api.models import Device
 
-    counts["hosts"] += 1
     if guest.device_id:
         return
     kind, found, options = _match(source, guest, row, place.site)
@@ -399,9 +480,9 @@ def _dedicated(source, guest, row, place, auto, now, warnings, counts, fresh_cha
         _link(guest, found, place)
         return
     detail = {
-        **_net_of(row), "name": row["name"], "city": row["city"], "center": row["center"],
+        **_net_of(row), "name": row["name"], **_where(row),
         "status": row["status"], "vcpus": row["cores"] or None,
-        "memory_mb": row["memory_mb"] or None,
+        "memory_mb": row["memory_mb"] or None, "ostype": row["facts"].get("ostype", ""),
     }
     if kind == "ask":
         _clear_change(guest, "new_device")
@@ -422,7 +503,7 @@ def sync_datalix(source) -> dict:
     """Read the chosen servers, then bring the inventory in line with them."""
     with DatalixClient(source, patient=True) as client:
         try:
-            listed, rows = client.read(chosen_ids(source))
+            listed, rows = client.read(chosen_ids(source), sync_lanes.progress)
         finally:
             keep_log(source, "run", client.log)
     remember_services(source.pk, listed)
@@ -445,7 +526,7 @@ def sync_datalix(source) -> dict:
     } for r in guests}
     with cause(CAUSE):
         return _run_pass(
-            source, source.name, [_resource(r) for r in guests], details, now, counts,
+            source, source.name, [_resource(source, r) for r in guests], details, now, counts,
             _interfaces, _no_ips, 
             post_fn=partial(_after_guests, source, rows, {s["id"] for s in listed}, now),
             label="datalix")
@@ -469,6 +550,29 @@ def _networks(source, guest, detail, user) -> list[str]:
     return notes
 
 
+def _fill_in(guest, ostype: str, uplink: int) -> None:
+    """The facts Danbyte has a field for, where it is still empty."""
+    server = guest.vm or guest.device
+    if ostype and server.platform_id is None:
+        platform = _platform_known(server.tenant, ostype)
+        if platform is not None:
+            server.platform = platform
+            server.save(update_fields=["platform"])
+    if uplink and guest.vm_id:
+        for card in guest.vm.interfaces.filter(speed="", created_interface=True):
+            card.speed = str(uplink * 1000)  # kbit/s, which its save turns into 1G
+            card.save(update_fields=["speed"])
+
+
+def _started(vm) -> list[str]:
+    """A new VM is meant to run, whatever it does at the moment."""
+    from api.status_registry import resolve_status
+
+    if vm.status_id is None:
+        vm.status = resolve_status(vm.tenant, "active", "virtualmachine")
+    return ["status"]
+
+
 def _accept_vm(change, user, device) -> list[str]:
     from api.models import VirtualMachine
 
@@ -476,7 +580,7 @@ def _accept_vm(change, user, device) -> list[str]:
     _still_free(VirtualMachine, source.tenant, detail.get("name"))
     apply_change(change)
     vm = guest.vm
-    changed: list = []
+    changed = _started(vm)
     _apply_placement(vm, _place(source, detail), changed)
     if changed:
         vm.save(update_fields=changed)
@@ -484,6 +588,7 @@ def _accept_vm(change, user, device) -> list[str]:
              "The virtual machine would be outside your permission scope.")
     if detail.get("mac"):
         _interfaces(guest, [{"name": "eth0", "mac": detail["mac"]}])
+    _fill_in(guest, detail.get("ostype", ""), detail.get("uplink", 0))
     return _networks(source, guest, detail, user)
 
 
@@ -504,6 +609,7 @@ def _accept_device(change, user, device) -> list[str]:
         _still_free(Device, source.tenant, detail["name"])
         _new_device(source, guest, detail["name"], detail.get("status", ""), place, user)
     change.delete()
+    _fill_in(guest, detail.get("ostype", ""), 0)
     return _networks(source, guest, detail, user)
 
 

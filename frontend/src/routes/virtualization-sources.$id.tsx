@@ -35,7 +35,13 @@ import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { VirtChangesPanel } from "@/components/integrations/virt-changes-dialog"
 import { DatalixServices } from "@/components/integrations/datalix-services"
+import { VirtPlaces } from "@/components/integrations/virt-places"
+import {
+  DatalixSyncLine,
+  syncStateText,
+} from "@/components/integrations/virt-sync-state"
 import { PreviewBadge } from "@/components/preview-badge"
+import { PatternField } from "@/components/integrations/pattern-field"
 import { NetworkPlanPanel } from "@/components/integrations/network-plan-panel"
 import { SourceDialog } from "./virtualization-sources.index"
 
@@ -109,7 +115,7 @@ function SourceDetailPage() {
     queryKey: ["virtualization-source", id],
     queryFn: () =>
       api<VirtualizationSource>(`/api/virtualization-sources/${id}/`),
-    refetchInterval: (q) => (q.state.data?.syncing ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.syncing ? 1500 : false),
   })
   const ruleCount = useQuery({
     queryKey: ["virt-placement-rules", id],
@@ -161,7 +167,7 @@ function SourceDetailPage() {
       api<{
         ok: boolean
         queued?: boolean
-        already?: boolean
+        state?: "queued" | "waiting" | "running"
         vms?: number
         interfaces?: number
         ips?: number
@@ -176,8 +182,9 @@ function SourceDetailPage() {
       if (!r.ok) {
         toast.error(r.error || "Sync failed")
       } else if (r.queued) {
-        if (r.already) toast.info("A sync is already running.")
-        else toast.success("Sync started")
+        if (r.state === "running")
+          toast.info("A sync is running. Another one follows it.")
+        else toast.success("Sync asked for")
       } else {
         let base = `Synced: ${r.vms ?? 0} VMs, ${r.interfaces ?? 0} interfaces, ${r.ips ?? 0} IPs`
         if (r.hosts) base += `, ${r.hosts} host${r.hosts === 1 ? "" : "s"}`
@@ -231,7 +238,15 @@ function SourceDetailPage() {
   // kind whose rows below differ - so it doubles as the flag for both.
   const cloudDirector = !!source.api_version_tested
   const datalix = source.kind === "datalix"
-  const syncing = syncNow.isPending || source.syncing
+  const syncing = syncNow.isPending || !!source.syncing
+  // What is going on and what has to be answered, above every tab that a
+  // person may be waiting on.
+  const notice = (
+    <>
+      {datalix && <DatalixSyncLine source={source} />}
+      <VirtPlaces source={source} />
+    </>
+  )
   const rows: KvRow[] = [
     { label: "Platform", value: source.kind_display },
     {
@@ -245,7 +260,9 @@ function SourceDetailPage() {
     ...(cloudDirector
       ? [{ label: "API version", value: <ApiVersion source={source} /> }]
       : []),
-    ...(datalix ? [{ label: "Site", value: source.site_name || dash }] : []),
+    ...(datalix
+      ? [{ label: "Site", value: source.site_name || "Asked per data center" }]
+      : []),
     { label: "Mode", value: source.sync_mode },
     { label: "Address VRF", value: source.vrf_name || dash },
     {
@@ -268,11 +285,24 @@ function SourceDetailPage() {
       ),
     },
   ]
+  if (source.resting)
+    rows.push({
+      label: "Next try",
+      value: (
+        <span className="flex items-center gap-2">
+          <TimeCell iso={source.resting.until} />
+          <InfoTip>
+            It failed {source.resting.times} times in a row, so it is tried less
+            often. Sync now does not wait.
+          </InfoTip>
+        </span>
+      ),
+    })
   // Cloud Director exposes neither per-VM disks nor the hosts underneath, so
   // those two rows would report a setting that cannot act.
   const imports: KvRow[] = datalix
     ? [
-        { label: "Servers chosen", value: source.services_chosen },
+        { label: "Servers in Danbyte", value: source.services_chosen },
         { label: "KVM servers", value: "As virtual machines" },
         { label: "Dedicated servers", value: "As devices" },
         { label: "Assigned networks", value: "As prefixes" },
@@ -393,7 +423,10 @@ function SourceDetailPage() {
               <RefreshCw
                 className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
               />
-              {syncing ? "Syncing…" : "Sync now"}
+              {datalix && !source.enabled
+                ? "Source is off"
+                : syncStateText(source.syncing) ||
+                  (syncing ? "Syncing…" : "Sync now")}
             </Button>
           )}
           {datalix && canDo("virtualizationsource", "change") && (
@@ -460,24 +493,41 @@ function SourceDetailPage() {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <KvCard title="Connection" rows={rows} />
-          <KvCard title="What it imports" rows={imports} />
+        <div className="space-y-4">
+          {notice}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <KvCard title="Connection" rows={rows} />
+            <KvCard title="What it imports" rows={imports} />
+          </div>
         </div>
       </DetailTab>
 
       {datalix && (
         <DetailTab value="services">
-          <DatalixServices source={source} />
+          <div className="space-y-4">
+            {notice}
+            <DatalixServices
+              source={source}
+              onReview={() => setTab("review")}
+              onChosen={() => {
+                toast.success("Saved")
+                setTab(source.sync_mode === "auto" ? "vms" : "review")
+              }}
+            />
+          </div>
         </DetailTab>
       )}
 
       <DetailTab value="vms">
-        <SourceVms sourceId={source.id} />
+        <div className="space-y-4">
+          {notice}
+          <SourceVms sourceId={source.id} />
+        </div>
       </DetailTab>
 
       <DetailTab value="review">
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {notice}
           <p className="text-xs text-muted-foreground">
             Danbyte only reads from {datalix ? "Datalix" : "a hypervisor"} -
             accepting a change writes to the Danbyte inventory, never to{" "}
@@ -951,18 +1001,18 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
         host: found.data.host,
       }
     : {}
-  const suggestions = byScope[scope] ?? []
   const canSave = pattern.trim().length > 0 && !!siteId && !save.isPending
 
   return (
     <div className="space-y-4">
+      <VirtPlaces source={source} />
       {/* The tip is part of the sentence, so it must not wrap onto a line of
           its own - inline-flex keeps the trailing word and the icon together. */}
       <p className="max-w-prose text-sm text-muted-foreground">
-        Which site a synced host or VM belongs to, decided by where it sits in
-        the{" "}
+        Which site a synced host or VM belongs to, decided by where it sits{" "}
+        {source.kind === "datalix" ? "at" : "in the"}{" "}
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
-          hypervisor.
+          {source.kind === "datalix" ? "Datalix." : "hypervisor."}
           <InfoTip>
             The nearest match wins: host beats folder beats cluster beats
             datacenter, and a folder rule also covers everything nested under
@@ -994,7 +1044,7 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
           <p className="text-xs font-medium">
             {editingId ? "Edit rule" : "Add a rule"}
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[11rem_minmax(14rem,1fr)_13rem_13rem_7rem] lg:items-start">
             <FormSelect
               label="Match on"
               value={scope}
@@ -1004,10 +1054,12 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
               }}
               options={SCOPES}
             />
-            <FormText
-              label="Pattern"
+            <PatternField
+              source={source}
+              scope={scope}
               value={pattern}
               onChange={setPattern}
+              live={byScope[scope] ?? []}
               placeholder={PATTERN_HINT[scope] ?? "Lab*  ·  regex:^dc-0[12]$"}
               info={
                 scope === "ip"
@@ -1070,24 +1122,6 @@ function PlacementRules({ source }: { source: VirtualizationSource }) {
             )}
           </div>
 
-          {suggestions.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">
-                Found on this source:
-              </span>
-              {suggestions.map((name) => (
-                <Button
-                  key={name}
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 font-mono text-[11px]"
-                  onClick={() => setPattern(name)}
-                >
-                  {name}
-                </Button>
-              ))}
-            </div>
-          )}
           {found.isError && (
             <p className="text-xs text-muted-foreground">
               Couldn&rsquo;t read what this source contains - type a pattern by

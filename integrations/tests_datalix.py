@@ -13,11 +13,24 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from api.models import Cluster, ClusterType, Device, IPAddress, Prefix, Site, VirtualMachine
+from api.models import (
+    Cluster,
+    ClusterType,
+    Device,
+    IPAddress,
+    Location,
+    LocationType,
+    Platform,
+    Prefix,
+    Site,
+    Status,
+    VirtualMachine,
+)
 from api.status_registry import seed_builtin_statuses
 from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
+from core.tests_sync_lanes import lanes
 
 from . import datalix_client as dc
 from . import sync_tasks
@@ -157,7 +170,14 @@ class ClientTests(TestCase):
         web, stopped, expired = servers[0], servers[3], servers[4]
         self.assertEqual((web["cores"], web["memory_mb"], web["disk_mb"], web["mac"]),
                          (4, 8192, 51200, "4a:63:06:6d:02:01"))
-        self.assertEqual((web["city"], web["center"]), ("Frankfurt am Main", "Equinix FR5"))
+        self.assertEqual((web["city"], web["center"], web["at_cluster"], web["at_host"]),
+                         ("Frankfurt am Main", "Cogent DC", "Old Xeon v2", "vhost16"))
+        self.assertEqual({k: v for k, v in web["facts"].items() if k != "expires"}, {
+            "node": "vhost16", "cluster": "Old Xeon v2", "cputype": "IvyBridge",
+            "ostype": "Debian 12", "hostname": "v1001.example.net", "proxmoxid": 1001,
+            "location": "Cogent DC - Frankfurt am Main - Germany", "uplink": 1000,
+            "mitigation": "AS203446 SmartMitigate", "maxuplink": 10000, "port": 22,
+            "autorenew": True})
         self.assertEqual((stopped["status"], expired["status"]), ("stopped", "expired"))
         for secret in (ROOT_PASSWORD, CONSOLE):
             self.assertNotIn(secret, json.dumps([listed, servers]))
@@ -261,10 +281,20 @@ class ClientTests(TestCase):
             for start in times:
                 self.assertLessEqual(sum(start <= t < start + 60 for t in times), most)
 
-    def test_an_unknown_package_leaves_the_place_blank(self):
+    def test_the_package_is_only_asked_for_a_place_the_service_does_not_name(self):
         fake = account()
+        self.read(fake)
+        self.assertFalse([c for c in fake.sent if "packet" in c.path])
+        fake.products[fake.web]["location"] = None
+        row = self.read(fake)[1][0]
+        self.assertEqual((row["city"], row["center"]), ("Frankfurt am Main", "Equinix FR5"))
         fake.products[fake.web]["packet"] = uid(404)
         self.assertEqual(self.read(fake)[1][0]["city"], "")
+
+    def test_it_tells_how_far_it_is(self):
+        fake, seen = account(), []
+        self.read(fake, fn=lambda c: c.read({fake.web, fake.db}, lambda *a: seen.append(a)))
+        self.assertEqual(seen, [(1, 2), (2, 2)])
 
 
 class SyncCase(APITestCase):
@@ -319,7 +349,7 @@ class SyncCase(APITestCase):
     def sync(self, fail=False):
         with resolves_to(PUBLIC_IP), self.fake.patch(), \
                 mock.patch.object(dc.DatalixClient, "_sleep", lambda *a: None):
-            got = sync_tasks.run_background_sync(str(self.source.pk))
+            got = sync_tasks.run_virt_sync(str(self.source.pk))
         self.source.refresh_from_db()
         (self.assertIn if fail else self.assertNotIn)("error", got, got)
         return got
@@ -358,7 +388,8 @@ class ChoosingTests(SyncCase):
         self.sync()
         self.assertEqual([s.path for s in self.fake.sent], ["/v1/service/list"])
         rows = self.client.get(f"{self.url}services/").data["results"]
-        self.assertEqual([r["chosen"] for r in rows], [None] * 9)
+        self.assertEqual([(r["chosen"], r["state"]) for r in rows],
+                         [(None, "off")] * 7 + [(None, "other")] * 2)
         self.assertEqual(rows[2]["name"], "Mail & Groupware")
         self.sync()
         self.assertEqual(self.fake.asked(), set())
@@ -438,14 +469,16 @@ class ReviewTests(SyncCase):
         self.sync()
         self.accept(self.change("new_guest", "web-01"))
         vm = VirtualMachine.objects.get()
-        self.assertEqual((vm.name, vm.vcpus, vm.memory_mb, vm.disk_gb, vm.site, vm.cluster.name),
-                         ("web-01", 4, 8192, 50, self.site, "Datalix"))
+        self.assertEqual((vm.name, vm.vcpus, vm.memory_mb, vm.disk_gb, vm.site, vm.cluster.name,
+                          vm.status.slug, vm.platform),
+                         ("web-01", 4, 8192, 50, self.site, "Datalix", "active", None))
         self.assertEqual(vm.cluster.type.name, "Datalix")
         self.assertEqual(set(vm.ip_addresses.values_list("ip_address", flat=True)),
                          {"203.0.113.10", "2001:db8:10:1::2"})
         self.assertEqual(vm.primary_ip.ip_address, "203.0.113.10")
         card = vm.interfaces.get()
-        self.assertEqual((card.mac_address, card.ip_addresses.count()), ("4a:63:06:6d:02:01", 2))
+        self.assertEqual((card.mac_address, card.ip_addresses.count(), card.speed),
+                         ("4a:63:06:6d:02:01", 2, "1G"))
         shared = Prefix.objects.get(cidr="203.0.113.0/24")
         self.assertEqual((shared.gateway, shared.site, shared.allocate_from_ranges),
                          ("203.0.113.1", self.site, True))
@@ -582,6 +615,230 @@ class ReviewTests(SyncCase):
             self.assertNotIn(secret, kept)
 
 
+class PlaceTests(SyncCase):
+    """Nobody has said where Frankfurt am Main is."""
+
+    PLACE = {"scope": "datacenter", "name": "Frankfurt am Main"}
+
+    def setUp(self):
+        super().setUp()
+        VirtualizationSource.objects.update(site=None)
+
+    def places(self):
+        return self.client.get(f"{self.url}places/").data
+
+    def answer(self, status=200, **body):
+        with lanes() as (_low, high):
+            r = self.client.post(f"{self.url}places/", {**self.PLACE, **body}, format="json")
+            self.assertEqual(r.status_code, status, r.content)
+            self.assertEqual(high.count, 1 if status == 200 else 0)
+        return r.data
+
+    def names(self, **params):
+        r = self.client.get(f"{self.url}names/", params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.data
+
+    def test_the_servers_wait_and_the_page_asks(self):
+        for mode in ("review", "auto"):
+            with self.subTest(mode=mode):
+                VirtualizationSource.objects.update(sync_mode=mode)
+                self.sync()
+                self.assertFalse(VirtChange.objects.exists())
+                self.assertFalse(VirtualMachine.objects.exists() or Device.objects.exists())
+                self.assertEqual(self.source.last_sync_skipped, [])
+                self.assertEqual(self.client.get(self.url).data["unplaced"],
+                                 [{**self.PLACE, "count": 7}])
+        states = {r["state"] for r in self.client.get(f"{self.url}services/").data["results"]}
+        self.assertEqual(states, {"place", "other"})
+
+    def test_a_site_that_sounds_like_it_comes_first(self):
+        self.sync()
+        got = self.places()
+        self.assertEqual([s["name"] for s in got["results"][0]["similar"]], ["Frankfurt"])
+        self.assertTrue(got["may_answer"] and got["may_create"])
+
+    def test_the_answer_is_a_rule_and_the_servers_go_on(self):
+        self.sync()
+        kind = LocationType.objects.create(tenant=self.tenant, name="Hall", slug="hall-x")
+        hall = Location.objects.create(
+            tenant=self.tenant, site=self.site, name="Hall 1", location_type=kind)
+        got = self.answer(site_id=str(self.site.pk), location_id=str(hall.pk))
+        self.assertEqual(got["results"], [])
+        rule = self.source.placement_rules.get()
+        self.assertEqual((rule.scope, rule.pattern, rule.site, rule.location),
+                         ("datacenter", "Frankfurt am Main", self.site, hall))
+        self.answer(status=400, site_id=str(self.site.pk))  # answered already
+        self.sync()
+        self.assertEqual(VirtChange.objects.count(), 7)
+        self.accept(self.change("new_device", "root-01"))
+        device = Device.objects.get()
+        self.assertEqual((device.site, device.location), (self.site, hall))
+
+    def test_what_is_no_answer(self):
+        self.sync()
+        foreign = Site.objects.create(tenant=self.other, name="F")
+        self.answer(status=400, site_id=str(foreign.pk))
+        self.answer(status=400, site_id=None)
+        self.answer(status=400, name="Paris", site_id=str(self.site.pk))
+        self.assertFalse(self.source.placement_rules.exists())
+
+    def test_who_may_answer(self):
+        self.sync()
+        self.sign_in(self.person("reader", ["virtualizationsource", "site"], actions=["view"]))
+        got = self.places()
+        self.assertFalse(got["may_answer"] or got["may_create"])
+        self.answer(status=403, site_id=str(self.site.pk))
+        self.sign_in(self.person("half", ["virtualizationsource"], actions=["view", "change"]))
+        self.assertEqual(self.places()["results"][0]["similar"], [])  # sees no sites
+        self.answer(status=400, site_id=str(self.site.pk))
+
+    def test_a_vm_without_a_site_is_asked_about_too(self):
+        ctype = ClusterType.objects.create(tenant=self.tenant, name="X", slug="x")
+        cluster = Cluster.objects.create(tenant=self.tenant, name="C", type=ctype)
+        vm = VirtualMachine.objects.create(tenant=self.tenant, name="web-01", cluster=cluster)
+        VirtGuest.objects.create(source=self.source, ext_id=self.fake.web, vm=vm)
+        self.choose([self.fake.web])
+        self.sync()
+        self.assertEqual(self.source.unplaced, [{**self.PLACE, "count": 1}])
+        vm.site = self.away
+        vm.save()
+        self.sync()
+        self.assertEqual(self.source.unplaced, [])
+
+    def test_the_names_to_write_rules_with(self):
+        self.sync()
+        got = self.names()
+        self.assertEqual(got["total"], 7)
+        self.assertEqual(got["found"]["cluster"],
+                         [{"name": "Old Xeon v2", "count": 5, "covered": False}])
+        self.assertEqual({n["name"] for n in got["found"]["datacenter"]},
+                         {"Frankfurt am Main", "Cogent DC"})
+        live = self.client.get(f"{self.url}discovered/").data
+        self.assertEqual((live["cluster"], live["host"]), (["Old Xeon v2"], ["vhost16"]))
+        self.source.placement_rules.create(scope="host", pattern="vhost*", site=self.site)
+        self.fake.products[self.fake.web]["cluster"] = "New Epyc"
+        self.fake.products[self.fake.web]["node"] = "epyc-1"
+        self.sync()
+        # What no rule reaches yet comes first.
+        self.assertEqual([(n["name"], n["covered"]) for n in self.names()["found"]["cluster"]],
+                         [("New Epyc", False), ("Old Xeon v2", True)])
+
+    def test_what_a_pattern_matches_now(self):
+        self.sync()
+        for scope, pattern, count in (
+            ("cluster", "Old Xeon v2", 5), ("cluster", "old*", 5), ("cluster", "Datalix", 7),
+            ("cluster", "Lab*", 0), ("datacenter", "Frankfurt*", 7), ("host", "regex:^vh", 5),
+            ("host", "regex:(", 0), ("ip", "203.0.113.8/30", 2),
+        ):
+            with self.subTest(scope=scope, pattern=pattern):
+                got = self.names(scope=scope, pattern=pattern)["matches"]
+                self.assertEqual(got["count"], count)
+        self.assertEqual(self.names(scope="ip", pattern="203.0.113.10")["matches"]["names"],
+                         ["web-01"])
+        self.assertEqual(self.client.get(f"{self.url}names/", {
+            "scope": "x", "pattern": "a"}).status_code, 400)
+        self.sign_in(self.boss, self.other)
+        self.assertEqual(self.client.get(f"{self.url}names/").status_code, 404)
+
+    def test_rules_on_the_providers_names_and_on_the_sources_own(self):
+        self.source.placement_rules.create(scope="cluster", pattern="Old Xeon v2", site=self.away)
+        self.sync()
+        self.accept(self.change("new_guest", "web-01"))
+        self.assertEqual(VirtualMachine.objects.get().site, self.away)
+        self.assertEqual(VirtualMachine.objects.get().cluster.name, "Datalix")
+        self.source.placement_rules.all().delete()
+        # Rules written before the provider's names could be used.
+        self.source.placement_rules.create(scope="cluster", pattern="Datalix", site=self.site)
+        self.sync()
+        self.accept(self.change("new_guest", "db-01"))
+        self.assertEqual(VirtualMachine.objects.get(name="db-01").site, self.site)
+
+
+class ServiceStateTests(SyncCase):
+    def rows(self):
+        return {r["id"]: r for r in self.client.get(f"{self.url}services/").data["results"]}
+
+    def test_what_became_of_each(self):
+        self.choose([self.fake.web, self.fake.root1, self.fake.stopped])
+        self.assertEqual(self.rows()[self.fake.web]["state"], "unread")
+        self.sync()
+        rows = self.rows()
+        self.assertEqual([rows[i]["state"] for i in (self.fake.web, self.fake.db, self.fake.game)],
+                         ["review", "off", "other"])
+        self.assertEqual((rows[self.fake.stopped]["power_state"], rows[self.fake.db]["power_state"]),
+                         ("stopped", ""))
+        self.accept_all()
+        rows = self.rows()
+        self.assertEqual((rows[self.fake.web]["state"], rows[self.fake.web]["record"]["type"],
+                          rows[self.fake.web]["record"]["name"],
+                          rows[self.fake.web]["record"]["status"]["slug"]),
+                         ("here", "vm", "web-01", "active"))
+        self.assertEqual(rows[self.fake.root1]["record"]["type"], "device")
+
+    def test_a_record_you_may_not_see_is_not_named(self):
+        self.sync()
+        self.accept_all()
+        self.sign_in(self.person("reader", ["virtualizationsource"], actions=["view"]))
+        row = self.rows()[self.fake.web]
+        self.assertEqual((row["state"], row["record"]), ("here", None))
+
+    def test_the_result_is_counted(self):
+        self.sync()
+        counts = self.client.get(self.url).data["last_sync_counts"]
+        self.assertEqual((counts["vms"], counts["hosts"]), (5, 2))
+
+
+class FactsTests(SyncCase):
+    def facts(self, **params):
+        r = self.client.get("/api/provider-facts/", params)
+        self.assertEqual(r.status_code, 200)
+        return r.data
+
+    def test_the_card(self):
+        self.sync()
+        self.accept_all()
+        vm = VirtualMachine.objects.get(name="web-01")
+        got = self.facts(virtual_machine=vm.pk)
+        self.assertEqual((got["source"]["name"], got["service"], got["facts"]["node"]),
+                         ("Datalix", self.fake.web, "vhost16"))
+        self.assertNotIn(ROOT_PASSWORD, json.dumps(got, default=str))
+        self.assertNotIn("root", got["facts"].values())
+        device = Device.objects.get(name="root-01")
+        self.assertEqual(self.facts(device=device.pk)["service"], self.fake.root1)
+
+    def test_only_for_who_may_see_the_record(self):
+        self.sync()
+        self.accept_all()
+        vm = VirtualMachine.objects.get(name="web-01")
+        self.sign_in(self.person("away", ["virtualmachine"], sites=[self.away]))
+        self.assertEqual(self.facts(virtual_machine=vm.pk)["facts"], {})
+        self.sign_in(self.boss, self.other)
+        self.assertEqual(self.facts(virtual_machine=vm.pk)["facts"], {})
+        self.assertEqual(self.facts(virtual_machine="x")["facts"], {})
+        self.assertEqual(self.facts()["facts"], {})
+
+    def test_a_changed_fact_is_no_change_log_entry(self):
+        self.sync()
+        self.accept_all()
+        self.sync()
+        entries = self.logged()
+        self.fake.products[self.fake.web].update(node="vhost17", maxuplink=20000)
+        self.fake.services[0]["expire_at"] += 86400
+        self.sync()
+        self.assertEqual(self.logged(), entries)
+        self.assertEqual(VirtGuest.objects.get(ext_id=self.fake.web).facts["node"], "vhost17")
+
+    def test_a_platform_you_have_is_used_and_none_is_made(self):
+        debian = Platform.objects.create(tenant=self.tenant, name="debian-12", slug="debian-12")
+        self.fake.products[self.fake.db]["ostype"] = "Plan 9"
+        self.sync()
+        self.accept_all()
+        self.assertEqual(VirtualMachine.objects.get(name="web-01").platform, debian)
+        self.assertIsNone(VirtualMachine.objects.get(name="db-01").platform)
+        self.assertEqual(Platform.objects.filter(tenant=self.tenant).count(), 1)
+
+
 class DiagnosticsTests(SyncCase):
     def test_the_file_has_the_shape_and_no_values(self):
         self.fake.products[self.fake.web].update(
@@ -607,7 +864,7 @@ class DiagnosticsTests(SyncCase):
         text = r.content.decode()
         for secret in (KEY, ROOT_PASSWORD, CONSOLE, "web-01", "root-01", "Groupware", "Some Value",
                        "203.0.113", "2001:db8", "4A:63", "4a:63", self.fake.web, "example.net",
-                       "staging", "Equinix"):
+                       "staging", "Cogent", "vhost16", "Old Xeon", "Debian"):
             self.assertNotIn(secret, text)
 
     def test_a_failure_names_no_server(self):
@@ -719,6 +976,16 @@ class AutomaticTests(SyncCase):
         self.sync()
         self.assertEqual((VirtualMachine.objects.count(), Device.objects.count()), (5, 2))
         self.assertEqual(VirtChange.objects.filter(kind="gone").count(), 7)
+
+    def test_a_status_you_give_a_vm_stays(self):
+        self.sync()
+        vm = VirtualMachine.objects.get(name="web-01")
+        self.assertEqual(vm.status.slug, "active")
+        vm.status = Status.objects.get(tenant=self.tenant, slug="planned")
+        vm.save()
+        self.sync()
+        vm.refresh_from_db()
+        self.assertEqual(vm.status.slug, "planned")
 
     def test_the_site_by_name_and_by_rule(self):
         VirtualizationSource.objects.update(site=None)
@@ -846,26 +1113,28 @@ class SourceApiTests(SyncCase):
         self.assertEqual(r.status_code, 502)
         self.assertIn("refused the API key", r.data["error"])
 
-    def test_sync_now_is_queued_once(self):
-        url = f"{self.url}sync/"
-        with mock.patch.object(sync_tasks.django_rq, "get_queue") as queue:
-            self.assertEqual(self.client.post(url).status_code, 202)
-            self.assertTrue(self.client.post(url).data["already"])
-            self.assertTrue(self.client.get(self.url).data["syncing"])
+    def test_sync_now_does_not_wait_behind_scheduled_work(self):
+        with lanes() as (low, high):
+            self.assertEqual(sync_tasks.enqueue_due_virt_syncs(), 1)
+            self.assertEqual((low.count, high.count), (1, 0))
+            # A second scheduled one is not queued while one waits.
             self.assertEqual(sync_tasks.enqueue_due_virt_syncs(), 0)
-            self.assertEqual(queue.return_value.enqueue.call_count, 1)
-        self.sync()
-        self.assertFalse(sync_tasks.background_run_going(self.source))
+            r = self.client.post(f"{self.url}sync/")
+            self.assertEqual((r.status_code, r.data["state"]), (202, "queued"))
+            self.assertEqual((low.count, high.count), (0, 1))
+            self.assertEqual(self.client.get(self.url).data["syncing"],
+                             {"state": "waiting", "done": None, "of": None})
+            self.assertEqual(self.client.post(f"{self.url}sync/").data["state"], "waiting")
+            self.assertEqual(high.count, 1)
 
     def test_the_schedule(self):
-        with mock.patch.object(sync_tasks.django_rq, "get_queue"):
-            self.assertEqual(sync_tasks.enqueue_due_virt_syncs(), 1)
+        with lanes() as (low, _high):
             old = timezone.now() - timedelta(minutes=11)
             for fields, due in (({"last_sync_at": timezone.now()}, 0), ({"last_sync_at": old}, 1),
                                 ({"sync_mode": "manual"}, 0), ({"enabled": False}, 0)):
+                low.empty()
                 VirtualizationSource.objects.update(**{
-                    "sync_queued_at": None, "last_sync_at": old, "sync_mode": "review",
-                    "enabled": True, **fields})
+                    "last_sync_at": old, "sync_mode": "review", "enabled": True, **fields})
                 self.assertEqual(sync_tasks.enqueue_due_virt_syncs(), due, fields)
 
     def test_switched_off(self):

@@ -1,5 +1,6 @@
-"""A stand-in for the Datalix API, written from the description Datalix
-publishes - not from a real account. Every name, address and key is made up.
+"""A stand-in for the Datalix API: the fields and types a real account's
+answers had in December 2026 for KVM servers, and the published description for
+the rest. Every name, address and key is made up.
 
 ``FakeDatalix.answer`` is one request; ``patch`` puts it behind the real
 client's transport.
@@ -47,21 +48,29 @@ class FakeDatalix:
         n = len(self.products) + 1
         ext_id, now = uid(n), int(time.time())
         self.services.append({
-            "id": ext_id, "created_on": str(now - 90 * 86400), "delete_at": "0",
-            "deletedone": "0", "expire_at": str(now + days * 86400), "name": name,
-            "preorder": "0", "price": "5.99", "productdisplay": product, "sortorder": 999999,
-            "maintenance": None, "groupid": None, "lockticket": None, **service})
+            "id": ext_id, "created_on": now - 90 * 86400, "delete_at": 0,
+            "deletedone": 0, "expire_at": now + days * 86400, "name": name, "daysleft": days,
+            "preorder": 0, "price": "5.99", "productdisplay": product, "sortorder": 999999,
+            "maintenance": None, "groupid": None, "lockticket": None, "lockreason": None,
+            "locked": 0, "fav": 0, "renew": 1, "autorenew": 1, "autorenewtry": 0,
+            "autorenewpayment": "credit", "addons": False, "productid": 1000 + n,
+            "attacknotify": 1, "ip": v4[0][0] if v4 else None, **service})
         kvm = product == "KVM Server"
         self.products[ext_id] = {
             "id": uid(1000 + n), "cores": cores, "memory": memory, "disk": disk,
             "hostname": hostname or f"v{1000 + n}.example.net", "status": status,
             "packet": FR5, "serviceid": ext_id, "user": "root", "password": ROOT_PASSWORD,
             "mac": f"4A:63:06:6D:02:{n:02X}" if kvm else None, "proxmoxid": 1000 + n,
-            "uplink": 1000, "nodeid": uid(77), "os": uid(78), "additionaltraffic": 0,
+            "uplink": 1000, "maxuplink": 10000, "nodeid": uid(77), "os": uid(78),
+            "additionaltraffic": "0", "node": "vhost16" if kvm else None,
+            "cluster": "Old Xeon v2" if kvm else None, "cputype": "IvyBridge" if kvm else None,
+            "ostype": "Debian 12", "location": "Cogent DC - Frankfurt am Main - Germany",
+            "extradisk": 0, "mitigation": "AS203446 SmartMitigate", "port": "22",
+            "statusreason": "", "clusterinfo": {}, "backupslots": 4, "plannedmaintenance": 0,
             "consolelink": CONSOLE, "backup": {"encryption_key": ROOT_PASSWORD}}
         self.ips[ext_id] = {
             "ipv4": [{"gw": gw, "ip": ip, "netmask": mask, "rdns": "", "subnetid": 97,
-                      "protstatus": "dynamic",
+                      "protstatus": "dynamic", "subnet": "24", "note": "", "tenantos": 0,
                       "nullroute": {"active": False, "since": None, "locked": False}}
                      for ip, gw, mask in v4],
             "ipv6": [{"firstip": f"{net}2", "gw": f"{net}1", "netmask": f"{net}0",
@@ -101,7 +110,7 @@ class FakeDatalix:
             return 404, {}, {"error": "This resource could not be found"}
         if found.group(2):
             return 200, {}, self.ips[service["id"]]
-        return 200, {}, {"display": {"backup": True, "novnc": True},
+        return 200, {}, {"display": {"backup": True, "novnc": True, "logindata": True},
                          "product": self.products[service["id"]],
                          "service": service, "maintenance": []}
 

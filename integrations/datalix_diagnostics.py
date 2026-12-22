@@ -14,21 +14,30 @@ from django.utils import timezone
 from . import catalyst_diagnostics as base
 
 _SERVICE = """id created_on delete_at deletedone expire_at name preorder price productdisplay
-    sortorder maintenance groupid lockticket phase starts_on ends_on"""
+    sortorder maintenance groupid lockticket phase starts_on ends_on ip fav renew addons locked
+    daysleft autorenew productid lockreason attacknotify autorenewtry autorenewpayment"""
 
-#: Field names in the published description, for the calls we make.
+#: Field names in the published description and on a real account, for the
+#: calls we make.
 DOCUMENTED = {k: frozenset(v.split()) for k, v in {
     "/service/list": _SERVICE,
     "/service/{id}": f"""display product service {_SERVICE} backup backupfiles cron firewall
         hardware ip livedata novnc traffic additionaltraffic cores disk hostname customhostname
         trafficlimitreached installstuck installticket mac memory nodeid os packet proxmoxid
         password serviceid status migration maintenanceid uplink user window markmaintenance
-        subject text percent bytes rate""",
+        subject text percent bytes rate iso node port user files renew rescue ostype cluster
+        upgrade cputype ddoslog keylist sshkeys settings isomount location nodelock logindata
+        extradisk maxuplink portblock bucketlist loginplesk mitigation backupslots clusterinfo
+        statusreason actionbuttons passwordreset configchanged trafficnotify customisomount
+        canunlockports cputypeoverride portunlockreason portunlockticket portunlockpending
+        plannedmaintenance""",
     "/service/{id}/ip": """ipv4 ipv6 gw ip netmask rdns subnetid protstatus nullroute active
-        since locked firstip subnet""",
+        since locked firstip subnet note tenantos""",
     "/kvmserver/packet/{id}": """id line cores memory disk uplink ipv4 ipv6 active price
         displayname ghzbase ghzturbo traffic discount firstpayment discountedprice location
-        locationname country countrycode city backupslots cluster cputype""",
+        locationname country countrycode city backupslots cluster cputype sale default mindays
+        upgrade nodetype waitlist extradisk memorytype mitigation protection dynamicstock
+        resellerdiscount""",
     "/dedicated/packet/{id}": """data optionsram optionsdiskmaxdisk optionsdiskdefault
         optionsdiskextra optionsusbmax optionsusblist optionsuplink optionscommit location
         country countrycode city locationstring locationname mitigation""",
@@ -78,7 +87,7 @@ class CallLog(base.CallLog):
     documented = DOCUMENTED
     #: The words our reading depends on.
     vocabulary = frozenset({"productdisplay", "status", "protstatus", "phase"})
-    name_form = re.compile(r"[a-z]+(?:_?[a-z]+){0,4}")
+    name_form = re.compile(r"[A-Za-z]{2,}(?:_?[A-Za-z0-9]+){0,4}")
     type_of = staticmethod(_type)
 
 

@@ -814,9 +814,11 @@ class VirtualizationSource(AddressPlacementMixin, TimestampedModel):
     services = models.JSONField(default=list, blank=True, db_default=[])
     #: Datalix: the shape of the last answers, without their values.
     diagnostics = models.JSONField(default=dict, blank=True, db_default={})
-    #: Set while a background run is queued or going (Datalix, whose request
-    #: limit makes a run take minutes), so there is never a second one.
-    sync_queued_at = models.DateTimeField(null=True, blank=True)
+    #: Places no rule and no site answers to, as the last pass saw them:
+    #: ``[{scope, name, count}]``. The page asks where each one is.
+    unplaced = models.JSONField(default=list, blank=True, db_default=[])
+    #: What the last good pass counted.
+    last_sync_counts = models.JSONField(default=dict, blank=True, db_default={})
 
     # Granular sync scope (under the tenant's virtualization master toggle).
     #: Per-disk inventory (VirtualDisk rows) in addition to aggregate disk_gb.
@@ -1298,6 +1300,12 @@ class VirtGuest(TimestampedModel):
     )
     power_state = models.CharField(max_length=16, blank=True, default="")
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    #: Where it sits, by every name a placement rule may use, as last read:
+    #: :meth:`integrations.placement.PlacementPath.stored`.
+    place = models.JSONField(default=dict, blank=True, db_default={})
+    #: What the provider's own page says about a rented server, for the VM's or
+    #: device's *At Datalix* card. Not in the change log: it is their record.
+    facts = models.JSONField(default=dict, blank=True, db_default={})
     #: First pass that did not see this guest. Cleared the moment it comes
     #: back, so a hypervisor blip does not eat into the prune delay.
     missing_since = models.DateTimeField(null=True, blank=True)

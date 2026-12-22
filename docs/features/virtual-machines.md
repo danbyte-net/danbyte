@@ -112,8 +112,10 @@ It is deliberately separate from **Status**, and the distinction matters:
 - **Power** is the *hypervisor's*. It changes whenever someone shuts a machine
   down.
 
-A VM is routinely **Active and powered off** at the same time; collapsing the
-two would make a nightly-shutdown dev box look decommissioned. A VM no sync
+A VM can be **Active and powered off** at the same time; collapsing the
+two would make a nightly-shutdown dev box look decommissioned. Where they go
+against each other (*Active* and off, or *Offline* and running) the power badge
+turns amber and says so when you point at it. A VM no sync
 tracks shows no power state at all, rather than an unknown-looking dash.
 
 ## Placement: site and host device

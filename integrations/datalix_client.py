@@ -203,23 +203,55 @@ def addresses(data) -> dict:
     return {"ips": list(dict.fromkeys(ips)), "prefixes": list(prefixes.values()), "odd": odd}
 
 
+def _location(value) -> tuple[str, str]:
+    """``(city, center)`` of "Cogent DC - Frankfurt am Main - Germany"."""
+    parts = [p.strip() for p in _text(value).split(" - ") if p.strip()]
+    if len(parts) >= 3:
+        return parts[-2][:128], " - ".join(parts[:-2])[:128]
+    return "", " - ".join(parts)[:128]
+
+
+#: Kept from a service's answer as the provider's facts: text and numbers.
+#: The rest is not looked at, a login least of all.
+_FACT_TEXT = ("node", "cluster", "cputype", "ostype", "hostname", "location", "mitigation")
+_FACT_NUMBERS = ("proxmoxid", "uplink", "maxuplink", "extradisk", "port")
+
+
+def _facts(product: dict, service: dict) -> dict:
+    out = {k: _text(product.get(k), 128) for k in _FACT_TEXT}
+    out |= {k: _number(product.get(k)) for k in _FACT_NUMBERS}
+    out = {k: v for k, v in out.items() if v}
+    if out.get("port", 0) > 65535:
+        del out["port"]
+    if (expires := _number(service.get("expire_at"))):
+        out["expires"] = expires
+    if service.get("autorenew") is not None:
+        out["autorenew"] = _number(service["autorenew"]) > 0
+    return out
+
+
 def server_row(service: dict, data, ip_data) -> dict:
     """One server, from the three answers about it."""
     product = _part(data, "product")
     mac = str(product.get("mac") or "").strip().lower()
     hostname = _text(product.get("customhostname")) or _text(product.get("hostname"))
     hostname = "" if hostname.startswith("#") else hostname
+    city, center = _location(product.get("location"))
     label = "vserver" if service["kind"] == "kvm" else "dedicated"
     expired = bool(service["expires"]) and service["expires"] < time.time()
     status = _text(product.get("status"), 16).casefold()
     return {
         **service, "hostname": hostname,
         "name": service["name"] or hostname or f"{label}-{service['id'][:8]}",
+        "facts": _facts(product, _part(data, "service")),
         "cores": _number(product.get("cores")),
         "memory_mb": _number(product.get("memory")), "disk_mb": _number(product.get("disk")),
         "mac": mac if _MAC.fullmatch(mac) else "",
         "status": "expired" if expired and status != "running" else status,
-        "packet": _text(product.get("packet"), 64), **addresses(ip_data),
+        "packet": _text(product.get("packet"), 64), "city": city, "center": center,
+        "at_cluster": _text(product.get("cluster"), 128),
+        "at_host": _text(product.get("node"), 128),
+        **addresses(ip_data),
     }
 
 
@@ -373,18 +405,24 @@ class DatalixClient:
                 "city": _text(data.get("city"), 128), "center": _text(data.get("locationname"), 128)}
         return self._places[kind, packet]
 
-    def read(self, chosen) -> tuple[list[dict], list[dict]]:
+    def read(self, chosen, progress=None) -> tuple[list[dict], list[dict]]:
         """``(every service, the servers among those chosen)``. All of it, or
-        an error. Nothing is asked about a service that is not chosen."""
+        an error. Nothing is asked about a service that is not chosen.
+        ``progress`` is told how many of them are read."""
         listed, servers = self.services(), []
-        for service in listed:
-            if service["id"] not in chosen or not service["kind"] or service["waiting"]:
-                continue
+        wanted = [s for s in listed
+                  if s["id"] in chosen and s["kind"] and not s["waiting"]]
+        for service in wanted:
+            if progress is not None:
+                progress(len(servers) + 1, len(wanted))
             try:
                 row = server_row(service, self.get(SERVICE, service["id"]),
                                  self.get(IPS, service["id"]))
             except VirtAPIError as exc:
                 name = service["name"] or service["id"]
                 raise VirtAPIError(f"{name}: {exc} Nothing was changed.") from None
-            servers.append({**row, **self.place(row["kind"], row["packet"])})
+            if not row["city"]:  # the package says where it is sold
+                row.update({k: v for k, v in self.place(
+                    row["kind"], row["packet"]).items() if v})
+            servers.append(row)
         return listed, servers

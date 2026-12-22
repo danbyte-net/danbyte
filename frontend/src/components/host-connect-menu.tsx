@@ -177,12 +177,16 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
   // The recorded address, else the name (resolved by the OS handler).
   const host = target.address || target.name
   const protocols = protocolsQ.data?.results ?? []
+  const portOf = (proto: ConnectProtocol) =>
+    isSshTemplate(proto.url_template)
+      ? (target.sshPort ?? proto.default_port)
+      : proto.default_port
 
   const launch = (proto: ConnectProtocol) => {
     const url = buildUrl(proto.url_template, {
       host,
       name: target.name,
-      port: proto.default_port,
+      port: portOf(proto),
       username,
     })
     // OS-scheme handoff: an ssh:// / rdp:// URL can't be a TanStack `Link` (it
@@ -265,7 +269,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
               const url = buildUrl(proto.url_template, {
                 host,
                 name: target.name,
-                port: proto.default_port,
+                port: portOf(proto),
                 username,
               })
               return (
@@ -296,7 +300,7 @@ export function HostConnectMenu({ host: target }: { host: ConnectHost }) {
                       <DropdownMenuItem
                         onSelect={() =>
                           void copyWithToast(
-                            sshCommand(host, proto.default_port, username),
+                            sshCommand(host, portOf(proto), username),
                             "Copied SSH command to the clipboard"
                           )
                         }
