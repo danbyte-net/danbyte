@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { Prefix } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { ipToBigInt, parseCidr } from "@/lib/prefix-tree"
@@ -120,9 +121,7 @@ export function PrefixRenumberDialog({
         return
       }
       toast.success(`Renumbered ${data.prefix.cidr} to ${data.new_prefix}`)
-      qc.invalidateQueries({ queryKey: ["prefix"] })
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc)
       setConfirming(false)
       onOpenChange(false)
     },

@@ -5,15 +5,6 @@ import type { PrefixRoleMini, PrefixRolePickerRow } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { FormStatusSelect } from "@/components/forms"
 
-/** Query keys a prefix-role change refreshes. */
-export const PREFIX_ROLE_KEYS = [
-  ["prefix-roles"],
-  ["prefix-roles-picker"],
-  ["prefixes"],
-  ["site-plan"],
-  ["sites", "overview"],
-] as const
-
 /** The roles a prefix at `siteId` may carry: global ones and the site's own
  * local ones (no site: global only). */
 export function usePrefixRoleOptions(

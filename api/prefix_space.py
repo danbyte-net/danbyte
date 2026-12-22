@@ -62,10 +62,16 @@ def parse_network(raw, field_name: str = "scope"):
     text = str(raw or "").strip()
     if "/" not in text:
         raise SpaceError("A prefix with its length, e.g. 10.20.0.0/19.", field_name=field_name)
+    _no_zone(text, field_name)
     try:
         return ipaddress.ip_network(text, strict=True)
     except ValueError as exc:
         raise SpaceError(f"Not a valid prefix: {exc}.", field_name=field_name) from None
+
+
+def _no_zone(text: str, field_name: str) -> None:
+    if "%" in text:
+        raise SpaceError("A prefix takes no zone id (%…).", field_name=field_name)
 
 
 def parse_space(raw, field_name: str = "space") -> list:
@@ -74,6 +80,7 @@ def parse_space(raw, field_name: str = "space") -> list:
     text = str(raw or "").strip()
     if "-" not in text and "\u2013" not in text:
         return [parse_network(text, field_name)]
+    _no_zone(text, field_name)
     parts = [p.strip() for p in text.replace("\u2013", "-").split("-")]
     try:
         first, last = (ipaddress.ip_address(p) for p in parts)

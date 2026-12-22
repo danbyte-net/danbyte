@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner"
 
 import { ApiError, api, firstErrorText } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { Status, VRFOption } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import {
@@ -17,10 +18,7 @@ import {
   FormText,
   useFieldErrors,
 } from "@/components/forms"
-import {
-  PREFIX_ROLE_KEYS,
-  PrefixRoleSelect,
-} from "@/components/prefix-role-select"
+import { PrefixRoleSelect } from "@/components/prefix-role-select"
 import {
   Dialog,
   DialogContent,
@@ -122,14 +120,7 @@ export function SiteAddSpaceDialog({
           ? `Created ${res.created[0].cidr}`
           : `Created ${res.created.length} prefixes`
       )
-      for (const queryKey of [
-        ["site-plan", siteId],
-        ["site-prefixes", siteId],
-        ["site", siteId],
-        ["prefix-space-map"],
-        ...PREFIX_ROLE_KEYS,
-      ])
-        qc.invalidateQueries({ queryKey: [...queryKey] })
+      refreshPrefixes(qc)
       onClose()
     },
     onError: (err) => {

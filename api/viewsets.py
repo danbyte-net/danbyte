@@ -1424,14 +1424,13 @@ class PrefixViewSet(
         """A manual create takes the allocation lock (lock_holders) on the
         prefixes holding the new CIDR before it is validated, so it cannot
         race allocate, plan or another create into the same block."""
-        import ipaddress
         import uuid
 
-        from .prefix_space_views import lock_holders
+        from .prefix_space_views import lock_holders, parse_cidr
 
         body = request.data if isinstance(request.data, dict) else {}
+        net = parse_cidr(body.get("cidr"))
         try:
-            net = ipaddress.ip_network(str(body.get("cidr") or "").strip(), strict=False)
             raw_vrf = body.get("vrf_id")
             vrf_id = uuid.UUID(str(raw_vrf)) if raw_vrf else None
         except (TypeError, ValueError):
@@ -1514,8 +1513,6 @@ class PrefixViewSet(
         # that overlaps NOTHING - a "dark"/non-routed subnet (e.g. a private
         # 192.168.x). What it must never do is overlap a prefix belonging to
         # the shared (site-less) space or another site.
-        import ipaddress
-
         from auth_api import rbac
 
         user = getattr(self.request, "user", None)
@@ -1529,24 +1526,21 @@ class PrefixViewSet(
         p = Prefix.objects.filter(pk=pk).first() if pk else None
         if p is None:
             return
-        try:
-            net = ipaddress.ip_network(p.cidr, strict=False)
-        except ValueError:
-            return  # serializer validation owns malformed CIDRs
-        others = (
+        from django.db.models import BooleanField
+        from django.db.models.expressions import RawSQL
+
+        # Carving inside our own sites' space is allowed.
+        other = (
             Prefix.objects.filter(tenant=tenant, vrf_id=p.vrf_id)
+            .filter(Q(site__isnull=True) | ~Q(site_id__in=sites))
             .exclude(pk=p.pk)
-            .values_list("cidr", "site_id")
+            .annotate(_over=RawSQL('"api_prefix"."cidr"::inet && %s::inet', (p.cidr,),
+                                   output_field=BooleanField()))
+            .filter(_over=True)
+            .values_list("cidr", "site_id").first()
         )
-        for cidr, other_site in others:
-            try:
-                on = ipaddress.ip_network(cidr, strict=False)
-            except (ValueError, TypeError):
-                continue
-            if net.version != on.version or not net.overlaps(on):
-                continue
-            if other_site in sites:
-                continue  # carving inside our own site's space → allowed
+        if other:
+            cidr, other_site = other
             where = "another site" if other_site else "the shared space"
             raise PermissionDenied(
                 f"Site-scoped access: {p.cidr} overlaps {cidr}, which belongs "
@@ -1748,6 +1742,7 @@ class PrefixViewSet(
         from auth_api import rbac
 
         from . import prefix_space as fs
+        from .address_plan import is_reserved
 
         child_nets = []
         hidden_nets = set()
@@ -1755,6 +1750,7 @@ class PrefixViewSet(
         # The role and description of the visible prefixes that carry a role.
         labelled: dict[str, dict] = {}
         label_nets: dict = {}
+        roles: dict[str, dict] = {}
         context = None
         zoomed = map_net != net
         # Every prefix inside this one takes space, as in the list's free
@@ -1767,8 +1763,9 @@ class PrefixViewSet(
             rbac.restrict_queryset(inside, request.user, prefix.tenant, "prefix", "view")
             .values_list("pk", flat=True)
         )
-        for sib in inside.select_related("role").only(
+        for sib in inside.select_related("role", "status").only(
             "id", "cidr", "description", "role__id", "role__name", "role__color",
+            "status__slug",
         ):
             sn = sib.network
             if sn is None:
@@ -1787,9 +1784,11 @@ class PrefixViewSet(
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
                         if sib.role_id:
-                            label_nets[sn] = str(sib.id)
+                            role_id = str(sib.role_id)
+                            label_nets[sn] = (str(sib.id), role_id)
+                            roles[role_id] = _role_mini(sib.role)
                             labelled[str(sib.id)] = {
-                                "cidr": str(sn), "role": _role_mini(sib.role),
+                                "cidr": str(sn), "role": role_id,
                                 "description": sib.description,
                             }
                     else:
@@ -1798,7 +1797,7 @@ class PrefixViewSet(
                     context is None or sn.prefixlen > context[0]
                 ):
                     context = (sn.prefixlen, str(sib.id), str(sn),
-                               _role_mini(sib.role) if sib.role_id else None)
+                               _role_mini(sib.role) if sib.role_id else None, sib.status)
             except (TypeError, ValueError):
                 continue
         # The depth preference trims the overview. Once a zoom has gone past
@@ -1829,8 +1828,11 @@ class PrefixViewSet(
                 {"id": context[1], "cidr": context[2], "role": context[3]}
                 if context else None
             ),
-            # The labelled prefixes by id, what each is for and what is in it:
-            # the bands of the aligned layout and what the cells refer to.
+            # The view's free space is in a Reserved prefix: held for later.
+            "reserved": is_reserved(context[4] if context else prefix.status),
+            # The roles the map refers to by id, and the largest labelled
+            # prefixes: what each is for and what is in it.
+            "roles": roles,
             "labels": {k: {**labelled[k], **v} for k, v in facts.items()},
             "labels_more": len(labelled) - len(facts),
             **_details(),

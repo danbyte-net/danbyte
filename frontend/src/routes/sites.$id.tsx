@@ -53,7 +53,6 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { ContactsPanel } from "@/components/contacts-panel"
 import { SiteRoleDialog } from "@/components/site-role-dialog"
 import { SiteAddSpaceDialog } from "@/components/site-add-space-dialog"
-import { SiteAddressMap } from "@/components/site-address-map"
 import { SiteAssignPrefixDialog } from "@/components/site-assign-prefix-dialog"
 import { SiteAddressPlan } from "@/components/site-address-plan"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -527,12 +526,12 @@ function SitePrefixesTable({
   const [assigning, setAssigning] = useState(false)
   const [adding, setAdding] = useState(false)
   // List, or the site's address plan (its blocks and what they are for).
-  // The map draws the same plan on one scale.
-  const [view, setView] = useUrlTab<"list" | "plan" | "map">("list", "view", [
+  const [view, setView] = useUrlTab<"list" | "plan">(
     "list",
-    "plan",
-    "map",
-  ])
+    "view",
+    ["list", "plan"],
+    { map: "plan" }
+  )
   const q = useQuery({
     enabled: view === "list",
     queryKey: ["site-prefixes", siteId],
@@ -553,7 +552,6 @@ function SitePrefixesTable({
           items={[
             { value: "list", label: "List" },
             { value: "plan", label: "Plan" },
-            { value: "map", label: "Map" },
           ]}
           value={view}
           onValueChange={setView}
@@ -584,8 +582,6 @@ function SitePrefixesTable({
       </div>
       {view === "plan" ? (
         <SiteAddressPlan siteId={siteId} />
-      ) : view === "map" ? (
-        <SiteAddressMap siteId={siteId} />
       ) : q.isError ? (
         <QueryError error={q.error} />
       ) : q.isLoading ? (

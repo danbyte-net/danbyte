@@ -11,6 +11,7 @@ import {
   type TagOption,
   type VRFOption,
 } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { apiAll } from "@/lib/api-all"
 import { usePrefixRoleOptions } from "@/components/prefix-role-select"
 import { VlanPicker } from "@/components/vlan-picker"
@@ -102,9 +103,7 @@ function BulkEditPrefixesPage() {
       toast.success(
         `Updated ${res.updated} prefix${res.updated === 1 ? "" : "es"}.`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
-      qc.invalidateQueries({ queryKey: ["prefix-roles"] })
+      refreshPrefixes(qc)
       back()
     },
     onError: (err) => apiErrorToast(err),

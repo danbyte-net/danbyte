@@ -6,6 +6,7 @@ import { Pencil, Play, ScanSearch, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, type Prefix } from "@/lib/api"
+import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -126,7 +127,7 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
       toast.success(
         `Auto-discovery ${next ? "enabled" : "disabled"} on ${selected.length} prefix${selected.length === 1 ? "" : "es"}.`
       )
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
+      refreshPrefixes(qc)
     },
     onError: (err) => apiErrorToast(err),
   })
@@ -291,8 +292,7 @@ function BulkDeleteConfirm({
       onOpenChange(false)
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["prefixes"] })
-      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
+      refreshPrefixes(qc, { gone: true })
     },
   })
 

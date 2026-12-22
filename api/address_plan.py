@@ -2,13 +2,11 @@
 
 ``GET /api/prefixes/site-plan/?site=<id>`` answers the site page's Plan view
 (docs/features/prefix-crud.md#address-plan): the site's top-level blocks - prefixes
-at the site that no other prefix of the site holds - each with its direct
-children, the unsplit space between them as gap rows, and per row its role,
-how full it is and the largest free block.
+at the site that no other prefix of the site holds - each with what is inside
+it two levels deep, the unsplit space as gap rows, and per row its role, how
+full it is and the largest free block.
 
-The site map (docs/features/prefix-crud.md#site-map) draws the same answer:
-``groups`` joins the blocks that touch, ``nested`` names the labels below a
-block's children, ``totals`` adds the whole site up.
+``groups`` joins the blocks that touch, ``totals`` adds the whole site up.
 
 The Sites overview's Address space column (:func:`address_space_by_site`)
 reads the same blocks for every site from one query.
@@ -35,18 +33,21 @@ from . import prefix_space as fs
 
 #: Top-level blocks one site lists at most; the rest are counted.
 MAX_BLOCKS = 100
-#: Gap rows one block lists at most; the rest are counted.
-MAX_GAPS = 32
-#: Children one block lists at most; the rest are counted.
+#: Free stretches one block lists at most, each as its aligned gap rows; the
+#: rest are counted. Apart from the prefixes, so neither crowds out the other.
+MAX_GAPS = 128
+#: Rows one block lists at most, both levels; the rest are counted.
 MAX_CHILDREN = 512
-#: Children all the blocks of one site list together at most.
+#: Rows all the blocks of one site list together at most.
 MAX_ROWS = 1024
-#: Labelled prefixes below the children one site lists at most.
-MAX_NESTED = 128
 #: The built-in status that holds a block for later. Statuses are matched by
 #: slug, as ``container`` is (prefix_space.is_container): the name is the
 #: tenant's to change.
 RESERVED = "reserved"
+
+
+def is_reserved(status) -> bool:
+    return bool(status and status.slug == RESERVED)
 
 
 def _net(cidr):
@@ -152,7 +153,6 @@ class SitePlan:
 
         self.role_data = PrefixRoleMiniSerializer
         self.held = defaultdict(list)  # (vrf, version) -> reserved networks
-        self.count = defaultdict(int)  # visible prefixes inside a prefix
         # Plain rows first: only what is listed is read in full, and only for
         # that are spaces, address counts and permissions worked out.
         nets, vrf_of, vrf_names, items = {}, {}, {}, []
@@ -177,34 +177,32 @@ class SitePlan:
         is_block = set(shown)
         holder = nest([(pk, vrf_of[pk], nets[pk]) for pk in shown]
                       + [r[:3] for r in inside if r[0] not in is_block])
-        by_parent, marked = defaultdict(list), []
-        for pk, vrf_id, net, role_id, reserved in inside:
+        by_parent = defaultdict(list)
+        for pk, vrf_id, net, reserved in inside:
             nets[pk] = net
             if reserved:
                 self.held[(vrf_id, net.version)].append(net)
-            up = holder.get(pk)
-            if up is None:
-                continue
-            by_parent[up].append(pk)
-            if up not in is_block and (role_id or reserved):
-                marked.append(pk)
-            while up is not None:
-                self.count[up] += 1
-                up = holder.get(up)
+            if holder.get(pk) is not None:
+                by_parent[holder[pk]].append(pk)
         for held in self.held.values():
             held.sort(key=_bounds)
-        kids, left = {}, MAX_ROWS
-        for pk in shown:
-            found = sorted(by_parent.get(pk, []), key=lambda k: int(nets[k].network_address))
-            kids[pk] = found[:min(MAX_CHILDREN, left)]
-            left -= len(kids[pk])
-        # The labels below the children, largest first.
-        marked.sort(key=lambda k: (nets[k].prefixlen, int(nets[k].network_address)))
-        below = marked[:min(MAX_NESTED, left)]
+        for found in by_parent.values():
+            found.sort(key=lambda k: _bounds(nets[k]))
+        # Every block's children first, then theirs with what is left.
+        kids, more, left = {}, defaultdict(int), MAX_ROWS
+        for depth in (1, 2):
+            for pk in shown:
+                have = kids.setdefault(pk, [])
+                found = (by_parent.get(pk, []) if depth == 1 else
+                         [k for up, _d in have for k in by_parent.get(up, [])])
+                room = min(MAX_CHILDREN - len(have), left)
+                have += [(k, depth) for k in found[:room]]
+                more[pk] += len(found) - len(found[:room])
+                left -= len(found[:room])
 
         rows = {p.pk: p for p in (
             self.visible.filter(
-                pk__in=shown + [k for v in kids.values() for k in v] + below)
+                pk__in=shown + [k for v in kids.values() for k, _d in v])
             .select_related("role", "vlan", "vrf", "status", "site")
             .prefetch_related(None)
         )}
@@ -212,45 +210,44 @@ class SitePlan:
         spaces = fs.load_spaces(self.tenant.pk, listed)
         ip_n = self._ip_counts(listed)
         may = self._permissions(listed)
-        nested = defaultdict(list)
-        for pk in below:
-            up = holder[pk]
-            while up not in is_block:
-                up = holder[up]
-            nested[up].append(pk)
 
         def row(pk):
             return self._row(rows[pk], nets[pk], spaces, ip_n, may, pk in by_parent)
 
-        out = []
+        out, free = [], {}
         for pk in shown:
             if pk not in rows:
                 continue  # deleted since the first read
             block = row(pk)
-            children = [row(k) for k in kids[pk] if k in rows]
+            children = [{**row(k), "depth": d} for k, d in kids[pk] if k in rows]
             space = spaces.get(pk)
             # A host prefix has nothing to split.
-            gaps = (_free_blocks(space)
+            gaps = (_free(space)
                     if space is not None and space.root_len < space.width
                     and not block["reserved"] else [])
+            # An unsplit block with addresses on it is in use, not free.
+            free[pk] = (sum(e - s + 1 for s, e in gaps)
+                        if space is not None and (space.occupied or block["empty"]) else 0)
             children += [{
                 "kind": "gap",
                 "cidr": fs.cidr_of(a, ln, space.version),
                 "prefixlen": ln,
                 "family": space.version,
                 "whole": ln == space.root_len,
-            } for a, ln in gaps[:MAX_GAPS]]
-            children.sort(key=lambda r: int(_net(r["cidr"]).network_address))
+                "depth": 1,
+            } for s, e in gaps[:MAX_GAPS]
+                for a, ln in fs.aligned_blocks(s, e, space.width)]
+            children.sort(key=lambda r: (int(_net(r["cidr"]).network_address), r["depth"]))
             block["children"] = children
-            block["children_more"] = len(by_parent.get(pk, [])) - len(kids[pk])
+            block["children_more"] = more[pk]
             block["gaps_more"] = max(0, len(gaps) - MAX_GAPS)
-            block["nested"] = [row(k) for k in nested[pk] if k in rows]
             out.append(block)
         return {
             "site": {"id": str(self.site.pk), "name": self.site.name},
             "blocks": out,
             "blocks_more": len(top) - len(shown),
-            "groups": _groups([pk for pk in shown if pk in rows], vrf_of, nets, vrf_names),
+            "groups": _groups([pk for pk in shown if pk in rows], vrf_of, nets, vrf_names,
+                              free),
             **self._totals(items, [(pk, vrf_of[pk], nets[pk]) for pk in top], shown,
                            spaces, ip_n),
         }
@@ -263,8 +260,11 @@ class SitePlan:
         if not items:
             return {"unlabelled": False, "totals": [], "roles": []}
         summary = _summary(items, _roles({r[3] for r in items if r[3]}))
-        holds = [r for r in items if r[4]]
-        held = {r[0] for r in holds}
+        held, own = set(), defaultdict(list)
+        for pk, vrf_id, net, _role, reserved in sorted(items, key=lambda r: _bounds(r[2])):
+            if reserved:
+                held.add(pk)
+                own[(vrf_id, net.version)].append(net)
         occupied, busy = {}, {pk for pk, n in ip_n.items() if n}
         if len(tops) > len(shown):
             occupied = self._occupied(tops)
@@ -277,11 +277,8 @@ class SitePlan:
                 continue
             space = spaces.get(pk) or occupied_space(net, occupied.get((vrf_id, net.version)))
             room = sum(e - s + 1 for s, e in _free(space))
-            hold = self._held_in(vrf_id, net)
-            if pk not in spaces:  # past the listed blocks: the site's own rows
-                hold = sum(e - s + 1 for s, e in _merge(
-                    r[2] for r in holds if r[1] == vrf_id
-                    and r[2].version == net.version and r[2] != net and r[2].subnet_of(net)))
+            # Past the listed blocks: the site's own reserved rows.
+            hold = _held_in(self.held if pk in spaces else own, vrf_id, net)
             reserved[net.version] += hold
             size[net.version] += whole - hold
             split[net.version] += max(0, whole - room - hold)
@@ -319,24 +316,9 @@ class SitePlan:
         return set(IPAddress.objects.filter(prefix_id__in=pks).order_by()
                    .values_list("prefix_id", flat=True).distinct())
 
-    def _held_in(self, vrf_id, net) -> int:
-        """Addresses the visible reserved prefixes strictly inside ``net``
-        hold."""
-        held = self.held.get((vrf_id, net.version))
-        if not held:
-            return 0
-        first, last = _bounds(net)
-        found = []
-        for n in held[bisect_left(held, first, key=lambda h: _bounds(h)[0]):]:
-            if int(n.network_address) > last:
-                break
-            if n.prefixlen > net.prefixlen:
-                found.append(n)
-        return sum(e - s + 1 for s, e in _merge(found))
-
     def _inside(self, blocks) -> list[tuple]:
-        """``(pk, vrf_id, net, role id, reserved)`` of the visible prefixes
-        strictly inside the ``(vrf_id, net)`` blocks, in their VRFs."""
+        """``(pk, vrf_id, net, reserved)`` of the visible prefixes strictly
+        inside the ``(vrf_id, net)`` blocks, in their VRFs."""
         if not blocks:
             return []
         cidrs = sorted({str(n) for _v, n in blocks})
@@ -345,10 +327,10 @@ class SitePlan:
             .annotate(_ap_in=RawSQL('"api_prefix"."cidr"::inet << ANY(%s::inet[])', (cidrs,),
                                     output_field=BooleanField()))
             .filter(_ap_in=True)
-            .values_list("pk", "vrf_id", "cidr", "role_id", "status__slug")
+            .values_list("pk", "vrf_id", "cidr", "status__slug")
         )
-        return [(pk, vrf_id, n, role_id, status == RESERVED)
-                for pk, vrf_id, cidr, role_id, status in qs
+        return [(pk, vrf_id, n, status == RESERVED)
+                for pk, vrf_id, cidr, status in qs
                 if (n := _net(cidr)) is not None]
 
     def _ip_counts(self, rows) -> dict:
@@ -398,18 +380,18 @@ class SitePlan:
         return out
 
     def _row(self, p, net, spaces, ip_n, may, has_children) -> dict:
-        from .views import _space_map_spans
-
         space = spaces.get(p.pk)
-        reserved = bool(p.status_id and p.status.slug == RESERVED)
+        reserved = is_reserved(p.status)
+        empty = not ip_n.get(p.pk) and not (space is not None and space.occupied)
         used = by = largest = None
         if reserved:
             by = "reserved"
-        elif space is not None and (has_children or space.occupied):
+        elif space is not None and (has_children or space.occupied or (
+                empty and net.prefixlen < net.max_prefixlen)):
             largest = min((ln for _a, ln in _free_blocks(space)), default=None)
             largest = f"/{largest}" if largest is not None else None
         if has_children and space is not None and not reserved:
-            hold = self._held_in(p.vrf_id, net)
+            hold = _held_in(self.held, p.vrf_id, net)
             whole = space.hi - space.lo + 1 - hold
             free = sum(e - s + 1 for s, e in _free(space))
             used = round(100 * max(0, whole - free) / whole, 1) if whole else None
@@ -418,9 +400,8 @@ class SitePlan:
             pct = p.utilisation_with(ip_n.get(p.pk, 0))
             if pct is not None:
                 used, by = pct, "addresses"
-        taken = []
-        if space is not None and space.occupied:
-            taken = _space_map_spans(_outermost(space.occupied), space.lo, space.hi - space.lo + 1)
+            elif empty:
+                used, by = 0, "prefixes"
         can = may.get(p.pk, {"change": False, "add_child": False})
         return {
             "kind": "prefix",
@@ -441,11 +422,8 @@ class SitePlan:
             "used_pct": used,
             "used_by": None if reserved else by,
             "reserved": reserved,
-            # What is in it: the prefixes the reader may view, whether nothing
-            # is, and where the taken stretches sit ([start, end, share]).
-            "prefixes": self.count.get(p.pk, 0),
-            "empty": not taken and not ip_n.get(p.pk),
-            "spans": taken,
+            # Nothing at all is in it, seen or not.
+            "empty": empty,
             "largest_free": largest,
             "permissions": {
                 "change": can["change"],
@@ -453,6 +431,22 @@ class SitePlan:
                               and net.prefixlen < net.max_prefixlen),
             },
         }
+
+
+def _held_in(held_by, vrf_id, net) -> int:
+    """Addresses the reserved prefixes strictly inside ``net`` hold.
+    ``held_by`` is ``{(vrf id, version): networks in address order}``."""
+    held = held_by.get((vrf_id, net.version))
+    if not held:
+        return 0
+    first, last = _bounds(net)
+    found = []
+    for n in held[bisect_left(held, first, key=lambda h: _bounds(h)[0]):]:
+        if int(n.network_address) > last:
+            break
+        if n.prefixlen > net.prefixlen:
+            found.append(n)
+    return sum(e - s + 1 for s, e in _merge(found))
 
 
 def occupied_space(net, bounds) -> fs.Space:
@@ -469,7 +463,7 @@ def occupied_space(net, bounds) -> fs.Space:
                     root_len=net.prefixlen, occupied=found)
 
 
-def _groups(blocks, vrf_of, nets, vrf_names) -> list[dict]:
+def _groups(blocks, vrf_of, nets, vrf_names, free) -> list[dict]:
     """Runs of ``blocks`` (in address order) that touch, in one VRF."""
     out, last = [], None
     for pk in blocks:
@@ -484,14 +478,18 @@ def _groups(blocks, vrf_of, nets, vrf_names) -> list[dict]:
                 "first": str(net.network_address),
                 "blocks": [],
                 "_size": 0,
+                "_free": 0,
             })
         group = out[-1]
         group["last"] = str(net.broadcast_address)
         group["blocks"].append(str(pk))
         group["_size"] += net.num_addresses
+        group["_free"] += free[pk]
         last = (key, end)
     for group in out:
-        group["size"] = size_label(group.pop("_size"), 32 if group["family"] == 4 else 128)
+        width = 32 if group["family"] == 4 else 128
+        group["size"] = size_label(group.pop("_size"), width)
+        group["free"] = size_label(group.pop("_free"), width)
     return out
 
 

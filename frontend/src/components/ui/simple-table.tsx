@@ -40,6 +40,7 @@ export function SimpleTable<T>({
   getRowKey,
   empty = "No results.",
   renderExpanded,
+  rowProps,
 }: {
   columns: SimpleColumn<T>[]
   data: T[]
@@ -48,6 +49,8 @@ export function SimpleTable<T>({
   /** Rows open: a chevron column appears, and the row's own content is
    * rendered under it when opened. One row open at a time. */
   renderExpanded?: (row: T, index: number) => React.ReactNode
+  /** Extra attributes of a row, e.g. a `data-` key. */
+  rowProps?: (row: T) => Record<`data-${string}`, string>
 }) {
   const [open, setOpen] = React.useState<React.Key | null>(null)
   const span = columns.length + (renderExpanded ? 1 : 0)
@@ -80,7 +83,12 @@ export function SimpleTable<T>({
               return (
                 <React.Fragment key={key}>
                   <TableRow
-                    className={renderExpanded ? "cursor-pointer" : undefined}
+                    {...rowProps?.(row)}
+                    className={cn(
+                      renderExpanded && "cursor-pointer",
+                      // Marked from outside, e.g. by the bar above a table.
+                      "data-hot:bg-muted/50"
+                    )}
                     onClick={
                       renderExpanded
                         ? () => setOpen(isOpen ? null : key)

@@ -1745,6 +1745,8 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
                 "Include a prefix length in CIDR notation, "
                 "e.g. 10.0.10.0/24 or 2001:db8:1::/64."
             )
+        if "%" in raw:
+            raise serializers.ValidationError("A prefix takes no zone id (%…).")
         try:
             net = ipaddress.ip_network(raw, strict=True)
         except ValueError as exc:
@@ -1895,15 +1897,14 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
     def validate(self, attrs):
         """Pre-save IPAM checks so a bad CIDR is a clean 400, never a DB 500.
 
-        1. Exact duplicate `(tenant, vrf, cidr)` - the DB unique constraint
-           would otherwise raise an uncaught IntegrityError.
-        2. When the VRF has `enforce_unique` on, a *partial* overlap - two
-           prefixes where neither contains the other (a real collision, not the
-           normal /16 ⊃ /24 nesting). Gated on the flag so existing hierarchies
-           aren't retroactively rejected.
+        An exact duplicate `(tenant, vrf, cidr)`: the DB unique constraint
+        would otherwise raise an uncaught IntegrityError.
         """
         attrs = super().validate(attrs)
         import ipaddress
+
+        from django.db.models import BooleanField
+        from django.db.models.expressions import RawSQL
 
         if self.instance is not None and "cidr" in attrs:
             self._refuse_stranding(attrs["cidr"])
@@ -1928,27 +1929,23 @@ class PrefixSerializer(DocumentCountSerializerMixin, StatusSerializerMixin, Obje
         except (ValueError, TypeError):
             raise serializers.ValidationError({"cidr": f"'{cidr}' is not a valid network."})
 
-        siblings = Prefix.objects.filter(tenant=tenant, vrf=vrf)
+        # The same network however it is stored (an old row can hold host
+        # bits): each contains the other. Two networks nest or are apart, so
+        # nothing else can collide, with ``enforce_unique`` or without.
+        siblings = Prefix.objects.filter(tenant=tenant, vrf=vrf).annotate(
+            _same=RawSQL(
+                '"api_prefix"."cidr"::inet >>= %s::inet '
+                'AND "api_prefix"."cidr"::inet <<= %s::inet',
+                (str(net), str(net)), output_field=BooleanField(),
+            )
+        ).filter(_same=True)
         if self.instance is not None:
             siblings = siblings.exclude(pk=self.instance.pk)
-
-        vrf_label = vrf.name if vrf else "the Global VRF"
-        enforce = vrf.enforce_unique if vrf else False
-        for other in siblings.only("cidr"):
-            on = other.network
-            if on is None:
-                continue
-            if on == net:
-                raise serializers.ValidationError(
-                    {"cidr": f"{cidr} already exists in {vrf_label}."}
-                )
-            if enforce and net.version == on.version and net.overlaps(on):
-                # A real collision only if neither contains the other.
-                if not (net.subnet_of(on) or on.subnet_of(net)):
-                    raise serializers.ValidationError(
-                        {"cidr": f"{cidr} overlaps {other.cidr} in {vrf_label} "
-                                 "(this VRF rejects overlapping prefixes)."}
-                    )
+        if siblings.exists():
+            vrf_label = vrf.name if vrf else "the Global VRF"
+            raise serializers.ValidationError(
+                {"cidr": f"{cidr} already exists in {vrf_label}."}
+            )
         return attrs
 
     def _check_role(self, attrs):

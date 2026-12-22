@@ -688,7 +688,9 @@ site-limited caller is refused (`403`) on the preview too.
 prefixes; more than 32 is a `400`. `site_id` is required. It answers `cidrs`,
 `first`, `last`, `size` and `created`. `dry_run` defaults to `true`; `false`
 creates every prefix with the other fields, all or none, each through the
-normal create and logged with the cause *Added as address space*. It needs
+normal create and logged with the cause *Added as address space*. None gets a gateway
+address. The preview is that create rolled back, so it refuses what the create
+would. It needs
 `add` on prefixes. A prefix that exists is a `400` on `space`; a site, or an
 overlap, outside a site-limited caller's sites is a `403`, on the preview too.
 
