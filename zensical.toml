@@ -176,6 +176,7 @@ nav = [
     { "VMware vCenter sync" = "features/virt-vcenter.md" },
     { "VMware Cloud Director sync" = "features/virt-vcloud.md" },
     { "ServiceNow"        = "features/servicenow.md" },
+    { "Catalyst Center"   = "features/catalyst-center.md" },
     { "Oxidized config backups" = "features/oxidized.md" },
     { "Stored device configs" = "features/stored-configs.md" },
   ] },

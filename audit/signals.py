@@ -83,6 +83,8 @@ _SUMMARISED_JSON_FIELDS: dict[str, frozenset[str]] = {
     "api.racktype": frozenset({"pack_state"}),
     # What a rule pack gave the rule (compliance.packs).
     "compliance.compliancerule": frozenset({"pack_state"}),
+    # The call log behind the diagnostics file, and where a run stands.
+    "integrations.catalystconnection": frozenset({"diagnostics", "progress"}),
 }
 
 

@@ -150,10 +150,11 @@ Every software version records its **source**:
 | SNMP | The SNMP facts poll, read from `sysDescr` |
 | Virtualization | A hypervisor sync - the [vCenter sync](virt-vcenter.md) fills an ESXi host's version |
 | Oxidized | A configuration read from [Oxidized](oxidized.md#software-version) |
+| Catalyst Center | Reported by [Cisco Catalyst Center](catalyst-center.md) |
 | Discovery | A [package inventory](discovery-packages.md#the-running-version) read of the host's own release data (`/etc/os-release`, the Windows build) |
 
 The rule: **a manual or imported version is never overwritten** by an
-automatic source. SNMP, Oxidized, the virtualization sync and Discovery fill
+automatic source. SNMP, Oxidized, Catalyst Center, the virtualization sync and Discovery fill
 a blank version, or replace one an automatic source wrote, and stamp
 `software_version_seen_at` with when they set it. Clearing the field hands it
 back to them.
@@ -163,7 +164,7 @@ the release the OS itself states; SNMP and Oxidized parse a banner or a
 configuration, and a hypervisor reports what its guest agent claims. So a
 Discovery value replaces theirs - even a longer one (Debian's `13` over a
 guessed `13.1`) - and none of them replaces a Discovery value. Among SNMP,
-Oxidized and virtualization the **version read last wins**, with two
+Oxidized, Catalyst Center and virtualization the **version read last wins**, with two
 exceptions:
 
 - The same version read by another source changes nothing: the source and
@@ -231,11 +232,11 @@ nested `platform` / `effective_platform` of devices and VMs);
 `?software_target=on|off|unknown`; any other value is a 400.
 
 Version source (#451): `software_version_source` (read-only: `manual`,
-`snmp`, `virtualization`, `oxidized`, `import`, or `""` without a version)
+`snmp`, `virtualization`, `oxidized`, `catalyst`, `discovery`, `import`, or `""` without a version)
 on devices and VMs; writing `software_version` sets it to `manual`, or
 clears it with the version. `version_pattern` on `/api/platforms/` (a 400
 with a `version_pattern` error when invalid). Device and VM lists take
 `?software_version=<exact version>` and
-`?software_version_source=manual|snmp|virtualization|oxidized|import|none`.
+`?software_version_source=manual|snmp|virtualization|oxidized|catalyst|discovery|import|none`.
 The per-version counts are `GET /api/lifecycle/versions/` - see
 [Versions view](lifecycle-overview.md#versions-view).

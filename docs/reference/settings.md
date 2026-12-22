@@ -538,7 +538,7 @@ sandbox.
 
 User-configured outbound URLs - webhooks, notification channels, automation
 targets, device-type import URLs, virtualization sources (Proxmox, vCenter,
-Cloud Director), Windows server connections, ServiceNow connections, a public assistant provider, the
+Cloud Director), Windows server connections, ServiceNow and Catalyst Center connections, a public assistant provider, the
 [end-of-life data](../features/end-of-life-data.md) source, the
 [vulnerability data](../features/vulnerabilities.md#server-mode) services and
 mirrors (NVD, OSV, Microsoft's MSRC CVRF API, CISA KEV, FIRST EPSS), and
@@ -806,7 +806,7 @@ credential Danbyte keeps in its own database:
   and the local secret store (device credentials, CSR/ACME private keys,
   FHRP auth keys);
 - integrations: webhook signing secrets, automation-target tokens, NetBox
-  import tokens, Windows Server, virtualization-source and ServiceNow
+  import tokens, Windows Server, virtualization-source, ServiceNow and Catalyst Center
   credentials;
 - Zabbix, PRTG and Oxidized connection credentials, and PRTG credentials;
 - backup-target credentials;

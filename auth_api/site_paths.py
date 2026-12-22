@@ -168,6 +168,8 @@ SITE_PATHS: dict[str, str] = {
     "servicenowlink": "device__site",
     # A change to a device follows it; a new device, the site it would get.
     "servicenowchange": "device__site|site",
+    "catalystlink": "device__site",
+    "catalystchange": "device__site|site",
     "certificatebinding": "target_ip__site|target_ip__prefix__site",
     # A covered device's row follows the device (#421); the contract itself
     # is tenant-wide.
@@ -229,6 +231,8 @@ SITE_ROLE_EXCLUDED: frozenset[str] = frozenset({
     "virtchange",
     "servicenowlink",
     "servicenowchange",
+    "catalystlink",
+    "catalystchange",
     "certificatebinding",
 })
 
@@ -274,6 +278,7 @@ SITE_LIMIT_READ_ONLY: dict[str, str] = {
     "zabbixconnection": "integration configuration; holds the API token",
     "virtualizationsource": "integration configuration; holds credentials",
     "servicenowconnection": "integration configuration; holds credentials",
+    "catalystconnection": "integration configuration; holds credentials",
     "windowsserverconnection": "integration configuration; holds credentials",
     "webhook": "sends the tenant's changes to an outside URL",
     "modelpack": "installs device types for the whole tenant",

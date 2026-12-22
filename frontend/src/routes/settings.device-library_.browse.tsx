@@ -30,6 +30,9 @@ import { ModelPackInstallDialog } from "@/components/model-pack-install-dialog"
 type Tab = "packs" | "devices"
 
 export const Route = createFileRoute("/settings/device-library_/browse")({
+  // ?find=C9300-24P opens the Devices tab with that model searched for.
+  validateSearch: (s: Record<string, unknown>): { find?: string } =>
+    typeof s.find === "string" && s.find ? { find: s.find } : {},
   component: BrowseLibraryPage,
 })
 
@@ -42,7 +45,8 @@ function BrowseLibraryPage() {
   const qc = useQueryClient()
   const { canDo, isLoading: meLoading } = useMe()
   const canView = canDo("devicetype", "view")
-  const [tab, setTab] = useState<Tab>("packs")
+  const { find } = Route.useSearch()
+  const [tab, setTab] = useState<Tab>(find ? "devices" : "packs")
   const [dialog, setDialog] = useState(false)
   const [started, setStarted] = useState<ModelPackDetail | null>(null)
 
@@ -197,6 +201,7 @@ function BrowseLibraryPage() {
                   autoColumns={false}
                   searchable
                   searchPlaceholder="Search devices…"
+                  initialSearch={find}
                 />
               )}
             </div>

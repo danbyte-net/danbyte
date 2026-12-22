@@ -175,7 +175,7 @@ stack's auto-connect, an applied planned change, a blueprint).
 A site limit never writes the tenant itself or its tenant-wide
 configuration, even on a grant for every type (`*`): the tenant row (deleting
 it would take every other site with it), export templates, webhooks, model
-packs, and the PRTG, Zabbix, virtualization, Windows Server and ServiceNow
+packs, and the PRTG, Zabbix, virtualization, Windows Server, ServiceNow and Catalyst Center
 connections.
 The grant still reads them. Give those rights with a second grant that has no
 site limit.

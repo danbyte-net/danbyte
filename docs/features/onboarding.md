@@ -99,7 +99,7 @@ host, and whether **Offline** stops it:
 | The assistant's model | The configured provider | No: off until a provider is picked |
 
 Everything else Danbyte reaches is a host an operator configures: SMTP,
-LDAP, single sign-on, Zabbix, PRTG, Oxidized, ServiceNow, hypervisors, webhooks and
+LDAP, single sign-on, Zabbix, PRTG, Oxidized, ServiceNow, Catalyst Center, hypervisors, webhooks and
 notification channels, backup targets, Vault.
 
 ## Getting started {#getting-started}
@@ -137,7 +137,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
 | Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |
 | Choose how updates arrive | Deployment admins | Offline is on, automatic updates are on, or setup was completed. |
-| One per integration that is on | Tenant admins (the assistant's model: deployment admins) | Its connection exists: a Proxmox, vCenter or Cloud Director source; a Windows server for DHCP or DNS; a Zabbix, PRTG, Oxidized or ServiceNow connection; a discovery profile; an API token for agent access; a model provider for the chat. |
+| One per integration that is on | Tenant admins (the assistant's model: deployment admins) | Its connection exists: a Proxmox, vCenter or Cloud Director source; a Windows server for DHCP or DNS; a Zabbix, PRTG, Oxidized, ServiceNow or Catalyst Center connection; a discovery profile; an API token for agent access; a model provider for the chat. |
 
 Items tied to a **Use** choice - prefixes and discovery (IP address
 management, monitoring), racking devices (racks, floor plans), floor plans,
