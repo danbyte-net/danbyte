@@ -748,8 +748,10 @@ describe("the import setup", () => {
     expect(screen.getByText("Class: Firewall")).toBeTruthy()
     expect(screen.getByText("1 new, not allowed")).toBeTruthy()
     expect(
-      screen.getByRole("link", { name: "Device library" }).getAttribute("href")
-    ).toBe("/settings/device-library/browse")
+      screen
+        .getByRole("link", { name: "Find in the library" })
+        .getAttribute("href")
+    ).toBe("/settings/device-library/browse?find=X9")
     const body = {
       tables: [{ table: "cmdb_ci_netgear", label: "Network gear", role: null }],
       assets: [

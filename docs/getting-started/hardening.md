@@ -101,7 +101,7 @@ must pass each:
 | From | On | Governs |
 |---|---|---|
 | The frontend server (`danbyte-frontend-prod`) | each HTML page | scripts and workers: `script-src 'nonce-…' 'strict-dynamic' 'wasm-unsafe-eval' 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; report-uri /api/csp-report/` |
-| nginx | every response | everything else: the same-origin default, the map tile, GitHub and vulnerability-data hosts, `style-src`, `frame-ancestors` (see [Security headers](../reference/settings.md#security-headers)) |
+| nginx | every response | everything else: the same-origin default, the map tile, GitHub, device library and vulnerability-data hosts, `style-src`, `frame-ancestors` (see [Security headers](../reference/settings.md#security-headers)) |
 
 - **A nonce per page.** The frontend server draws 128 random bits for each
   page it renders and writes them on every script it puts in the page (the
