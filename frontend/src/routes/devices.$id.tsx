@@ -51,6 +51,7 @@ import { ObjectImages } from "@/components/object-images"
 import { DeviceTypeImagePortsPane } from "@/components/device-type-image-ports-pane"
 import { ObjectDocuments } from "@/components/object-documents"
 import { Badge } from "@/components/ui/badge"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -525,9 +526,19 @@ function Body({ device: d }: { device: Device }) {
             )}
             {canEdit && d.device_type && (
               // Re-applies the device type's component templates.
-              <DropdownMenuItem onSelect={() => setSyncingType(true)}>
-                <RefreshCw className="h-3.5 w-3.5" /> Sync from type
-              </DropdownMenuItem>
+              <OutsideSet
+                what="A sync from the type"
+                className="block [&>*]:w-full"
+              >
+                {(blocked) => (
+                  <DropdownMenuItem
+                    disabled={blocked}
+                    onSelect={() => setSyncingType(true)}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Sync from type
+                  </DropdownMenuItem>
+                )}
+              </OutsideSet>
             )}
           </>
         )

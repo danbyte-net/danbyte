@@ -17,6 +17,7 @@ import { cabinetTypeLabel, invalidateCabinetViews } from "@/lib/cabinets"
 import { PROFILE_LABELS } from "@/lib/din-geometry"
 import { invalidateObjectQueries } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -128,13 +129,17 @@ export function useCabinetSyncType(cabinet: Cabinet) {
   // The item goes in the detail header's More menu (#507); the dialog
   // outside it, as the menu unmounts its items when it closes.
   const item = (
-    <DropdownMenuItem
-      disabled={check.isPending}
-      onSelect={() => check.mutate()}
-    >
-      <RefreshCw className="h-3.5 w-3.5" />
-      {check.isPending ? "Checking…" : "Sync from type"}
-    </DropdownMenuItem>
+    <OutsideSet what="A sync from the type" className="block [&>*]:w-full">
+      {(blocked) => (
+        <DropdownMenuItem
+          disabled={blocked || check.isPending}
+          onSelect={() => check.mutate()}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          {check.isPending ? "Checking…" : "Sync from type"}
+        </DropdownMenuItem>
+      )}
+    </OutsideSet>
   )
   const dialog = (
     <Dialog open={!!diff} onOpenChange={(o) => !o && close()}>

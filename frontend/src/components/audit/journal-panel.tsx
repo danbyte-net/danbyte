@@ -11,6 +11,8 @@ import {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { Badge } from "@/components/ui/badge"
+import { OutsideSet } from "@/components/change-sets/outside-set"
+import { useWorkingSet } from "@/lib/change-set"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -93,40 +95,47 @@ export function JournalPanel({
     <div className="space-y-4">
       {/* Composer - the textarea has its own border, so a card around it was a
           box inside a box. */}
-      <div>
-        <MentionTextarea
-          value={comments}
-          onChange={setComments}
-          placeholder={
-            objectType === "planning.task"
-              ? "Write a comment… @name someone to notify them"
-              : "Write a note about this object…"
-          }
-          mentions={objectType === "planning.task"}
-        />
-        <div className="mt-2 flex items-center gap-2">
-          <Select value={kind} onValueChange={(v) => setKind(v as JournalKind)}>
-            <SelectTrigger aria-label="Kind" className="h-8 w-36 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {KIND_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            className="ml-auto"
-            disabled={!comments.trim() || add.isPending}
-            onClick={() => add.mutate()}
-          >
-            {add.isPending ? "Adding…" : "Add note"}
-          </Button>
-        </div>
-      </div>
+      <OutsideSet what="Notes" className="block">
+        {(blocked) => (
+          <fieldset disabled={blocked} className="disabled:opacity-60">
+            <MentionTextarea
+              value={comments}
+              onChange={setComments}
+              placeholder={
+                objectType === "planning.task"
+                  ? "Write a comment… @name someone to notify them"
+                  : "Write a note about this object…"
+              }
+              mentions={objectType === "planning.task"}
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <Select
+                value={kind}
+                onValueChange={(v) => setKind(v as JournalKind)}
+              >
+                <SelectTrigger aria-label="Kind" className="h-8 w-36 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {KIND_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                className="ml-auto"
+                disabled={!comments.trim() || add.isPending}
+                onClick={() => add.mutate()}
+              >
+                {add.isPending ? "Adding…" : "Add note"}
+              </Button>
+            </div>
+          </fieldset>
+        )}
+      </OutsideSet>
 
       {q.isError && <QueryError error={q.error} />}
       {q.data && rows.length === 0 && (
@@ -151,6 +160,7 @@ function JournalRow({
   e: JournalEntry
   onChanged: () => void
 }) {
+  const collecting = !!useWorkingSet()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(e.comments)
 
@@ -188,7 +198,7 @@ function JournalRow({
           className="font-medium"
         />
         <TimeCell iso={e.created_at} />
-        {e.can_edit && !editing && (
+        {e.can_edit && !editing && !collecting && (
           <div className="ml-auto flex items-center gap-0.5">
             <Button
               variant="ghost"

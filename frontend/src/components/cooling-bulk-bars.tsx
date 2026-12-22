@@ -4,6 +4,7 @@ import { Pencil } from "lucide-react"
 
 import { apiAll } from "@/lib/api-all"
 import type { CoolingSourceOption } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { BulkEditDialog } from "@/components/bulk-edit-dialog"
 import type { BulkFieldSpec } from "@/components/forms"
@@ -31,9 +32,19 @@ interface Row {
 
 function EditButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button size="sm" variant="ghost" className="h-7 px-2" onClick={onClick}>
-      <Pencil className="mr-1 h-3 w-3" /> Edit
-    </Button>
+    <OutsideSet what="Bulk edits">
+      {(blocked) => (
+        <Button
+          disabled={blocked}
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2"
+          onClick={onClick}
+        >
+          <Pencil className="mr-1 h-3 w-3" /> Edit
+        </Button>
+      )}
+    </OutsideSet>
   )
 }
 
