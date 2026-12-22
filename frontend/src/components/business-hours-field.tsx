@@ -4,7 +4,7 @@ import type { BusinessHours } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { TimePicker } from "@/components/ui/time-picker"
+import { FromTo } from "@/components/ui/from-to"
 import { Field, FormCombobox } from "@/components/forms"
 import { useTimezoneOptions } from "@/lib/use-timezones"
 
@@ -66,16 +66,19 @@ export function BusinessHoursField({
     else delete next[String(day)]
     onChange(next)
   }
-  const editSpan = (day: number, i: number, at: 0 | 1, time: string) => {
+  const editSpan = (day: number, i: number, from: string, to: string) => {
     const spans = spansOf(value[String(day)]).map((s) => [...s] as Span)
     if (!spans[i]) return
-    spans[i][at] = time
+    // The API's end of the day, 24:00, has no clock face and shows as 23:59;
+    // it stays what it is until another end is picked.
+    const end = spans[i][1] === "24:00" && to === "23:59" ? "24:00" : to
+    spans[i] = [from || spans[i][0], end || spans[i][1]]
     setSpans(day, spans)
   }
   const anySet = Object.keys(value).length > 0
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hint={hint} error={error} group>
       <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
@@ -133,19 +136,14 @@ export function BusinessHoursField({
                   <div className="grid gap-1">
                     {spans.map((span, i) => (
                       <div key={i} className="flex items-center gap-1.5">
-                        <TimePicker
-                          value={span[0]}
-                          onChange={(v) => v && editSpan(day, i, 0, v)}
-                          className="h-7 w-24 px-2 text-xs"
-                        />
-                        <span className="text-xs text-muted-foreground">
-                          to
-                        </span>
-                        <TimePicker
-                          // The API's end-of-day sentinel has no clock face.
-                          value={span[1] === "24:00" ? "23:59" : span[1]}
-                          onChange={(v) => v && editSpan(day, i, 1, v)}
-                          className="h-7 w-24 px-2 text-xs"
+                        <FromTo
+                          kind="time"
+                          label={name}
+                          from={span[0]}
+                          to={span[1] === "24:00" ? "23:59" : span[1]}
+                          onChange={(from, to) => editSpan(day, i, from, to)}
+                          clearable={false}
+                          pickerClassName="h-7 w-24 pl-2 text-xs md:text-xs"
                         />
                         {spans.length > 1 ? (
                           <Button

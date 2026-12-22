@@ -8,7 +8,7 @@ type Base = Omit<FieldProps, "children">
 export interface FormTextProps extends Base {
   value: string
   onChange: (v: string) => void
-  type?: "text" | "number" | "email" | "url" | "tel" | "password" | "date"
+  type?: "text" | "number" | "email" | "url" | "tel" | "password"
   placeholder?: string
   required?: boolean
   autoFocus?: boolean
@@ -19,13 +19,7 @@ export interface FormTextProps extends Base {
   readOnly?: boolean
   inputClassName?: string
   inputMode?:
-    | "text"
-    | "numeric"
-    | "decimal"
-    | "email"
-    | "tel"
-    | "url"
-    | "search"
+    "text" | "numeric" | "decimal" | "email" | "tel" | "url" | "search"
   min?: number
   max?: number
   /** Number inputs: the finest value accepted - 0.1 for tenths of a mm. */

@@ -15,7 +15,7 @@ import { useUrlPatch } from "@/lib/use-url-state"
 import { DataTable } from "@/components/data-table"
 import { ListPageShell } from "@/components/list-page-shell"
 import { SegmentedTabs } from "@/components/segmented-tabs"
-import { DatePicker } from "@/components/ui/date-picker"
+import { FromTo } from "@/components/ui/from-to"
 import {
   ChartContainer,
   ChartLegend,
@@ -249,30 +249,23 @@ export function HistoryView() {
             ]}
           />
           {custom && (
-            <>
-              <DatePicker
-                value={isoToDay(since)}
-                onChange={(d) =>
-                  patch({
-                    since: d ? dayToIso(d, false) : undefined,
-                    page: undefined,
-                  })
-                }
-                placeholder="From"
-                className="h-8 w-36 text-xs"
-              />
-              <DatePicker
-                value={isoToDay(until)}
-                onChange={(d) =>
-                  patch({
-                    until: d ? dayToIso(d, true) : undefined,
-                    page: undefined,
-                  })
-                }
-                placeholder="Until now"
-                className="h-8 w-36 text-xs"
-              />
-            </>
+            <FromTo
+              kind="date"
+              label="Period"
+              keepLength={false}
+              from={isoToDay(since)}
+              to={isoToDay(until)}
+              onChange={(from, to) =>
+                patch({
+                  since: from ? dayToIso(from, false) : undefined,
+                  until: to ? dayToIso(to, true) : undefined,
+                  page: undefined,
+                })
+              }
+              fromPlaceholder="From"
+              toPlaceholder="Until now"
+              pickerClassName="h-8 w-36 text-xs md:text-xs"
+            />
           )}
         </div>
       }
