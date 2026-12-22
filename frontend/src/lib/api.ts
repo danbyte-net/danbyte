@@ -14090,6 +14090,8 @@ export interface Webhook {
   on_create: boolean
   on_update: boolean
   on_delete: boolean
+  /** One message when an import is through. */
+  on_import: boolean
   payload_url: string
   http_method: WebhookMethod
   http_content_type: string
@@ -14110,6 +14112,7 @@ export interface WebhookWritePayload {
   on_create?: boolean
   on_update?: boolean
   on_delete?: boolean
+  on_import?: boolean
   payload_url: string
   http_method?: WebhookMethod
   http_content_type?: string

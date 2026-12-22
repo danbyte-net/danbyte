@@ -59,6 +59,7 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
   const [onCreate, setOnCreate] = useState(webhook?.on_create ?? true)
   const [onUpdate, setOnUpdate] = useState(webhook?.on_update ?? true)
   const [onDelete, setOnDelete] = useState(webhook?.on_delete ?? false)
+  const [onImport, setOnImport] = useState(webhook?.on_import ?? false)
   const [secret, setSecret] = useState("")
   const [contentType, setContentType] = useState(
     webhook?.http_content_type ?? "application/json"
@@ -80,6 +81,7 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
     setOnCreate(webhook.on_create)
     setOnUpdate(webhook.on_update)
     setOnDelete(webhook.on_delete)
+    setOnImport(webhook.on_import)
     setSecret("")
     setContentType(webhook.http_content_type)
     setHeaders("")
@@ -112,6 +114,7 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
         on_create: onCreate,
         on_update: onUpdate,
         on_delete: onDelete,
+        on_import: onImport,
         payload_url: payloadUrl.trim(),
         http_method: method,
         http_content_type: contentType.trim() || "application/json",
@@ -250,6 +253,12 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
                 label="Delete"
                 checked={onDelete}
                 onChange={setOnDelete}
+              />
+              <FormCheckbox
+                label="Import finished"
+                info="One message for a whole file, beside the ones per object."
+                checked={onImport}
+                onChange={setOnImport}
               />
             </div>
           </FormSection>

@@ -132,3 +132,16 @@ class RunIssue(models.Model):
 
     def __str__(self) -> str:
         return f"{self.number}: {self.message[:80]}"
+
+
+class RunOutbox(models.Model):
+    """The webhook calls of one batch, saved with its rows and removed once
+    they are queued. What is left belongs to a worker that died in between;
+    the sweep queues it."""
+
+    run = models.ForeignKey(BackgroundRun, on_delete=models.CASCADE, related_name="outbox")
+    calls = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"{len(self.calls)} calls of {self.run_id}"

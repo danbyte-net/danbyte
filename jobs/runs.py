@@ -30,7 +30,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
 from . import run_files
-from .models import BackgroundRun, RunIssue
+from .models import BackgroundRun, RunIssue, RunOutbox
 
 log = logging.getLogger("danbyte.runs")
 
@@ -124,6 +124,10 @@ class Handler:
     def verdict(self, run) -> tuple[str, str]:
         """``(state, detail)`` of a run whose work is through."""
         return BackgroundRun.DONE, ""
+
+    def ended(self, run) -> None:
+        """The run is over, one way or another. In the transaction that says
+        so."""
 
     def issues_file(self, run):
         """``(file, extension)`` with the units that failed and why."""
@@ -433,6 +437,7 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
             request, tenant = acting(run)
             with _logged_as(run, request.user, handler):
                 finished = handler.step(run, opened, request, tenant, limit)
+            outbox = _write_down(run)
             run.heartbeat_at = timezone.now()
             if not careful:
                 run.attempts = 0
@@ -443,7 +448,20 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
         if is_lock_conflict(exc):
             raise Busy from exc
         raise
+    if outbox is not None:
+        outbox.delete()  # queued by the commit
     return finished
+
+
+def _write_down(run) -> RunOutbox | None:
+    """Save the webhook calls this transaction will make, with its rows."""
+    from integrations.webhooks import waiting
+
+    calls = waiting()
+    if not calls:
+        return None
+    # As JSON the way the queue would take them: ids and dates as text.
+    return RunOutbox.objects.create(run=run, calls=json.loads(json.dumps(calls, default=str)))
 
 
 def _beater(run_id, holder):
@@ -555,6 +573,9 @@ def _close(run, state, detail="") -> None:
     run.holder = None
     run.cancel_requested = False
     run.save()
+    handler = HANDLERS.get(run.kind)
+    if handler is not None:
+        handler.ended(run)
 
 
 def _end(run_id, holder, state, detail="") -> None:
@@ -570,10 +591,13 @@ def _end(run_id, holder, state, detail="") -> None:
         if state == BackgroundRun.DONE:
             state, detail = handler.verdict(run)
         _close(run, state, detail)
+        outbox = _write_down(run)
         if state != BackgroundRun.CANCELLED and run.user is not None and handler is not None:
             title, body = handler.notice(run)
             Notification.push([run.user], kind="background_run", title=title, body=body,
                               url=handler.page(run), tenant=run.tenant)
+    if outbox is not None:
+        outbox.delete()
     kick()
 
 
@@ -641,9 +665,23 @@ def sweep() -> dict:
     for run in BackgroundRun.objects.filter(
             state=BackgroundRun.RUNNING, heartbeat_at__lt=now - STALE):
         picked += nudge(run)
+    _send_left_behind(now)
     if now.minute == 0:
         _ask_tidy()
     return {"picked_up": picked, "started": kick()}
+
+
+def _send_left_behind(now) -> None:
+    """Queue the webhook calls of batches whose worker died before it could."""
+    from integrations.webhooks import send_again
+
+    if not RunOutbox.objects.filter(created_at__lt=now - STALE).exists() or not queue_up():
+        return
+    with transaction.atomic():
+        for left in RunOutbox.objects.select_for_update(skip_locked=True).filter(
+                created_at__lt=now - STALE):
+            send_again(left.calls)
+            left.delete()
 
 
 def _ask_tidy() -> None:

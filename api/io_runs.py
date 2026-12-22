@@ -63,6 +63,14 @@ def start_import(request, tenant, handler, source, rows, *, stop, done=0, filena
     )
 
 
+def import_finished(tenant_id, slug, run_id="", **outcome) -> None:
+    """The one webhook message about a whole import. A small file imported
+    directly has no run, so no id."""
+    from integrations import webhooks
+
+    webhooks.import_finished(tenant_id, slug, run_id, outcome)
+
+
 def is_check(run) -> bool:
     """Whether the run writes nothing now: a check, or the check that comes
     before an import that wants every row to be fine."""
@@ -146,6 +154,16 @@ class ImportRun(Handler):
                 f"Nothing was imported: {failed:,} of {run.total - run.params['start']:,} rows "
                 f"{'has an error' if failed == 1 else 'have errors'}.")
         return run.DONE, ""
+
+    def ended(self, run):
+        if run.params.get("dry_run") or (run.state == run.CANCELLED and not run.counts):
+            return
+        nothing = is_check(run)
+        import_finished(
+            run.tenant_id, run.object_type, run.pk, state=run.state, file=run.input_name,
+            total=run.total, created=0 if nothing else run.counts.get("created", 0),
+            updated=0 if nothing else run.counts.get("updated", 0),
+            failed=run.counts.get("failed", 0), detail=run.detail, started_by=run.user_name)
 
     def notice(self, run):
         if run.state == run.FAILED and run.done >= (run.total or 0):

@@ -52,6 +52,8 @@ done, and **Integrations → Import** lists your recent imports and exports.
   read-only.
 - **The change log** names you on every change, with `Import: <file name>` as the
   cause.
+- **Webhooks** can send one message when an import is through, see
+  [Import finished](webhooks.md#import-finished).
 - **Taking turns.** A tenant has one import and one export running at a time,
   and an installation two runs in all. The others wait and say so. A run also
   steps back every minute when other jobs are waiting for the same workers.

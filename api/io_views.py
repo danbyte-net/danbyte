@@ -696,6 +696,13 @@ def io_import_view(request, slug):
         from compliance.runs import request_run
 
         request_run(tenant.pk)
+    if not dry_run:
+        from .io_runs import import_finished
+
+        import_finished(
+            tenant.pk, slug, state="done", file=filename, total=len(rows), created=out.created,
+            updated=out.updated, failed=len(out.errors), detail="",
+            started_by=request.user.get_username())
     return _import_answer(rows, whole, out, dry_run=dry_run, imported=not dry_run)
 
 
