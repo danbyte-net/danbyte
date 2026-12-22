@@ -241,7 +241,7 @@ function AppLayout() {
     // the viewport, every nested `flex-1 min-h-0` propagates correctly so
     // both the filter rail and the table area get their own scrollbars.
     <SidebarProvider
-      className="h-svh"
+      className="h-svh md:bg-sidebar"
       style={
         {
           "--sidebar-width": "calc(var(--spacing) * 72)",

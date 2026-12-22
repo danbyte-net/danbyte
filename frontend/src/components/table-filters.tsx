@@ -4,7 +4,6 @@ import {
   type RowData,
 } from "@tanstack/react-table"
 import { useCallback, useMemo, useRef, useState } from "react"
-import { flexRender } from "@tanstack/react-table"
 
 import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
@@ -1070,47 +1069,86 @@ function RangeFacetGroup({
   )
 }
 
+type Toggle = (id: string, value: string) => void
+
+/** The last wiring of each column and column set, so a facet ticked hands the
+ * table the same columns back: new ones render every row again. */
+const wiredColumn = new WeakMap<
+  object,
+  { toggle: Toggle; active?: Set<string>; out: object }
+>()
+const wiredSet = new WeakMap<object, object[]>()
+
+function sameSet(a?: Set<string>, b?: Set<string>): boolean {
+  if (a === b) return true
+  return !!a && !!b && a.size === b.size && [...a].every((v) => b.has(v))
+}
+
 /** Wire a column set to a rail's selection: a tags column gets the active
  * slugs + toggle on its meta, and an enum-facet column's cell is wrapped so
  * clicking the badge toggles that bucket. `useTableFilters` returns its input
  * columns wired this way; a list that renders a different column set than the
  * one it derived the rail from (nesting, actions, monitoring extras) wires
- * the render set with this directly. */
+ * the render set with this directly - in its own `useMemo`, over columns
+ * built in another, so the selection does not build them again. */
 export function wireFacetColumns<TRow>(
   columns: ColumnDef<TRow, unknown>[],
   selectedValues: (id: string) => Set<string>,
-  toggleValue: (id: string, value: string) => void
+  toggleValue: Toggle
 ): ColumnDef<TRow, unknown>[] {
-  return columns.map((col) => {
+  const out = columns.map((col) => {
     const id =
       col.id ?? (typeof col.header === "string" ? col.header : undefined)
     const def = col.meta?.facet
     if (!id || !def) return col
-    if (def.kind === "tags")
-      return {
-        ...col,
-        meta: {
-          ...col.meta,
-          tagFacet: {
-            active: selectedValues(id),
-            toggle: (slug: string) => toggleValue(id, slug),
-          },
-        },
-      }
-    if (def.kind !== "enum" || col.meta?.facetClickable === false) return col
-    const inner = col.cell
+    if (def.kind !== "tags" && def.kind !== "enum") return col
+    if (def.kind === "enum" && col.meta?.facetClickable === false) return col
+    const active = def.kind === "tags" ? selectedValues(id) : undefined
+    const last = wiredColumn.get(col)
+    if (last && last.toggle === toggleValue && sameSet(last.active, active))
+      return last.out as ColumnDef<TRow, unknown>
+    const wired = wireColumn(col, id, def, active, toggleValue)
+    wiredColumn.set(col, { toggle: toggleValue, active, out: wired })
+    return wired
+  })
+  const last = wiredSet.get(columns)
+  if (last?.length === out.length && out.every((c, i) => c === last[i]))
+    return last as ColumnDef<TRow, unknown>[]
+  wiredSet.set(columns, out)
+  return out
+}
+
+function wireColumn<TRow>(
+  col: ColumnDef<TRow, unknown>,
+  id: string,
+  def: FacetDef<TRow>,
+  active: Set<string> | undefined,
+  toggleValue: Toggle
+): ColumnDef<TRow, unknown> {
+  if (active)
     return {
       ...col,
-      cell: (ctx: CellContext<TRow, unknown>) => {
-        const value = def.get(ctx.row.original) ?? null
-        return (
-          <FacetClickCell value={value} toggle={(v) => toggleValue(id, v)}>
-            {inner ? flexRender(inner, ctx) : String(ctx.getValue() ?? "")}
-          </FacetClickCell>
-        )
+      meta: {
+        ...col.meta,
+        tagFacet: { active, toggle: (slug: string) => toggleValue(id, slug) },
       },
     }
-  })
+  const inner = col.cell
+  return {
+    ...col,
+    cell: (ctx: CellContext<TRow, unknown>) => {
+      const value =
+        def.kind === "enum" ? (def.get(ctx.row.original) ?? null) : null
+      return (
+        <FacetClickCell value={value} toggle={(v) => toggleValue(id, v)}>
+          {/* Called, not mounted: see CellContent in data-table-row.tsx. */}
+          {typeof inner === "function"
+            ? (inner(ctx) as React.ReactNode)
+            : (inner ?? String(ctx.getValue() ?? ""))}
+        </FacetClickCell>
+      )
+    },
+  }
 }
 
 /** Wraps a facet cell so clicking the badge toggles its bucket. Clicks on a

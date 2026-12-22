@@ -57,35 +57,27 @@ function CircuitsPage() {
   const ids = useMemo(() => rows.map((r) => r.id), [rows])
   const sla = useSlaStatus("circuit", ids)
 
-  const columns = useMemo<ColumnDef<Circuit>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Circuit>[]>(
     () =>
-      wireFacetColumns(
-        buildCircuitColumns<Circuit>({
-          humanIds,
-          selection: canDelete,
-          sla: { entries: sla.entries, frame: sla.frame },
-          omit: [...OMIT],
-          actions: {
-            editTo: "/circuits/$id/edit",
-            editParams: (c) => ({ id: c.id }),
-            canEdit: () => canEdit,
-            onDelete,
-            canDelete: () => canDelete,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [
-      onDelete,
-      canEdit,
-      canDelete,
-      humanIds,
-      sla.entries,
-      sla.frame,
-      selectedValues,
-      toggleValue,
-    ]
+      buildCircuitColumns<Circuit>({
+        humanIds,
+        selection: canDelete,
+        sla: { entries: sla.entries, frame: sla.frame },
+        omit: [...OMIT],
+        actions: {
+          editTo: "/circuits/$id/edit",
+          editParams: (c) => ({ id: c.id }),
+          canEdit: () => canEdit,
+          onDelete,
+          canDelete: () => canDelete,
+        },
+      }),
+    [onDelete, canEdit, canDelete, humanIds, sla.entries, sla.frame]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (

@@ -22,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { Stuck } from "@/components/change-sets/stuck"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
 
 // Which approvals a set needs, who gave them, and what a person who doesn't
@@ -114,12 +115,8 @@ function askColumns(state: ChangeSet["state"]): SimpleColumn<ChangeSetAsk>[] {
               )}
             </span>
           ))}
-          {a.problem && (
-            <span className="whitespace-normal text-destructive">
-              {a.problem}
-            </span>
-          )}
-          {!a.given.length && !a.problem && "-"}
+          {a.stuck && <Stuck stuck={a.stuck} />}
+          {!a.given.length && !a.stuck && "-"}
         </span>
       ),
     },

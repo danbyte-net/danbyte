@@ -10,6 +10,7 @@ from html import escape
 
 from django.contrib.auth.models import Group
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -24,7 +25,7 @@ from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
-from . import approval, approval_rules, proposing
+from . import approval, approval_rules, approval_ways, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from .approval_rules import BUSINESS, TECHNICAL, When
@@ -52,8 +53,10 @@ class ApprovalRuleSerializer(serializers.ModelSerializer):
     condition = serializers.SerializerMethodField()
     technical_group_name = serializers.SerializerMethodField()
     business_group_name = serializers.SerializerMethodField()
-    #: Why nobody can meet it, or that it counts for every set.
+    #: What it is about that is gone, so that it counts for every set.
     problem = serializers.SerializerMethodField()
+    #: Why nobody can meet it, and what the reader can do (approval_ways).
+    stuck = serializers.SerializerMethodField()
     match = serializers.ListField(
         child=serializers.CharField(max_length=100), required=False, max_length=200)
 
@@ -61,7 +64,7 @@ class ApprovalRuleSerializer(serializers.ModelSerializer):
         model = ApprovalRule
         fields = ["id", "when", "match", "technical", "business", "technical_group",
                   "business_group", "condition", "technical_group_name",
-                  "business_group_name", "problem", "created_at", "updated_at"]
+                  "business_group_name", "problem", "stuck", "created_at", "updated_at"]
         extra_kwargs = {k: {"max_value": approval_rules.MAX_PEOPLE}
                         for k in ("technical", "business")}
 
@@ -76,9 +79,11 @@ class ApprovalRuleSerializer(serializers.ModelSerializer):
 
     def get_problem(self, obj) -> str:
         gone = approval_rules._gone(obj)
-        if gone:
-            return f"{', '.join(gone)} no longer exists, so this counts for every change set."
-        return approval_rules.problem(obj)
+        return (f"{', '.join(gone)} no longer exists, so this counts for every change set."
+                if gone else "")
+
+    def get_stuck(self, obj) -> list[dict]:
+        return approval_ways.of_rule(obj, self.context["request"].user)
 
     def validate(self, attrs):
         old = self.instance
@@ -99,7 +104,10 @@ class ApprovalRuleSerializer(serializers.ModelSerializer):
             pk = getattr(rule, f"{kind}_group")
             if not getattr(rule, kind):
                 setattr(rule, f"{kind}_group", None)
-            elif pk is not None and not Group.objects.filter(pk=pk).exists():
+            elif pk is not None and not Group.objects.filter(pk=pk).exists() or (
+                    pk is not None and pk != getattr(old, f"{kind}_group", None)
+                    and not _groups(self.context["request"].user, rule.tenant
+                                    ).filter(pk=pk).exists()):
                 errors[f"{kind}_group"] = ["Pick a group that exists."]
         if rule.when in (When.ALWAYS, When.DELETES):
             rule.match = []
@@ -132,6 +140,18 @@ class _TenantAdmin(IsAuthenticated):
         tenant = _get_active_tenant(request)
         return (super().has_permission(request, view) and tenant is not None
                 and can_manage_admin(request.user, tenant))
+
+
+def _groups(user, tenant):
+    """The groups a rule can name: everybody's for who works across tenants,
+    else those of this tenant and those its rules name already. Another
+    tenant's are not theirs to know of."""
+    from auth_api.people_api import tenant_groups
+
+    named = {pk for pair in ApprovalRule.objects.filter(tenant=tenant).values_list(
+        "technical_group", "business_group") for pk in pair} - {None}
+    return Group.objects.filter(
+        Q(pk__in=tenant_groups(tenant, user).values("pk")) | Q(pk__in=named)).order_by("name")
 
 
 class ApprovalRuleViewSet(viewsets.ModelViewSet):
@@ -180,8 +200,9 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="options")
     def options_(self, request):
         """What the form offers: the types, the groups with how many of their
-        members can give each approval, and whether the caller may make the
-        group for those who decide."""
+        members can give each approval and whether they have any right in this
+        tenant (``here``), and whether the caller may make the group for those
+        who decide. ``only_you``: the approvals nobody but the caller can give."""
         from auth_api.site_access import may_set_up
 
         tenant = _get_active_tenant(request)
@@ -189,13 +210,21 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
         members = defaultdict(set)
         for group, user in Group.objects.values_list("pk", "user"):
             members[group].add(user)
+        here = approval_ways.grants_here(tenant)
+        groups = list(_groups(request.user, tenant).select_related("site_access__tenant"))
+
+        def counts(ids_of):
+            able = {str(k): ids_of(ids) for k, ids in can.items()}
+            return {**{k: len(ids) for k, ids in able.items()},
+                    "only_you": [k for k, ids in able.items() if ids == {request.user.pk}]}
+
         return Response({
             "types": [{"value": k, "label": v} for k, v in sorted(
                 approval_rules.labels().items(), key=lambda kv: kv[1].lower())],
-            "groups": [{"id": g.pk, "name": g.name,
-                        **{str(k): len(members[g.pk] & ids) for k, ids in can.items()}}
-                       for g in Group.objects.order_by("name")],
-            "anybody": {str(k): len(ids) for k, ids in can.items()},
+            "groups": [{"id": g.pk, "name": g.name, "here": g.pk in here,
+                        "made_for": approval_ways.made_for(g, tenant, request.user),
+                        **counts(lambda ids, g=g: members[g.pk] & ids)} for g in groups],
+            "anybody": counts(lambda ids: ids),
             "group_to_make": DECIDERS if may_set_up(request.user, tenant)
             and not Group.objects.filter(name=DECIDERS).exists() else None,
         })
@@ -210,6 +239,7 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
         from auth_api.models import GroupProfile, ObjectPermission
         from auth_api.site_access import may_set_up
 
+        proposing.by_a_person(request)
         tenant = _get_active_tenant(request)
         if not may_set_up(request.user, tenant):
             raise PermissionDenied("Only an administrator of the installation makes groups.")
@@ -227,6 +257,79 @@ class ApprovalRuleViewSet(viewsets.ModelViewSet):
         perm.tenants.add(tenant)
         perm.groups.add(group)
         return Response({"id": group.pk, "name": group.name}, status=201)
+
+    def _named(self, data):
+        """The group and the kind of approval a request names."""
+        kind = data.get("kind")
+        if kind not in ApprovalKind.values:
+            raise ValidationError({"kind": "technical or business."})
+        raw = str(data.get("group") or "")
+        group = (_groups(self.request.user, _get_active_tenant(self.request))
+                 .filter(pk=raw).first() if raw.isdigit() else None)
+        if raw and group is None:
+            raise ValidationError({"group": "Pick a group that exists."})
+        return group, ApprovalKind(kind)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"], url_path="why")
+    def why(self, request):
+        """``?kind=&people=&group=``: what would keep an approval from being
+        given, and what the caller can do about it; ``null`` when nothing."""
+        params = request.query_params
+        group, kind = self._named(params)
+        people = params.get("people") or "1"
+        return Response({"stuck": approval_ways.why(
+            _get_active_tenant(request), kind, int(people) if people.isdigit() else 1,
+            group.pk if group else None, request.user)})
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get", "post"], url_path="allow")
+    @transaction.atomic
+    def allow(self, request):
+        """GET ``?group=&kind=``: ``says``, the right the group would get, in
+        words. POST ``{group, kind, says}`` gives it. Takes what the
+        Permissions page takes, and a person who is signed in."""
+        tenant = _get_active_tenant(request)
+        reading = request.method == "GET"
+        group, kind = self._named(request.query_params if reading else request.data)
+        if group is None:
+            raise ValidationError({"group": "Pick a group that exists."})
+        if reading:
+            found = approval_ways.proposal(tenant, kind, group)
+            return Response({"says": found and found["says"]})
+        proposing.by_a_person(request)
+        approval_ways.allow(request, tenant, kind, group, request.data.get("says"))
+        return Response({"ok": True}, status=201)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get", "post"], url_path="people")
+    @transaction.atomic
+    def people(self, request):
+        """GET ``?group=``: who can be added to it. POST ``{group, users}``
+        adds them. Takes what the Users page takes, and a person who is signed
+        in."""
+        from auth_api.permissions import can_manage_deployment
+
+        proposing.by_a_person(request)
+        if not can_manage_deployment(request.user):
+            raise PermissionDenied("Only an administrator of the installation changes groups.")
+        tenant = _get_active_tenant(request)
+        data = request.query_params if request.method == "GET" else request.data
+        group, _kind = self._named({"group": data.get("group"), "kind": "technical"})
+        if group is None:
+            raise ValidationError({"group": "Pick a group that exists."})
+        if request.method == "GET":
+            shown = people_now()
+            return Response({
+                # Where else its rights reach: whoever is added gets those too.
+                "elsewhere": approval_ways.elsewhere(group, tenant), "people": [
+                {"id": u.pk, "name": shown.name(u), "avatar": shown.avatar(u)}
+                for u in approval_ways.candidates(request, tenant, group)
+                .select_related("profile")[:1000]]})
+        ids = data.get("users")
+        if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+            raise ValidationError({"users": "A list of ids."})
+        return Response({"added": approval_ways.add_people(request, tenant, group, ids)})
 
 
 # ─── What a set's page shows ─────────────────────────────────────────────────
@@ -314,7 +417,8 @@ def approval_json(request, cs, hidden: int) -> dict:
     user, people = request.user, people_now()
     now, live = _asked(cs)
     live = live and cs.state != ChangeSetState.CLOSED
-    short = approval.short_of(cs, now) if live and now.asks else [""] * len(now.asks)
+    short = (approval.short_of(cs, now, user) if live and now.asks
+             else [None] * len(now.asks))
     unseen = "You can't see every change in it." if hidden else ""
 
     def blocked(kind):
@@ -344,8 +448,9 @@ def approval_json(request, cs, hidden: int) -> dict:
             "why": ["An approval rule applies"] if hidden else ask.why,
             "given": [{"by": people.stored(r.user_name, r.user_id) or "somebody",
                        "at": r.created_at, "comment": r.comment} for r in given],
-            "problem": problem,
-        } for ask, given, problem in zip(now.asks, now.given, short, strict=True)],
+            # Nobody is left to give it: why, and what the reader can do.
+            "stuck": stuck,
+        } for ask, given, stuck in zip(now.asks, now.given, short, strict=True)],
     }
 
 

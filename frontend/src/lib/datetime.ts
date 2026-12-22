@@ -43,10 +43,27 @@ function zoneFor(value: DateInput, timezone: string): string {
     : timezone
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+/** One formatter per locale and options. Building one is slow, and a list
+ * formats a date in every row. */
+function formatter(
+  locale: string,
+  options: Intl.DateTimeFormatOptions
+): Intl.DateTimeFormat {
+  const key = locale + JSON.stringify(options)
+  let fmt = formatters.get(key)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options)
+    formatters.set(key, fmt)
+  }
+  return fmt
+}
+
 function dateParts(d: Date, timeZone: string) {
   let fmt: Intl.DateTimeFormat
   try {
-    fmt = new Intl.DateTimeFormat("en-GB", {
+    fmt = formatter("en-GB", {
       timeZone,
       year: "numeric",
       month: "2-digit",
@@ -54,7 +71,7 @@ function dateParts(d: Date, timeZone: string) {
     })
   } catch {
     // Unknown zone from an older backend/browser - fall back to local.
-    fmt = new Intl.DateTimeFormat("en-GB", {
+    fmt = formatter("en-GB", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -67,12 +84,12 @@ function dateParts(d: Date, timeZone: string) {
 
 function monthShort(d: Date, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return formatter("en-GB", {
       timeZone,
       month: "short",
     }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-GB", { month: "short" }).format(d)
+    return formatter("en-GB", { month: "short" }).format(d)
   }
 }
 
@@ -99,9 +116,9 @@ function assembleTime(d: Date, style: TimeStyle, timeZone: string): string {
       ? { hour: "numeric", minute: "2-digit", hour12: true }
       : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(d)
+    return formatter("en-US", { ...opts, timeZone }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-US", opts).format(d)
+    return formatter("en-US", opts).format(d)
   }
 }
 
@@ -141,9 +158,9 @@ export function formatCustom(
   const timeZone = zoneFor(value, s.timezone)
   opts = withClock(opts, s.time_style)
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(d)
+    return formatter("en-US", { ...opts, timeZone }).format(d)
   } catch {
-    return new Intl.DateTimeFormat("en-US", opts).format(d)
+    return formatter("en-US", opts).format(d)
   }
 }
 

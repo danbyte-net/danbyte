@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -44,6 +45,12 @@ import {
 } from "lucide-react"
 
 import { ColumnsMenu } from "@/components/column-menu"
+import {
+  DataTableRow,
+  pinProps,
+  useOpenRows,
+} from "@/components/data-table-row"
+import type { RowHandlers } from "@/components/data-table-row"
 import { TableScrollProxy, useTableScroll } from "@/components/table-scroll"
 import type { ColumnGroup } from "@/components/column-menu"
 import {
@@ -174,15 +181,16 @@ interface DataTableProps<T> {
   /** Heading shown on the exported HTML / print page. Defaults to the file
    * name. */
   exportTitle?: string
-  /** Optional per-row tailwind classes (e.g. a status-based background tint).
-   * Row hover/selection still win (declared `!important` in tokens.css). */
+  /** Optional per-row tailwind classes. Read for every row on every render of
+   * the table, so a row follows it at once. A background belongs in `rowStyle`,
+   * which reaches the pinned cells and the row actions too. */
   rowClassName?: (original: T) => string | undefined
   /** Rows that only show something between the real ones (the prefix list's
    * free rows): never selectable, never exported, not counted. */
   isPlaceholderRow?: (original: T) => boolean
   /** Optional per-row inline style - use for tints derived from user-chosen
    * colors (arbitrary hex) that can't be expressed as a Tailwind class. Row
-   * hover/selection still win (declared `!important` in tokens.css). */
+   * hover/selection still win (styles.css, `data-tinted`). */
   rowStyle?: (original: T) => React.CSSProperties | undefined
   /** Opt-in: the pointer is over this row, or (`null`) over none - it left
    * the rows, or is on a group banner. A page uses it to point at the row's
@@ -237,6 +245,9 @@ interface DataTableProps<T> {
      * matches leaves the selection, as on a client-side list. */
     selectionScope?: string
   }
+  /** New rows are on their way for the filters, sort or page just picked: the
+   * old ones stay, dimmed. */
+  refreshing?: boolean
   /** Server-sorted lists hand their sort state in, so a `SortHeader` click
    * asks the server for a different order instead of shuffling the page it
    * has. The header keeps its arrow and its click; only who does the sorting
@@ -319,6 +330,7 @@ export function DataTable<T>({
   searchable,
   searchPlaceholder,
   serverPagination,
+  refreshing,
   serverSorting,
   onAutoFieldsChange,
   autoColumns,
@@ -458,7 +470,9 @@ export function DataTable<T>({
         unreadable.current
       ).join(" ")
     : ""
-  const autoCols = useMemo(() => {
+  // Whether, not the object: a page hands in a new one on every render.
+  const serverSorted = !!serverSorting
+  const autoCols = useMemo<ColumnDef<T, unknown>[]>(() => {
     if (!catalog) return []
     const keys = new Set(rowKeySig.split(" "))
     const blank = new Set(unreadableSig.split(" "))
@@ -482,7 +496,7 @@ export function DataTable<T>({
     )
     // A server-sorted table sorts its catalog columns where the server can;
     // the wrap below turns the rest into plain headers.
-    const autoSortable = !serverSorting || !!serverSortable
+    const autoSortable = !serverSorted || !!serverSortable
     return [
       ...listFieldColumns<T>(fields, {
         get,
@@ -504,7 +518,7 @@ export function DataTable<T>({
     unreadableSig,
     deviceFields,
     dcimQuery.data,
-    serverSorting,
+    serverSorted,
     serverSortable,
     serverRows,
     qc,
@@ -555,7 +569,7 @@ export function DataTable<T>({
   // shown, so ticking a hidden-by-default column sticks; an id the layout has
   // never seen (a column added since) takes its default. A layout saved as
   // `hidden` only (older rows) still hides exactly those.
-  const columnVisibility = useMemo<VisibilityState>(() => {
+  const visibilityNow = useMemo<VisibilityState>(() => {
     const known = new Set(tableId && pref.loaded ? pref.order : [])
     const hidden = new Set(tableId && pref.loaded ? pref.hidden : [])
     const vis: VisibilityState = {}
@@ -584,6 +598,10 @@ export function DataTable<T>({
     pref.hidden,
     initialColumnVisibility,
   ])
+  // Pages pass `initialColumnVisibility` inline, and a new map or order that
+  // says the same thing must not rebuild every cell: both keep their identity
+  // until they differ.
+  const columnVisibility = useSame(visibilityNow, sameVisibility)
 
   // The catalog columns on show, for a server-paged list to ask for their
   // fields (slim rows carry only the table's own).
@@ -606,7 +624,7 @@ export function DataTable<T>({
   // columns (monitoring, range) and catalog columns mount after their fetch,
   // and an order computed without them would exile them past the pinned
   // actions column. pref.order tracks edits optimistically, so this is live.
-  const columnOrder = useMemo(
+  const orderNow = useMemo(
     () =>
       tableId && pref.order.length
         ? applyManageableOrder(
@@ -618,6 +636,7 @@ export function DataTable<T>({
         : [],
     [tableId, pref.order, allIds, manageableIds, columnVisibility]
   )
+  const columnOrder = useSame(orderNow, sameOrder)
 
   // A show/hide toggle from TanStack (the plain Columns dropdown): a session
   // tick, and on a saved-layout table also written through as a layout.
@@ -730,6 +749,18 @@ export function DataTable<T>({
     else if (!pref.isForced) pref.setLayout({ pinned: next })
   }
 
+  const bodyRef = useRef<HTMLTableSectionElement>(null)
+  useOpenRows(bodyRef)
+  // "Select all" on a long page: the rows on screen take their tick at once,
+  // the ones out of sight right behind them.
+  const nearRows = useRef<[number, number] | null>(null)
+  const laterSelection = useDeferredValue(rowSelection)
+  const isTicked = (id: string, at: number) => {
+    const near = nearRows.current
+    const now = !near || (at >= near[0] && at <= near[1])
+    return !!(now ? rowSelection : laterSelection)[id]
+  }
+
   const table = useReactTable({
     data,
     getRowId: keyById ? rowIdOf : undefined,
@@ -752,7 +783,19 @@ export function DataTable<T>({
     defaultColumn: { sortingFn: naturalSortingFn },
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: onColumnVisibilityChange,
-    onRowSelectionChange: setRowSelection,
+    onRowSelectionChange: (updater) => {
+      nearRows.current = rowsNearScreen(bodyRef.current)
+      setRowSelection((prev) => {
+        if (typeof updater !== "function") return updater
+        try {
+          return updater(prev)
+        } catch {
+          // A tick on a row that has just left the list, while the rows that
+          // replace it are still being drawn: there is nothing to tick.
+          return prev
+        }
+      })
+    },
     onExpandedChange: setExpanded,
     onPaginationChange: setPagination,
     enableRowSelection: isPlaceholderRow
@@ -984,15 +1027,26 @@ export function DataTable<T>({
     scroller.addEventListener("scroll", update, { passive: true })
     return () => scroller.removeEventListener("scroll", update)
   }, [pins, hscroll.frameRef])
-  /** Sticky props for a pinned column's cell; none for the rest. */
-  const pinProps = (id: string) =>
-    id in pins.left
-      ? {
-          "data-pinned": "",
-          "data-pin-last": stuck === id ? "" : undefined,
-          style: { left: pins.left[id] },
-        }
-      : {}
+  const visibleColumns = table.getVisibleLeafColumns()
+  const liveRows = table.getRowModel().rows
+  // Another page of rows (a filter, a sort, the next page) is drawn behind the
+  // old one, in steps the browser can answer a click between: a thousand rows
+  // arriving never hold the page. Anything else is drawn at once: a short
+  // table, a column shown or moved, and the same rows with new contents, where
+  // a cell may hold an input that is being typed in.
+  const live = useMemo(
+    () => ({ rows: liveRows, columns: visibleColumns }),
+    [liveRows, visibleColumns]
+  )
+  const deferred = useDeferredValue(live)
+  const behind =
+    Math.max(liveRows.length, deferred.rows.length) > 50 &&
+    sameIds(deferred.columns, visibleColumns) &&
+    !sameIds(deferred.rows, liveRows)
+  const body = behind ? deferred : live
+
+  const rowHandlers = useRef<RowHandlers<T>>({})
+  rowHandlers.current = { onRowClick, onRowHover }
 
   return (
     // min-w-0: a table placed straight into a flex row may shrink below its
@@ -1275,6 +1329,14 @@ export function DataTable<T>({
             "flex min-h-0 flex-col [&>[data-slot=table-container]]:min-h-0"
         )}
       >
+        {refreshing && (
+          // A veil, not an opacity on the rows, which would paint every one of
+          // them again. After a moment, so a quick answer does not flash.
+          <div
+            data-slot="table-veil"
+            className="pointer-events-none absolute inset-0 z-[5] animate-in bg-background/40 delay-150 duration-100 fill-mode-both fade-in"
+          />
+        )}
         <Table data-stripes={stripes ? "on" : "off"}>
           {/* The header tint is mixed into an opaque colour, never an alpha:
               rows and columns that scroll under a sticky header (or under the
@@ -1292,7 +1354,7 @@ export function DataTable<T>({
                   <TableHead
                     key={h.id}
                     data-col={h.column.id}
-                    {...pinProps(h.column.id)}
+                    {...pinProps(h.column.id, pins, stuck)}
                     className={
                       "text-xs " +
                       (flexColumn && h.column.id === flexColumn
@@ -1328,10 +1390,12 @@ export function DataTable<T>({
             ))}
           </TableHeader>
           <TableBody
+            ref={bodyRef}
+            aria-busy={refreshing || undefined}
             onMouseLeave={onRowHover ? () => onRowHover(null) : undefined}
           >
-            {table.getRowModel().rows.length ? (
-              table.getRowModel().rows.map((row) => {
+            {body.rows.length ? (
+              body.rows.map((row, at) => {
                 // Grouped header row: rendered when the row is a grouping
                 // pseudo-row (one per unique groupBy value). Skip rendering
                 // it as data - we paint a banner row instead.
@@ -1388,65 +1452,24 @@ export function DataTable<T>({
                   )
                 }
                 return (
-                  <TableRow
+                  <DataTableRow<T>
                     key={row.id}
-                    data-state={row.getIsSelected() ? "selected" : undefined}
-                    data-set-mark={setMark(
+                    row={row}
+                    columns={body.columns}
+                    selected={isTicked(row.id, at)}
+                    mark={setMark(
                       (row.original as { id?: unknown } | null)?.id
                     )}
-                    className={cn(
-                      rowClassName?.(row.original as T),
-                      onRowClick && "cursor-pointer"
-                    )}
-                    style={rowStyle?.(row.original as T)}
-                    onMouseEnter={
-                      onRowHover ? () => onRowHover(row.original) : undefined
-                    }
-                    onClick={
-                      onRowClick
-                        ? (e) => {
-                            if (isRowClick(e)) onRowClick(row.original, e)
-                          }
-                        : undefined
-                    }
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        {...pinProps(cell.column.id)}
-                        className={
-                          "py-2 text-sm " +
-                          // Never truncate. The flex column still absorbs extra
-                          // width, but shows its content in full; if that makes
-                          // the table wider than its container, the wrapper
-                          // scrolls horizontally instead of clipping cells.
-                          (flexColumn && cell.column.id === flexColumn
-                            ? "w-full whitespace-nowrap "
-                            : "whitespace-nowrap ") +
-                          // Chrome columns hug their content (see the header
-                          // note), and the actions sit at the row's right edge.
-                          (cell.column.id === "select" ? "w-px " : "") +
-                          (cell.column.id === "actions"
-                            ? "w-px text-right "
-                            : "") +
-                          // Keep the row-actions column pinned to the right edge
-                          // (see the header note) so it never scrolls out of reach.
-                          (cell.column.id === "actions"
-                            ? "sticky right-0 bg-background shadow-[inset_1px_0_0_var(--border)]"
-                            : "") +
-                          // Pinned: sticky at its offset; styles.css paints
-                          // the row's own stripe / hover / selected tint over
-                          // an opaque base so nothing shows through.
-                          (cell.column.id in pins.left ? " sticky z-[1]" : "")
-                        }
-                      >
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext()
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
+                    className={rowClassName?.(row.original)}
+                    style={rowStyle?.(row.original)}
+                    flexColumn={flexColumn}
+                    pins={pins}
+                    stuck={stuck}
+                    handlers={rowHandlers}
+                    clickable={!!onRowClick}
+                    hoverable={!!onRowHover}
+                    isRowClick={isRowClick}
+                  />
                 )
               })
             ) : (
@@ -1924,6 +1947,53 @@ export function hasDistinctIds(rows: readonly unknown[]): boolean {
     seen.add(key)
   }
   return true
+}
+
+/** The first and last row on screen, by their place in the body; null on a
+ * page short enough to draw whole. */
+function rowsNearScreen(
+  body: HTMLTableSectionElement | null
+): [number, number] | null {
+  const rows = body?.rows
+  if (!rows || rows.length <= 200) return null
+  // The first row for which `past` holds; rows only go down the page.
+  const find = (past: (r: DOMRect) => boolean) => {
+    let lo = 0
+    let hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (past(rows[mid].getBoundingClientRect())) hi = mid
+      else lo = mid + 1
+    }
+    return lo
+  }
+  return [find((r) => r.bottom > 0), find((r) => r.top > window.innerHeight)]
+}
+
+/** `next`, or the value before it while the two are `same`. */
+function useSame<V>(next: V, same: (a: V, b: V) => boolean): V {
+  const ref = useRef(next)
+  if (ref.current !== next && !same(ref.current, next)) ref.current = next
+  return ref.current
+}
+
+function sameVisibility(a: VisibilityState, b: VisibilityState): boolean {
+  const ids = Object.keys(a)
+  return (
+    ids.length === Object.keys(b).length &&
+    ids.every((id) => id in b && a[id] === b[id])
+  )
+}
+
+/** The same rows, or columns, in the same places, whatever they hold. */
+function sameIds(a: { id: string }[], b: { id: string }[]): boolean {
+  return (
+    a === b || (a.length === b.length && a.every((x, i) => x.id === b[i].id))
+  )
+}
+
+function sameOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i])
 }
 
 // Top-level rows by their own id; sub-rows as TanStack keys them.
