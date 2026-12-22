@@ -46,3 +46,57 @@ class SearchIndexCostTests(TestCase):
             with search_index.deferred(flush=False):
                 Site.objects.create(tenant=self.tenant, name="HQ")
             index.assert_not_called()
+
+
+class RenameTrackingCostTests(TestCase):
+    """Noticing a rename costs a save, never a load (#576)."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="RO", slug="ro")
+        self.tenant = Tenant.objects.create(org=org, name="RT", slug="rt")
+        self.site = Site.objects.create(tenant=self.tenant, name="Old")
+
+    def _cascades(self, save):
+        from unittest import mock
+
+        with mock.patch("api.search_index._cascade") as cascade:
+            save()
+        return cascade.call_count
+
+    def test_no_search_hook_runs_on_load(self):
+        from django.db.models.signals import post_init
+
+        hooks = [r for r in post_init.receivers if str(r[0][0]).startswith("search:")]
+        self.assertEqual(hooks, [])
+
+    def test_a_rename_is_noticed_however_the_row_was_loaded(self):
+        for n, site in enumerate((
+            Site.objects.get(pk=self.site.pk),
+            Site.objects.only("pk").get(pk=self.site.pk),
+        )):
+            site.name = f"New {n}"
+            self.assertEqual(self._cascades(site.save), 1)
+            self.assertEqual(self._cascades(site.save), 0)  # nothing changed since
+
+    def test_other_saves_cascade_nothing(self):
+        site = Site.objects.get(pk=self.site.pk)
+        site.description = "x"
+        self.assertEqual(self._cascades(site.save), 0)
+        site.name = "Not saved"
+        self.assertEqual(
+            self._cascades(lambda: site.save(update_fields=["description"])), 0)
+        self.assertEqual(self._cascades(
+            lambda: Site.objects.create(tenant=self.tenant, name="Another")), 0)
+
+    def test_an_address_set_as_text_is_not_a_rename(self):
+        from api.models import IPAddress, Prefix
+        from api.test_utils import status_for
+
+        st = status_for(self.tenant)
+        prefix = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/24", status=st)
+        ip = IPAddress.objects.create(
+            tenant=self.tenant, prefix=prefix, ip_address="10.0.0.1", status=st)
+        self.assertEqual(self._cascades(prefix.save), 0)
+        self.assertEqual(self._cascades(ip.save), 0)
+        ip.ip_address = "10.0.0.2"
+        self.assertEqual(self._cascades(ip.save), 1)

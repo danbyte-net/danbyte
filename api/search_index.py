@@ -18,6 +18,7 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
+from functools import cache
 
 from django.apps import apps
 from django.db import transaction
@@ -836,6 +837,7 @@ def _cascade_links() -> dict:
     return out
 
 
+@cache
 def _name_attrs(model) -> tuple[str, ...]:
     names = []
     for attr in _NAME_ATTRS:
@@ -848,14 +850,31 @@ def _name_attrs(model) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _snapshot(instance) -> tuple:
-    deferred_fields = instance.get_deferred_fields()
-    return tuple(None if a in deferred_fields else getattr(instance, a, None)
-                 for a in _name_attrs(type(instance)))
+def _names_of(model, values) -> tuple:
+    """Name values in the form the database gives them, so an address set as
+    text equals the same one read back."""
+    out = []
+    for attr, value in zip(_name_attrs(model), values, strict=True):
+        try:
+            value = model._meta.get_field(attr).to_python(value)
+        except Exception:  # noqa: BLE001 - compared as it is
+            pass
+        out.append(None if value is None else str(value))
+    return tuple(out)
 
 
-def _on_related_init(sender, instance, **kwargs):
-    instance._search_names = _snapshot(instance)
+def _on_related_pre_save(sender, instance, raw=False, using=None, update_fields=None, **kwargs):
+    """Read the stored names before a save that may change them. Only a save
+    pays for this: a hook on loading slowed every query (#576)."""
+    instance._search_names = None
+    if raw or instance.pk is None or instance._state.adding:
+        return
+    attrs = _name_attrs(sender)
+    if update_fields is not None and not set(attrs) & set(update_fields):
+        return
+    row = sender._base_manager.using(using).filter(pk=instance.pk).values_list(*attrs).first()
+    if row is not None:
+        instance._search_names = _names_of(sender, row)
 
 
 def reindex_dependents(label: str, pk, *, inline_max: int | None = None) -> int:
@@ -904,10 +923,13 @@ def _cascade(label: str, pk) -> None:
 def _on_related_save(sender, instance, created=False, **kwargs):
     if kwargs.get("raw"):
         return
-    before = getattr(instance, "_search_names", None)
-    now = _snapshot(instance)
-    instance._search_names = now
-    if created or before is None or before == now:
+    before = instance.__dict__.pop("_search_names", None)
+    if created or before is None:
+        return
+    attrs = _name_attrs(sender)
+    # A deferred name was not saved, so it did not change.
+    now = _names_of(sender, (instance.__dict__.get(a, b) for a, b in zip(attrs, before, strict=True)))
+    if before == now:
         return
     label = instance._meta.label_lower
     pending = _deferred.get()
@@ -919,7 +941,7 @@ def _on_related_save(sender, instance, created=False, **kwargs):
 
 
 def connect_signals() -> None:
-    from django.db.models.signals import post_delete, post_init, post_save
+    from django.db.models.signals import post_delete, post_save, pre_save
 
     for model in indexed_models():
         key = model._meta.label_lower
@@ -929,7 +951,7 @@ def connect_signals() -> None:
         if not _name_attrs(model):
             continue
         key = model._meta.label_lower
-        post_init.connect(_on_related_init, sender=model, dispatch_uid=f"search:init:{key}",
-                          weak=False)
+        pre_save.connect(_on_related_pre_save, sender=model,
+                         dispatch_uid=f"search:names:{key}", weak=False)
         post_save.connect(_on_related_save, sender=model,
                           dispatch_uid=f"search:rename:{key}", weak=False)
