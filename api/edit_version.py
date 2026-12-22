@@ -408,7 +408,11 @@ class Conflict:
         if t.kind in ("extra", "rows"):
             return False
         if t.source not in self.current and t.key not in self.current:
-            return True
+            # A link the type never answers with (a port template's device
+            # type) is no secret; one it does, and not to this reader, is. A
+            # plain value that is only ever written stays unsaid.
+            shown = {n for n, f in self.serializer.fields.items() if not f.write_only}
+            return t.kind not in ("fk", "set") or bool({t.source, t.key} & shown)
         return t.kind == "fk" and self.state.values[t.key] is not None \
             and self.current.get(t.source, self.current.get(t.key)) is None
 

@@ -202,7 +202,9 @@ def _with_new(request, cls, graph, view_func, args, kwargs):
     """A list with the set's new objects first, or None when the set has none
     to add to it."""
     model = getattr(getattr(cls, "queryset", None), "model", None)
-    if model is None or request.GET.get("page", "1") != "1":
+    # A cursor read (#579) is a walk of the live rows; a new one belongs to
+    # no page of it.
+    if model is None or request.GET.get("page", "1") != "1" or "cursor" in request.GET:
         return None
     label = model._meta.label_lower
     shape = "picker" if request.GET.get("picker") == "1" else "row"
