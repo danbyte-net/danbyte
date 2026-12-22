@@ -5,10 +5,12 @@ import { RefreshCw, ShieldCheck } from "lucide-react"
 import { api } from "@/lib/api"
 import type { ComplianceEvaluation, ComplianceSummary } from "@/lib/api"
 import { usePageTitle } from "@/lib/page-title"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { TimeCell } from "@/components/cells/time-ago"
 import { ComplianceOverview } from "@/components/compliance/compliance-overview"
+import { useConnectionRun } from "@/components/compliance/connection-run"
 import { RulesTab } from "@/components/compliance/rules-tab"
 import { ViolationsTab } from "@/components/compliance/violations-tab"
 import { normalizeComplianceSearch } from "@/components/compliance/compliance-search"
@@ -59,6 +61,8 @@ function CompliancePage() {
     refetchOnWindowFocus: false,
     enabled: tab === "violations",
   })
+  const connections = useConnectionRun()
+  const busy = connections.checking
   const active = tab === "violations" ? evaluation : summary
   const evaluatedAt = active.data?.evaluated_at
   const open = summary.data?.totals.open
@@ -88,6 +92,9 @@ function CompliancePage() {
           ]}
         />
         <div className="ml-auto flex items-center gap-2">
+          {connections.run?.status === "failed" && (
+            <Badge variant="destructive">{connections.run.error}</Badge>
+          )}
           {evaluatedAt && (
             <span className="text-xs whitespace-nowrap text-muted-foreground">
               Evaluated <TimeCell iso={evaluatedAt} />
@@ -99,11 +106,12 @@ function CompliancePage() {
             onClick={() => {
               void summary.refetch()
               if (tab === "violations") void evaluation.refetch()
+              if (connections.run) connections.start()
             }}
-            disabled={active.isFetching}
+            disabled={active.isFetching || busy}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            {active.isFetching ? "Evaluating…" : "Evaluate now"}
+            {active.isFetching || busy ? "Evaluating…" : "Evaluate now"}
           </Button>
         </div>
       </header>

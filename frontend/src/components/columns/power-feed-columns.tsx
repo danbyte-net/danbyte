@@ -34,6 +34,7 @@ export type PowerFeedColumnId =
   | "type"
   | "supply"
   | "phase"
+  | "side"
   | "power"
   | "max"
   | "tags"
@@ -47,6 +48,7 @@ const CANONICAL_ORDER: PowerFeedColumnId[] = [
   "type",
   "supply",
   "phase",
+  "side",
   "power",
   "max",
   "tags",
@@ -184,6 +186,24 @@ export function buildPowerFeedColumns<T extends PowerFeed = PowerFeed>(
           label: "Phase",
           get: (r: T) => r.phase,
           formatValue: (_v, sample) => ({ label: sample.phase_display }),
+        },
+      },
+    }),
+    side: () => ({
+      id: "side",
+      accessorKey: "side",
+      header: ({ column }) => <SortHeader column={column} label="Side" />,
+      cell: ({ row }) => (
+        <span className="text-xs">{row.original.side || "-"}</span>
+      ),
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Side",
+          get: (r: T) => r.side || "__none__",
+          formatValue: (_v, sample) => ({
+            label: sample.side || "Not recorded",
+          }),
         },
       },
     }),

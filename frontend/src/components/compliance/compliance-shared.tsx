@@ -191,6 +191,9 @@ export function ruleSummary(
     fail_on_unknown?: boolean
     vuln_fail_on?: string
     cvss_min?: string | number | null
+    min_count?: number | null
+    uplink_roles?: string[]
+    count_members?: boolean
     check_type: string
     check_type_display?: string
     scope?: ComplianceExpr | null
@@ -242,6 +245,22 @@ function checkSummary(r: Parameters<typeof ruleSummary>[0]): string {
           : r.vuln_fail_on === "cvss"
             ? `no open vulnerability of CVSS ${Number(r.cvss_min ?? 0).toFixed(1)} or over`
             : "no open vulnerability in CISA KEV"
+    case "uplinks": {
+      const roles = (r.uplink_roles ?? [])
+        .map((id) => {
+          const ref = r.refs?.[id]
+          return ref?.hidden ? "hidden" : (ref?.name ?? "deleted")
+        })
+        .join(" or ")
+      const n = r.min_count ?? 2
+      return `at least ${n} uplink${n === 1 ? "" : "s"} to different ${roles}${
+        r.count_members ? ", stack members counted" : ""
+      }`
+    }
+    case "power_feeds":
+      return "power supplies on two feeds"
+    case "single_point":
+      return "no single device takes the site down"
     default:
       return r.check_type_display ?? r.check_type
   }
@@ -283,6 +302,13 @@ export function ViolationDetail({
   )
 }
 
+/** The checks on connections: a background run works them out. */
+export const CONNECTION_CHECKS = new Set([
+  "uplinks",
+  "power_feeds",
+  "single_point",
+])
+
 /** Every query that shows a violation's state or a rule's counts. */
 export function invalidateCompliance(qc: QueryClient) {
   for (const key of [
@@ -292,6 +318,7 @@ export function invalidateCompliance(qc: QueryClient) {
     "compliance-rule-violations",
     "compliance-packs",
     "compliance-pack",
+    "compliance-rule-results",
     "device-compliance",
   ])
     void qc.invalidateQueries({ queryKey: [key] })

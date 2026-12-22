@@ -84,7 +84,7 @@ export function RulesTab({
   return (
     <ListPageShell
       title="Compliance"
-      count={q.data ? rows.length : undefined}
+      embedded
       actions={
         <>
           <span className="text-xs text-muted-foreground">Group</span>

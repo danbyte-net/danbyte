@@ -11255,6 +11255,9 @@ export type ComplianceCheck =
   | "coverage"
   | "software_target"
   | "vulnerabilities"
+  | "uplinks"
+  | "power_feeds"
+  | "single_point"
   | "expression"
 export type ComplianceSeverity = "critical" | "warning" | "info"
 
@@ -11298,6 +11301,8 @@ export interface CompliancePreview {
     {
       in_scope: number
       failing: number
+      /** Connection checks: objects too little is documented about. */
+      unknown?: number
       sample: { id: string; repr: string; site_name: string }[]
     }
   >
@@ -11328,12 +11333,15 @@ export interface CompliancePackRule {
   object_type_label: string
   /** `skipped`: left out before. `removed`: added once and deleted. */
   state: "new" | "skipped" | "added" | "removed"
+  /** Ticked when the pack is first shown. */
+  suggested?: boolean
   rule_id: string | null
   /** What an update changes, and which edits made here it keeps. */
   update: { take: string[]; keep: string[] } | null
   /** Counts over what the reader may view; null once added. */
   in_scope: number | null
   failing: number | null
+  unknown?: number | null
   not_checked: string | null
   /** Why it cannot be added, or null. */
   error: string | null
@@ -11383,6 +11391,13 @@ export interface ComplianceRule {
   vuln_fail_on?: VulnFailOn
   /** vulnerabilities checks failing on cvss: the score, 0.1 - 10. */
   cvss_min?: DecimalValue | null
+  /** uplinks checks: how many devices, of which roles. */
+  min_count?: number | null
+  uplink_roles?: string[]
+  /** uplinks checks: members of one stack count as devices of their own. */
+  count_members?: boolean
+  /** When a connection check last ran. */
+  checked_at?: string | null
   /** The pack it was added from, and the parts edited since. */
   pack?: { key: string; name: string; edited: string[] } | null
   created_at: string
@@ -11433,6 +11448,11 @@ export interface ComplianceRuleResult {
   not_checked?: string | null
   /** How many objects the check got through, when not all of them. */
   judged?: number | null
+  /** Connection checks: objects too little is documented about - neither
+   * failed nor passed. */
+  unknown?: number
+  /** When a connection check last ran. */
+  checked_at?: string | null
   severity: ComplianceSeverity
   violations: number
   open?: number
@@ -11471,6 +11491,8 @@ export interface ComplianceSummary {
     failing: number
     not_checked?: number
     broken?: number
+    /** Rules nothing fails but some objects are unknown for. */
+    unknown?: number
     violations: number
     open: number
     acknowledged: number
@@ -11500,9 +11522,45 @@ export interface ComplianceSummary {
       | "coverage_fail_on"
       | "fail_on_unknown"
     > &
-    Partial<Pick<ComplianceRule, "scope" | "condition" | "refs">>)[]
+    Partial<
+      Pick<
+        ComplianceRule,
+        | "scope"
+        | "condition"
+        | "refs"
+        | "min_count"
+        | "uplink_roles"
+        | "count_members"
+      >
+    >)[]
+  /** The background run of the connection checks; null without such a rule. */
+  run?: ComplianceRunState | null
   /** The visible objects failing the most rules. */
   top_offenders: ComplianceOffender[]
+}
+/** GET /api/compliance/run/. */
+export interface ComplianceRunState {
+  status: "idle" | "queued" | "running" | "ok" | "failed"
+  finished_at: string | null
+  error: string
+}
+export type ConnectionState = "failed" | "unknown" | "passed"
+/** GET /api/compliance-rules/<id>/results/: one page of one state. */
+export interface ComplianceConnectionResults {
+  count: number
+  counts: Record<ConnectionState, number>
+  checked_at: string | null
+  results: ComplianceConnectionResult[]
+}
+export interface ComplianceConnectionResult {
+  object_type: string
+  object_id: string
+  object_repr: string
+  site_id: string | null
+  site_name: string
+  state: ConnectionState
+  detail: string
+  link: string
 }
 export interface ComplianceOffender {
   object_type: string
@@ -11575,6 +11633,8 @@ export interface DeviceComplianceStatus {
   violations: DeviceComplianceViolation[]
   /** Enabled rules for devices with nothing to judge on yet. */
   not_checked?: { rule_id: string; rule_name: string; reason: string }[]
+  /** Connection rules too little is documented to answer. */
+  unknown?: { rule_id: string; rule_name: string; detail: string }[]
 }
 
 /** Live progress for a fanned-out discovery run (polled while shards drain). */
@@ -13402,6 +13462,7 @@ export type PowerFeedType = "primary" | "redundant"
 export type PowerSupply = "ac" | "dc"
 export type PowerPhase = "single" | "three"
 
+export type PowerSide = "" | "A" | "B"
 export interface PowerFeed {
   /** Documents attached; detail reads only (#545). */
   document_count?: number
@@ -13417,6 +13478,8 @@ export interface PowerFeed {
   supply_display: string
   phase: PowerPhase
   phase_display: string
+  /** Side of a redundant supply; "" = not recorded. */
+  side: PowerSide
   voltage: number | null
   amperage: number | null
   max_utilization: number
@@ -13437,6 +13500,7 @@ export interface PowerFeedWritePayload {
   type?: PowerFeedType
   supply?: PowerSupply
   phase?: PowerPhase
+  side?: PowerSide
   voltage?: number | null
   amperage?: number | null
   max_utilization?: number

@@ -48,7 +48,9 @@ export const canPick = (r: CompliancePackRule) =>
 /** What is ticked when a pack opens: what the tenant has not decided on. */
 export const defaultPicks = (rules: CompliancePackRule[]) =>
   new Set(
-    rules.filter((r) => r.state === "new" && canPick(r)).map((r) => r.key)
+    rules
+      .filter((r) => r.state === "new" && r.suggested !== false && canPick(r))
+      .map((r) => r.key)
   )
 
 /** The button's words: "Add 14 rules", "Update 2 rules", "Add 1, update 2". */
@@ -202,7 +204,7 @@ export function RulePackButton() {
         )}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="4xl">
+        <DialogContent size="5xl">
           <RulePackDialogBody
             title={pack.name}
             description={pack.description}
