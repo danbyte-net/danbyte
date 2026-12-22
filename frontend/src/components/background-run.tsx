@@ -46,6 +46,7 @@ const KIND: Partial<Record<string, string>> = {
   export: "Export",
   edit: "Edit",
   delete: "Delete",
+  merge: "Merge",
 }
 
 type Outcomes = BackgroundRun["counts"]
@@ -57,6 +58,7 @@ export function tally(counts: Outcomes, dryRun = false): string {
     ["updated", dryRun ? "to update" : "updated"],
     ["deleted", "deleted"],
     ["exported", "rows"],
+    ["merged", "merged"],
     ["skipped", "kept"],
     ["failed", dryRun ? "with errors" : "failed"],
   ]

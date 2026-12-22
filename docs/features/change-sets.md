@@ -81,8 +81,16 @@ merged as the author of the change. A merged set stays as a record.
 
 **Close** puts a set away without merging; it can be reopened.
 
-A set holds up to 1,000 changes. A review or merge that takes more than 45
-seconds is undone and says so: split the set.
+A set holds up to 1,000 changes. A review that takes more than 45 seconds is
+undone and says so: split the set.
+
+A set of more than 100 changes, or one whose review took more than 10 seconds,
+merges as a [background run](import-export.md#large-files): the button counts
+along, you can close the page, and the bell says whether it went live. It is
+the same single step - all of it or nothing - and may take up to 90 seconds.
+Until it is through, others can't create objects of the types it makes. Such a
+merge can be cancelled from **Integrations → Import**, and then nothing of it
+goes live.
 
 ## Permissions
 
@@ -110,7 +118,7 @@ set may merge it.
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` |
 | `POST /api/change-sets/{id}/review/` | Review it |
-| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed. `409` with `code` `merge_failed` or `not_reviewed`, and nothing written |
+| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed. With `background: true` a large set answers `202` with a `run`. `409` with `code` `merge_failed` or `not_reviewed`, and nothing written |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live` |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |

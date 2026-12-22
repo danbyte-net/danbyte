@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
+  BackgroundRun,
   ChangeSet,
   ChangeSetChange,
   ChangeSetChanges,
@@ -13,6 +14,7 @@ import type {
   PlanningChangeLine,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { followRun } from "@/lib/follow-run"
 import { useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useMe } from "@/lib/use-me"
@@ -205,8 +207,24 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     },
     onError: (e) => apiErrorToast(e),
   })
+  const [merged, setMerged] = useState("Merging…")
   const merging = useMutation({
-    mutationFn: () => post<ChangeSet>("merge", { token: review?.token }),
+    mutationFn: async () => {
+      const out = await post<ChangeSet | { run: BackgroundRun }>("merge", {
+        token: review?.token,
+        background: true,
+      })
+      if (!("run" in out)) return out
+      // A large set merges by itself, also when this page is left.
+      const all = out.run.total ?? 0
+      setMerged(`Merging… 0 / ${all}`)
+      const run = await followRun(out.run, (r) =>
+        setMerged(`Merging… ${r.done} / ${all}`)
+      )
+      if (run.state !== "done")
+        throw new Error(run.detail || "The merge was cancelled.")
+      return set
+    },
     onSuccess: (done) => {
       setAsking(null)
       if (here) work(null)
@@ -506,7 +524,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         title={`Merge ${set.name}?`}
         description={`${countsText(set.counts)}. All of it goes live now, in one step.`}
         confirmLabel="Merge"
-        pendingLabel="Merging…"
+        pendingLabel={merged}
         destructive={false}
         pending={merging.isPending}
         onConfirm={() => merging.mutate()}

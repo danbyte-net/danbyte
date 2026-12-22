@@ -956,8 +956,9 @@ def settle(change_set, change_id, field, keep) -> None:
 
 # ─── Review and merge ────────────────────────────────────────────────────────
 
-def _run_all(run, cs, deadline) -> dict:
-    """Run every change of ``cs`` in the open transaction and report."""
+def _run_all(run, cs, deadline, tick=None) -> dict:
+    """Run every change of ``cs`` in the open transaction and report.
+    ``tick(done)`` hears of every change and may raise to stop."""
     graph = Graph(cs.changes())
     order = graph.ordered()
     # Live rows first, all of them, before anything is written: a change in
@@ -974,9 +975,11 @@ def _run_all(run, cs, deadline) -> dict:
         elif pc.kind == PlannedChangeKind.UPDATE:
             clash[pc.pk] = conflicts_of(obj, pc)
     rows, failed = [], set()
-    for pc in order:
+    for n, pc in enumerate(order):
         if time.monotonic() > deadline:
             raise TooLong
+        if tick is not None:
+            tick(n)
         row = {"change": str(pc.pk), "kind": pc.kind, "object_type": pc.object_type,
                "type_label": label_of_type(pc.object_type), "name": pc.title,
                "object_id": str(pc.object_id), "display": pc.display, "status": "ok",
@@ -1056,16 +1059,18 @@ def _keep(change_set, user, report, revision) -> None:
         reviewed_by=user)
 
 
-def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
+def merge(tenant, user, change_set, *, token=None, outer=None, seconds=None,
+          tick=None) -> dict:
     """Put the whole set live, or nothing of it.
 
+    ``seconds`` is how long it may take, ``tick`` see :func:`_run_all`.
     ``token`` is the one the review gave; with it, a run that comes out
     differently from what was reviewed is undone (:class:`NotReviewed`).
     Returns the report; ``merged`` says whether it went live. On a problem the
     report is kept as the set's review, so its page shows what is in the way.
     """
     report: dict = {}
-    deadline = time.monotonic() + RUN_SECONDS
+    deadline = time.monotonic() + (seconds or RUN_SECONDS)
     moved = False
     try:
         with transaction.atomic():
@@ -1075,7 +1080,7 @@ def merge(tenant, user, change_set, *, token=None, outer=None) -> dict:
                 raise NotReviewed
             author = cs.created_by.username if cs.created_by_id else "somebody"
             with cause(f"Change set {cs.name}, prepared by {author}"):
-                report = _run_all(Run(tenant, user, outer), cs, deadline)
+                report = _run_all(Run(tenant, user, outer), cs, deadline, tick)
             moved = bool(token) and report["ok"] and report["token"] != token
             if not report["ok"] or moved:
                 raise _Rollback

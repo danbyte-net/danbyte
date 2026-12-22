@@ -13,6 +13,8 @@ class PlanningConfig(AppConfig):
             register_reference_model,
         )
 
+        from . import merge_runs  # noqa: F401 - registers the merge run
+
         register_reference_model(
             ReferenceModel(
                 "task", "Tasks", "planning.Task", "/api/planning/tasks/",

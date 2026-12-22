@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 import time
 import uuid
 from datetime import timedelta
@@ -86,6 +87,9 @@ class Handler:
     #: False: the work is made in one go by :meth:`whole` and starts over when
     #: its worker dies (a file is written whole or not at all).
     batched = True
+    #: The work of :meth:`whole` is one long transaction, in which the run
+    #: can't say that it is alive: a second connection does it.
+    one_transaction = False
 
     def open(self, run, beat):
         """Load what the work needs, once per pickup. May set ``run.total``
@@ -116,6 +120,10 @@ class Handler:
     def issues_file(self, run):
         """``(file, extension)`` with the units that failed and why."""
         raise NotImplementedError
+
+    def page(self, run) -> str:
+        """Where the bell's message leads."""
+        return f"/import/runs/{run.pk}"
 
     def notice(self, run) -> tuple[str, str]:
         """``(title, body)`` for the bell when the run ended by itself."""
@@ -406,17 +414,62 @@ def _beater(run_id, holder):
     return beat
 
 
+class _Pulse:
+    """Keeps a run alive from a thread with its own connection, while the
+    work sits in one transaction. ``beat(done)`` then only notes how far it is
+    and raises once the thread has found the run cancelled or taken over."""
+
+    SECONDS = 2
+
+    def __init__(self, run_id, holder):
+        self._beater = _beater(run_id, holder)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._done = None
+        self._ended: Exception | None = None
+
+    def __enter__(self):
+        self._thread.start()
+        return self._note
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+
+    def _note(self, done=None):
+        self._done = done
+        if self._ended is not None:
+            raise self._ended
+
+    def _run(self):
+        try:
+            while not self._stop.wait(self.SECONDS):
+                try:
+                    self._beater(self._done)
+                except (_Lost, _Cancelled) as exc:
+                    self._ended = exc
+                    return
+                except DatabaseError:
+                    log.warning("background run: a heartbeat failed", exc_info=True)
+        finally:
+            connection.close()
+
+
 def _whole(run, holder, handler, opened) -> None:
     from auth_api import rbac
 
-    beat = _beater(run.pk, holder)
-    with rbac.short_memo():
+    pulse = _Pulse(run.pk, holder) if handler.one_transaction else contextlib.nullcontext(
+        _beater(run.pk, holder))
+    with pulse as beat, rbac.short_memo():
         request, tenant = acting(run)
         with _logged_as(run, request.user, handler):
             handler.whole(run, opened, request, tenant, beat)
-    _beater(run.pk, holder)()
-    run.save(update_fields=[
-        "done", "counts", "total", "output_name", "output_size", "updated_at"])
+    # Through: a cancel that came in meanwhile is too late.
+    if not BackgroundRun.objects.filter(
+            pk=run.pk, holder=holder, state=BackgroundRun.RUNNING).update(
+                done=run.done, counts=run.counts, total=run.total, output_name=run.output_name,
+                output_size=run.output_size, heartbeat_at=timezone.now()):
+        raise _Lost
 
 
 def is_lock_conflict(exc: BaseException) -> bool:
@@ -467,7 +520,7 @@ def _end(run_id, holder, state, detail="") -> None:
         if state != BackgroundRun.CANCELLED and run.user is not None and handler is not None:
             title, body = handler.notice(run)
             Notification.push([run.user], kind="background_run", title=title, body=body,
-                              url=f"/import/runs/{run.pk}", tenant=run.tenant)
+                              url=handler.page(run), tenant=run.tenant)
     kick()
 
 

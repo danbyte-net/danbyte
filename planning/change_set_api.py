@@ -12,6 +12,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
 
 from . import change_set_access as access
@@ -201,28 +202,26 @@ class ChangeSetViewSet(TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="merge")
     def merge(self, request, pk=None):
         """Put every change live in one transaction, or none. ``{token}`` is
-        the review's; without a current review the answer is 409."""
+        the review's; without a current review the answer is 409. With
+        ``background`` a large set merges as a background run: 202 and the
+        ``run``."""
         cs = self._whole(request)
         token = str((request.data or {}).get("token") or "")
         if not token:
             raise ValidationError({"token": "Review the change set before merging it."})
+        if truthy(request.data.get("background")):
+            from . import merge_runs
+
+            if merge_runs.is_large(cs):
+                return _run_response(lambda: merge_runs.start(request, cs, token))
         try:
             report = engine.merge(cs.tenant, request.user, cs, token=token, outer=request)
-        except engine.NotReviewed:
-            return Response({
-                "detail": "Something changed since the review. Review it again.",
-                "code": "not_reviewed"}, status=409)
-        except (engine.Busy, engine.TooLong) as exc:
-            return _come_back(exc)
+        except (engine.NotReviewed, engine.Busy, engine.TooLong) as exc:
+            detail, code = merge_problem(exc=exc)
+            return Response({"detail": detail, "code": code}, status=409)
         if not report["merged"]:
-            waiting = report["counts"]["waiting"]
-            n = report["counts"]["problems"] - waiting
-            detail = "Nothing was merged. " + (
-                f"{n} change{'s' if n != 1 else ''} can't go live"
-                + (f" and {waiting} depend on it." if waiting and n == 1
-                   else f" and {waiting} depend on them." if waiting else ".")
-                if n else " ".join(report["errors"]) or "The change set is empty.")
-            return Response({"detail": detail, "code": "merge_failed"}, status=409)
+            detail, code = merge_problem(report=report)
+            return Response({"detail": detail, "code": code}, status=409)
         return Response(self.get_serializer(self.get_object()).data)
 
     def _set_state(self, request, frm, to):
@@ -265,14 +264,26 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
 
 def _come_back(exc) -> Response:
+    detail, code = merge_problem(exc=exc)
+    return Response({"detail": detail, "code": code}, status=409)
+
+
+def merge_problem(*, exc=None, report=None, seconds=engine.RUN_SECONDS) -> tuple[str, str]:
+    """``(what to tell, code)`` for a merge that put nothing live."""
+    if isinstance(exc, engine.NotReviewed):
+        return "Something changed since the review. Review it again.", "not_reviewed"
     if isinstance(exc, engine.TooLong):
-        return Response({
-            "detail": f"This took more than {engine.RUN_SECONDS} seconds, so it was undone. "
-                      "Split it into smaller change sets.",
-            "code": "too_long"}, status=409)
-    return Response({
-        "detail": "Somebody else is saving one of these objects right now. Try again.",
-        "code": "busy"}, status=409)
+        return (f"This took more than {seconds} seconds, so it was undone. "
+                "Split it into smaller change sets.", "too_long")
+    if exc is not None:
+        return ("Somebody else is saving one of these objects right now. Try again.", "busy")
+    waiting = report["counts"]["waiting"]
+    n = report["counts"]["problems"] - waiting
+    return "Nothing was merged. " + (
+        f"{n} change{'s' if n != 1 else ''} can't go live"
+        + (f" and {waiting} depend on it." if waiting and n == 1
+           else f" and {waiting} depend on them." if waiting else ".")
+        if n else " ".join(report["errors"]) or "The change set is empty."), "merge_failed"
 
 
 __all__ = ["ChangeSetViewSet", "change_row"]

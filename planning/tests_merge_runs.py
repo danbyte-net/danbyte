@@ -1,0 +1,110 @@
+"""A large change set merges as a background run: the same all or nothing."""
+from __future__ import annotations
+
+from unittest import mock
+
+from api.models import Cable, Device, Site
+from audit.models import ChangeLogEntry
+from core.models import Notification
+from jobs import runs
+from jobs.models import BackgroundRun
+
+from . import change_sets as engine
+from . import merge_runs
+from .tests_change_sets import _Sets
+
+
+class Killed(BaseException):
+    pass
+
+
+class MergeRunTests(_Sets):
+    def setUp(self):
+        super().setUp()
+        for ctx in (mock.patch.object(merge_runs, "LARGE", 2),
+                    mock.patch.object(runs, "queue_up", return_value=True),
+                    mock.patch.object(runs, "nudge", return_value=True),
+                    # The test's rows are not there yet for a second connection.
+                    mock.patch.object(runs._Pulse, "SECONDS", 3600)):
+            ctx.__enter__()
+            self.addCleanup(ctx.__exit__, None, None, None)
+
+    def start(self, token=None, status=202):
+        r = self.client.post(
+            f"/api/change-sets/{self.set.pk}/merge/",
+            {"token": token or self.review()["review"]["token"], "background": True},
+            format="json")
+        self.assertEqual(r.status_code, status, r.content)
+        return r.json()["run"]["id"] if status == 202 else r.json()
+
+    def run_of(self, run_id):
+        return self.client.get(f"/api/background-runs/{run_id}/").json()
+
+    def test_all_of_it_goes_live(self):
+        self.office()
+        run_id = self.start()
+        self.assertEqual(Site.objects.filter(name="Utrecht").count(), 0)
+        self.assertEqual(runs.work(run_id), "done")
+        run = self.run_of(run_id)
+        self.assertEqual((run["kind"], run["state"], run["done"], run["counts"]),
+                         ("merge", "done", 5, {"merged": 5}))
+        self.set.refresh_from_db()
+        self.assertEqual((self.set.state, self.set.merged_by), ("merged", self.admin))
+        self.assertEqual((Device.objects.count(), Cable.objects.count()), (2, 1))
+        entry = ChangeLogEntry.objects.get(object_type="api.site", object_repr="Utrecht")
+        self.assertEqual(entry.user, self.admin)
+        self.assertIn("Office Utrecht", entry.cause)
+        note = Notification.objects.get()
+        self.assertEqual((note.title, note.url),
+                         ("Office Utrecht: merged", f"/change-sets/{self.set.pk}"))
+
+    def test_a_small_set_merges_directly(self):
+        with mock.patch.object(merge_runs, "LARGE", 100):
+            self.office()
+            self.assertEqual(self.start(status=200)["state"], "merged")
+        self.assertFalse(BackgroundRun.objects.exists())
+
+    def test_nothing_goes_live_when_it_is_cancelled_or_changed(self):
+        self.office()
+        token = self.review()["review"]["token"]
+        run_id = self.start(token)
+        real = engine._run_all
+
+        def cancelled(run, cs, deadline, tick=None):
+            def stop(n):
+                if n == 3:
+                    raise runs._Cancelled
+                tick(n)
+            return real(run, cs, deadline, stop)
+
+        with mock.patch.object(engine, "_run_all", cancelled):
+            self.assertEqual(runs.work(run_id), "cancelled")
+        self.assertFalse(Site.objects.filter(name="Utrecht").exists())
+        self.set.refresh_from_db()
+        self.assertEqual(self.set.state, "open")
+
+        run_id = self.start(token)
+        self.post("/api/sites/", {"name": "Late"})
+        self.assertEqual(runs.work(run_id), "stopped")
+        self.assertIn("Review it again", self.run_of(run_id)["detail"])
+        self.assertFalse(Site.objects.filter(name="Utrecht").exists())
+
+    def test_a_worker_that_dies_after_the_merge_is_no_failure(self):
+        self.office()
+        run_id = self.start()
+        with mock.patch.object(runs, "_end", side_effect=Killed), self.assertRaises(Killed):
+            runs.work(run_id)
+        BackgroundRun.objects.filter(pk=run_id).update(holder=None)
+        self.assertEqual(runs.work(run_id), "done")
+        self.assertEqual(Site.objects.filter(name="Utrecht").count(), 1)
+
+    def test_a_right_taken_away_stops_it(self):
+        user = self.member("ann", ["changeset", "site"], ["view", "add", "change"])
+        self.as_user(user)
+        self.set = self._new_set("Mine")
+        for n in range(3):
+            self.post("/api/sites/", {"name": f"s{n}", "gateway_policy": "first"})
+        run_id = self.start()
+        user.object_permissions.all().delete()
+        self.assertEqual(runs.work(run_id), "stopped")
+        self.assertFalse(Site.objects.filter(name="s0").exists())
