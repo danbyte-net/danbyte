@@ -42,6 +42,8 @@ from dataclasses import dataclass
 from django.db import connection, transaction
 from django.utils import timezone
 
+from core import batch_memo
+
 log = logging.getLogger(__name__)
 
 QUEUE = "low"
@@ -164,7 +166,11 @@ def touch_query(kind: str, tenant_id, keys_qs) -> None:
 
 def _after_commit(kind: str, tenant_id) -> None:
     tid = str(tenant_id)
-    transaction.on_commit(lambda: enqueue_flush(kind, tid))
+    # Once per batch of an import; a row that is undone forgets it with the
+    # rest, as its savepoint drops the callback.
+    batch_memo.remember(
+        ("summary flush", kind, tid), (),
+        lambda: transaction.on_commit(lambda: enqueue_flush(kind, tid)))
 
 
 def pending(kind: str, tenant_id) -> int:

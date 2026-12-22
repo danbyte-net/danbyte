@@ -29,6 +29,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from core.batch_memo import remember
+
 logger = logging.getLogger("danbyte.deploy")
 
 #: The kinds that can report a result back through the signed callback.
@@ -367,9 +369,9 @@ def sweep_timeouts(now=None) -> int:
 def auto_pipelines(tenant_id, slug: str) -> list:
     from .models import DeployPipeline
 
-    return [
-        p for p in DeployPipeline.objects.filter(
+    on_change = remember(
+        ("auto pipelines", tenant_id), [DeployPipeline],
+        lambda: list(DeployPipeline.objects.filter(
             tenant_id=tenant_id, enabled=True, auto_on_change=True
-        ).select_related("tenant")
-        if pipeline_covers(p, slug)
-    ]
+        ).select_related("tenant")))
+    return [p for p in on_change if pipeline_covers(p, slug)]

@@ -29,6 +29,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import UniqueConstraint
 
 from auth_api.object_types import model_for, registry_payload, slug_for_model
+from core import batch_memo
 from core.models import CustomFieldsMixin, TaggableMixin, Tag
 from core.tags import TAGS, find_visible_tag, tags_of
 
@@ -711,7 +712,12 @@ class ModelIOHandler:
         if request is None or not self.importable() or (existing is not None and not names):
             return
         view = self._view(request, "create" if existing is None else "partial_update")
-        fields = view.get_serializer().fields
+        instance = (
+            None if existing is None
+            else self.model._default_manager.get(pk=existing.pk)
+        )
+        # Built once: making a large type's fields takes longer than the save.
+        ser = view.get_serializer(instance, data={}, partial=existing is not None)
         to_ser = self.write_map()
         payload = {}
         for name in names:
@@ -724,12 +730,10 @@ class ModelIOHandler:
                 if existing is not None:
                     payload[sname] = None
                 continue
-            payload[sname] = fields[sname].to_representation(value)
-        instance = (
-            None if existing is None
-            else self.model._default_manager.get(pk=existing.pk)
-        )
-        ser = view.get_serializer(instance, data=payload, partial=existing is not None)
+            payload[sname] = ser.fields[sname].to_representation(value)
+        ser.initial_data = payload
+        if existing is None:
+            _share_lookups(ser, payload)
         if not ser.is_valid():
             raise ValidationError(_django_errors(ser.errors, to_ser))
         for key, value in ser.validated_data.items():
@@ -790,6 +794,27 @@ class ModelIOHandler:
             for f in self._fields.values()
             if f.name != "custom_fields"
         }
+
+
+def _share_lookups(ser, names) -> None:
+    """Many new rows of a batch name the same site, type and status: what an
+    id field of ``ser`` makes of one is worked out once. The answer cannot
+    depend on the row - a create has no instance - and a refusal is not kept."""
+    from rest_framework.serializers import PrimaryKeyRelatedField
+
+    if not batch_memo.active():
+        return
+    for name in names:
+        field = ser.fields.get(name)
+        if not isinstance(field, PrimaryKeyRelatedField):
+            continue
+
+        def shared(value, field=field, name=name, ask=field.to_internal_value):
+            return batch_memo.remember(
+                ("id field", type(ser), name, str(value)), [field.queryset.model],
+                lambda: ask(value))
+
+        field.to_internal_value = shared
 
 
 def _mark_imported_version(obj, touched) -> None:
