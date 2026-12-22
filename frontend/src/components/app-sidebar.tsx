@@ -36,6 +36,7 @@ import {
   Gauge,
   FolderTree,
   GitBranch,
+  FileStack,
   GitCompareArrows,
   GitFork,
   GitPullRequestArrow,
@@ -432,6 +433,12 @@ export const sections: NavSection[] = [
             url: "/planning",
             icon: SquareKanban,
             objectType: "plannedchange",
+          },
+          {
+            title: "Change sets",
+            url: "/change-sets",
+            icon: FileStack,
+            objectType: "changeset",
           },
           {
             title: "Calendar",
