@@ -484,7 +484,7 @@ class BackgroundTests(_Topo):
                 format="json",
             )
         self.assertEqual(r.status_code, 202, r.content)
-        self.assertEqual(queue.name, "low")
+        self.assertEqual(queue.name, "default")
         self.assertEqual(rendered[0]["timeout"], 300)
         status = self.client.get(r.json()["status"]).json()
         self.assertEqual(status["state"], "done")

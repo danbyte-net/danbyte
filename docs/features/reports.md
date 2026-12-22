@@ -314,8 +314,8 @@ a report is estimated from its cells (rows times columns, Show IPs and
 section tables included) and its objects with details:
 
 - One that finishes in about 70% of the 30 seconds renders in the request.
-- A longer one renders in the background, as a job on the `low` queue (so it
-  never holds up monitoring) with a 5-minute deadline
+- A longer one renders in the background, as a job on the `default` queue (so it
+  does not wait behind background work) with a 5-minute deadline
   ([`DANBYTE_REPORT_JOB_TIMEOUT`](../reference/settings.md#pdf-reports-danbyte_report_job_timeout)).
   The job reads the data again as you, so a permission taken away in the
   meantime applies. One background report per user runs at a time, and one

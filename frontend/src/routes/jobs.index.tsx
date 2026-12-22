@@ -22,6 +22,7 @@ import {
   buildJobColumns,
   fmtDuration,
 } from "@/components/columns/job-columns"
+import { workerColumns } from "@/components/columns/worker-columns"
 import { JobBulkBar } from "@/components/job-bulk-bar"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
@@ -237,7 +238,9 @@ const EMPTY_FACET: Set<string> = new Set()
 
 function JobsPage() {
   const { can } = useMe()
-  const [tab, setTab] = useState<"scheduled" | "engines" | "queue">("scheduled")
+  const [tab, setTab] = useState<"scheduled" | "engines" | "workers" | "queue">(
+    "scheduled"
+  )
   // Status + queue filters live in the URL (`?state=failed&queue=default`).
   const [state, setState] = useUrlText("state", "all", { replace: true })
   const [queue, setQueue] = useUrlText("queue", "all", { replace: true })
@@ -295,7 +298,7 @@ function JobsPage() {
   // Counts come from the server's aggregates, not the visible page - no "All"
   // row is needed: the rail's own "clear" is what resets to every state.
   const baseStates = ["queued", "started", "finished", "failed"]
-  const extraStates = ["deferred", "scheduled"].filter(
+  const extraStates = ["rate_limited", "deferred", "scheduled"].filter(
     (s) => (counts[s] ?? 0) > 0
   )
   const statusFacets = [...baseStates, ...extraStates].map((s) => ({
@@ -363,6 +366,11 @@ function JobsPage() {
               label: "Engines & Outposts",
               count: sched.data?.engines.length ?? null,
             },
+            {
+              value: "workers",
+              label: "Workers",
+              count: workers.length || null,
+            },
             { value: "queue", label: "Queue", count: total || null },
           ]}
         />
@@ -394,6 +402,24 @@ function JobsPage() {
           ) : (
             <EnginesCard engines={sched.data?.engines ?? []} />
           )}
+        </ListPageShell>
+      )}
+
+      {tab === "workers" && (
+        <ListPageShell
+          title="Jobs"
+          count={q.data ? workers.length : undefined}
+          actions={workerReadout}
+          query={q}
+        >
+          <DataTable
+            data={workers}
+            columns={workerColumns}
+            flexColumn="job"
+            stickyHeader
+            tableId="job-workers"
+            enableExport={false}
+          />
         </ListPageShell>
       )}
 

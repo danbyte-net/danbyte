@@ -41,7 +41,7 @@ def _denied(request):
             name="state",
             type=OpenApiTypes.STR,
             location=OpenApiParameter.QUERY,
-            description="Filter by job state (e.g. queued, started, finished, failed, deferred, scheduled) or 'all'.",
+            description="Filter by job state (e.g. queued, rate_limited, started, finished, failed, deferred, scheduled) or 'all'.",
         ),
         OpenApiParameter(
             name="queue",

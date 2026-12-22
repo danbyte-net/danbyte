@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     "drf_spectacular_sidecar",  # local Swagger UI / ReDoc assets (airgapped-safe)
     "django_filters",
     "corsheaders",
+    # Before django_rq: its rqworker-pool command takes django-rq's place.
+    "jobs.apps.JobsConfig",
     "django_rq",
     "taggit",
     # Local apps
@@ -81,7 +83,6 @@ INSTALLED_APPS = [
     "planning.apps.PlanningConfig",
     "deliveries.apps.DeliveriesConfig",
     "blueprints.apps.BlueprintsConfig",
-    "jobs.apps.JobsConfig",
     "backups.apps.BackupsConfig",
     "scripting.apps.ScriptingConfig",
     "agents.apps.AgentsConfig",

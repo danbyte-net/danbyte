@@ -465,7 +465,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         # The per-record counts (#520): a full run checks every record (it
         # writes only the rows that differ), a narrower one the records it
         # wrote matches of.
-        counts["record_stats"] = record_stats.refresh(tenant.pk, None if full else affected)
+        counts["record_stats"] = record_stats.refresh(
+            tenant.pk, None if full else affected, hosts=objects)
         if full:
             now = timezone.now()
             # One row per tenant: every open match was evaluated just now.

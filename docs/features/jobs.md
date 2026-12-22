@@ -29,11 +29,15 @@ it out and tells you how to start a worker:
 systemctl --user start danbyte-workers
 ```
 
+The **Workers** tab lists them: which queues each one takes, whether it is
+[kept free](#workers-that-are-kept-free), and the job it is on.
+
 **State tabs** let you filter the table, each showing a live count:
 
 | State | Meaning |
 |---|---|
 | **Queued** | Waiting for a free worker to pick it up. |
+| **Waiting its turn** | A follow-up past its tenant's [share of the workers](#one-tenants-follow-ups) (only shown when present). |
 | **Running** | A worker is executing it right now. |
 | **Finished** | Completed successfully (kept for a short while, then expires). |
 | **Failed** | Raised an error. Open it to read the traceback. |
@@ -99,6 +103,47 @@ drop-in (`RQ_WORKERS`) and restarts *only* the worker pool - the web, database,
 and other services are untouched. The default is **8**. On installs where the
 worker unit isn't managed by systemd, the value is saved but must be applied by
 hand.
+
+### Which work goes where
+
+| Queue | What it carries |
+|---|---|
+| `default` | Monitoring checks, and what a person started and waits for: an import, a bulk edit or a change-set merge, a PDF report |
+| `high` | Syncs with another system that a person asked for |
+| `low` | Follow-ups and upkeep: webhook calls, deploys and pipeline steps, vulnerability matching, scheduled syncs, compliance runs |
+| `discovery` | Discovery runs, up to six hours each |
+
+Every worker takes `default` first. A long import, export or bulk run gives its worker back
+after a minute when other jobs wait, and then goes on from `low`.
+
+### Workers that are kept free
+
+A quarter of the pool, at least one worker, never takes `low` or `discovery`.
+However long those queues are, a check or an import finds a worker.
+
+| Workers | Kept free | Take every queue |
+|---|---|---|
+| 1 | 0 | 1 |
+| 2 to 7 | 1 | the others |
+| 8 | 2 | 6 |
+| 12 | 3 | 9 |
+
+With **one worker** nothing is kept free: it takes `default` first, but a job it
+has begun is finished before the next one starts. Run at least two where checks
+matter.
+
+On a small pool discovery runs can hold every worker that takes `low`. Then
+one extra worker starts, serves `low` until it is empty or 25 jobs are done, and
+stops. It comes on top of the number you set.
+
+### One tenant's follow-ups
+
+One tenant's follow-ups of one kind (webhook calls, deploys, pipeline steps) hold at
+most a third of the workers that take `low`, at least one. The rest wait as
+**Waiting its turn** and other tenants' jobs pass them. Nothing is dropped and the
+order is kept. Vulnerability jobs of a tenant run one at a time.
+
+A worker that is killed holds its place until the workers clear up, a few minutes at most.
 
 ## Job detail
 

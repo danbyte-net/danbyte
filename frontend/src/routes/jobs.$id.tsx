@@ -74,9 +74,13 @@ function Body({ job }: { job: JobDetail }) {
   })
 
   const canRequeue = job.state === "failed"
-  const canCancel = ["queued", "deferred", "scheduled", "started"].includes(
-    job.state
-  )
+  const canCancel = [
+    "queued",
+    "rate_limited",
+    "deferred",
+    "scheduled",
+    "started",
+  ].includes(job.state)
 
   return (
     <div className="flex h-full flex-1 flex-col">
