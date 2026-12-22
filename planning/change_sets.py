@@ -24,6 +24,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
+from functools import cache
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, OperationalError, connection, transaction
@@ -31,6 +32,8 @@ from django.db.models import F, ForeignKey, IntegerField
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.relations import ManyRelatedField, PrimaryKeyRelatedField
+from rest_framework.serializers import ListSerializer
 
 from api.field_labels import type_names
 from api.object_writes import (
@@ -50,9 +53,11 @@ from compliance.models import CONNECTION_CHECKS
 from compliance.runs import request_run
 from compliance.whatif import safely
 from core.reserved_ids import reserve
+from core.trial import inside_only
 
 from . import approval, undo
 from .change_set_access import SLUG
+from .change_set_types import TAKEN, refuse_server, why_not
 from .diffing import (
     _ABSENT,
     _display_of,
@@ -73,49 +78,8 @@ from .models import (
 )
 from .planned_changes import lock_target, model_for_label
 
-#: Types a change set takes: those whose own form or dialog is one create,
-#: edit or delete through their viewset. Everything else is refused while
-#: collecting. Not here on purpose: accounts and permissions, connections with
-#: credentials, uploads and floor plans.
-COLLECTABLE: frozenset[str] = frozenset({
-    # Places
-    "api.region", "api.site", "api.location", "api.room", "api.zone",
-    # Racks and devices
-    "api.rack", "api.rackrole", "api.racktype", "api.cabinet", "api.cabinetrole",
-    "api.cabinettype", "api.device", "api.devicerole", "api.devicetype",
-    "api.manufacturer", "api.platform", "api.platformgroup", "api.module",
-    "api.moduletype", "api.virtualchassis", "api.station",
-    # Ports, parts and cables
-    "api.interface", "api.frontport", "api.rearport", "api.consoleport",
-    "api.consoleserverport", "api.powerport", "api.poweroutlet", "api.auxport",
-    "api.inventoryitem", "api.macaddress", "api.cable",
-    # Power and cooling
-    "api.powerpanel", "api.powerfeed", "api.coolingsource", "api.coolingfeed",
-    # Addressing
-    "api.prefix", "api.ipaddress", "api.iprange", "api.aggregate", "api.rir",
-    "api.asn", "api.vlan", "api.vlangroup", "api.vrf", "api.routetarget",
-    "api.fhrpgroup", "api.iprole", "api.prefixrole", "api.service",
-    "api.servicetemplate",
-    # Circuits, tunnels, wireless
-    "api.provider", "api.providernetwork", "api.circuit", "api.circuittype",
-    "api.circuittermination", "api.tunnel", "api.tunnelgroup",
-    "api.tunneltermination", "api.ipsecprofile", "api.wirelesslan",
-    "api.wirelesslangroup",
-    # Virtual machines
-    "api.cluster", "api.clustergroup", "api.clustertype", "api.virtualmachine",
-    "api.vminterface",
-    # Contacts, statuses
-    "api.contact", "api.contactgroup", "api.contactrole", "api.status",
-    # Tags and custom fields
-    "core.tag", "customization.customfield", "customization.customfieldgroup",
-    # Routing
-    "routing.prefixlist", "routing.community", "routing.communitylist",
-    "routing.aspathlist", "routing.routingpolicy", "routing.bfdprofile",
-    "routing.staticroute", "routing.bgpinstance", "routing.bgpaddressfamily",
-    "routing.bgppeergroup", "routing.bgpsession", "routing.ospfarea",
-    "routing.ospfinstance", "routing.ospfinterface", "routing.isisinstance",
-    "routing.isisinterface", "routing.eigrpinstance", "routing.eigrpinterface",
-})
+#: The object types a set takes (:mod:`planning.change_set_types`).
+COLLECTABLE: frozenset[str] = TAKEN
 
 #: Changes one set may hold, and how long a run may take: it answers a web
 #: request, which the server ends after a minute.
@@ -341,13 +305,50 @@ def _live(obj, key):
             ({"kind": _point_kind(t), "id": str(_point_of(t).pk)}
              for t in obj.terminations.filter(end=key.upper())),
             key=lambda e: (e["kind"], e["id"]))
+    f = _write_field(type(obj), key)
+    if isinstance(f, ListSerializer):
+        rows = getattr(obj, f.source)
+        # Rows of their own, or kept as they are written.
+        return ([_row_written(f.child, row) for row in rows.all()]
+                if hasattr(rows, "all") else json_safe(rows))
+    if isinstance(f, ManyRelatedField) and _model_field(type(obj), key) is None:
+        # Written under another name than the link has: community_ids.
+        return sorted(str(pk) for pk in getattr(obj, f.source).values_list("pk", flat=True))
     return current_write_value(obj, key)
+
+
+@cache
+def _write_fields(model) -> dict:
+    viewset = viewset_for(model)
+    return dict(undo.form_of(viewset)().fields) if viewset is not None else {}
+
+
+def _write_field(model, key):
+    return _write_fields(model).get(key)
+
+
+def _row_written(child, row) -> dict:
+    """One row of a list that is written with its object, an application in a
+    group, as the form sends it."""
+    out = {}
+    for name, f in child.fields.items():
+        if f.read_only:
+            continue
+        if isinstance(f, PrimaryKeyRelatedField):
+            pk = getattr(row, f"{f.source}_id", None)
+            out[name] = str(pk) if pk is not None else None
+        elif hasattr(row, f.source):
+            out[name] = json_safe(getattr(row, f.source))
+    return out
 
 
 def _same(live, new) -> bool:
     if isinstance(new, list) and new and isinstance(new[0], dict) and isinstance(live, list):
         def flat(rows):
-            return sorted(json.dumps(json_safe(r), sort_keys=True) for r in rows)
+            # A form may leave out what is empty.
+            return sorted(json.dumps(
+                {k: v for k, v in json_safe(r).items() if v not in (None, "", False, [], {})}
+                if isinstance(r, dict) else json_safe(r), sort_keys=True) for r in rows)
         return flat(live) == flat(new)
     if _normalise(json_safe(live)) == _normalise(json_safe(new)):
         return True
@@ -376,11 +377,32 @@ def _show(model, key, value) -> str:
             names.append(f"{device.name} {obj.name}" if device is not None
                          else str(obj or "a removed port"))
         return ", ".join(names)
+    written = _write_field(model, key)
+    if isinstance(written, ListSerializer) and isinstance(value, list):
+        return ", ".join(_row_text(written.child, r) for r in value)
     field = _model_field(model, key)
+    if field is None and isinstance(written, ManyRelatedField):
+        field = getattr(model, written.source).field
+        return ", ".join(name_of(o) for o in field.related_model._base_manager.filter(
+            pk__in=value))
     if isinstance(field, ForeignKey):
         obj = field.related_model._base_manager.filter(pk=value).first()
         return name_of(obj) if obj is not None else "a removed object"
     return _display_of(model, key, value)
+
+
+def _row_text(child, row) -> str:
+    """A row written with its object in words: "nginx 1.24"."""
+    said = []
+    for name, value in (row.items() if isinstance(row, dict) else ()):
+        f = child.fields.get(name)
+        if f is None or f.read_only or value in (None, "", False, [], {}):
+            continue
+        if isinstance(f, PrimaryKeyRelatedField):
+            obj = f.queryset.model._base_manager.filter(pk=value).first()
+            value = name_of(obj) if obj is not None else "a removed object"
+        said.append(str(value))
+    return " ".join(said) or "a row"
 
 
 def _label(model, key) -> str:
@@ -549,6 +571,10 @@ class Run:
         model = model_for_label(pc.object_type)
         if model is None:
             raise ValidationError("This object type no longer exists.")
+        obj = None if pc.kind == PlannedChangeKind.CREATE else model._base_manager.filter(
+            pk=pk_in(model, pc.object_id)).first()
+        # Before its viewset runs, which would talk to the server.
+        refuse_server(pc.object_type, pc.payload, obj)
         if pc.kind == PlannedChangeKind.CREATE:
             with transaction.atomic(), reserve(
                     model, pk_in(model, pc.object_id), pc.object_id) as res:
@@ -563,7 +589,6 @@ class Run:
         payload = dict(pc.payload)
         if isinstance(payload.get("custom_fields"), dict):
             # The object keeps its other custom fields: only ours change.
-            obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
             payload["custom_fields"] = {
                 **(getattr(obj, "custom_fields", None) or {}), **payload["custom_fields"]}
         with transaction.atomic(), reserve(None, pc.pk) as res:
@@ -578,7 +603,7 @@ def _undone():
     """A transaction that is always rolled back, with deferred checks run at
     the end of the block as a commit would."""
     try:
-        with transaction.atomic():
+        with inside_only(), transaction.atomic():
             _limit_locks()
             yield
             raise _Rollback
@@ -640,10 +665,9 @@ def goes_with(obj) -> list[dict]:
 
 def refuse_type(model) -> ValidationError | None:
     if model is None or model._meta.label_lower not in COLLECTABLE:
-        name = type_names(model)[1] if model is not None else "These"
+        why = why_not(model._meta.label_lower if model is not None else "")
         return ValidationError({
-            "detail": f"{name} can't go into a change set yet. "
-                      "Leave the change set to save this live.",
+            "detail": f"{why}. Leave the change set to save this live.",
             "code": "change_set_refused",
         })
     return None
@@ -1188,7 +1212,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
                 beside = undoing.put_back(pc, order)
                 if pc.kind == PlannedChangeKind.RESTORE:
                     obj.refresh_from_db()
-                    undoing.still_fits(obj)
+                    undoing.still_fits(pc, obj)
                 wrote += [(o._meta.label_lower, o.pk) for o in beside]
                 back = _counts([o for o in beside if _known(type(o))])
                 if back:
@@ -1336,7 +1360,7 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             if past:
                 why += f", past a rule that blocks it: {past}"
             keep = undo.Keeper()
-            with cause(why), keep.listening():
+            with cause(why), keep.listening(), inside_only():
                 report = _run_all(Run(tenant, user, outer), cs, deadline, watch, tick, keep)
             if seen is not None:
                 report["checks"] = seen

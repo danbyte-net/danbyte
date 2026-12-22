@@ -69,6 +69,10 @@ def stamp(rows):
 _ALONG = {
     "api.ipaddress": lambda o: str(o.ip_address),
     "api.module": lambda o: str(o.module_bay_id),
+    # Attaching a person who had none yet.
+    "api.contact": lambda o: str(o.user_id or o.name),
+    # The subnet of a new DHCP scope.
+    "api.prefix": lambda o: f"{o.vrf_id}:{o.cidr}",
 }
 
 

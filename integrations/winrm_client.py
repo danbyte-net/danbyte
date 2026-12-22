@@ -24,6 +24,7 @@ from requests.exceptions import TooManyRedirects
 from requests.utils import should_bypass_proxies
 
 from core.ssrf import SSRFError, mount_pinned_adapter, pinned_url, resolve_public_ip
+from core.trial import leaving
 
 
 class WinRMError(RuntimeError):
@@ -92,6 +93,7 @@ def run_ps(conn, script: str) -> str:
     non-zero exit - with the remote stderr in the message so sync logs are
     actionable.
     """
+    leaving("a Windows server")
     try:
         ip = resolve_public_ip(conn.host, conn.port)
     except SSRFError as exc:

@@ -44,15 +44,37 @@ set, a line under the top bar says so.
   live values and a mark, *Change in Office Utrecht*. A second edit adds to
   the first; to undo a field, take it out on the set's page.
 
-A page that cannot save into a set says so in the line, and its save button
-is off. Whatever a page does, the server refuses a write it cannot collect; it
-never saves it live. Not collected yet: users, groups and permissions, floor
-plans, documents and images, connections to other systems, notes, contacts
-attached to an object, bulk edits, imports, blueprint deployments, and actions
-such as *Sync from type*. Their buttons are off while you work in a set, and the
-tooltip says why. Passwords and keys are refused too, since everyone who sees
-the set sees what is in it: set them after the merge. The assistant only reads
-while you work in a set.
+### What a set takes {#types}
+
+Nearly everything you add by hand: places, racks, devices and their types with
+every port and bay, cables and pathways, power and cooling, addressing, circuits,
+tunnels and L2VPNs, wireless, virtual machines, routing, applications and
+installed software, support contracts, contacts and who is responsible for what,
+templates, catalogs, tags, custom fields and compliance rules.
+
+What it does not take says so before you start: the page has a line under the top
+bar, and its Add and Edit buttons are off with the reason in the tooltip.
+Whatever a page does, the server refuses a write it cannot collect; it never
+saves it live.
+
+| Not in a set | Why |
+| --- | --- |
+| Users, groups, permissions, sign-in, API tokens, settings | They take effect right away, and must |
+| Connections, webhooks, credentials, certificates, keychains | Everyone who sees the set sees what is in it. The same goes for a password or key on any other form: set it after the merge |
+| Bookmarks, saved filters, dashboards, saved topology views | They are only yours |
+| Changes a sync found, runs, scripts, backups | They work with other systems at once |
+| Boards, tasks and planned changes | They are about the work, not the network |
+| Floor plans, documents, images, notes | Not yet |
+| Monitoring settings, device profiles, deliveries, blueprints, exceptions for vulnerabilities | Not yet |
+| Bulk edits, imports, and actions such as *Sync from type* | Not yet |
+
+**DHCP and DNS.** Scopes, reservations, zones and records kept in Danbyte go into
+a set. Those on a server do not: Danbyte writes a DHCP scope or reservation to
+the server as you save, and no review can take that back. Choosing a server in
+the form says so there. A set is refused in the same way when a scope in it was
+given a server in the meantime.
+
+The assistant only reads while you work in a set.
 
 ## Review
 
@@ -255,7 +277,7 @@ should review.
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |
 | `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
-| `GET /api/change-sets/types/` | The object types a set takes |
+| `GET /api/change-sets/types/` | `types`: the object types a set takes. `refused`: for each other type, why not |
 
 To add a change, send the ordinary request with the set in a header:
 
