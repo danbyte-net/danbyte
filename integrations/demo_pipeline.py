@@ -85,7 +85,7 @@ def synced(sources, ids):
     vnets, wrong = set(), {}
     for src in sources:
         try:
-            for vn in db.list("virt-networks", source=src["id"]):
+            for vn in db.each("virt-networks", source=src["id"]):
                 if vn.get("sdn_zone"):
                     vnets.add(vn.get("ext_key") or vn.get("name"))
         except ApiError:
@@ -149,9 +149,9 @@ to_create, wrong, problems, lines = {}, [], [], 0
 for did in ids:
     device = db.get("devices", did)
     run.log(f"{device['name']}")
-    ifaces = {i["id"]: i for i in db.list("interfaces", device=did)
+    ifaces = {i["id"]: i for i in db.each("interfaces", device=did)
               if (i.get("device") or {}).get("id") == did}
-    cables = db.list("cables", device=did)
+    cables = db.each("cables", device=did)
     for cable in sorted(cables, key=lambda c: c.get("numid") or 0):
         ends = (cable.get("a_terminations") or []) + (cable.get("b_terminations") or [])
         for t in ends:

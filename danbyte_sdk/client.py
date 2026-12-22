@@ -175,12 +175,11 @@ class Client:
             page = self.request("GET", self._local(nxt))
 
     def list(self, kind: str, *, limit: int | None = None, **filters) -> list[dict]:
-        """Every matching object. Filters are the same query parameters the UI
-        uses: ``db.list("devices", site="aarhus")``. Without ``limit``,
-        ``ordering`` or ``page`` it reads as :meth:`each` does, in order of id;
-        with one of them, page by page in the list's own order."""
-        if limit is None and not filters.get("ordering") and "page" not in filters:
-            return [*self.each(kind, **filters)]
+        """Every matching object, following pagination, in the list's own order.
+        Filters are the same query parameters the UI uses:
+        ``db.list("devices", site="aarhus")``. Pages are counted by number, so
+        a row deleted while it reads can make it miss another; a sync that must
+        have every row reads with :meth:`each`."""
         out: list[dict] = []
         # The page size is ours to name: a list without it answers a small
         # default page, and walking that would take many more requests.

@@ -21,8 +21,8 @@ work.
 
 | Call | Does |
 |---|---|
-| `db.list(type, **filters)` | Every matching object, 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. In order of id; pass `ordering=` for a sort, or `limit=` to cap the result in the list's own order. |
-| `db.each(type, **filters)` | The same, one object at a time, for lists too long to hold in memory. |
+| `db.list(type, **filters)` | Every matching object, in the list's own order, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.each(type, **filters)` | Every matching object, one at a time, in order of id. Use this for a sync. |
 | `db.get(type, id)` | One object by id. |
 | `db.create(type, data)` | Create, returning the new object. |
 | `db.update(type, id, data, version=)` | Partial update, returning the object. |
@@ -30,18 +30,26 @@ work.
 | `db.search(q, type=, limit=)` | The global search, same ranking as the palette. |
 | `db.request(method, path, params=, data=)` | Any other endpoint, for the things the helpers do not cover. |
 
-### Reading everything
+### Reading everything for a sync {#each}
 
-`db.list` without `limit` or `ordering`, and `db.each`, read with a
-[cursor](api.md#cursor): objects added or deleted meanwhile never make them miss
-or repeat one that was there all along.
+Use `db.each` when the script must have every object: a sync to another system,
+a comparison, anything that acts on what is missing.
 
 ```python
-wanted = sum(1 for port in db.each("interfaces") if port["enabled"])
+here = {device["name"] for device in db.each("devices")}
+gone = known_elsewhere - here
 ```
 
-Before 0.22 `db.list` read by page number, in the list's own order. A script
-that needs that order passes `ordering=`, or sorts the result.
+`db.list` counts pages by number. If objects are deleted while it reads, the
+later ones move up a page and it misses some; if objects are added, it can
+return one twice. A sync then sees a device that is there as removed. `db.each`
+reads with a [cursor](api.md#cursor) and continues after the last object it got,
+so every object that was there the whole time comes exactly once. It also holds
+one page in memory instead of the whole list.
+
+`db.each` returns objects in order of id and takes no `ordering`. For a report
+where the order matters, use `db.list`. Against an install older than 0.22, and
+on the few lists that have no cursor, `db.each` reads by page number too.
 
 ### Not overwriting someone else's change {#versions}
 

@@ -260,28 +260,48 @@ class SdkTests(_Reads):
         # As behind a proxy: the answer's links name another scheme and host.
         self.db = Client("https://danbyte.example", "t")
 
-    def test_list_and_each_read_with_a_cursor(self):
+    def test_each_reads_with_a_cursor(self):
         vs = {str(v.pk) for v in self.vlans(7)}
         with mock.patch("danbyte_sdk.client.MAX_PAGE", 3):
-            self.assertEqual({r["id"] for r in self.db.each("vlan")}, vs)
-            self.assertEqual(len(self.http.sent), 3)
-            got = self.db.list("vlans", search="v1")
-        self.assertEqual([r["name"] for r in got], ["v1"])
+            self.assertEqual(sorted(r["id"] for r in self.db.each("vlan")), sorted(vs))
+        self.assertEqual(len(self.http.sent), 3)
         self.assertTrue(all("cursor=" in q for _, _, q, _ in self.http.sent))
+        self.assertEqual([r["name"] for r in self.db.each("vlans", search="v1")], ["v1"])
 
-    def test_limit_and_ordering_page_in_the_lists_order(self):
-        self.vlans(5)
+    def test_each_misses_nothing_while_rows_go(self):
+        first = self.vlans(5, start=100)
+        stay = {str(v.pk) for v in self.vlans(20, start=500)}
+        got = []
+        with mock.patch("danbyte_sdk.client.MAX_PAGE", 4):
+            for n, row in enumerate(self.db.each("vlans")):
+                got.append(row["id"])
+                if n % 4 == 3 and first:
+                    first.pop().delete()
+        self.assertEqual(len(got), len(set(got)))
+        self.assertLessEqual(stay, set(got))
+
+    def test_list_keeps_the_lists_own_order(self):
+        """Scripts rely on it: by page number, as before there were cursors."""
+        self.vlans(7)
+        want = [r["id"] for r in self.get("/api/vlans/", page_size=100)["results"]]
+        with mock.patch("danbyte_sdk.client.MAX_PAGE", 3):
+            self.assertEqual([r["id"] for r in self.db.list("vlans")], want)
         self.assertEqual([r["name"] for r in self.db.list("vlans", limit=2)], ["v0", "v1"])
-        got = self.db.list("vlans", ordering="-vlan_id")
-        self.assertEqual(got[0]["name"], "v4")
+        self.assertEqual(self.db.list("vlans", ordering="-vlan_id")[0]["name"], "v6")
         self.assertFalse(any("cursor" in q for _, _, q, _ in self.http.sent))
 
-    def test_a_list_that_only_pages_and_a_wrong_filter(self):
-        rows = self.db.list("inventory/counts")
-        self.assertEqual(rows, [])
+    def test_each_on_a_list_that_only_pages(self):
+        self.assertEqual([*self.db.each("inventory/counts")], [])
+        self.assertEqual(
+            ["cursor=" in q for _, _, q, _ in self.http.sent], [True, False])
+
+    def test_each_reports_a_wrong_filter_or_an_ordering(self):
         with self.assertRaises(ApiError) as ctx:
-            self.db.list("vlans", nope=1)
+            [*self.db.each("vlans", nope=1)]
         self.assertEqual(ctx.exception.detail["unknown"], ["nope"])
+        with self.assertRaises(ApiError) as ctx:
+            [*self.db.each("vlans", ordering="name")]
+        self.assertIn("ordering", ctx.exception.detail)
 
     def test_versions(self):
         d = self.db.get("devices", str(self.device.pk))

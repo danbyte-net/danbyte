@@ -153,7 +153,8 @@ rows a page whatever `page_size` says; follow `next` for more. The monitoring ch
 the learned MAC sightings (`/api/monitoring/mac-sightings/`) answer
 `{count, page, page_size, num_pages, results}` with their own default and
 cap, as their schema entries say. The script SDK's
-`db.list()` reads every page for you ([Scripts SDK](scripts-sdk.md)).
+`db.list()` follows `next` for you, and `db.each()` reads with a
+[cursor](#cursor) ([Scripts SDK](scripts-sdk.md#each)).
 
 ### Reading everything with a cursor {#cursor}
 
