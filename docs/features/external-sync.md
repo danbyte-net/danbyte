@@ -77,6 +77,10 @@ servers and hypervisors are) must be allow-listed under **Settings →
 Deployment → General** (or `DANBYTE_SSRF_ALLOWLIST`) before Danbyte will
 connect. Test connection tells you exactly that when the target isn't listed.
 
+*The server's answer isn't from a … API* means the address leads to something
+else, such as a proxy or gateway that answers in its place. A sync that gets
+such an answer fails and changes nothing: it is never read as an empty server.
+
 ServiceNow's cloud is public and needs no entry.
 
 None of these clients follows a redirect: a `3xx` answer fails Test connection

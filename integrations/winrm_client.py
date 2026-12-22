@@ -30,6 +30,10 @@ class WinRMError(RuntimeError):
     """A WinRM transport failure or a non-zero PowerShell exit."""
 
 
+#: Output that isn't what the script prints (#584).
+NOT_POWERSHELL = "The server's answer isn't from Windows PowerShell. Check the address."
+
+
 def ps_str(value: str) -> str:
     """Render ``value`` as a PowerShell single-quoted string literal."""
     return "'" + str(value).replace("'", "''") + "'"
@@ -107,6 +111,28 @@ def run_ps(conn, script: str) -> str:
         err = (result.std_err or b"").decode("utf-8", "replace").strip()
         raise WinRMError(err or f"PowerShell exited {result.status_code}")
     return (result.std_out or b"").decode("utf-8", "replace")
+
+
+def rows_of(value, *need: str) -> list[dict]:
+    """The objects ``ConvertTo-Json`` printed, every value as text but a
+    DHCP option's ``value``, which is a list.
+
+    It collapses a one-element array to the bare element. Anything that is no
+    object, or lacks a field in ``need``, is an error: a row left out would
+    read as one deleted on the server."""
+    rows = [] if value is None else value if isinstance(value, list) else [value]
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or any(key not in row for key in need):
+            raise WinRMError(NOT_POWERSHELL)
+        if any(isinstance(row[key], dict | list | bool) for key in need):
+            raise WinRMError(NOT_POWERSHELL)
+        out.append({
+            k: v if v is None or k == "value" or isinstance(v, str)
+            else None if isinstance(v, dict | list) else str(v)
+            for k, v in row.items()
+        })
+    return out
 
 
 def run_json(conn, script: str):

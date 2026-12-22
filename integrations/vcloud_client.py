@@ -26,7 +26,7 @@ import requests
 
 from core.ssrf import SafeSession, SSRFError, assert_public_host
 
-from .virt_client import VirtAPIError, refuse_redirect
+from .virt_client import VirtAPIError, flat_rows, not_from, refuse_redirect
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,7 @@ def parse_versions(body: str) -> list[tuple[int, int]]:
             entries = data.get("versionInfo") or data.get("VersionInfo")
         elif isinstance(data, list):
             entries = data
-        for entry in entries or []:
+        for entry in entries if isinstance(entries, list) else []:
             if isinstance(entry, dict):
                 if _truthy(entry.get("deprecated")):
                     continue
@@ -200,6 +200,8 @@ class VCloudClient:
         #: Set by :meth:`login` when the negotiation is worth reporting.
         self.version_note = ""
         self._token: str | None = None
+        #: False once the server named no version: probably something else.
+        self._advertised = True
         # Pinned + redirect-refusing on every call; carries the bearer token
         # and verify across the pass.
         self._http = SafeSession()
@@ -258,7 +260,9 @@ class VCloudClient:
                     f"against."
                 )
             return
-        self.version, self.version_note = choose_version(self.versions())
+        offered = self.versions()
+        self._advertised = bool(offered)
+        self.version, self.version_note = choose_version(offered)
         if self.version is None:
             self.version = TESTED_API_VERSION
 
@@ -289,6 +293,8 @@ class VCloudClient:
             raise VirtAPIError(f"Cloud Director login returned {r.status_code}.")
         token = r.headers.get("X-VMWARE-VCLOUD-ACCESS-TOKEN")
         if not token:
+            if not self._advertised:
+                raise not_from("Cloud Director")
             raise VirtAPIError(
                 "Cloud Director accepted the login but returned no access token."
             )
@@ -355,12 +361,18 @@ class VCloudClient:
             raise VirtAPIError(
                 f"Cloud Director returned {r.status_code} for {path}."
             )
+        return self._object(r)
+
+    @staticmethod
+    def _object(r) -> dict:
+        """The answer as an object; every read here answers with one."""
         try:
-            return r.json()
+            data = r.json()
         except ValueError as exc:
-            raise VirtAPIError(
-                "Cloud Director returned non-JSON output."
-            ) from exc
+            raise not_from("Cloud Director") from exc
+        if not isinstance(data, dict):
+            raise not_from("Cloud Director")
+        return data
 
     def query_page(self, type_: str, page: int = 1, page_size: int = 1,
                    **params) -> dict:
@@ -375,10 +387,11 @@ class VCloudClient:
             raise VirtAPIError(
                 f"Cloud Director {type_} query returned {r.status_code}."
             )
-        try:
-            return r.json() or {}
-        except ValueError as exc:
-            raise VirtAPIError("Cloud Director returned non-JSON output.") from exc
+        data = self._object(r)
+        # The count is what a probe is after, and what says this is a query.
+        if not re.fullmatch(r"\d+", str(data.get("total"))):
+            raise not_from("Cloud Director")
+        return data
 
     def query(self, type_: str, page_size: int = 128, max_pages: int = 200,
               **params) -> list:
@@ -402,16 +415,14 @@ class VCloudClient:
                     f"Cloud Director {type_} query page {page} returned "
                     f"{r.status_code}."
                 )
-            try:
-                data = r.json()
-            except ValueError as exc:
-                raise VirtAPIError(
-                    "Cloud Director returned non-JSON output."
-                ) from exc
+            data = self._object(r)
+            if "record" not in data and "total" not in data:
+                raise not_from("Cloud Director")
             records = data.get("record") or []
+            rows = flat_rows(records, "Cloud Director")
             if not records:
                 break
-            out.extend(records)
+            out.extend(rows)
             if len(records) < page_size:
                 break
             page += 1
