@@ -258,7 +258,7 @@ screen.
 
 An empty map says how things get onto it: applications in the
 [Applications](applications.md) list, installs on a device's or VM's
-**Software** tab, flows on an application's **Flows** tab.
+**Installed** tab, flows on an application's **Flows** tab.
 
 ### The Diagram tab
 

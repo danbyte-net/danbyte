@@ -7,7 +7,7 @@ icon: lucide/app-window
 **Software & lifecycle → Applications** is the catalog of software your tenant
 runs - PostgreSQL, nginx, a Java runtime, an in-house service. Each device
 and virtual machine records what is installed on it, at which version, on its
-**Software** tab. With [end-of-life data](end-of-life-data.md) on, each
+**Installed** tab, under **Software**. With [end-of-life data](end-of-life-data.md) on, each
 install's version finds its release cycle, so software ends show up on the
 [Lifecycle overview](lifecycle-overview.md), in the lists' *Next end of life*
 column and, if you ask for it, in [compliance rules](compliance.md). An
@@ -127,9 +127,9 @@ virtual machine. The same version is recorded once per device or VM.
 | Source | `manual`, `import`, `discovery` or `group`. Rows you add are manual, an import's are import, an [application group](#application-groups)'s are group. Discovery made the install - from an inventoried package (its [package names](#package-names)) or an accepted service-scan finding. |
 | Group | The application group whose assignment made the install, while it is its. Read-only. |
 | Last seen | When discovery last saw it. |
-| Observed version | Read-only: the version discovery's package inventory reads on the host. On an install you made, the Software tab shows *Discovery reads 1.26.3* when it differs from your version; your version is never overwritten. |
+| Observed version | Read-only: the version discovery's package inventory reads on the host. On an install you made, the Installed tab shows *Discovery reads 1.26.3* when it differs from your version; your version is never overwritten. |
 
-The **Software** tab on device and VM pages lists the installs with their
+The **Installed** tab on device and VM pages lists the installs with their
 version, service, *Group*, *License* (the install's own, marked
 *override*, else the application's), *End of life* status and lifetime bar
 (*Cycle*, *Source*, *Last seen*, *Package URL* and *CPE* are in the Columns menu). **Add software** and the
@@ -175,7 +175,7 @@ fetches the catalog as the settings card does. To pin one install to another cyc
 and set its *Cycle*.
 
 Elsewhere the status links back here: the *End of life* badge on a device's
-or VM's **Software** tab and on **Installed on**, and the *End* date of a
+or VM's **Installed** tab and on **Installed on**, and the *End* date of a
 software row on the Lifecycle overview.
 
 ## Application groups
@@ -203,7 +203,7 @@ removing or re-versioning one later leaves the others alone.
 
 ### Assigning a group
 
-Assign a group from the **Software** tab of a device or VM (**Assign
+Assign a group from the **Installed** tab of a device or VM (**Assign
 group**), from the group's **Hosts** tab, or pick **Application groups** in
 the device and VM forms - a new server then gets its groups with its first
 save. The groups on a host show above its software as badges; the **×** on a

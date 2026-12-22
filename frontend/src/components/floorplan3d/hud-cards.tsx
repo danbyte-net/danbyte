@@ -367,7 +367,7 @@ export function PortHud({
           <span className="min-w-0 flex-1 break-words">
             {fp.drift}
             <span className="mt-0.5 block text-muted-foreground">
-              Review it on the device's Monitoring tab - nothing changes until
+              Review it on the device's SNMP tab - nothing changes until
               you accept it.
             </span>
           </span>

@@ -410,7 +410,7 @@ export function HostTerminalDialog({
                       onNavigate={close}
                     >
                       {host.kind === "device"
-                        ? "Access tab"
+                        ? "Logins tab"
                         : "Credentials card"}
                     </HostTabLink>
                     , or use <span className="font-medium">My login</span>{" "}

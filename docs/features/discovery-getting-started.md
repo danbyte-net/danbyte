@@ -13,8 +13,8 @@ What each field means in full is in [Scope and safety](discovery-safety.md#profi
       (`/monitoring/settings`), section **Host discovery**.
     - **Discovery** card: **Settings → Integrations**.
     - Profiles: **Monitoring → Discovery** (`/discovery`), tab **Profiles**.
-    - A device's own credentials: its **Access** tab, **Credentials** card. A
-      VM's: its **Monitoring** tab, **Credentials** card.
+    - A device's own credentials: its **Logins** tab, **Credentials** card. A
+      VM's: its **Checks** tab, **Credentials** card.
     - Shared credentials: **Settings → Devices & polling → Credentials**.
     - A host's recorded SSH keys: the **SSH host keys** panel on a device's
       **Certificates & keys** tab, a VM's **Certificates** tab.

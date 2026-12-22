@@ -89,6 +89,7 @@ import {
   MenuLink,
 } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import {
   Table,
   TableBody,
@@ -412,9 +413,14 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
         ...(canDo("applicationflow", "view")
           ? [{ value: "flows", label: "Flows" }]
           : []),
-        { value: "documents", label: "Documents", count: p.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: p.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}

@@ -24,6 +24,7 @@ import { EmptyState } from "@/components/empty-state"
 import { DataTable } from "@/components/data-table"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
@@ -205,19 +206,27 @@ function Body({ app }: { app: Application }) {
         { value: "overview", label: "Overview" },
         { value: "installs", label: "Installed on", count: app.install_count },
         ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows", count: app.flow_count }]
+          ? [
+              {
+                value: "flows",
+                label: "Flows",
+                group: "Flows",
+                count: app.flow_count,
+              },
+            ]
           : []),
         ...(canDo("applicationflowrequirement", "view")
           ? [
               {
                 value: "requirements",
                 label: "Requirements",
+                group: "Flows",
                 count: app.requirement_count,
               },
             ]
           : []),
         ...(canDo("applicationflow", "view")
-          ? [{ value: "diagram", label: "Diagram" }]
+          ? [{ value: "diagram", label: "Diagram", group: "Flows" }]
           : []),
         {
           value: "children",
@@ -228,8 +237,8 @@ function Body({ app }: { app: Application }) {
         ...(vuln.enabled
           ? [{ value: "vulnerabilities", label: "Vulnerabilities" }]
           : []),
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}

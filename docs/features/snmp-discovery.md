@@ -936,7 +936,7 @@ That means a part carries **both** states, and you can see them at once:
 - The **photo faceplate** and 3D rack keep drawing the part in its *set* status
   and ring a drifting bay in amber, so the picture stays the source of truth and
   the disagreement is a separate signal. The bay's popover names what SNMP said.
-- The **drift inbox** on the Monitoring tab lists it with the usual accept /
+- The **drift inbox** on the SNMP tab lists it with the usual accept /
   dismiss, and a part the agent reports that Danbyte has no record of appears as
   a **new part** to accept rather than being created behind your back.
 

@@ -216,7 +216,7 @@ the installs follow the packages:
 |---|---|
 | A read host has the package, no install of the application | An install is created, source **Discovery**, at the package's upstream version (`1.26.3` from `1:1.26.3-3+deb13u1`; the epoch and the distribution revision are cut), with *last seen*. Its end-of-life cycle comes from that version like any install's. |
 | A Discovery install exists | Its version follows the package. |
-| A person's install exists (manual, import, a group) | Never written over. Its **observed version** is kept current, and the Software tab shows *Discovery reads 1.26.3* when the two differ. |
+| A person's install exists (manual, import, a group) | Never written over. Its **observed version** is kept current, and the Installed tab shows *Discovery reads 1.26.3* when the two differ. |
 | The package is gone from a host that was read | The Discovery install it made is deleted, and comes back if the package does. A person's install only loses its observed version. |
 
 Two packages of one application on one host give one install, from the

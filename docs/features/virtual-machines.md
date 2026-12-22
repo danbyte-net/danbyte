@@ -35,7 +35,9 @@ Every VM can be created by hand. If you run Proxmox VE or VMware vCenter, a
 
 Opened from the VM list, the page draws at once from the list's row, and the
 VM's own read (`GET /api/virtual-machines/<id>/`) fills in the tab counts
-when it lands - the counts come from the one query that reads the VM.
+when it lands - the counts come from the one query that reads the VM. The tabs
+sit in the same [groups](detail-tabs.md) as a device's, with **Overview**,
+**IPs**, **Components** and **Certificates** on the bar.
 
 The header carries the VM's status, its power state and, when anything
 monitors it, the same monitoring pill as a device's header: the worst state
@@ -49,7 +51,7 @@ the [in-browser SSH terminal](device-access.md#the-in-browser-ssh-terminal)
 is on, **Open web terminal**. It shows to holders of the **connect**
 permission on *Virtual machines*; the device verb does not reach VMs. The
 terminal authenticates with an SSH credential from the **Credentials** card
-on the Monitoring tab and verifies the VM's SSH host keys (Certificates tab).
+on the Checks tab and verifies the VM's SSH host keys (Certificates tab).
 
 **Overview** carries the same **monitoring card** as a device's: with
 problems, full width on top with the worst three (each a link to the check or
@@ -64,7 +66,7 @@ as a small reading tile; a tile opens the sensor's panel, unpinned on hover),
 the attribute cards,
 a **Software** card under
 *Resources* (the first eight installs, each with its version and end-of-life
-lifetime bar, then **View all N** to the Software tab), a **Profiles** card
+lifetime bar, then **View all N** to the Installed tab), a **Profiles** card
 (its [device profiles](device-profiles.md#on-devices-and-vms) with their
 state, **Re-apply**, unassign and **Apply profile**), the disk list and the
 VM's **Topology** card. Under the platform, **OS support** is its

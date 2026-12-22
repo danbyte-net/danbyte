@@ -709,8 +709,8 @@ A provider's **Circuits** tab shows the same two columns, so each carrier's
 circuits can be read against their agreements in one table. Sort by **SLA**
 to put the worst first.
 
-The **Monitoring** tab of a device, virtual chassis, virtual machine, IP
-address or prefix opens with the agreements the object is in, and has an
+The **Checks** tab of a device or virtual machine, and the **Monitoring** tab
+of a virtual chassis, IP address or prefix, opens with the agreements the object is in, and has an
 **Add to SLA** button. A chassis's tab then names the member and address the
 stack is measured on, with that member's checks. A
 circuit's **Overview** has the same panel; a circuit added from there is

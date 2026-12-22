@@ -567,13 +567,13 @@ you in these places (a virtual machine's page has the same card and pill):
 - The **IPs tab** has a **Monitoring** column showing each IP's status badge.
 - The **Overview** carries the **monitoring card** (see
   [The monitoring bar](#the-monitoring-bar) below).
-- The **Monitoring** tab: the roll-up with seven days of status to scale, one
+- The **Checks** tab, under **Monitoring**: the roll-up with seven days of status to scale, one
   row per monitored address with its own strip and chips, a **Zabbix** panel
   when the device is a Zabbix host (what Zabbix reports - problems,
   reachability, disabled or in maintenance - beside Danbyte's status, never
   folded into it; see [What Zabbix says about a device](../monitoring/zabbix.md#host-status)),
   and the **History** panel with the changes behind them over 24h / 7d / 30d
-  / 90d. The tab beside it, **SNMP**, holds what the device itself reports -
+  / 90d. The next tab in the menu, **SNMP**, holds what the device itself reports -
   system facts, interfaces, sensors, drift.
 
 Because a service's check lives on the service's IP, service monitoring rolls
@@ -621,7 +621,7 @@ View all 8 →
   source, the source's own words (a check's last error, PRTG's message, the
   Zabbix trigger; the full text in the tooltip) and how long it has been so.
   On a phone the source and the words give way. **View all N** opens the
-  Monitoring tab filtered to problems.
+  Checks tab filtered to problems.
 
 When nothing is in a problem state the card is the header line alone, in
 the Overview's grid beside the first attribute card: *Checks [Up] · Zabbix
@@ -632,14 +632,14 @@ Everything on the card is a link into the page:
 
 | Click | Opens |
 | --- | --- |
-| A check | The **Monitoring** tab filtered to its state (`?tab=monitoring&state=down`) |
+| A check | The **Checks** tab filtered to its state (`?tab=monitoring&state=down`) |
 | A PRTG sensor | The **Sensors** tab with that sensor's panel open (`?tab=sensors&sensor=…`) |
-| Anything from Zabbix | The **Zabbix** section of the Monitoring tab (`#zabbix`) |
+| Anything from Zabbix | The **Zabbix** section of the Checks tab (`#zabbix`) |
 | A source's name or badge | Its tab, filtered to problems when it has any |
 | The overall pill | The worst source's tab, filtered to problems |
-| **View all N** | The **Monitoring** tab filtered to problems (`?state=problem`) |
+| **View all N** | The **Checks** tab filtered to problems (`?state=problem`) |
 
-The `state` filter on the Monitoring tab and the Sensors tab takes `problem`
+The `state` filter on the Checks tab and the Sensors tab takes `problem`
 (anything not up, skipped or paused) or one state; *Show all* clears it.
 
 The card reads `POST /api/monitoring/status/` with `detail: true` (the checks
@@ -1052,7 +1052,7 @@ A check that goes bad **Flap threshold** times (5) within the **Flap window**
 list you have to ask for. The state shows as a **Flapping** pill beside the
 status badge wherever the status is: the prefix, device and VM lists, the
 address's summary and Monitoring tab (one pill per check), the device's
-Overview and Monitoring tab, every row of the Checks list and every change
+Overview and Checks tab, every row of the Checks list and every change
 of a flagged check on the History tab - both of which have a **Flapping**
 facet on the rail to keep only those. (The Checks list's rail also has an
 **Excluded** facet, for the checks of

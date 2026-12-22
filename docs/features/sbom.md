@@ -24,7 +24,7 @@ contributes:
 
 Installs are recorded in any of three ways:
 
-- **By hand** on the device's or VM's **Software** tab, or by assigning an
+- **By hand** on the device's or VM's **Installed** tab, or by assigning an
   [application group](applications.md#application-groups).
 - **CSV import** of installed software - see
   [Import & export](applications.md#import-export).
@@ -116,10 +116,10 @@ form, not the SPDX list, so a new identifier works straight away.
 | Where | |
 |---|---|
 | **Application** | *License* on the application form and its Overview. Every install of it inherits it. |
-| **Install** | *License* in the Software tab's dialog: an override for this install only, e.g. a dual-licensed product run under its commercial licence. Blank uses the application's. |
+| **Install** | *License* in the Installed tab's dialog: an override for this install only, e.g. a dual-licensed product run under its commercial licence. Blank uses the application's. |
 | **Platform** | *License* on the platform form: the OS's licence. |
 
-The Software tab's *License* column shows the licence the SBOM reports,
+The Installed tab's *License* column shows the licence the SBOM reports,
 with an *override* chip where the install sets its own. All three fields
 are in [import and export](import-export.md) as the `license` column.
 
@@ -137,7 +137,7 @@ finds nothing. Danbyte writes both when they resolve.
 | Where | |
 |---|---|
 | **Application** | *Package URL* and *CPE* templates on the application form and its Overview (`purl_template`, `cpe_template`). Every install of it fills them in. |
-| **Install** | *Package URL* and *CPE* in the Software tab's dialog (`purl`, `cpe`): a finished value for this install only. Blank uses the application's template. |
+| **Install** | *Package URL* and *CPE* in the Installed tab's dialog (`purl`, `cpe`): a finished value for this install only. Blank uses the application's template. |
 | **Platform** | *Package URL* and *CPE* templates on the platform form (`purl_template`, `cpe_template`), for the OS component. |
 
 A template takes two placeholders:
@@ -168,7 +168,7 @@ and with `cpe:2.3:a:frrouting:frrouting:{version}:*:*:*:*:*:*:*` it writes
 - The check is loose: a purl starts `pkg:<type>/`, a CPE starts `cpe:2.3:`
   and has 13 colon-separated parts (part `a`, `o` or `h`). Any other
   `{placeholder}` is refused.
-- The Software tab's *Package URL* and *CPE* columns (hidden by default)
+- The Installed tab's *Package URL* and *CPE* columns (hidden by default)
   show what the SBOM writes, with an *override* chip where the install
   sets its own. The API returns it as `effective_purl` / `effective_cpe`.
 - All six fields are in [import and export](import-export.md) under their

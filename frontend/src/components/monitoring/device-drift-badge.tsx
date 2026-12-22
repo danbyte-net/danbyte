@@ -314,7 +314,7 @@ export function DeviceDriftBadge({
         </span>
         <span className="text-[11px] text-muted-foreground">
           Observed by SNMP, differs from the source of truth. Review on the
-          Monitoring tab - nothing changes until you accept it.
+          SNMP tab - nothing changes until you accept it.
         </span>
         <ul className="mt-0.5 space-y-0.5">
           {items.slice(0, 6).map((d, i) => (

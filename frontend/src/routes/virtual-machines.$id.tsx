@@ -24,6 +24,7 @@ import { TagList } from "@/components/cells/tag-list"
 import { CustomFieldValues } from "@/components/custom-field-display"
 import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import {
   Tooltip,
   TooltipContent,
@@ -309,65 +310,82 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         { value: "ips", label: "IPs", count: vm.ip_count },
         {
           value: "components",
+          label: "Components",
           // Same amber dot devices use for component drift - this is the same
           // question ("does what we hold match the real thing?"), so it should
           // look the same.
-          label: (
-            <>
-              Components
-              {vm.drift_count > 0 && <DriftDot />}
-            </>
-          ),
+          marker: vm.drift_count > 0 && <DriftDot />,
           count: vm.interface_count,
         },
-        { value: "services", label: "Services", count: vm.service_count },
-        {
-          value: "software",
-          label: "Software",
-          // The Overview card's query is live after an edit on the tab; the
-          // payload's figure stands in until it lands.
-          count: software.data?.count ?? vm.install_count,
-        },
-        ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
-          : []),
-        {
-          value: "routing",
-          label: "Routing",
-          count: vm.routing_count || undefined,
-        },
-        { value: "monitoring", label: "Monitoring" },
+        { value: "monitoring", label: "Checks", group: "Monitoring" },
         ...(hasPrtg
           ? [
               {
                 value: "sensors",
                 label: "Sensors",
+                group: "Monitoring",
                 count: linkedSensorCount(prtgLinks.data) || undefined,
               },
             ]
           : []),
-        { value: "snmp", label: "SNMP" },
+        { value: "snmp", label: "SNMP", group: "Monitoring" },
         {
-          value: "certificates",
-          label: "Certificates",
-          count: vm.certificate_count,
+          value: "services",
+          label: "Services",
+          group: "Monitoring",
+          count: vm.service_count,
         },
-        { value: "config", label: "Config" },
+        {
+          value: "routing",
+          label: "Routing",
+          group: "Connections",
+          count: vm.routing_count || undefined,
+        },
+        ...(canDo("applicationflow", "view")
+          ? [{ value: "flows", label: "Flows", group: "Connections" }]
+          : []),
+        {
+          value: "software",
+          label: "Installed",
+          group: "Software",
+          // The Overview card's query is live after an edit on the tab; the
+          // payload's figure stands in until it lands.
+          count: software.data?.count ?? vm.install_count,
+        },
         ...(pkgs.show
-          ? [{ value: "packages", label: "Packages", count: pkgs.count }]
+          ? [
+              {
+                value: "packages",
+                label: "Packages",
+                group: "Software",
+                count: pkgs.count,
+              },
+            ]
           : []),
         ...(vuln.enabled
           ? [
               {
                 value: "vulnerabilities",
                 label: "Vulnerabilities",
+                group: "Software",
                 count: vm.vulnerability_summary?.open || undefined,
               },
             ]
           : []),
-        { value: "documents", label: "Documents", count: vm.document_count },
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        { value: "config", label: "Config", group: "Software" },
+        {
+          value: "certificates",
+          label: "Certificates",
+          count: vm.certificate_count,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          count: vm.document_count,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as typeof tab)}

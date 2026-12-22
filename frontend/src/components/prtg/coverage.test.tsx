@@ -131,7 +131,7 @@ describe("PrtgCoverageStrips", () => {
     expect(screen.getAllByTestId("prtg-coverage-row")).toHaveLength(4)
     expect(screen.getByText("Planned")).toBeTruthy()
     expect(screen.getByText("PRTG said no.")).toBeTruthy()
-    expect(screen.getByText("Access").closest("a")?.getAttribute("href")).toBe(
+    expect(screen.getByText("Logins").closest("a")?.getAttribute("href")).toBe(
       "/devices/d1?tab=access"
     )
     expect(screen.getByText("Made in PRTG")).toBeTruthy()

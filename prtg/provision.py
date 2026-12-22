@@ -114,7 +114,7 @@ TEXT = {
     "group_gone": "The PRTG group {path} is gone. Pick another on the matching policy "
                   "or under Register all on the connection.",
     "no_snmp": "No SNMP profile applies to {label}. Set one on its {tab} tab.",
-    "no_windows": "Danbyte holds no Windows login for {label}. Add one on its Access tab.",
+    "no_windows": "Danbyte holds no Windows login for {label}. Add one on its Logins tab.",
     "no_windows_vm": "Danbyte holds no Windows logins for VMs yet, so WMI sensors on "
                      "{label} cannot be set up.",
     "no_address": "It has no address PRTG can poll. Set a primary address, or the "
@@ -132,7 +132,7 @@ TEXT = {
                            "the device for {label} on the profile.",
     "no_credential": "{label} is set on the {where} by the profile, but Danbyte has no "
                      "{label} credential to send. Pick one on the profile, or add one on "
-                     "the object's Access tab.",
+                     "the object's Logins tab.",
     "empty_group": "Danbyte made this group and nothing goes in it any more.",
 }
 _TEXT_ONLY = ("status", "label", "tab", "where")
@@ -718,7 +718,7 @@ def credential_issues(obj, tenant, sensors: list[dict]) -> tuple[list, list]:
             creds.append(snmp)
         else:
             missing.append(issue("no_snmp", label=_label(obj),
-                                 tab="SNMP" if vm else "Access", object=_target(obj)))
+                                 tab="SNMP" if vm else "Logins", object=_target(obj)))
     if sk.WINDOWS in needs:
         win = windows_credentials(obj)
         if win:

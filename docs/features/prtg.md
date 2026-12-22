@@ -325,7 +325,7 @@ own silence holds the alerts.
   resumed or paused again by hand is left as it is.
 
 The link records what Danbyte did: when it paused the device, until when, and
-for which windows. The device's **Monitoring** tab shows *Paused by
+for which windows. The device's **Checks** tab shows *Paused by
 maintenance until …* on its PRTG row while that holds. The API's
 `maintenance-now/` runs the pass at once.
 
@@ -399,7 +399,7 @@ unit, the interval, uptime and downtime, priority, the last check, last up and
 last down, and the probe and group. A device or VM that PRTG has a device for
 gets a **Sensors** tab, with the sensor count, while the integration is on.
 
-**The tab.** A one-line strip on top, the PRTG row of the Monitoring tab:
+**The tab.** A one-line strip on top, the PRTG row of the Checks tab:
 *PRTG*, the sensors' state as the shared badge - one pill when every sensor
 is in one state (*Up*), the mixed badge when they are not - then the PRTG
 device with a link to it in PRTG, when it was last read, and the device's
@@ -587,7 +587,7 @@ roles include the pins of their sites' objects.
 The same channels can go on a dashboard: see
 [Sensor widgets](dashboard.md#sensor-widgets).
 
-**The Monitoring tab** gets one **PRTG** row per linked device or VM - the
+**The Checks tab** gets one **PRTG** row per linked device or VM - the
 same row as the strip - and a link to the
 Sensors tab; a count opens the tab filtered to its state. Its chevron opens
 the [registration details](#planned-changes) in place.
@@ -699,7 +699,7 @@ is off, and gated on the PRTG permissions (group *Monitoring*).
 | `sensors/<id>/history/?range=1h\|24h\|7d&channel=<id>` | `{range, avg, fetched_at, stale, channels: [{id, name, unit, points: [{t, v}]}]}`, read at most once per range and interval, at most 400 points per channel. `channel` narrows to one. Needs view on the device or VM. |
 | `changes/apply-object/` | `POST {device}` or `{virtual_machine}`, optionally `{connection}`. **Add to PRTG now**: plans the object, then writes every ready planned row of it - the device, then its sensors - through the same writer as **Apply**. Removals are never written here. Answers one entry per connection `{connection, applied, failed, results: [{id, kind, ok, detail, status}], link: {id, objid, name, url} \| null}`; 409 while another write to the connection runs, 400 when no connection can write. Needs change on the review queue and view on the object. |
 | `changes/<id>/decide/` | `POST` on a *Needs a decision* row: `{link: {kind, id}}` links the row's PRTG device to that candidate, `{remote: <objid>}` links the row's object to that PRTG device, `{create: true}` creates a separate PRTG device for it. Answers `{ok, detail, status, result}`; 400 with the reason when the choice cannot be made. |
-| `changes/` | The review queue, the same shape as Zabbix's: list (`?connection=`, `?state=`, `?ignored=1`, and `?device=`, `?virtual_machine=` or `?object=` for one object's rows), `counts/` (`{open, applied, dismissed}` for the same `?connection=` and object filters, in one query), `<id>/apply/`, `<id>/dismiss/`, `<id>/restore/`, `apply-all/` (body `{"connection": …}`, skips *Needs a decision* and adoptions that cannot be placed). Kinds: `link_device`, `adopt` (no device; `key` and `detail.objid` are the PRTG object id, `detail` carries `name`, `host`, `address`, `group`, `probe`, the placement as `site`/`site_id`, `role`/`role_id`, `device_type`/`device_type_id`, `rule`, `defaulted`, and `reason` while it cannot be placed), `ambiguous`, and the planned kinds `create_device`, `add_sensor` (`key` is the sensor's `danbyte-def-` tag), `remove_sensor` (`key` is the PRTG sensor id), `move_device`, `update_host`, `remove_device`, `pause_device` and `resume_device` - see [Planned changes](#planned-changes) and [Retirement rules](#retirement-rules); a rule's row carries `detail.rule` (`{id, name, action}`), and a rule's `remove_device` also `auto` and `delete_any`; and the group rows, which have no device: `create_group` (`key` the group's place in the layout; `detail` carries `name`, `kind`, `object_id`, `tag`, `tags`, `parent: {objid, key, path}`, `path`, `depth`), `rename_group` (`objid`, `from`, `to`), `remove_group` (`objid`, `path`; a removal) and `group_creds` (`key` `c:<group key>`; `group: {objid, key, path, kind}`, `sections: [{section, label, credential, hash}]`, names only) - see [Group layout](#group-layout) and [Where credentials go](#where-credentials-go). A planned row's `detail` carries `reason` and `fix_link` when it cannot be written, and what applying it did: `result` (`device`, `sensors` by tag, `credentials`, `templates`), `log` (`[{at, by, ok, detail, steps}]`), `applied` or `last_error`. `applicable` says whether apply can run now; `status` is `ready`, `attention`, `applied`, `failed` or `decision`; `destructive` marks removals. `last_error` keeps PRTG's whole answer; when an SNMP scan failed it reads *PRTG could not read the interfaces over SNMP. Check the device's SNMP credentials and that PRTG can reach it.*, with PRTG's own text under `prtg` and an `issue` (`snmp_scan`) linking to the object's Access tab, and so does the log entry. A *Needs a decision* row's `detail` carries `remote` (`{objid, name, host, group}`) and `candidates` (`[{kind, id, name, site, address}]`), or `remotes` when one object matches several PRTG devices; `decision` is `{can_create}`. `<id>/apply/` answers `{ok, detail, status, result}` (400 when the row cannot be written, 502 when PRTG refused). `apply-all/` applies ready rows and skips removals; `apply-selected/` (`{ids: [...]}`, at most 500, removals included) and `dismiss-selected/` act on the tenant's rows named, `apply-selected/` answering `{applied, failed, results: [{id, ok, detail, status}]}`; an applied row comes back *Already applied.* and a dismissed one *Not found.* `?state=` picks rows by where they stand: `open` (not dismissed, not applied), `applied`, `dismissed`, comma separated, or `handled` (applied and dismissed) or `all`; it wins over `?ignored=`, an unknown state is a 400, and without it the list is as it was (every row not dismissed, or `?ignored=1` for the dismissed ones). |
+| `changes/` | The review queue, the same shape as Zabbix's: list (`?connection=`, `?state=`, `?ignored=1`, and `?device=`, `?virtual_machine=` or `?object=` for one object's rows), `counts/` (`{open, applied, dismissed}` for the same `?connection=` and object filters, in one query), `<id>/apply/`, `<id>/dismiss/`, `<id>/restore/`, `apply-all/` (body `{"connection": …}`, skips *Needs a decision* and adoptions that cannot be placed). Kinds: `link_device`, `adopt` (no device; `key` and `detail.objid` are the PRTG object id, `detail` carries `name`, `host`, `address`, `group`, `probe`, the placement as `site`/`site_id`, `role`/`role_id`, `device_type`/`device_type_id`, `rule`, `defaulted`, and `reason` while it cannot be placed), `ambiguous`, and the planned kinds `create_device`, `add_sensor` (`key` is the sensor's `danbyte-def-` tag), `remove_sensor` (`key` is the PRTG sensor id), `move_device`, `update_host`, `remove_device`, `pause_device` and `resume_device` - see [Planned changes](#planned-changes) and [Retirement rules](#retirement-rules); a rule's row carries `detail.rule` (`{id, name, action}`), and a rule's `remove_device` also `auto` and `delete_any`; and the group rows, which have no device: `create_group` (`key` the group's place in the layout; `detail` carries `name`, `kind`, `object_id`, `tag`, `tags`, `parent: {objid, key, path}`, `path`, `depth`), `rename_group` (`objid`, `from`, `to`), `remove_group` (`objid`, `path`; a removal) and `group_creds` (`key` `c:<group key>`; `group: {objid, key, path, kind}`, `sections: [{section, label, credential, hash}]`, names only) - see [Group layout](#group-layout) and [Where credentials go](#where-credentials-go). A planned row's `detail` carries `reason` and `fix_link` when it cannot be written, and what applying it did: `result` (`device`, `sensors` by tag, `credentials`, `templates`), `log` (`[{at, by, ok, detail, steps}]`), `applied` or `last_error`. `applicable` says whether apply can run now; `status` is `ready`, `attention`, `applied`, `failed` or `decision`; `destructive` marks removals. `last_error` keeps PRTG's whole answer; when an SNMP scan failed it reads *PRTG could not read the interfaces over SNMP. Check the device's SNMP credentials and that PRTG can reach it.*, with PRTG's own text under `prtg` and an `issue` (`snmp_scan`) linking to the object's Logins tab, and so does the log entry. A *Needs a decision* row's `detail` carries `remote` (`{objid, name, host, group}`) and `candidates` (`[{kind, id, name, site, address}]`), or `remotes` when one object matches several PRTG devices; `decision` is `{can_create}`. `<id>/apply/` answers `{ok, detail, status, result}` (400 when the row cannot be written, 502 when PRTG refused). `apply-all/` applies ready rows and skips removals; `apply-selected/` (`{ids: [...]}`, at most 500, removals included) and `dismiss-selected/` act on the tenant's rows named, `apply-selected/` answering `{applied, failed, results: [{id, ok, detail, status}]}`; an applied row comes back *Already applied.* and a dismissed one *Not found.* `?state=` picks rows by where they stand: `open` (not dismissed, not applied), `applied`, `dismissed`, comma separated, or `handled` (applied and dismissed) or `all`; it wins over `?ignored=`, an unknown state is a 400, and without it the list is as it was (every row not dismissed, or `?ignored=1` for the dismissed ones). |
 | `retire-rules/` | CRUD (`?connection=`) for the [retirement rules](#retirement-rules): `name`, `position` (lower first), `statuses` and `tags` (slugs; at least one of either), `action` (`pause`, `delete`, `nothing`), `allow_auto` and `delete_any` (kept only on a delete). Needs the PRTG retirement rule permissions. |
 | `adoption-rules/` | CRUD for where adopted PRTG devices land: `scope` (`name`, `group`, `probe`, `ip`), `pattern` (glob, `regex:`, or a CIDR for `ip`), `site`, optional `role` and `device_type`, `weight` (lower first), `enabled`. Site, role and type must be the tenant's own. |
 | `sensor-pins/?device=\|virtual_machine=\|ip_address=\|interface=\|vm_interface=\|service=` | Sensors and channels pinned to an Overview, in order: `{id, sensor, channel_id, display, position, device, virtual_machine, ip_address, interface, vm_interface, service, sensor_info}`, exactly one of the six set. `POST {sensor, channel_id, display}` pins one (`display` is `auto`, `gauge`, `lookup` or `value`; a channel pins once, at most 24 per object); with no object named it goes on the sensor's own device or VM, and `ip_address`, `interface`, `vm_interface` or `service: <id>` - or `parent: {kind, id}` - pins it on that object, which must be the one the sensor is linked to (otherwise 400). `POST {sensor}` with no or a blank `channel_id` pins the whole sensor (`channel_id` reads `""`, once per sensor and object, beside its channel pins; `sensor_info` carries `last_value` and `last_check_at` for its tile); `DELETE <id>/` unpins; `POST reorder/ {<object field>, order: [pin ids]}` sets one object's order. Writes need change on PRTG sensor pins; every call needs view on the pinned object and on the sensor's device or VM. |
@@ -724,7 +724,7 @@ There are three ways to pick an object, strongest first:
 
 | Order | Set where | Says |
 |---|---|---|
-| 1 | **PRTG: Exclude from PRTG** on the device or VM form | Never in PRTG's plan, whatever a policy or *Register all* says. Its Monitoring tab's PRTG row shows **Exclude**. |
+| 1 | **PRTG: Exclude from PRTG** on the device or VM form | Never in PRTG's plan, whatever a policy or *Register all* says. Its Checks tab's PRTG row shows **Exclude**. |
 | 2 | **PRTG: Monitor in PRTG** on the form | Always in the plan, even with no policy and a retired status. |
 | 3 | **Policies** (the **Policies** tab) | Every object an enabled policy matches. |
 | 4 | **Register all devices and VMs** on the connection | Every object left, less those already linked. |
@@ -780,7 +780,7 @@ a stronger one - typically a primary address set after it was created - the
 next plan proposes **Update host in PRTG** (`update_host`).
 
 **Plan on save.** When a device's or VM's PRTG setting (or its **PRTG
-polls** host) changes - through its form, the Monitoring tab's **Register in
+polls** host) changes - through its form, the Checks tab's **Register in
 PRTG**, or the API - Danbyte plans that one object at once, from what it
 holds (the stored link and sensors and the last group list; PRTG is not
 asked), so its queue row exists the moment the save returns. With **Apply
@@ -808,7 +808,7 @@ connection and linking to the PRTG page:
 | **Adding to PRTG…** | An apply runs or the automatic apply is queued. | The card follows the plan every few seconds until PRTG has the device. |
 | **In PRTG, no sensors yet** | Linked, but PRTG has no sensors on it. | **Add sensor** and **Discover**. |
 
-The Monitoring tab's PRTG details carry the same **Add to PRTG now**.
+The Checks tab's PRTG details carry the same **Add to PRTG now**.
 
 In the policy editor, the **+** beside **Sensor profile** makes a new profile
 without leaving the policy; once saved it is picked. When Danbyte has never
@@ -1021,7 +1021,7 @@ it in PRTG if it should go. A row that is no longer true goes away with the
 next pass; an applied row stays a day as *Applied*. A pass whose group read
 fails proposes and drops nothing.
 
-The device's and VM's **Monitoring** tab has a chevron (**Details**) on its
+The device's and VM's **Checks** tab has a chevron (**Details**) on its
 PRTG row. It opens, in place, one card per connection - computed from what
 Danbyte holds, PRTG is not asked:
 
@@ -1048,8 +1048,8 @@ Every reason says what is missing and where to fix it, with a link there:
 | *Nothing registers this object. Add a policy that matches it, set Monitor in PRTG on the object, or turn on Register all.* | Policies, the object's edit form, Register all on the connection |
 | *No PRTG group chosen. Set one on the matching policy or under Register all on the connection.* | The policy's editor, Register all on the connection |
 | *The PRTG group … is gone. Pick another on the matching policy or under Register all on the connection.* | The same |
-| *No SNMP profile applies to …. Set one on its Access tab.* (a VM: *its SNMP tab*) | The device's Access tab, the VM's SNMP tab |
-| *Danbyte holds no Windows login for …. Add one on its Access tab.* | The device's Access tab |
+| *No SNMP profile applies to …. Set one on its Logins tab.* (a VM: *its SNMP tab*) | The device's Logins tab, the VM's SNMP tab |
+| *Danbyte holds no Windows login for …. Add one on its Logins tab.* | The device's Logins tab |
 | *It has no address PRTG can poll. Set a primary address, or the host PRTG polls on the object.* | Set a primary address (the object's IPs tab), the object's edit form |
 | *This PRTG cannot create objects through its API. Name a seed device on the connection, or use PRTG 26.2.120 or later.* | The connection |
 | *It carries a Danbyte tag, but Danbyte did not create it. Remove it in PRTG if it should go.* | - |
@@ -1067,7 +1067,7 @@ The queue is an inbox. Each row carries a status:
 | **Ready** | It can be applied as it stands. |
 | **Needs attention** | Something is missing; the row says what, with a **Fix** link. |
 | **Applied** | Written to PRTG: the ids PRTG gave the device and sensors, and a link to the device in PRTG. |
-| **Failed** | PRTG refused or could not be reached: its sentence (all of it in the pill's tooltip and the panel's log), **Retry** and **Skip** (**Skip this sensor** on a sensor row; it dismisses the row). A retry carries on where the last attempt stopped. When PRTG could not read the device over SNMP the row says so in one sentence, with a link to the object's Access tab, and the panel keeps PRTG's own words under it. |
+| **Failed** | PRTG refused or could not be reached: its sentence (all of it in the pill's tooltip and the panel's log), **Retry** and **Skip** (**Skip this sensor** on a sensor row; it dismisses the row). A retry carries on where the last attempt stopped. When PRTG could not read the device over SNMP the row says so in one sentence, with a link to the object's Logins tab, and the panel keeps PRTG's own words under it. |
 | **Needs a decision** | An ambiguous match: its choices sit on the row (see [Matching](#matching-prtg-devices-to-danbyte-devices)). |
 | **Dismissed** | Kept aside, with Restore. |
 
@@ -1191,7 +1191,7 @@ same names are set as classic properties, with `<section>_` set to `0` for
 inheritance. Danbyte keeps only a keyed hash of what it wrote; the queue,
 the journal and the change log name the credentials, never their values.
 A device's Windows login is a device credential of kind **Windows login**
-(`DOMAIN\user` as the username) on its Access tab.
+(`DOMAIN\user` as the username) on its Logins tab.
 
 #### Where credentials go
 
@@ -1243,7 +1243,7 @@ values in effect (passwords as `*********`). A section with no login in
 effect anywhere above makes the **Create in PRTG** or **Add sensor** row
 *Needs attention* with *Proxmox credentials are not set on any group above
 this device…* and a link to the profile's credential setting. The plan block
-on a device's Monitoring tab lists each section with where it is set or
+on a device's Checks tab lists each section with where it is set or
 inherited from, as of the last read.
 
 ### Tags
@@ -1261,7 +1261,7 @@ The tags stay in step: on each status read Danbyte compares what the object
 should send with what it last wrote (`sent_tags` on the link) and, for a
 PRTG device it created, writes the difference - adding new tags and removing
 only the ones it put there before. Tags set in PRTG by hand are never
-touched. The Monitoring tab's **Managed by Danbyte** row lists the tags
+touched. The Checks tab's **Managed by Danbyte** row lists the tags
 sent.
 
 ### Applying automatically and pruning
@@ -1332,7 +1332,7 @@ moves or host updates, and pruning does not also propose it. **Exclude from
 PRTG** stops registration only; the rules still apply to an excluded object.
 A rule's pause wins over the maintenance mirror: a window neither shortens
 nor lifts it. Each row names its rule and what matched (*Matches rule
-Retired (status Retired).*), and the device's or VM's Monitoring tab shows
+Retired (status Retired).*), and the device's or VM's Checks tab shows
 **Paused by rule Retired** while a rule holds it.
 
 ## Adding sensors by hand

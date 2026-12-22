@@ -1149,7 +1149,7 @@ wears an **amber outline** - the 3D reading of the same ring the 2D faceplate
 uses. The marker keeps showing your **source of truth**; the outline is a
 separate signal saying "look here". Click it and the card names the difference
 ("SNMP says failed", "speed: SNMP says 1 Gbps"). Nothing changes until you
-accept it on the device's Monitoring tab - see
+accept it on the device's SNMP tab - see
 [SNMP discovery](snmp-discovery.md#drift-and-reconciliation).
 
 Drift rides along in the same batched request the port markers already use

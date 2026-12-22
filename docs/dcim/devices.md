@@ -185,7 +185,8 @@ devices you're allowed to see.
 ## The device page
 
 Open any device to see its detail page. A slim header shows the name, status,
-tags, and description; below it is a row of tabs. If the device is a member of
+tags, and description; below it is a row of tabs, most of them in
+[groups](../features/detail-tabs.md). If the device is a member of
 a switch stack, a **Stack** badge in the header (name, position, master) links
 to its [virtual chassis](virtual-chassis.md) - membership is set in the
 **Stack membership** section of the device's edit form. A module of a PLC
@@ -224,7 +225,7 @@ The default tab lays the device's facts out in cards:
 | **Location**   | site, location, [room](rooms.md), rack, position, face - or [cabinet](cabinets.md#mounting-devices), rail and offset - and coordinates |
 | **Management** | cluster, primary IP, its DNS name, and IP / interface counts |
 | **Support contracts** | shown once a contract covers the device: each contract with its manufacturer, service level, end and state |
-| **Software**   | the first eight installed applications, each with its version and end-of-life [lifetime bar](../features/lifecycle.md#the-lifetime-bar), then **View all N** to the [Software](#other-tabs) tab; *No software recorded.* when there is none |
+| **Software**   | the first eight installed applications, each with its version and end-of-life [lifetime bar](../features/lifecycle.md#the-lifetime-bar), then **View all N** to the [Installed](#other-tabs) tab; *No software recorded.* when there is none |
 | **Profiles**   | the device's [device profiles](../features/device-profiles.md#on-devices-and-vms) in order, each with its state pill, **Re-apply** and **×** to unassign, and **Apply profile**, which previews what a profile would write before it does |
 | **Sensors**    | shown once a PRTG sensor or channel is [pinned](../features/prtg.md#pinned-sensors) to the device, under the monitoring strip: a pinned sensor as a tile with its state, primary value and the hour's sparkline, a pinned channel as a small gauge, lookup bar or value tile; a tile opens the sensor's panel, hover it to unpin |
 
@@ -239,7 +240,7 @@ warranty ([Support & warranty coverage](../features/support-coverage.md)).
 
 The Devices list has the same dates as an optional **Next end of life**
 column (tick it in the **Columns** menu): the soonest of the three, or of an
-installed application's end of life ([Software](#other-tabs) tab), as the
+installed application's end of life ([Installed](#other-tabs) tab), as the
 lifetime bar, with which source it is, sorting by days left. The API carries
 it as `lifecycle_next: {source, end, start}` (`null` with no dated end); a
 coverage end has no start there. The whole estate, one row per source, is on
@@ -625,15 +626,31 @@ the fields and their values are unchanged.
 
 ### Other tabs
 
+On the bar: **Overview**, **IPs** and **Components**. The rest sit in
+[groups](../features/detail-tabs.md); [pin](../features/detail-tabs.md#pin) the
+ones you use to the bar.
+
+| Group | Tabs |
+| --- | --- |
+| **Components** | Components, Photo ports |
+| **Monitoring** | Checks, Sensors, SNMP, Services |
+| **Connections** | Routing, Dependencies, Flows, I/O systems |
+| **Software** | Installed, Packages, Vulnerabilities, Config |
+| **Access** | Logins, Certificates & keys |
+| **Records** | Contacts, Documents, Planning, Journal, Change log |
+
+Some tabs show only when there is something in them or their feature is on.
+
 | Tab            | What's there                                                                                    |
 | -------------- | ----------------------------------------------------------------------------------------------- |
 | **IPs**        | Every address the device uses: assigned to it, to one of its interfaces, or set as its primary, OOB or secondary address while assigned elsewhere. **Designation** shows the slot; **Assigned to** shows *This device*, the interface (a link to Components) or the other object, with a hover note on an address that is here only through a slot. The tab count and the Overview's **IP addresses** count the same set (`?device=` on [the IP list](../models/ip-address.md#addresses-a-device-or-vm-uses)). |
 | **Components** | Seven sub-tabs, each with its count: **Interfaces** (add, edit, and nest ports and attach IPs - see [Interfaces](interfaces.md)), **Console**, **Power**, **Cooling** (intakes and outflows - see [Cooling](../features/cooling.md#cooling-intakes-and-outflows)), **Front ports** and **Rear ports** (a patch panel's jacks and its back), and **Hardware** (device bays for child devices, module bays for line cards, antennas and serial-tracked inventory items - see [Inventory & transceivers](inventory.md)). See [Component tables](#component-tables). |
 | **Services**   | Application services running on the device.                                                     |
 | **Dependencies** | What the device depends on and what depends on it, as trees, its peer links, and **What if this fails?** - see [Device dependencies](dependencies.md#the-dependencies-tab). Shown with view on device dependencies. |
-| **Software**   | Applications installed on the device, each at a version - add, edit and remove them here, or assign an [application group](../features/applications.md#application-groups). The tab shows the count (`install_count` on the device, list and detail). See [Applications & installed software](../features/applications.md). |
+| **Installed**  | Applications installed on the device, each at a version - add, edit and remove them here, or assign an [application group](../features/applications.md#application-groups). The tab shows the count (`install_count` on the device, list and detail). See [Applications & installed software](../features/applications.md). |
 | **Flows**      | [Application flows](../features/application-flows.md) with an end at one of the device's addresses, or at a prefix or range that holds one. |
-| **Sensors**    | Only when [PRTG monitoring](../features/prtg.md#sensors) is on, with the sensor count: a status strip, a card per PRTG sensor, and a panel with each sensor's channels as gauges and state bars. Before PRTG has sensors for the device it shows where it stands - excluded, not in PRTG, planned (with **Add to PRTG now**), needs attention, being added, or in PRTG without sensors - see [Registering devices and VMs](../features/prtg.md#registering-devices-and-vms). The **Monitoring** tab gets one **PRTG** row linking here; its chevron opens whether the device is in PRTG, whether Danbyte made it, what registers it and what is planned, with **Register in PRTG** and **Add to PRTG now** - see [Planned changes](../features/prtg.md#planned-changes). |
+| **Sensors**    | Only when [PRTG monitoring](../features/prtg.md#sensors) is on, with the sensor count: a status strip, a card per PRTG sensor, and a panel with each sensor's channels as gauges and state bars. Before PRTG has sensors for the device it shows where it stands - excluded, not in PRTG, planned (with **Add to PRTG now**), needs attention, being added, or in PRTG without sensors - see [Registering devices and VMs](../features/prtg.md#registering-devices-and-vms). The **Checks** tab gets one **PRTG** row linking here; its chevron opens whether the device is in PRTG, whether Danbyte made it, what registers it and what is planned, with **Register in PRTG** and **Add to PRTG now** - see [Planned changes](../features/prtg.md#planned-changes). |
+| **Logins**     | The device's own [credentials](../features/device-access.md). |
 | **Contacts**   | People responsible for the device.                                                              |
 | **Config**     | Configuration context and rendered config, the [stored config](../features/stored-configs.md) versions you paste or upload, and the [Oxidized backup](../features/oxidized.md) when that is on. The config context lists its sources in merge order, the device's [local context data](#local-context-data) last. |
 | **Journal**    | Free-form notes and a running log you write.                                                    |

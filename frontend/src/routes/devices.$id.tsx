@@ -110,6 +110,7 @@ import {
   CloneMenuItem,
 } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { RECORDS } from "@/lib/tab-groups"
 import { Section } from "@/components/ui/section"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { CustomFieldValues } from "@/components/custom-field-display"
@@ -615,12 +616,9 @@ function Body({ device: d }: { device: Device }) {
         { value: "ips", label: "IPs", count: d.ip_count },
         {
           value: "components",
-          label: (
-            <>
-              Components
-              {hasComponentDrift(deviceDrift) && <DriftDot />}
-            </>
-          ),
+          label: "Components",
+          group: "Components",
+          marker: hasComponentDrift(deviceDrift) && <DriftDot />,
           count:
             (d.interface_count || 0) +
               (d.hardware_count || 0) +
@@ -632,91 +630,116 @@ function Body({ device: d }: { device: Device }) {
         },
         // Only when the type has a rack-face photo to place markers on.
         ...(d.device_type?.front_image || d.device_type?.rear_image
-          ? [{ value: "photo-ports", label: "Photo ports" }]
+          ? [
+              {
+                value: "photo-ports",
+                label: "Photo ports",
+                group: "Components",
+              },
+            ]
+          : []),
+        // The values stay as they were, so every ?tab= link keeps landing;
+        // a label that said the same as its group says what the tab holds.
+        { value: "monitoring", label: "Checks", group: "Monitoring" },
+        ...(hasPrtg
+          ? [
+              {
+                value: "sensors",
+                label: "Sensors",
+                group: "Monitoring",
+                count: linkedSensorCount(prtgLinks.data) || undefined,
+              },
+            ]
+          : []),
+        {
+          value: "snmp",
+          label: "SNMP",
+          group: "Monitoring",
+          marker: deviceDrift.length > 0 && <DriftDot />,
+        },
+        {
+          value: "services",
+          label: "Services",
+          group: "Monitoring",
+          count: d.service_count || undefined,
+        },
+        {
+          value: "routing",
+          label: "Routing",
+          group: "Connections",
+          count: d.routing_count || undefined,
+        },
+        ...(canDo("devicedependency", "view")
+          ? [
+              {
+                value: "dependencies",
+                label: "Dependencies",
+                group: "Connections",
+              },
+            ]
+          : []),
+        ...(canDo("applicationflow", "view")
+          ? [{ value: "flows", label: "Flows", group: "Connections" }]
           : []),
         ...(canViewIo && (ioCount > 0 || tab === "io-systems")
           ? [
               {
                 value: "io-systems",
                 label: "I/O systems",
+                group: "Connections",
                 count: ioCount || undefined,
               },
             ]
           : []),
-        { value: "monitoring", label: "Monitoring" },
-        ...(hasPrtg
-          ? [
-              {
-                value: "sensors",
-                label: "Sensors",
-                count: linkedSensorCount(prtgLinks.data) || undefined,
-              },
-            ]
-          : []),
-        // The value stays "snmp" so every ?tab=snmp link keeps landing here;
-        // the label says what the tab holds now that checks have their own.
-        {
-          value: "snmp",
-          label: (
-            <>
-              SNMP
-              {deviceDrift.length > 0 && <DriftDot />}
-            </>
-          ),
-        },
-        {
-          value: "services",
-          label: "Services",
-          count: d.service_count || undefined,
-        },
-        ...(canDo("devicedependency", "view")
-          ? [{ value: "dependencies", label: "Dependencies" }]
-          : []),
         {
           value: "software",
-          label: "Software",
+          label: "Installed",
+          group: "Software",
           count: (software.data?.count ?? d.install_count) || undefined,
         },
-        ...(canDo("applicationflow", "view")
-          ? [{ value: "flows", label: "Flows" }]
-          : []),
-        {
-          value: "routing",
-          label: "Routing",
-          count: d.routing_count || undefined,
-        },
-        {
-          value: "certificates",
-          label: "Certificates & keys",
-          count: d.certificate_count || undefined,
-        },
-        {
-          value: "contacts",
-          label: "Contacts",
-          count: d.contact_count || undefined,
-        },
-        { value: "access", label: "Access" },
-        { value: "config", label: "Config" },
-        {
-          value: "documents",
-          label: "Documents",
-          // Images sit at the top of this tab.
-          count: (d.image_count || 0) + (d.document_count || 0) || undefined,
-        },
         ...(pkgs.show
-          ? [{ value: "packages", label: "Packages", count: pkgs.count }]
+          ? [
+              {
+                value: "packages",
+                label: "Packages",
+                group: "Software",
+                count: pkgs.count,
+              },
+            ]
           : []),
         ...(vuln.enabled
           ? [
               {
                 value: "vulnerabilities",
                 label: "Vulnerabilities",
+                group: "Software",
                 count: d.vulnerability_summary?.open || undefined,
               },
             ]
           : []),
-        { value: "journal", label: "Journal" },
-        { value: "history", label: "Change log" },
+        { value: "config", label: "Config", group: "Software" },
+        { value: "access", label: "Logins", group: "Access" },
+        {
+          value: "certificates",
+          label: "Certificates & keys",
+          group: "Access",
+          count: d.certificate_count || undefined,
+        },
+        {
+          value: "contacts",
+          label: "Contacts",
+          group: RECORDS,
+          count: d.contact_count || undefined,
+        },
+        {
+          value: "documents",
+          label: "Documents",
+          group: RECORDS,
+          // Images sit at the top of this tab.
+          count: (d.image_count || 0) + (d.document_count || 0) || undefined,
+        },
+        { value: "journal", label: "Journal", group: RECORDS },
+        { value: "history", label: "Change log", group: RECORDS },
       ]}
       tab={tab}
       onTabChange={(v) => setTab(v as DeviceTab)}

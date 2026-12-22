@@ -11,7 +11,7 @@ and uses none of this.
 
 !!! info "Where to find it"
     - A host's own credentials: the **Credentials** card on a device's
-      **Access** tab or a VM's **Monitoring** tab.
+      **Logins** tab or a VM's **Checks** tab.
     - Shared credentials: **Settings → Devices & polling → Credentials**.
     - Pinning one on a profile: **Credential** in the profile dialog.
     - Keys to review: the **Host keys** tab of a profile or a run.
