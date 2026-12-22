@@ -423,6 +423,9 @@ class ChangeSet(TimestampedModel):
         help_text="The last review: per change what it did or why it failed.",
     )
     review_revision = models.PositiveIntegerField(null=True, blank=True)
+    # The revision the kept rows (AfterRow) are of: what the pages show to
+    # whoever looks at the set.
+    after_revision = models.PositiveIntegerField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
@@ -554,6 +557,34 @@ class ChangeSetApproval(models.Model):
 
     def __str__(self) -> str:
         return f"{self.change_set_id}: {self.kind} by {self.user_name}"
+
+
+class AfterRow(models.Model):
+    """One row as a change set leaves it (planning.looking), to show the pages
+    with it. No credentials in it. Never shown itself: the page that reads it
+    applies its reader's rights, as to any row."""
+
+    class Kind(models.TextChoices):
+        NEW = "new", "New"
+        CHANGED = "changed", "Changed"
+        GONE = "gone", "Deleted"
+
+    id = models.BigAutoField(primary_key=True)
+    change_set = models.ForeignKey(
+        ChangeSet, on_delete=models.CASCADE, related_name="after_rows")
+    table = models.CharField(max_length=80)
+    #: The row's primary key as text.
+    key = models.CharField(max_length=64)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    #: A new row whole, of a changed one only what changed.
+    row = models.JSONField(null=True)
+
+    class Meta:
+        indexes = [models.Index(
+            fields=["change_set", "table", "kind"], name="idx_afterrow_set_table")]
+
+    def __str__(self) -> str:
+        return f"{self.table} {self.key}: {self.kind}"
 
 
 class ChangeSetEvent(models.Model):

@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
@@ -478,7 +479,9 @@ function PemSection({ cert }: { cert: Certificate }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `${cert.subject_cn || cert.fingerprint_sha256.slice(0, 16)}.pem`
+    a.download = savedName(
+      `${cert.subject_cn || cert.fingerprint_sha256.slice(0, 16)}.pem`
+    )
     a.click()
     URL.revokeObjectURL(url)
   }

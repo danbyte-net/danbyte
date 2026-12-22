@@ -1,4 +1,9 @@
-import { useCollectable, useWorkingSet, whyWrite } from "@/lib/change-set"
+import {
+  useCollectable,
+  useView,
+  useWorkingSet,
+  whyWrite,
+} from "@/lib/change-set"
 import { useOutside } from "@/components/change-sets/outside-set"
 import { cn } from "@/lib/utils"
 import {
@@ -23,6 +28,7 @@ import {
  * live. For what is no button: a drag, a shortcut, a cell edited in place. */
 export function useWhyWrite(write: string | null | undefined): string | null {
   useWorkingSet()
+  useView()
   useCollectable()
   return write ? whyWrite(write) : null
 }

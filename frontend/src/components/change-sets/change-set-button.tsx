@@ -1,13 +1,21 @@
 import { useState } from "react"
 import type { ReactElement } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
-import { ChevronDown, FileStack, ListChecks, LogOut, Plus } from "lucide-react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import {
+  ChevronDown,
+  Eye,
+  FileStack,
+  ListChecks,
+  LogOut,
+  Plus,
+} from "lucide-react"
 
 import { api } from "@/lib/api"
 import type { ChangeSet, Paginated } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
-import { useWorkingSet } from "@/lib/change-set"
+import { lookAt, showLiveData, useView, useWorkingSet } from "@/lib/change-set"
+import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -30,6 +38,7 @@ import {
 import {
   ChangeSetDialog,
   changeCount,
+  useFreshPages,
   useWorkIn,
 } from "@/components/change-sets/parts"
 
@@ -50,7 +59,8 @@ export function useOpenChangeSets(enabled: boolean) {
 export function ChangeSetButton() {
   const { canDo } = useMe()
   const set = useWorkingSet()
-  if (set || !canDo("changeset", "change")) return null
+  const view = useView()
+  if (set || view || !canDo("changeset", "change")) return null
   return (
     <ChangeSetMenu tip="Change sets">
       <Button variant="ghost" size="icon" aria-label="Change sets">
@@ -64,24 +74,83 @@ export function ChangeSetButton() {
  * the set's name and how much is in it. Its menu reviews, leaves or switches. */
 export function ChangeSetChip() {
   const set = useWorkingSet()
+  const view = useView()
   const detail = useWorkingSetDetail(set?.id)
+  if (view?.readOnly) return <LookingChip name={view.name} id={view.id} />
   if (!set) return null
   const n = detail.data ? changeCount(detail.data) : null
   return (
-    <ChangeSetMenu tip={`What you save goes into ${set.name}`}>
-      <button
-        type="button"
-        role="status"
-        aria-label={`Not live: working in ${set.name}`}
-        className="flex h-8 max-w-72 min-w-0 shrink items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs whitespace-nowrap text-amber-900 outline-none hover:bg-amber-500/20 focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-200"
+    <div className="flex min-w-0 shrink items-center gap-1">
+      <ViewSwitch />
+      <ChangeSetMenu tip={`What you save goes into ${set.name}`}>
+        <button
+          type="button"
+          role="status"
+          aria-label={`Not live: working in ${set.name}`}
+          className="flex h-8 max-w-72 min-w-0 shrink items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs whitespace-nowrap text-amber-900 outline-none hover:bg-amber-500/20 focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-200"
+        >
+          <FileStack className="size-3.5 shrink-0" />
+          <span className="shrink-0 font-medium">Not live</span>
+          <span className="min-w-0 truncate text-foreground">{set.name}</span>
+          {!!n && <span className="num shrink-0 opacity-80">{n}</span>}
+          <ChevronDown className="size-3 shrink-0 opacity-60" />
+        </button>
+      </ChangeSetMenu>
+    </div>
+  )
+}
+
+/** What the pages show while working in a set: live data one press away. */
+function ViewSwitch() {
+  const view = useView()
+  const refresh = useFreshPages()
+  return (
+    <SegmentedTabs
+      label="Pages show"
+      className="shrink-0"
+      items={[
+        { value: "set", label: "With changes" },
+        { value: "live", label: "Live" },
+      ]}
+      value={view ? "set" : "live"}
+      onValueChange={(v) => {
+        if ((v === "set") === !!view) return
+        showLiveData(v === "live")
+        refresh()
+      }}
+    />
+  )
+}
+
+/** For who only looks at a set: a reviewer. */
+function LookingChip({ name, id }: { name: string; id: string }) {
+  const refresh = useFreshPages()
+  return (
+    <div
+      role="status"
+      className="flex h-8 max-w-96 min-w-0 shrink items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 pr-1 pl-2.5 text-xs whitespace-nowrap text-amber-900 dark:text-amber-200"
+    >
+      <Eye className="size-3.5 shrink-0" />
+      <span className="shrink-0 font-medium">Not live</span>
+      <Link
+        to="/change-sets/$id"
+        params={{ id }}
+        className="min-w-0 truncate text-foreground hover:underline"
       >
-        <FileStack className="size-3.5 shrink-0" />
-        <span className="shrink-0 font-medium">Not live</span>
-        <span className="min-w-0 truncate text-foreground">{set.name}</span>
-        {!!n && <span className="num shrink-0 opacity-80">{n}</span>}
-        <ChevronDown className="size-3 shrink-0 opacity-60" />
-      </button>
-    </ChangeSetMenu>
+        {name}
+      </Link>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 px-2 text-xs"
+        onClick={() => {
+          lookAt(null)
+          refresh()
+        }}
+      >
+        Back to live
+      </Button>
+    </div>
   )
 }
 

@@ -3,11 +3,12 @@ merge (docs/features/change-sets.md). Adding a change is not here: it is the
 ordinary write with the set named in a header (:mod:`planning.collecting`)."""
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -21,7 +22,15 @@ from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
-from . import approval, change_set_types, change_set_writes, merge_runs, proposing
+from . import (
+    approval,
+    change_set_types,
+    change_set_writes,
+    comparing,
+    looking,
+    merge_runs,
+    proposing,
+)
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -271,10 +280,31 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     def marks(self, request):
         """The live objects that open change sets edit or delete, keyed by
         type and id: one request for the mark on any page."""
-        sets = access.fence(
+        return Response({"targets": access.marks(
+            request, self._tenant_or_403(), self._others(request))})
+
+    def _others(self, request):
+        """The open sets the caller may see."""
+        return access.fence(
             super().get_queryset(), request.user, self._tenant_or_403()
         ).filter(state__in=ChangeSetState.live())
-        return Response({"targets": access.marks(request, self._tenant_or_403(), sets)})
+
+    @extend_schema(parameters=[OpenApiParameter("with", OpenApiTypes.UUID, required=True)],
+                   responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["get"], url_path="compare")
+    def compare(self, request, pk=None):
+        """The objects this set and the one in ``?with=`` both change or
+        delete, and the fields both change."""
+        cs = self.get_object()
+        try:
+            other = access.fence(
+                super().get_queryset(), request.user, cs.tenant
+            ).get(pk=request.query_params.get("with"))
+        except (ChangeSet.DoesNotExist, DjangoValidationError, ValueError):
+            raise ValidationError({"with": ["Name another change set."]}) from None
+        return Response({
+            "with": {"id": str(other.pk), "name": other.name},
+            **comparing.compare(request, cs.tenant, cs, other)})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"], url_path="changes")
@@ -316,6 +346,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
                 if found.get(str(pc.pk), {}).get("notes") != ["Already gone"]])
             if cs.origin_id else [],
             "events": _steps(cs),
+            # Other open sets that change the same objects.
+            "others": comparing.others(request, cs.tenant, cs, rows, self._others(request))
+            if cs.state in ChangeSetState.live() else [],
             # The review or approval of a large undo that the reader started.
             "run": (run := merge_runs.reviewing(cs, request.user) if cs.undoes_id else None) and {
                 "id": str(run.pk), "approves": bool(run.params["token"]),
@@ -333,6 +366,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
             "new": {i: str(pc.pk) for pc in rows for i in engine.made_ids(pc)},
             "edited": {change_row(pc)["object_id"]: str(pc.pk) for pc in rows
                        if pc.kind not in PlannedChangeKind.born()},
+            "deleted": [change_row(pc)["object_id"] for pc in rows
+                        if pc.kind == PlannedChangeKind.DELETE],
         })
 
     def _whole(self, request):
@@ -484,6 +519,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         approval.clear(cs)
         cs.state = to
         closed = to == ChangeSetState.CLOSED
+        if closed:
+            looking.forget(cs)
         cs.closed_at = timezone.now() if closed else None
         cs.save(update_fields=[*approval.CLEARED, "closed_at"])
         kinds = ChangeSetEvent.Kind

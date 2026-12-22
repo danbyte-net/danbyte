@@ -212,6 +212,8 @@ MIDDLEWARE = [
     # A list says which query parameters it ignored, or answers 400 in strict
     # mode (core/query_params.py).
     "core.middleware.UnknownQueryParamsMiddleware",
+    # A read that asks for live data plus a change set gets exactly that.
+    "planning.viewing.ViewMiddleware",
     # A write by a token that may only propose goes into a change set of its own,
     # or is refused. Before the next one: it decides which set.
     "planning.proposing.ProposeMiddleware",

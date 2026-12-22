@@ -125,7 +125,7 @@ def facts(label, tables):
     return {pk: {k: v for k, v in r.items() if k != "resolved_at"} for pk, r in rows.items()}
 
 
-class EveryTypeTests(_Undo):
+class _EveryType(_Undo):
     """Each type added after the first ones: added, edited and deleted through
     a set. Nothing leaves while that is collected, reviewed or merged, and the
     undo leaves the tables as they were."""
@@ -358,6 +358,8 @@ class EveryTypeTests(_Undo):
         for table in self.labels:
             self.assertEqual(facts(table, now), facts(table, before), table)
 
+
+class EveryTypeTests(_EveryType):
     def test_a_range_of_ports_for_a_type(self):
         """Gi1/0/[1-48]: the form adds one template per port."""
         self.labels = ["api.interfacetemplate", "api.interface", "api.devicetype"]

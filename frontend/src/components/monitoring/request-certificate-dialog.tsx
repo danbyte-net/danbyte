@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Download, ShieldAlert } from "lucide-react"
@@ -34,7 +35,7 @@ function download(name: string, text: string) {
   )
   const a = document.createElement("a")
   a.href = url
-  a.download = name
+  a.download = savedName(name)
   a.click()
   URL.revokeObjectURL(url)
 }

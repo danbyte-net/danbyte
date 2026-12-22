@@ -1,3 +1,4 @@
+import { savedName } from "@/lib/change-set-request"
 import { useWhyWrite } from "@/components/change-sets/write-gate"
 import { useNavigate } from "@tanstack/react-router"
 import { toPng } from "html-to-image"
@@ -1147,7 +1148,7 @@ export function FloorPlanEditor({
     })
     const a = document.createElement("a")
     a.href = url
-    a.download = `${plan.name}.png`
+    a.download = savedName(`${plan.name}.png`)
     a.click()
   }
 
