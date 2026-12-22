@@ -47,9 +47,7 @@ export function DhcpReservationDialog({
   const offered = useQuery({
     queryKey: ["dhcp-scopes", "picker", set?.id],
     queryFn: () =>
-      api<Paginated<DhcpScope>>(
-        allSites("/api/dhcp-scopes/?picker=1&page_size=500")
-      ),
+      api<Paginated<DhcpScope>>(allSites("/api/dhcp-scopes/?page_size=500")),
     enabled: !!set && !reservation,
   })
   const scopes = offered.data?.results ?? live

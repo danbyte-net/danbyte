@@ -194,7 +194,10 @@ def stored_value(t: Tracked, instance, serializer_class):
     if t.kind == "set":
         return _related_ids(instance, t.source)
     if t.kind == "rows":
-        return _rows(getattr(instance, t.source).all(), _child(serializer_class, t.key))
+        rows = getattr(instance, t.source)
+        # Rows of their own, or a list kept in a JSON field (a cable way's hops).
+        rows = rows.all() if hasattr(rows, "all") else rows or []
+        return _rows(rows, _child(serializer_class, t.key))
     if t.kind == "map":
         raw = getattr(instance, t.source) or {}
         return {k: c for k, v in raw.items() if (c := _canon(v)) is not None}

@@ -72,7 +72,7 @@ export function DhcpScopeDialog({
   const prefixes = useQuery({
     queryKey: ["prefixes-pick", "dhcp-scope"],
     queryFn: () =>
-      api<Paginated<Prefix>>(allSites("/api/prefixes/?picker=1&page_size=500")),
+      api<Paginated<Prefix>>(allSites("/api/prefixes/?page_size=500")),
     staleTime: 60_000,
   })
   const vrfs = useQuery({

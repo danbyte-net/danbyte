@@ -68,8 +68,7 @@ export function DnsRecordDialog({
 
   const zones = useQuery({
     queryKey: ["dns-zones", "picker"],
-    queryFn: () =>
-      api<Paginated<DnsZone>>("/api/dns-zones/?picker=1&page_size=500"),
+    queryFn: () => api<Paginated<DnsZone>>("/api/dns-zones/?page_size=500"),
     enabled: open && !isEdit,
   })
 
