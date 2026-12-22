@@ -4,13 +4,15 @@ import { flexRender } from "@tanstack/react-table"
 import type { CellContext, ColumnDef } from "@tanstack/react-table"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import type { LibraryDevice, LibraryPack } from "@/lib/api"
+import type { LibraryPack, LibraryType } from "@/lib/api"
 import {
-  buildLibraryDeviceColumns,
   buildLibraryPackColumns,
+  buildLibraryTypeColumns,
+  canTick,
   devicePackTarget,
   libraryActionLabel,
 } from "./model-pack-library-columns"
+import type { LibraryTypeColumnOpts } from "./model-pack-library-columns"
 
 // The device library page (Settings → Device library → Browse library):
 // a pack's status reads as a badge (never a dot), its button says what an
@@ -36,7 +38,7 @@ function pack(patch: Partial<LibraryPack> = {}): LibraryPack {
   }
 }
 
-function device(patch: Partial<LibraryDevice> = {}): LibraryDevice {
+function type(patch: Partial<LibraryType> = {}): LibraryType {
   return {
     id: "device/Acme/X1",
     kind: "device",
@@ -45,10 +47,28 @@ function device(patch: Partial<LibraryDevice> = {}): LibraryDevice {
     part_number: "P-X1",
     family: "F1",
     category: "switch",
+    u_height: 1,
+    ports: 48,
+    bays: 0,
+    has_3d: true,
     packs: ["access-points"],
+    community: false,
+    file: "",
+    added: null,
     ...patch,
   }
 }
+
+const community = (patch: Partial<LibraryType> = {}) =>
+  type({
+    id: "community/device-types/Cisco/C9606R.yaml",
+    model: "Catalyst 9606R",
+    has_3d: false,
+    packs: [],
+    community: true,
+    file: "device-types/Cisco/C9606R.yaml",
+    ...patch,
+  })
 
 function cell<T>(cols: ColumnDef<T, unknown>[], id: string, row: T) {
   const col = cols.find((c) => c.id === id)
@@ -121,55 +141,80 @@ describe("library pack columns", () => {
   })
 })
 
-describe("library device columns", () => {
+describe("library type columns", () => {
+  const p = pack()
+  const make = (over: Partial<LibraryTypeColumnOpts> = {}) =>
+    buildLibraryTypeColumns({
+      canInstall: true,
+      onInstall: vi.fn(),
+      packs: new Map([[p.id, p]]),
+      canAdd: new Set(["device"]),
+      onAdd: vi.fn(),
+      ...over,
+    })
+
   it("gets the pack with an update first, then one not installed", () => {
     const packs = new Map([
       ["a", pack({ id: "a", status: "installed" })],
       ["b", pack({ id: "b", status: "not_installed" })],
       ["c", pack({ id: "c", status: "update_available" })],
     ])
-    expect(
-      devicePackTarget(device({ packs: ["a", "b", "c"] }), packs)?.id
-    ).toBe("c")
-    expect(devicePackTarget(device({ packs: ["a", "b"] }), packs)?.id).toBe("b")
-    expect(devicePackTarget(device({ packs: ["a"] }), packs)).toBeNull()
-    expect(devicePackTarget(device({ packs: ["gone"] }), packs)).toBeNull()
+    expect(devicePackTarget({ packs: ["a", "b", "c"] }, packs)?.id).toBe("c")
+    expect(devicePackTarget({ packs: ["a", "b"] }, packs)?.id).toBe("b")
+    expect(devicePackTarget({ packs: ["a"] }, packs)).toBeNull()
+    expect(devicePackTarget({ packs: ["gone"] }, packs)).toBeNull()
   })
 
-  it("names the pack and installs it from the row", () => {
+  it("names a 3D type's pack and installs it from the row", () => {
     const onInstall = vi.fn()
-    const p = pack()
-    const packs = new Map([[p.id, p]])
-    const cols = buildLibraryDeviceColumns({
-      canInstall: true,
-      onInstall,
-      packs,
-    })
-    expect(cols.map((c) => c.id)).toEqual([
-      "vendor",
-      "model",
-      "part_number",
-      "category",
-      "family",
-      "pack",
-      "actions",
-    ])
-    expect(cell(cols, "pack", device()).textContent).toBe("Access points")
-    cleanup()
-    cell(cols, "actions", device())
-    fireEvent.click(screen.getByRole("button", { name: "Get pack" }))
+    const cols = make({ onInstall })
+    expect(cell(cols, "source", type()).textContent).toBe("Access points")
+    expect(cell(cols, "model", type()).textContent).toBe("X13D")
+    fireEvent.click(cell(cols, "actions", type()).querySelector("button")!)
     expect(onInstall).toHaveBeenCalledWith(p)
   })
 
-  it("filters on vendor and category", () => {
-    const cols = buildLibraryDeviceColumns({
-      canInstall: false,
-      onInstall: vi.fn(),
-      packs: new Map(),
-    })
-    const faceted = cols
+  it("says a community type is one, and adds it", () => {
+    const onAdd = vi.fn()
+    const cols = make({ onAdd })
+    const row = community()
+    expect(cell(cols, "source", row).textContent).toBe("Community")
+    expect(cell(cols, "model", row).textContent).toBe("Catalyst 9606R")
+    fireEvent.click(cell(cols, "actions", row).querySelector("button")!)
+    expect(onAdd).toHaveBeenCalledWith(row)
+  })
+
+  it("can only tick what can be added", () => {
+    const can = new Set(["device"])
+    expect(canTick(community(), can)).toBe(true)
+    expect(canTick(community({ kind: "module" }), can)).toBe(false)
+    expect(canTick(community({ added: { id: "1", name: "x" } }), can)).toBe(
+      false
+    )
+    expect(canTick(type(), can)).toBe(false)
+  })
+
+  it("shows an added one as such, without a button", () => {
+    const el = cell(
+      make(),
+      "actions",
+      community({ added: { id: "1", name: "x" } })
+    )
+    expect(el.textContent).toBe("Added")
+    expect(el.querySelector("button")).toBeNull()
+  })
+
+  it("has no ticks or buttons without rights", () => {
+    const cols = make({ canInstall: false, canAdd: new Set() })
+    expect(cols.some((c) => c.id === "select" || c.id === "actions")).toBe(
+      false
+    )
+  })
+
+  it("puts the 3D model filter first on the rail", () => {
+    const faceted = make()
       .filter((c) => (c.meta as { facet?: unknown } | undefined)?.facet)
       .map((c) => c.id)
-    expect(faceted).toEqual(["vendor", "category"])
+    expect(faceted).toEqual(["has_3d", "vendor", "kind", "category"])
   })
 })

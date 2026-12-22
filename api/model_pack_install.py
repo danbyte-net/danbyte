@@ -134,6 +134,12 @@ def url_refusal(url: str, *, redirect: bool = False) -> str | None:
     refusal = airgap_refusal()
     if refusal:
         return "Downloads are off on this airgapped install - upload the .zip instead."
+    return source_refusal(url, redirect=redirect)
+
+
+def source_refusal(url: str, *, redirect: bool = False) -> str | None:
+    """:func:`url_refusal` without the airgap switch: whether ``url`` is one
+    of the library's, for a file the person's browser fetches."""
     try:
         parts = urlsplit(url)
     except ValueError:

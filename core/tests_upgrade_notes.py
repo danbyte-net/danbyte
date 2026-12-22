@@ -279,6 +279,7 @@ class RealNotesTests(APITestCase):
         self.assertEqual(note.platforms, ("systemd",))
         template = (Path(settings.BASE_DIR) / "deploy/nginx/danbyte.prod.conf.template").read_text()
         new = re.search(r'add_header Content-Security-Policy "[^"]*" always;', template).group(0)
+        new = new.replace(f" {un._LIBRARY_HOST}", "")  # added later, after these
         old = new.replace(" https://services.nvd.nist.gov https://api.first.org"
                           " https://api.osv.dev", "")
         self.assertNotEqual(old, new)
@@ -325,6 +326,41 @@ class RealNotesTests(APITestCase):
             self.assertTrue(un._wasm_csp_allows_models())
         with patch("core.upgrade_notes._site_config", return_value=None):
             self.assertFalse(un._wasm_csp_allows_models())
+        if not shutil.which("sed") or not shutil.which("sh"):
+            return
+        command = note.snippet.replace("\\\n", " ")
+        line = next(ln for ln in command.splitlines() if "sudo sed" in ln)
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "danbyte.conf"
+            conf.write_text(old + "\n")
+            script = line.replace("/etc/nginx/sites-available/danbyte.conf",
+                                  shlex.quote(str(conf))).replace("sudo ", "")
+            for _ in range(2):  # idempotent: the grep guard skips the second
+                subprocess.run(["sh", "-c", script], check=True)
+                self.assertEqual(conf.read_text(), new + "\n")
+
+    def test_the_library_csp_step_turns_the_old_policy_into_the_shipped_one(self):
+        # Browse library through the browser: the same for the library's host.
+        import re
+        import shlex
+        import shutil
+        import subprocess
+
+        from django.conf import settings
+
+        note = next(n for n in un.NOTES if n.id == "0.22.0-nginx-library-csp")
+        self.assertTrue(note.host)
+        self.assertEqual(note.platforms, ("systemd",))
+        template = (Path(settings.BASE_DIR) / "deploy/nginx/danbyte.prod.conf.template").read_text()
+        new = re.search(r'add_header Content-Security-Policy "[^"]*" always;', template).group(0)
+        old = new.replace(f" {un._LIBRARY_HOST}", "")
+        self.assertNotEqual(old, new)
+        with patch("core.upgrade_notes._site_config", return_value=old):
+            self.assertFalse(un._library_csp_allows_browser())
+        with patch("core.upgrade_notes._site_config", return_value=new):
+            self.assertTrue(un._library_csp_allows_browser())
+        with patch("core.upgrade_notes._site_config", return_value=None):
+            self.assertFalse(un._library_csp_allows_browser())
         if not shutil.which("sed") or not shutil.which("sh"):
             return
         command = note.snippet.replace("\\\n", " ")
