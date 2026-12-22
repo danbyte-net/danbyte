@@ -16,7 +16,8 @@ from jobs.models import BackgroundRun
 class BulkRunTests(RunCase):
     def setUp(self):
         super().setUp()
-        for name, n in (("DIRECT_IDS", 3), ("IDS_PER_BATCH", 4)):
+        for name, n in (("DIRECT_IDS", 3), ("IDS_PER_BATCH", 4), ("_MOST", 4),
+                        ("BATCH_SECONDS", 60)):
             ctx = mock.patch.object(bulk_runs, name, n)
             ctx.__enter__()
             self.addCleanup(ctx.__exit__, None, None, None)
@@ -110,6 +111,14 @@ class BulkRunTests(RunCase):
         perm.delete()
         self.assertEqual(runs.work(run["id"]), "stopped")
         self.assertFalse(Prefix.objects.filter(description="y").exists())
+
+    def test_batches_fit_the_time_they_take(self):
+        with mock.patch.object(bulk_runs, "_MOST", 500), \
+                mock.patch.object(bulk_runs, "BATCH_SECONDS", 1):
+            ids = bulk_runs._Ids([])
+            for n, seconds, size in ((4, 0.01, 16), (16, 0.1, 64), (64, 8, 8), (8, 90, 5)):
+                ids.took(n, seconds)
+                self.assertEqual(ids.size, size)
 
     def test_short_lists_dry_runs_and_plain_calls_answer_directly(self):
         ips = [i.pk for i in self.ips(5)]

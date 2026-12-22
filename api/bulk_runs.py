@@ -2,7 +2,7 @@
 
 ``background: true`` on any ``bulk-update/`` or ``bulk-delete/`` hands a long
 list of ids to a run. The run calls the very same endpoint, as the person who
-asked, a few hundred ids at a time - so what it may touch, what it refuses and
+asked, a part of the ids at a time - so what it may touch, what it refuses and
 what it logs are the endpoint's own and are never written twice.
 """
 from __future__ import annotations
@@ -10,14 +10,17 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 
 from django.urls import resolve
 from rest_framework.exceptions import APIException, ValidationError
 
+from core import batch_memo
 from jobs import run_files
 from jobs.models import RunIssue
 from jobs.runs import Handler, KeyReused, QueueDown, Stop, create, register
 
+from . import search_index
 from .bulk_delete import bulk_ids, int_bulk_ids, plural_label
 from .io import _flat
 from .io_views import KEY_REUSED, NO_QUEUE, truthy
@@ -25,8 +28,12 @@ from .io_views import KEY_REUSED, NO_QUEUE, truthy
 #: A shorter list is answered directly, asked for in the background or not.
 DIRECT_IDS = 200
 MAX_IDS = 100_000
-#: Ids per call: one transaction, so what a colleague may have to wait for.
-IDS_PER_BATCH = 200
+#: Ids of the first call. Each is one transaction, so the next ones grow or
+#: shrink towards BATCH_SECONDS: an address goes in a blink, a chassis with
+#: its ports does not.
+IDS_PER_BATCH = 50
+BATCH_SECONDS = 1.0
+_LEAST, _MOST = 5, 500
 
 _KINDS = {"bulk_update": "edit", "bulk_delete": "delete"}
 
@@ -101,6 +108,19 @@ def _call(request, path, body):
     return match.func(http, *match.args, **match.kwargs)
 
 
+class _Ids:
+    """The ids of a run, and how many to take at a time."""
+
+    def __init__(self, ids):
+        self.ids = ids
+        self.size = IDS_PER_BATCH
+
+    def took(self, n: int, seconds: float) -> None:
+        if n >= self.size or seconds > BATCH_SECONDS:
+            fits = int(n * BATCH_SECONDS / max(seconds, 0.01))
+            self.size = max(_LEAST, min(_MOST, fits, 4 * self.size))
+
+
 class BulkRun(Handler):
     unit = "object"
 
@@ -111,16 +131,21 @@ class BulkRun(Handler):
 
     def open(self, run, beat):
         try:
-            return json.loads(run_files.input_path(run).read_bytes())
+            return _Ids(json.loads(run_files.input_path(run).read_bytes()))
         except FileNotFoundError:
             raise Stop("The list of selected objects is no longer there.") from None
 
     def step(self, run, opened, request, tenant, limit):
-        ids = opened[run.done:run.done + (limit or IDS_PER_BATCH)]
-        answer = _call(request, run.params["path"], {**run.params["body"], "ids": ids})
+        ids = opened.ids[run.done:run.done + (limit or opened.size)]
+        began = time.monotonic()
+        # What every object would ask for on its own - a device takes all its
+        # ports along - is asked once: the search index, the port counts.
+        with batch_memo.batch_memo(), search_index.deferred():
+            answer = _call(request, run.params["path"], {**run.params["body"], "ids": ids})
         data = answer.data if isinstance(answer.data, dict) else {"detail": answer.data}
         if answer.status_code >= 400:
             raise Stop(" ".join(_flat(data)) or "The server refused this.")
+        opened.took(len(ids), time.monotonic() - began)
         kept = data.get("skipped") or []
         for name, n in ((self.done_as, data.get(self.done_as, 0)), ("skipped", len(kept))):
             run.counts[name] = run.counts.get(name, 0) + n
@@ -130,7 +155,7 @@ class BulkRun(Handler):
                      data={"id": str(k["id"]), "name": k["name"]})
             for k in kept if str(k["id"]) in place)
         run.done += len(ids)
-        return run.done >= len(opened)
+        return run.done >= len(opened.ids)
 
     def notice(self, run):
         n, kept = run.counts.get(self.done_as, 0), run.counts.get("skipped", 0)

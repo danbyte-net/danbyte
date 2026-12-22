@@ -460,7 +460,7 @@ consecutive calls of at most that many.
 background run: the answer is `202` with `{"run": {...}}`, and
 `GET /api/background-runs/<id>/` says how far it is (see
 [Import & export](../features/import-export.md#from-a-script)). The run makes
-the same call 200 ids at a time, as you, so permissions and checks are the
+the same call with a part of the ids at a time, as you, so permissions and checks are the
 same - but each part stands on its own: a value refused for a later part stops
 the run there and what was done stays. Objects a delete keeps are counted in
 `counts.skipped` and listed with the reason. A shorter list, and a `dry_run`,

@@ -150,6 +150,7 @@ class ImportRun(Handler):
     def verdict(self, run):
         if run.params.get("checking"):
             failed = run.counts["failed"]
+            run.counts = {"failed": failed}  # what the check found new is not there
             return run.FAILED, (
                 f"Nothing was imported: {failed:,} of {run.total - run.params['start']:,} rows "
                 f"{'has an error' if failed == 1 else 'have errors'}.")

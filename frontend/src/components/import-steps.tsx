@@ -173,7 +173,7 @@ export function ImportActions({ job }: { job: Import }) {
           info="All rows are checked first, and nothing is imported when one has an error. If something changes in between, a row can still fail and the others stay imported."
           checked={job.strict}
           onChange={job.setStrict}
-          className="mr-auto items-center"
+          className="order-first mr-auto items-center"
         />
       )}
       {!done && left && (

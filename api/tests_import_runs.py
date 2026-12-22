@@ -333,6 +333,7 @@ class OnlyIfValidTests(RunCase):
         self.assertEqual((run["state"], run["stopped_at"], run["can_continue"]),
                          ("failed", "", False))
         self.assertEqual(run["detail"], "Nothing was imported: 1 of 121 rows has an error.")
+        self.assertEqual(run["counts"], {"failed": 1})
         self.assertEqual([i["row"] for i in run["issues"]], [121])
         self.assertTrue(run["can_download_failed"])
         self.assertEqual(self.count(), 0)
