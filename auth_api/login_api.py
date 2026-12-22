@@ -567,6 +567,9 @@ def send_invite_email(request, user) -> None:
         text_body=text,
         tenant=mail_tenant_for(user, _get_active_tenant(request)),
     )
+    from audit import access
+
+    access.note(access.USER, user, "link_to_choose_a_password", "sent")
 
 
 @require_POST
@@ -604,7 +607,10 @@ def set_password_api(request):
         return JsonResponse({"detail": " ".join(exc.messages)}, status=400)
 
     user.set_password(password)
-    user.save(update_fields=["password"])
+    from audit.context import by_the_owner
+
+    with by_the_owner(user, "Password set through an emailed link"):
+        user.save(update_fields=["password"])
     return JsonResponse({"ok": True, "username": user.get_username()})
 
 

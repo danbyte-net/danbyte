@@ -585,6 +585,18 @@ it has nothing to remove.
 
 See [Removing orphaned secrets](../monitoring/certificates.md#removing-orphaned-secrets).
 
+## Changes to accounts and rights (0.22)
+
+From 0.22 every change to a user, group, permission, API token, identity
+provider or group mapping is in the [change log](../features/change-log.md#access).
+Logging starts with this version: earlier changes were not recorded and can't
+be recovered. What the upgrade itself changes in groups and permissions is the
+first entry.
+
+These entries are kept for five years, longer than the rest of the log. Change
+**Access log retention** under **Settings → Branding & identity** if your rules on personal
+data ask for less.
+
 ## Keys in planned changes (0.22)
 
 Before 0.22 a planned change could hold a key typed into the form it was made

@@ -338,3 +338,14 @@ class AuditConfig(AppConfig):
             except LookupError:
                 continue
         signals.connect(models)
+
+        from . import access
+
+        access.connect()
+
+        from django.db.models.signals import post_migrate, pre_migrate
+
+        from . import upgrades
+
+        pre_migrate.connect(upgrades.before, sender=self, dispatch_uid="access:upgrade:before")
+        post_migrate.connect(upgrades.after, sender=self, dispatch_uid="access:upgrade:after")

@@ -66,6 +66,14 @@ def view_everything() -> dict:
 
 
 def ensure_builtin_groups() -> None:
+    from audit.access import together
+    from audit.context import by_the_system
+
+    with together(), by_the_system("Built-in groups"):
+        _ensure_builtin_groups()
+
+
+def _ensure_builtin_groups() -> None:
     from django.contrib.auth.models import Group
 
     from .models import GroupProfile, ObjectPermission

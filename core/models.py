@@ -404,6 +404,12 @@ class DeploymentSettings(TimestampedModel):
         help_text="Days to keep change-log / audit entries before pruning. "
         "0 = keep forever.",
     )
+    #: Entries about accounts, groups, permissions and tokens (audit.access).
+    access_log_retention_days = models.PositiveSmallIntegerField(
+        default=1825, db_default=1825,
+        help_text="Days to keep change-log entries about who may do what. "
+        "0 = keep forever. Never less than the other entries.",
+    )
     # ── Housekeeping (core.housekeeping, run daily and after every upgrade) ──
     #: Before-upgrade database backups and code rollback archives kept each.
     upgrade_backups_keep = models.PositiveSmallIntegerField(

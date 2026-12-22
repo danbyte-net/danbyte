@@ -183,6 +183,8 @@ def _record(instance, action, changes, pre=None, post=None):
 
     if is_suspended():
         return
+    from .access import settings_scope
+
     actor, actor_name = _actor(current_user())
     ChangeLogEntry.objects.create(
         tenant_id=getattr(instance, "tenant_id", None),
@@ -200,6 +202,7 @@ def _record(instance, action, changes, pre=None, post=None):
         request_id=current_request_id(),
         via=current_via() or "system",
         cause=current_cause(),
+        **settings_scope(instance, changes),
     )
 
 

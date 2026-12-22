@@ -123,6 +123,7 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "outbound_proxy",
             "deployment_name",
             "changelog_retention_days",
+            "access_log_retention_days",
             "upgrade_backups_keep",
             "log_retention_days",
             "favicon_url",

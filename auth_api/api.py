@@ -32,33 +32,6 @@ from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payl
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
-def _audit_superuser_flip(request, user, granted: bool) -> None:
-    """Write the change log entry for an is_superuser change.
-
-    auth.User isn't in AUDITED_MODELS (it carries no tenant and most of its
-    edits are routine), so without this the single most consequential flag in
-    the system flipped with no trail at all.
-    """
-    from audit.context import current_request_id, current_via
-    from audit.models import ChangeAction, ChangeLogEntry
-
-    actor = getattr(request, "user", None)
-    authed = bool(actor and actor.is_authenticated)
-    ChangeLogEntry.objects.create(
-        tenant_id=None,
-        user=actor if authed else None,
-        user_name=(actor.get_username() if authed else ""),
-        action=ChangeAction.UPDATE,
-        object_type="auth.user",
-        object_label="User",
-        object_id=str(user.pk),
-        object_repr=user.get_username(),
-        changes={"is_superuser": {"new": granted, "old": not granted}},
-        request_id=current_request_id(),
-        via=current_via() or "system",
-    )
-
-
 _SIMILARITY_ATTRS = ("username", "first_name", "last_name", "email")
 
 
@@ -220,7 +193,6 @@ class UserSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated):
-        made_superuser = bool(validated.get("is_superuser"))
         pwd = validated.pop("password", None)
         invite = validated.pop("send_invite", False)
         groups = validated.pop("groups", None)
@@ -238,8 +210,6 @@ class UserSerializer(serializers.ModelSerializer):
             # follows an invite link (or LDAP authenticates them).
             user.set_unusable_password()
         user.save()
-        if made_superuser:
-            _audit_superuser_flip(self.context.get("request"), user, True)
         if groups is not None:
             user.groups.set(groups)
         self._apply_profile(user, profile_writes)
@@ -264,16 +234,11 @@ class UserSerializer(serializers.ModelSerializer):
             for k in ("tenant_ids", "set_auth_source", "set_require_mfa")
             if k in validated
         }
-        was_superuser = user.is_superuser
         for k, v in validated.items():
             setattr(user, k, v)
         if pwd:
             user.set_password(pwd)
         user.save()
-        if user.is_superuser != was_superuser:
-            _audit_superuser_flip(
-                self.context.get("request"), user, user.is_superuser
-            )
         if groups is not None:
             user.groups.set(groups)
         self._apply_profile(user, profile_writes)
@@ -302,20 +267,13 @@ class UserSerializer(serializers.ModelSerializer):
 
 class _AccessBulkMixin(SafeBulkDeleteMixin):
     """Bulk select on the deployment-wide access lists. Their writes are
-    deployment-admin only (``DeploymentAdminForWrites``), and their rows are
-    not audited models nor have a site to keep a write inside, so a bulk
-    delete writes its own change log entries."""
+    deployment-admin only (``DeploymentAdminForWrites``), and their rows have
+    no site to keep a write inside."""
 
     rbac_action_map = dict(BulkEditMixin.rbac_action_map)
 
     def _assert_bulk_write_in_site_scope(self, pks, action="change"):
         """Users, groups and permissions have no site."""
-
-    def bulk_destroy(self, rows):
-        from audit.bulk import log_bulk_delete
-
-        super().bulk_destroy(rows)
-        log_bulk_delete(rows)
 
 
 class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.ModelViewSet):
@@ -454,8 +412,13 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.Mo
         self._forbid_superuser_target(user)
         profile = UserProfile.objects.filter(user=user).first()
         if profile is not None:
+            had = bool(profile.avatar)
             clear_picture(profile)
             user.profile = profile
+            if had:
+                from audit import access
+
+                access.note(access.USER, user, "picture", "removed")
         return Response(avatar_for(user))
 
     @action(detail=True, methods=["post"], url_path="send-reset")

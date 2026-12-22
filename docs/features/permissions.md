@@ -246,8 +246,9 @@ the same reason, and a single edit refuses the same switch-off:
 - **The grants and groups you manage users through** stay when the change
   would take all of them, so nobody locks themselves out of this page.
 
-Every account deleted, activated or deactivated in bulk, every group deleted
-and every grant changed is in the [change log](change-log.md). Users and
+Every change to a user, group, permission or token is in the
+[change log](change-log.md#access), one by one or in bulk, and on the
+**Change log** tab of the form. Users and
 groups have no export.
 
 | Endpoint | |

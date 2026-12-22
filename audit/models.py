@@ -9,6 +9,8 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 
 
@@ -86,14 +88,42 @@ class ChangeLogEntry(models.Model):
     # 'WMS to Broker': install added on wms-07". Blank for ordinary edits.
     cause = models.CharField(max_length=255, blank=True, default="", db_default="")
 
+    # Who may do what (audit.access): accounts, groups, permissions, tokens,
+    # sign-in and separation settings. Read by administrators only, kept for
+    # its own time, and never edited or deleted one by one.
+    access = models.BooleanField(default=False, db_default=False)
+    # Of an access entry: the ids of the tenants it concerns ("*": all), and
+    # the other objects it is about ("auth.group:3").
+    about_tenants = ArrayField(models.CharField(max_length=36), null=True, blank=True)
+    about = ArrayField(models.CharField(max_length=100), null=True, blank=True)
+
     class Meta:
         ordering = ["-timestamp"]
         verbose_name_plural = "change log entries"
         indexes = [
+            models.Index(fields=["-timestamp"], name="idx_changelog_access",
+                         condition=models.Q(access=True)),
+            GinIndex(fields=["about"], name="idx_changelog_about",
+                     condition=models.Q(access=True)),
             models.Index(fields=["tenant", "-timestamp"]),
             models.Index(fields=["object_type", "object_id"]),
             models.Index(fields=["user", "-timestamp"]),
         ]
+
+    def save(self, *args, **kwargs):
+        from .access import TYPES
+
+        if self.access and not self._state.adding:
+            raise TypeError("An access entry is not edited.")
+        if self.object_type in TYPES and not self.access:
+            raise TypeError("audit.access writes the entries of accounts, groups, permissions "
+                            "and tokens. A second one would say it twice.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.access:
+            raise TypeError("An access entry is not deleted.")
+        return super().delete(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.action} {self.object_label} {self.object_repr}"
