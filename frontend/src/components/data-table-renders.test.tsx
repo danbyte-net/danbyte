@@ -10,6 +10,12 @@ import { DataTable, selectionColumn } from "@/components/data-table"
 import { FacetGroup } from "@/components/filter-rail"
 import { wireFacetColumns } from "@/components/table-filters"
 
+let marks: Record<string, string> = {}
+vi.mock("@/lib/change-set", async (real) => ({
+  ...(await real<object>()),
+  useSetMarks: () => (id: unknown) => marks[String(id)],
+}))
+
 /**
  * A tick, a filter or a refetch renders the rows it changes and no others: a
  * page of a thousand rows took over a second per click when each one rendered
@@ -36,6 +42,7 @@ const rowsOf = (n: number): Row[] =>
 let drawn: string[] = []
 beforeEach(() => {
   drawn = []
+  marks = {}
 })
 afterEach(cleanup)
 
@@ -66,6 +73,21 @@ const ticked = () =>
   boxes().map((b) => b.getAttribute("aria-checked") === "true")
 
 describe("DataTable renders", () => {
+  it("marks a row a change set changes, and draws no cell for it", () => {
+    const data = rowsOf(3)
+    const again = mount(<DataTable data={data} columns={COLUMNS} />)
+    const marked = () =>
+      [...document.querySelectorAll("tbody tr")].map((r) =>
+        r.getAttribute("data-set-mark")
+      )
+    expect(marked()).toEqual([null, null, null])
+    drawn = []
+    marks = { r1: "changed" }
+    again(<DataTable data={data} columns={COLUMNS} />)
+    expect(marked()).toEqual([null, "changed", null])
+    expect(drawn).toEqual([])
+  })
+
   it("leaves every data cell alone when a row is ticked", () => {
     function Page() {
       const [selected, setSelected] = useState<Row[]>([])

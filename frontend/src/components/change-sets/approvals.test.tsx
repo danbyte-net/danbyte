@@ -6,6 +6,7 @@ import type { ChangeSetAsk } from "@/lib/api"
 import { ApprovalsTable } from "@/components/change-sets/approvals"
 
 vi.mock("@/lib/use-me", () => ({ useMe: () => ({ me: {} }) }))
+vi.mock("@tanstack/react-router", () => ({ Link: () => null }))
 vi.mock("@/components/cells/time-ago", () => ({ TimeCell: () => null }))
 afterEach(cleanup)
 
@@ -16,7 +17,7 @@ const ask = (over: Partial<ChangeSetAsk>): ChangeSetAsk => ({
   group: "",
   why: ["Always"],
   given: [],
-  problem: "",
+  stuck: null,
   ...over,
 })
 
@@ -41,7 +42,13 @@ describe("the approvals a set needs", () => {
           ask({
             people: 2,
             given,
-            problem: "Nobody in Network can approve it.",
+            stuck: {
+              text: "Nobody in Network can approve it.",
+              kind: "technical",
+              group: { id: 1, name: "Network" },
+              fixes: [],
+              ask: "Mette Holm can change that.",
+            },
           }),
         ]}
         state="submitted"
@@ -49,5 +56,6 @@ describe("the approvals a set needs", () => {
     )
     expect(screen.getByText("1 of 2")).toBeTruthy()
     expect(screen.getByText("Nobody in Network can approve it.")).toBeTruthy()
+    expect(screen.getByText("Mette Holm can change that.")).toBeTruthy()
   })
 })

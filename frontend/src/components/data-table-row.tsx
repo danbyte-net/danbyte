@@ -36,6 +36,8 @@ export interface DataTableRowProps<T> {
   /** The columns shown, in order. */
   columns: Column<T>[]
   selected: boolean
+  /** What the change set being shown does to it (useSetMarks). */
+  mark?: string
   className?: string
   style?: CSSProperties
   flexColumn?: string
@@ -87,6 +89,7 @@ function sameProps<T>(
     a.stuck === b.stuck &&
     a.handlers === b.handlers &&
     a.clickable === b.clickable &&
+    a.mark === b.mark &&
     a.hoverable === b.hoverable &&
     a.isRowClick === b.isRowClick
   )
@@ -223,6 +226,7 @@ function DataTableRowInner<T>({
   selected,
   className,
   style,
+  mark,
   flexColumn,
   pins,
   stuck,
@@ -271,6 +275,7 @@ function DataTableRowInner<T>({
       // Not `data-state`: rules elsewhere hang on that one, and the browser
       // restyles everything in the row and every row after it when it changes.
       data-ticked={selected ? "" : undefined}
+      data-set-mark={mark}
       // `isolate`: the browser keeps each row's painting apart, so a tick
       // paints one row. Inside a sideways scroller it otherwise paints every
       // row of the page, on screen or not.

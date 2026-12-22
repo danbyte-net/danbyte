@@ -201,7 +201,7 @@ class PeopleTests(_Rules):
         self.rule(technical=1, technical_group=net.pk)
         self.submitted()
         self.assertIn("Network", str(self.tech(status=403)))
-        self.assertIn("Nobody in Network", self.approval()["asks"][0]["problem"])
+        self.assertIn("Nobody in Network", self.approval()["asks"][0]["stuck"]["text"])
         self.bob.groups.add(net)
         self.assertEqual(self.tech()["state"], "approved")
         self.bob.groups.clear()
@@ -217,11 +217,12 @@ class PeopleTests(_Rules):
         self.assertEqual(approval.approvers(ChangeSet.objects.get(pk=self.set.pk)), [])
 
     def test_only_the_author_can_and_the_page_says_so(self):
-        self.rule(technical=2)
+        self.rule(technical=3)
+        self.grant(self.anna, ["changeset"], ["approve"])
         self.review()
-        # bob and the superuser of the tests.
-        self.assertEqual(self.approval()["asks"][0]["problem"],
-                         "Only 1 more person who didn't work on it can approve it.")
+        # bob and the superuser of the tests; not anna, who made it.
+        self.assertEqual(self.approval()["asks"][0]["stuck"]["text"],
+                         "Only 2 people can give the technical approval, and it asks for 3.")
 
     def test_other_rules_reach_the_sets_under_way(self):
         from .approval import rules_changed
@@ -554,7 +555,7 @@ class RuleApiTests(_Rules):
         self.post_rule(400, when="always", technical=1, technical_group=999999)
         got = self.post_rule(when="sites", match=[str(site.pk)], business=5)
         self.assertEqual(got["condition"], "Something changes at Core")
-        self.assertIn("asks for 5", got["problem"])
+        self.assertIn("asks for 5", got["stuck"][0]["text"])
         row = TenantSettings.for_tenant(self.tenant)
         self.assertTrue(row.change_sets_need_approval)
         self.assertEqual(ChangeLogEntry.objects.filter(
