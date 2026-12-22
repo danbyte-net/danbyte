@@ -15,6 +15,7 @@ import {
   ImportOutcome,
   useImport,
 } from "@/components/import-steps"
+import { workIn } from "@/lib/change-set"
 import type { BackgroundRunDetail, ImportResult } from "@/lib/api"
 
 const mocks = vi.hoisted(() => ({
@@ -210,4 +211,26 @@ it("names the row a run stopped at and offers its files", async () => {
   expect(
     screen.getByText("Failed rows").closest("a")?.getAttribute("href")
   ).toBe("/api/background-runs/r1/failed-rows/")
+})
+
+it("can't import while collecting into a change set", async () => {
+  mocks.send.mockResolvedValueOnce(checked())
+  start()
+  await screen.findByText(/First 200 of 5,000/)
+  workIn({ id: "c1", name: "Refresh" })
+  try {
+    for (const name of ["Check all rows", "Import"])
+      await waitFor(() =>
+        expect(
+          screen.getByRole<HTMLButtonElement>("button", { name }).disabled
+        ).toBe(true)
+      )
+  } finally {
+    workIn(null)
+  }
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled
+    ).toBe(false)
+  )
 })

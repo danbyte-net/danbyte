@@ -7,6 +7,7 @@ import { api, backgroundRuns, ioFields } from "@/lib/api"
 import type { IOTypeMeta } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { isRunActive } from "@/components/background-run"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { backgroundRunColumns } from "@/components/columns/background-run-columns"
 import { DataTable } from "@/components/data-table"
 import { Field, FormSelect } from "@/components/forms"
@@ -186,9 +187,17 @@ function ImportPage() {
           </Button>
           <div className="ml-auto flex items-center gap-2">
             {!job.source ? (
-              <Button size="sm" onClick={() => void check()} disabled={!ready}>
-                Check
-              </Button>
+              <OutsideSet what="Imports">
+                {(blocked) => (
+                  <Button
+                    size="sm"
+                    onClick={() => void check()}
+                    disabled={!ready || blocked}
+                  >
+                    Check
+                  </Button>
+                )}
+              </OutsideSet>
             ) : (
               <Button
                 variant="outline"

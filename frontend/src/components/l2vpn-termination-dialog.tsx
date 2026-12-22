@@ -11,6 +11,7 @@ import {
   type VLANOption,
   type VMInterface,
 } from "@/lib/api"
+import { patchVersioned, useRowVersion } from "@/lib/edit-conflict"
 import { allSites } from "@/lib/use-working-site"
 import { apiAll } from "@/lib/api-all"
 import {
@@ -54,6 +55,8 @@ export function L2vpnTerminationDialog({
   const [interfaceId, setInterfaceId] = useState<string | null>(null)
   const [vmId, setVmId] = useState<string | null>(null)
   const [vmInterfaceId, setVmInterfaceId] = useState<string | null>(null)
+
+  useRowVersion("/api/l2vpn-terminations/", open ? termination : null)
 
   // Reset the form every time the dialog opens - blank for create, prefilled
   // from the row being edited.
@@ -115,10 +118,11 @@ export function L2vpnTerminationDialog({
         vm_interface_id: kind === "vm" ? vmInterfaceId : null,
       }
       return termination
-        ? api<L2VPNTermination>(`/api/l2vpn-terminations/${termination.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          })
+        ? patchVersioned<L2VPNTermination>(
+            `/api/l2vpn-terminations/${termination.id}/`,
+            payload,
+            termination
+          )
         : api<L2VPNTermination>("/api/l2vpn-terminations/", {
             method: "POST",
             body: JSON.stringify(payload),
