@@ -146,6 +146,7 @@ export function PlatformForm({
         objectType: "api.platform",
         endpoint: "/api/platforms/",
         id: isEdit ? platform!.id : undefined,
+        base: platform,
         payload,
       })
     },

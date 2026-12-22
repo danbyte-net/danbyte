@@ -21,8 +21,6 @@ function EditVlanPage() {
 
   return (
     <EditPageShell
-      presenceType="vlan"
-      presenceId={id}
       crumbs={[
         { label: "VLANs", to: "/vlans" },
         q.data

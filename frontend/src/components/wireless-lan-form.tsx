@@ -150,6 +150,7 @@ export function WirelessLANForm({
         objectType: "api.wirelesslan",
         endpoint: "/api/wireless-lans/",
         id: isEdit ? wlan!.id : undefined,
+        base: wlan,
         payload,
       })
     },

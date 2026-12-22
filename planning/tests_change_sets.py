@@ -673,3 +673,44 @@ class EngineTests(_Sets):
             with self.assertRaises(engine.TooLong):
                 engine.merge(self.tenant, self.admin, self.set)
         self.assertEqual(Rack.objects.count(), 0)
+
+
+class EditVersionTests(_Sets):
+    """A collected write overwrites nothing live, so the overwrite warning
+    (api.edit_version, #579) has no say in it."""
+
+    def setUp(self):
+        super().setUp()
+        self.site_x = Site.objects.create(tenant=self.tenant, name="Utrecht")
+        self.url = f"/api/sites/{self.site_x.pk}/"
+
+    def test_a_stale_version_does_not_refuse_a_collected_write(self):
+        tag = self.client.get(self.url)["ETag"]
+        r = self.client.patch(self.url, {"description": "live"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        for write in (
+            lambda **h: self.client.patch(self.url, {"name": "Utrecht West"}, format="json", **h),
+            lambda **h: self.client.delete(self.url, **h),
+        ):
+            # Live it is refused, in the set it is taken.
+            self.assertEqual(write(HTTP_IF_MATCH=tag).status_code, 412)
+            r = write(HTTP_IF_MATCH=tag, **self._h())
+            self.assertEqual(r.status_code, 202, r.content)
+            self.assertNotIn("ETag", r)
+        self.site_x.refresh_from_db()
+        self.assertEqual(self.site_x.description, "live")
+
+    def test_collecting_tells_nobody_that_the_object_was_saved(self):
+        with mock.patch("api.presence_views.announce_save") as told:
+            self.patch(self.url, {"description": "in set"})
+            told.assert_not_called()
+            self.client.patch(self.url, {"description": "live"}, format="json")
+            told.assert_called_once()
+
+    def test_presence_works_while_in_a_set(self):
+        r = self.client.post(
+            "/api/presence/heartbeat/",
+            {"object_type": "api.site", "object_id": str(self.site_x.pk), "mode": "editing"},
+            format="json", **self._h())
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["present"], [])

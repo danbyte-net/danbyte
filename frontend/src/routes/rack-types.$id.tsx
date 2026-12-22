@@ -55,6 +55,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { formatWatts } from "@/lib/rack-capacity"
 import { CoolingMethodText } from "@/components/cells/cooling-cell"
 import { Loading } from "@/components/loading"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export const Route = createFileRoute("/rack-types/$id")({
@@ -363,6 +364,7 @@ function AccessoryDialog({
 }) {
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/rack-type-accessories/", open ? accessory : null)
   const saveObject = useSaveObject()
   const [label, setLabel] = useState("")
   const [deviceTypeId, setDeviceTypeId] = useState<string | null>(null)
@@ -416,6 +418,7 @@ function AccessoryDialog({
         objectType: "api.racktypeaccessory",
         endpoint: "/api/rack-type-accessories/",
         id: editing ? accessory!.id : undefined,
+        base: accessory,
         payload,
       })
     },

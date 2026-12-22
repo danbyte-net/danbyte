@@ -12,6 +12,7 @@ import {
   FormTextarea,
   useFieldErrors,
 } from "@/components/forms"
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 export interface LocationTypeFormProps {
@@ -28,6 +29,7 @@ export function LocationTypeForm({
   const isEdit = !!locationType
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
+  const opened = useOpened(locationType)
   const saveObject = useSaveObject()
 
   const [name, setName] = useState(locationType?.name ?? "")
@@ -49,6 +51,7 @@ export function LocationTypeForm({
         objectType: "api.locationtype",
         endpoint: "/api/location-types/",
         id: locationType?.id,
+        base: opened,
         payload,
       })
     },

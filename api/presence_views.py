@@ -25,6 +25,13 @@ from .views import _get_active_tenant
 
 VALID_MODES = {"viewing", "editing"}
 
+_PAYLOAD = (
+    "`present`: the other people on the object (`user_id`, `name`, `avatar`, "
+    "`mode`, `since`), one entry each. `others`: how many more there are that "
+    "you may not see (`count`, `editing`). `saved`: the last save made while "
+    "the object was open (`by`, `at`, `version`, `you`), or null."
+)
+
 
 def avatar_for(user):
     from auth_api.avatars import avatar_for as _avatar_for
@@ -38,9 +45,14 @@ def _display_name(user) -> str:
 
 
 def _args(data):
-    ot = str(data.get("object_type") or "").strip()
+    ot = presence_slug(str(data.get("object_type") or ""))
     oid = str(data.get("object_id") or "").strip()
     return ot, oid
+
+
+def _client(data) -> str:
+    """The caller's own name for this open page, so two tabs are two."""
+    return str(data.get("client") or "")[:64]
 
 
 def _may_view(user, tenant, object_type: str) -> bool:
@@ -63,8 +75,67 @@ def _may_view(user, tenant, object_type: str) -> bool:
     return rbac.has_action(user, tenant, slug, "view")
 
 
-def _slug(object_type: str) -> str:
+def presence_slug(object_type: str) -> str:
+    """The bare type slug both ends key presence by: ``api.device`` and
+    ``device`` are one object."""
     return object_type.rsplit(".", 1)[-1].strip().lower()
+
+
+_slug = presence_slug
+
+
+def presence_payload(user, tenant, object_type: str, object_id: str) -> dict:
+    """Who else is on the object, as ``user`` may see them.
+
+    ``present`` names the people the pickers would show them; everyone else
+    is counted in ``others`` (``{"count", "editing"}``) and nothing about them
+    is sent. ``saved`` is the last save while the object was open, with the
+    version it left, so a page knows whether that is news to it."""
+    from .edit_version import person_for
+
+    here = presence.present(tenant.id, object_type, object_id, exclude_user_id=user.id)
+    saved = presence.last_saved(tenant.id, object_type, object_id)
+    ids = {p["user_id"] for p in here}
+    if saved:
+        ids.add(saved["user_id"])
+    seen = person_for(user, tenant, ids)
+    hidden = [p for p in here if p["user_id"] not in seen]
+    out = {
+        "present": [p for p in here if p["user_id"] in seen],
+        "others": {
+            "count": len(hidden),
+            "editing": sum(p["mode"] == "editing" for p in hidden),
+        },
+        "saved": None,
+    }
+    if saved:
+        person = seen.get(saved["user_id"])
+        out["saved"] = {
+            "at": saved["at"], "version": saved["version"],
+            "you": saved["user_id"] == str(user.id),
+            "by": {k: person[k] for k in ("id", "name", "avatar")} if person else None,
+        }
+    return out
+
+
+def announce_save(request, obj, version) -> None:
+    """Tell the other pages that have ``obj`` open that it was just saved.
+    Best-effort: a save never fails, or waits, over it."""
+    tenant = _get_active_tenant(request)
+    if tenant is None:
+        return
+    slug, oid = obj._meta.model_name, str(obj.pk)
+    if not presence.note_saved(tenant.id, slug, oid, user_id=request.user.pk, version=version):
+        return
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
+
+        async_to_sync(get_channel_layer().group_send)(
+            presence.group_name(str(tenant.id), slug, oid), {"type": "presence.refresh"}
+        )
+    except Exception:  # noqa: BLE001 - a polling client still learns it
+        pass
 
 
 def may_see_presence(user, tenant, object_type: str, object_id: str) -> bool:
@@ -115,12 +186,16 @@ def may_see_presence(user, tenant, object_type: str, object_id: str) -> bool:
             "mode": serializers.ChoiceField(
                 choices=["viewing", "editing"], required=False, default="viewing"
             ),
+            "client": serializers.CharField(
+                required=False, help_text="Names this open page, so a person's tabs "
+                "are told apart. Send the same value when leaving."
+            ),
         },
     ),
     responses={
         200: OpenApiResponse(
             response=OpenApiTypes.OBJECT,
-            description="{'present': [...]} - other users currently on the object.",
+            description=_PAYLOAD,
         ),
         400: OpenApiResponse(
             response=OpenApiTypes.OBJECT,
@@ -148,12 +223,9 @@ def presence_heartbeat(request):
     presence.heartbeat(
         tenant.id, ot, oid,
         user_id=request.user.id, name=_display_name(request.user), mode=mode,
-        avatar=avatar_for(request.user),
+        avatar=avatar_for(request.user), client=_client(data),
     )
-    return Response(
-        {"present": presence.present(tenant.id, ot, oid,
-                                     exclude_user_id=request.user.id)}
-    )
+    return Response(presence_payload(request.user, tenant, ot, oid))
 
 
 @extend_schema(
@@ -177,7 +249,7 @@ def presence_heartbeat(request):
     responses={
         200: OpenApiResponse(
             response=OpenApiTypes.OBJECT,
-            description="{'present': [...]} - other users currently on the object.",
+            description=_PAYLOAD,
         )
     },
 )
@@ -193,10 +265,7 @@ def presence_list(request):
         return Response({"present": []})
     if not may_see_presence(request.user, tenant, ot, oid):
         return Response({"present": []})
-    return Response(
-        {"present": presence.present(tenant.id, ot, oid,
-                                     exclude_user_id=request.user.id)}
-    )
+    return Response(presence_payload(request.user, tenant, ot, oid))
 
 
 @extend_schema(
@@ -209,6 +278,7 @@ def presence_list(request):
                 help_text="RBAC model slug (e.g. 'device'); app_label. prefix tolerated."
             ),
             "object_id": serializers.CharField(),
+            "client": serializers.CharField(required=False),
         },
     ),
     responses={
@@ -227,5 +297,7 @@ def presence_leave(request):
         return Response({"ok": True})
     ot, oid = _args(request.data or {})
     if ot and oid:
-        presence.leave(tenant.id, ot, oid, user_id=request.user.id)
+        presence.leave(
+            tenant.id, ot, oid, user_id=request.user.id, client=_client(request.data or {})
+        )
     return Response({"ok": True})

@@ -66,6 +66,7 @@ export function RirForm({ rir, onSaved, onCancel }: RirFormProps) {
         objectType: "api.rir",
         endpoint: "/api/rirs/",
         id: isEdit ? rir!.id : undefined,
+        base: rir,
         payload,
       })
     },

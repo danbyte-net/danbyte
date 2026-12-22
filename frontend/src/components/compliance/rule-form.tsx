@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type {
   ComplianceCheck,
   ComplianceExpr,
@@ -230,6 +231,7 @@ export function ComplianceRuleForm({
 }) {
   const qc = useQueryClient()
   const isEdit = !!rule
+  const opened = useOpened(rule)
   const [name, setName] = useState(rule?.name ?? "")
   const [description, setDescription] = useState(rule?.description ?? "")
   const [remediation, setRemediation] = useState(rule?.remediation ?? "")
@@ -366,10 +368,7 @@ export function ComplianceRuleForm({
   const save = useMutation({
     mutationFn: () =>
       isEdit
-        ? api(`/api/compliance-rules/${rule!.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(body),
-          })
+        ? patchVersioned(`/api/compliance-rules/${rule!.id}/`, body, opened)
         : api("/api/compliance-rules/", {
             method: "POST",
             body: JSON.stringify(body),

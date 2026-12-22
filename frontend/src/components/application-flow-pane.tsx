@@ -17,6 +17,7 @@ import type {
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { FLOW_PROTOCOLS, PORTLESS_PROTOCOLS } from "@/lib/flows"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
@@ -292,6 +293,7 @@ export function ApplicationFlowDialog({
   const isEdit = !!flow
   /** A generated row keeps its ends, name and application. */
   const generated = !!flow?.generated
+  useRowVersion(ENDPOINT, open ? flow : null)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const [applicationId, setApplicationId] = useState<string | null>(null)
@@ -373,6 +375,7 @@ export function ApplicationFlowDialog({
         objectType: "api.applicationflow",
         endpoint: ENDPOINT,
         id: flow?.id,
+        base: flow,
         payload: {
           ...(generated
             ? {}

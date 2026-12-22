@@ -125,6 +125,7 @@ export function DeviceRoleForm({
         objectType: "api.devicerole",
         endpoint: "/api/device-roles/",
         id: isEdit ? role!.id : undefined,
+        base: role,
         payload,
       })
     },

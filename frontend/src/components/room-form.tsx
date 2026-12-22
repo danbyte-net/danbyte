@@ -130,6 +130,7 @@ export function RoomForm({
         objectType: "api.room",
         endpoint: "/api/rooms/",
         id: room?.id,
+        base: room,
         payload,
       })
     },

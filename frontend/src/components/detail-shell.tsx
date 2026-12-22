@@ -30,7 +30,7 @@ import {
   useCanViewPlanning,
   useObjectPlannedCount,
 } from "@/components/planning/object-planning"
-import { objectForPath } from "@/lib/object-routes"
+import { objectForPath, pageObject } from "@/lib/object-routes"
 import { useRouterState } from "@tanstack/react-router"
 import { useDefaultTabPref } from "@/lib/use-url-tab"
 import {
@@ -187,7 +187,8 @@ export function DetailShell({
   crumbs?: ReactNode
   /** Current-page name shown in the breadcrumb (wrap in a span for mono, etc). */
   title: ReactNode
-  /** Registers "viewing" presence - every detail page should pass this. */
+  /** Registers "viewing" presence on a page `lib/object-routes.ts` doesn't
+   * list; the others are recognised by their route. */
   presence?: { type: string; id: string }
   /** The action ribbon (#507), laid out in this order - see
    * `components/action-ribbon.tsx`. Creation buttons (Add IP, Add device):
@@ -217,8 +218,15 @@ export function DetailShell({
   const io = useDetailIO()
   const plan = usePlanFromObject()
   const planning = useObjectPlanning(tabs, tab, onTabChange)
-  // Safe when presence is omitted - the hook no-ops on an undefined id.
-  useRegisterPresence(presence?.type ?? "", presence?.id, "viewing")
+  // The route says what the page is about, the same way its edit page does;
+  // `presence` is for a page the route table doesn't know.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const shown = pageObject(pathname)
+  useRegisterPresence(
+    shown?.objectType ?? presence?.type ?? "",
+    shown?.id ?? presence?.id,
+    "viewing"
+  )
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">

@@ -31,6 +31,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Combobox } from "@/components/ui/combobox"
 import { apiErrorToast } from "@/lib/api-toast"
+import { SaveStopped } from "@/lib/edit-conflict"
 import { PlanStaged, useSaveObject } from "@/lib/save-object"
 
 export interface AssignIpTarget {
@@ -226,8 +227,8 @@ export function AssignIpDialog({
       close(false)
     },
     onError: (err) => {
-      if (err instanceof PlanStaged) {
-        if (err.recorded) close(false)
+      if (err instanceof SaveStopped) {
+        if (err instanceof PlanStaged && err.recorded) close(false)
         return
       }
       apiErrorToast(err)

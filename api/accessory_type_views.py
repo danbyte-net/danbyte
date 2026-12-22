@@ -29,6 +29,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from . import port_plugs as pp
+from .edit_version import EditVersionMixin
 from .models import AccessoryType
 from .pagination import StandardResultsSetPagination
 
@@ -162,7 +163,7 @@ def _part_records(items, acc) -> dict[str, int]:
 _EVERYONE = SimpleNamespace(is_superuser=True, is_authenticated=True)
 
 
-class AccessoryTypeViewSet(viewsets.GenericViewSet):
+class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
     permission_classes = [permissions.IsAuthenticated]
     pagination_class = StandardResultsSetPagination
     serializer_class = AccessoryTypeSerializer
@@ -249,7 +250,8 @@ class AccessoryTypeViewSet(viewsets.GenericViewSet):
         """One part, with ``part_records`` (per part number, the records
         whose part ID it matches) and, for a transceiver, the ``cord`` that
         plugs into it (api.port_plugs.cord_for)."""
-        return Response(self._detail(request, self._get(pk)))
+        self._version_obj = self._get(pk)
+        return Response(self._detail(request, self._version_obj))
 
     @extend_schema(request=AccessoryTypeSerializer, responses=AccessoryTypeSerializer)
     def partial_update(self, request, pk=None):
@@ -259,10 +261,11 @@ class AccessoryTypeViewSet(viewsets.GenericViewSet):
         to the pack on its next import."""
         obj = self._get(pk)
         self._need("change")
-        ser = AccessoryTypeSerializer(obj, data=request.data, partial=True,
-                                      context={"request": request})
-        ser.is_valid(raise_exception=True)
         with transaction.atomic():
+            obj = self._version_obj = self._check_version(obj)
+            ser = AccessoryTypeSerializer(obj, data=request.data, partial=True,
+                                          context={"request": request})
+            ser.is_valid(raise_exception=True)
             ser.save()
         return Response(self._detail(request, obj))
 
@@ -280,6 +283,7 @@ class AccessoryTypeViewSet(viewsets.GenericViewSet):
                             status=status.HTTP_409_CONFLICT)
         field = obj.model_3d
         with transaction.atomic():
+            self._check_version(obj)
             obj.delete()
         if field:
             field.storage.delete(field.name)

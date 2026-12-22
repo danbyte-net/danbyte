@@ -105,6 +105,7 @@ export function IpRangeForm({ range, onSaved, onCancel }: IpRangeFormProps) {
         objectType: "api.iprange",
         endpoint: "/api/ip-ranges/",
         id: isEdit ? range!.id : undefined,
+        base: range,
         payload,
       })
     },

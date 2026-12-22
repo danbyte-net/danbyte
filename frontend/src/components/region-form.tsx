@@ -153,6 +153,7 @@ export function RegionForm({ region, onSaved, onCancel }: RegionFormProps) {
         objectType: "api.region",
         endpoint: "/api/regions/",
         id: isEdit ? region!.id : undefined,
+        base: region,
         payload,
       })
     },

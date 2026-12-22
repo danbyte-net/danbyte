@@ -84,6 +84,7 @@ export function PlatformGroupForm({
         objectType: "api.platformgroup",
         endpoint: "/api/platform-groups/",
         id: isEdit ? group!.id : undefined,
+        base: group,
         payload,
       })
     },

@@ -81,6 +81,7 @@ export function ContactGroupForm({
         objectType: "api.contactgroup",
         endpoint: "/api/contact-groups/",
         id: isEdit ? item!.id : undefined,
+        base: item,
         payload,
       })
     },

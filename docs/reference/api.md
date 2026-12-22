@@ -519,6 +519,64 @@ the delete removes, including a cable left with no port on one end; `notes`
 name rows that go but
 are worth a look first, such as a power feed still cabled to a device.
 
+## Not overwriting someone else's change {#edit-versions}
+
+A single object answers `GET`, `PATCH` and `PUT` with an `ETag`: the version of
+what can be edited on it - its fields, tags, links and custom fields. Send it
+back as `If-Match` on `PATCH`, `PUT` or `DELETE`. If the object changed in
+between, nothing is written and the answer is `412`:
+
+```bash
+curl -si -H "Authorization: Token $TOKEN" $URL/api/devices/$ID/ | grep -i etag
+# ETag: "kJ3x.f0Qp…"
+
+curl -X PATCH -H "Authorization: Token $TOKEN" \
+     -H 'If-Match: "kJ3x.f0Qp…"' -H "Content-Type: application/json" \
+     -d '{"serial_number": "FCW2140L0AB"}' $URL/api/devices/$ID/
+```
+
+`If-Match` is optional. Without it a write goes through as it always has.
+
+The tag is opaque: compare it, don't read it. A proxy or gzip may put `W/` in
+front; both forms are accepted. An upgrade that changes a type's fields makes
+older tags stale, so read the object again. Danbyte never answers `304`,
+because objects carry values that are computed on the way out.
+
+What does not change the version: when an address was last seen, when a prefix
+was last scanned, `updated_at`, counts, and anything else you cannot edit. An
+editable field that a sync or a check writes does change it. A changed secret
+that is kept outside the object does not.
+
+The body of a `412`:
+
+| Key | Meaning |
+| --- | --- |
+| `code` | `edit_conflict` |
+| `version` | The version now, also in the `ETag`. Send it to write on top. |
+| `current` | The object as you may see it now. |
+| `changed_by` | `{id, name, avatar, you}`, `{"hidden": true}` for someone you may not see, or null. |
+| `changed_at` | When, or null. |
+| `comparable` | `false` when the tag could not be read. `fields` is then empty. |
+| `fields` | The fields that differ from the version you sent. |
+
+Each entry of `fields` has `field`, `label`, `sent` (it is in your body),
+`changed` (`theirs`, `yours` or `both`) and, unless only you changed it,
+`changed_by`, `changed_at` and `automatic` (no person did it). When both changed
+it, `yours` and `theirs` hold the values as text. For tags, links and custom
+fields `merged` holds both people's changes, ready to send; custom fields both
+set to different values are listed in `items`.
+
+To keep the other change and make yours, send only the fields you mean to
+change, with the new `version`.
+
+`bulk-update/` takes `versions`, `{"<id>": "<etag>"}` for any of its `ids`. Rows
+that changed since are left alone and named in `skipped`
+(`[{"id", "name"}]`); the rest are written.
+
+Not covered: bookmarks, saved filters, dashboards, panel layouts, LDAP group
+mappings and the settings endpoints. Floor plan parts and planned changes keep
+their own check, which answers `409`.
+
 ## Renumbering a prefix
 
 `POST /api/prefixes/<id>/renumber/` with `{"new_prefix":

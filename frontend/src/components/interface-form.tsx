@@ -28,6 +28,7 @@ import {
   FormText,
   useFieldErrors,
 } from "@/components/forms"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 import { apiErrorToast } from "@/lib/api-toast"
 import {
@@ -78,6 +79,7 @@ export function InterfaceForm({
       apiAll<Status>("/api/statuses/?available_to=interface&picker=1"),
     staleTime: 5 * 60_000,
   })
+  useRowVersion("/api/interfaces/", iface)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
   const choices = useDcimChoices()
@@ -378,6 +380,7 @@ export function InterfaceForm({
           objectType: "api.interface",
           endpoint: "/api/interfaces/",
           id: iface!.id,
+          base: iface,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "eth[0-3]" adds four ports. For a

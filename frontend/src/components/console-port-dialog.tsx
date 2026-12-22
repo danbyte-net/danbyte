@@ -18,6 +18,7 @@ import {
 import { NameRangeHint } from "@/components/name-range-hint"
 import { createEach, expandNameRange } from "@/lib/name-range"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 
 export type ConsolePortKind = "port" | "server-port"
@@ -61,6 +62,7 @@ export function ConsolePortDialog({
   const isEdit = !!port
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion(`/api/${ENDPOINT[kind]}/`, open ? port : null)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
   const choices = useDcimChoices()
@@ -97,6 +99,7 @@ export function ConsolePortDialog({
         return saveObject<ConsolePort>({
           ...target,
           id: port!.id,
+          base: port,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "console[0-3]" adds four ports.

@@ -43,6 +43,10 @@ const NOT_OBJECT_SAVES = [
  *  The assertion is **directional**: the scan must be a SUBSET of this list, so
  *  migrating a form needs no edit here (the scan just shrinks). */
 const UNMIGRATED_FORMS = new Set<string>([
+  // Not planned through a form: a blueprint and a pipeline are recipes, no
+  // objects in the inventory. Both write with `patchVersioned`.
+  "components/blueprints/blueprint-form.tsx",
+  "components/deploy-pipeline-editor.tsx",
   // Multi-step wizards: they create several objects in sequence, which is not a
   // single-object save and has no meaning as one planned change.
   "components/automation-target-wizard.tsx",

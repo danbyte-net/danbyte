@@ -124,6 +124,7 @@ export function WebhookForm({ webhook, onSaved, onCancel }: WebhookFormProps) {
         objectType: "integrations.webhook",
         endpoint: "/api/webhooks/",
         id: isEdit ? webhook!.id : undefined,
+        base: webhook,
         payload,
       })
     },

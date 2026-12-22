@@ -103,6 +103,7 @@ export function AutomationTargetForm({
         objectType: "integrations.automationtarget",
         endpoint: "/api/automation-targets/",
         id: isEdit ? target!.id : undefined,
+        base: target,
         payload,
       })
     },

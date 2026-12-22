@@ -86,6 +86,7 @@ export function TenantForm({ tenant, onSaved, onCancel }: TenantFormProps) {
         objectType: "core.tenant",
         endpoint: "/api/tenants/",
         id: isEdit ? tenant!.id : undefined,
+        base: tenant,
         payload,
       })
     },

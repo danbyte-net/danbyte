@@ -48,7 +48,9 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
   // link (admin never handles the credential, GDPR-friendly); "manual" → admin
   // types one. Defaults to invite for new local accounts; an edit sends no
   // reset link unless the admin ticks the box.
-  const [pwMode, setPwMode] = useState<"invite" | "manual">(isEdit ? "manual" : "invite")
+  const [pwMode, setPwMode] = useState<"invite" | "manual">(
+    isEdit ? "manual" : "invite"
+  )
   const [isActive, setIsActive] = useState(user?.is_active ?? true)
   const [isSuperuser, setIsSuperuser] = useState(user?.is_superuser ?? false)
   const [requireMfa, setRequireMfa] = useState(user?.require_mfa ?? false)
@@ -143,6 +145,7 @@ export function UserForm({ user, onSaved, onCancel }: UserFormProps) {
         objectType: "auth.user",
         endpoint: "/api/users/",
         id: isEdit ? String(user!.id) : undefined,
+        base: user,
         payload,
       })
     },

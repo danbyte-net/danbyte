@@ -143,6 +143,7 @@ export function LocationForm({
         objectType: "api.location",
         endpoint: "/api/locations/",
         id: isEdit ? location.id : undefined,
+        base: location,
         payload,
       })
       await bindingDrafts.commit()

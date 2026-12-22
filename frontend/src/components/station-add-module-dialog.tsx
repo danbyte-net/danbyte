@@ -12,7 +12,8 @@ import type {
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { invalidateStationViews, moduleName, nextSlot } from "@/lib/stations"
-import { PlanStaged, useSaveObject } from "@/lib/save-object"
+import { SaveStopped } from "@/lib/edit-conflict"
+import { useSaveObject } from "@/lib/save-object"
 import {
   Dialog,
   DialogContent,
@@ -161,7 +162,7 @@ export function StationAddModuleDialog({
       }),
     onSuccess: (d) => done(`${d.name} added in slot ${d.station_slot}`),
     onError: (err) => {
-      if (err instanceof PlanStaged) return
+      if (err instanceof SaveStopped) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

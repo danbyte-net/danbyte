@@ -257,6 +257,7 @@ export function VmForm({ vm, onSaved, onCancel }: VmFormProps) {
         objectType: "api.virtualmachine",
         endpoint: "/api/virtual-machines/",
         id: isEdit ? vm!.id : undefined,
+        base: vm,
         payload,
       })
       await scanExempt.commit()

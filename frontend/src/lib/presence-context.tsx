@@ -6,8 +6,8 @@ import {
   type ReactNode,
 } from "react"
 
-import { type PresenceMode, type PresentUser } from "@/lib/api"
-import { usePresence } from "@/lib/use-presence"
+import { type PresenceMode, type PresencePayload } from "@/lib/api"
+import { NOBODY, usePresence } from "@/lib/use-presence"
 
 // Presence now lives in the global top bar (SiteHeader), not in each page's own
 // crowded action header. A page announces the object it's on via
@@ -23,7 +23,7 @@ interface PresenceTarget {
 }
 
 interface PresenceContextValue {
-  present: PresentUser[]
+  here: PresencePayload
   setTarget: (target: PresenceTarget | null) => void
 }
 
@@ -32,22 +32,22 @@ const PresenceContext = createContext<PresenceContextValue | null>(null)
 export function PresenceProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<PresenceTarget | null>(null)
   // `usePresence` disables itself when the id is undefined, so a null target
-  // simply yields an empty present list (and no socket).
-  const present = usePresence(
+  // simply yields nobody (and no socket).
+  const here = usePresence(
     target?.type ?? "",
     target?.id,
     target?.mode ?? "viewing"
   )
   return (
-    <PresenceContext.Provider value={{ present, setTarget }}>
+    <PresenceContext.Provider value={{ here, setTarget }}>
       {children}
     </PresenceContext.Provider>
   )
 }
 
 // Read the present users - used by the SiteHeader to render the presence bar.
-export function usePresentUsers(): PresentUser[] {
-  return useContext(PresenceContext)?.present ?? []
+export function usePresentUsers(): PresencePayload {
+  return useContext(PresenceContext)?.here ?? NOBODY
 }
 
 // Announce the object the current page is on. Registers on mount, clears on

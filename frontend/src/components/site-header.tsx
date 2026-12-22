@@ -30,7 +30,7 @@ interface Crumb {
 }
 
 export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
-  const present = usePresentUsers()
+  const here = usePresentUsers()
   const { brandName } = useMe()
   const { site } = useWorkingSite()
   return (
@@ -102,9 +102,9 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
             <UpgradeNotesBadge />
           </div>
         </div>
-        {present.length > 0 && (
+        {(here.present.length > 0 || !!here.others?.count) && (
           <div className="flex shrink-0 items-center gap-2">
-            <PresenceBar present={present} />
+            <PresenceBar here={here} />
             <Separator
               orientation="vertical"
               className="data-vertical:h-4 data-vertical:self-center"

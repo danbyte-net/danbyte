@@ -16,6 +16,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from api.devicetype_import_tasks import QueueUnavailable
+from api.edit_version import EditVersionMixin
 from auth_api.permissions import can_manage_deployment
 from core.errors import public_error
 from core.models import DeploymentSettings
@@ -80,7 +81,7 @@ def backups_status(request):
 
 # ─── targets ────────────────────────────────────────────────────────────────
 
-class BackupTargetViewSet(viewsets.ModelViewSet):
+class BackupTargetViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = BackupTarget.objects.all()
     serializer_class = BackupTargetSerializer
     permission_classes = [DeploymentAdmin]
@@ -143,7 +144,7 @@ class BackupTargetViewSet(viewsets.ModelViewSet):
 
 # ─── schedules ──────────────────────────────────────────────────────────────
 
-class BackupScheduleViewSet(viewsets.ModelViewSet):
+class BackupScheduleViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = BackupSchedule.objects.select_related("target", "last_backup").prefetch_related("notify_channels")
     serializer_class = BackupScheduleSerializer
     permission_classes = [DeploymentAdmin]

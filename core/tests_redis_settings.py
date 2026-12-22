@@ -40,7 +40,9 @@ class ParsingTests(SimpleTestCase):
                          {"HOST": "localhost", "PORT": 6379, "DB": 0, "DEFAULT_TIMEOUT": "1h"})
         self.assertNotIn("PASSWORD", rq)
         self.assertNotIn("SSL", rq)
-        self.assertEqual(c.channels()["CONFIG"]["hosts"], [{"address": "redis://localhost:6379/0"}])
+        self.assertEqual(c.channels()["CONFIG"]["hosts"], [
+            # Longer than the five seconds channels-redis blocks for a message.
+            {"address": "redis://localhost:6379/0", "socket_timeout": 30}])
 
     def test_what_existing_installs_set_keeps_working(self):
         # install.sh writes REDIS_URL alone; the compose files set all three;

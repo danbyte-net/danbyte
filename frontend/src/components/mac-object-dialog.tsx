@@ -26,6 +26,7 @@ import {
 import { DevicePicker } from "@/components/device-picker"
 import { useOuiRanges } from "@/components/oui-ranges-dialog"
 import { CustomFieldInputs } from "@/components/custom-field-inputs"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 
 /**
@@ -50,6 +51,7 @@ export function MacObjectDialog({
   const qc = useQueryClient()
   const isEdit = !!object
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/mac-addresses/", open ? object : null)
   const saveObject = useSaveObject()
 
   const [mac, setMac] = useState("")
@@ -120,6 +122,7 @@ export function MacObjectDialog({
         objectType: "api.macaddress",
         endpoint: "/api/mac-addresses/",
         id: isEdit ? object!.id : undefined,
+        base: object,
         payload,
       })
     },

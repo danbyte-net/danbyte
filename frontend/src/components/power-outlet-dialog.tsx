@@ -20,6 +20,7 @@ import {
 import { NameRangeHint } from "@/components/name-range-hint"
 import { createEach, expandNameRange } from "@/lib/name-range"
 import { useDcimChoices } from "@/lib/use-dcim-choices"
+import { useRowVersion } from "@/lib/edit-conflict"
 import { usePlanTarget, useSaveObject } from "@/lib/save-object"
 
 type FeedLeg = "" | "A" | "B" | "C"
@@ -48,6 +49,7 @@ export function PowerOutletDialog({
   const isEdit = !!outlet
   const qc = useQueryClient()
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
+  useRowVersion("/api/power-outlets/", open ? outlet : null)
   const saveObject = useSaveObject()
   const isPlanning = !!usePlanTarget()
   const choices = useDcimChoices()
@@ -91,6 +93,7 @@ export function PowerOutletDialog({
           objectType: "api.poweroutlet",
           endpoint: "/api/power-outlets/",
           id: outlet!.id,
+          base: outlet,
           payload,
         }).then((saved) => ({ saved, count: 1 }))
       // A [a-b] range in the name fans out - "Outlet[1-24]" wires a whole PDU

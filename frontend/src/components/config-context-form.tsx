@@ -133,6 +133,7 @@ export function ConfigContextForm({
         objectType: "api.configcontext",
         endpoint: "/api/config-contexts/",
         id: isEdit ? context!.id : undefined,
+        base: context,
         payload,
       })
     },

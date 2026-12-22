@@ -22,6 +22,7 @@ from rest_framework.response import Response
 
 from api.bulk_delete import SafeBulkDeleteMixin
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
+from api.edit_version import EditVersionMixin
 from api.parsers import ObjectJSONParser
 from api.views import _get_active_tenant
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
@@ -103,7 +104,7 @@ class _EnginePermission(permissions.BasePermission):
         return can_manage_admin(request.user, _get_active_tenant(request))
 
 
-class MonitoringEngineViewSet(viewsets.ModelViewSet):
+class MonitoringEngineViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Monitoring engines (Outposts) - admin-gated, tenant-scoped. The built-in
     local engine is ensured on read; it can't be created or deleted here."""
 

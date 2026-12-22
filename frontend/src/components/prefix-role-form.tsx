@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { refreshPrefixes } from "@/lib/refresh-prefixes"
 import type { PrefixRole, PrefixRoleWritePayload } from "@/lib/api"
@@ -30,6 +31,7 @@ export function PrefixRoleForm({
 }: PrefixRoleFormProps) {
   const isEdit = !!role
   const qc = useQueryClient()
+  const opened = useOpened(role)
   const saveObject = useSaveObject()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const scope = useScopeState(isEdit)
@@ -52,6 +54,7 @@ export function PrefixRoleForm({
         objectType: "api.prefixrole",
         endpoint: "/api/prefix-roles/",
         id: role?.id,
+        base: opened,
         payload,
       })
     },

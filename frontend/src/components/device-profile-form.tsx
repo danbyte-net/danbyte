@@ -4,6 +4,7 @@ import { X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, ApiError } from "@/lib/api"
+import { patchVersioned, useOpened } from "@/lib/edit-conflict"
 import type {
   ApplicationGroupMini,
   CustomField,
@@ -116,6 +117,7 @@ export function DeviceProfileForm({
   onCancel,
 }: DeviceProfileFormProps) {
   const isEdit = !!profile
+  const opened = useOpened(profile)
   const qc = useQueryClient()
   const { fieldErrors, handleApiError } = useFieldErrors()
   const [cfErrors, setCfErrors] = useState<Record<string, string>>({})
@@ -210,31 +212,36 @@ export function DeviceProfileForm({
   const unused = fields.filter((d) => !(d.key in cfValues))
 
   const save = useMutation({
-    mutationFn: () =>
-      api<DeviceProfile>(
-        profile ? `${PROFILES_ENDPOINT}${profile.id}/` : PROFILES_ENDPOINT,
-        {
-          method: profile ? "PATCH" : "POST",
-          body: JSON.stringify({
-            name: name.trim(),
-            slug: slug.trim() || slugify(name),
-            description: description.trim(),
-            color,
-            parent_id: parentId,
-            applies_to_devices: devices,
-            applies_to_vms: vms,
-            application_group_ids: groupIds,
-            add_tag_ids: addTagIds,
-            cf_values: cfValues,
-            platform_id: platformId,
-            runbook_url: runbookUrl.trim(),
-            notes,
-            tag_ids: tagIds,
-            custom_fields: customFields,
-            ...scope.payload,
-          }),
-        }
-      ),
+    mutationFn: () => {
+      const payload = {
+        name: name.trim(),
+        slug: slug.trim() || slugify(name),
+        description: description.trim(),
+        color,
+        parent_id: parentId,
+        applies_to_devices: devices,
+        applies_to_vms: vms,
+        application_group_ids: groupIds,
+        add_tag_ids: addTagIds,
+        cf_values: cfValues,
+        platform_id: platformId,
+        runbook_url: runbookUrl.trim(),
+        notes,
+        tag_ids: tagIds,
+        custom_fields: customFields,
+        ...scope.payload,
+      }
+      return profile
+        ? patchVersioned<DeviceProfile>(
+            `${PROFILES_ENDPOINT}${profile.id}/`,
+            payload,
+            opened
+          )
+        : api<DeviceProfile>(PROFILES_ENDPOINT, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          })
+    },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["device-profiles"] })
       qc.invalidateQueries({ queryKey: ["device-profiles-picker"] })
