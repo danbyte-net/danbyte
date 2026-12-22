@@ -21,13 +21,47 @@ work.
 
 | Call | Does |
 |---|---|
-| `db.list(type, **filters)` | Every matching object, following pagination 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. `limit=` caps the result. |
+| `db.list(type, **filters)` | Every matching object, 1,000 rows a request, so the API's page cap never cuts it short. Filters are the query parameters the UI uses, e.g. `db.list("devices", site="aarhus", status="active")`. In order of id; pass `ordering=` for a sort, or `limit=` to cap the result in the list's own order. |
+| `db.each(type, **filters)` | The same, one object at a time, for lists too long to hold in memory. |
 | `db.get(type, id)` | One object by id. |
 | `db.create(type, data)` | Create, returning the new object. |
-| `db.update(type, id, data)` | Partial update, returning the object. |
-| `db.delete(type, id)` | Delete. |
+| `db.update(type, id, data, version=)` | Partial update, returning the object. |
+| `db.delete(type, id, version=)` | Delete. |
 | `db.search(q, type=, limit=)` | The global search, same ranking as the palette. |
 | `db.request(method, path, params=, data=)` | Any other endpoint, for the things the helpers do not cover. |
+
+### Reading everything
+
+`db.list` without `limit` or `ordering`, and `db.each`, read with a
+[cursor](api.md#cursor): objects added or deleted meanwhile never make them miss
+or repeat one that was there all along.
+
+```python
+wanted = sum(1 for port in db.each("interfaces") if port["enabled"])
+```
+
+Before 0.22 `db.list` read by page number, in the list's own order. A script
+that needs that order passes `ordering=`, or sorts the result.
+
+### Not overwriting someone else's change {#versions}
+
+`db.get` and `db.update` answer a dict with a `version`. Pass it
+back, and a write to an object that changed since is refused:
+
+```python
+device = db.get("devices", device_id)
+try:
+    db.update("devices", device_id, {"serial_number": serial}, version=device.version)
+except ApiError as exc:
+    if exc.status != 412:
+        raise
+    run.log("changed meanwhile:", [f["label"] for f in exc.detail["fields"]])
+```
+
+`exc.version` is the version the object is at now. Rows of a list have no
+version. See [the API reference](api.md#edit-versions).
+
+### Errors
 
 A failed call raises `ApiError` with `status` and `detail`:
 
