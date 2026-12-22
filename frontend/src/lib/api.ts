@@ -5958,6 +5958,7 @@ export interface TopoUnknownNeighborData {
     | "kind_label"
     | "port_name"
     | "device"
+    | "seen_by"
     | "state"
     | "last_seen"
   >[]
@@ -11943,6 +11944,9 @@ interface NeighborBase {
   device: { id: string; name: string }
   interface: { id: string; name: string } | null
   port_name: string
+  /** Found by following: the unknown box whose port it is on. `device` is
+   * then where the way there started. */
+  seen_by: { id: string; label: string } | null
   first_seen: string
   last_seen: string
   gone_at: string | null
@@ -21185,6 +21189,7 @@ export type InventoryRunStatus =
   | "failed"
   | "skipped"
   | "nothing_read"
+  | "cancelled"
 
 export type InventoryHostStatus =
   | "ok"
@@ -21205,6 +21210,10 @@ export type InventoryHostStatus =
   | "no_outpost"
   | "outpost_offline"
   | "outpost_unsupported"
+  /** Following neighbours. */
+  | "outside"
+  | "not_followed"
+  | "limit"
 
 export interface InventoryRunCounts {
   hosts?: number
@@ -21266,6 +21275,9 @@ export interface InventoryProfile {
   nmap_timing: number
   /** Where it runs; a run on Outposts never falls back to the server. */
   runs_on: DiscoveryRunsOn
+  /** Neighbours may be followed into its ranges (#581); switching it on
+   * clears the authorisation unless a new statement comes with it. */
+  follow_neighbours: boolean
   outpost_id: string | null
   outpost: DiscoveryOutpost | null
   site_ids: string[]
@@ -21340,7 +21352,9 @@ export interface InventoryRun {
   id: string
   profile: { id: string; name: string }
   trigger: "manual" | "schedule"
-  kind: DiscoveryProfileKind
+  kind: DiscoveryProfileKind | "follow"
+  /** Following neighbours: how far, and how many devices at most. */
+  options?: { steps?: number; limit?: number }
   started_by_name: string
   /** The profile's authorisation when the run was queued, and who
    * recorded it; blank on runs from before it was kept. */
@@ -21381,8 +21395,21 @@ export interface PackageAdvisoryState {
 /** How discovery read a host, most secure first; `ssh` is an older run. */
 export type InventoryTransport = "ssh_key" | "ssh_password" | "winrm" | "ssh"
 
+/** `GET /api/discovery/follow/`: what a follow run can ride on. */
+export interface FollowOptions {
+  /** Those that allow it. `reason`: why it can't carry one now, "" when it
+   * can. */
+  profiles: { id: string; name: string; reason: string }[]
+  steps: { default: number; max: number }
+  limit: { default: number; max: number }
+}
+
 export interface InventoryHostResult {
   id: string
+  /** Following neighbours: what the neighbour is called, and its distance
+   * from the start. */
+  name?: string
+  step?: number | null
   device: { id: string; name: string } | null
   virtual_machine: { id: string; name: string } | null
   address: string

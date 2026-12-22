@@ -51,6 +51,7 @@ function profile(over: Partial<InventoryProfile> = {}): InventoryProfile {
     nmap_version_intensity: 2,
     nmap_timing: 3,
     runs_on: "server",
+    follow_neighbours: false,
     outpost_id: null,
     outpost: null,
     site_ids: [],

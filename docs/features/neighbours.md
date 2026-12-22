@@ -38,7 +38,7 @@ says *A device you can't view* and keeps back its name, address and port.
 
 | Column | |
 |---|---|
-| **Device**, **Port** | The switch that reports it, and where |
+| **Device**, **Port** | The switch that reports it, and where. For one found by [following](#follow), the unknown box, and the device the way started from |
 | **Neighbour** | Its name, else its address or MAC |
 | **Kind** | Switch or router, access point, phone or other, from the capabilities it announces |
 | **Type** | The platform CDP gives, else its system description |
@@ -80,6 +80,71 @@ One save makes the device, the address, the ports and the cable, or nothing at
 all. It needs *add* on devices, and on interfaces, cables and IP addresses for
 the parts it creates.
 
+## Follow neighbours {#follow}
+
+A switch only knows the box next to it. **Follow neighbours**, on this page and
+in a device's **More** menu, goes on from there: it reads each unknown
+neighbour that is a switch or router over SNMP, then that one's neighbours, a
+number of steps out. It creates no device. What it finds lands in this list,
+where **Device** names the unknown box that reported it and where the way
+started.
+
+It is a [Discovery](discovery.md) run, so Discovery has to be on, and it needs a
+profile with **Follow neighbours** ticked. That is off for every profile until
+somebody turns it on, and turning it on clears the profile's
+[authorisation](discovery-safety.md#authorisation): approval to read packages or
+scan ports is not approval to follow neighbours. Without such a profile the
+dialog says so and links to the profiles.
+
+| Field | |
+|---|---|
+| **Start from** | A device, or every device with its address in a prefix. A stack counts once |
+| **Discovery profile** | Whose ranges, authorisation and window apply. Lists the profiles that allow it, greyed out with the reason when it can't be used now |
+| **Steps** | 1 to 5, 2 by default. 1 reads the switches next to the start |
+| **At most** | The devices contacted in one run, 1 to 200, 50 by default |
+
+Starting needs **scan** on the profile and *change* on the start device, as
+**Poll now** does.
+
+The run opens under Discovery and fills in as it goes: a row per device with
+its step and the result, or why it was left alone. **Cancel run** stops it
+before the next device. One such run at a time per tenant.
+
+### What it contacts {#follow-safety}
+
+Anything plugged into a switch can claim to be a switch at any address, so an
+announced address is not trusted:
+
+- Only addresses in the ranges the profile names: its **prefixes**, those of
+  its **sites**, **regions** and **VRFs**, or all prefixes for a profile on the
+  whole tenant. Devices, platforms, types and roles name no range.
+- Then [what every Discovery run leaves alone](discovery-safety.md#what-is-left-alone):
+  *Do not scan*, deny subnets, link-local addresses, the server's target policy
+  and maintenance. An announcement names no VRF, so an exempt or denied range
+  counts in any VRF.
+- Only neighbours that say they are a bridge or router. Never a phone, an
+  access point or a station, nor one you ignored.
+- One address per neighbour and two switches per port, so an announcement
+  can't be used to scan.
+- One SNMP profile: the one bound to the site of the prefix, else the tenant's
+  default. No other is tried, so a box that lies learns no more than that one
+  community. Prefer SNMPv3 where neighbours are followed.
+- At most 60 seconds per device.
+
+A documented device on the way is read again unless its last poll was within
+the hour. One you may not view stops the way there; the run counts it under
+*Out of view*. The server does the reading: what an Outpost polls is on
+another network, so its last poll is used and nothing behind it is contacted.
+
+When a neighbour answers under another name on another port, or as a device you
+have, the run says so and does not list it twice.
+
+### Adding what it found {#follow-add}
+
+Add the nearest one first. Its neighbours then move onto the new device, and
+adding them makes the cable too. A neighbour of a box that is not documented
+yet can be added, but without a cable.
+
 ## What is read {#read}
 
 | From | |
@@ -101,7 +166,11 @@ own SNMP tab.
 | `POST /api/monitoring/neighbors/ignore/` | `{ids, ignored}`, up to 1,000 |
 | `POST /api/monitoring/neighbors/<id>/match/` | `{device}`; null goes back to automatic |
 | `POST /api/monitoring/neighbors/<id>/add/` | The device create payload plus `connection: {address, port, cable, cable_type}` |
+| `GET /api/discovery/follow/` | Profiles you may run that allow it, each with the `reason` it can't be used now, and the limits |
+| `POST /api/discovery/follow/` | `{profile, devices: [id]}` or `{profile, prefix}`, with `steps` and `limit`. 202 with the run, 409 with the reason |
+| `POST /api/discovery/runs/<id>/cancel/` | Cancel a run that follows neighbours |
 | `GET /api/monitoring/topology/unknown-neighbors/` | Cards and lines for the map; `site` |
 
-A row's own `state` is `unknown`, `ambiguous` (several devices fit), `known`
+A row found by following has `seen_by`, the unknown box; its `device` is where
+the way started. A row's own `state` is `unknown`, `ambiguous` (several devices fit), `known`
 or `hidden`.

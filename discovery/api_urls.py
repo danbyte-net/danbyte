@@ -23,6 +23,7 @@ urlpatterns = [
          name="discovery-policy-scope"),
     path("discovery/host-keys/accept/", api.discovery_accept_host_keys,
          name="discovery-accept-host-keys"),
+    path("discovery/follow/", api.discovery_follow, name="discovery-follow"),
     path("discovery/services/", findings_api.discovery_services, name="discovery-services"),
     path("discovery/findings/", findings_api.discovery_findings, name="discovery-findings"),
     path("discovery/findings/accept/", findings_api.discovery_findings_accept,

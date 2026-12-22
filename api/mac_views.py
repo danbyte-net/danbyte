@@ -704,6 +704,7 @@ def mac_detail_view(request, mac):
 
     from monitoring.mac_location import enrich, locate, location_payload, vlan_objects
     from monitoring.mac_tables import canon_mac
+    from monitoring.neighbors import hide_reasons
 
     key = _norm(mac)
     # Any notation of a whole MAC - colons, dashes, Cisco dots, bare hex -
@@ -746,6 +747,7 @@ def mac_detail_view(request, mac):
         if loc is not None:
             vlans = vlan_objects(tenant, user, {(loc.at.site_id, loc.at.vlan)})
             location = location_payload(loc, vlans)
+            hide_reasons(tenant, user, [location["uplink"]])
         observed = enrich(tenant, [canon], user).get(canon) or observed
     if (
         not ifaces.exists()

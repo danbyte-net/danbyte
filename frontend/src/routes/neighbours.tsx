@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import { useId, useMemo, useState } from "react"
-import { Eye, EyeOff, Link2, Plus, X } from "lucide-react"
+import { Eye, EyeOff, Link2, Plus, Waypoints, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -23,6 +23,10 @@ import {
 } from "@/lib/use-url-state"
 import { buildNeighborColumns } from "@/components/columns/neighbor-columns"
 import { DataTable, selectionColumn } from "@/components/data-table"
+import {
+  FollowDialog,
+  useCanFollow,
+} from "@/components/discovery/follow-dialog"
 import { EmptyState } from "@/components/empty-state"
 import { FilterRail } from "@/components/filter-rail"
 import { IconTip } from "@/components/icon-tip"
@@ -93,6 +97,8 @@ function NeighboursPage() {
   const [state] = useUrlEnum("state", "unknown", STATES)
   const [page, setPage] = useUrlInt("page", 1, { min: 1 })
   const [selected, setSelected] = useState<Neighbor[]>([])
+  const canFollow = useCanFollow()
+  const [following, setFollowing] = useState(false)
   const [picking, setPicking] = useState<KnownNeighbor | null>(null)
   const filter = (
     values: Record<string, string | undefined>,
@@ -268,6 +274,17 @@ function NeighboursPage() {
           </RailFilter>
         </FilterRail>
       }
+      actions={
+        canFollow && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setFollowing(true)}
+          >
+            <Waypoints /> Follow neighbours
+          </Button>
+        )
+      }
       search={{
         value: q,
         onChange: (v) => filter({ q: v || undefined }, true),
@@ -351,6 +368,7 @@ function NeighboursPage() {
           </div>
         </div>
       )}
+      {following && <FollowDialog onClose={() => setFollowing(false)} />}
       {picking && (
         <PickDeviceDialog
           key={picking.id}
@@ -401,9 +419,9 @@ function RailSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {options.map(([v, label]) => (
+          {options.map(([v, text]) => (
             <SelectItem key={v} value={v}>
-              {label}
+              {text}
             </SelectItem>
           ))}
         </SelectContent>

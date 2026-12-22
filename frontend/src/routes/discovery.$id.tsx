@@ -288,6 +288,10 @@ function Overview({ profile: p }: { profile: InventoryProfile }) {
     { label: "Kind", value: PROFILE_KIND_LABELS[p.kind] ?? p.kind },
     { label: "Runs on", value: runsOnLabel(p) },
     { label: "Schedule", value: scheduleLabel(p) },
+    {
+      label: "Follow neighbours",
+      value: p.follow_neighbours ? "Allowed" : "Not allowed",
+    },
     ...(scan
       ? [
           {
