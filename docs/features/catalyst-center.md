@@ -234,8 +234,10 @@ The clock only runs on a sync that got every device the controller counts.
 
 **Unmatched models** lists each model without a device type once, and each
 reported module, power supply or fan without a module type. **Find in the
-library** searches the device library for it. After importing the type, the next
-sync proposes it.
+library** searches the [device library](../dcim/model-packs.md#browse-the-library)
+for it. After adding the type, the model leaves this list and the next sync
+proposes it. A Catalyst 9000 ordering code (`C9300-48P-A`) without a type of its
+own takes its hardware's (`C9300-48P`).
 
 ## Runs
 

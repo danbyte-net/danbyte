@@ -758,22 +758,31 @@ or install that stops (a worker restart) is marked failed after two hours.
 **Settings → Device library → Browse library** lists what the public device
 library offers, read from its `packs.json` (the pack catalog,
 [`MODEL_PACK_CATALOG_URL`](../reference/settings.md#3d-model-packs-model_pack_))
-and the `catalog.json` next to it:
+and the `catalog.json` and `community.json` next to it:
 
-- **Packs**: every pack and [bundle](#bundles) with its description,
+- **3D model packs**: every pack and [bundle](#bundles) with its description,
   version, type count and size, and its status in this tenant:
   **Installed**, **Update available** (with the installed version) or
   nothing when it isn't installed. **Install** or **Update** starts it.
-- **Devices**: every type in the library - vendor, model, part number,
-  category, family and the pack it ships in - with a search box and vendor
-  and category filters. **Get pack** installs that pack (the one with an
-  update first, then one not installed).
+- **Device types**: every type in the library in one list. Those with a 3D
+  model come first, marked **3D**, and **Get pack** installs the pack they
+  ship in (the one with an update first, then one not installed). The
+  [community types](#community-types) follow, and **Add** adds one by itself.
 
-An install opens the install dialog at the check, as for a URL: the same
+The list of types is searched, filtered, sorted and paged on the server. The
+rail filters on **3D model**, vendor, type and category. The search takes a
+part number as you type it: `c9606r`, `WS-C3650` and `c930048p` all find
+theirs, and so do several words (`dell r640`). When nothing matches, it tries
+the part number without an ordering suffix (`C9300-48P-A`, `C9300-48P-10A`) or
+the words around it (`Cisco C9606R Chassis`), and says what it shows instead.
+`?find=C9606R` in the address opens the list with that search; the
+unmatched models of [Catalyst Center](../features/catalyst-center.md) and
+[ServiceNow](../features/servicenow.md) link there.
+
+A pack install opens the install dialog at the check, as for a URL: the same
 download, check report, [required packs](#requires) and **Install** step.
-The zip's address and SHA-256 come from the library on the server; the
-browser never sends a URL and never talks to the library itself. A download
-whose SHA-256 isn't the library's is refused.
+The zip's address and SHA-256 come from the library on the server, never from
+the request. A download whose SHA-256 isn't the library's is refused.
 
 The server reads the library through the same guards as a pack download
 (`https`, under the pack source or an allowed host, redirects only to an
@@ -781,11 +790,83 @@ allowed host, the outbound-request guard) and keeps it for an hour.
 **Refresh** reads it again; it takes install rights. No device images are
 loaded from the library.
 
-On an airgapped install (**Disable update check**), or with
-`MODEL_PACK_CATALOG_URL` empty, the page makes no network call and says the
-library needs internet access; **Upload .zip…** opens the install dialog to
-upload a pack instead. Reading the page takes view on device types;
-installing takes the [install rights](#installing-in-the-app).
+Reading the page takes view on device types; installing a pack takes the
+[install rights](#installing-in-the-app); adding a community type takes what
+the [library import](device-catalog.md#importing-from-the-netbox-devicetype-library)
+takes: add on device types, or on module types for a module.
+
+#### Community device types {#community-types}
+
+About 20,000 device and module types from some 500 makers, as plain
+definitions: ports, bays, height, weight, without a 3D model. They come from
+the community
+[devicetype-library](https://github.com/netbox-community/devicetype-library)
+(public domain, CC0-1.0) and are made by people who own the hardware, so one
+may miss a detail. A type that a pack ships is left out of them, so nothing is
+listed twice.
+
+**Add** creates the type in this tenant, with its manufacturer when that is
+new. Tick several to add them together. The dialog then says what each one
+got, or why it wasn't added:
+
+- **Get pictures**, off unless ticked, fetches the front and rear pictures
+  from the community project on GitHub, where it has them. They are not part
+  of Danbyte's library. Only a server with internet offers it.
+- **Used in stacks** writes the stack member's number in the port names as
+  the [`{position}` token](virtual-chassis.md#position-aware-interface-names).
+- Vendor links become link documents, and what the file holds that Danbyte
+  has no place for is listed.
+
+A type this tenant already has (same maker and part number, or same maker and
+model) shows **Added**, and its name links to it. A model name is unique in a
+tenant: when another maker's type has it, rename that one first.
+
+The library does not say which line cards, supervisors or power supplies fit a
+chassis, so Danbyte doesn't guess. After adding one with bays, **Modules by**
+its maker opens the list on that maker's modules; search there for the family,
+such as `C9600`.
+
+**Its 3D pack later.** A pack that brings the same hardware updates the type
+instead of adding a second one. It is found by maker and part number, else by
+the library's slug or the name. The type's ports and bays become the pack's;
+what you changed on the type stays, as in
+[any re-import](#what-a-re-import-changes). Its devices are not touched: they
+keep every port as it is, and **Sync devices** brings them in line when you
+want it.
+
+A library without `community.json` (an older mirror) lists the packs' types
+alone.
+
+#### Without internet {#without-internet}
+
+When the server can't reach the library, or **Disable update check** keeps it
+from trying, the page says so and offers what works:
+
+1. **Use my browser**, when your browser reaches the library. It downloads the
+   library's lists and hands them to Danbyte, then the file of each type you
+   add and the zip of each pack you install. The library gets no cookie, no
+   referrer and nothing about your install. The web server's
+   Content-Security-Policy must allow the library's host in `connect-src`; the
+   shipped nginx template allows `danbyte-net.github.io`
+   ([Upgrading](../getting-started/upgrading.md#after-an-upgrade)). A mirror's
+   host has to be added there, and must answer with
+   `Access-Control-Allow-Origin`.
+2. **Upload a file…**, when neither can. On a computer with internet, download
+   `community/all.zip` from the library (about 11 MB, every community type), or
+   one maker's from `community/makers/`, and upload it. The page lists what is
+   in it, and you pick from that list; nothing is imported by itself. Any other
+   zip with device type YAML files works too, such as a repository's own
+   download. A pack's zip uploaded here goes on to the pack install.
+
+What a browser or a file brings is only shown to you, in the tenant you
+brought it to, for a week. **Close file** drops an uploaded one. Everything in
+it is treated as an upload: the same rights, size limits and import. The file
+of one type may be 512 KB.
+
+**Link or file…** opens the dialog for GitHub links, a whole folder, pasted
+YAML and `.yaml` files
+([Importing from the device library](device-catalog.md#importing-from-the-netbox-devicetype-library)).
+It takes a zip as well.
 
 ### Installing by itself {#auto-install}
 
@@ -1895,8 +1976,12 @@ links only there; its next import creates the documents.
 | `POST /api/model-packs/` | Add a pack or a bundle: a multipart `file` (`.zip`) or JSON `{"url": …}`. Answers `202` with the row; poll it while `status` is `checking`. `413` over the size cap. Install rights. |
 | `POST /api/model-packs/{id}/install/` | Install a checked pack without check errors, or a checked bundle with at least one (`installable`). Body `{"replace_photos": bool, "overwrite": bool, "packs": [id, …], "with": [id, …]}` (`overwrite`: Update from pack; `packs`: a bundle's packs to install, default all - one with check errors is skipped; `with`: missing required packs the catalog offers, installed first). `202`; poll while `installing`. `400` for a `packs` id not in the bundle or a `with` id the catalog doesn't offer; `409` for a pack that isn't checked, has errors, a bundle with nothing installable picked, or while another installs. |
 | `DELETE /api/model-packs/{id}/` | Forget the pack: the record and its archive. The types stay. Forgetting a bundle leaves its packs' records. |
-| `GET /api/model-packs/library/` | The [device library](#browse-the-library): `{offline: false, can_install, generated, fetched_at, packs, devices}`. Each of `packs`: `id`, `kind` (`pack` or `bundle`), `name`, `description`, `version`, `license`, `author`, `requires`, `includes`, `counts`, `types`, `size`, `installed_version` (this tenant's, or null) and `status` (`not_installed`, `installed`, `update_available`). Each of `devices`: `id`, `kind`, `vendor`, `model`, `part_number`, `family`, `category` and `packs` (ids). Cached for an hour; `?refresh=1` reads it again (install rights, else `403`). Airgapped or with no catalog URL: `{offline: true, detail, can_install}`, without a network call. `502` with `detail` when the library can't be read. View on device types. |
+| `GET /api/model-packs/library/` | The [device library](#browse-the-library): `{offline: false, can_install, generated, fetched_at, types, packs, devices}`. `types` is how many the list of types holds. Each of `packs`: `id`, `kind` (`pack` or `bundle`), `name`, `description`, `version`, `license`, `author`, `requires`, `includes`, `counts`, `types`, `size`, `installed_version` (this tenant's, or null) and `status` (`not_installed`, `installed`, `update_available`). Each of `devices`: `id`, `kind`, `vendor`, `model`, `part_number`, `family`, `category` and `packs` (ids). Cached for an hour; `?refresh=1` reads it again (install rights, else `403`). Airgapped or with no catalog URL: `{offline: true, detail, can_install}`, without a network call. `502` with `detail` when the library can't be read. View on device types. |
 | `POST /api/model-packs/library/install/` | Add a library pack or bundle by `{"id": …}`: its zip URL and SHA-256 come from the library, and it goes on as a URL add (`202` with the row; then `install/`). With `"auto": true` it [installs by itself](#auto-install) when the check finds nothing to review; the row's `auto_install` is true and `report.auto` says `{state, reasons}`. `400` for an id the library doesn't list, an `auto` that isn't a boolean, or when offline. Install rights. |
+| `GET /api/model-packs/library/types/` | The [list of types](#browse-the-library), 3D ones first: paged (`page`, `page_size`), `search`, `ordering` (`vendor`, `model`, `part_number`, `category`, `family`, `u_height`, `ports`, `bays`, `-` for descending) and the filters `f_has_3d` (`yes`, `no`), `f_vendor`, `f_kind`, `f_category` (comma-separated). Each row: `id`, `kind`, `vendor`, `model`, `part_number`, `family`, `category`, `u_height`, `ports`, `bays`, `has_3d`, `packs`, `community`, `file` and `added` (`{id, name}` of the type a community one already is here, or null). `searched` is the shorter text that matched when `search` didn't. `?source=browser` or `file` reads what you handed over. `502` when that source has no list. View on device types. |
+| `GET /api/model-packs/library/types/facets/` | The filters' values and counts for the same parameters. |
+| `POST /api/model-packs/library/add/` | Add [community types](#community-types): `{"ids": [id, …], "stack_positions": bool, "images": bool, "source": "server"}`, up to 20. With `"source": "browser"`, `"yaml": {id: text}` carries each file as the browser read it. Answers `{results: [{id, name, vendor, ok, error, type}]}`, `type` `{kind, id, name, created, notes}`. Add on what each creates. |
+| `GET/POST/DELETE /api/model-packs/library/offer/` | The library as [you brought it](#without-internet): multipart `packs`, `catalog` and `community` (the library's JSON files), or `file` (a zip). Answers `{catalog_url, can_install, can_add, offer}`, `offer` `{source, file, fetched_at, types, packs}` or null. A pack's zip is a `400` with `pack: true`. Posting takes add on device or module types. |
 | `GET /api/model-packs/limits/` | `max_bytes`, `source_url`, `catalog_url`, `allowed_hosts`, `downloads` (false when airgapped) and `can_install`. |
 | `GET/POST/DELETE /api/module-types/{id}/model/` | A module type's model, as for device types. View / change on the module type. |
 | `GET/POST/DELETE /api/{device-types,module-types,devices}/{id}/model-far/` | The far copy. Needs the full model first; removing the full model removes it too. |

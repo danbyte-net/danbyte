@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
-// The three hardware catalogs open one devicetype-library dialog. The device
+// The three hardware catalogs open the device library. The device
 // type list once labelled it "Import CSV" while module and rack types said
 // "Import from library" - CSV round-trips live in Import / Export. Pin the
 // shared label and its slot (Add first, as on every header, then Import /
@@ -23,7 +23,13 @@ describe("catalog library import label", () => {
 
     it(`${file} offers "Import from library"`, () => {
       expect(src).toMatch(/>\s*Import from library\s*</)
-      expect(src).toContain("<DeviceTypeImportDialog")
+      // One list to pick from; it has no rack types, so those keep the
+      // dialog for links and files.
+      expect(src).toContain(
+        file === "rack-types.index.tsx"
+          ? "<DeviceTypeImportDialog"
+          : 'to="/settings/device-library/browse"'
+      )
       expect(src).not.toMatch(/Import CSV/)
     })
 

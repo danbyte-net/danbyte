@@ -22360,7 +22360,69 @@ export type ModelPackLibrary =
       fetched_at: string
       packs: LibraryPack[]
       devices: LibraryDevice[]
+      /** How many types the list holds, community ones included. */
+      types: number
     }
+
+/** One row of the library's list of types: a pack's, or a community one. */
+export interface LibraryType {
+  id: string
+  kind: "device" | "module" | "pluggable" | "rack-kit" | "rack-type"
+  vendor: string
+  model: string
+  part_number: string
+  family: string
+  category: string
+  u_height: number | null
+  ports: number
+  bays: number
+  has_3d: boolean
+  packs: string[]
+  /** A community type: added by itself, without a 3D model. */
+  community: boolean
+  /** A community type's YAML in the library. */
+  file: string
+  /** The device or module type a community type already is here. */
+  added: { id: string; name: string } | null
+}
+
+export type LibrarySource = "server" | "browser" | "file"
+
+/** A pack in the copy a browser read: with its zip, for the browser to get. */
+export interface OfferedPack extends LibraryPack {
+  url: string
+  sha256: string
+}
+
+/** The library as this user brought it (GET /api/model-packs/library/offer/). */
+export interface LibraryOffer {
+  catalog_url: string
+  can_install: boolean
+  can_add: ("device" | "module")[]
+  offer: {
+    source: "browser" | "file"
+    file: string
+    fetched_at: string
+    types: number
+    packs: OfferedPack[]
+  } | null
+}
+
+/** One community type's outcome (POST /api/model-packs/library/add/). */
+export interface LibraryAddResult {
+  id: string
+  name: string
+  vendor?: string
+  ok: boolean
+  error: string | null
+  type?: {
+    kind: "device" | "module"
+    id: string
+    name: string
+    created: Record<string, number>
+    notes: string[]
+  }
+}
 
 export interface ModelPackLimits {
   max_bytes: number

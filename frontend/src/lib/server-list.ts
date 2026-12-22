@@ -62,6 +62,8 @@ export interface ServerListOpts<T> {
    * filter in the URL waits for the pinned view and opens with it (#523).
    * Returns `savedViews` for `ListPageShell`. */
   savedViews?: string
+  /** The endpoint takes no advanced filter: the rail leaves it off. */
+  noExpression?: boolean
   /** Controls the rail shows under its facets (a page's own toggle). */
   railExtras?: React.ReactNode
   /** Custom fields the rail facets, by key: their `cf_<key>` facets are
@@ -139,6 +141,7 @@ export function useServerList<T extends { id: string }>(
     params: opts.facetParams,
     counts: counts?.facets,
     railExtras: opts.railExtras,
+    noExpression: opts.noExpression,
   })
 
   // Search, the rail and the fixed params: what the rows answer to.
