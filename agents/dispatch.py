@@ -32,7 +32,7 @@ _factory = APIRequestFactory()
 # also drops shapes an assistant has no use for.
 _ALWAYS_STRIP = {
     "permissions", "password", "secret", "secrets", "token", "api_key",
-    "private_key", "secret_params", "psk", "key_hash",
+    "private_key", "secret_params", "psk", "ppk", "key_hash",
 }
 _DROP_SUFFIXES = ("_thumbnail",)
 

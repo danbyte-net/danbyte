@@ -95,7 +95,7 @@ MASK = "•••"
 # A key carrying one of these holds a credential wherever it sits. "key"
 # also covers api_key, private_key and key_hash; "credential" the encrypted
 # credential blobs.
-_SECRET_WORDS = ("password", "passphrase", "secret", "token", "key", "psk", "credential")
+_SECRET_WORDS = ("password", "passphrase", "secret", "token", "key", "psk", "ppk", "credential")
 
 
 def _digest(arguments: dict) -> dict:
