@@ -87,7 +87,7 @@ const PART_COLUMNS: SimpleColumn<PartRow>[] = [
         ? [r.manufacturer, r.part].filter(Boolean).join(" ")
         : muted("No type"),
   },
-  { id: "size", header: "Size", cell: (r) => r.size || muted("—") },
+  { id: "size", header: "Size", cell: (r) => r.size || muted("-") },
   {
     id: "count",
     header: "Count",
@@ -98,7 +98,7 @@ const PART_COLUMNS: SimpleColumn<PartRow>[] = [
     id: "units",
     header: "Total U",
     cell: (r) =>
-      r.units == null ? muted("—") : <span className="num">{r.units}</span>,
+      r.units == null ? muted("-") : <span className="num">{r.units}</span>,
   },
 ]
 

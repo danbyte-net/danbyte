@@ -653,8 +653,13 @@ function UpgradeRowItem({
       </div>
       {r.fields.map((f) => (
         <p key={f.field} className="text-[12px]">
-          <span className="text-muted-foreground">{f.label}</span>{" "}
-          <span className="line-through">{f.from || "-"}</span> → {f.to || "-"}
+          <span className="mr-1.5 text-muted-foreground">{f.label}</span>
+          {f.from ? (
+            <span className="line-through">{f.from}</span>
+          ) : (
+            <span className="text-muted-foreground">empty</span>
+          )}{" "}
+          → {f.to || <span className="text-muted-foreground">empty</span>}
         </p>
       ))}
       {r.conflicts.map((f) => (

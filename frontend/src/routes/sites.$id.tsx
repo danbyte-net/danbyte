@@ -108,7 +108,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
     | "history"
   >("overview")
   const nav = useNavigate()
-  const { canDo, canManage, canDelegateSite, humanIds } = useMe()
+  const { canDo, canDoAt, canManage, canDelegateSite, humanIds } = useMe()
   // Access tab is for permission admins; a delegating site editor also sees it
   // (limited to inviting viewers, enforced server-side).
   const canDelegateHere = canDelegateSite(s.id)
@@ -222,7 +222,7 @@ function SiteDetailBody({ site: s }: { site: Site }) {
       </DetailTab>
       <DetailTab value="devices">
         <div className="grid gap-3">
-          {canDo("device", "add") && (
+          {canDoAt("device", "add", s.id) && (
             <div className="flex justify-end">
               <Button size="sm" asChild>
                 <Link to="/devices/new" search={{ site: s.id }}>
@@ -521,7 +521,7 @@ function SitePrefixesTable({
   siteId: string
   siteName: string
 }) {
-  const { canDo } = useMe()
+  const { canDoAt } = useMe()
   const [assigning, setAssigning] = useState(false)
   // List, or the site's address plan (its blocks and what they are for).
   const [view, setView] = useUrlTab<"list" | "plan">("list", "view", [
@@ -557,7 +557,7 @@ function SitePrefixesTable({
           Prefixes assigned here are the site's address scope: site-scoped users
           carve child prefixes only within these ranges.
         </InfoTip>
-        {canDo("prefix", "change") && (
+        {canDoAt("prefix", "change", siteId) && (
           <Button
             size="sm"
             variant="outline"
@@ -567,10 +567,10 @@ function SitePrefixesTable({
             <Plus className="h-3.5 w-3.5" /> Assign prefix
           </Button>
         )}
-        {canDo("prefix", "add") && (
+        {canDoAt("prefix", "add", siteId) && (
           <Button
             size="sm"
-            className={canDo("prefix", "change") ? "" : "ml-auto"}
+            className={canDoAt("prefix", "change", siteId) ? "" : "ml-auto"}
             asChild
           >
             <Link

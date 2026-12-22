@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest"
 
-import { activeNavUrl, sections } from "./app-sidebar"
+import { activeNavUrl, navPath, sections } from "./app-sidebar"
 
 function urlsOf(label: string): string[] {
   const section = sections.find((s) => s.label === label)
   if (!section) throw new Error(`no section ${label}`)
   return section.clusters.flatMap((c) => c.items.map((i) => i.url))
 }
+
+describe("navPath", () => {
+  it("puts I/O systems under Stations", () => {
+    expect(navPath("/io-systems/3f2a/edit")).toBe("/stations/3f2a/edit")
+    expect(navPath("/devices/3f2a")).toBe("/devices/3f2a")
+    expect(navPath("/")).toBe("/")
+  })
+})
 
 describe("app sidebar sections", () => {
   it("lists the map pages under Maps, in order", () => {

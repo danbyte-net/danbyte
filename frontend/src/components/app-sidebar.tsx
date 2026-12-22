@@ -380,6 +380,18 @@ function EntryIcon({
   return null
 }
 
+/** Pages without a menu entry of their own light up the one they belong to. */
+const NAV_HOME: Record<string, string> = {
+  "/blueprint-deployments": "/blueprints",
+  "/io-systems": "/stations",
+}
+
+export function navPath(pathname: string): string {
+  const base = `/${pathname.split("/")[1]}`
+  const home = NAV_HOME[base]
+  return home ? home + pathname.slice(base.length) : pathname
+}
+
 /** The one nav URL that owns `pathname`: the longest entry that is the path
  *  or a parent of it, so nested entries (/planning/calendar) win over their
  *  parent (/planning) instead of both lighting up (#418). */
@@ -1773,7 +1785,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // one of its pages - closes every other group.
   const { values: prefs } = useUserPrefs()
   const oneOpen = prefs.nav_one_open === true
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const pathname = navPath(
+    useRouterState({ select: (s) => s.location.pathname })
+  )
   // The group that owns the current page stays open even if the user collapsed
   // it. An item matches if its URL is the path or a parent of it.
   const inGroup = (urls: string[]) =>

@@ -44,7 +44,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
         <Separator
           orientation="vertical"
           className={cn(
-            "mx-2 shrink-0 self-center data-[orientation=vertical]:h-4",
+            "mx-2 shrink-0 data-vertical:h-4 data-vertical:self-center",
             site && "max-md:hidden"
           )}
         />
@@ -106,7 +106,7 @@ export function SiteHeader({ crumbs }: { crumbs?: Crumb[] }) {
             <PresenceBar present={present} />
             <Separator
               orientation="vertical"
-              className="self-center data-[orientation=vertical]:h-4"
+              className="data-vertical:h-4 data-vertical:self-center"
             />
           </div>
         )}

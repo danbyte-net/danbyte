@@ -188,7 +188,10 @@ function BlockTable({
           dash
         ) : (
           <span className="inline-flex items-center gap-1">
-            <UtilCell pct={Math.round(r.used_pct)} />
+            <UtilCell
+              pct={Math.round(r.used_pct)}
+              plain={r.used_by === "prefixes"}
+            />
             {r.used_by === "prefixes" && (
               <InfoTip side="top">Share split into smaller prefixes.</InfoTip>
             )}
