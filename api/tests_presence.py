@@ -10,7 +10,7 @@ from core import presence
 from core.models import Organization, Tenant
 
 
-class PresenceTests(APITestCase):
+class _PresenceBase(APITestCase):
     def setUp(self):
         org = Organization.objects.create(name="O", slug="o")
         self.tenant = Tenant.objects.create(org=org, name="T", slug="t")
@@ -49,6 +49,8 @@ class PresenceTests(APITestCase):
             format="json",
         )
 
+
+class PresenceTests(_PresenceBase):
     def test_alone_sees_nobody(self):
         res = self._beat(self.ca)
         self.assertEqual(res.status_code, 200)
@@ -104,6 +106,100 @@ class PresenceTests(APITestCase):
             f"/api/presence/?object_type={self.ot}&object_id={self.oid}"
         )
         self.assertEqual(self._beat(self.cb).json()["present"], [])
+
+
+class PresencePeopleTests(_PresenceBase):
+    """Several pages of one person, people the reader may not see, and saves."""
+
+    def _tab(self, client, tab, mode="viewing"):
+        return client.post("/api/presence/heartbeat/", {
+            "object_type": self.ot, "object_id": self.oid, "mode": mode, "client": tab,
+        }, format="json").json()
+
+    def tearDown(self):
+        super().tearDown()
+        presence._conn().delete(
+            presence._key(self.tenant.id, self.ot, self.oid),
+            presence._saved_key(self.tenant.id, self.ot, self.oid),
+        )
+
+    def test_two_tabs_are_one_person_and_editing_wins(self):
+        self._tab(self.ca, "one")
+        self._tab(self.ca, "two", "editing")
+        people = self._tab(self.cb, "b")["present"]
+        self.assertEqual([(p["name"], p["mode"]) for p in people],
+                         [("Alice Adams", "editing")])
+
+    def test_closing_one_tab_keeps_the_other(self):
+        self._tab(self.ca, "one")
+        self._tab(self.ca, "two", "editing")
+        self.ca.post("/api/presence/leave/", {
+            "object_type": self.ot, "object_id": self.oid, "client": "two",
+        }, format="json")
+        people = self._tab(self.cb, "b")["present"]
+        self.assertEqual([p["mode"] for p in people], ["viewing"])
+
+    def test_since_is_when_it_began(self):
+        self._tab(self.ca, "one")
+        first = self._tab(self.cb, "b")["present"][0]["since"]
+        self._tab(self.ca, "one")
+        self.assertEqual(self._tab(self.cb, "b")["present"][0]["since"], first)
+        self._tab(self.ca, "one", "editing")
+        self.assertGreater(self._tab(self.cb, "b")["present"][0]["since"], first)
+
+    def _limited_reader(self):
+        """A member who sees this tenant's people, and Alice is not one."""
+        carol = self._user("carol", "Carol Cox")
+        User.objects.filter(pk=carol.pk).update(is_superuser=False)
+        perm = ObjectPermission.objects.create(
+            name="d", object_types=["device"], actions=["view", "change"])
+        perm.tenants.add(self.tenant)
+        perm.users.add(carol)
+        User.objects.filter(pk=self.alice.pk).update(is_superuser=False)
+        self.alice.profile.tenants.clear()
+        return self._client(User.objects.get(pk=carol.pk))
+
+    def test_people_the_reader_may_not_see_are_only_counted(self):
+        self._tab(self.ca, "one", "editing")
+        cc = self._limited_reader()
+        res = cc.post("/api/presence/heartbeat/", {
+            "object_type": self.ot, "object_id": self.oid,
+        }, format="json")
+        self.assertEqual(res.json()["present"], [])
+        self.assertEqual(res.json()["others"], {"count": 1, "editing": 1})
+        body = res.content.decode().lower()
+        for trace in ("alice", "adams", "avatar", "user_id", "since"):
+            self.assertNotIn(trace, body)
+
+    def test_a_save_reaches_the_other_page_with_its_version(self):
+        self._tab(self.ca, "one", "editing")
+        self._tab(self.cb, "b", "editing")
+        url = f"/api/devices/{self.device.pk}/"
+        saved = self.ca.patch(url, {"description": "x"}, format="json")
+        got = self._tab(self.cb, "b")["saved"]
+        self.assertEqual((got["by"]["name"], got["version"], got["you"]),
+                         ("Alice Adams", saved["ETag"], False))
+        self.assertTrue(self._tab(self.ca, "one")["saved"]["you"])
+
+    def test_a_save_by_a_hidden_person_names_nobody(self):
+        self._tab(self.ca, "one", "editing")
+        self._tab(self.cb, "b")
+        self.ca.patch(f"/api/devices/{self.device.pk}/", {"description": "x"}, format="json")
+        cc = self._limited_reader()
+        got = cc.post("/api/presence/heartbeat/", {
+            "object_type": self.ot, "object_id": self.oid}, format="json")
+        self.assertIsNone(got.json()["saved"]["by"])
+        self.assertNotIn("alice", got.content.decode().lower())
+
+    def test_a_save_nobody_watches_leaves_no_note(self):
+        self._tab(self.ca, "one", "editing")
+        self.ca.patch(f"/api/devices/{self.device.pk}/", {"description": "x"}, format="json")
+        self.assertIsNone(self._tab(self.cb, "b")["saved"])
+
+    def test_dotted_and_bare_types_meet(self):
+        self.ca.post("/api/presence/heartbeat/", {
+            "object_type": "api.device", "object_id": self.oid}, format="json")
+        self.assertEqual(len(self._tab(self.cb, "b")["present"]), 1)
 
 
 class PresencePermissionGateTests(APITestCase):

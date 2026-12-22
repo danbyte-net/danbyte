@@ -11,6 +11,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.edit_version import EditVersionMixin
 from api.views import _get_active_tenant
 from api.viewsets import StandardPagination
 
@@ -904,7 +905,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return data
 
 
-class JournalEntryViewSet(viewsets.ModelViewSet):
+class JournalEntryViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Per-object journal notes. List is scoped to one object via
     ?object_type=&object_id= (the detail-page Journal tab); a tenant-wide list
     otherwise. Authors (or superusers) may edit/delete their own notes."""

@@ -56,6 +56,7 @@ from . import listed
 from .list_table import TableListMixin
 from .site_equipment import SiteEquipmentMixin
 from .stock_views import InventoryMoveMixin, ModuleRemoveMixin
+from .edit_version import EditVersionMixin, versioned_bulk
 from .filters import apply_tag_filter
 from .floor_plan_from_map import FromMapRequestSerializer
 from .natural import natural, natural_key
@@ -608,7 +609,7 @@ class TenantScopedReadViewSet(RBACViewSetMixin, viewsets.ReadOnlyModelViewSet):
         return restrict_for_view(self, qs)
 
 
-class TenantScopedViewSet(RBACViewSetMixin, viewsets.ModelViewSet):
+class TenantScopedViewSet(EditVersionMixin, RBACViewSetMixin, viewsets.ModelViewSet):
     """Read+write base.
 
     Same tenant filter on the queryset as the read-only base, plus a
@@ -2066,6 +2067,7 @@ class PrefixViewSet(
 
     # ── Bulk patch ──────────────────────────────────────────────────────
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids: [...], fields: {status_id, vrf_id, site_id, vlan_id,
         description, auto_gateway}} → 200.
@@ -2351,6 +2353,7 @@ class IPAddressViewSet(FieldWriteAllowList, CloneableMixin, TenantScopedViewSet)
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids, fields:{status_id, role_id, add_tag_ids, remove_tag_ids}}."""
         ids = bulk_ids(request)
@@ -2660,6 +2663,7 @@ class SiteViewSet(SiteEquipmentMixin, ImageAttachmentMixin, TenantScopedViewSet)
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = bulk_ids(request)
         fields = request.data.get("fields") or {}
@@ -2754,6 +2758,7 @@ class VLANViewSet(TableListMixin, FieldWriteAllowList, CloneableMixin, TenantSco
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = bulk_ids(request)
         fields = request.data.get("fields") or {}
@@ -3096,7 +3101,7 @@ class CustomFieldGroupViewSet(CatalogLocalityMixin, TenantScopedViewSet):
 # later pass. The /switch/ action flips the session's active tenant.
 
 
-class TenantGroupViewSet(viewsets.ModelViewSet):
+class TenantGroupViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Org-scoped tenant grouping tree. Visible to any authenticated member
     (groups are navigation metadata); writes ride the same surface that
     manages tenants themselves."""
@@ -3154,7 +3159,7 @@ class TenantGroupViewSet(viewsets.ModelViewSet):
         serializer.save(org=org)
 
 
-class TenantViewSet(viewsets.ModelViewSet):
+class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
     """Tenants. Reads + ``switch``/``active`` stay open to every member (the
     tenant switcher must work for users with no explicit tenant grant), but
     WRITES are RBAC-gated on the registered ``tenant`` type - without this,
@@ -3297,6 +3302,7 @@ class TenantViewSet(viewsets.ModelViewSet):
         return Response({"deleted": deleted}, status=drf_status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """POST {ids:[...], fields:{group_id?, is_active?}} → 200.
 
@@ -11539,6 +11545,7 @@ class VirtualChassisViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
         return {"member devices": n} if n else {}
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Domain, description and tags of several stacks at once (#252);
         name and master stay single-edit."""
@@ -11900,6 +11907,7 @@ class RegionViewSet(TenantScopedViewSet):
         })
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Bulk parent assignment (issue: build the tree without opening N
         edit forms). {ids: [...], fields: {parent_id: <id|null>}} - the one
@@ -11992,6 +12000,7 @@ class LocationViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         return Response(area_plan_region(self, request, "location", self.get_object()))
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         """Colour and icon for many locations at once (#183):
         ``{ids: [...], fields: {color?, icon?}}``."""

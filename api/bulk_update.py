@@ -17,6 +17,7 @@ from audit.bulk import apply_and_log_bulk_tags, log_bulk_update
 
 from .bulk_delete import MAX_IDS, bulk_ids
 from .bulk_validation import clean_bulk_updates
+from .edit_version import versioned_bulk
 from .models import Status
 from .views import _get_active_tenant
 
@@ -132,6 +133,7 @@ class BulkUpdateMixin(FieldWriteAllowList):
         ``update()``. Raise ``ValidationError`` to refuse. Default: none."""
 
     @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
     def bulk_update(self, request):
         ids = self._bulk_ids(request)
         fields = request.data.get("fields") or {}

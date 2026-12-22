@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from rest_framework import permissions, serializers, viewsets
 
+from api.edit_version import EditVersionMixin
+
 from .models import IdentityProvider, SsoGroupMapping
 from .permissions import can_manage_deployment
 
@@ -129,7 +131,7 @@ class IdentityProviderSerializer(serializers.ModelSerializer):
         return obj
 
 
-class IdentityProviderViewSet(viewsets.ModelViewSet):
+class IdentityProviderViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = IdentityProvider.objects.all()
     serializer_class = IdentityProviderSerializer
     permission_classes = [DeploymentAdmin]
@@ -181,7 +183,7 @@ class SsoGroupMappingSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class SsoGroupMappingViewSet(viewsets.ModelViewSet):
+class SsoGroupMappingViewSet(EditVersionMixin, viewsets.ModelViewSet):
     queryset = SsoGroupMapping.objects.select_related("group").all()
     serializer_class = SsoGroupMappingSerializer
     permission_classes = [DeploymentAdmin]
