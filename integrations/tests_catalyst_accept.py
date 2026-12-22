@@ -15,7 +15,7 @@ from core.models import Notification
 from jobs import runs
 from jobs.models import BackgroundRun
 
-from . import catalyst_runs as accepting
+from . import accept_runs as accepting
 from . import catalyst_sync as sync
 from . import tests_catalyst_import as imports
 from .models import CatalystChange, CatalystConnection, CatalystLink, CatalystRun
@@ -74,8 +74,14 @@ class AcceptRunTests(_Case, APITestCase):
         self.assertEqual(CatalystLink.objects.count(), 3)
         note = Notification.objects.get()
         self.assertEqual((note.title, note.body, note.url), (
-            f"{self.conn.name}: 3 accepted", "1 need a choice, 1 failed",
-            f"/catalyst/{self.conn.pk}?tab=review&state=failed"))
+            f"{self.conn.name}: 3 accepted", "1 needs a choice, 1 failed",
+            f"/catalyst/{self.conn.pk}?tab=review&left={run['id']}"))
+        # Also once a later sync has changed what those are.
+        left = {str(C.objects.get(name=n).pk) for n in ("d1", "d2")}
+        self.run_sync()
+        self.assertEqual(C.objects.get(name="d1").error, "")
+        self.assertEqual(set(self.status(f"?left={run['id']}")["left"]), left)
+        self.assertEqual(self.status("?left=x")["left"], [])
         entry = ChangeLogEntry.objects.filter(object_type="api.device", object_repr="d0").first()
         self.assertEqual((entry.user, entry.cause), (self.root, "Catalyst Center sync"))
         issues = self.client.get(f"/api/background-runs/{run['id']}/").json()["issues"]
@@ -205,22 +211,25 @@ class AcceptRunTests(_Case, APITestCase):
             self.assertEqual(sync.enqueue_due(), 0)
             with self.captureOnCommitCallbacks(execute=True):
                 runs.work(run["id"])
-            enqueue.assert_called_once_with(str(self.conn.pk), asked=True)
+            enqueue.assert_called_once_with(self.conn.pk, asked=True)
         self.assertEqual(self.run_sync()["new"], 1)
         self.assertEqual(list(C.objects.values_list("name", flat=True)), ["late"])
         self.assertEqual(self.conn_now().progress, {})
 
     def test_it_waits_for_a_comparison(self):
         run = self.start(self.proposals())["run"]
-        with mock.patch.object(accepting, "comparing", side_effect=[True, True, False]) as looks, \
-                mock.patch.object(accepting.time, "sleep"):
-            self.assertEqual(runs.work(run["id"]), "done")
-        self.assertEqual(looks.call_count, 3)
-        self.assertFalse(accepting.comparing(self.conn.pk))
-        self.assertTrue(accepting.take_compare(self.conn.pk))
-        self.assertTrue(accepting.comparing(self.conn.pk))
-        accepting.give_compare(self.conn.pk)
-        self.assertFalse(accepting.comparing(self.conn.pk))
+        with accepting.alone("00000000-0000-4000-8000-000000000001") as free:
+            self.assertTrue(free)  # another connection
+        with accepting.alone(self.conn.pk) as free:
+            self.assertFalse(free)
+            self.assertEqual(self.status()["run"]["waiting"], "Waiting for the sync to finish")
+            self.assertEqual(runs.work(run["id"]), "waits")
+            self.assertEqual((self.status()["run"]["state"], Device.objects.count()),
+                             ("queued", 0))
+            runs.nudge.reset_mock()
+        runs.nudge.assert_called_once()
+        self.assertEqual(runs.work(run["id"]), "done")
+        self.assertFalse(accepting.writing(self.conn.pk))
 
     def conn_now(self):
         return CatalystConnection.objects.get(pk=self.conn.pk)

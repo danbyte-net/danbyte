@@ -445,6 +445,19 @@ change-log entry.
 Tick rows to accept or ignore many at once. Rows that still need a choice, and
 new devices without a site, are skipped and counted.
 
+More than ten changes are accepted in a
+[background run](import-export.md#large-files): close the page and it goes on.
+Where the button was, the page counts along, "Accepting 312 of 796…", also after a
+reload and for everybody else who sees the review list. Open it for the details.
+Whoever started it, or a tenant administrator, can **Stop** it; what was accepted
+stays. At the end the page, and the bell of whoever started it, say how many were
+accepted, need a choice or failed. **Show** lists only what was not accepted,
+also when a later run has compared it again.
+
+A connection has one accept at a time. A run that is due or asked for meanwhile
+starts when the accept is through, and an accept started during a run waits for
+that run to end.
+
 ## Modes
 
 | Mode | What happens |
@@ -589,7 +602,12 @@ entry.
   current `change` when a side moved.
 - `POST /api/servicenow-changes/<id>/pick/` takes a `device_id`.
 - `POST /api/servicenow-changes/accept-selected/`, `ignore-selected/` and
-  `restore-selected/` take up to 100 `ids`.
+  `restore-selected/` take up to 100 `ids`. `accept-selected/` with
+  `"background": true` takes up to 10,000 of one connection: more than 10 start
+  a background run (`202` with `run`), or answer `409` when one is going on.
+- `GET /api/servicenow-connections/<id>/accepting/` answers the accept going on,
+  else the last one, as `run`. `?ids=1` adds the changes it has not come to,
+  `?left=<run id>` the changes that run could not accept, for a week.
 - `/api/servicenow-links/`: list, read and delete, with the filters
   `connection`, `device` and `search`.
 

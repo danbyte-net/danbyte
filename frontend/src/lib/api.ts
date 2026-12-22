@@ -19411,11 +19411,34 @@ export interface ServiceNowChange {
   updated_at: string
 }
 
-/** POST /api/servicenow-changes/accept-selected/ */
-export interface ServiceNowBulkResult {
+/** GET /api/<catalyst|servicenow>-connections/<id>/accepting/: an accept that runs by
+ * itself, as anybody who sees the review list may see it. */
+export interface ImportAccepting extends Pick<
+  BackgroundRun,
+  | "id"
+  | "state"
+  | "waiting"
+  | "done"
+  | "counts"
+  | "detail"
+  | "cancelling"
+  | "started_by"
+  | "mine"
+  | "created_at"
+  | "started_at"
+  | "finished_at"
+> {
+  total: number
+  may_stop: boolean
+}
+
+/** POST /api/<catalyst|servicenow>-changes/accept-selected/ */
+export interface ImportBulkResult {
   accepted: number
   needs_choice: number
   failed: { id: string; name: string; detail: string }[]
+  /** Not reached in time: send them again. */
+  left?: string[]
 }
 
 export interface ServiceNowLink {
@@ -19717,36 +19740,6 @@ export interface CatalystChange {
   error: string
   created_at: string
   updated_at: string
-}
-
-/** POST /api/catalyst-changes/accept-selected/ */
-export interface CatalystBulkResult {
-  accepted: number
-  needs_choice: number
-  failed: { id: string; name: string; detail: string }[]
-  /** Not reached in time: send them again. */
-  left: string[]
-}
-
-/** GET /api/catalyst-connections/<id>/accepting/: an accept that runs by
- * itself, as anybody who sees the review list may see it. */
-export interface CatalystAccepting extends Pick<
-  BackgroundRun,
-  | "id"
-  | "state"
-  | "waiting"
-  | "done"
-  | "counts"
-  | "detail"
-  | "cancelling"
-  | "started_by"
-  | "mine"
-  | "created_at"
-  | "started_at"
-  | "finished_at"
-> {
-  total: number
-  may_stop: boolean
 }
 
 export interface CatalystLink {

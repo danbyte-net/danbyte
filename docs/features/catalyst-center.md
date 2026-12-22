@@ -224,7 +224,8 @@ Where the button was, the page counts along, "Accepting 312 of 796…", also aft
 reload and for everybody else who sees the review list. Open it for the details.
 Whoever started it, or a tenant administrator, can **Stop** it; what was accepted
 stays. At the end the page, and the bell of whoever started it, say how many were
-accepted, need a choice or failed, with **Show** for the rest.
+accepted, need a choice or failed. **Show** lists only what was not accepted,
+also when a later sync has compared it again.
 
 A connection has one accept at a time. A sync may read Catalyst Center meanwhile,
 but it compares only once the accept is through; until then its run says
@@ -316,7 +317,7 @@ site roles do not include these types; grant them separately.
 | `POST /api/catalyst-connections/<id>/preview/` | What a setup would propose. |
 | `POST /api/catalyst-connections/<id>/sync/` | Queue a run. |
 | `GET /api/catalyst-connections/<id>/runs/`, `…/models/` | Runs, and models without a type. |
-| `GET /api/catalyst-connections/<id>/accepting/` | The accept going on, else the last one, as `run`. `?ids=1` adds the changes it has not come to. |
+| `GET /api/catalyst-connections/<id>/accepting/` | The accept going on, else the last one, as `run`. `?ids=1` adds the changes it has not come to. `?left=<run id>` answers the changes that run could not accept, for a week. |
 | `/api/catalyst-changes/` | The review list: `accept`, `pick` (a null `device_id` makes it a new device), and up to 50 ids with `accept-selected`, `ignore-selected`, `restore-selected`. `accept-selected` with `"background": true` takes up to 10,000 ids of one connection: more than 10 start a background run (`202` with `run`), or answer `409` when one is going on. `module-models` answers what an accept of some ids asks about modules; `modules` on an accept is the answer. |
 | `/api/catalyst-links/` | Linked devices. `DELETE` unlinks. |
 

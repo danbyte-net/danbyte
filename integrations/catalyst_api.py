@@ -17,21 +17,19 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import action
-from rest_framework.exceptions import MethodNotAllowed, PermissionDenied
+from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
-from api.io_views import KEY_REUSED
 from api.models import Device, DeviceRole, DeviceType, ModuleType, Site, Status
 from api.module_fit import ModuleCatalog
 from api.serializers import TenantScopedPrimaryKeyRelatedField
 from api.status_registry import status_offered
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
-from jobs.runs import KeyReused, QueueDown
 
 from . import catalyst_apply as apply_
-from . import catalyst_runs as runs_
 from . import catalyst_sync as sync_
+from .accept_runs import CATALYST, AcceptingActions, Ids, hand_over
 from .catalyst_client import (
     CatalystClient,
     CatalystError,
@@ -61,8 +59,6 @@ PREVIEW_BUDGET = 40
 PREVIEW_ROWS = 2000
 #: One accept takes tens of milliseconds, a stack of full switches more.
 MAX_BULK = 50
-#: Rows the modules are asked about at once.
-MAX_ASKED = 10_000
 #: Seconds after which a batch hands back what it did not get to.
 BULK_SECONDS = 25
 
@@ -85,18 +81,6 @@ def visible_module_types(request):
     tenant = _get_active_tenant(request)
     return rbac.restrict_queryset(
         ModuleType.objects.filter(tenant=tenant), request.user, tenant, "moduletype", "view")
-
-
-def visible_changes(request, tenant):
-    """The review rows the reader may see. A row shows the device's values, so
-    it takes seeing the device."""
-    rows = rbac.restrict_queryset(
-        CatalystChange.objects.filter(tenant=tenant), request.user, tenant,
-        "catalystchange", "view")
-    if not request.user.is_superuser:
-        rows = rows.filter(Q(device=None) | Q(
-            device__in=_visible_devices(request, tenant).values("pk")))
-    return rows
 
 
 def _remote_error(exc: CatalystError) -> Response:
@@ -328,8 +312,10 @@ def save_setup(conn, config: Config) -> None:
     CatalystChange.objects.filter(connection=conn, ignored=False).delete()
 
 
-class CatalystConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
+class CatalystConnectionViewSet(
+    AcceptingActions, IntegrationToggleMixin, TenantScopedViewSet):
     integration_keys = ("catalyst",)
+    accept_source = CATALYST
     queryset = CatalystConnection.objects.select_related("tenant", "vrf").order_by("name")
     serializer_class = CatalystConnectionSerializer
     # They read the controller with the stored login, or what it answered:
@@ -350,7 +336,7 @@ class CatalystConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         request = self.request
         if not rbac.has_action(request.user, tenant, "catalystchange", "view"):
             return qs
-        rows = visible_changes(request, tenant).filter(ignored=False)
+        rows = CATALYST.visible(request, tenant).filter(ignored=False)
         count = rows.filter(connection=OuterRef("pk")).order_by().values(
             "connection").annotate(n=Count("pk")).values("n")
         return qs.annotate(open_review=Coalesce(Subquery(count), 0))
@@ -485,21 +471,6 @@ class CatalystConnectionViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         # A run asked for by hand does not wait.
         CatalystConnection.objects.filter(pk=conn.pk).update(retry_at=None)
         return Response({"queued": sync_.enqueue(conn.pk, asked=True)}, status=202)
-
-    @extend_schema(responses=OpenApiTypes.OBJECT)
-    @action(detail=True, methods=["get"])
-    def accepting(self, request, pk=None):
-        """The accept that is going on, else the last one, whoever started it;
-        ``run`` is null without one. ``?ids=1`` adds the changes it has not
-        come to."""
-        conn = self.get_object()
-        if not rbac.has_action(request.user, conn.tenant, "catalystchange", "view"):
-            raise PermissionDenied
-        run = runs_.latest(conn.pk)
-        out = {"run": runs_.run_status(run, request) if run else None}
-        if request.query_params.get("ids"):
-            out["ids"] = runs_.remaining(run) if run else []
-        return Response(out)
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
@@ -725,11 +696,6 @@ class _PickSerializer(serializers.Serializer):
         source="device", queryset=Device.objects.all(), allow_null=True)
 
 
-class _ModelsSerializer(serializers.Serializer):
-    ids = serializers.ListField(
-        child=serializers.UUIDField(), allow_empty=False, max_length=MAX_ASKED)
-
-
 class _AcceptSelectedSerializer(serializers.Serializer):
     #: Hand more than a few to a background run.
     background = serializers.BooleanField(required=False, default=False)
@@ -898,10 +864,11 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
         ask = _AcceptSelectedSerializer(data=request.data, context={"request": request})
         ask.is_valid(raise_exception=True)
         bays = ask.validated_data.get("modules")
-        if ask.validated_data["background"]:
-            handed = self._hand_over(request, bays)
-            if handed is not None:
-                return handed
+        handed = hand_over(
+            request, CATALYST, self.get_queryset(), {"modules": bays},
+            lambda conn: bays and apply_.remember_modules(conn.pk, conn.tenant, bays))
+        if handed is not None:
+            return handed
         tenant, stop = self._tenant_or_403(), time.monotonic() + BULK_SECONDS
         shared: dict = {}
         out = {"accepted": 0, "needs_choice": 0, "failed": [], "left": []}
@@ -930,42 +897,13 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
                     {"id": str(change.pk), "name": change.name, "detail": str(exc)})
         return Response(out)
 
-    def _hand_over(self, request, bays) -> Response | None:
-        ser = _ModelsSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        ids = list(dict.fromkeys(ser.validated_data["ids"]))
-        if len(ids) <= runs_.DIRECT:
-            return None
-        rows = list(self.get_queryset().filter(pk__in=ids, ignored=False).select_related(None)
-                    .values_list("pk", "kind", "name", "connection_id"))
-        if not rows:
-            return Response({"accepted": 0, "needs_choice": 0, "failed": [], "left": []})
-        if len({r[3] for r in rows}) > 1:
-            raise serializers.ValidationError({"ids": "Changes of one connection at a time."})
-        # New sites first: the devices wait for them.
-        rows.sort(key=lambda r: (r[1] != CatalystChange.SITE, r[2], str(r[0])))
-        conn = CatalystConnection.objects.select_related("tenant").get(pk=rows[0][3])
-        try:
-            run = runs_.start(request, conn, [str(r[0]) for r in rows], bays)
-        except runs_.Going as exc:
-            return Response({"detail": str(exc), "code": "accepting",
-                             "run": runs_.run_status(exc.run, request)}, status=409)
-        except QueueDown:
-            return Response({"detail": "The job queue can't be reached. Try again in a minute."},
-                            status=503)
-        except KeyReused:
-            return Response({"detail": KEY_REUSED}, status=409)
-        if bays:
-            apply_.remember_modules(conn.pk, conn.tenant, bays)
-        return Response({"run": runs_.run_status(run, request)}, status=202)
-
-    @extend_schema(request=_ModelsSerializer, responses=OpenApiTypes.OBJECT)
+    @extend_schema(request=Ids, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["post"], url_path="module-models")
     def module_models(self, request):
         """What accepting these rows asks about modules: one entry per device
         type with bays, with what is known already and the types that fit.
         Changes nothing."""
-        ser = _ModelsSerializer(data=request.data)
+        ser = Ids(data=request.data)
         ser.is_valid(raise_exception=True)
         rows = list(self.get_queryset().filter(
             pk__in=ser.validated_data["ids"], ignored=False,

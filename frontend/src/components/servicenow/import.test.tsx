@@ -342,7 +342,7 @@ describe("the review list", () => {
     })
   }
 
-  it("accepts the selection, sites first, and counts what needs a choice", async () => {
+  it("accepts the selection and counts what needs a choice", async () => {
     list([
       change({ id: "n1", kind: "new", device: null, name: "fw-01" }),
       change({ ...MERGE, id: "m1" }),
@@ -360,16 +360,47 @@ describe("the review list", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
     await waitFor(() =>
       expect(sent("/api/servicenow-changes/accept-selected/")).toEqual([
-        { ids: ["s1", "n1", "m1"] },
+        { ids: ["n1", "m1", "s1"], background: true },
       ])
     )
     await waitFor(() =>
       expect(toastMock.warning).toHaveBeenCalledWith(
-        "1 record needs a choice.",
-        { action: expect.objectContaining({ label: "Show" }) }
+        "Accepted 2. 1 needs a choice.",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Show" }),
+        })
       )
     )
-    expect(toastMock.success).toHaveBeenCalledWith("Accepted 2.")
+  })
+
+  it("counts along while the server accepts", async () => {
+    list([change({ id: "n1", kind: "new", device: null, name: "fw-01" })])
+    const run = {
+      id: "r1",
+      state: "running",
+      waiting: "",
+      total: 40,
+      done: 12,
+      counts: { accepted: 12 },
+      detail: "",
+      cancelling: false,
+      started_by: "ann",
+      mine: false,
+      created_at: "2026-12-22T10:00:00Z",
+      started_at: null,
+      finished_at: null,
+      may_stop: false,
+    }
+    routes["/api/servicenow-connections/k1/accepting/"] = () => ({
+      run,
+      ids: ["n1"],
+    })
+    mountWithRouter(() => <ServiceNowReview id="k1" canChange />)
+    expect(
+      await screen.findByRole("button", { name: "Accepting 12 of 40…" })
+    ).toBeTruthy()
+    expect(await screen.findByText("Accepting…")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
 
   it("offers no selection without the right to change", async () => {

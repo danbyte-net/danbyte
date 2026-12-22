@@ -29,6 +29,7 @@ from . import servicenow_apply as apply_
 from . import servicenow_assets as assets_
 from . import servicenow_custom as custom
 from . import servicenow_runs as runs_
+from .accept_runs import SERVICENOW, AcceptingActions, going, hand_over
 from .models import (
     ServiceNowChange,
     ServiceNowConnection,
@@ -356,8 +357,10 @@ def save_setup(conn, config: ImportConfig, request=None) -> None:
     ServiceNowChange.objects.filter(connection=conn, ignored=False).delete()
 
 
-class ServiceNowImportActions:
+class ServiceNowImportActions(AcceptingActions):
     """Setup, preview and sync of one connection."""
+
+    accept_source = SERVICENOW
 
     @extend_schema(responses=OpenApiTypes.OBJECT, request=ImportSetupSerializer)
     @action(detail=True, methods=["get", "put"])
@@ -540,7 +543,8 @@ class ServiceNowImportActions:
         # A run asked for by hand does not wait: clearing the wait also lets a
         # scheduled job already in the queue run instead of skipping.
         ServiceNowConnection.objects.filter(pk=conn.pk).update(retry_at=None)
-        return Response({"queued": enqueue(conn.pk, full=True)}, status=202)
+        return Response({"queued": enqueue(conn.pk, full=True),
+                         "waits": going(conn.pk) is not None}, status=202)
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["get"])
@@ -918,7 +922,14 @@ class ServiceNowChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     @action(detail=False, methods=["post"], url_path="accept-selected")
     def accept_selected(self, request):
         """Accept up to 100 rows, each on its own. Rows that need a choice are
-        left alone and counted in ``needs_choice``."""
+        left alone and counted in ``needs_choice``.
+
+        With ``background`` up to 10,000 rows of one connection: more than 10
+        go to a background run (``202`` with ``run``), and ``409`` when the
+        connection has one already."""
+        handed = hand_over(request, SERVICENOW, self.get_queryset())
+        if handed is not None:
+            return handed
         tenant = self._tenant_or_403()
         out = {"accepted": 0, "needs_choice": 0, "failed": []}
         for change in self._selected(request):
@@ -932,6 +943,7 @@ class ServiceNowChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
             except apply_.Gone:
                 continue  # somebody else was quicker
             except apply_.Refused as exc:
+                ServiceNowChange.objects.filter(pk=change.pk).update(error=str(exc)[:500])
                 out["failed"].append(
                     {"id": str(change.pk), "name": change.name, "detail": str(exc)})
         return Response(out)
