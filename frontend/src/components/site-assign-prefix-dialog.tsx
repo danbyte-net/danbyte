@@ -18,7 +18,7 @@ import { PlanStaged, useSaveObject } from "@/lib/save-object"
 
 /**
  * Pull an *existing* prefix into a site (sets its `site`). Complements
- * "Add prefix range", which creates a brand-new one. Lists prefixes not
+ * "Add address space", which creates a brand-new one. Lists prefixes not
  * already in this site; picking one PATCHes `site_id`.
  */
 export function SiteAssignPrefixDialog({

@@ -78,6 +78,7 @@ import { IpDeleteDialog } from "@/components/ip-delete-dialog"
 import { IpPoolDialog } from "@/components/ip-pool-dialog"
 import { IpBulkBar } from "@/components/ip-bulk-bar"
 import { DataTable } from "@/components/data-table"
+import { isReserved } from "@/lib/address-map"
 import { useMe, objCan } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { VlanBadge } from "@/components/cells/vlan-badge"
@@ -145,7 +146,8 @@ function PrefixDetailBody({ prefix: p }: { prefix: Prefix }) {
   const canAddPrefix = canDo("prefix", "add")
   // Children only where the server would accept them: not under shared or
   // another site's space for a site-limited creator.
-  const canAddChild = canAddPrefix && objCan(p, "add_child", true)
+  const canAddChild =
+    canAddPrefix && !isReserved(p.status) && objCan(p, "add_child", true)
   const canDeletePrefix = objCan(p, "delete", canDo("prefix", "delete"))
   const canAddIp = canDo("ipaddress", "add")
   const [tab, setTab] = useUrlTab<

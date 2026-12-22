@@ -17,7 +17,7 @@ Every site on one page, worst risk first. Open **Sites** and switch from
 | **Devices**, **Racks** | Those installed. |
 | **Capacity** | Rack units used of all units in its installed racks. |
 | **Arriving** | Planned devices and parts, with the late ones marked. |
-| **Address space** | Its top-level prefix blocks - the first, then **+N** - how much of them is split into smaller prefixes, and each [prefix role](prefix-crud.md#prefix-roles)'s share as a pill (*IT /19*, *OT /19*). An address counts for its most specific labelled prefix, and each VRF is its own space. Opens the site's [address plan](prefix-crud.md#address-plan). |
+| **Address space** | Its top-level prefix blocks - the first, then **+N** - how much of them is split into smaller prefixes, and each [prefix role](prefix-crud.md#prefix-roles)'s share as a pill (*IT /19*, *OT /19*). An address counts for its most specific labelled prefix, and each VRF is its own space. [Reserved](prefix-crud.md#reserved-space) space is in neither figure; it has its own badge. Opens the site's [address plan](prefix-crud.md#address-plan); the map button opens its [site map](prefix-crud.md#site-map) over the page. |
 | **In stock** | Parts in the [stock pool](../dcim/stock.md). |
 | **Open alerts** | Firing alerts, less those [explained](monitoring.md) by a device that is down upstream. |
 | **Ending soon** | Support, warranty, hardware and OS dates within 90 days, as the [Lifecycle overview](lifecycle-overview.md) counts them. |
@@ -109,7 +109,7 @@ commas; a region includes its sub-regions.
 | `results[].capacity` | `used` and `total` units, `pct` |
 | `results[].arriving` | `devices`, `parts`, `late_devices`, `late_parts`, and `first_expected_on`, the earliest expected date among them or null. `devices` is null while no device status is marked planned |
 | `results[].coverage` | `known` of `total` installed devices |
-| `results[].address_space` | `first` block, `blocks`, `family`, `used_pct` (the share split into smaller prefixes), `roles` (`id`, `name`, `color`, `size` as prefix lengths) and `unlabelled`; null when you may view no prefix at the site |
+| `results[].address_space` | `first` block, `blocks`, `family`, `used_pct` (the share split into smaller prefixes), `roles` (`id`, `name`, `color`, `size` as prefix lengths), `reserved` (the size held for later, in no other figure) and `unlabelled`; null when you may view no prefix at the site |
 | `results[].linked` | The numbers whose list shows the same |
 | `vulnerabilities_enabled` | Vulnerability checking is on for the tenant |
 | `planned_devices_marked` | A status for devices is marked planned |

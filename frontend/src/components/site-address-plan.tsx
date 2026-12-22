@@ -57,7 +57,7 @@ type Row =
   | (SitePlanPrefixRow & { depth: 0 | 1; block: SitePlanBlock })
   | (SitePlanGapRow & { depth: 1; block: SitePlanBlock })
 
-interface AddTarget {
+export interface AddTarget {
   parent: SitePlanPrefixRow
   /** A gap row's space: the child goes inside it. */
   gap?: string
@@ -159,6 +159,9 @@ function BlockTable({
               <Badge variant="secondary" className="font-normal">
                 {r.vrf.name}
               </Badge>
+            )}
+            {r.reserved && r.status && (
+              <ColorBadge name={r.status.name} color={r.status.color} />
             )}
             {r.site && (
               <Badge variant="outline" className="font-normal">
@@ -435,7 +438,7 @@ export function childLengths(
   )
 }
 
-function AddChildDialog({
+export function AddChildDialog({
   target,
   siteId,
   onClose,
@@ -490,6 +493,7 @@ function AddChildDialog({
       qc.invalidateQueries({ queryKey: ["site-plan", siteId] })
       qc.invalidateQueries({ queryKey: ["site-prefixes", siteId] })
       qc.invalidateQueries({ queryKey: ["prefix-next-free"] })
+      qc.invalidateQueries({ queryKey: ["prefix-space-map"] })
       for (const queryKey of PREFIX_ROLE_KEYS)
         qc.invalidateQueries({ queryKey: [...queryKey] })
       onClose()

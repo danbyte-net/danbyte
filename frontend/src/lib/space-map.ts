@@ -1,4 +1,5 @@
-import type { SpaceMapCell } from "@/lib/api"
+import type { SpaceMapCell, SpaceMapLabel } from "@/lib/api"
+import { insideNote } from "@/lib/address-map"
 import { bigIntToIp, contains, parseCidr } from "@/lib/prefix-tree"
 
 // Behaviour of the prefix space map (components/space-map.tsx), kept free of
@@ -225,4 +226,59 @@ export function cellNote(cell: SpaceMapCell): string {
           : ""
       }${rangeNote(cell)}`
   }
+}
+
+/** The tooltip line of a cell under a label: what the labelled prefix holds
+ * when the cell is that prefix, else what takes this part of it. */
+export function labelNote(cell: SpaceMapCell, label: SpaceMapLabel): string {
+  if (cell.cidr === label.cidr) return insideNote(label)
+  const where = `In ${cell.overlap_with[0] ?? label.cidr}`
+  if (cell.taken) return cell.exact ? `Existing prefix in ${label.cidr}` : where
+  if (cell.inner_spans?.length) return `${where} · partly used`
+  return cell.ip_count
+    ? `${where} · ${cell.ip_count} IP${cell.ip_count === 1 ? "" : "s"}`
+    : `${where} · nothing in it yet`
+}
+
+export interface LabelBand {
+  id: string
+  /** Fractions of the root. */
+  start: number
+  end: number
+  /** How many labelled prefixes hold it: its line, from the top. */
+  depth: number
+}
+
+/** Where the labelled prefixes inside `root` sit, outermost first. */
+export function labelBands(
+  root: string,
+  labels: Readonly<Record<string, { cidr: string }>>
+): LabelBand[] {
+  const r = parsed(root)
+  if (!r) return []
+  const total = Number(r.end - r.start + 1n)
+  const rows = Object.entries(labels)
+    .flatMap(([id, l]) => {
+      const c = parsed(l.cidr)
+      return c && contains(r, c) ? [{ id, c }] : []
+    })
+    .sort((a, b) =>
+      a.c.start < b.c.start
+        ? -1
+        : a.c.start > b.c.start
+          ? 1
+          : a.c.prefixlen - b.c.prefixlen
+    )
+  const open: { end: bigint }[] = []
+  return rows.map(({ id, c }) => {
+    while (open.length && open[open.length - 1].end < c.start) open.pop()
+    const band = {
+      id,
+      start: Number(c.start - r.start) / total,
+      end: Number(c.end + 1n - r.start) / total,
+      depth: open.length,
+    }
+    open.push(c)
+    return band
+  })
 }

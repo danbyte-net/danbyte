@@ -7,14 +7,18 @@ taken, or deep-link to the child, when its free space is one zoom away.
 from __future__ import annotations
 
 import ipaddress
+from unittest import mock
 
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
-from api.models import VRF, IPAddress, IPRange, Prefix
+from api import views
+from api.models import VRF, IPAddress, IPRange, Prefix, PrefixRole, Site
 from api.test_utils import status_for
 from api.views import SPACE_MAP_MAX_SPANS, _build_space_map, _space_map_spans
-from auth_api.models import UserProfile
+from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
 
 net = ipaddress.ip_network
@@ -346,11 +350,11 @@ class ZoomContextTests(SpaceMapCase):
         self.assertIsNone(self._get(self.p18, within="10.196.238.128/26")["context"])
         self.assertEqual(
             self._get(self.p18, within="10.196.200.0/26")["context"],
-            {"id": str(self.p24.id), "cidr": "10.196.200.0/24"},
+            {"id": str(self.p24.id), "cidr": "10.196.200.0/24", "role": None},
         )
         self.assertEqual(
             self._get(self.p18, within="10.196.238.128/28")["context"],
-            {"id": str(self.p28.id), "cidr": "10.196.238.128/28"},
+            {"id": str(self.p28.id), "cidr": "10.196.238.128/28", "role": None},
         )
 
     def test_within_of_the_other_family_is_a_400(self):
@@ -479,3 +483,130 @@ class DeeperRowTests(SpaceMapCase):
         data = self._get(p48, deeper=5)
         self.assertEqual([r["prefixlen"] for r in data["rows"]][-2:], [60, 64])
         self.assertIsNone(data["more"])
+
+
+class LabelTests(SpaceMapCase):
+    """Cells carry the role of the most specific labelled prefix covering
+    them; what a hidden prefix takes stays plain."""
+
+    def setUp(self):
+        super().setUp()
+        self.site = Site.objects.create(tenant=self.tenant, name="A")
+        self.far = Site.objects.create(tenant=self.tenant, name="B")
+        self.it = PrefixRole.objects.create(tenant=self.tenant, name="IT", slug="it",
+                                            color="#2563eb")
+        self.mgmt = PrefixRole.objects.create(tenant=self.tenant, name="Management",
+                                              slug="m", color="#7c3aed")
+        self.hall = PrefixRole.objects.create(tenant=self.tenant, name="Hall", slug="hall",
+                                              color="#0d9488", owning_site=self.far)
+        self.root = self._mk("10.20.0.0/18")
+        self.net_it = self._label("10.20.0.0/19", self.it, description="Offices")
+        self.net_m = self._label("10.20.1.0/24", self.mgmt)
+        self.plain = self._mk("10.20.32.0/20")
+
+    def _label(self, cidr, role, site=None, **kw):
+        return Prefix.objects.create(tenant=self.tenant, cidr=cidr, role=role,
+                                     site=site or self.site, status=status_for(self.tenant), **kw)
+
+    def _reader(self):
+        Prefix.objects.filter(site=None).update(site=self.site)
+        u = User.objects.create_user("r", password="x")
+        UserProfile.objects.create(user=u).tenants.add(self.tenant)
+        g = ObjectPermission.objects.create(name="r", object_types=["prefix"], actions=["view"])
+        g.users.add(u)
+        g.tenants.set([self.tenant])
+        g.sites.set([self.site])
+        self.client.force_login(u)
+        self.client.post(f"/api/tenants/{self.tenant.id}/switch/")
+
+    def test_cells_carry_the_most_specific_label(self):
+        data = self._get(self.root)
+        it, m = str(self.net_it.pk), str(self.net_m.pk)
+        c19 = _cells(data["rows"], 19)
+        self.assertEqual((c19["10.20.0.0/19"]["label"], c19["10.20.0.0/19"]["taken"]),
+                         (it, True))
+        self.assertEqual(c19["10.20.0.0/19"]["role_spans"], [[1 / 32, 2 / 32, m]])
+        self.assertIsNone(c19["10.20.32.0/19"]["label"])
+        c24 = _cells(data["rows"], 24)
+        self.assertEqual((c24["10.20.1.0/24"]["label"], c24["10.20.1.0/24"]["taken"]), (m, True))
+        # Room inside IT: its label, not taken.
+        self.assertEqual((c24["10.20.2.0/24"]["label"], c24["10.20.2.0/24"]["taken"]),
+                         (it, False))
+        c20 = _cells(data["rows"], 20)
+        self.assertEqual(c20["10.20.0.0/20"]["inner_spans"], [[1 / 16, 2 / 16, 1.0]])
+        # Unlabelled and free cells are as before.
+        self.assertEqual((c20["10.20.32.0/20"]["state"], c20["10.20.32.0/20"]["label"]),
+                         ("full", None))
+        self.assertEqual((c20["10.20.48.0/20"]["state"], c20["10.20.48.0/20"]["label"]),
+                         ("free", None))
+        self.assertEqual(data["labels"][it], {
+            "cidr": "10.20.0.0/19", "description": "Offices", "prefixes": 1, "empty": False,
+            "role": {"id": str(self.it.pk), "name": "IT", "color": "#2563eb"}})
+        self.assertEqual((data["labels"][m]["prefixes"], data["labels"][m]["empty"]), (0, True))
+        self.assertEqual(data["labels_more"], 0)
+
+    def test_an_address_makes_a_label_not_empty(self):
+        IPAddress.objects.create(tenant=self.tenant, prefix=self.net_m, ip_address="10.20.1.9")
+        self.assertFalse(self._get(self.root)["labels"][str(self.net_m.pk)]["empty"])
+
+    def test_hidden_prefixes_are_unlabelled_and_uncounted(self):
+        hidden = self._label("10.20.2.0/24", self.hall, site=self.far, description="Secret")
+        # A role local to the far site on a prefix the reader may view shows.
+        self._reader()
+        data = self._get(self.root)
+        text = str(data)
+        for word in ("Secret", "Hall", str(hidden.pk)):
+            self.assertNotIn(word, text)
+        c = _cells(data["rows"], 24)["10.20.2.0/24"]
+        self.assertEqual((c["state"], c["label"], c["taken"]), ("full", None, False))
+        self.assertEqual(_cells(data["rows"], 25)["10.20.2.0/25"]["label"], None)
+        self.assertEqual(data["labels"][str(self.net_it.pk)]["prefixes"], 1)
+        # A label holding only a hidden prefix is not said to be empty.
+        self.net_m.delete()
+        got = self._get(self.root)["labels"][str(self.net_it.pk)]
+        self.assertEqual((got["prefixes"], got["empty"]), (0, False))
+
+    def test_the_zoomed_view_names_its_holders_role(self):
+        data = self._get(self.root, within="10.20.0.0/20")
+        self.assertEqual(data["context"]["role"]["name"], "IT")
+        self.assertEqual(list(data["labels"]), [str(self.net_m.pk)])
+
+    def test_deep_rows_carry_label_runs(self):
+        self._label("10.20.3.0/24", self.hall, site=self.far)
+        self._reader()
+        row = self._get(self.root, deeper=1)["rows"][-1]
+        self.assertEqual(row["prefixlen"], 27)
+        it, m = str(self.net_it.pk), str(self.net_m.pk)
+        self.assertEqual(row["role_runs"], [
+            [0, 7, it, False], [8, 15, m, False], [16, 23, it, False], [32, 255, it, False]])
+        self.assertNotIn("role_runs", self._get(self.plain, deeper=1)["rows"][-1])
+
+    def test_ipv6_and_another_vrf(self):
+        v = VRF.objects.create(tenant=self.tenant, name="V")
+        self._label("10.20.32.0/19", self.mgmt, vrf=v)
+        self.assertEqual(len(self._get(self.root)["labels"]), 2)
+        p = self._mk("2001:db8::/48")
+        six = self._label("2001:db8::/52", self.it)
+        data = self._get(p)
+        cells = _cells(data["rows"], 56)
+        self.assertEqual(cells["2001:db8::/56"]["label"], str(six.pk))
+        self.assertIsNone(cells["2001:db8:0:1000::/56"]["label"])
+
+    def test_labels_past_the_cap_are_counted(self):
+        for i in range(8):
+            self._label(f"10.20.40.{i * 4}/30", self.it)
+        with mock.patch.object(views, "SPACE_MAP_MAX_LABELS", 2):
+            data = self._get(self.plain, v4_max=21)
+        self.assertEqual(len(data["labels"]) + data["labels_more"], 8)
+
+    def test_same_queries_however_many_labels(self):
+        def measure():
+            with CaptureQueriesContext(connection) as ctx:
+                self._get(self.root)
+            return len(ctx)
+
+        measure()
+        few = measure()
+        for i in range(20):
+            self._label(f"10.20.48.{i * 4}/30", self.it)
+        self.assertEqual(measure(), few)

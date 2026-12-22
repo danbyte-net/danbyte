@@ -50,6 +50,43 @@ Hover any chip for what it is: `Free`, `Free · 2 IPs inside`,
 prefixes inside a partly used block), `Existing prefix`, or
 `In 10.196.200.0/24` (the prefix a used block sits in).
 
+## Labels
+
+A prefix with a [prefix role](prefix-crud.md#prefix-roles) shows on the map in
+the role's colour instead of rose, so a site's `/18` reads as IT, OT and Lab
+rather than *used*:
+
+- **Aligned** draws each labelled prefix once, as a band across the block it
+  is, with the role's name, CIDR and description where they fit. A label inside
+  another - Management inside IT - sits on the line below, over its own part.
+  The chips under a band carry its colour down.
+- **Grid** colours the chips, with the role's name in front of the address
+  where it fits.
+
+A chip in the role's full colour is taken: it is the labelled prefix, or a
+prefix inside it fills it. A **lighter** chip is room inside the labelled
+prefix, with a solid bar where something smaller sits. The most specific label
+counts. Free space outside every prefix stays green, and a prefix without a
+role stays rose.
+
+Hover a chip for its role, the prefix's description and what is in it -
+*Nothing in it yet*, or *3 prefixes inside*. The legend lists the roles on
+screen. On a deep row's strip the labelled stretches have the same colours, and
+the heading names the one you point at.
+
+Only prefixes you may view are labelled. What a hidden prefix takes stays plain
+rose, also inside a labelled prefix, and is not counted. The bands name the 256
+largest labelled prefixes and every one a chip refers to, and say how many more
+there are.
+
+The API sends them as `labels` on `GET /api/prefixes/<id>/space-map/`: each
+labelled prefix by id with its `cidr`, `role`, `description`, `prefixes` and
+`empty`. A cell has `label`, `taken`, `inner_spans` and `role_spans`; a deep row
+has `role_runs`.
+
+A site's whole address space, blocks in several places included, is on its
+[site map](prefix-crud.md#site-map).
+
 ## Clicking a chip
 
 A chip with one thing to do does it on click; a chip with several opens a
@@ -212,8 +249,8 @@ zooms keep their nibble steps the same way.
 - **Down to the host boundary.** IPv4 stops at `/31`; IPv6 at `/128`. A single
   IPv4 host (`/32`) isn't shown - that's what the
   [IPs tab](../dcim/ip-assignment.md) is for.
-- Only child prefixes you can view count. A prefix hidden from you by site
-  scope leaves its block looking free.
+- A prefix you may not view takes its block, unnamed - see
+  [Really free](#really-free).
 - IP ranges and IPs don't make a block used; they are marked on free and partly
   used chips (the amber strip, the stray-IP count).
 
@@ -223,7 +260,6 @@ The prefix list shows the same free space as rows between the real prefixes
 (**Show free space** in its sidebar), finds the next free block of a size,
 and plans several subnets at once - see
 [Prefixes → Free space in the list](prefix-crud.md#free-space-in-the-list)
-and [Plan subnets](prefix-crud.md#plan-subnets). Those work against every
-prefix in the VRF, so unlike this map they never offer a block a hidden
-prefix already takes. The planner's preview strip uses this map's free and
+and [Plan subnets](prefix-crud.md#plan-subnets). They follow the same rule as
+this map: a block a hidden prefix takes is never offered. The planner's preview strip uses this map's free and
 used colours.

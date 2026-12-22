@@ -677,6 +677,21 @@ answers `409` if the free space changed in between. The answer then has
 cause *Planned in &lt;parent&gt;*. Permissions are those of allocate, and a
 site-limited caller is refused (`403`) on the preview too.
 
+**A site's address space.** `POST /api/prefixes/site-space/`:
+
+```json
+{"site_id": "…", "space": "10.20.64.0 - 10.20.111.255", "vrf_id": null,
+ "status_id": "…", "role_id": "…", "description": "Hall 5", "dry_run": true}
+```
+
+`space` is a prefix or a from-to range, which becomes the fewest aligned
+prefixes; more than 32 is a `400`. `site_id` is required. It answers `cidrs`,
+`first`, `last`, `size` and `created`. `dry_run` defaults to `true`; `false`
+creates every prefix with the other fields, all or none, each through the
+normal create and logged with the cause *Added as address space*. It needs
+`add` on prefixes. A prefix that exists is a `400` on `space`; a site, or an
+overlap, outside a site-limited caller's sites is a `403`, on the preview too.
+
 ## Generating the schema offline
 
 To export the schema to a file (for client generation, diffing, or CI):
