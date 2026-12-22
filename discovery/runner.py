@@ -87,7 +87,8 @@ def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
     with transaction.atomic():
         # One open run per profile.
         type(profile).objects.select_for_update().filter(pk=profile.pk).first()
-        if InventoryRun.objects.filter(profile=profile, status__in=OPEN).exists():
+        if InventoryRun.objects.filter(
+                profile=profile, status__in=OPEN).exclude(kind="follow").exists():
             raise RunRefused("This profile is already running.")
         run = InventoryRun.objects.create(
             tenant=profile.tenant, profile=profile, trigger=trigger,
@@ -102,13 +103,13 @@ def start(profile, *, user=None, trigger="manual", accept_new_host_keys=False):
     return run
 
 
-def enqueue(run) -> None:
+def enqueue(run, *, timeout: int = JOB_TIMEOUT) -> None:
     from .models import InventoryRun
 
     try:
         import django_rq
 
-        django_rq.get_queue(QUEUE).enqueue(execute, str(run.pk), job_timeout=JOB_TIMEOUT)
+        django_rq.get_queue(QUEUE).enqueue(execute, str(run.pk), job_timeout=timeout)
     except Exception:  # noqa: BLE001 - Redis down: never run hosts inside a request
         log.warning("RQ unavailable; discovery run %s not started", run.pk)
         InventoryRun.objects.filter(pk=run.pk, status="queued").update(
@@ -309,12 +310,18 @@ SUMMARY_LABELS = {
     "unsupported": "unsupported",
     "failed": "failed",
     "no_advisory_source": "without an advisory source",
+    "outside": "outside the ranges",
+    "not_followed": "not followed",
+    "no_outpost": "behind an Outpost",
+    "limit": "over the limit",
 }
 
 
 def summary(counts: dict) -> str:
     """One line by reason: "61 without a credential, 3 unreachable"."""
     parts = []
+    if "step" in counts and counts.get("found"):
+        parts.append(f"{counts['found']} neighbours found")
     if "services" in counts:
         # A service scan.
         if counts.get("ok"):
@@ -340,11 +347,12 @@ def summary(counts: dict) -> str:
 
 
 def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
-            scanner=None) -> dict | None:
+            scanner=None, read_box=None) -> dict | None:
     """The RQ job. ``collect``/``observe``/``collect_winrm`` are injectable
     for tests (the defaults are :func:`danbyte_checks.inventory.collect`,
     ``observe_host_key`` and :func:`discovery.winrm.collect`); ``scanner``
-    for a service scan (``services.execute``)."""
+    for a service scan (``services.execute``); ``read_box`` for following
+    neighbours (``follow.read_box``)."""
     from danbyte_checks import inventory
 
     from . import winrm
@@ -365,7 +373,14 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
     profile = run.profile
     tenant = profile.tenant
     now = timezone.now()
-    InventoryRun.objects.filter(pk=run.pk).update(status="running", started_at=now)
+    # Not when it was cancelled just now.
+    if not InventoryRun.objects.filter(pk=run.pk, status="queued").update(
+            status="running", started_at=now, updated_at=now):
+        return None
+    if run.kind == "follow":
+        from . import follow
+
+        return follow.execute(run, profile, user=run.started_by, read=read_box)
     InventoryProfile.objects.filter(pk=profile.pk).update(last_run_at=now)
 
     user = run.started_by if run.trigger == "manual" else None
@@ -636,16 +651,18 @@ def _fetch_windows(keys: set[str]) -> None:
 
 
 def abandon_stale(now=None) -> int:
+    from . import follow
     from .models import DiscoveryWorkItem, InventoryRun
 
     now = now or timezone.now()
+    silent = follow.give_up_silent(now)
     # A run on Outposts whose items are still within their deadlines is
     # not stale: they expire on their own (``outposts.expire``).
     stale = InventoryRun.objects.filter(
         status__in=OPEN, created_at__lt=now - STALE_AFTER).exclude(
         work_items__status__in=("pending", "claimed"), work_items__deadline__gte=now)
     DiscoveryWorkItem.objects.filter(run__in=stale, status__in=OPEN).update(status="expired")
-    return stale.update(
+    return silent + stale.update(
         status="failed", finished_at=now, errors=["The run did not finish; given up."])
 
 
@@ -662,7 +679,8 @@ def dispatch(now=None) -> dict:
     tenants = active_tenant_ids()
     if not tenants:
         return out
-    busy = set(InventoryRun.objects.filter(status__in=OPEN).values_list("profile_id", flat=True))
+    busy = set(InventoryRun.objects.filter(status__in=OPEN).exclude(kind="follow")
+               .values_list("profile_id", flat=True))
     for profile in InventoryProfile.objects.filter(
             tenant_id__in=tenants, enabled=True, authorised_at__isnull=False,
             interval_hours__gt=0).select_related("tenant"):

@@ -361,15 +361,70 @@ def record_neighbors(state, result: dict, now=None) -> int:
     meta = result.get("neighbors_meta")
     complete = isinstance(meta, dict) and meta.get("complete") is True
     with transaction.atomic():
-        return _store(state.tenant, owner, seen, complete, now)
+        rows = _store(state.tenant, owner, seen, complete, now)
+    rehome(state.tenant)
+    return len(rows)
 
 
-def _store(tenant, owner, seen, complete, now) -> int:
+#: What one box may add to the list while following neighbours: it is
+#: whatever answered, and its table is only its word.
+MAX_FOLLOWED_ROWS = 512
+
+
+def record_followed(found_on: NetworkNeighbor, result: dict, skip, now=None) -> list:
+    """The rows for what the unknown box ``found_on`` reports, read while
+    following neighbours. Those that are a documented device, or for which
+    ``skip(facts)`` says so (a box the run has read already: the same link
+    seen from its other end), are left out."""
+    now = now or timezone.now()
+    read = [Facts.of(r) for r in result.get("neighbors") or [] if isinstance(r, dict)]
+    matcher = Matcher(found_on.tenant, read)
+    seen: dict[tuple, tuple] = {}
+    for row in result.get("neighbors") or []:
+        if not isinstance(row, dict) or len(seen) >= MAX_FOLLOWED_ROWS:
+            continue
+        facts = Facts.of(row)
+        if not facts.key or skip(facts) or matcher.match(facts).device_id:
+            continue
+        local = str(row.get("local_port") or "").strip()[:100]
+        key = f"{found_on.pk.hex[:12]}/{port_key_of({'name': local}) or '?'}"
+        seen[(key, facts.key)] = (facts, None, local)
+    meta = result.get("neighbors_meta")
+    complete = isinstance(meta, dict) and meta.get("complete") is True
+    with transaction.atomic():
+        return _store(found_on.tenant, found_on.polled_device, seen, complete, now,
+                      seen_by=found_on)
+
+
+def rehome(tenant) -> int:
+    """A box found by following is a device now: what it reported belongs to
+    that device, on its own ports."""
+    rows = list(NetworkNeighbor.objects.filter(
+        tenant=tenant, seen_by__matched_device__isnull=False
+    ).select_related("seen_by__matched_device")[:5000])
+    for r in rows:
+        device = r.seen_by.matched_device
+        owner = stack_of(device)[0]
+        key = r.port_key.split("/", 1)[-1]
+        if NetworkNeighbor.objects.filter(
+            polled_device=owner, port_key=key, remote_key=r.remote_key
+        ).exists():
+            r.delete()  # its own poll has reported it since
+            continue
+        port = find_port(Device.objects.filter(pk=device.pk), device.pk, r.port_name)
+        NetworkNeighbor.objects.filter(pk=r.pk).update(
+            seen_by=None, polled_device=owner, device=device, interface=port, port_key=key)
+    return len(rows)
+
+
+def _store(tenant, owner, seen, complete, now, seen_by=None) -> list:
+    """The rows of what ``owner`` reports, or of what the unknown box
+    ``seen_by`` does."""
     from .mac_tables import _advisory_lock, _lock_key
 
     # A stack's members may be polled at the same moment by an Outpost.
     _advisory_lock(_lock_key("neighbors", owner.pk))
-    rows = list(NetworkNeighbor.objects.filter(polled_device=owner))
+    rows = list(NetworkNeighbor.objects.filter(polled_device=owner, seen_by=seen_by))
     by_key = {(r.port_key, r.remote_key): r for r in rows}
     by_port: dict = defaultdict(list)
     for r in rows:
@@ -380,13 +435,15 @@ def _store(tenant, owner, seen, complete, now) -> int:
         row = by_key.get((port_key, remote_key)) or _same_box(
             by_port[port_key], facts, {k[1] for k in seen if k[0] == port_key})
         if row is None or row.pk in kept:
-            row = NetworkNeighbor(tenant=tenant, polled_device=owner, first_seen=now)
+            row = NetworkNeighbor(
+                tenant=tenant, polled_device=owner, seen_by=seen_by, first_seen=now)
             fresh.append(row)
         else:
             changed.append(row)
         kept.add(row.pk)
         row.port_key, row.remote_key = port_key, remote_key
-        row.device_id = port.member_id if port else owner.pk
+        row.device_id = port.member_id if port else (
+            seen_by.device_id if seen_by is not None else owner.pk)
         row.interface_id = port.interface_id if port else None
         row.port_name = (port.name if port else "") or local
         for f in ("name", "mac", "chassis_id", "remote_port", "remote_port_id", "addresses",
@@ -413,14 +470,17 @@ def _store(tenant, owner, seen, complete, now) -> int:
         r.pk for r in rows if r.pk not in kept and r.gone_at is None
         and (complete or r.last_seen < now - GONE_AFTER)
     ]
-    if left:
+    while left:
         NetworkNeighbor.objects.filter(pk__in=left).update(gone_at=now)
-    if owner.virtual_chassis_id:
+        # What was only known through a box that is gone goes with it.
+        left = list(NetworkNeighbor.objects.filter(
+            seen_by__in=left, gone_at__isnull=True).values_list("pk", flat=True))
+    if owner.virtual_chassis_id and seen_by is None:
         # What a member reported before the stack had this owner.
         NetworkNeighbor.objects.filter(
             polled_device__virtual_chassis_id=owner.virtual_chassis_id, gone_at__isnull=True,
         ).exclude(polled_device=owner).update(gone_at=now)
-    return len(kept)
+    return [*changed, *fresh]
 
 
 _WRITTEN = [
@@ -475,6 +535,7 @@ def rematch(tenant, rows=None) -> int:
     if changed:
         NetworkNeighbor.objects.bulk_update(
             changed, ["matched_device", "matched_by", "candidates"], batch_size=500)
+        rehome(tenant)
     return len(changed)
 
 
@@ -493,7 +554,7 @@ def describe(state, user) -> list[dict]:
     kept: dict = {}
     if state.device_id:
         for r in NetworkNeighbor.objects.filter(
-            tenant=tenant, polled_device=stack_of(state.device)[0]
+            tenant=tenant, polled_device=stack_of(state.device)[0], seen_by__isnull=True
         ).only("id", "remote_key", "port_name", "matched_device", "matched_by", "ignored"):
             kept[(r.remote_key, _norm(r.port_name))] = r
             kept.setdefault((r.remote_key, None), r)

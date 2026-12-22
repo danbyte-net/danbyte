@@ -29,6 +29,7 @@ export function NeighborConnectionSection({
   canCable,
   errors,
 }: {
+  /** The switch, or the unknown box, that reports it. */
   switchName: string
   prefill: NeighborPrefill
   value: NeighborConnection
@@ -58,7 +59,11 @@ export function NeighborConnectionSection({
           onChange={() => {}}
           disabled
           mono
-          hint={prefill.local_port.exists ? undefined : "Will be added"}
+          hint={
+            prefill.local_port.exists || !prefill.cable
+              ? undefined
+              : "Will be added"
+          }
         />
       </div>
       <FormCheckbox

@@ -13,6 +13,8 @@ from auth_api import rbac
 from .models import NetworkNeighbor
 from .neighbors import find_port
 
+NOT_YET = "The switch it is on is not documented yet."
+
 # ─── what the form starts from ───────────────────────────────────────────────
 
 
@@ -21,8 +23,10 @@ def prefill(row: NetworkNeighbor, tenant, user) -> dict:
     checked again when it is saved."""
     from integrations.servicenow_fields import TypeIndex
 
-    port = local_port(row)
+    port = None if row.seen_by_id else local_port(row)
     held = cable_in(port)
+    cable_note = f"{port.name} already has a cable." if held is not None else (
+        NOT_YET if row.seen_by_id else "")
     address, note = _address_hint(tenant, user, [str(a) for a in row.addresses or []])
     name = "" if _ip(row.name) else row.name
     return {
@@ -35,8 +39,8 @@ def prefill(row: NetworkNeighbor, tenant, user) -> dict:
         "local_port": {"name": port.name if port else row.port_name, "exists": port is not None},
         "port": row.remote_port_id or row.remote_port,
         # A port takes one cable, so there is none to add on a used one.
-        "cable": held is None,
-        "cable_note": f"{port.name} already has a cable." if held is not None else "",
+        "cable": held is None and not row.seen_by_id,
+        "cable_note": cable_note,
     }
 
 
@@ -126,9 +130,12 @@ def add_device(request, row: NetworkNeighbor, tenant) -> dict:
         raise ValidationError({"connection": "Expected an object."})
     address = str(wanted.get("address") or "").strip()
     port_name = str(wanted.get("port") or "").strip()
-    cable = wanted.get("cable", True)
+    cable = wanted.get("cable", not row.seen_by_id)
     if not isinstance(cable, bool):
         raise ValidationError({"cable": "true or false."})
+    if cable and row.seen_by_id:
+        raise ValidationError({"cable": (
+            f"{NOT_YET} Add that first, or leave the cable out.")})
     if address and not _ip(address):
         raise ValidationError({"address": "Not an IP address."})
     if len(port_name) > Interface._meta.get_field("name").max_length:
@@ -140,7 +147,7 @@ def add_device(request, row: NetworkNeighbor, tenant) -> dict:
     if address:
         _give_address(user, tenant, device, _ip(address))
         data["primary_ip"] = {"id": str(device.primary_ip_id), "ip_address": _ip(address)}
-    local = local_port(row)
+    local = None if row.seen_by_id else local_port(row)
     if cable and local is None:
         local = _new_port(user, tenant, row.device, row.port_name, "", "port")
     if port_name:

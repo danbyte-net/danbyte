@@ -153,6 +153,10 @@ A run reads at most 4,096 hosts or addresses; the rest are not contacted and
 the run says so. On a profile that runs on Outposts, the Outpost rows come
 after these ([On an Outpost](discovery-outposts.md#what-a-host-row-says)).
 
+[Following neighbours](neighbours.md#follow) rides on a profile and applies
+the same rules to addresses that switches announce. Its own results are
+*Outside the ranges*, *Not followed* and *Over the limit*.
+
 ### Do not scan
 
 A device, VM, IP address or prefix can be marked exempt from discovery:

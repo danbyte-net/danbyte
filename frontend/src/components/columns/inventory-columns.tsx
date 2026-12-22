@@ -236,12 +236,19 @@ export function buildInventoryProfileColumns(
   return cols
 }
 
+const RUN_KIND_LABELS: Record<InventoryRun["kind"], string> = {
+  inventory: "Package inventory",
+  service_scan: "Service scan",
+  follow: "Follow neighbours",
+}
+
 function count(r: InventoryRun, k: string): number {
   return r.counts[k] ?? 0
 }
 
 export type InventoryRunColumnId =
   | "run"
+  | "kind"
   | "profile"
   | "trigger"
   | "hosts"
@@ -296,6 +303,18 @@ export function buildInventoryRunColumns(
         </Link>
       ),
       meta: { label: "Profile" },
+    },
+    {
+      id: "kind",
+      accessorFn: (r) => RUN_KIND_LABELS[r.kind],
+      header: "Kind",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="text-sm whitespace-nowrap">
+          {RUN_KIND_LABELS[row.original.kind]}
+        </span>
+      ),
+      meta: { label: "Kind" },
     },
     {
       id: "trigger",
@@ -420,29 +439,39 @@ const statusFacet = <T extends { status: string }>() => ({
 })
 
 export function buildInventoryHostResultColumns(
-  opts: { scan?: boolean } = {}
+  opts: { scan?: boolean; follow?: boolean } = {}
 ): ColumnDef<InventoryHostResult, unknown>[] {
   // A service scan logs in nowhere: no credential, transport or packages;
   // its rows count open ports instead.
   const drop = new Set(
-    opts.scan
-      ? ["credential", "transport", "packages", "changes"]
-      : ["services"]
+    opts.follow
+      ? ["credential", "transport", "packages", "changes", "services", "engine"]
+      : opts.scan
+        ? ["credential", "transport", "packages", "changes", "step"]
+        : ["services", "step"]
   )
   const cols: ColumnDef<InventoryHostResult, unknown>[] = [
     {
       id: "host",
-      accessorFn: (h) => h.device?.name ?? h.virtual_machine?.name ?? "",
-      header: ({ column }) => <SortHeader column={column} label="Host" />,
-      cell: ({ row }) => (
-        <HostLink
-          device={row.original.device}
-          vm={row.original.virtual_machine}
-          tab={
-            !opts.scan && row.original.status === "ok" ? "packages" : undefined
-          }
-        />
+      accessorFn: (h) =>
+        h.device?.name ?? h.virtual_machine?.name ?? h.name ?? "",
+      header: ({ column }) => (
+        <SortHeader column={column} label={opts.follow ? "Device" : "Host"} />
       ),
+      cell: ({ row }) =>
+        opts.follow && !row.original.device ? (
+          <span className="font-medium">{row.original.name}</span>
+        ) : (
+          <HostLink
+            device={row.original.device}
+            vm={row.original.virtual_machine}
+            tab={
+              !opts.scan && !opts.follow && row.original.status === "ok"
+                ? "packages"
+                : undefined
+            }
+          />
+        ),
       meta: { label: "Host" },
     },
     {
@@ -472,6 +501,13 @@ export function buildInventoryHostResultColumns(
         </span>
       ),
       meta: { label: "Result", facet: statusFacet<InventoryHostResult>() },
+    },
+    {
+      id: "step",
+      accessorFn: (h) => h.step ?? 0,
+      header: ({ column }) => <SortHeader column={column} label="Step" />,
+      cell: ({ row }) => <span className="num">{row.original.step ?? 0}</span>,
+      meta: { label: "Step" },
     },
     {
       id: "engine",

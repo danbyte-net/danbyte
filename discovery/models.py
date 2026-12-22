@@ -34,10 +34,15 @@ RUN_STATUSES = [
     #: Every host was left alone before a login (no credential, no accepted
     #: host key, exempt, …): nothing failed, nothing was read.
     ("nothing_read", "Nothing read"),
+    ("cancelled", "Cancelled"),
 ]
 RUN_TRIGGERS = [("manual", "Run now"), ("schedule", "Schedule")]
 #: What a profile does: read packages over SSH/WinRM, or scan TCP ports.
 PROFILE_KINDS = [("inventory", "Package inventory"), ("service_scan", "Service scan")]
+#: A run can also follow neighbours (``discovery.follow``): started by hand
+#: from a device or a prefix, into the ranges a profile was authorised for.
+FOLLOW = "follow"
+RUN_KINDS = [*PROFILE_KINDS, (FOLLOW, "Follow neighbours")]
 #: Service-scan connections per second, per profile; the deployment cap
 #: ``DANBYTE_DISCOVERY_SCAN_MAX_RATE`` is the ceiling.
 SCAN_RATE_DEFAULT = 20
@@ -64,6 +69,10 @@ HOST_STATUSES = [
     ("no_outpost", "No Outpost"),
     ("outpost_offline", "Outpost offline"),
     ("outpost_unsupported", "Outpost cannot run it"),
+    # Following neighbours.
+    ("outside", "Outside the ranges"),
+    ("not_followed", "Not followed"),
+    ("limit", "Over the limit"),
 ]
 #: Host results that say an Outpost was the reason, not the host.
 OUTPOST_STATUSES = ("no_outpost", "outpost_offline", "outpost_unsupported")
@@ -235,9 +244,11 @@ class InventoryRun(TimestampedModel):
                                 related_name="runs")
     trigger = models.CharField(max_length=10, choices=RUN_TRIGGERS, default="manual",
                                db_default="manual")
-    #: The profile's kind when the run was queued.
-    kind = models.CharField(max_length=16, choices=PROFILE_KINDS, default="inventory",
+    #: The profile's kind when the run was queued, or ``follow``.
+    kind = models.CharField(max_length=16, choices=RUN_KINDS, default="inventory",
                             db_default="inventory")
+    #: ``follow``: ``{devices: [id], prefix: id | null, steps, limit}``.
+    options = models.JSONField(default=dict, blank=True, db_default={})
     started_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="+")
@@ -286,6 +297,13 @@ class InventoryHostResult(models.Model):
     #: Service scan: the address scanned (an address need not have a host).
     ip_address = models.ForeignKey("api.IPAddress", on_delete=models.CASCADE, null=True,
                                    blank=True, related_name="+")
+    #: ``follow``: the documented device the way to this one started from,
+    #: which decides who may see a row that is no device yet, what the
+    #: neighbour is called, and how many steps away it is.
+    found_from = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True,
+                                   blank=True, related_name="+")
+    name = models.CharField(max_length=255, blank=True, default="", db_default="")
+    step = models.PositiveSmallIntegerField(null=True, blank=True)
     address = models.CharField(max_length=64, blank=True, default="", db_default="")
     status = models.CharField(max_length=20, choices=HOST_STATUSES)
     #: Which transport read it; blank when nothing was contacted.
@@ -321,7 +339,9 @@ class InventoryHostResult(models.Model):
                 condition=(models.Q(device__isnull=False, virtual_machine__isnull=True)
                            | models.Q(device__isnull=True, virtual_machine__isnull=False)
                            | models.Q(device__isnull=True, virtual_machine__isnull=True,
-                                      ip_address__isnull=False)),
+                                      ip_address__isnull=False)
+                           | models.Q(device__isnull=True, virtual_machine__isnull=True,
+                                      found_from__isnull=False)),
                 name="disc_hostresult_one_host"),
         ]
 

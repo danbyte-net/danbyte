@@ -1104,7 +1104,7 @@ export function DeviceForm({
           {ipSection}
           {neighbor && connection && (
             <NeighborConnectionSection
-              switchName={neighbor.device.name}
+              switchName={neighbor.seen_by?.label ?? neighbor.device.name}
               prefill={neighbor.prefill}
               value={connection}
               onChange={setConnection}

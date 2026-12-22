@@ -27,9 +27,21 @@ export function buildNeighborColumns({
   const cols: ColumnDef<Neighbor>[] = [
     {
       id: "device",
-      accessorFn: (n) => n.device.name,
+      accessorFn: (n) => n.seen_by?.label ?? n.device.name,
       header: "Device",
-      cell: ({ row }) => <DeviceCell device={row.original.device} />,
+      cell: ({ row: { original: n } }) =>
+        n.seen_by ? (
+          <span className="flex flex-col">
+            <TruncatedText className="max-w-48">
+              {n.seen_by.label}
+            </TruncatedText>
+            <span className="text-xs whitespace-nowrap text-muted-foreground">
+              from <DeviceCell device={n.device} />
+            </span>
+          </span>
+        ) : (
+          <DeviceCell device={n.device} />
+        ),
     },
     {
       id: "port",
