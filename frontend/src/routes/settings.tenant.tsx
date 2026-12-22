@@ -21,6 +21,7 @@ import {
   SettingsHeader,
 } from "@/components/settings/settings-card"
 import { QueryError } from "@/components/query-error"
+import { WriteModeCard } from "@/components/settings/write-mode-card"
 import { ReportCoverCard } from "@/components/settings/report-cover-card"
 import { VulnerabilityPolicyCard } from "@/components/vulnerabilities/policy-card"
 import { Loading } from "@/components/loading"
@@ -309,6 +310,14 @@ function TenantGeneralPage() {
           info="Nobody approves a set they changed something in. Give the approve action on change sets to the people who should review."
         />
       </SettingsCard>
+
+      <WriteModeCard
+        form={form}
+        server={server}
+        onChange={set}
+        onSave={(patch) => save.mutate(patch)}
+        saving={save.isPending}
+      />
 
       <SettingsCard
         title="Rack capacity"

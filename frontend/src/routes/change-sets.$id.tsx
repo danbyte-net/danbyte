@@ -20,6 +20,7 @@ import { useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
+import { proposerText } from "@/components/write-mode"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
@@ -813,7 +814,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   <TimeCell iso={set.merged_at} />
                 </>
               ) : (
-                <>By {set.created_by_username ?? "somebody"}</>
+                <>
+                  {set.proposer
+                    ? `Proposed by ${proposerText(set.proposer)}, for `
+                    : "By "}
+                  {set.created_by_username ?? "somebody"}
+                </>
               )}
               {open && set.approved_at ? (
                 <>

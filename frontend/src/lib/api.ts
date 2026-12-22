@@ -12561,6 +12561,10 @@ export interface TenantSettings {
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
   change_sets_need_approval?: boolean
+  /** The most a token, a script and an assistant may do in this tenant. */
+  max_token_mode?: WriteMode
+  max_script_mode?: WriteMode
+  max_agent_mode?: WriteMode
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -13079,6 +13083,8 @@ export interface ChangeSet {
   reviewed_at: string | null
   created_by: number | null
   created_by_username: string | null
+  /** What proposed it, when that was not a person. */
+  proposer: { kind: "token" | "script" | "assistant"; name: string } | null
   submitted_at: string | null
   submitted_by_username: string | null
   approved_at: string | null
@@ -14790,13 +14796,17 @@ export function ioImport(
 }
 
 // ─── API tokens (runner auth) ──────────────────────────────────────────
+/** What an API token, a script or an assistant may write. */
+export type WriteMode = "full" | "propose" | "read"
+
 export interface ApiToken {
   id: string
   name: string
   tenant: { id: string; name: string }
   prefix: string
-  /** `read` tokens are refused for every unsafe method. */
-  scope: "full" | "read"
+  scope: WriteMode
+  /** What it may do now: `scope`, or less when the tenant allows less. */
+  mode: WriteMode
   /** `run` tokens are platform-minted and never listed here. */
   kind: "user" | "run"
   last_used_at: string | null
@@ -18234,7 +18244,7 @@ export interface Script {
   language: ScriptLanguage
   source: string
   params_schema: ScriptParam[]
-  token_scope: "full" | "read"
+  token_scope: WriteMode
   timeout_seconds: number
   trusted: boolean
   run_as: "caller" | "owner"
@@ -18293,6 +18303,8 @@ export interface ScriptRun {
 export interface ScriptRunDetail extends ScriptRun {
   log: string
   source: string
+  /** What it proposed, when it only proposes. */
+  change_set: { id: string; name: string } | null
 }
 
 // ─── Agent access (MCP) (/api/agent/) ────────────────────────────────────────
@@ -18302,6 +18314,7 @@ export interface AgentSettings {
   max_rows: number
   log_retention_days: number
   enabled: boolean
+  mode: WriteMode
   writes_enabled: boolean
   known_types: string[]
 }
