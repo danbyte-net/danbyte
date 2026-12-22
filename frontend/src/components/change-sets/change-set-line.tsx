@@ -142,7 +142,7 @@ export function ChangeSetLine() {
             This page can’t save to {name}. Leave the set to make changes here.
           </>
         ) : (
-          <>Collecting changes in {name}</>
+          <>Not live yet: your changes are saved in {name}</>
         )}
       </span>
       {n !== null && (

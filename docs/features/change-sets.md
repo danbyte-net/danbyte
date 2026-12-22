@@ -25,7 +25,7 @@ The change set button in the top bar lists the open sets, and **New change
 set** starts one. They are also under **Organization → Work → Change sets**.
 
 While you work in a set, an amber line under the top bar names it:
-*Collecting changes in Office Utrecht*, with the number of changes, **Review**
+*Not live yet: your changes are saved in Office Utrecht*, with the number of changes, **Review**
 and **Leave**. It belongs to that browser tab. Another tab stays live until
 you choose a set there too.
 
