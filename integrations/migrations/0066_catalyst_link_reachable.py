@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('integrations', '0064_webhook_on_import'),
+        ('integrations', '0065_datalix_source'),
     ]
 
     operations = [
