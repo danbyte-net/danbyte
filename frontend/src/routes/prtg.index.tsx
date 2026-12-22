@@ -643,7 +643,12 @@ function ConnectionCards({
       ? [
           {
             label: "Last error",
-            value: <Badge variant="destructive">{conn.last_error}</Badge>,
+            value: (
+              // A sentence, not a status: it wraps where a badge is cut off.
+              <span className="break-words whitespace-normal text-destructive">
+                {conn.last_error}
+              </span>
+            ),
           },
         ]
       : []),
