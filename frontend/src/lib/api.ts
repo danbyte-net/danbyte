@@ -896,7 +896,12 @@ export interface SpaceMapCell {
   taken?: boolean
   /** In a prefix, with nothing in it: a prefix can be made here. */
   room?: boolean
-  /** Under a label with room: where smaller prefixes sit. */
+  /** No prefix can go here: held for later, or taken by one the reader may
+   * not view. */
+  closed?: "reserved" | "hidden" | null
+  /** An existing prefix without a role: its description. */
+  name?: string
+  /** In a prefix: where smaller prefixes sit. */
   inner_spans?: SpaceMapSpan[]
   /** The labelled prefixes inside the cell, larger first. */
   role_spans?: SpaceMapRoleSpan[]
@@ -929,8 +934,8 @@ export interface SpaceMapRow {
   count: number
   free_count: number
   partial_count: number
-  /** Cells inside a prefix with nothing in them. */
-  room_count?: number
+  /** Cells a prefix can be made in, in a prefix or outside every one. */
+  available_count?: number
   dirty_count: number
   /** Cells an IP range reaches. */
   ranged_count: number
@@ -939,6 +944,8 @@ export interface SpaceMapRow {
   /** A row past the +8 window (`?deeper=`): runs of cells sharing a state,
    * as cell indexes, instead of thousands of cells. */
   runs?: SpaceMapRun[]
+  /** What takes the cells of such a row; every other cell is available. */
+  filled?: SpaceMapFilled[]
   /** The labelled stretches of such a row. */
   role_runs?: SpaceMapRoleRun[]
 }
@@ -950,6 +957,15 @@ export type SpaceMapRoleRun = [
   last: number,
   role: string,
   taken: boolean,
+]
+
+/** Cells `first`-`last` of a deep row that a prefix takes, with its role, or
+ * that are closed; see `SpaceMapCell.closed`. */
+export type SpaceMapFilled = [
+  first: number,
+  last: number,
+  role: string | null,
+  closed: "reserved" | "hidden" | null,
 ]
 
 /** Cells `first`-`last` of a deep row; `prefix` is the outermost child

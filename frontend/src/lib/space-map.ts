@@ -145,15 +145,33 @@ export function cellPrefix(cell: SpaceMapCell): SpaceMapPrefixRef | null {
 }
 
 /**
+ * What a cell is. One rule for the whole map, with or without roles:
+ *
+ * - available: a prefix can be made here, in free space or in an empty part
+ *   of a prefix.
+ * - prefix: the cell is a prefix.
+ * - partly: smaller prefixes sit in it.
+ * - reserved: held for later. unavailable: a prefix the reader may not view.
+ */
+export type SpaceMapCellKind =
+  "available" | "prefix" | "partly" | "reserved" | "unavailable"
+
+export function cellKind(cell: SpaceMapCell): SpaceMapCellKind {
+  if (cell.closed === "hidden") return "unavailable"
+  if (cell.closed === "reserved") return "reserved"
+  if (cell.exact) return "prefix"
+  return cell.state === "free" || cell.room ? "available" : "partly"
+}
+
+/**
  * What a cell offers, in menu order. A cell with a single action runs it on
  * click; a cell with several opens a menu.
  *
- * - free: zoom in, new child prefix, register an IP (the last two only when
- *   the user may add them).
- * - partly used: zoom in - its free space is one level down. Only a block
- *   too small to zoom falls back to opening the child inside it.
- * - full: open the prefix it is (or sits in), then zoom in to carve up that
- *   prefix's own space. An empty part of a prefix offers a new one first.
+ * - available: a new prefix, an IP, the prefix it is in, zoom in.
+ * - prefix: open it, zoom in.
+ * - reserved space: the same without a new prefix.
+ * - partly used: zoom in - its room is one level down. In a prefix, open
+ *   that one too.
  */
 export function cellActions(
   cell: SpaceMapCell,
@@ -167,26 +185,18 @@ export function cellActions(
     : []
   const prefix = cellPrefix(cell)
   const open: SpaceMapAction[] = prefix ? [{ kind: "open", prefix }] : []
-  switch (cell.state) {
-    case "partial":
-      return zoom.length ? zoom : open
-    case "full":
-      return [
-        ...(cell.room && allowPrefix
-          ? [{ kind: "new-prefix" as const, cidr: cell.cidr }]
-          : []),
-        ...open,
-        ...zoom,
-      ]
-    default:
-      return [
-        ...zoom,
-        ...(allowPrefix
-          ? [{ kind: "new-prefix" as const, cidr: cell.cidr }]
-          : []),
-        ...(allowIp ? [{ kind: "new-ip" as const, cidr: cell.cidr }] : []),
-      ]
-  }
+  if (cell.state === "partial") return zoom.length ? zoom : open
+  const kind = cellKind(cell)
+  if (kind !== "available" && (kind !== "reserved" || cell.exact))
+    return [...open, ...zoom]
+  return [
+    ...(allowPrefix && kind === "available"
+      ? [{ kind: "new-prefix" as const, cidr: cell.cidr }]
+      : []),
+    ...(allowIp ? [{ kind: "new-ip" as const, cidr: cell.cidr }] : []),
+    ...open,
+    ...zoom,
+  ]
 }
 
 /** Share of a block in use, as a short percentage ("25%", "<1%"). */
@@ -206,35 +216,6 @@ function rangeNote(cell: SpaceMapCell): string {
   return ` · ${n} ranges`
 }
 
-/** The tooltip line under a cell's CIDR. */
-export function cellNote(cell: SpaceMapCell): string {
-  const more =
-    cell.overlap_count > cell.overlap_with.length
-      ? ` +${cell.overlap_count - cell.overlap_with.length}`
-      : ""
-  switch (cell.state) {
-    case "partial":
-      // A prefix the reader may not view takes space unnamed.
-      return `${formatUsed(cell.used_fraction)} used${
-        cell.overlap_with.length
-          ? ` · ${cell.overlap_with.join(", ")}${more}`
-          : ""
-      }${rangeNote(cell)}`
-    case "full":
-      return cell.exact
-        ? "Existing prefix"
-        : `In ${cell.overlap_with[0] ?? "a prefix"}${
-            cell.room ? " · nothing in it yet" : ""
-          }`
-    default:
-      return `Free${
-        cell.dirty
-          ? ` · ${cell.ip_count} IP${cell.ip_count === 1 ? "" : "s"} inside`
-          : ""
-      }${rangeNote(cell)}`
-  }
-}
-
 /** What a labelled prefix holds. */
 export function insideNote(p: { prefixes: number; empty: boolean }): string {
   if (p.empty) return "Nothing in it yet"
@@ -243,16 +224,38 @@ export function insideNote(p: { prefixes: number; empty: boolean }): string {
   return "In use"
 }
 
-/** The tooltip line of a cell under a label: what the labelled prefix holds
- * when the cell is that prefix, else what takes this part of it. */
-export function labelNote(cell: SpaceMapCell, label: SpaceMapLabel): string {
-  if (cell.cidr === label.cidr) return insideNote(label)
-  const where = `In ${cell.overlap_with[0] ?? label.cidr}`
-  if (cell.taken) return cell.exact ? `Existing prefix in ${label.cidr}` : where
-  if (cell.inner_spans?.length) return `${where} · partly used`
-  return cell.ip_count
-    ? `${where} · ${cell.ip_count} IP${cell.ip_count === 1 ? "" : "s"}`
-    : `${where} · nothing in it yet`
+/** The tooltip line under a cell's CIDR. `label` is the labelled prefix the
+ * cell is or sits in. */
+export function cellNote(cell: SpaceMapCell, label?: SpaceMapLabel): string {
+  const holder = cell.exact ? undefined : cell.overlap_with[0]
+  const inside = holder ? ` in ${holder}` : ""
+  switch (cellKind(cell)) {
+    case "unavailable":
+      return "Unavailable"
+    case "reserved":
+      return `Reserved${inside}`
+    case "prefix":
+      return label?.cidr === cell.cidr ? insideNote(label) : "Prefix"
+    case "partly": {
+      if (cell.state !== "partial") return `Partly used${inside}`
+      const more =
+        cell.overlap_count > cell.overlap_with.length
+          ? ` +${cell.overlap_count - cell.overlap_with.length}`
+          : ""
+      // A prefix the reader may not view takes space unnamed.
+      return `${formatUsed(cell.used_fraction)} used${
+        cell.overlap_with.length
+          ? ` · ${cell.overlap_with.join(", ")}${more}`
+          : ""
+      }${rangeNote(cell)}`
+    }
+    default:
+      return `Available${inside}${
+        cell.ip_count
+          ? ` · ${cell.ip_count} IP${cell.ip_count === 1 ? "" : "s"} inside`
+          : ""
+      }${rangeNote(cell)}`
+  }
 }
 
 export interface LabelBand {

@@ -555,8 +555,8 @@ class LabelTests(SpaceMapCase):
         self.assertFalse(c24["10.20.1.0/24"]["room"])  # is a prefix
         self.assertFalse(c24["10.20.48.0/24"]["room"])  # free: in no prefix
         self.assertFalse(_cells(rows, 23)["10.20.0.0/23"]["room"])  # holds one
-        # IT's 32 less Management, and 16 in the plain /20.
-        self.assertEqual(next(r for r in rows if r["prefixlen"] == 24)["room_count"], 47)
+        # All 64 but Management: in a prefix or outside, it is all available.
+        self.assertEqual(next(r for r in rows if r["prefixlen"] == 24)["available_count"], 63)
 
     def test_no_room_in_reserved_or_hidden_space(self):
         Prefix.objects.filter(pk=self.plain.pk).update(
@@ -567,6 +567,55 @@ class LabelTests(SpaceMapCase):
         self.assertFalse(c24["10.20.33.0/24"]["room"])
         self.assertFalse(c24["10.20.2.0/24"]["room"])
         self.assertFalse(_cells(self._get(self.root)["rows"], 22)["10.20.0.0/22"]["room"])
+
+    def test_closed_space_says_why(self):
+        Prefix.objects.filter(pk=self.plain.pk).update(
+            status=status_for(self.tenant, "reserved"), description="Later")
+        self._label("10.20.2.0/23", self.hall, site=self.far)
+        self._reader()
+        rows = self._get(self.root)["rows"]
+        c20, c24 = _cells(rows, 20), _cells(rows, 24)
+        self.assertEqual((c20["10.20.32.0/20"]["closed"], c20["10.20.32.0/20"]["name"]),
+                         ("reserved", "Later"))
+        self.assertEqual(c24["10.20.33.0/24"]["closed"], "reserved")
+        self.assertEqual(c24["10.20.2.0/24"]["closed"], "hidden")
+        self.assertNotIn("name", c24["10.20.2.0/24"])
+        self.assertIsNone(c24["10.20.4.0/24"]["closed"])
+
+    def test_a_view_in_reserved_space_has_nothing_available(self):
+        Prefix.objects.filter(pk=self.plain.pk).update(
+            status=status_for(self.tenant, "reserved"))
+        self._label("10.20.33.0/24", self.it)
+        data = self._get(self.root, within="10.20.32.0/20", deeper=1)
+        self.assertTrue(data["reserved"])
+        self.assertEqual({r["available_count"] for r in data["rows"]}, {0})
+        c24 = _cells(data["rows"], 24)
+        self.assertEqual(c24["10.20.34.0/24"]["closed"], "reserved")
+        # A prefix made there is still a prefix, here and from above.
+        self.assertIsNone(c24["10.20.33.0/24"]["closed"])
+        above = _cells(self._get(self.root)["rows"], 24)
+        self.assertTrue(above["10.20.33.0/24"]["exact"])
+        self.assertIsNone(above["10.20.33.0/24"]["closed"])
+
+    def test_deep_rows_count_like_the_cells(self):
+        """A strip's available count and fills match what cells would say."""
+        self._label("10.20.4.0/28", self.mgmt)
+        self._label("10.20.33.0/24", self.it)
+        self._label("10.20.48.0/22", self.hall, site=self.far)
+        self._label("10.20.56.0/22", self.mgmt).__class__.objects.filter(
+            cidr="10.20.56.0/22").update(status=status_for(self.tenant, "reserved"))
+        self._reader()
+        row = self._get(self.root, deeper=1)["rows"][-1]
+        self.assertEqual(row["prefixlen"], 27)
+        cells = []
+        for block in ("10.20.0.0/19", "10.20.32.0/19"):
+            cells += next(r for r in self._get(self.root, within=block)["rows"]
+                          if r["prefixlen"] == 27)["cells"]
+        self.assertEqual(row["available_count"],
+                         sum(1 for c in cells if c["state"] == "free" or c["room"]))
+        taken = {i for a, b, *_ in row["filled"] for i in range(a, b + 1)}
+        self.assertEqual(taken, {i for i, c in enumerate(cells)
+                                 if not (c["state"] == "free" or c["room"])})
 
     def test_an_address_makes_a_label_not_empty(self):
         IPAddress.objects.create(tenant=self.tenant, prefix=self.net_m, ip_address="10.20.1.9")

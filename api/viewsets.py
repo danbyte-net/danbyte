@@ -1751,6 +1751,7 @@ class PrefixViewSet(
         labelled: dict[str, dict] = {}
         label_nets: dict = {}
         reserved_nets = set()
+        plain_names: dict[str, str] = {}
         roles: dict[str, dict] = {}
         context = None
         zoomed = map_net != net
@@ -1786,6 +1787,8 @@ class PrefixViewSet(
                         reserved_nets.add(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
+                        if not sib.role_id and sib.description:
+                            plain_names[str(sn)] = sib.description
                         if sib.role_id:
                             role_id = str(sib.role_id)
                             label_nets[sn] = (str(sib.id), role_id)
@@ -1812,12 +1815,14 @@ class PrefixViewSet(
                 max_v4 = max_v6 = None
 
         hidden_nets -= {n for n in child_nets if str(n) in cidr_to_pk}
+        # The view's free space is in a Reserved prefix: held for later.
+        held = is_reserved(context[4] if context else prefix.status)
         facts: dict[str, dict] = {}
         rows = _build_space_map(
             map_net, child_nets=child_nets, tenant=prefix.tenant,
             vrf=prefix.vrf, max_v4=max_v4, max_v6=max_v6, deeper=deeper,
             hidden=hidden_nets, labels=label_nets, label_facts=facts,
-            reserved=reserved_nets,
+            reserved=reserved_nets, held=held,
         )
         # Stamp prefix_id onto every "used" cell so the React map can link
         # the right cell to the right detail page.
@@ -1825,6 +1830,9 @@ class PrefixViewSet(
             for cell in row["cells"]:
                 if cell["used"] and cell["overlap_with"]:
                     cell["prefix_id"] = cidr_to_pk.get(cell["overlap_with"][0])
+                    # A prefix without a role goes by its description.
+                    if cell["exact"] and cell["cidr"] in plain_names:
+                        cell["name"] = plain_names[cell["cidr"]][:120]
         return Response({
             "supported": True,
             "root": str(map_net),
@@ -1832,8 +1840,7 @@ class PrefixViewSet(
                 {"id": context[1], "cidr": context[2], "role": context[3]}
                 if context else None
             ),
-            # The view's free space is in a Reserved prefix: held for later.
-            "reserved": is_reserved(context[4] if context else prefix.status),
+            "reserved": held,
             # The roles the map refers to by id, and the largest labelled
             # prefixes: what each is for and what is in it.
             "roles": roles,

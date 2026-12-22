@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { SpaceMapCell } from "@/lib/api"
 import {
   cellActions,
+  cellKind,
   cellNote,
   formatUsed,
   blockAt,
@@ -59,6 +60,7 @@ const covered = cell({
   cidr: "10.196.200.64/26",
   state: "full",
   used: true,
+  room: true,
   overlap_with: ["10.196.200.0/24"],
   overlap_count: 1,
   used_fraction: 1,
@@ -91,7 +93,7 @@ describe("cellActions", () => {
   })
 
   it("opens the enclosing prefix from a block inside it", () => {
-    expect(cellActions(covered)[0]).toEqual({
+    expect(cellActions(covered)[2]).toEqual({
       kind: "open",
       prefix: { cidr: "10.196.200.0/24", id: "p24" },
     })
@@ -100,7 +102,7 @@ describe("cellActions", () => {
   it("keeps the free-cell menu", () => {
     expect(
       cellActions(cell({ cidr: "10.196.238.192/26" })).map((a) => a.kind)
-    ).toEqual(["zoom", "new-prefix", "new-ip"])
+    ).toEqual(["new-prefix", "new-ip", "zoom"])
     expect(
       cellActions(cell({ cidr: "10.0.0.0/31" }), { allowIp: false })
     ).toEqual([{ kind: "new-prefix", cidr: "10.0.0.0/31" }])
@@ -194,7 +196,7 @@ describe("cellActions permissions", () => {
     ])
     expect(
       cellActions(free, { allowPrefix: false }).map((a) => a.kind)
-    ).toEqual(["zoom", "new-ip"])
+    ).toEqual(["new-ip", "zoom"])
     expect(
       cellActions(cell({ cidr: "10.0.0.0/31" }), {
         allowPrefix: false,
@@ -207,23 +209,23 @@ describe("cellActions permissions", () => {
 describe("cellNote", () => {
   it("names what uses the block", () => {
     expect(cellNote(partial26)).toBe("25% used · 10.196.238.128/28")
-    expect(cellNote(exact28)).toBe("Existing prefix")
-    expect(cellNote(covered)).toBe("In 10.196.200.0/24")
+    expect(cellNote(exact28)).toBe("Prefix")
+    expect(cellNote(covered)).toBe("Available in 10.196.200.0/24")
     expect(
       cellNote(cell({ cidr: "10.0.0.0/26", dirty: true, ip_count: 2 }))
-    ).toBe("Free · 2 IPs inside")
+    ).toBe("Available · 2 IPs inside")
   })
 
   it("names the IP ranges in a block", () => {
     const pool = { range_count: 1, ranges: ["10.196.196.10–50"] }
     expect(cellNote(cell({ cidr: "10.196.196.0/26", ...pool }))).toBe(
-      "Free · range 10.196.196.10–50"
+      "Available · range 10.196.196.10–50"
     )
     expect(
       cellNote(
         cell({ cidr: "10.196.196.0/26", dirty: true, ip_count: 1, ...pool })
       )
-    ).toBe("Free · 1 IP inside · range 10.196.196.10–50")
+    ).toBe("Available · 1 IP inside · range 10.196.196.10–50")
     expect(
       cellNote({ ...partial26, range_count: 4, ranges: ["a", "b", "c"] })
     ).toBe("25% used · 10.196.238.128/28 · 4 ranges")
@@ -233,9 +235,15 @@ describe("cellNote", () => {
     expect(cellNote({ ...partial26, overlap_with: [], overlap_count: 0 })).toBe(
       "25% used"
     )
-    expect(cellNote({ ...covered, overlap_with: [], overlap_count: 0 })).toBe(
-      "In a prefix"
-    )
+    expect(
+      cellNote({
+        ...covered,
+        room: false,
+        closed: "hidden",
+        overlap_with: [],
+        overlap_count: 0,
+      })
+    ).toBe("Unavailable")
   })
 
   it("counts children past the listed three", () => {
@@ -324,18 +332,47 @@ describe("the empty part of a prefix", () => {
   it("offers a new prefix first, then the prefix it is in", () => {
     expect(cellActions(empty).map((a) => a.kind)).toEqual([
       "new-prefix",
+      "new-ip",
       "open",
       "zoom",
     ])
-    expect(cellNote(empty)).toBe("In 10.20.32.0/19 · nothing in it yet")
+    expect(cellNote(empty)).toBe("Available in 10.20.32.0/19")
   })
   it("offers none without the right, or where a prefix takes it", () => {
     expect(
-      cellActions(empty, { allowPrefix: false }).map((a) => a.kind)
+      cellActions(empty, { allowPrefix: false, allowIp: false }).map(
+        (a) => a.kind
+      )
     ).toEqual(["open", "zoom"])
     expect(cellActions({ ...empty, room: false }).map((a) => a.kind)).toEqual([
       "open",
       "zoom",
     ])
+  })
+})
+
+describe("cellKind", () => {
+  const inside = cell({
+    cidr: "10.0.1.0/24",
+    state: "full",
+    used: true,
+    overlap_with: ["10.0.0.0/16"],
+  })
+  it("gives every cell one meaning, with or without a role", () => {
+    expect(cellKind(cell({ cidr: "10.0.0.0/24" }))).toBe("available")
+    expect(cellKind({ ...inside, room: true })).toBe("available")
+    expect(cellKind({ ...inside, room: true, role: "it" })).toBe("available")
+    expect(cellKind(inside)).toBe("partly")
+    expect(cellKind(partial26)).toBe("partly")
+    expect(cellKind(exact28)).toBe("prefix")
+    expect(cellKind({ ...inside, closed: "reserved" })).toBe("reserved")
+    expect(cellKind({ ...inside, closed: "hidden" })).toBe("unavailable")
+  })
+  it("offers no prefix in reserved space", () => {
+    expect(
+      cellActions({ ...inside, closed: "reserved", prefix_id: "r" }).map(
+        (a) => a.kind
+      )
+    ).toEqual(["new-ip", "open", "zoom"])
   })
 })

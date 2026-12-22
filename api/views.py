@@ -419,6 +419,44 @@ def _space_map_run_row(net, prefixlen, *, tops, kids, ip_ints, ranges, hidden=fr
 SPACE_MAP_MAX_LABELS = 256
 
 
+def _space_map_filled(net, prefixlen, *, kids, labels, hidden, reserved):
+    """What takes the cells of a deep row, as ``[first, last, role id, closed]``
+    runs: a prefix that size or smaller sits in the cell, or the cell is in
+    space that is ``"reserved"`` or, for the reader, ``"hidden"``. A prefix can
+    be made in every other cell."""
+    first = int(net.network_address)
+    shift = net.max_prefixlen - prefixlen
+    cells = {}
+    closed_runs = []
+    for kid in kids:
+        closed = "hidden" if kid in hidden else "reserved" if kid in reserved else None
+        lo = (int(kid.network_address) - first) >> shift
+        if kid.prefixlen >= prefixlen:
+            role = labels[kid][1] if kid in labels else None
+            # The largest prefix in a cell names it; kids come larger first.
+            cells.setdefault(lo, (role, closed))
+        elif closed and (not closed_runs or closed_runs[-1][1] < lo):
+            hi = (int(kid.broadcast_address) - first) >> shift
+            closed_runs.append((lo, hi, closed))
+    out = [[a, b, None, c] for a, b, c in closed_runs]
+    at = 0
+    for i in sorted(cells):
+        while at < len(closed_runs) and closed_runs[at][1] < i:
+            at += 1
+        if at < len(closed_runs) and closed_runs[at][0] <= i:
+            continue  # in closed space already
+        role, closed = cells[i]
+        out.append([i, i, role, closed])
+    out.sort()
+    runs = []
+    for run in out:
+        if runs and runs[-1][1] == run[0] - 1 and runs[-1][2:] == run[2:]:
+            runs[-1][1] = run[1]
+        else:
+            runs.append(run)
+    return runs
+
+
 def _space_map_role_runs(net, prefixlen, *, kids, labels, hidden):
     """The labelled stretches of a deep row as ``[first, last, role id,
     taken]`` runs, beside its state runs: the role of the most specific
@@ -485,6 +523,7 @@ def _space_map_label_facts(kids, labels, hidden, ip_ints) -> dict:
 def _build_space_map(
     net, *, child_nets, tenant, vrf, max_v4=None, max_v6=None, deeper=0,
     hidden=frozenset(), labels=None, label_facts=None, reserved=frozenset(),
+    held=False,
 ):
     """Build the space-map row list for ``net``.
 
@@ -527,7 +566,8 @@ def _build_space_map(
     ``role_spans`` are ``[start, end, role id]`` of the labelled prefixes
     inside the cell. ``room`` says a cell sits in a prefix the reader may view
     and no prefix takes any of it, so one can be made there - never inside a
-    ``reserved`` one. ``label_facts`` is filled with what is inside each of the
+    ``reserved`` one. ``closed`` is ``"reserved"`` or ``"hidden"`` for a cell in
+    such space; ``held`` says ``net`` itself lies in reserved space. ``label_facts`` is filled with what is inside each of the
     largest labels.
 
     ``max_v4`` / ``max_v6`` are the user's per-family "deepest prefix length to
@@ -640,8 +680,18 @@ def _build_space_map(
                 label = next((labels[c] for c in covering if c in labels), None)
             taken = label is not None and (
                 covering[0] not in labels or covering[0].prefixlen == new_prefixlen)
+            exact = bool(covering) and covering[0].prefixlen == new_prefixlen
+            # No prefix may go here: another reader's space, or held for later.
+            # A prefix made in reserved space is still a prefix.
+            closed = None
+            if any(c in hidden for c in covering):
+                closed = "hidden"
+            elif exact:
+                closed = "reserved" if covering[0] in reserved else None
+            elif held or any(c in reserved for c in covering):
+                closed = "reserved"
             inside = []
-            if not covering or (label is not None and not taken):
+            if not exact and closed != "hidden":
                 end = -1
                 lo = bisect_left(kid_firsts, cell_first)
                 upto = bisect_right(kid_firsts, cell_last)
@@ -652,12 +702,7 @@ def _build_space_map(
                     inside.append(kid)
                     end = int(kid.broadcast_address)
             # In a prefix, but nothing of it is taken: a prefix can go here.
-            room = bool(covering) and covering[0].prefixlen < new_prefixlen and not any(
-                c in hidden or c in reserved for c in covering)
-            if room:
-                at = bisect_left(kid_firsts, cell_first)
-                upto = bisect_right(kid_firsts, cell_last)
-                room = not any(k.prefixlen > new_prefixlen for k in kids[at:upto])
+            room = bool(covering) and not exact and closed is None and not inside
             inner_spans = []
             if covering and inside:
                 inner_spans = _space_map_spans(
@@ -741,6 +786,7 @@ def _build_space_map(
                 "role": label and label[1],
                 "taken": taken,
                 "room": room,
+                "closed": closed,
                 "inner_spans": inner_spans,
                 "role_spans": role_spans,
                 # "dirty" = free but the address range already holds IPs.
@@ -762,8 +808,10 @@ def _build_space_map(
             "count": len(cells),
             "free_count": free_count,
             "partial_count": partial_count,
-            # In a prefix, with nothing in them.
-            "room_count": sum(1 for c in cells if c["room"]),
+            # Cells a prefix can be made in, in a prefix or outside every one.
+            "available_count": sum(
+                1 for c in cells
+                if c["closed"] is None and (c["state"] == "free" or c["room"])),
             "dirty_count": dirty_count,
             "ranged_count": ranged_count,
             "cells": cells,
@@ -777,6 +825,12 @@ def _build_space_map(
             net, nxt["prefixlen"], tops=tops, kids=kids, ip_ints=ip_ints,
             ranges=ranges, hidden=hidden,
         ))
+        filled = (
+            [[0, rows[-1]["count"] - 1, None, "reserved"]] if held
+            else _space_map_filled(net, nxt["prefixlen"], kids=kids, labels=labels,
+                                   hidden=hidden, reserved=reserved))
+        rows[-1]["filled"] = filled
+        rows[-1]["available_count"] = rows[-1]["count"] - sum(b - a + 1 for a, b, *_ in filled)
         if labels:
             rows[-1]["role_runs"] = _space_map_role_runs(
                 net, nxt["prefixlen"], kids=kids, labels=labels, hidden=hidden)
