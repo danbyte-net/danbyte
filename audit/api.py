@@ -868,6 +868,8 @@ class ChangeLogViewSet(viewsets.ReadOnlyModelViewSet):
             v = p.get(key)
             if v:
                 qs = qs.filter(**{key: v})
+        if p.get("user_id"):
+            qs = qs.filter(people_now().asked("user", p["user_id"], self.request.user))
         user = p.get("user")
         if user:
             # The filter is a dropdown of exact actor names now - a substring

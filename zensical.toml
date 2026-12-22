@@ -41,6 +41,7 @@ nav = [
     { "Regions & locations" = "features/regions-locations.md" },
     { "Sites overview"    = "features/site-overview.md" },
     { "Contacts"          = "features/contacts.md" },
+    { "People's pages"    = "features/people-pages.md" },
     { "Planning boards & calendar" = "features/planning.md" },
     { "Change sets"       = "features/change-sets.md" },
     { "Maintenance & outages" = "features/maintenance.md" },

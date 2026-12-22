@@ -335,6 +335,16 @@ class People:
         tells nothing about the rest."""
         return Q() if self.everyone else Q(**{f"{field}__in": self.ids})
 
+    def asked(self, field: str, value, me=None) -> Q:
+        """A list filter by one person: ``value`` is an id, or ``me``. Somebody
+        hidden, and anything that is no id, is nobody's."""
+        if value == "me" and me is not None:
+            return Q(**{field: me.pk})
+        value = str(value)
+        if not value.isascii() or not value.isdigit() or len(value) > 9 or not self.sees(value):
+            return Q(pk__in=[])
+        return Q(**{field: int(value)})
+
     def sortable(self, link: str, name: str):
         """An ORDER BY term for a person's name that gives nothing away: all
         hidden people sort as one."""

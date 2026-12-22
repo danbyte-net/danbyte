@@ -144,6 +144,15 @@ class UserProfile(TimestampedModel):
         max_length=16, blank=True, default="", db_default="",
     )
 
+    # ─── Working hours ──────────────────────────────────────────────────
+    # What the person says themselves, in the shape contacts use
+    # (api.business_hours). Where a contact is linked to the account, that
+    # contact's hours are the ones shown (auth_api.working_hours).
+    working_hours = models.JSONField(default=dict, blank=True, db_default={})
+    working_hours_tz = models.CharField(
+        max_length=63, blank=True, default="", db_default="",
+    )
+
     class Meta:
         ordering = ["user__username"]
         constraints = [
@@ -158,6 +167,25 @@ class UserProfile(TimestampedModel):
 
     def __str__(self) -> str:
         return self.user.get_username()
+
+
+class LastSeen(models.Model):
+    """When a person last used Danbyte: one time, overwritten, at most once a
+    minute (auth_api.last_seen). A table of its own, so no copy of it ends up
+    in a change log entry or an edit's version."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True,
+        related_name="last_seen",
+    )
+    at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "last seen"
+        verbose_name_plural = "last seen"
+
+    def __str__(self) -> str:
+        return f"{self.user_id}: {self.at}"
 
 
 class GroupProfile(TimestampedModel):

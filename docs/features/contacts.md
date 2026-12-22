@@ -62,6 +62,10 @@ may not overlap; they are sorted for you.
 The contact's page then shows the hours as one line - *Mon-Fri 08:00-17:00
 Europe/Copenhagen* - with an **Available now** or **Outside hours** badge beside it.
 
+A contact that is a Danbyte account shares its hours with
+[that person's page](people-pages.md#working-hours): what they state there is
+written here.
+
 The same two things are columns on the Contacts list - **Working hours** and
 **Available** - off by default; turn them on from the **Columns** menu, and the
 layout is remembered like any other table's.

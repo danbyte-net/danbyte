@@ -535,6 +535,15 @@ Any other value means `bwrap`. The ezdxf reader that renders the DXF is pure
 Python and runs in its own process under the same limits, outside the
 sandbox.
 
+## People's pages and last seen
+
+In the app, not in the environment: **Settings → Separation**.
+
+| Setting | API field | Default | Who | What it does |
+| --- | --- | --- | --- | --- |
+| Pages for people | `people_pages` in the deployment and tenant settings | on | Administrators, per install or tenant | A person's name leads to [their page](../features/people-pages.md) for everybody who sees the name. Off: for administrators only. |
+| Show when people were last seen | `show_last_seen` in the deployment settings | on | Superusers | Keeps one time per person, overwritten at most once a minute. Off: nothing is written and what was stored is deleted. |
+
 ## Outbound requests (SSRF guard)
 
 User-configured outbound URLs - webhooks, notification channels, automation

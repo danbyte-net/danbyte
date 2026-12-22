@@ -343,6 +343,7 @@ def approval_json(request, cs, hidden: int) -> dict:
             # A rule names sites and tags the reader may know nothing of.
             "why": ["An approval rule applies"] if hidden else ask.why,
             "given": [{"by": people.stored(r.user_name, r.user_id) or "somebody",
+                       "by_id": people.id(r.user_id),
                        "at": r.created_at, "comment": r.comment} for r in given],
             "problem": problem,
         } for ask, given, problem in zip(now.asks, now.given, short, strict=True)],

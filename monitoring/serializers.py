@@ -18,7 +18,13 @@ from core.models import Tag
 from core.stored_secret import require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
-from auth_api.people_scope import MachineData, PeopleField, PersonName, current as people_now
+from auth_api.people_scope import (
+    MachineData,
+    PeopleField,
+    PersonId,
+    PersonName,
+)
+from auth_api.people_scope import current as people_now
 from .checkers import CheckConfigError, get_checker
 from .worker import _split_resolver
 from .models import (
@@ -1307,6 +1313,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
     device = serializers.SerializerMethodField()
     acknowledged = serializers.SerializerMethodField()
     acknowledged_by_name = serializers.SerializerMethodField()
+    acknowledged_by_id = PersonId()
     merged_into = serializers.SerializerMethodField()
 
     class Meta:
@@ -1316,7 +1323,7 @@ class RootCauseIncidentSerializer(serializers.ModelSerializer):
             "resolved_at", "announced_at", "recovery_announced_at",
             "explained_count", "already_alerted_count", "reduced_count",
             "merged_into", "acknowledged", "acknowledged_at",
-            "acknowledged_by_name", "ack_note", "detail",
+            "acknowledged_by_name", "acknowledged_by_id", "ack_note", "detail",
         ]
 
     def get_device(self, obj) -> dict:

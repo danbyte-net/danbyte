@@ -72,6 +72,7 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             "enhanced_site_separation",
             "allow_site_settings",
             "people_visibility",
+            "people_pages",
             # sharing & delegation
             "allow_site_editor_delegation",
             # deliveries between sites
@@ -279,6 +280,7 @@ def _deployment_defaults() -> dict:
         "enhanced_site_separation": dep.enhanced_site_separation,
         "allow_site_settings": dep.allow_site_settings,
         "people_visibility": dep.people_visibility,
+        "people_pages": dep.people_pages,
         "allow_site_editor_delegation": dep.allow_site_editor_delegation,
         "ldap_enabled": dep.ldap_enabled,
         "ldap_server_uri": dep.ldap_server_uri,
