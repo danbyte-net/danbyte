@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
@@ -202,6 +203,34 @@ describe("the review", () => {
     expect(sent[1].ids.at(-1)).toBe("x7")
     expect(sent.flatMap((s) => s.ids)).not.toContain("x101")
     expect(sent.flatMap((s) => s.ids)).not.toContain("x102")
+  })
+
+  it("leads from the message to the rows that need a choice", async () => {
+    const warned = vi.spyOn(toast, "warning")
+    const rows = [
+      change(1, { name: "sw-ready" }),
+      change(2, { name: "sw-no-site", needs_choice: true }),
+    ]
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("accept-selected")
+          ? { accepted: 0, needs_choice: 1, failed: [], left: [] }
+          : { count: rows.length, next: null, results: rows }
+      )
+    )
+    mountWithRouter(() => <CatalystReview id="c1" canChange />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept 1 ready" })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(warned).toHaveBeenCalled())
+    const { action } = warned.mock.calls[0][1] as {
+      action: { label: string; onClick: () => void }
+    }
+    expect(action.label).toBe("Show")
+    action.onClick()
+    await waitFor(() => expect(screen.queryByText("sw-ready")).toBeNull())
+    expect(screen.getByText("sw-no-site")).toBeTruthy()
   })
 
   it("sends the status picked for a missing device", async () => {
