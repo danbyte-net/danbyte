@@ -36,9 +36,12 @@ def _tally(counts: dict, words) -> str:
 
 
 def start_import(request, tenant, handler, source, rows, *, stop, done=0, filename="",
-                 dry_run=False, only_if_valid=False):
+                 dry_run=False, only_if_valid=False, limit=None):
     """``rows`` is the read :class:`RowStore`, or ``None`` when the file was
     too large to read in the request: the run then keeps it as it came."""
+    # What was sent, however far this request got with reading it.
+    content = ([source.digest(), dry_run, only_if_valid, done, limit]
+               if request.headers.get("Idempotency-Key") else None)
     params = {"dry_run": dry_run, "format": source.fmt}
     if only_if_valid and not dry_run:
         # Look at every row first; `start` is where the import then begins.
@@ -56,6 +59,7 @@ def start_import(request, tenant, handler, source, rows, *, stop, done=0, filena
         request, tenant, kind="import", title=type_label(handler.slug),
         object_type=handler.slug, params=params, total=total, done=done,
         input_name=filename or f"{handler.slug}.{source.fmt}", chunks=chunks,
+        content=content,
     )
 
 

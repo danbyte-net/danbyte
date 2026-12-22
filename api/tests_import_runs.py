@@ -5,6 +5,7 @@ import csv
 import io
 import shutil
 import tempfile
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
@@ -358,6 +359,62 @@ class OnlyIfValidTests(RunCase):
         self.assertEqual((body["imported"], body["created"], self.count()), (True, 2, 2))
         with mock.patch.object(io_views, "_export_seconds", return_value=0.0):
             self.assertEqual(self.send(self.names(2), only_if_valid=True).status_code, 413)
+
+
+class IdempotencyTests(RunCase):
+    """A retry after a lost answer gets the run the first call started."""
+
+    def send(self, rows, slug="site", key="k1", **kw):
+        return self.client.post(
+            f"/api/io/{slug}/import/", {"rows": rows, "background": True, **kw},
+            format="json", HTTP_IDEMPOTENCY_KEY=key)
+
+    def test_the_same_call_again_is_the_same_run(self):
+        run_id = self.start(self.names(5))
+        self.assertEqual(self.start(self.names(5)), run_id)
+        runs.work(run_id)
+        again = self.send(self.names(5)).json()["run"]
+        self.assertEqual((again["id"], again["state"]), (run_id, "done"))
+        self.assertEqual(BackgroundRun.objects.count(), 1)
+        self.assertEqual(run_files.stored_ids(), [uuid.UUID(run_id)])
+
+    def test_the_key_for_something_else_is_refused(self):
+        self.start(self.names(5))
+        for rows, kw in ((self.names(6), {}), (self.names(5), {"dry_run": True})):
+            resp = self.send(rows, **kw)
+            self.assertEqual(resp.status_code, 409)
+        self.assertEqual(self.client.post(
+            "/api/ips/bulk-delete/", {"ids": [str(uuid.uuid4()) for _ in range(300)],
+                                      "background": True},
+            format="json", HTTP_IDEMPOTENCY_KEY="k1").status_code, 409)
+        self.assertEqual(BackgroundRun.objects.count(), 1)
+        self.assertEqual(len(run_files.stored_ids()), 1)
+
+    def test_it_holds_per_person_and_tenant_for_a_day(self):
+        first = self.start(self.names(5))
+        self.as_(self.root2)
+        self.assertNotEqual(self.start(self.names(5)), first)
+        self.as_(self.root, self.t2)
+        self.assertNotEqual(self.start(self.names(5)), first)
+        self.as_(self.root)
+        BackgroundRun.objects.filter(pk=first).update(
+            created_at=timezone.now() - timedelta(hours=25))
+        self.assertNotEqual(self.start(self.names(5)), first)
+
+    def test_without_a_key_every_call_counts(self):
+        ids = {self.send(self.names(5), key="").json()["run"]["id"] for _ in range(2)}
+        self.assertEqual(len(ids), 2)
+
+    def test_two_at_the_same_moment(self):
+        first = self.start(self.names(5))
+        real, calls = runs._earlier, []
+
+        def late(run):
+            calls.append(1)
+            return None if len(calls) == 1 else real(run)
+
+        with mock.patch.object(runs, "_earlier", late):
+            self.assertEqual(self.start(self.names(5)), first)
 
 
 class LargeFileTests(RunCase):

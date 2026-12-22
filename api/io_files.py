@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import hashlib
 import io
 import json
 import os
@@ -140,6 +141,17 @@ class Source:
         is_json = ext == ".json" or (
             ext != ".csv" and head.removeprefix(codecs.BOM_UTF8).lstrip()[:1] in (b"[", b"{"))
         return cls("json" if is_json else "csv", fh)
+
+    def digest(self) -> str:
+        """A fingerprint of the content as it was sent."""
+        seen = hashlib.sha256()
+        if self._rows is not None:
+            seen.update(json.dumps(self._rows, sort_keys=True, default=str).encode())
+        else:
+            self.fh.seek(0)
+            while chunk := self.fh.read(1 << 20):
+                seen.update(chunk)
+        return seen.hexdigest()
 
     def rows(self):
         """Every row that holds something, as ``{column: value}``. Raises

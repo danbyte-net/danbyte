@@ -16,11 +16,11 @@ from rest_framework.exceptions import APIException, ValidationError
 
 from jobs import run_files
 from jobs.models import RunIssue
-from jobs.runs import Handler, QueueDown, Stop, create, register
+from jobs.runs import Handler, KeyReused, QueueDown, Stop, create, register
 
 from .bulk_delete import bulk_ids, int_bulk_ids, plural_label
 from .io import _flat
-from .io_views import NO_QUEUE, truthy
+from .io_views import KEY_REUSED, NO_QUEUE, truthy
 
 #: A shorter list is answered directly, asked for in the background or not.
 DIRECT_IDS = 200
@@ -46,6 +46,11 @@ class HandedOver(APIException):
 class _NoQueue(APIException):
     status_code = 503
     default_detail = NO_QUEUE
+
+
+class _KeyReused(APIException):
+    status_code = 409
+    default_detail = KEY_REUSED
 
 
 def hand_over(view, request) -> None:
@@ -78,6 +83,8 @@ def hand_over(view, request) -> None:
         )
     except QueueDown:
         raise _NoQueue from None
+    except KeyReused:
+        raise _KeyReused from None
     raise HandedOver(run)
 
 

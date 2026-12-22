@@ -17,6 +17,8 @@ and the deployment :data:`MAX_RUNNING`; the rest wait their turn.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import logging
 import threading
 import time
@@ -24,7 +26,7 @@ import uuid
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.utils import timezone
 
 from . import run_files
@@ -46,6 +48,8 @@ SLICE_SECONDS = 60
 FILE_DAYS = 7
 KEEP_DAYS = 90
 JOB_TIMEOUT = 6 * 3600
+#: How long an ``Idempotency-Key`` is remembered.
+KEY_HOURS = 24
 #: How long a batch waits for a lock a colleague's save holds. Below the
 #: database's own deadlock check (1 s), so in a tangle the batch gives way
 #: and not the person.
@@ -68,6 +72,10 @@ class Busy(Exception):
 
 class QueueDown(Exception):
     """The job queue cannot be reached, so nothing was started."""
+
+
+class KeyReused(Exception):
+    """An ``Idempotency-Key`` that already started something else."""
 
 
 class _Lost(Exception):
@@ -180,9 +188,14 @@ def _logged_as(run, user, handler):
 
 
 def create(request, tenant, *, kind, title, object_type="", params=None, total=None,
-           done=0, input_name="", chunks=None) -> BackgroundRun:
+           done=0, input_name="", chunks=None, content=None) -> BackgroundRun:
     """Keep the input, open the run and ask a worker for it. Nothing stays
-    behind when the queue is down (:class:`QueueDown`)."""
+    behind when the queue is down (:class:`QueueDown`).
+
+    A request with an ``Idempotency-Key`` it already sent in the last
+    :data:`KEY_HOURS` gets the run that one started; :class:`KeyReused` when
+    it asks for something else now. ``content`` is what tells one call from
+    another; without it, the parameters and the input do."""
     from audit.context import current_request_id, current_via
 
     if not queue_up():
@@ -195,11 +208,31 @@ def create(request, tenant, *, kind, title, object_type="", params=None, total=N
         request_id=current_request_id() or uuid.uuid4().hex,
         kind=kind, title=title[:200], object_type=object_type, params=params or {},
         total=total, done=done, input_name=input_name[:255],
+        idempotency_key=request.headers.get("Idempotency-Key", "").strip()[:200],
     )
+    seen = hashlib.sha256(json.dumps(
+        [kind, object_type, content if content is not None else run.params],
+        sort_keys=True, default=str).encode())
     try:
         if chunks is not None:
-            run_files.write(run_files.input_path(run), chunks)
-        run.save()
+            run_files.write(run_files.input_path(run), _hashed(
+                chunks, seen if content is None else None))
+        if run.idempotency_key:
+            run.fingerprint = seen.hexdigest()
+            earlier = _earlier(run)
+            if earlier is not None:
+                run_files.remove(run.pk)
+                return earlier
+        try:
+            with transaction.atomic():
+                run.save()
+        except IntegrityError:
+            # The same call twice at the same moment.
+            earlier = _earlier(run)
+            if earlier is None:
+                raise
+            run_files.remove(run.pk)
+            return earlier
         if not nudge(run):
             raise QueueDown
     except BaseException:
@@ -207,6 +240,26 @@ def create(request, tenant, *, kind, title, object_type="", params=None, total=N
         BackgroundRun.objects.filter(pk=run.pk, state=BackgroundRun.QUEUED).delete()
         raise
     return run
+
+
+def _hashed(chunks, digest):
+    for chunk in chunks:
+        if digest is not None:
+            digest.update(chunk)
+        yield chunk
+
+
+def _earlier(run) -> BackgroundRun | None:
+    """The run this person already started with the same key."""
+    mine = BackgroundRun.objects.filter(
+        tenant_id=run.tenant_id, user_id=run.user_id, idempotency_key=run.idempotency_key)
+    # An old key is free again.
+    mine.filter(created_at__lt=timezone.now() - timedelta(hours=KEY_HOURS)).update(
+        idempotency_key="")
+    found = mine.first()
+    if found is not None and found.fingerprint != run.fingerprint:
+        raise KeyReused
+    return found
 
 
 def queue_up() -> bool:

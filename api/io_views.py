@@ -399,16 +399,19 @@ def _start_export(request, tenant, handler, plan, params, ids, site):
 
 def _run_response(start):
     """202 with the run, or 503 when there is no queue to put it on."""
-    from jobs.runs import QueueDown
+    from jobs.runs import KeyReused, QueueDown
     from jobs.runs_api import run_json
 
     try:
         run = start()
     except QueueDown:
         return Response({"detail": NO_QUEUE}, status=503)
+    except KeyReused:
+        return Response({"detail": KEY_REUSED}, status=409)
     return Response({"run": run_json(run)}, status=202)
 
 
+KEY_REUSED = "This Idempotency-Key was already used for something else in the last 24 hours."
 NO_QUEUE = ("The job queue can't be reached, so a file this size can't be handled right now. "
             "Try again in a minute, or use a smaller one.")
 
@@ -669,7 +672,8 @@ def io_import_view(request, slug):
 
         return _run_response(lambda: start_import(
             request, tenant, handler, source, rows if whole else None, stop=stop, done=start,
-            filename=filename, dry_run=dry_run, only_if_valid=only_if_valid))
+            filename=filename, dry_run=dry_run, only_if_valid=only_if_valid,
+            limit=limit))
 
     if only_if_valid:
         began = time.monotonic()

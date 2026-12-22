@@ -303,6 +303,13 @@ large file was not read to its end.
 than 5,000 rows, or one that runs out of time, then answers `202` with a `run`
 instead of the file.
 
+**Retrying safely.** Send an `Idempotency-Key` header (any text up to 200
+characters) with a call that starts a run. The same call with the same key within
+24 hours answers with the first run instead of starting another. The key with
+other content answers `409`. It works for every call that takes `background`; a
+file small enough to be answered directly ignores it, since importing it again
+updates the rows it made.
+
 | Path | |
 |---|---|
 | `GET /api/background-runs/` | Your runs, newest first. `kind`, `object_type`, `active`, `mine`, `limit`. |
