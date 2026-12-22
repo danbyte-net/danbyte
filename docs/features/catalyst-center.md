@@ -11,7 +11,7 @@ unless you choose the automatic mode.
 
 Danbyte only reads. Its one `POST` asks for a sign-in token.
 
-!!! warning "First version"
+!!! warning "Preview"
     This integration is written from Cisco's published API documentation and
     tested against a stand-in built from it. It has **not** been tried on a real
     Catalyst Center yet. Start with one building, look at the preview, and

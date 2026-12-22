@@ -13,6 +13,7 @@ import { VendorLogo } from "@/components/settings/vendor-logo"
 import { PluginsSection } from "@/components/settings/plugins-section"
 import { Badge } from "@/components/ui/badge"
 import { InfoTip } from "@/components/ui/info-tip"
+import { PreviewBadge } from "@/components/preview-badge"
 import { useDiscoveryStatus } from "@/components/discovery/status"
 import {
   INTEGRATION_CARDS,
@@ -140,6 +141,8 @@ function IntegrationsSettingsPage() {
                           : "A deployment admin allows discovery under Monitoring → Settings → Host discovery."}
                       </InfoTip>
                     </span>
+                  ) : card.preview ? (
+                    <PreviewBadge product={card.label} />
                   ) : undefined
                 }
                 action={
