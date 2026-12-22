@@ -51,7 +51,7 @@ from compliance.runs import request_run
 from compliance.whatif import safely
 from core.reserved_ids import reserve
 
-from . import approval
+from . import approval, undo
 from .change_set_access import SLUG
 from .diffing import (
     _ABSENT,
@@ -171,6 +171,10 @@ def errors_of(exc, name: str = "", model=None) -> list[str]:
         lines = _flatten(exc.detail) or [str(exc)]
     elif isinstance(exc, DjangoValidationError):
         lines = _flatten(getattr(exc, "message_dict", None) or exc.messages)
+    elif isinstance(exc, (ProtectedError, RestrictedError)):
+        rows = getattr(exc, "protected_objects", None) or exc.restricted_objects
+        lines = ["Still used by " + ", ".join(
+            f"{c['count']} {c['label']}" for c in _counts(rows)) + "."]
     elif isinstance(exc, IntegrityError):
         text = str(exc).lower()
         lines = [f"{name or 'It'} already exists." if "unique" in text or "uniq_" in text
@@ -252,7 +256,7 @@ def _points_at(model, payload) -> set[str]:
 def made_ids(pc) -> set[str]:
     """The ids ``pc`` brings into being: its object's and those of the parts
     that come with it."""
-    if pc.kind != PlannedChangeKind.CREATE:
+    if pc.kind not in PlannedChangeKind.born():
         return set()
     return {str(pc.object_id), *(r["id"] for r in (pc.made or {}).get("rows", []))}
 
@@ -278,7 +282,7 @@ class Graph:
         if known is not None and known[0] is pc.payload:
             return known[1]
         ids = _points_at(model_for_label(pc.object_type), pc.payload)
-        if pc.kind != PlannedChangeKind.CREATE and pc.object_id:
+        if pc.kind not in PlannedChangeKind.born() and pc.object_id:
             ids.add(str(pc.object_id))
         found = {self.maker[i].pk: self.maker[i] for i in ids if i in self.maker}
         found.pop(pc.pk, None)
@@ -590,8 +594,10 @@ def _limit_locks():
 
 
 def _check_deferred():
+    """Ask now what a commit would ask, and go on as before."""
     with connection.cursor() as cur:
         cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        cur.execute("SET CONSTRAINTS ALL DEFERRED")
 
 
 def _counts(rows) -> list[dict]:
@@ -608,11 +614,15 @@ def _counted(n: dict) -> list[dict]:
     return sorted(out, key=lambda x: (-x["count"], x["label"]))
 
 
+def _known(model) -> bool:
+    from auth_api.object_types import is_registered
+
+    return is_registered(model._meta.model_name)
+
+
 def goes_with(obj) -> list[dict]:
     """What a delete of ``obj`` takes along, counted by type: only types
     people know (the ones permissions are given on)."""
-    from auth_api.object_types import is_registered
-
     c = Collector(using="default", origin=obj)
     try:
         c.collect([obj])
@@ -623,7 +633,7 @@ def goes_with(obj) -> list[dict]:
         n[model] = n.get(model, 0) + len([r for r in rows if r.pk != obj.pk])
     for qs in c.fast_deletes:
         n[qs.model] = n.get(qs.model, 0) + qs.count()
-    return _counted({m: v for m, v in n.items() if is_registered(m._meta.model_name)})
+    return _counted({m: v for m, v in n.items() if _known(m)})
 
 
 # ─── Adding a change ─────────────────────────────────────────────────────────
@@ -944,17 +954,30 @@ def _collect_delete(run, cs, graph, changes, model, pk, own) -> Collected:
         tenant=run.tenant, change_set=cs, kind=PlannedChangeKind.DELETE,
         object_type=model._meta.label_lower, object_id=uuid.UUID(pk), created_by=run.user,
         payload={}, before={}, position=_next_position(changes))
-    with _undone():
-        _replay(run, graph.closure(graph.needs(pc)))
-        obj = _viewable(run, model, pk)
-        pc.title = name_of(obj)[:120]
-        pc.object_site_id = entry_site_id(obj)
-        pc.made = {"rows": [], "also": goes_with(obj)}
-        try:
-            run.write(pc)
-            _check_deferred()
-        except IntegrityError as exc:
-            raise ValidationError(errors_of(exc, pc.title)) from exc
+
+    def tried(first):
+        with _undone():
+            _replay(run, graph.closure(first))
+            obj = _viewable(run, model, pk)
+            pc.title = name_of(obj)[:120]
+            pc.object_site_id = entry_site_id(obj)
+            pc.made = {"rows": [], "also": goes_with(obj)}
+            try:
+                run.write(pc)
+                _check_deferred()
+            except IntegrityError as exc:
+                raise ValidationError(errors_of(exc, pc.title)) from exc
+
+    try:
+        tried(graph.needs(pc))
+    except ValidationError:
+        # In use live, and perhaps no longer in this set: the machines of a
+        # cluster deleted or moved before it.
+        freed = [c for c in changes if c.kind in (
+            PlannedChangeKind.DELETE, PlannedChangeKind.UPDATE) and c.pk != getattr(own, "pk", 0)]
+        if not freed:
+            raise
+        tried([*graph.needs(pc), *freed])
     with suspended():
         if own is not None:
             own.delete()
@@ -999,6 +1022,9 @@ def settle(change_set, change_id, field, keep, user) -> None:
     if keep not in ("mine", "live"):
         raise ValidationError({"keep": "One of mine, live."})
     cs = lock_open(change_set)
+    if field == "object" and cs.undoes_id:
+        _settle_object(cs, change_id, keep, user)
+        return
     pc = cs.changes().filter(pk=change_id, kind=PlannedChangeKind.UPDATE).first()
     key, _, name = str(field).partition(".")
     if pc is None or key not in pc.payload or (name and name not in (pc.payload[key] or {})):
@@ -1035,10 +1061,31 @@ def settle(change_set, change_id, field, keep, user) -> None:
     _touch(cs, user)
 
 
+def _settle_object(cs, change_id, keep, user) -> None:
+    """A new object that an undo would delete, but somebody edited it or uses
+    it: ``live`` keeps it, ``mine`` deletes it all the same."""
+    graph = Graph(cs.changes())
+    pc = next((c for c in graph.changes if str(c.pk) == str(change_id)
+               and c.kind == PlannedChangeKind.DELETE), None)
+    review = cs.review if cs.review_revision == cs.revision else None
+    row = next((r for r in (review or {}).get("rows", [])
+                if r["change"] == str(change_id) and r["conflicts"]), None)
+    if pc is None or row is None:
+        raise ValidationError("Review it again first.")
+    if keep == "live":
+        remove(cs, graph, pc, user)
+        return
+    undo.accept(pc, row["conflicts"])
+    with suspended():
+        pc.save(update_fields=["made", "updated_at"])
+    _touch(cs, user)
+
+
 # ─── Review and merge ────────────────────────────────────────────────────────
 
-def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
+def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
     """Run every change of ``cs`` in the open transaction and report.
+    ``keep`` follows it, to undo it later (:class:`planning.undo.Keeper`).
     ``watch`` compares the compliance rules around it (compliance.whatif);
     ``tick(done)`` hears of every change and may raise to stop."""
     graph = Graph(cs.changes())
@@ -1048,7 +1095,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
     clash: dict = {}
     gone: set = set()
     for pc in sorted(order, key=lambda c: (c.object_type, str(c.object_id))):
-        if pc.kind == PlannedChangeKind.CREATE or str(pc.object_id) in graph.maker:
+        if pc.kind in PlannedChangeKind.born() or str(pc.object_id) in graph.maker:
             continue
         model = model_for_label(pc.object_type)
         obj = lock_target(model, pk_in(model, pc.object_id)) if model is not None else None
@@ -1057,12 +1104,15 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
         elif pc.kind == PlannedChangeKind.UPDATE:
             clash[pc.pk] = conflicts_of(obj, pc)
     live = [(pc, (pc.object_type, pk_in(model_for_label(pc.object_type), pc.object_id)))
-            for pc in order if pc.kind != PlannedChangeKind.CREATE
+            for pc in order if pc.kind not in PlannedChangeKind.born()
             and str(pc.object_id) not in graph.maker and pc.pk not in gone]
     if watch is not None:
         safely(lambda: watch.starts(
             [key for _pc, key in live],
             [key for pc, key in live if pc.kind == PlannedChangeKind.DELETE]))
+    undoing = undo.Undoing.of(cs, run)
+    if undoing is not None:
+        clash.update(undoing.look(order))
     wrote: list = []
     rows, failed = [], set()
     for n, pc in enumerate(order):
@@ -1074,9 +1124,15 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
                "type_label": label_of_type(pc.object_type), "name": pc.title,
                "object_id": str(pk_in(model_for_label(pc.object_type), pc.object_id)),
                "display": pc.display, "status": "ok",
-               "errors": [], "conflicts": [], "also": (pc.made or {}).get("also", [])}
+               "errors": [], "conflicts": [], "notes": [],
+               "also": (pc.made or {}).get("also", [])}
         rows.append(row)
         waits = [n for n in graph.needs(pc) if n.pk in failed]
+        if undoing is not None and failed:
+            waits += undoing.waits_for(pc, [c for c in order if c.pk in failed])
+        if pc.pk in gone and undoing is not None and pc.kind == PlannedChangeKind.DELETE:
+            row["notes"] = ["Already gone"]
+            continue
         if pc.pk in gone:
             row.update(status="error", errors=[
                 "Already deleted live. Take this change out."
@@ -1095,7 +1151,27 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
                 if obj is None:
                     continue  # went along with an earlier delete of the set
                 row["also"] = goes_with(obj)
-            obj, _data, made = run.write(pc)
+            if keep is not None:
+                keep.before(pc, obj if pc.kind == PlannedChangeKind.DELETE else
+                            model._base_manager.filter(pk=pk_in(model, pc.object_id)).first())
+            if pc.kind == PlannedChangeKind.RESTORE:
+                obj, _data, made, row["notes"] = undoing.restore(pc)
+            elif pc.payload or pc.kind != PlannedChangeKind.UPDATE:
+                obj, _data, made = run.write(pc)
+            else:  # only what it did beside the object is left to put back
+                obj, made = model._base_manager.get(pk=pk_in(model, pc.object_id)), []
+            if undoing is not None:
+                beside = undoing.put_back(pc, order)
+                if pc.kind == PlannedChangeKind.RESTORE:
+                    obj.refresh_from_db()
+                    undoing.still_fits(obj)
+                wrote += [(o._meta.label_lower, o.pk) for o in beside]
+                back = _counts([o for o in beside if _known(type(o))])
+                if back:
+                    row["notes"] += ["Puts back " + ", ".join(
+                        f"{b['count']} {b['label']}" for b in back)]
+            if keep is not None:
+                keep.after(pc, obj, made)
         except _REFUSED as exc:
             failed.add(pc.pk)
             row.update(status="error", errors=errors_of(exc, pc.title, model))
@@ -1103,11 +1179,13 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
         if obj is not None:
             wrote += [(o._meta.label_lower, o.pk) for o in (obj, *made)]
             row["name"] = name_of(obj)[:120]
-            row["display"] = display_rows(run.tenant, model, pc.payload,
+            shown = (undo.told_values(obj) if pc.kind == PlannedChangeKind.RESTORE
+                     else pc.payload)
+            row["display"] = display_rows(run.tenant, model, shown,
                                           pc.before if pc.kind == PlannedChangeKind.UPDATE
                                           else None) + _left_out(pc)
-        if pc.kind == PlannedChangeKind.CREATE:
-            row["also"] = _counts(made)
+        if pc.kind in PlannedChangeKind.born():
+            row["also"] = _counts([m for m in made if _known(type(m))])
     report = {"ok": not failed and bool(rows), "errors": [], "rows": rows}
     if not failed:
         try:
@@ -1117,7 +1195,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
             report.update(ok=False, errors=errors_of(exc))
     if watch is not None and report["ok"]:
         safely(lambda: watch.wrote(wrote))
-    n = {k: 0 for k in ("create", "update", "delete")}
+    n = {k: 0 for k in ("create", "update", "delete", "restore")}
     for r in rows:
         n[r["kind"]] += 1
     report["counts"] = {**n, "problems": len(failed),
@@ -1129,7 +1207,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None) -> dict:
 def _token(cs, rows) -> str:
     """What the reviewer was shown, hashed: a merge that comes out any other
     way is not the one that was reviewed."""
-    shown = [[r["change"], r["kind"], r["status"], r["also"],
+    shown = [[r["change"], r["kind"], r["status"], r["also"], r["notes"],
               [[d["field"], d["from"], d["to"]] for d in r["display"]]] for r in rows]
     raw = json.dumps([str(cs.pk), cs.revision, shown], sort_keys=True).encode()
     return hashlib.sha256(raw).hexdigest()[:40]
@@ -1217,8 +1295,9 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             watch, before, past = _rule_watch(tenant, user, cs, rules, seen, past_rule)
             if past:
                 why += f", past a rule that blocks it: {past}"
-            with cause(why):
-                report = _run_all(Run(tenant, user, outer), cs, deadline, watch, tick)
+            keep = undo.Keeper()
+            with cause(why), keep.listening():
+                report = _run_all(Run(tenant, user, outer), cs, deadline, watch, tick, keep)
             if seen is not None:
                 report["checks"] = seen
             moved = bool(token) and report["ok"] and report["token"] != token
@@ -1231,7 +1310,9 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             now = timezone.now()
             mine = PlannedChange.in_sets.filter(change_set=cs)
             mine.update(state=PlannedChangeState.APPLIED, applied_at=now, applied_by=user)
-            mine.filter(kind=PlannedChangeKind.CREATE).update(created_object_id=F("object_id"))
+            mine.filter(kind__in=PlannedChangeKind.born()).update(
+                created_object_id=F("object_id"))
+            keep.store(cs)
             _keep(cs, user, report, cs.revision)
             # Read back, so the change log has the merge and not the report.
             cs.refresh_from_db()
@@ -1239,6 +1320,8 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             cs.merge_reason = unapproved if skipped else past
             cs.save(update_fields=["state", "merged_at", "merged_by", "merge_reason",
                                    "updated_at"])
+            if cs.undoes_id:
+                undo.done(cs, user)
             kinds = ChangeSetEvent.Kind
             if past:
                 approval.note(cs, kinds.PAST_RULE, user, past)

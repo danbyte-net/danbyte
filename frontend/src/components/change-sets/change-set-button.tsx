@@ -114,7 +114,10 @@ function ChangeSetMenu({
   const [adding, setAdding] = useState(false)
   const sets = useOpenChangeSets(open)
   const detail = useWorkingSetDetail(set?.id)
-  const others = (sets.data?.results ?? []).filter((r) => r.id !== set?.id)
+  const others = (sets.data?.results ?? []).filter(
+    // An undo takes no other changes, so there is nothing to work on in it.
+    (r) => r.id !== set?.id && !r.undoes
+  )
   const note = detail.data && NOTE[detail.data.state]
   const pick = (run: () => void) => () => {
     setOpen(false)

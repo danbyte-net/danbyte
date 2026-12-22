@@ -13051,7 +13051,20 @@ export interface ChangeSet {
   description: string
   state: ChangeSetState
   state_label: string
-  counts: { create: number; update: number; delete: number }
+  counts: { create: number; update: number; delete: number; restore: number }
+  /** The merged set this one undoes. */
+  undoes: { id: string; name: string } | null
+  /** The set that undoes this one: put back, or still being prepared. On its
+   * own page only, as `undo`. */
+  undone_by: {
+    id: string
+    name: string
+    state: ChangeSetState
+    at: string | null
+    by: string | null
+  } | null
+  /** Of a merged set: until when it can be undone, or why it can't. */
+  undo: { blocked: string; until: string | null } | null
   revision: number
   /** The last review still describes the set. */
   reviewed: boolean
@@ -13081,7 +13094,7 @@ export interface ChangeSetConflict {
 
 export interface ChangeSetChange {
   id: string
-  kind: "create" | "update" | "delete"
+  kind: "create" | "update" | "delete" | "restore"
   object_type: string
   type_label: string
   object_id: string | null
@@ -13093,6 +13106,10 @@ export interface ChangeSetChange {
   status: "ok" | "conflict" | "error" | "waiting" | null
   errors: string[]
   conflicts: ChangeSetConflict[]
+  /** What an undo says about it besides: links it puts back too. */
+  notes: string[]
+  /** What does not come back with a deleted object. */
+  lost: string[]
   /** What comes or goes with it: a switch's interfaces. */
   also: { label: string; count: number }[]
 }
@@ -13165,6 +13182,7 @@ export interface ChangeSetEvent {
     | "past_rule"
     | "closed"
     | "reopened"
+    | "undone"
   label: string
   by: string
   comment: string

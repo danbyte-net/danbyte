@@ -32,6 +32,11 @@ import {
   RuleCheckTable,
   hasRuleNews,
 } from "@/components/compliance/rule-checks"
+import {
+  KeepOrDelete,
+  UndoButton,
+  UndoWord,
+} from "@/components/change-sets/undo"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -71,6 +76,7 @@ const KIND: Record<
   create: { label: "Add", variant: "success" },
   update: { label: "Change", variant: "info" },
   delete: { label: "Delete", variant: "destructive" },
+  restore: { label: "Bring back", variant: "success" },
 }
 
 const STATUS: Record<
@@ -85,6 +91,10 @@ const STATUS: Record<
   error: { label: "Can’t merge", variant: "destructive" },
   waiting: { label: "Waiting", variant: "secondary" },
 }
+
+/** Not live before the change runs: a new object, or a deleted one back. */
+const isBorn = (c: ChangeSetChange) =>
+  c.kind === "create" || c.kind === "restore"
 
 type Show = "all" | ChangeSetChange["kind"] | "problems"
 
@@ -117,6 +127,21 @@ function also(c: ChangeSetChange): string {
 
 /** One line of what a change does; the row opens for the rest. */
 function Summary({ c }: { c: ChangeSetChange }) {
+  if (c.kind === "delete" && c.conflicts.length)
+    return (
+      <span>
+        {[
+          c.conflicts.some((x) => x.label !== "Used by")
+            ? "Edited since the merge"
+            : "",
+          ...c.conflicts
+            .filter((x) => x.label === "Used by")
+            .map((x) => `Used by ${x.live}`),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    )
   if (c.conflicts.length)
     return (
       <span>
@@ -125,22 +150,23 @@ function Summary({ c }: { c: ChangeSetChange }) {
     )
   if (c.errors.length) return <span>{c.errors.join(" ")}</span>
   const lines = c.display
-    .filter((d) => c.kind !== "create" || d.to !== c.name)
+    .filter((d) => !isBorn(c) || d.to !== c.name)
     .map((d) =>
-      c.kind === "create"
+      isBorn(c)
         ? `${d.label} ${d.to}`
         : `${d.label}: ${d.from || "empty"} → ${d.to || "empty"}`
     )
   return (
     <span className="text-muted-foreground">
-      {[...lines, also(c)].filter(Boolean).join(" · ")}
+      {[...lines, also(c), ...c.notes].filter(Boolean).join(" · ")}
     </span>
   )
 }
 
 function ObjectName({ c, live }: { c: ChangeSetChange; live: boolean }) {
   const route = OBJECT_DETAIL_ROUTES[c.object_type]
-  const linked = live ? c.kind !== "delete" : c.kind === "update"
+  // Live before a merge: what it edits or deletes. After it: all but those.
+  const linked = live ? c.kind !== "delete" : !isBorn(c)
   return linked && route && c.object_id ? (
     <Link
       to={route}
@@ -208,16 +234,18 @@ function ApproveButton({
 
 /** Merge, or why a compliance rule stops it. */
 function MergeButton({
+  label,
   blocked,
   onClick,
 }: {
+  label: string
   blocked: boolean
   onClick: () => void
 }) {
   if (!blocked)
     return (
       <Button size="sm" onClick={onClick}>
-        Merge
+        {label}
       </Button>
     )
   return (
@@ -225,7 +253,7 @@ function MergeButton({
       <TooltipTrigger asChild>
         <span tabIndex={0} className="inline-flex">
           <Button size="sm" disabled>
-            Merge
+            {label}
           </Button>
         </span>
       </TooltipTrigger>
@@ -249,6 +277,7 @@ const STEP: Record<
   past_rule: "destructive",
   closed: "secondary",
   reopened: "secondary",
+  undone: "secondary",
 }
 
 const STEP_COLUMNS: SimpleColumn<ChangeSetEvent>[] = [
@@ -385,7 +414,9 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       if (here) work(null)
       // Every list may hold something new.
       void qc.invalidateQueries()
-      toast.success(`Merged ${done.name}`)
+      toast.success(
+        set.undoes ? `Undid ${set.undoes.name}` : `Merged ${done.name}`
+      )
     },
     onError: async (e) => {
       setAsking(null)
@@ -507,9 +538,14 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
 
   const items: { value: Show; label: string; count: number }[] = [
     { value: "all", label: "All", count: changes.length },
-    ...(["create", "update", "delete"] as const).map((k) => ({
+    ...(["create", "restore", "update", "delete"] as const).map((k) => ({
       value: k,
-      label: { create: "Added", update: "Changed", delete: "Deleted" }[k],
+      label: {
+        create: "Added",
+        restore: "Brought back",
+        update: "Changed",
+        delete: "Deleted",
+      }[k],
       count: changes.filter((c) => c.kind === k).length,
     })),
     { value: "problems", label: "Problems", count: problems.length },
@@ -525,7 +561,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       title={set.name}
       actions={
         <>
-          {open && may && !here && (
+          {set.state === "merged" && (
+            <UndoButton set={set} hidden={data.hidden > 0} />
+          )}
+          {open && may && !here && !set.undoes && (
             <Button variant="outline" size="sm" onClick={() => work(set)}>
               Work in this set
             </Button>
@@ -579,9 +618,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             />
           )}
           {open && merges && !waits && review?.ok && (
-            <MergeButton blocked={stopped} onClick={() => setAsking("merge")} />
+            <MergeButton
+              label={set.undoes ? "Put back" : "Merge"}
+              blocked={stopped}
+              onClick={() => setAsking("merge")}
+            />
           )}
-          {set.state !== "merged" && may && (
+          {set.state !== "merged" && may && !set.undoes && (
             <Button
               variant="outline"
               size="sm"
@@ -682,6 +725,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     >
       <DetailTab value="changes">
         <LastWord set={set} event={events.at(0)} />
+        <UndoWord set={set} changes={changes} />
         {total === 0 ? (
           <EmptyState title="No changes yet.">
             {here
@@ -750,10 +794,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       <ConfirmDialog
         open={asking === "merge"}
         onOpenChange={(o) => !o && setAsking(null)}
-        title={`Merge ${set.name}?`}
+        title={set.undoes ? `Undo ${set.undoes.name}?` : `Merge ${set.name}?`}
         description={`${countsText(set.counts)}. All of it goes live now, in one step.`}
-        confirmLabel="Merge"
-        pendingLabel={merged}
+        confirmLabel={set.undoes ? "Put back" : "Merge"}
+        pendingLabel={
+          set.undoes ? merged.replace("Merging", "Putting back") : merged
+        }
         destructive={false}
         pending={merging.isPending}
         onConfirm={() => merging.mutate({})}
@@ -832,8 +878,18 @@ function ChangeDetail({
   settle?: (field: string, keep: "mine" | "live") => void
   pending: boolean
 }) {
+  if (c.kind === "delete" && c.conflicts.length)
+    return (
+      <div className="whitespace-normal">
+        <KeepOrDelete
+          conflicts={c.conflicts}
+          settle={settle}
+          pending={pending}
+        />
+      </div>
+    )
   const conflict = new Map(c.conflicts.map((x) => [x.field, x]))
-  const isNew = c.kind === "create"
+  const isNew = isBorn(c)
   const value = (v: string) =>
     v || <span className="text-muted-foreground">Empty</span>
   const columns: SimpleColumn<PlanningChangeLine>[] = [
@@ -920,7 +976,7 @@ function ChangeDetail({
         />
       )}
       <p className="text-[12px] text-muted-foreground">
-        {[also(c), `Added by ${c.added_by ?? "somebody"}`]
+        {[also(c), ...c.notes, `Added by ${c.added_by ?? "somebody"}`]
           .filter(Boolean)
           .join(" · ")}
       </p>

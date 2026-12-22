@@ -542,7 +542,7 @@ function DefaultTabButton({ current }: { current: string }) {
             "ml-auto shrink-0 self-center",
             isPinned ? "text-foreground" : "text-muted-foreground/60"
           )}
-          aria-label="Open here first"
+          aria-label="Set as default tab"
           aria-pressed={isPinned}
           onClick={() => setPinned(isPinned ? null : current)}
         >
@@ -550,9 +550,7 @@ function DefaultTabButton({ current }: { current: string }) {
         </Button>
       </TooltipTrigger>
       <TooltipContent variant="panel">
-        {isPinned
-          ? "Pages of this kind open here"
-          : "Open this kind of page here first"}
+        {isPinned ? "Default tab" : "Set as default tab"}
       </TooltipContent>
     </Tooltip>
   )
