@@ -184,18 +184,20 @@ export function RunPanel({
           <span className="min-w-0 flex-1 truncate">
             {run.state === "queued"
               ? run.waiting
-              : active
-                ? [
-                    progressText(run),
-                    failed && `${failed.toLocaleString()} failed`,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : run.state === "failed"
-                  ? run.stopped_at
-                  : run.state === "cancelled"
-                    ? `${progressText(run)} rows done${failed ? `, ${failed.toLocaleString()} failed` : ""}`
-                    : said || "Nothing done"}
+              : active && run.total === null
+                ? "Reading the file…"
+                : active
+                  ? [
+                      progressText(run),
+                      failed && `${failed.toLocaleString()} failed`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                  : run.state === "failed"
+                    ? run.stopped_at
+                    : run.state === "cancelled"
+                      ? `${progressText(run)} rows done${failed ? `, ${failed.toLocaleString()} failed` : ""}`
+                      : said || "Nothing done"}
           </span>
           {active ? (
             <Button

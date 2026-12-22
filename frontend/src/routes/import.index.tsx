@@ -14,7 +14,6 @@ import type { SelectOption } from "@/components/forms"
 import {
   ImportActions,
   ImportOutcome,
-  sourceOf,
   useImport,
 } from "@/components/import-steps"
 import { Loading } from "@/components/loading"
@@ -72,8 +71,7 @@ function ImportPage() {
 
   if (isLoading) return <Loading />
 
-  const check = async () =>
-    job.check(file ? await sourceOf(file) : { format, content })
+  const check = () => job.check(file ? { file } : { format, content })
   const ready = !!objectType && (!!file || content.trim().length > 0)
 
   const imported = job.run
@@ -186,7 +184,7 @@ function ImportPage() {
           </Button>
           <div className="ml-auto flex items-center gap-2">
             {!job.source ? (
-              <Button size="sm" onClick={() => void check()} disabled={!ready}>
+              <Button size="sm" onClick={check} disabled={!ready}>
                 Check
               </Button>
             ) : (

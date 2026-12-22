@@ -38,8 +38,8 @@ A file of up to 200 rows is imported while you wait. A larger one becomes a
 done, and **Integrations → Import** lists your recent imports and exports.
 
 - **Rows that failed** are listed with the reason. **Failed rows** downloads
-  just those, in the format you sent and with an extra `import_error` column at
-  the end. Correct them and import that file; the extra column is ignored.
+  just those, in the format you sent (CSV when they are more than 5,000 rows of
+  an Excel file) and with an extra `import_error` column at the end. Correct them and import that file; the extra column is ignored.
 - **Cancel** stops after the rows being saved at that moment. What was
   imported stays, and **Continue** goes on from there.
 - **A restart or a crashed worker loses nothing.** Rows are saved in small
@@ -231,7 +231,7 @@ background, with their status and result.
 | Devices | A new device gets its type's interfaces and other components, as one added in the UI does. |
 | Cables | Updated only: a row can't carry a cable's ends, and a cable needs both. |
 | **Check** | A dry run - the same checks as the import, with the same errors, writing nothing. |
-| Limit | Up to 5000 rows per import. An Excel file may be up to 25 MB, 50 MB once unpacked, with at most 250,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
+| Limit | Up to 100,000 rows. A CSV or JSON file may be up to 200 MB. An Excel file may be up to 50 MB, 300 MB once unpacked, with at most 500,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
 
 !!! note
     You can only import object types you have **add** permission for - see
@@ -268,7 +268,7 @@ sw-01,xe-0/1/0,10gbase-x-sfpp,,,,,ae1
 
 ## From a script
 
-`POST /api/io/<type>/import/` takes a multipart `file` (Excel), `content` with
+`POST /api/io/<type>/import/` takes a multipart `file` (CSV, JSON or Excel), `content` with
 `format` (`csv` or `json`), or `rows` (a JSON array), and saves the rows before
 it answers:
 
@@ -279,7 +279,10 @@ it answers:
 
 It stops in time rather than being cut off: `not_processed` counts the rows it
 did not get to, and `continue_from` is the first of them (`null` when every row
-was handled). Send the same file again with `"start_row": 3398`.
+was handled). Send the same file again with `"start_row": 3398`. A file too
+large to even read in that time is refused with a `413`: send it with
+`background`. With `limit`, `total` and `not_processed` are `null` when a very
+large file was not read to its end.
 
 | Field | Meaning |
 |---|---|
@@ -305,7 +308,8 @@ instead of the file.
 ## File formats
 
 - **CSV**, **Excel (.xlsx)**, and **JSON** are detected by file extension.
-- CSV files should be UTF-8 (a byte-order mark is tolerated). The
+- CSV files are read as UTF-8, or as Windows-1252 when they aren't valid UTF-8,
+  which is how Excel saves a plain CSV in western locales. The
   delimiter is read from the header line - a comma, or the semicolon Excel
   writes in locales that use a decimal comma, a tab or a pipe.
 - An empty cell in a required column that has a default (`gateway_policy`

@@ -16,6 +16,7 @@ const muted = "text-xs text-muted-foreground"
 /** What the row says it came to. */
 export function runResult(run: BackgroundRun): string {
   if (run.state === "queued") return run.waiting
+  if (run.state === "running" && run.total === null) return "Reading the file…"
   if (isRunActive(run)) {
     const failed = run.counts.failed ?? 0
     return failed

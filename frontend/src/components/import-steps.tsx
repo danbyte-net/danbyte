@@ -20,23 +20,16 @@ export type ImportSource = Parameters<typeof ioImport>[1]
 /** Rows looked at right away; the rest on request or by the import itself. */
 export const FIRST_CHECK = 200
 
-export async function sourceOf(file: File): Promise<ImportSource> {
-  const ext = file.name.split(".").pop()?.toLowerCase()
-  if (ext === "xlsx") return { file }
-  return {
-    format: ext === "json" ? "json" : "csv",
-    content: await file.text(),
-    filename: file.name,
-  }
-}
-
 /** "First 200 of 5,000 rows checked: 180 new, 18 to update, 2 with errors" */
 export function checkedText(r: ImportResult): string {
-  const left = r.not_processed ?? 0
-  const seen = r.total - left
-  const rows = left
-    ? `First ${seen.toLocaleString()} of ${r.total.toLocaleString()} rows checked`
-    : `${r.total.toLocaleString()} ${r.total === 1 ? "row" : "rows"} checked`
+  const seen = (r.continue_from ?? (r.total ?? 0) + 1) - 1
+  const n = seen.toLocaleString()
+  // A very large sheet is not read to its end for a first look.
+  const rows = !r.continue_from
+    ? `${n} ${seen === 1 ? "row" : "rows"} checked`
+    : r.total === null
+      ? `First ${n} rows checked`
+      : `First ${n} of ${r.total.toLocaleString()} rows checked`
   return `${rows}: ${outcome(r) || "nothing to import"}`
 }
 
@@ -160,12 +153,12 @@ export function ImportActions({ job }: { job: Import }) {
   const { result, run, busy, source } = job
   if (run)
     return run.dry_run ? <ImportAfterCheck job={job} id={run.id} /> : null
-  const left = result?.not_processed ?? 0
+  const left = !!result?.continue_from
   const done = !!result && !result.dry_run
   if (done && !left) return null
   return (
     <>
-      {!done && left > 0 && (
+      {!done && left && (
         <Button
           variant="outline"
           size="sm"

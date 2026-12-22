@@ -17,10 +17,8 @@ import csv
 import io as _io
 import json
 import os
-import re
 import tempfile
 import time
-import zipfile
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse, HttpResponse
@@ -41,36 +39,10 @@ from auth_api.object_types import is_registered, model_for
 from core.errors import public_error
 
 from .io import io_for, io_types
+from .io_files import RowStore, Source, TooManyRows
 from .io_import import UNREADABLE_FILE, Refused, RowImporter, api_refusal
 from .views import _get_active_tenant
 
-MAX_IMPORT_ROWS = 5000
-#: An import file larger than this is refused before it is opened. XLSX is
-#: zipped XML, so a small file can hold a very large sheet; the row cap below
-#: is what really bounds the work, this only stops the obviously absurd.
-MAX_IMPORT_BYTES = 25 * 1024 * 1024
-#: Rows scanned, blank ones included, before giving up. Spreadsheets often
-#: carry thousands of formatted-but-empty rows, so blank rows do not count
-#: against MAX_IMPORT_ROWS - but they cannot run forever either.
-MAX_IMPORT_SCANNED_ROWS = MAX_IMPORT_ROWS * 4
-#: Cells one sheet row may hold. Wider rows are refused before openpyxl
-#: builds them: its reader materialises a whole row at once.
-MAX_IMPORT_COLUMNS = 500
-#: XLSX limits checked on the zip itself, before openpyxl opens it (#374).
-#: The upload cap bounds the compressed file only; XML compresses a
-#: thousandfold, so the unpacked size and the shared-strings table (which
-#: openpyxl loads whole, even in read-only mode) are capped as well.
-MAX_XLSX_UNPACKED_BYTES = 50 * 1024 * 1024
-MAX_XLSX_SHARED_STRINGS = 250_000
-MAX_XLSX_MEMBERS = 1000
-
-
-class TooManyRows(ValueError):
-    """The import has more rows than the cap; raised while reading."""
-
-
-class FileTooLarge(TooManyRows):
-    """The workbook would unpack past a limit; raised before it is opened."""
 MAX_XLSX_EXPORT_ROWS = 50000
 #: An export larger than this is built on disk instead of in memory.
 EXPORT_IN_MEMORY = 8 * 1024 * 1024
@@ -568,104 +540,9 @@ def _write_xlsx(raw, rows, cols, title):
     wb.save(raw)
 
 
-def _parse_upload(request):
-    """Rows from a multipart xlsx ``file``, a pre-parsed JSON ``rows`` array, or
-    raw ``content`` + ``format`` (csv/json)."""
-    upload = request.FILES.get("file")
-    if upload is not None:
-        from openpyxl import load_workbook
-
-        if upload.size and upload.size > MAX_IMPORT_BYTES:
-            raise TooManyRows(
-                f"The file is larger than {MAX_IMPORT_BYTES // (1024 * 1024)} MB."
-            )
-        _check_xlsx(upload)
-        upload.seek(0)
-        wb = load_workbook(upload, read_only=True, data_only=True)
-        ws = wb.active
-        # Stream the sheet and stop at the cap. It used to be list()-ed whole
-        # before the cap was checked, so a few MB of compressed rows held a
-        # web worker for most of a minute only to be refused (#225).
-        rows = ws.iter_rows(values_only=True, max_col=MAX_IMPORT_COLUMNS)
-        first = next(rows, None)
-        if first is None:
-            return []
-        headers = [(str(h).strip() if h is not None else "") for h in first]
-        out = []
-        for scanned, r in enumerate(rows, start=1):
-            if scanned > MAX_IMPORT_SCANNED_ROWS:
-                raise TooManyRows(f"Too many rows (max {MAX_IMPORT_ROWS}).")
-            d = {h: ("" if v is None else str(v)) for h, v in zip(headers, r)}
-            if any(v != "" for v in d.values()):
-                out.append(d)
-                if len(out) > MAX_IMPORT_ROWS:
-                    raise TooManyRows(f"Too many rows (max {MAX_IMPORT_ROWS}).")
-        return out
-
-    data = request.data or {}
-    if isinstance(data.get("rows"), list):
-        return [r for r in data["rows"] if isinstance(r, dict)]
-    from .bulk_import import parse_rows
-
-    return parse_rows(data.get("content", ""), data.get("format", "csv"))
-
-
-_XLSX_TAG = re.compile(rb"<(?:\w{1,16}:)?(si|row|c)[\s>/]")
-
-
-def _check_xlsx(upload) -> None:
-    """Refuse a workbook that would unpack past the limits, reading only the
-    zip directory and streaming the XML through a tag counter (#374).
-
-    Every member counts towards the unpacked size; a zip entry is never
-    read past its declared size, so the directory is a safe upper bound.
-    Shared strings (``<si>``) are counted wherever they are, as is the
-    widest row, because openpyxl loads the string table whole and builds a
-    row at a time."""
-
-    upload.seek(0)
-    with zipfile.ZipFile(upload) as zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_XLSX_MEMBERS:
-            raise FileTooLarge("The workbook has too many parts.")
-        mb = MAX_XLSX_UNPACKED_BYTES // (1024 * 1024)
-        if sum(i.file_size for i in infos) > MAX_XLSX_UNPACKED_BYTES:
-            raise FileTooLarge(f"The workbook is too large once unpacked (max {mb} MB).")
-        strings = 0
-        for info in infos:
-            if info.is_dir():
-                continue
-            cells = 0
-            with zf.open(info) as f:
-                tail = b""
-                while True:
-                    chunk = f.read(1024 * 1024)
-                    buf = tail + chunk
-                    cut = len(buf) if not chunk else max(len(buf) - 32, 0)
-                    for m in _XLSX_TAG.finditer(buf, 0, len(buf)):
-                        if m.start() >= cut:
-                            break
-                        tag = m.group(1)
-                        if tag == b"si":
-                            strings += 1
-                            if strings > MAX_XLSX_SHARED_STRINGS:
-                                raise FileTooLarge(
-                                    "The workbook holds too many distinct texts "
-                                    f"(max {MAX_XLSX_SHARED_STRINGS})."
-                                )
-                        elif tag == b"row":
-                            cells = 0
-                        else:
-                            cells += 1
-                            if cells > MAX_IMPORT_COLUMNS:
-                                raise FileTooLarge(
-                                    f"A row has too many columns (max {MAX_IMPORT_COLUMNS})."
-                                )
-                    if not chunk:
-                        break
-                    tail = buf[cut:]
-
-
+#: How long a file may take to read before a run reads it instead, and before
+#: a first look stops counting the rows it does not check.
+READ_SECONDS = 8
 #: More rows than this can be handed to a background run.
 DIRECT_ROWS = 200
 
@@ -686,7 +563,7 @@ DIRECT_ROWS = 200
         fields={
             "file": serializers.FileField(
                 required=False,
-                help_text="Multipart XLSX upload of rows to import.",
+                help_text="Multipart upload: a CSV, JSON or Excel file.",
             ),
             "rows": serializers.ListField(
                 child=serializers.DictField(),
@@ -729,7 +606,8 @@ DIRECT_ROWS = 200
             description=(
                 "Import outcome: ``total``, ``created``, ``updated``, ``errors`` "
                 "(per-row), ``dry_run``, ``preview`` (per-row when dry-run), "
-                "``not_processed`` and ``continue_from`` (null when every row was done)."
+                "``not_processed`` and ``continue_from`` (null when every row was done). "
+                "``total`` is null when a ``limit`` stopped the reading of a very large file."
             ),
         ),
         202: OpenApiResponse(
@@ -757,30 +635,35 @@ def io_import_view(request, slug):
         limit = _whole_number(request.data, "limit", None)
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
+    background = truthy(request.data.get("background"))
+    rows = RowStore()
     try:
-        rows = _parse_upload(request)
+        source = Source.of(request)
+        # A first look and a run have a few seconds to read; whatever imports
+        # here has to know every row.
+        until = time.monotonic() + READ_SECONDS if background or limit else deadline
+        whole = source.read_into(rows, until=until, least=start + (limit or DIRECT_ROWS + 1))
     except TooManyRows as exc:
         return Response({"detail": str(exc)}, status=400)
     except Exception as exc:  # noqa: BLE001
         reason = public_error(exc, "see the server log", expected=UNREADABLE_FILE)
         return Response({"detail": f"Couldn't parse file: {reason}"}, status=400)
-    if not rows:
+    if not len(rows):
         return Response({"detail": "No rows found."}, status=400)
-    if len(rows) > MAX_IMPORT_ROWS:
-        return Response(
-            {"detail": f"Too many rows (max {MAX_IMPORT_ROWS})."}, status=400
-        )
-    if start >= len(rows):
+    if whole and start >= len(rows):
         return Response({"detail": f"The file has {len(rows)} rows."}, status=400)
+    if not whole and not background and not limit:
+        return Response({"detail": "Reading this file takes too long to do in one request. "
+                                   "Send it with background=true."}, status=413)
     stop = len(rows) if limit is None else min(len(rows), start + limit)
 
-    filename, fmt = _import_source(request)
-    if truthy(request.data.get("background")) and stop - start > DIRECT_ROWS:
+    filename = _import_filename(request)
+    if background and (not whole or stop - start > DIRECT_ROWS):
         from .io_runs import start_import
 
         return _run_response(lambda: start_import(
-            request, tenant, handler, rows[:stop], done=start, filename=filename, fmt=fmt,
-            dry_run=dry_run))
+            request, tenant, handler, source, rows if whole else None, stop=stop, done=start,
+            filename=filename, dry_run=dry_run))
 
     from audit.context import cause
 
@@ -792,9 +675,10 @@ def io_import_view(request, slug):
         request_run(tenant.pk)
     left = len(rows) - out.end
     return Response({
-        "total": len(rows), "created": out.created, "updated": out.updated,
+        # A first look at a large sheet does not wait for its last row.
+        "total": len(rows) if whole else None, "created": out.created, "updated": out.updated,
         "errors": out.errors, "dry_run": dry_run, "preview": out.preview,
-        "not_processed": left, "continue_from": out.end + 1 if left else None,
+        "not_processed": left if whole else None, "continue_from": out.end + 1 if left or not whole else None,
     })
 
 
@@ -811,14 +695,10 @@ def _whole_number(data, name, default):
     return value
 
 
-def _import_source(request) -> tuple[str, str]:
-    """``(file name, csv | json | xlsx)`` of what is being imported."""
+def _import_filename(request) -> str:
     upload = request.FILES.get("file")
-    if upload is not None:
-        return os.path.basename(upload.name or "")[:200], "xlsx"
-    name = os.path.basename(str(request.data.get("filename") or ""))[:200]
-    is_json = isinstance(request.data.get("rows"), list) or request.data.get("format") == "json"
-    return name, "json" if is_json else "csv"
+    name = upload.name if upload is not None else request.data.get("filename")
+    return os.path.basename(str(name or ""))[:200]
 
 
 def import_cause(filename: str) -> str:

@@ -194,7 +194,7 @@ class ImportRunTests(RunCase):
         run = runs._claim(run_id, BackgroundRun().id)
         with self.assertRaises(runs._Lost):
             runs._batch(run.pk, BackgroundRun().id, runs.HANDLERS["import"],
-                        runs.HANDLERS["import"].open(run), limit=None, careful=False)
+                        runs.HANDLERS["import"].open(run, lambda: None), limit=None, careful=False)
         self.assertEqual(self.count(), 0)
 
     def test_an_error_of_ours_is_tried_again_not_left_running(self):
@@ -320,6 +320,77 @@ class ImportRunTests(RunCase):
             self.assertEqual(self.send(self.names(5)).status_code, 503)
         self.assertFalse(BackgroundRun.objects.exists())
         self.assertEqual(run_files.stored_ids(), [])
+
+
+class LargeFileTests(RunCase):
+    """Files are read row by row; one too slow to read in the request is read
+    by the run."""
+
+    CSV = "name,description\n" + "".join(f"s{i:03d},x\n" for i in range(1, 131))
+
+    def upload(self, name, data, **kw):
+        fh = io.BytesIO(data if isinstance(data, bytes) else data.encode())
+        fh.name = name
+        return self.client.post("/api/io/site/import/", {"file": fh, **kw})
+
+    def test_a_file_the_request_has_no_time_for_is_read_by_the_run(self):
+        from api import io_files
+
+        # The clock runs out at the first look at it, after 200 rows.
+        text = "name\n" + "".join(f"s{i:03d}\n" for i in range(1, 251))
+        with mock.patch.object(io_views, "READ_SECONDS", -1):
+            run = self.upload("f.csv", text, background="true").json()["run"]
+            self.assertIsNone(run["total"])
+            look = self.upload("f.csv", text, dry_run="true", limit=2).json()
+        self.assertEqual((look["total"], look["created"], look["continue_from"]), (None, 2, 3))
+        with self.die_at(77), self.assertRaises(Killed):
+            runs.work(run["id"])
+        self.assertEqual(self.get(run["id"])["total"], 250)
+        self.silence(run["id"])
+        self.assertEqual(runs.work(run["id"]), "done")
+        self.assertEqual(self.count(), 250)
+
+        with mock.patch.object(io_views, "READ_SECONDS", -1):
+            run_id = self.upload("f.csv", text, background="true").json()["run"]["id"]
+        with mock.patch.object(io_files, "MAX_IMPORT_ROWS", 200):
+            self.assertEqual(runs.work(run_id), "stopped")
+        self.assertIn("Too many rows", self.get(run_id)["detail"])
+        self.assertFalse(self.get(run_id)["can_continue"])
+
+    def test_a_direct_import_needs_the_whole_file(self):
+        with mock.patch.object(io_views, "_export_seconds", return_value=-1):
+            resp = self.upload("f.csv", "name\n" + "x\n" * 250)
+        self.assertEqual(resp.status_code, 413)
+        self.assertIn("background", resp.json()["detail"])
+
+    def test_every_format_uploads_as_a_file(self):
+        self.assertEqual(self.upload("f.csv", self.CSV, limit=3).json()["created"], 3)
+        self.assertEqual(self.upload(
+            "f.json", '[{"name": "j1"}, {"name": "j2"}]').json()["created"], 2)
+        self.assertEqual(self.upload("noext", '[{"name": "j3"}]').json()["created"], 1)
+        # A plain CSV out of a western Excel.
+        self.assertEqual(self.upload(
+            "f.csv", "name;description\nÅrhus;Ærø\n".encode("cp1252")).json()["created"], 1)
+        self.assertEqual(Site.objects.get(name="Århus").description, "Ærø")
+        self.assertEqual(self.upload("f.json", "[{").status_code, 400)
+        self.assertEqual(self.upload("f.xlsx", b"PKnope").status_code, 400)
+
+    def test_failed_rows_too_many_for_a_sheet_come_as_csv(self):
+        from openpyxl import Workbook
+
+        from api import io_runs
+
+        wb = Workbook()
+        for row in (["name", "description"], ["", "a"], ["", "b"], ["", "c"]):
+            wb.active.append(row)
+        buf = io.BytesIO()
+        wb.save(buf)
+        run_id = self.upload("f.xlsx", buf.getvalue(), background="true").json()["run"]["id"]
+        runs.work(run_id)
+        path = f"/api/background-runs/{run_id}/failed-rows/"
+        self.assertIn("f-failed.xlsx", self.client.get(path)["Content-Disposition"])
+        with mock.patch.object(io_runs, "MAX_FAILED_SHEET", 2):
+            self.assertIn("f-failed.csv", self.client.get(path)["Content-Disposition"])
 
 
 class FairUseTests(RunCase):

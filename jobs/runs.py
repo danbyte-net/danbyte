@@ -87,8 +87,9 @@ class Handler:
     #: its worker dies (a file is written whole or not at all).
     batched = True
 
-    def open(self, run):
-        """Load what the work needs, once per pickup. Kept in memory only."""
+    def open(self, run, beat):
+        """Load what the work needs, once per pickup. May set ``run.total``
+        and ``run.params``; call ``beat()`` when it takes long."""
         return None
 
     def cause(self, run) -> str:
@@ -105,7 +106,7 @@ class Handler:
         raise NotImplementedError
 
     def whole(self, run, opened, request, tenant, beat) -> None:
-        """Do it all in one go. Call ``beat(done)`` every second or so."""
+        """Do it all in one go. Call ``beat(done)`` often."""
         raise NotImplementedError
 
     def issues_file(self, run):
@@ -303,7 +304,10 @@ def work(run_id) -> str:
         handler = HANDLERS.get(run.kind)
         if handler is None:
             raise Stop("This version of Danbyte does not know this kind of work.")
-        opened = handler.open(run)
+        opened = handler.open(run, _beater(run.pk, holder))
+        if not BackgroundRun.objects.filter(pk=run.pk, holder=holder).update(
+                total=run.total, params=run.params, heartbeat_at=timezone.now()):
+            raise _Lost
         if handler.batched:
             if not _batches(run, holder, handler, opened):
                 return "handed back"
@@ -376,23 +380,36 @@ def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
     return finished
 
 
-def _whole(run, holder, handler, opened) -> None:
-    from auth_api import rbac
+def _beater(run_id, holder):
+    """``beat(done=None)``: say the run is alive, about once a second at most;
+    raises when it was cancelled or taken over."""
+    last = 0.0
 
     def beat(done=None):
+        nonlocal last
+        if time.monotonic() - last < 1:
+            return
+        last = time.monotonic()
         fields = {"heartbeat_at": timezone.now()}
         if done is not None:
             fields["done"] = done
-        mine = BackgroundRun.objects.filter(pk=run.pk, holder=holder,
+        mine = BackgroundRun.objects.filter(pk=run_id, holder=holder,
                                             state=BackgroundRun.RUNNING)
         if not mine.filter(cancel_requested=False).update(**fields):
             raise _Cancelled if mine.exists() else _Lost
 
+    return beat
+
+
+def _whole(run, holder, handler, opened) -> None:
+    from auth_api import rbac
+
+    beat = _beater(run.pk, holder)
     with rbac.short_memo():
         request, tenant = acting(run)
         with _logged_as(run, request.user, handler):
             handler.whole(run, opened, request, tenant, beat)
-    beat()
+    _beater(run.pk, holder)()
     run.save(update_fields=[
         "done", "counts", "total", "output_name", "output_size", "updated_at"])
 
@@ -473,7 +490,7 @@ def cancel(run_id) -> BackgroundRun | None:
 
 def can_continue(run) -> bool:
     return (run.state in (BackgroundRun.FAILED, BackgroundRun.CANCELLED)
-            and (run.total is None or run.done < run.total)
+            and run.total is not None and run.done < run.total
             and (run.files_until is None or run.files_until > timezone.now()))
 
 

@@ -117,6 +117,7 @@ it("says how much of the file was looked at", () => {
         updated: 0,
         errors: [],
         not_processed: 0,
+        continue_from: null,
       })
     )
   ).toBe("1 row checked: 1 new")
@@ -153,6 +154,7 @@ it("is through at once with a small file", async () => {
     updated: 0,
     errors: [],
     not_processed: 0,
+    continue_from: null,
   }
   mocks.send.mockResolvedValueOnce(checked(small))
   const done = vi.fn()
@@ -166,7 +168,9 @@ it("is through at once with a small file", async () => {
 })
 
 it("goes on from the row a direct import had to stop at", async () => {
-  mocks.send.mockResolvedValueOnce(checked({ total: 200, not_processed: 0 }))
+  mocks.send.mockResolvedValueOnce(
+    checked({ total: 200, not_processed: 0, continue_from: null })
+  )
   start()
   await screen.findByText(/200 rows checked/)
   mocks.send.mockResolvedValueOnce(

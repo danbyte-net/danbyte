@@ -14349,7 +14349,8 @@ export interface ImportFieldInfo {
 }
 
 export interface ImportResult {
-  total: number
+  /** Null when a first look stopped before the end of a very large file. */
+  total: number | null
   created: number
   updated?: number
   errors: { row: number; error: string; action?: string }[]
@@ -14361,7 +14362,7 @@ export interface ImportResult {
     changes: Record<string, [unknown, unknown]>
   }[]
   /** Rows left when the answer had to stop, and the row to go on from. */
-  not_processed?: number
+  not_processed?: number | null
   continue_from?: number | null
 }
 
@@ -14530,7 +14531,7 @@ export interface ImportOptions {
   background?: boolean
 }
 
-/** Import via JSON body (csv/json text) or a multipart xlsx file. */
+/** Import a file, or pasted csv/json text. */
 export function ioImport(
   slug: string,
   source:
