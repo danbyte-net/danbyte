@@ -15203,7 +15203,13 @@ export interface EditConflictBody {
 // ---- Background jobs (RQ queue admin) -------------------------------------
 
 export type JobState =
-  "queued" | "started" | "deferred" | "scheduled" | "finished" | "failed"
+  | "queued"
+  | "rate_limited"
+  | "started"
+  | "deferred"
+  | "scheduled"
+  | "finished"
+  | "failed"
 
 // ─── NetBox import (GET/POST /api/netbox-import/) ───────────────────────────
 export interface NetBoxTestResult {
@@ -15287,7 +15293,10 @@ export interface JobWorker {
   pid: number | null
   state: string
   queues: string[]
+  /** Never takes the background queues. */
+  reserved: boolean
   current_job_id: string | null
+  current_job: string | null
   successful_jobs: number | null
   failed_jobs: number | null
   last_heartbeat: string | null

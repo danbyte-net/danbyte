@@ -238,7 +238,7 @@ commented list). The essentials:
 | `DANBYTE_TRUSTED_PROXY_DEPTH` | Proxies appending to `X-Forwarded-For`, counting the stack's own nginx: `1` direct (default), `2` with one proxy in front. Finds the client address for the login lockout. |
 | `DANBYTE_CSP_MODE` | The pages' script policy: `enforce` (default), `report` or `off`. See [Hardening](hardening.md#content-security-policy). |
 | `HTTP_PORT` | Published host port (default `8080`). |
-| `RQ_WORKERS` | Worker pool size. |
+| `RQ_WORKERS` | Worker pool size (default `4`). One of four is [kept free](../features/jobs.md#workers-that-are-kept-free) for checks and what people start. |
 | `DANBYTE_INTERNAL_URL` | Where scripts reach the API (default `http://backend:8000`). See [Scripts and the API](#scripts-and-the-api). |
 | `BASE_IMAGE_REGISTRY` | Where base images come from (default `public.ecr.aws/docker/library`). See [Base images](#base-images). |
 

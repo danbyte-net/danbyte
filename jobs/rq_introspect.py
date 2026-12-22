@@ -27,6 +27,8 @@ from rq.registry import (
 )
 from rq.worker import Worker
 
+from .pool import is_reserved
+
 # States we surface, in display order. "queued" lives on the queue itself; the
 # rest each map to a registry class.
 _REGISTRIES = {
@@ -36,7 +38,8 @@ _REGISTRIES = {
     "failed": FailedJobRegistry,
     "scheduled": ScheduledJobRegistry,
 }
-STATES = ["queued", "started", "deferred", "scheduled", "finished", "failed"]
+#: ``rate_limited``: follow-ups past their tenant's ceiling (``jobs.followups``).
+STATES = ["queued", "rate_limited", "started", "deferred", "scheduled", "finished", "failed"]
 
 # Hard cap on how many job hashes a single list request will fetch, so a huge
 # finished/failed backlog can't blow up the response. Reported as `truncated`.
@@ -80,8 +83,21 @@ def _duration(started, ended):
 # ----- counts & ids ---------------------------------------------------------
 
 
+def _held_back(queue: Queue) -> list:
+    """The ceilings with jobs waiting; follow-ups are all on one queue."""
+    from . import followups
+
+    if queue.name != followups.QUEUE:
+        return []
+    from rq.rate_limit import RateLimitRegistry
+
+    return RateLimitRegistry.all(queue.connection)
+
+
 def _state_count(queue: Queue, state: str) -> int:
     try:
+        if state == "rate_limited":
+            return sum(r.get_rate_limited_job_count() for r in _held_back(queue))
         if state == "queued":
             return queue.count
         reg = _REGISTRIES[state](queue=queue)
@@ -107,6 +123,8 @@ def counts(only_queue: str | None = None) -> dict:
 
 def _state_ids(queue: Queue, state: str) -> list[str]:
     try:
+        if state == "rate_limited":
+            return [i for r in _held_back(queue) for i in r.get_rate_limited_job_ids()]
         if state == "queued":
             return list(queue.get_job_ids())
         return list(_REGISTRIES[state](queue=queue).get_job_ids())
@@ -203,6 +221,12 @@ def list_workers() -> list[dict]:
             current = w.get_current_job_id()
         except Exception:  # noqa: BLE001
             current = None
+        doing = None
+        if current:
+            try:
+                doing = job_brief(Job.fetch(current, connection=conn), "started")["func_short"]
+            except Exception:  # noqa: BLE001 - finished in the meantime
+                doing = None
         out.append(
             {
                 "name": w.name,
@@ -210,13 +234,16 @@ def list_workers() -> list[dict]:
                 "pid": getattr(w, "pid", None),
                 "state": state,
                 "queues": w.queue_names(),
+                "reserved": is_reserved(w.queue_names()),
                 "current_job_id": current,
+                "current_job": doing,
                 "successful_jobs": getattr(w, "successful_job_count", None),
                 "failed_jobs": getattr(w, "failed_job_count", None),
                 "last_heartbeat": _iso(getattr(w, "last_heartbeat", None)),
                 "birth_date": _iso(getattr(w, "birth_date", None)),
             }
         )
+    out.sort(key=lambda w: (not w["reserved"], w["hostname"] or "", w["pid"] or 0))
     return out
 
 

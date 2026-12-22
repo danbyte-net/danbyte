@@ -277,13 +277,16 @@ def queue_up() -> bool:
 
 
 def nudge(run) -> bool:
-    """Ask a worker to look at ``run``, unless a job that will is waiting."""
+    """Ask a worker to look at ``run``, unless a job that will is waiting. A
+    new run goes on ``default``: a person is waiting for it to start. One that
+    was handed back or picked up goes on ``low``, so that a long run does not
+    stay on the workers kept free for checks."""
     import django_rq
     from rq.exceptions import NoSuchJobError
     from rq.job import Job
 
     try:
-        queue = django_rq.get_queue("low")
+        queue = django_rq.get_queue("low" if run.started_at else "default")
         if run.job_id:
             try:
                 if Job.fetch(run.job_id, connection=queue.connection).get_status() == "queued":

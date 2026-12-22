@@ -17,6 +17,7 @@ export const STATE_META: Record<
   { label: string; variant: Variant } | undefined
 > = {
   queued: { label: "Queued", variant: "secondary" },
+  rate_limited: { label: "Waiting its turn", variant: "secondary" },
   started: { label: "Running", variant: "info" },
   deferred: { label: "Deferred", variant: "warning" },
   scheduled: { label: "Scheduled", variant: "secondary" },
