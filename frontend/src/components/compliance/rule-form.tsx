@@ -249,6 +249,7 @@ export function ComplianceRuleForm({
     rule?.severity ?? "warning"
   )
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
+  const [blocks, setBlocks] = useState(rule?.blocks ?? false)
   const [field, setField] = useState(rule?.field ?? "")
   const [pattern, setPattern] = useState(rule?.pattern ?? "")
   const [tag, setTag] = useState(rule?.tag ?? "")
@@ -350,6 +351,7 @@ export function ComplianceRuleForm({
     check_type: check,
     severity,
     enabled,
+    blocks,
     field: LEGACY.has(check) ? field : "",
     pattern: check === "regex" ? pattern : "",
     tag: check === "required_tag" || check === "coverage" ? tag : "",
@@ -537,6 +539,13 @@ export function ComplianceRuleForm({
               label="Enabled"
               checked={enabled}
               onChange={setEnabled}
+            />
+
+            <FormCheckbox
+              label="Block merging"
+              info="A change set or planned change that would make an object newly fail this rule is not put live. What fails already never blocks, and neither does an ordinary save."
+              checked={blocks}
+              onChange={setBlocks}
             />
           </FormSection>
         </FormColumn>

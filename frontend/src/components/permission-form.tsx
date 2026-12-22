@@ -54,6 +54,7 @@ const ACTION_ORDER: RBACAction[] = [
   "approve",
   "merge",
   "merge_unapproved",
+  "override_block",
 ]
 const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   view_credits: "See the service credits an agreement owes",
@@ -68,6 +69,7 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   merge: "Put a change set live",
   merge_unapproved:
     "Put a change set live without the approval the tenant asks for",
+  override_block: "Put a change live past a rule that blocks merging",
   reveal: "Read the referenced secret value",
   subscribe: "Opt in or out of this notification channel",
   grant_superuser:
