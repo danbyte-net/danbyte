@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
+  BackgroundRun,
   ChangeSet,
   ChangeSetChange,
   ChangeSetChanges,
@@ -14,6 +15,7 @@ import type {
   PlanningChangeLine,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { followRun } from "@/lib/follow-run"
 import { useWorkingSet } from "@/lib/change-set"
 import { OBJECT_DETAIL_ROUTES } from "@/lib/object-routes"
 import { useMe } from "@/lib/use-me"
@@ -359,9 +361,25 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       invalidateChangeSets(qc)
     },
   })
+  const [merged, setMerged] = useState("Merging…")
   const merging = useMutation({
-    mutationFn: (why: { reason?: string; past_rule?: string }) =>
-      post<ChangeSet>("merge", { token: review?.token, ...why }),
+    mutationFn: async (why: { reason?: string; past_rule?: string }) => {
+      const out = await post<ChangeSet | { run: BackgroundRun }>("merge", {
+        token: review?.token,
+        background: true,
+        ...why,
+      })
+      if (!("run" in out)) return out
+      // A large set merges by itself, also when this page is left.
+      const all = out.run.total ?? 0
+      setMerged(`Merging… 0 / ${all}`)
+      const run = await followRun(out.run, (r) =>
+        setMerged(`Merging… ${r.done} / ${all}`)
+      )
+      if (run.state !== "done")
+        throw new Error(run.detail || "The merge was cancelled.")
+      return set
+    },
     onSuccess: (done) => {
       setAsking(null)
       if (here) work(null)
@@ -735,7 +753,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         title={`Merge ${set.name}?`}
         description={`${countsText(set.counts)}. All of it goes live now, in one step.`}
         confirmLabel="Merge"
-        pendingLabel="Merging…"
+        pendingLabel={merged}
         destructive={false}
         pending={merging.isPending}
         onConfirm={() => merging.mutate({})}
@@ -759,7 +777,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           label="Reason"
           note="It goes in the change log, and everybody who can approve is told."
           confirmLabel="Merge without approval"
-          pendingLabel="Merging…"
+          pendingLabel={merged}
           pending={merging.isPending}
           onConfirm={(reason) => merging.mutate({ reason })}
           onClose={() => setAsking(null)}
@@ -775,7 +793,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               : "It goes in the change log and on the set, and everybody who can approve is told."
           }
           confirmLabel="Merge anyway"
-          pendingLabel="Merging…"
+          pendingLabel={merged}
           pending={merging.isPending}
           onConfirm={(why) =>
             merging.mutate({

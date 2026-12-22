@@ -56,13 +56,15 @@ function renderBar(
 
 /** The ids of every call so far, and whether it was a dry run. */
 const sent = () =>
-  apiMock.mock.calls.map(([, init]) => {
-    const body = JSON.parse(String(init?.body)) as {
-      ids: string[]
-      dry_run?: boolean
-    }
-    return { n: body.ids.length, dry: !!body.dry_run, first: body.ids[0] }
-  })
+  apiMock.mock.calls
+    .filter(([, init]) => !String(init?.body).includes('"background":true'))
+    .map(([, init]) => {
+      const body = JSON.parse(String(init?.body)) as {
+        ids: string[]
+        dry_run?: boolean
+      }
+      return { n: body.ids.length, dry: !!body.dry_run, first: body.ids[0] }
+    })
 
 describe("SafeBulkDeleteBar", () => {
   beforeEach(() => {
@@ -115,7 +117,7 @@ describe("SafeBulkDeleteBar", () => {
 })
 
 // "Select all" past what one call takes (#286): the dry run and the delete
-// go 1000 ids at a time, the previews add up to one, the button shows the
+// go 1000 ids at a time where no background run can take them (#578), the previews add up to one, the button shows the
 // batch on its way, and a failure part-way says how far it got.
 describe("SafeBulkDeleteBar over more rows than one call takes", () => {
   const previews = [
@@ -145,8 +147,14 @@ describe("SafeBulkDeleteBar over more rows than one call takes", () => {
     let dry = 0
     let real = 0
     apiMock.mockImplementation((_path, init) => {
-      const body = JSON.parse(String(init?.body)) as { dry_run?: boolean }
+      const body = JSON.parse(String(init?.body)) as {
+        dry_run?: boolean
+        background?: boolean
+      }
       if (body.dry_run) return Promise.resolve(previews[dry++])
+      // No job queue here: the page sends the batches itself.
+      if (body.background)
+        return Promise.reject(new ApiError(503, { detail: "No queue." }))
       return run(++real)
     })
   }

@@ -13,6 +13,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
 from compliance import whatif
 
@@ -280,40 +281,28 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
         A compliance rule set to block that would newly fail answers 409 with
         ``code`` ``rule_blocked``; ``{past_rule}``, a reason, goes past it for
-        whoever holds ``override_block`` on compliance rules."""
+        whoever holds ``override_block`` on compliance rules.
+
+        With ``background`` a large set merges as a background run: 202 and
+        the ``run``."""
         cs = self._whole(request)
+        token = self._token(request)
+        why = {"unapproved": request.data.get("reason"),
+               "past_rule": request.data.get("past_rule")}
+        if truthy(request.data.get("background")):
+            from . import merge_runs
+
+            if merge_runs.is_large(cs):
+                return _run_response(lambda: merge_runs.start(request, cs, token, why))
         try:
             report = engine.merge(
-                cs.tenant, request.user, cs, token=self._token(request), outer=request,
-                unapproved=(request.data or {}).get("reason"),
-                past_rule=(request.data or {}).get("past_rule"))
-        except whatif.Blocked as exc:
-            return Response({
-                "detail": "Nothing was merged. "
-                          + whatif.summary(cs.tenant, request.user, exc.found, exc.new),
-                "code": "rule_blocked"}, status=409)
-        except engine.NotReviewed:
-            return _review_again()
-        except engine.NotApproved:
-            return Response({
-                "detail": "A second person must approve this change set first.",
-                "code": "not_approved"}, status=409)
-        except engine.ApprovalOutdated:
-            return Response({
-                "detail": "Live data changed, so this comes out differently from what was "
-                          "approved. Nothing was merged. Review and submit it again.",
-                "code": "approval_outdated"}, status=409)
-        except (engine.Busy, engine.TooLong) as exc:
-            return _come_back(exc)
+                cs.tenant, request.user, cs, token=token, outer=request, **why)
+        except NOT_MERGED as exc:
+            detail, code = merge_problem(cs.tenant, request.user, exc=exc)
+            return Response({"detail": detail, "code": code}, status=409)
         if not report["merged"]:
-            waiting = report["counts"]["waiting"]
-            n = report["counts"]["problems"] - waiting
-            detail = "Nothing was merged. " + (
-                f"{n} change{'s' if n != 1 else ''} can't go live"
-                + (f" and {waiting} depend on it." if waiting and n == 1
-                   else f" and {waiting} depend on them." if waiting else ".")
-                if n else " ".join(report["errors"]) or "The change set is empty.")
-            return Response({"detail": detail, "code": "merge_failed"}, status=409)
+            detail, code = merge_problem(cs.tenant, request.user, report=report)
+            return Response({"detail": detail, "code": code}, status=409)
         return self._answer()
 
     @transaction.atomic
@@ -361,20 +350,47 @@ class ChangeSetViewSet(TenantScopedViewSet):
 
 
 def _review_again() -> Response:
-    return Response({
-        "detail": "Something changed since the review. Review it again.",
-        "code": "not_reviewed"}, status=409)
+    return _come_back(engine.NotReviewed())
 
 
 def _come_back(exc) -> Response:
+    detail, code = merge_problem(None, None, exc=exc)
+    return Response({"detail": detail, "code": code}, status=409)
+
+
+#: What keeps a set from going live without being anybody's mistake.
+NOT_MERGED = (whatif.Blocked, engine.NotReviewed, engine.NotApproved,
+              engine.ApprovalOutdated, engine.Busy, engine.TooLong)
+
+_WHY_NOT = {
+    engine.NotReviewed: ("Something changed since the review. Review it again.", "not_reviewed"),
+    engine.NotApproved: ("A second person must approve this change set first.", "not_approved"),
+    engine.ApprovalOutdated: (
+        "Live data changed, so this comes out differently from what was approved. "
+        "Nothing was merged. Review and submit it again.", "approval_outdated"),
+    engine.Busy: ("Somebody else is saving one of these objects right now. Try again.", "busy"),
+}
+
+
+def merge_problem(tenant, user, *, exc=None, report=None,
+                  seconds=None) -> tuple[str, str]:
+    """``(what to tell, code)`` for a merge that put nothing live: one of
+    :data:`NOT_MERGED`, or the report of a set that has problems."""
+    if isinstance(exc, whatif.Blocked):
+        return ("Nothing was merged. " + whatif.summary(tenant, user, exc.found, exc.new),
+                "rule_blocked")
     if isinstance(exc, engine.TooLong):
-        return Response({
-            "detail": f"This took more than {engine.RUN_SECONDS} seconds, so it was undone. "
-                      "Split it into smaller change sets.",
-            "code": "too_long"}, status=409)
-    return Response({
-        "detail": "Somebody else is saving one of these objects right now. Try again.",
-        "code": "busy"}, status=409)
+        return (f"This took more than {seconds or engine.RUN_SECONDS} seconds, so it was "
+                "undone. Split it into smaller change sets.", "too_long")
+    if exc is not None:
+        return _WHY_NOT[type(exc)]
+    waiting = report["counts"]["waiting"]
+    n = report["counts"]["problems"] - waiting
+    return "Nothing was merged. " + (
+        f"{n} change{'s' if n != 1 else ''} can't go live"
+        + (f" and {waiting} depend on it." if waiting and n == 1
+           else f" and {waiting} depend on them." if waiting else ".")
+        if n else " ".join(report["errors"]) or "The change set is empty."), "merge_failed"
 
 
 __all__ = ["ChangeSetViewSet", "change_row"]

@@ -204,16 +204,19 @@ ticked; that is what **Select all N** is for.
 
 ### Large selections {#large-selections}
 
-One bulk call takes at most 1000 rows (2000 on the MAC list), so a bigger
-selection goes in batches of that size, one after another. Where the
-confirmation first counts what would happen - what a delete removes, releases
-and keeps, or what a MAC removal reaches - it adds the batches up into one
-answer. While the action runs, its button shows the batch on its way:
-*Deleting… 2 / 3*.
+An edit or delete of more than 1000 rows becomes a background run: the button
+counts along (*Deleting… 2 / 3*, in thousands), and it finishes even when you
+close the page. The bell says when it is done, and **Integrations → Import**
+lists it, with a **Cancel** button. Without a job queue, on the DHCP lists and
+on the MAC list (2000 rows a time) the page sends the rows in batches itself,
+one after another, and has to stay open.
 
-If a batch fails, the run stops there. The batches before it stand, the ones
-after it are never sent, and the message says how many rows went through and
-why the rest did not. What is left stays selected, so pressing the button again
+Where the confirmation first counts what would happen - what a delete removes,
+releases and keeps, or what a MAC removal reaches - it adds the batches up into
+one answer.
+
+If something is refused part-way, it stops there. What was done stays, and the
+message says how many rows went through and why the rest did not. What is left stays selected, so pressing the button again
 finishes the job - a delete, an edit or an add is safe to repeat.
 
 **Rename** and **Clone** on a component table check every new name against the

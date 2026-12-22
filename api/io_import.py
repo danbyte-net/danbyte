@@ -85,7 +85,7 @@ class RowImporter:
         # Row scope for update-target / create-target enforcement.
         def scope(action):
             return handler.visible_rows(rbac.restrict_queryset(
-                model._default_manager.filter(tenant=tenant), self.user, tenant, slug, action,
+                handler.own_rows(tenant), self.user, tenant, slug, action,
             ), self.user)
 
         self.change_qs, self.add_qs = scope("change"), scope("add")
@@ -116,22 +116,23 @@ class RowImporter:
             raise Refused(next(iter(refusals.values())))
         self.reasons = {a: " ".join(_flat(r.data)) for a, r in refusals.items()}
 
-    def batch(self, rows, start: int, *, limit: int = BATCH_ROWS,
+    def batch(self, rows, start: int, *, stop: int | None = None, limit: int = BATCH_ROWS,
               seconds: float | None = None) -> Batch:
-        """Save ``rows[start:]`` until ``limit`` rows or ``seconds`` are used,
+        """Save the rows from ``start`` up to ``stop`` until ``limit`` rows or ``seconds`` are used,
         at least one. A row that hits a lock someone else holds raises the
         database's error, for the caller to roll back and try again.
 
         A dry run saves each row too and undoes it, so it refuses what the
         import would."""
         out = Batch(end=start)
-        stop = time.monotonic() + (BATCH_SECONDS if seconds is None else seconds)
+        stop = len(rows) if stop is None else stop
+        until = time.monotonic() + (BATCH_SECONDS if seconds is None else seconds)
         with batch_memo.batch_memo():
             with search_index.deferred(flush=False) as pending:
-                while out.end < len(rows) and out.end - start < limit:
+                while out.end < stop and out.end - start < limit:
                     self._row(out.end + 1, rows[out.end], out)
                     out.end += 1
-                    if time.monotonic() > stop:
+                    if time.monotonic() > until:
                         break
             if not self.dry_run:
                 search_index.write_deferred(pending)
@@ -141,14 +142,14 @@ class RowImporter:
         """Batches in transactions of their own, up to row ``stop`` or until
         ``deadline`` (monotonic) passes."""
         out = Batch(end=start)
-        rows = rows[:stop]
         tries = 0
         while out.end < stop:
             left = None if deadline is None else deadline - time.monotonic()
             if left is not None and left <= 0:
                 break
             try:
-                done = self._own_transaction(rows, out.end, 1 if tries else BATCH_ROWS, left)
+                done = self._own_transaction(
+                    rows, out.end, stop, 1 if tries else BATCH_ROWS, left)
             except DatabaseError as exc:
                 if not is_lock_conflict(exc) or tries >= len(_BUSY_WAITS):
                     raise
@@ -159,12 +160,12 @@ class RowImporter:
             out.add(done)
         return out
 
-    def _own_transaction(self, rows, start, limit, left) -> Batch:
+    def _own_transaction(self, rows, start, stop, limit, left) -> Batch:
         seconds = BATCH_SECONDS if left is None else min(BATCH_SECONDS, left)
         with transaction.atomic():
             with connection.cursor() as cur:
                 cur.execute(f"SET LOCAL lock_timeout = {int(LOCK_WAIT_MS)}")
-            return self.batch(rows, start, limit=limit, seconds=seconds)
+            return self.batch(rows, start, stop=stop, limit=limit, seconds=seconds)
 
     def _row(self, number: int, row: dict, out: Batch) -> None:
         handler, tenant = self.handler, self.tenant

@@ -21,7 +21,7 @@ Webhooks live under **Integrations → Webhooks** in the sidebar.
    | **Name** | A label for the webhook. |
    | **Enabled** | Turn delivery on or off without deleting the webhook. |
    | **Object types** | Which object types fire this webhook. Choose specific types or **All object types**. |
-   | **Triggers** | Which events fire it - **Create**, **Update**, **Delete** (any combination). |
+   | **Triggers** | Which events fire it - **Create**, **Update**, **Delete**, **Import finished** (any combination). |
    | **Method** | The HTTP method to send: `POST`, `PUT`, or `PATCH`. |
    | **Payload URL** | The endpoint Danbyte sends the request to. |
    | **Content type** | The content type of the request body. |
@@ -39,7 +39,7 @@ Every delivery also carries:
 
 | Header | Meaning |
 |---|---|
-| `X-Danbyte-Event` | The event that fired (`create` / `update` / `delete`). |
+| `X-Danbyte-Event` | The event that fired (`created`, `updated`, `deleted` or `import_finished`). |
 | `X-Danbyte-Delivery` | A unique ID for this individual delivery. |
 | `X-Danbyte-Signature` | The signature, when a secret is set (see below). |
 
@@ -50,6 +50,27 @@ Every delivery also carries:
 
 A delivery is queued only once the change is committed. A change that is rolled
 back, such as a failed request or a failed import row, sends nothing.
+
+### Import finished
+
+An import sends a message for every object it creates or changes, like any other
+change. **Import finished** adds one for the whole file, whatever its size -
+also for types that send none per object, such as interfaces. To hear only
+about imports, tick it and none of the others.
+
+```json
+{"event": "import_finished", "model": "device", "object_id": "<run id>",
+ "webhook": "CMDB", "data": {"state": "done", "file": "hall-2.csv", "total": 5000,
+ "created": 4950, "updated": 0, "failed": 50, "detail": "", "started_by": "maja"}}
+```
+
+`state` is `done`, `failed` (it stopped, and `detail` says why) or `cancelled`.
+`object_id` is the [background run](import-export.md#from-a-script)'s id, empty
+for a small file that was imported directly. A check sends nothing, and an import
+that stops and is continued sends one message each time it ends.
+
+The messages of a background run are kept with its rows until they are queued,
+so none is lost when a worker dies. One may then arrive twice.
 
 ## Verify the payload with a secret
 
@@ -81,14 +102,14 @@ the bulk bar:
 - **Enable** and **Disable** switch every selected webhook on or off.
 - **Export** downloads the selected webhooks as CSV, Excel or JSON. The signing
   secret and the additional headers are write-only and never in the file.
-- **Edit** sets **Enabled** and the **On create / On update / On delete**
-  triggers on every selected webhook. The URL, secret and headers stay per
+- **Edit** sets **Enabled** and the **On create / On update / On delete /
+  On import** triggers on every selected webhook. The URL, secret and headers stay per
   webhook.
 - **Delete** first shows what would happen, then deletes the webhooks.
 
 | Endpoint | Needs |
 |---|---|
-| `POST /api/webhooks/bulk-update/` | `webhook.change`; `{ids, fields}` with `enabled`, `on_create`, `on_update`, `on_delete` |
+| `POST /api/webhooks/bulk-update/` | `webhook.change`; `{ids, fields}` with `enabled`, `on_create`, `on_update`, `on_delete`, `on_import` |
 | `GET /api/webhooks/bulk-edit-fields/` | `webhook.change` |
 | `POST /api/webhooks/bulk-delete/` | `webhook.delete`; `{ids, dry_run}` |
 

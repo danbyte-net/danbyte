@@ -2,15 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Power, PowerOff } from "lucide-react"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
-import {
-  BatchFailure,
-  IDS_PER_CALL,
-  batchStoppedToast,
-  runBatches,
-  sumOf,
-} from "@/lib/bulk-batches"
+import { BatchFailure, batchStoppedToast, sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { Button } from "@/components/ui/button"
 
 /** The words of one direction: the button, its pending label and the toast. */
@@ -61,12 +55,9 @@ export function BulkFlagActions({
   const qc = useQueryClient()
   const m = useMutation({
     mutationFn: async (value: boolean) => {
-      const answers = await runBatches(ids, IDS_PER_CALL, (part) =>
-        api<{ updated: number }>(`${endpoint}bulk-update/`, {
-          method: "POST",
-          body: JSON.stringify({ ids: part, fields: { [field]: value } }),
-        })
-      )
+      const answers = await bulkWrite(`${endpoint}bulk-update/`, ids, {
+        fields: { [field]: value },
+      })
       return sumOf(answers, (a) => a.updated)
     },
     onSuccess: (n, value) => {

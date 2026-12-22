@@ -55,6 +55,17 @@ def _is_tenant_scoped(model) -> bool:
     return any(f.name == "tenant" for f in model._meta.concrete_fields)
 
 
+def tenant_path(model) -> str | None:
+    """Where ``model`` keeps its tenant: its own column, or the parent it
+    belongs to (``device__tenant`` for a port). ``None``: it has none, and
+    such a type is never imported or exported."""
+    from .serializers import _PARENT_TENANT_PATH
+
+    if model is None:
+        return None
+    return "tenant" if _is_tenant_scoped(model) else _PARENT_TENANT_PATH.get(model.__name__)
+
+
 def _is_taggable(model) -> bool:
     return issubclass(model, TaggableMixin)
 
@@ -124,6 +135,17 @@ def format_tag_cell(names) -> str:
     return buf.getvalue()
 
 
+def _split_list(raw) -> list[str]:
+    """The names in a list cell. VLAN numbers may be separated by commas
+    too, as people write them."""
+    items = parse_tag_cell(raw)
+    if len(items) == 1 and "," in items[0]:
+        parts = [p.strip() for p in items[0].split(",") if p.strip()]
+        if all(p.isdigit() for p in parts):
+            return list(dict.fromkeys(parts))
+    return items
+
+
 def parse_tag_cell(raw) -> list[str]:
     if isinstance(raw, (list, tuple)):
         names = [str(n) for n in raw]
@@ -150,7 +172,11 @@ class ModelIOHandler:
     # field_name → {related field: row field}: the row columns that say which
     # of several same-named objects a reference means. Inferred when a
     # container (site, VRF, device, …) appears once on both sides.
+    # The row side may go one step further, to a column of the object the row
+    # names: ``{"vlan": {"site": "device.site"}}``.
     fk_scopes: dict[str, dict[str, str]] = {}
+    # Many-to-many fields carried as one cell of ``;``-separated names.
+    list_columns: tuple[str, ...] = ()
 
     def __init__(self):
         if self.slug is None and self.model is not None:
@@ -158,6 +184,7 @@ class ModelIOHandler:
         if self.natural_key is None:
             self.natural_key = _infer_natural_key(self.model)
         self._fields = {f.name: f for f in _importable_fields(self.model)}
+        self._lists = {n: self.model._meta.get_field(n) for n in self.list_columns}
         self._scopes: dict[str, list[tuple[str, str]]] = {}
         self._write_map: dict[str, str] | None = None
 
@@ -274,6 +301,11 @@ class ModelIOHandler:
         self._write_map = out
         return out
 
+    def _list_source(self, ser, name) -> str | None:
+        """The serializer field that writes the list column ``name``."""
+        return next((n for n, f in ser.fields.items()
+                     if f.source == name and not f.read_only), None)
+
     # ── columns / schema ──────────────────────────────────────────────────
     def column_names(self) -> list[str]:
         if self.columns is not None:
@@ -283,6 +315,7 @@ class ModelIOHandler:
             if f.name == "custom_fields":
                 continue
             cols.append(f.name)
+        cols.extend(self._lists)
         if _is_taggable(self.model):
             cols.append("tags")
         if _has_custom_fields(self.model):
@@ -299,6 +332,7 @@ class ModelIOHandler:
             if f["name"] != "custom_fields"
             and (f["name"] in writable or f["name"] in nk_names)
         ]
+        info += [{"name": n, "kind": "list", "required": False} for n in self._lists]
         if _is_taggable(self.model):
             info.append({"name": "tags", "kind": "tags", "required": False})
         if _has_custom_fields(self.model):
@@ -344,6 +378,9 @@ class ModelIOHandler:
         visiting: set = set()
 
         def scope_value(name):
+            name, _, further = name.partition(".")
+            if further:
+                return self._column_of(name, scope_value(name), further)
             if name in present:
                 resolve(name)
                 return resolved.get(name, _UNKNOWN)
@@ -364,7 +401,7 @@ class ModelIOHandler:
             else:
                 scope = {}
                 for rel_name, row_name in self.scope_pairs(field):
-                    if row_name in visiting:
+                    if row_name.partition(".")[0] in visiting:
                         continue
                     val = scope_value(row_name)
                     if val is not _UNKNOWN:
@@ -375,6 +412,35 @@ class ModelIOHandler:
         for name in (only if only is not None else list(present)):
             resolve(name)
         return resolved
+
+    def _column_of(self, name, value, further):
+        """The id in column ``further`` of the object column ``name`` holds
+        (an object, or its id)."""
+        if value is None or value is _UNKNOWN:
+            return _UNKNOWN
+        related = self._fields[name].related_model
+        attname = related._meta.get_field(further).attname
+        if isinstance(value, related):
+            return getattr(value, attname)
+        return batch_memo.remember(
+            ("column of", related, str(value), attname), [related],
+            lambda: related._default_manager.filter(pk=value)
+            .values_list(attname, flat=True).first())
+
+    def _resolve_list(self, name, raw, tenant, user, scope_of) -> list:
+        """The objects a list cell names, each within the row's scope."""
+        field = self._lists[name]
+        scope = {}
+        for rel_name, row_name in self.scope_pairs(field):
+            value = scope_of(row_name)
+            if value is not _UNKNOWN:
+                scope[rel_name] = value
+        out = []
+        for item in _split_list(raw):
+            obj = _resolve_fk(field, item, tenant, user, scope=scope)
+            if obj not in out:
+                out.append(obj)
+        return out
 
     def _readable(self, rel, f) -> str | None:
         attr = self.fk_keys.get(f.name)
@@ -396,6 +462,9 @@ class ModelIOHandler:
         rel = getattr(obj, f.name, None)
         if rel is None:
             return ""
+        return self._name_for(obj, rel, f, refs)
+
+    def _name_for(self, obj, rel, f, refs=None) -> str:
         key = self._readable(rel, f)
         if key is None:
             return str(rel.pk)
@@ -403,18 +472,24 @@ class ModelIOHandler:
             # A region named "Global" or a VRF named "none" would read back
             # as "no link" (#371).
             return str(rel.pk)
-        scope = {
-            g: getattr(obj, self._fields[h].attname)
-            for g, h in self.scope_pairs(f) if h in self._fields
-        }
+        scope = {}
+        for g, h in self.scope_pairs(f):
+            head, _, further = h.partition(".")
+            if head not in self._fields:
+                continue
+            value = getattr(obj, self._fields[head].attname)
+            if further:
+                value = self._column_of(head, getattr(obj, head) if value else None, further)
+                if value is _UNKNOWN:
+                    continue
+            scope[g] = value
         cache_key = (f.name, key, tuple(sorted(scope.items(), key=lambda kv: kv[0])))
         if refs is None:
             refs = {}
         if cache_key not in refs:
             try:
-                tenant = getattr(obj, "tenant_id", None)
                 refs[cache_key] = _resolve_fk(
-                    f, key, tenant, None, scope=scope,
+                    f, key, self.tenant_id_of(obj), None, scope=scope,
                     memo=refs.setdefault(_MEMO, {}), known=rel,
                 ).pk
             except ValidationError:
@@ -426,7 +501,25 @@ class ModelIOHandler:
         """The type's rows in ``tenant``, before RBAC - what an export starts
         from. Its own ``tenant`` column, unless the type reaches its tenant
         another way (a synced DHCP scope through its server connection)."""
-        return self.model._default_manager.filter(tenant=tenant)
+        return self.own_rows(tenant)
+
+    def own_rows(self, tenant):
+        """The rows an import may match or change: the tenant's own, reached
+        through the parent for a type without a tenant column. An id of
+        another tenant's port is no match."""
+        path = tenant_path(self.model)
+        if path is None or tenant is None:
+            return self.model._default_manager.none()
+        return self.model._default_manager.filter(**{path: tenant})
+
+    def tenant_id_of(self, obj):
+        path = tenant_path(self.model)
+        if path is None:
+            return None
+        *parents, _own = path.split("__")
+        for name in parents:
+            obj = getattr(obj, name, None)
+        return getattr(obj, "tenant_id", None)
 
     def visible_rows(self, qs, user):
         """``qs`` narrowed to the rows ``user`` sees through the API, for a
@@ -437,7 +530,7 @@ class ModelIOHandler:
     def export_queryset(self, qs):
         if _is_taggable(self.model):
             qs = qs.prefetch_related(TAGS)
-        return qs
+        return qs.prefetch_related(*self._lists) if self._lists else qs
 
     def with_references(self, qs, columns=None):
         """``qs`` with the objects its reference columns name loaded along,
@@ -488,6 +581,9 @@ class ModelIOHandler:
             if f.name == "custom_fields" or f.name in hidden:
                 continue
             row[f.name] = self._export_value(obj, f, refs)
+        for name, f in self._lists.items():
+            row[name] = format_tag_cell(
+                self._name_for(obj, rel, f, refs) for rel in getattr(obj, name).all())
         if _is_taggable(self.model):
             row["tags"] = format_tag_cell(t.name for t in tags_of(obj))
         if _has_custom_fields(self.model):
@@ -510,9 +606,7 @@ class ModelIOHandler:
 
         A natural-key column missing from the file leaves that part of the key
         open; present but empty, it matches an empty value."""
-        base = self.model._default_manager.all()
-        if _is_tenant_scoped(self.model):
-            base = base.filter(tenant=tenant)
+        base = self.own_rows(tenant)
         id_val = str(row.get("id") or "").strip()
         if id_val:
             try:
@@ -637,6 +731,8 @@ class ModelIOHandler:
                     if name in old and getattr(obj, name, None) == shown:
                         setattr(obj, name, old[name])
 
+        lists = self._apply_lists(obj, existing, row, resolved, tenant, user)
+
         if _has_custom_fields(self.model) and "custom_fields" in row:
             self._apply_custom_fields(obj, existing, row.get("custom_fields"), tenant)
 
@@ -650,7 +746,7 @@ class ModelIOHandler:
             touched = {k for k in new if old.get(k) != new[k]}
         if _has_custom_fields(self.model) and (obj.custom_fields or {}) != old_cf:
             touched.add("custom_fields")
-        self._api_validate(obj, existing, touched, request)
+        self._api_validate(obj, existing, touched, request, lists)
         _mark_imported_version(obj, touched)
 
         tag_names = None
@@ -665,7 +761,39 @@ class ModelIOHandler:
                     self._display(self._fields[k], new[k])]
                 for k in new if old.get(k) != new[k]
             }
+            for name, objs in lists.items():
+                changes[name] = [
+                    format_tag_cell(self._display_name(o, name) for o in side)
+                    for side in (getattr(existing, name).all(), objs)]
         return obj, action, changes, tag_names
+
+    def _display_name(self, rel, name) -> str:
+        return self._readable(rel, self._lists[name]) or str(rel.pk)
+
+    def _apply_lists(self, obj, existing, row, resolved, tenant, user) -> dict:
+        """``{list column: objects}`` for the list cells that change
+        something. An empty cell empties the list, as an export of an empty
+        one reads back."""
+        out = {}
+        for name in self._lists:
+            if name not in row:
+                continue
+
+            def scope_of(column):
+                head, _, further = column.partition(".")
+                value = getattr(obj, self._fields[head].attname)
+                if value is None:
+                    return _UNKNOWN
+                if further:
+                    return self._column_of(head, getattr(obj, head), further)
+                return value
+
+            objs = self._resolve_list(name, row[name], tenant, user, scope_of)
+            before = set() if existing is None else {
+                o.pk for o in getattr(existing, name).all()}
+            if {o.pk for o in objs} != before:
+                out[name] = objs
+        return out
 
     def lock_for_write(self, obj, old, tenant) -> None:
         """Hook run before the row is validated, for a lock the API takes
@@ -702,14 +830,15 @@ class ModelIOHandler:
             raise ValidationError({k: [str(v)] for k, v in errors.items()})
         obj.custom_fields = cleaned
 
-    def _api_validate(self, obj, existing, names, request) -> None:
+    def _api_validate(self, obj, existing, names, request, lists=None) -> None:
         """Run the type's API serializer over the fields this row sets (a
         create) or changes (an update), as a POST or PATCH would, and keep
         what it normalises. The validated serializer and its view are kept
         on ``obj`` for :meth:`commit`. Nothing to validate (no request, no
         API write path, an unchanged row) keeps nothing."""
         obj._io_write = None
-        if request is None or not self.importable() or (existing is not None and not names):
+        if request is None or not self.importable() or (
+                existing is not None and not names and not lists):
             return
         view = self._view(request, "create" if existing is None else "partial_update")
         instance = (
@@ -731,6 +860,8 @@ class ModelIOHandler:
                     payload[sname] = None
                 continue
             payload[sname] = ser.fields[sname].to_representation(value)
+        for name, objs in (lists or {}).items():
+            payload[self._list_source(ser, name)] = [str(o.pk) for o in objs]
         ser.initial_data = payload
         if existing is None:
             _share_lookups(ser, payload)
@@ -775,7 +906,11 @@ class ModelIOHandler:
             # Tags are tenant-scoped (name unique per tenant). A tenant-less
             # (deployment-wide) tag of that name is the same tag the API
             # offers, so it is reused rather than copied (#355).
-            tenant = getattr(obj, "tenant", None)
+            from core.models import Tenant
+
+            tenant_id = self.tenant_id_of(obj)
+            tenant = None if tenant_id is None else batch_memo.remember(
+                ("tenant", tenant_id), [Tenant], lambda: Tenant.objects.get(pk=tenant_id))
             tags = []
             for name in tag_names:
                 # Trimmed, case ignored: "Prod" reuses "prod" (one name per
@@ -984,6 +1119,44 @@ class InstalledSoftwareIOHandler(ModelIOHandler):
         return super().apply(existing, row, tenant, user, request)
 
 
+class ComponentIOHandler(ModelIOHandler):
+    """A part of a device or a VM - a port, a bay, an interface - known by
+    its parent and its name. A device's own ports exist as soon as the device
+    does, so a row that names one updates it."""
+
+    #: The column naming what the part belongs to.
+    parent = "device"
+
+    def lookup(self, row, tenant, user=None):
+        found = super().lookup({k: v for k, v in row.items() if k == "id"}, tenant, user)
+        if found is not None:
+            return found
+        parent = str(row.get(self.parent) or "").strip()
+        if not parent and not self.model._meta.get_field(self.parent).null:
+            raise ValidationError(f"{self.parent}: name what this belongs to.")
+        return super().lookup(row, tenant, user) if parent else None
+
+    def apply(self, existing, row, tenant, user=None, request=None):
+        from .name_range import NAME_RANGE_RE
+
+        # The API makes a whole range from one name; a row is one part.
+        if existing is None and NAME_RANGE_RE.search(str(row.get("name") or "")):
+            raise ValidationError({"name": "Give each one its own row."})
+        return super().apply(existing, row, tenant, user, request)
+
+
+class StockedIOHandler(ComponentIOHandler):
+    """Inventory items: on a device, or in stock at a site."""
+
+    def own_rows(self, tenant):
+        from .serializers import _TENANT_Q
+
+        return self.model._default_manager.filter(_TENANT_Q[self.model.__name__](tenant))
+
+    def tenant_id_of(self, obj):
+        return obj.owner_tenant_id
+
+
 class ExportOnlyIOHandler(ModelIOHandler):
     """A type whose writes have side effects only its API performs."""
 
@@ -1135,3 +1308,36 @@ def register_builtins() -> None:
     from .models import Room
 
     register_io(_handler(Room, natural_key=["location", "name"], fk_keys={"location": "name"}))
+
+    # Device and VM components (#578). They have no tenant column: every one
+    # reaches its tenant through its device or VM (see own_rows).
+    from . import models as m
+
+    def l2(parent, *own) -> dict:
+        return {**{n: {"site": f"{parent}.site"} for n in ("vlan", "tagged_vlans")},
+                **{n: {parent: parent} for n in own}}
+
+    register_io(_handler(
+        m.Interface, ComponentIOHandler, natural_key=["device", "name"],
+        fk_scopes=l2("device", "parent", "lag", "bridge"), list_columns=("tagged_vlans",),
+    ))
+    for model in (m.FrontPort, m.RearPort, m.ConsolePort, m.ConsoleServerPort, m.PowerPort,
+                  m.PowerOutlet, m.AuxPort, m.Antenna, m.CoolingOutflow, m.ModuleBay,
+                  m.DeviceBay):
+        register_io(_handler(model, ComponentIOHandler, natural_key=["device", "name"]))
+    # The outflow that feeds an intake is on another device.
+    register_io(_handler(
+        m.CoolingIntake, ComponentIOHandler, natural_key=["device", "name"],
+        fk_scopes={"outflow": {}},
+    ))
+    # A part in stock is on no device, and ten alike share a name: matched by
+    # id only.
+    register_io(_handler(
+        m.InventoryItem, StockedIOHandler, natural_key=["device", "name"],
+        fk_scopes={"device": {}, "parent": {"device": "device", "site": "site",
+                                            "location": "location"}},
+    ))
+    register_io(_handler(
+        m.VMInterface, ComponentIOHandler, natural_key=["vm", "name"], parent="vm",
+        fk_scopes=l2("vm", "parent"), list_columns=("tagged_vlans",),
+    ))

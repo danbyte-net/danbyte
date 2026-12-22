@@ -17,6 +17,7 @@ import {
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { Button } from "@/components/ui/button"
 import {
   AlertDialog,
@@ -260,12 +261,20 @@ export function SafeBulkDeleteDialog({
   const run = useMutation({
     mutationFn: async () =>
       mergeDeleteAnswers(
-        await runBatches(
-          ids,
-          IDS_PER_CALL,
-          (part) => send(part, false, optionOn),
-          setProgress
-        )
+        // What PRTG answers per device comes back from plain calls only.
+        prtg && prtgOn
+          ? await runBatches(
+              ids,
+              IDS_PER_CALL,
+              (part) => send(part, false, optionOn),
+              setProgress
+            )
+          : await bulkWrite<SafeBulkDeleteResult>(
+              url,
+              ids,
+              option && optionOn ? { [option.key]: true } : {},
+              setProgress
+            )
       ),
     onSuccess: (res) => {
       const skipped = res.skipped.length

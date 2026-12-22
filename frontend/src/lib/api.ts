@@ -14199,6 +14199,8 @@ export interface Webhook {
   on_create: boolean
   on_update: boolean
   on_delete: boolean
+  /** One message when an import is through. */
+  on_import: boolean
   payload_url: string
   http_method: WebhookMethod
   http_content_type: string
@@ -14219,6 +14221,7 @@ export interface WebhookWritePayload {
   on_create?: boolean
   on_update?: boolean
   on_delete?: boolean
+  on_import?: boolean
   payload_url: string
   http_method?: WebhookMethod
   http_content_type?: string
@@ -14458,11 +14461,14 @@ export interface ImportFieldInfo {
 }
 
 export interface ImportResult {
-  total: number
+  /** Null when a first look stopped before the end of a very large file. */
+  total: number | null
   created: number
   updated?: number
   errors: { row: number; error: string; action?: string }[]
   dry_run: boolean
+  /** False for a check, and when `only_if_valid` found an error. */
+  imported?: boolean
   preview?: {
     row: number
     action: "create" | "update"
@@ -14470,23 +14476,25 @@ export interface ImportResult {
     changes: Record<string, [unknown, unknown]>
   }[]
   /** Rows left when the answer had to stop, and the row to go on from. */
-  not_processed?: number
+  not_processed?: number | null
   continue_from?: number | null
 }
 
-/** Long work the server does by itself: an import, an export. */
+/** Long work the server does by itself: an import, a bulk delete. */
 export interface BackgroundRun {
   id: string
   kind: string
   title: string
   object_type: string
   dry_run: boolean
+  /** It wants every row to be fine, and is looking at them now. */
+  checking: boolean
   state: "queued" | "running" | "done" | "cancelled" | "failed"
   /** Why a queued run has not started. */
   waiting: string
   total: number | null
   done: number
-  /** Rows by outcome: created, updated, failed, exported. */
+  /** Rows by outcome: created, updated, deleted, failed, skipped, exported. */
   counts: Record<string, number | undefined>
   /** "Stopped at row 3,398", with `detail` saying why. */
   stopped_at: string
@@ -14507,8 +14515,8 @@ export interface BackgroundRun {
 }
 
 export interface BackgroundRunDetail extends BackgroundRun {
-  /** The first failed rows. */
-  issues: { row: number; error: string }[]
+  /** The first failed rows; a bulk edit or delete names the object it left. */
+  issues: { row: number; error: string; name?: string }[]
 }
 
 const RUNS = "/api/background-runs/"
@@ -14631,6 +14639,8 @@ export const ioFields = (slug: string) =>
 
 export interface ImportOptions {
   dry_run: boolean
+  /** Check every row first; import nothing when one has an error. */
+  only_if_valid?: boolean
   /** Stop after this many rows. */
   limit?: number
   /** First row to import, counted from 1. */
@@ -14639,7 +14649,7 @@ export interface ImportOptions {
   background?: boolean
 }
 
-/** Import via JSON body (csv/json text) or a multipart xlsx file. */
+/** Import a file, or pasted csv/json text. */
 export function ioImport(
   slug: string,
   source:

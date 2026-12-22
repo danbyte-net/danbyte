@@ -7,7 +7,6 @@ import type { IOFormat, IOTypeMeta } from "@/lib/api"
 import {
   ImportActions,
   ImportOutcome,
-  sourceOf,
   useImport,
 } from "@/components/import-steps"
 import { OutsideSet } from "@/components/change-sets/outside-set"
@@ -210,8 +209,8 @@ function TableIODialog({
   const inputRef = useRef<HTMLInputElement>(null)
   const job = useImport(slug, () => onOpenChange(false))
 
-  const onPick = async (f: File | null) => {
-    if (f) job.check(await sourceOf(f))
+  const onPick = (f: File | null) => {
+    if (f) job.check({ file: f })
     else job.reset()
   }
   const over = !!job.run || (!!job.result && !job.result.dry_run)
@@ -248,7 +247,7 @@ function TableIODialog({
               ref={inputRef}
               type="file"
               accept=".csv,.json,.xlsx"
-              onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
+              onChange={(e) => onPick(e.target.files?.[0] ?? null)}
               className="block w-full text-xs file:mr-3 file:rounded-md file:border file:border-border file:bg-muted file:px-3 file:py-1.5 file:text-xs"
             />
           )}

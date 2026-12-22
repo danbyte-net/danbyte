@@ -56,6 +56,7 @@ const run = (over: Partial<BackgroundRunDetail> = {}): BackgroundRunDetail => ({
   title: "Devices",
   object_type: "device",
   dry_run: false,
+  checking: false,
   state: "running",
   waiting: "",
   total: 5000,
@@ -118,6 +119,7 @@ it("says how much of the file was looked at", () => {
         updated: 0,
         errors: [],
         not_processed: 0,
+        continue_from: null,
       })
     )
   ).toBe("1 row checked: 1 new")
@@ -154,6 +156,7 @@ it("is through at once with a small file", async () => {
     updated: 0,
     errors: [],
     not_processed: 0,
+    continue_from: null,
   }
   mocks.send.mockResolvedValueOnce(checked(small))
   const done = vi.fn()
@@ -167,7 +170,9 @@ it("is through at once with a small file", async () => {
 })
 
 it("goes on from the row a direct import had to stop at", async () => {
-  mocks.send.mockResolvedValueOnce(checked({ total: 200, not_processed: 0 }))
+  mocks.send.mockResolvedValueOnce(
+    checked({ total: 200, not_processed: 0, continue_from: null })
+  )
   start()
   await screen.findByText(/200 rows checked/)
   mocks.send.mockResolvedValueOnce(
@@ -211,6 +216,31 @@ it("names the row a run stopped at and offers its files", async () => {
   expect(
     screen.getByText("Failed rows").closest("a")?.getAttribute("href")
   ).toBe("/api/background-runs/r1/failed-rows/")
+})
+
+it("wants every row to be fine when asked", async () => {
+  mocks.send.mockResolvedValueOnce(checked({ errors: [] }))
+  start()
+  await screen.findByText(/First 200/)
+  fireEvent.click(screen.getByLabelText(/Only if every row is fine/))
+  const looking = run({ checking: true, counts: { created: 2300 } })
+  mocks.send.mockResolvedValueOnce({ run: looking })
+  mocks.run.mockResolvedValue(looking)
+  fireEvent.click(screen.getByText("Import"))
+  await screen.findByText("Checking 2,300 of 5,000")
+  expect(mocks.send).toHaveBeenLastCalledWith(
+    "device",
+    source,
+    expect.objectContaining({ only_if_valid: true })
+  )
+})
+
+it("does not send what it has seen an error in", async () => {
+  mocks.send.mockResolvedValueOnce(checked())
+  start()
+  await screen.findByText(/First 200/)
+  fireEvent.click(screen.getByLabelText(/Only if every row is fine/))
+  expect(screen.getByText<HTMLButtonElement>("Import").disabled).toBe(true)
 })
 
 it("can't import while collecting into a change set", async () => {

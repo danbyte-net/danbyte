@@ -38,6 +38,8 @@ class Webhook(TimestampedModel):
     on_create = models.BooleanField(default=True)
     on_update = models.BooleanField(default=True)
     on_delete = models.BooleanField(default=False)
+    # One message when an import is through, beside those per object.
+    on_import = models.BooleanField(default=False, db_default=False)
 
     payload_url = models.URLField(max_length=512)
     http_method = models.CharField(
@@ -72,7 +74,7 @@ class Webhook(TimestampedModel):
 
     def matches(self, slug: str, event: str) -> bool:
         """Does this webhook fire for ``slug`` on ``event`` (created/updated/
-        deleted)?"""
+        deleted/import_finished)?"""
         if not self.enabled:
             return False
         types = self.object_types or []
@@ -82,6 +84,7 @@ class Webhook(TimestampedModel):
             "created": self.on_create,
             "updated": self.on_update,
             "deleted": self.on_delete,
+            "import_finished": self.on_import,
         }.get(event, False)
 
 

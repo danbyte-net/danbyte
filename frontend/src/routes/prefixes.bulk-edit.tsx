@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import {
-  api,
   type BulkUpdateFields,
   type SiteOption,
   type StatusOption,
@@ -21,6 +20,8 @@ import { Combobox } from "@/components/ui/combobox"
 import { TagMultiSelect } from "@/components/cells/tag-multi-select"
 import { EditPageShell } from "@/components/edit-page-shell"
 import { apiErrorToast } from "@/lib/api-toast"
+import { sumOf } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 
 export const Route = createFileRoute("/prefixes/bulk-edit")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -79,7 +80,7 @@ function BulkEditPrefixesPage() {
   const back = () => nav({ to: "/prefixes" })
 
   const m = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const fields: BulkUpdateFields = {}
       if (statusId !== KEEP)
         fields.status_id = statusId === NONE ? null : statusId
@@ -94,10 +95,10 @@ function BulkEditPrefixesPage() {
       if (Object.keys(fields).length === 0) {
         throw new Error("Pick at least one field to update.")
       }
-      return api<{ updated: number }>("/api/prefixes/bulk-update/", {
-        method: "POST",
-        body: JSON.stringify({ ids, fields }),
+      const answers = await bulkWrite("/api/prefixes/bulk-update/", ids, {
+        fields,
       })
+      return { updated: sumOf(answers, (r) => r.updated) }
     },
     onSuccess: (res) => {
       toast.success(

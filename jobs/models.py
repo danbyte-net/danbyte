@@ -83,6 +83,11 @@ class BackgroundRun(TimestampedModel):
     output_size = models.PositiveBigIntegerField(default=0)
     files_until = models.DateTimeField(null=True, blank=True)
 
+    #: What the caller named the call that started it (``Idempotency-Key``),
+    #: and a digest of what it asked for: the same call again gets this run.
+    idempotency_key = models.CharField(max_length=200, blank=True, default="", db_default="")
+    fingerprint = models.CharField(max_length=64, blank=True, default="", db_default="")
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [
@@ -95,6 +100,9 @@ class BackgroundRun(TimestampedModel):
             models.UniqueConstraint(
                 fields=["tenant", "kind"], condition=models.Q(state="running"),
                 name="uniq_bgrun_running_kind"),
+            models.UniqueConstraint(
+                fields=["tenant", "user", "idempotency_key"],
+                condition=~models.Q(idempotency_key=""), name="uniq_bgrun_idempotency"),
         ]
 
     def __str__(self) -> str:
@@ -124,3 +132,16 @@ class RunIssue(models.Model):
 
     def __str__(self) -> str:
         return f"{self.number}: {self.message[:80]}"
+
+
+class RunOutbox(models.Model):
+    """The webhook calls of one batch, saved with its rows and removed once
+    they are queued. What is left belongs to a worker that died in between;
+    the sweep queues it."""
+
+    run = models.ForeignKey(BackgroundRun, on_delete=models.CASCADE, related_name="outbox")
+    calls = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"{len(self.calls)} calls of {self.run_id}"
