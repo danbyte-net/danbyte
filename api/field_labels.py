@@ -108,3 +108,36 @@ def label_for_field(model_label: str, f) -> str:
         return by_name
     verbose = str(getattr(f, "verbose_name", "") or f.name.replace("_", " "))
     return humanize(verbose)
+
+
+def type_names(model) -> tuple[str, str]:
+    """``("IP address", "IP addresses")``: what to call one object of ``model``
+    and several.
+
+    The permission registry spells the plural, acronyms included; the singular
+    is read back from it. The models' own names are neither: Django makes
+    "vlan" and "ip addresss" of the class name.
+    """
+    from auth_api.object_types import _registry
+
+    entry = _registry().get(model._meta.model_name)
+    if entry is None:
+        one = humanize(str(model._meta.verbose_name))
+        given = str(model._meta.verbose_name_plural)
+        # Django's own plural is the singular plus an s; spell that one right.
+        plain = given == f"{model._meta.verbose_name}s"
+        return one, plural(one) if plain else humanize(given)
+    many = entry["label"]
+    for end, to in (("chassis", "chassis"), ("caches", "cache"), ("ies", "y"), ("sses", "ss"),
+                    ("tuses", "tus"), ("ches", "ch"), ("xes", "x"), ("s", "")):
+        if many.endswith(end):
+            return many.removesuffix(end) + to, many
+    return many, many
+
+
+def plural(name: str) -> str:
+    if name.endswith(("s", "x", "ch", "sh")):
+        return f"{name}es"
+    if name.endswith("y") and name[-2:-1] not in "aeiou":
+        return f"{name[:-1]}ies"
+    return f"{name}s"

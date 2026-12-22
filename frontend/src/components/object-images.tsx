@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { api, formatBytes, type ImageAttachment } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -194,15 +195,19 @@ export function ObjectImages({
                   if (file) upload.mutate(file)
                 }}
               />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={upload.isPending}
-                onClick={() => inputRef.current?.click()}
-              >
-                <ImageUp className="h-3.5 w-3.5" />
-                {upload.isPending ? "Uploading…" : "Add image"}
-              </Button>
+              <OutsideSet what="Images">
+                {(blocked) => (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={blocked || upload.isPending}
+                    onClick={() => inputRef.current?.click()}
+                  >
+                    <ImageUp className="h-3.5 w-3.5" />
+                    {upload.isPending ? "Uploading…" : "Add image"}
+                  </Button>
+                )}
+              </OutsideSet>
             </>
           )}
         </>

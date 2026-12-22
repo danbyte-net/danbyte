@@ -28,7 +28,7 @@ from api.edit_version import EditVersionMixin
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
-from .object_types import ACCESS_TYPES, ACTIONS, registry_payload
+from .object_types import ACCESS_TYPES, ACTIONS, NAMED_ONLY_VERBS, registry_payload
 
 
 # ─── Users ───────────────────────────────────────────────────────────────────
@@ -894,7 +894,8 @@ class ObjectPermissionViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin,
         description="{object_types: [...], actions: [...], wildcard_excluded: "
         "[...]} used to populate the permission-builder pickers. "
         "wildcard_excluded lists the types \"*\" does not reach; a grant "
-        "reaches them only by naming them.",
+        "reaches them only by naming them. named_only lists the actions "
+        "\"*\" never carries.",
     ),
 )
 @api_view(["GET"])
@@ -904,6 +905,7 @@ def rbac_object_types(request):
         "object_types": registry_payload(),
         "actions": ACTIONS,
         "wildcard_excluded": list(ACCESS_TYPES),
+        "named_only": sorted(NAMED_ONLY_VERBS),
     })
 
 

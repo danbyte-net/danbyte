@@ -152,7 +152,11 @@ def _reaches(perm, slug: str, action: str) -> bool:
     """
     if action == "view":
         return True
+    from .object_types import NAMED_ONLY_VERBS
     from .site_paths import ORG_WIDE_WRITES, SITE_LIMIT_READ_ONLY
+
+    if action in NAMED_ONLY_VERBS and slug not in (perm.object_types or []):
+        return False
 
     if slug in SITE_LIMIT_READ_ONLY and perm.sites.all():
         return False
@@ -170,7 +174,7 @@ def effective_actions(user, tenant) -> dict[str, set[str]]:
     The built-in groups use it so new object types are covered automatically;
     the Administrator grant names the access types as well.
     """
-    from .object_types import ACTIONS, WILDCARD_EXCLUDED, registry_payload
+    from .object_types import ACTIONS, NAMED_ONLY_VERBS, WILDCARD_EXCLUDED, registry_payload
 
     all_slugs = [e["slug"] for e in registry_payload()]
     if _is_super(user):
@@ -184,7 +188,7 @@ def effective_actions(user, tenant) -> dict[str, set[str]]:
         slugs = {t for t in types if t in known}
         if "*" in types:
             slugs.update(wildcard_slugs)
-        limited = bool(perm.sites.all() or perm.tenants.all())
+        limited = bool(perm.sites.all() or perm.tenants.all() or acts & NAMED_ONLY_VERBS)
         for slug in slugs:
             if limited:
                 granted = {a for a in acts if _reaches(perm, slug, a)}

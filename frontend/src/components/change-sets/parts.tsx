@@ -32,6 +32,11 @@ export function ChangeSetStateBadge({ set }: { set: ChangeSet }) {
   return <Badge variant={STATE[set.state]}>{set.state_label}</Badge>
 }
 
+/** Whether a set is still worked on, and so takes changes. */
+export function isLive(state: ChangeSetState): boolean {
+  return state === "open" || state === "submitted" || state === "approved"
+}
+
 export function changeCount(set: Pick<ChangeSet, "counts">): number {
   const { create, update, delete: gone } = set.counts
   return create + update + gone

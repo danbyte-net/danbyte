@@ -680,6 +680,9 @@ export type RBACAction =
   | "provision"
   | "scan"
   | "deploy"
+  | "approve"
+  | "merge"
+  | "merge_unapproved"
 
 export interface RBACUser {
   id: number
@@ -12541,6 +12544,7 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  change_sets_need_approval?: boolean
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -13035,8 +13039,14 @@ export interface ChangeSet {
   reviewed_at: string | null
   created_by: number | null
   created_by_username: string | null
+  submitted_at: string | null
+  submitted_by_username: string | null
+  approved_at: string | null
+  approved_by_username: string | null
   merged_at: string | null
   merged_by_username: string | null
+  /** Why it was merged without the approval the tenant asks for. */
+  merge_reason: string
   closed_at: string | null
   created_at: string
   updated_at: string
@@ -13081,6 +13091,30 @@ export interface ChangeSetChanges {
     at: string
     by: string | null
   } | null
+  approval: {
+    /** The tenant asks for a second person. */
+    required: boolean
+    /** Why the reader can't be that person; "" when they can. */
+    blocked: string
+  }
+  events: ChangeSetEvent[]
+}
+
+export interface ChangeSetEvent {
+  id: string
+  kind:
+    | "submitted"
+    | "approved"
+    | "sent_back"
+    | "withdrawn"
+    | "merged"
+    | "merged_unapproved"
+    | "closed"
+    | "reopened"
+  label: string
+  by: string
+  comment: string
+  at: string
 }
 
 /** A cable proposed between two sites (docs/features/planning.md#links-between-sites). */

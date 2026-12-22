@@ -104,16 +104,20 @@ class CollectMiddleware:
         cls = getattr(view_func, "cls", None)
         lists = (getattr(view_func, "actions", None) or {}).get("get") == "list"
         ids = {m.lower() for m in _UUID.findall(request.get_full_path())}
-        if not lists and not ids:
-            return None
         if request.path.startswith("/api/change-sets/"):
+            return None
+        from . import change_sets as engine
+
+        model = getattr(getattr(cls, "queryset", None), "model", None)
+        if model is not None and engine.counts_ids(model) and str(
+                view_kwargs.get("pk", "")).isdigit():
+            ids.add(str(engine.id_in(model, view_kwargs["pk"])))
+        if not lists and not ids:
             return None
         try:
             user, tenant, cs = _named_set(request, named)
         except (NotOpen, PermissionDenied, ValidationError):
             return None  # a read: the live answer is the right one
-        from . import change_sets as engine
-
         graph = engine.Graph(cs.changes())
         if lists:
             got = _with_new(request, cls, graph, view_func, view_args, view_kwargs)
@@ -121,7 +125,6 @@ class CollectMiddleware:
                 return got
         # Only the pages of what a set can hold: its monitoring or its notes
         # have nothing to say about an object that does not exist yet.
-        model = getattr(getattr(cls, "queryset", None), "model", None)
         if model is None or model._meta.label_lower not in engine.COLLECTABLE:
             return None
         makers = {graph.maker[i].pk: graph.maker[i] for i in ids if i in graph.maker}
@@ -157,7 +160,7 @@ def _named_set(request, named):
     if cs is None:
         raise NotOpen("This change set doesn't exist here, or you can't work on it. "
                       "Nothing was saved.")
-    if cs.state != ChangeSetState.OPEN:
+    if cs.state not in ChangeSetState.live():
         raise NotOpen(f"{cs.name} is {cs.get_state_display().lower()} and takes no more "
                       "changes. Nothing was saved.")
     access.require_all(drf, tenant, cs)
@@ -233,6 +236,10 @@ def _matches(pc, params) -> bool:
     if text and text not in " ".join(
             [pc.title, *(str(v) for v in row.values() if isinstance(v, (str, int)))]).lower():
         return False
+    for key, field in (("model", "applies_to"), ("available_to", "available_to")):
+        # A custom field or status for some types only.
+        if params.get(key) and params[key] not in (pc.payload.get(field) or [params[key]]):
+            return False
     for key in params:
         want = params.get(key)
         if key in _NOT_FILTERS or not want or not _UUID.fullmatch(want):
@@ -334,13 +341,15 @@ class CollectView(APIView):
         """The ticked rows of a list, one delete each, all or none."""
         from rest_framework.response import Response
 
+        from . import change_sets as engine
+
         ids = body.get("ids")
         if set(body) - {"ids"} or not isinstance(ids, list) or not ids or len(ids) > 200:
             return refused(REFUSED)
         with transaction.atomic():
             for pk in ids:
                 try:
-                    pk = uuid.UUID(str(pk))
+                    engine.id_in(model, pk)
                 except ValueError:
                     raise ValidationError({"ids": "Not a list of ids."}) from None
                 last = one("destroy", pk=pk)
@@ -352,13 +361,15 @@ def _detail(exc) -> dict:
     return detail if isinstance(detail, dict) else {"non_field_errors": detail}
 
 
-def stamp(cs, *changes) -> dict:
+def stamp(was, *changes) -> dict:
     """What a collected answer says about where the write went: the set, the
-    change (none when the write took one out again) and the ids that now exist
-    only in the set."""
+    change (none when the write took one out again), the ids that now exist
+    only in the set, and whether an approval went with it. ``was`` is the set
+    as it was read before the write."""
     from .change_sets import made_ids
 
     changes = [c for c in changes if c is not None]
-    return {"id": str(cs.pk), "name": cs.name,
+    return {"id": str(was.pk), "name": was.name,
+            "withdrawn": was.state if was.state != ChangeSetState.OPEN else None,
             "change": str(changes[-1].pk) if changes else None,
             "new": {i: str(c.pk) for c in changes for i in sorted(made_ids(c))}}

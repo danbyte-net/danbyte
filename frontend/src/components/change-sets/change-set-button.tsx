@@ -37,7 +37,9 @@ export function useOpenChangeSets(enabled: boolean) {
   return useQuery({
     queryKey: ["change-sets", "open"],
     queryFn: () =>
-      api<Paginated<ChangeSet>>("/api/change-sets/?state=open&page_size=100"),
+      api<Paginated<ChangeSet>>(
+        "/api/change-sets/?state=open,submitted,approved&page_size=100"
+      ),
     enabled,
   })
 }

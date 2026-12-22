@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { Rack, RackSyncResponse } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -106,13 +107,17 @@ export function useRackSyncType(rack: Rack) {
   // The item goes in the detail header's More menu (#507); the dialog
   // outside it, as the menu unmounts its items when it closes.
   const item = (
-    <DropdownMenuItem
-      disabled={run.isPending}
-      onSelect={() => run.mutate(false)}
-    >
-      <RefreshCw className="h-3.5 w-3.5" />
-      {run.isPending && !preview ? "Checking…" : "Sync type"}
-    </DropdownMenuItem>
+    <OutsideSet what="A sync from the type" className="block [&>*]:w-full">
+      {(blocked) => (
+        <DropdownMenuItem
+          disabled={blocked || run.isPending}
+          onSelect={() => run.mutate(false)}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          {run.isPending && !preview ? "Checking…" : "Sync type"}
+        </DropdownMenuItem>
+      )}
+    </OutsideSet>
   )
   const dialog = (
     <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>

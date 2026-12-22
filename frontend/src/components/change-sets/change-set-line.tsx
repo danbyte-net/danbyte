@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import {
   changeCount,
   invalidateChangeSets,
+  isLive,
   useWorkIn,
 } from "@/components/change-sets/parts"
 import { usePageMode } from "@/components/change-sets/page-mode"
@@ -73,7 +74,15 @@ export function ChangeSetLine() {
       collected: (where) => {
         toast.success(
           `${where.change ? "Added to" : "Taken out of"} ${where.name}`,
-          { id: CHANGE_SET_TOAST }
+          {
+            id: CHANGE_SET_TOAST,
+            description:
+              where.withdrawn === "approved"
+                ? "The approval was withdrawn. Submit it again."
+                : where.withdrawn
+                  ? "It no longer waits for approval. Submit it again."
+                  : undefined,
+          }
         )
         // Live data did not change: nothing on the page is fetched again,
         // only stale for the next form. The set's own screens are.
@@ -103,7 +112,7 @@ export function ChangeSetLine() {
     detail.error instanceof ApiError && [403, 404].includes(detail.error.status)
   useEffect(() => {
     if (!set) return
-    if (missing || (state && state !== "open")) {
+    if (missing || (state && !isLive(state))) {
       work(null)
       toast.info(`No longer working in ${set.name}. Saves are live again.`)
     }
@@ -139,6 +148,9 @@ export function ChangeSetLine() {
       {n !== null && (
         <span className="num text-xs opacity-80">
           {n} {n === 1 ? "change" : "changes"}
+          {state === "approved" && " · Approved, and any change withdraws that"}
+          {state === "submitted" &&
+            " · Waiting for approval, and any change takes it back"}
         </span>
       )}
       <span className="ml-auto flex items-center gap-1">

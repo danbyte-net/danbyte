@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Pencil, Trash2, X } from "lucide-react"
 
 import type { VirtualMachine } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import { ServerBulkEditDialog } from "@/components/bulk-edit-dialog"
 import { ApplyProfileBulkButton } from "@/components/device-profile-bulk"
@@ -46,14 +47,19 @@ export function VmBulkBar({
           </span>
           <span className="h-4 w-px bg-border" />
           {canEdit && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2"
-              onClick={() => setEditing(true)}
-            >
-              <Pencil className="mr-1 h-3 w-3" /> Edit
-            </Button>
+            <OutsideSet what="Bulk edits">
+              {(blocked) => (
+                <Button
+                  disabled={blocked}
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2"
+                  onClick={() => setEditing(true)}
+                >
+                  <Pencil className="mr-1 h-3 w-3" /> Edit
+                </Button>
+              )}
+            </OutsideSet>
           )}
           {profiles && (
             <ApplyProfileBulkButton

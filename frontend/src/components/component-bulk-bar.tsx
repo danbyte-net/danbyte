@@ -5,6 +5,7 @@ import { Copy, Pencil, Replace, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
+import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -125,14 +126,19 @@ export function ComponentBulkBar({
             {selected.length === 1 ? "" : "s"} selected
           </span>
           <span className="h-4 w-px bg-border" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="mr-1 h-3 w-3" /> Edit
-          </Button>
+          <OutsideSet what="Bulk edits">
+            {(blocked) => (
+              <Button
+                disabled={blocked}
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                onClick={() => setEditOpen(true)}
+              >
+                <Pencil className="mr-1 h-3 w-3" /> Edit
+              </Button>
+            )}
+          </OutsideSet>
           {rename && (
             <Button
               size="sm"
