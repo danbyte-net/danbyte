@@ -76,12 +76,13 @@ test (tests.yml) ─┬─ bundle ─ smoke ─ publish   GitHub Release + offli
 ```
 
 `tests.yml` is the one test gate: the backend suite, migrations and
-`makemigrations --check`, the OpenAPI schema, and the frontend build,
-typecheck and unit tests. Nothing publishes unless it passes, and it runs once
-per tag. A manual run of the *Container images* workflow runs `tests.yml`
-itself before it builds. `ci.yml` runs the same `tests.yml` on every pull
-request and every push to `main` or a `dev/**` branch, so a failing test shows
-up when the change lands, not on release day.
+`makemigrations --check`, the OpenAPI schema, and the frontend's React hooks
+rules (`npm run lint:hooks`), build, typecheck and unit tests. Nothing
+publishes unless it passes, and it runs once per tag. A manual run of the
+*Container images* workflow runs `tests.yml` itself before it builds. `ci.yml`
+runs the same `tests.yml` on every pull request and every push to `main` or a
+`dev/**` branch, so a failing test shows up when the change lands, not on
+release day.
 
 The backend suite runs as twelve parallel shard jobs, each
 `manage.py test --keepdb --parallel auto --shard K/16` on a copy of one test

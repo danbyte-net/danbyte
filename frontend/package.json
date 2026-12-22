@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "eslint",
+    "lint:hooks": "eslint --config eslint.hooks.config.js --quiet src",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx}\"",
     "check": "prettier --check \"**/*.{ts,tsx,js,jsx}\"",
     "typecheck": "tsc --noEmit"
@@ -88,6 +89,7 @@
     "@types/three": "^0.185.1",
     "@vitejs/plugin-react": "^6",
     "eslint": "^9",
+    "eslint-plugin-react-hooks": "7.1.1",
     "http-proxy": "^1.18.1",
     "jsdom": "^28",
     "prettier": "^3.8.3",
