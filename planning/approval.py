@@ -517,21 +517,14 @@ def approvers(cs, kind=TECHNICAL, now=None) -> list:
         is_active=True, is_superuser=True) if fits(u)]
 
 
-def short_of(cs, now) -> list[str]:
-    """Per ask of ``now``, why nobody is left to meet it, or ""."""
-    out = []
-    pools = {kind: approvers(cs, kind, now) for kind in {a.kind for a in now.asks}}
-    for ask, given in zip(now.asks, now.given, strict=True):
-        left = ask.people - len(given)
-        had = {r.user_id for r in given}
-        of = None if ask.group is None else _members(ask.group)
-        n = len([u for u in pools[ask.kind]
-                 if u.pk not in had and (of is None or u.pk in of)])
-        who = f"in {ask.group_name}" if ask.group_name else "who didn't work on it"
-        out.append("" if left <= 0 or n >= left else
-                   f"Nobody {who} can approve it." if not n else
-                   f"Only {n} more {'person' if n == 1 else 'people'} {who} can approve it.")
-    return out
+def short_of(cs, now, viewer) -> list[dict | None]:
+    """Per ask of ``now``, why nobody is left to meet it and what ``viewer``
+    can do about that (:func:`planning.approval_ways.why`), or None."""
+    from .approval_ways import why
+
+    return [why(cs.tenant, ask.kind, ask.people, ask.group, viewer, name=ask.group_name, cs=cs,
+                had={r.user_id for r in given})
+            for ask, given in zip(now.asks, now.given, strict=True)]
 
 
 def everybody(cs) -> list:

@@ -8,6 +8,7 @@ import type {
   ApprovalKind,
   ApprovalRule,
   ApprovalRuleOptions,
+  ApprovalStuck,
   ChangeSetField,
   TenantSettings,
 } from "@/lib/api"
@@ -27,6 +28,7 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { SettingsCard } from "@/components/settings/settings-card"
+import { Stuck } from "@/components/change-sets/stuck"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -107,6 +109,9 @@ export function ApprovalRulesCard({
               {r.problem}
             </span>
           )}
+          {r.stuck.map((s) => (
+            <Stuck key={s.text} stuck={s} />
+          ))}
         </span>
       ),
     },
@@ -149,6 +154,10 @@ export function ApprovalRulesCard({
               decides whether and when it goes live, and needs no right to edit.
             </span>
             <span>Nobody approves a set they worked on.</span>
+            <span>
+              Where a rule names a group, only its members count. A superuser
+              who isn’t in it doesn’t.
+            </span>
           </span>
         </InfoTip>
       }
@@ -285,7 +294,7 @@ function RuleDialog({
     onSuccess: async (made) => {
       await qc.invalidateQueries({ queryKey: [...KEY, "options"] })
       setGroup((g) => ({ ...g, business: made.id }))
-      toast.success(`Created ${made.name}. Add its members under Groups.`)
+      toast.success(`Created ${made.name}`)
     },
     onError: (e) => apiErrorToast(e),
   })
@@ -297,9 +306,7 @@ function RuleDialog({
   const kind = (k: ApprovalKind, label: string) => {
     const o = options.data
     const able =
-      group[k] === null
-        ? o?.anybody[k]
-        : o?.groups.find((g) => g.id === group[k])?.[k]
+      group[k] === null ? o?.anybody : o?.groups.find((g) => g.id === group[k])
     return (
       <div className="grid gap-1.5">
         <FormRow>
@@ -319,19 +326,18 @@ function RuleDialog({
               }
               noneLabel="Anybody with the right"
               placeholder="Anybody with the right"
-              options={(o?.groups ?? []).map((g) => ({
-                value: String(g.id),
-                label: g.name,
-              }))}
+              info="Only members of the group count, and a superuser who isn’t in it doesn’t. Nobody approves a set they worked on, so one person is not enough for their own."
+              options={groupOptions(o?.groups ?? [], k)}
               error={fieldErrors[`${k}_group`]}
             />
           )}
         </FormRow>
-        {ask[k] > 0 && able !== undefined && able < ask[k] && (
-          <p className="text-[13px] text-destructive">
-            {able
-              ? `Only ${people(able)} can give this approval.`
-              : "Nobody can give this approval yet."}
+        {ask[k] > 0 && able && able[k] < ask[k] && (
+          <WhyNobody kind={k} group={group[k]} people={ask[k]} />
+        )}
+        {ask[k] > 0 && ask[k] === 1 && able?.only_you.includes(k) && (
+          <p className="text-[13px] text-muted-foreground">
+            Only you can give it, so your own change sets need somebody else.
           </p>
         )}
         {k === "business" && ask.business > 0 && o?.group_to_make && (
@@ -404,6 +410,46 @@ function RuleDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** This tenant's groups first, those who can approve on top; then the groups
+ * without a right here, for one that is about to get it. */
+function groupOptions(groups: ApprovalRuleOptions["groups"], k: ApprovalKind) {
+  const verb = k === "technical" ? "approve" : "decide"
+  return [...groups]
+    .sort(
+      (a, b) =>
+        Number(b.here) - Number(a.here) || Number(b[k] > 0) - Number(a[k] > 0)
+    )
+    .map((g) => ({
+      value: String(g.id),
+      label: g.name,
+      group: g.here ? "Groups of this tenant" : "No rights in this tenant",
+      hint: g.made_for
+        ? `Made for ${g.made_for}`
+        : g[k]
+          ? `${g[k]} can ${verb}`
+          : `Nobody can ${verb} yet`,
+    }))
+}
+
+function WhyNobody({
+  kind,
+  group,
+  people: n,
+}: {
+  kind: ApprovalKind
+  group: number | null
+  people: number
+}) {
+  const q = useQuery({
+    queryKey: [...KEY, "why", kind, group, n],
+    queryFn: () =>
+      api<{ stuck: ApprovalStuck | null }>(
+        `${URL}why/?kind=${kind}&people=${n}&group=${group ?? ""}`
+      ),
+  })
+  return q.data?.stuck ? <Stuck stuck={q.data.stuck} /> : null
 }
 
 const LISTS = {
