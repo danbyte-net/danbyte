@@ -131,8 +131,10 @@ def _still_allowed(run, *, window: bool = True) -> str:
     finish after it)."""
     from auth_api import rbac
 
+    from .follow import not_allowed
+
     profile = run.profile
-    reason = can_run(profile)
+    reason = (not_allowed(profile) if run.kind == "follow" else "") or can_run(profile)
     if reason and (window or reason != OUTSIDE_WINDOW):
         return reason
     if run.trigger == "manual":

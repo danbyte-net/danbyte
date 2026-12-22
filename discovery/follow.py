@@ -4,7 +4,8 @@ a switch or router for its own neighbours, step by step.
 A run is a person's, started from one or more documented devices, or the
 devices in a prefix. It rides on a discovery profile: that profile's
 authorisation and window apply, the person needs ``scan`` on it, and only the
-ranges it names are entered. It creates no device. What it finds are rows in
+ranges it names are entered. The profile has to allow it (``follow_neighbours``,
+off unless somebody turned it on and authorised that). It creates no device. What it finds are rows in
 the Neighbours list (``monitoring.neighbors.record_followed``).
 
 **An announced address is untrusted.** Anything on a switch port can claim to
@@ -89,15 +90,22 @@ def range_prefixes(profile):
         | Q(vrf_id__in=profile.vrfs.filter(tenant=tenant).values("pk")))
 
 
+def not_allowed(profile) -> str:
+    """Why the profile's own settings rule a follow run out; "" when not."""
+    if not profile.follow_neighbours:
+        return "This profile does not allow following neighbours."
+    if profile.runs_on != "server":
+        return "This profile runs on an Outpost. Neighbours are followed from the server."
+    return ""
+
+
 def usable(profile) -> str:
     """Why ``profile`` cannot carry a follow run now; "" when it can."""
     from .runner import can_run
 
-    reason = can_run(profile)
+    reason = not_allowed(profile) or can_run(profile)
     if reason:
         return reason
-    if profile.runs_on != "server":
-        return "This profile runs on an Outpost. Neighbours are followed from the server."
     if not range_prefixes(profile).exists():
         return "This profile names no prefix, site, region or VRF with prefixes."
     return ""

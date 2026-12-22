@@ -214,6 +214,10 @@ class InventoryProfile(NumIdMixin, TimestampedModel):
                                db_default="server")
     outpost = models.ForeignKey("monitoring.MonitoringEngine", on_delete=models.SET_NULL,
                                 null=True, blank=True, related_name="+")
+    #: Whether neighbours may be followed into this profile's ranges
+    #: (``discovery.follow``). Part of what the authorisation covers:
+    #: switching it on asks for a new one.
+    follow_neighbours = models.BooleanField(default=False, db_default=False)
     #: Bookkeeping, by UPDATE (out of the change log).
     last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
 

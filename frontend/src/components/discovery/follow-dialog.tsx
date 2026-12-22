@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -13,6 +13,7 @@ import {
   FormText,
   useFieldErrors,
 } from "@/components/forms"
+import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { PrefixPicker } from "@/components/prefix-picker"
 import { QueryError } from "@/components/query-error"
@@ -64,6 +65,12 @@ export function FollowDialog({
           <QueryError error={options.error} />
         ) : !options.data ? (
           <Loading />
+        ) : options.data.profiles.length === 0 ? (
+          <EmptyState title="No profile allows following neighbours.">
+            <Link to="/discovery" className="link" onClick={onClose}>
+              Discovery profiles
+            </Link>
+          </EmptyState>
         ) : (
           <FollowForm
             device={device}

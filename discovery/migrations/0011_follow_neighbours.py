@@ -33,6 +33,11 @@ class Migration(migrations.Migration):
             field=models.PositiveSmallIntegerField(blank=True, null=True),
         ),
         migrations.AddField(
+            model_name='inventoryprofile',
+            name='follow_neighbours',
+            field=models.BooleanField(db_default=False, default=False),
+        ),
+        migrations.AddField(
             model_name='inventoryrun',
             name='options',
             field=models.JSONField(blank=True, db_default={}, default=dict),

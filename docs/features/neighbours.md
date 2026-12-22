@@ -89,12 +89,17 @@ number of steps out. It creates no device. What it finds lands in this list,
 where **Device** names the unknown box that reported it and where the way
 started.
 
-It is a [Discovery](discovery.md) run, so Discovery has to be on.
+It is a [Discovery](discovery.md) run, so Discovery has to be on, and it needs a
+profile with **Follow neighbours** ticked. That is off for every profile until
+somebody turns it on, and turning it on clears the profile's
+[authorisation](discovery-safety.md#authorisation): approval to read packages or
+scan ports is not approval to follow neighbours. Without such a profile the
+dialog says so and links to the profiles.
 
 | Field | |
 |---|---|
 | **Start from** | A device, or every device with its address in a prefix. A stack counts once |
-| **Discovery profile** | Whose ranges, authorisation and window apply. Greyed out with the reason when it can't be used now |
+| **Discovery profile** | Whose ranges, authorisation and window apply. Lists the profiles that allow it, greyed out with the reason when it can't be used now |
 | **Steps** | 1 to 5, 2 by default. 1 reads the switches next to the start |
 | **At most** | The devices contacted in one run, 1 to 200, 50 by default |
 
@@ -112,8 +117,7 @@ announced address is not trusted:
 
 - Only addresses in the ranges the profile names: its **prefixes**, those of
   its **sites**, **regions** and **VRFs**, or all prefixes for a profile on the
-  whole tenant. Devices, platforms, types and roles name no range. The
-  authorisation is the profile's, so check that it covers SNMP reads.
+  whole tenant. Devices, platforms, types and roles name no range.
 - Then [what every Discovery run leaves alone](discovery-safety.md#what-is-left-alone):
   *Do not scan*, deny subnets, link-local addresses, the server's target policy
   and maintenance. An announcement names no VRF, so an exempt or denied range
@@ -162,7 +166,7 @@ own SNMP tab.
 | `POST /api/monitoring/neighbors/ignore/` | `{ids, ignored}`, up to 1,000 |
 | `POST /api/monitoring/neighbors/<id>/match/` | `{device}`; null goes back to automatic |
 | `POST /api/monitoring/neighbors/<id>/add/` | The device create payload plus `connection: {address, port, cable, cable_type}` |
-| `GET /api/discovery/follow/` | Profiles you may run, each with the `reason` it can't be used now, and the limits |
+| `GET /api/discovery/follow/` | Profiles you may run that allow it, each with the `reason` it can't be used now, and the limits |
 | `POST /api/discovery/follow/` | `{profile, devices: [id]}` or `{profile, prefix}`, with `steps` and `limit`. 202 with the run, 409 with the reason |
 | `POST /api/discovery/runs/<id>/cancel/` | Cancel a run that follows neighbours |
 | `GET /api/monitoring/topology/unknown-neighbors/` | Cards and lines for the map; `site` |

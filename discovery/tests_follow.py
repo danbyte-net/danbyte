@@ -139,7 +139,7 @@ class Base(APITestCase):
             Interface.objects.create(device=self.sw1, name=f"Gi1/0/{p}")
         self.profile = InventoryProfile.objects.create(
             tenant=self.tenant, name="Switches", enabled=True, authorisation="OK by the CIO",
-            authorised_by_name="cio", authorised_at=timezone.now(), interval_hours=0)
+            authorised_by_name="cio", authorised_at=timezone.now(), interval_hours=0, follow_neighbours=True)
         self.profile.prefixes.add(self.prefix)
         self.admin = User.objects.create_superuser("admin", "a@b.c", "x")
         self.login(self.admin)
@@ -477,6 +477,7 @@ class RunTests(Base):
         for change, word in (
             ({"enabled": False}, "disabled"), ({"authorised_at": None}, "authorised"),
             ({"runs_on": "host"}, "Outpost"),
+            ({"follow_neighbours": False}, "does not allow"),
         ):
             before = {k: getattr(self.profile, k) for k in change}
             InventoryProfile.objects.filter(pk=self.profile.pk).update(**change)
@@ -490,6 +491,38 @@ class RunTests(Base):
         IntegrationSettings.objects.update(discovery_enabled=False)
         self.assertEqual(self.client.get(URL).status_code, 404)
         self.start(404)
+
+    def test_allowing_it_needs_its_own_authorisation(self):
+        """A statement about packages does not come to cover a crawl."""
+        url = "/api/discovery/profiles/"
+        made = self.client.post(url, {
+            "name": "Packages", "authorisation": "Read packages", "enabled": True,
+            "prefix_ids": [str(self.prefix.id)]}, format="json").json()
+        self.assertEqual((made["follow_neighbours"], made["authorised"]), (False, True))
+        self.assertNotIn(made["id"], [p["id"] for p in self.client.get(URL).json()["profiles"]])
+        self.assertIn("does not allow", self.start(409, profile=made["id"])["detail"])
+
+        def patch(**body):
+            r = self.client.patch(f"{url}{made['id']}/", body, format="json")
+            self.assertEqual(r.status_code, 200, r.content)
+            return r.json()
+
+        on = patch(follow_neighbours=True)
+        self.assertEqual((on["authorised"], on["authorised_by_name"]), (False, ""))
+        self.assertIn("authorised", self.start(409, profile=made["id"])["detail"])
+        self.assertTrue(patch(authorisation="Read packages, follow neighbours")["authorised"])
+        self.start(profile=made["id"])
+        # Unchanged, or switched off: nothing wider, so the statement stands.
+        self.assertTrue(patch(follow_neighbours=True)["authorised"])
+        self.assertTrue(patch(follow_neighbours=False)["authorised"])
+        self.assertTrue(patch(follow_neighbours=True, authorisation="Again")["authorised"])
+
+    def test_switching_it_off_stops_a_waiting_run(self):
+        run = self.start()
+        InventoryProfile.objects.update(follow_neighbours=False)
+        self.assertIsNone(runner.execute(str(run.pk)))
+        run.refresh_from_db()
+        self.assertEqual(run.status, "skipped")
 
     def test_an_open_run_leaves_the_profile_free(self):
         self.start()

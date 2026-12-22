@@ -21205,6 +21205,9 @@ export interface InventoryProfile {
   nmap_timing: number
   /** Where it runs; a run on Outposts never falls back to the server. */
   runs_on: DiscoveryRunsOn
+  /** Neighbours may be followed into its ranges (#581); switching it on
+   * clears the authorisation unless a new statement comes with it. */
+  follow_neighbours: boolean
   outpost_id: string | null
   outpost: DiscoveryOutpost | null
   site_ids: string[]
@@ -21324,7 +21327,8 @@ export type InventoryTransport = "ssh_key" | "ssh_password" | "winrm" | "ssh"
 
 /** `GET /api/discovery/follow/`: what a follow run can ride on. */
 export interface FollowOptions {
-  /** `reason`: why it can't carry one now, "" when it can. */
+  /** Those that allow it. `reason`: why it can't carry one now, "" when it
+   * can. */
   profiles: { id: string; name: string; reason: string }[]
   steps: { default: number; max: number }
   limit: { default: number; max: number }

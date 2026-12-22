@@ -413,7 +413,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "interval_hours", "window_start", "window_end", "max_concurrency",
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
-            "runs_on", "outpost_id", "outpost",
+            "runs_on", "outpost_id", "outpost", "follow_neighbours",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
             "created_at", "updated_at", "permissions",
@@ -632,7 +632,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     and who authorised it. Writing ``authorisation`` (a non-empty statement)
     records the caller and the time as the authoriser; a change to what it
     covers without one - the scope, Runs on, for a service scan the ports,
-    the engine, or a higher nmap intensity or timing - clears the
+    the engine, or a higher nmap intensity or timing, following neighbours
+    switched on - clears the
     authorisation, and a profile without one never runs. Filters:
     ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
     ``bulk-delete`` removes profiles with their runs, as the single delete."""
@@ -673,13 +674,14 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             qs = qs.filter(q).distinct() if q is not None else qs.none()
         return qs.order_by("name", "pk")
 
-    def _stamp(self, profile, data, before_scope, before_nmap=None):
+    def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
         text = (data.get("authorisation") or "").strip() if given else profile.authorisation
         changed_scope = (before_scope is not None and before_scope != _scope_ids(profile)) \
-            or _nmap_rose(profile, before_nmap)
+            or _nmap_rose(profile, before_nmap) \
+            or (profile.follow_neighbours and not followed)
         fields = []
         if given and text:
             profile.authorised_by = user
@@ -705,10 +707,11 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     def perform_update(self, serializer):
         before = _scope_ids(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
+        followed = serializer.instance.follow_neighbours
         try:
             with transaction.atomic():
                 super().perform_update(serializer)
-                self._stamp(serializer.instance, self.request.data, before, nmap)
+                self._stamp(serializer.instance, self.request.data, before, nmap, followed)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
@@ -1069,8 +1072,8 @@ class InventoryRunViewSet(viewsets.ViewSet):
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def discovery_follow(request):
-    """``GET``: the profiles the caller may run, each with the reason it can't
-    carry a run now (``""`` when it can), and the limits. ``POST {profile,
+    """``GET``: the profiles the caller may run that allow following
+    neighbours (``follow_neighbours``), each with the reason it can't carry a run now (``""`` when it can), and the limits. ``POST {profile,
     devices: [id] | prefix: id, steps, limit}`` queues a run (202). It needs
     ``scan`` on the profile and *change* on the devices it starts from, as
     Poll now does. It creates nothing: what it finds is under Neighbours."""
@@ -1082,7 +1085,7 @@ def discovery_follow(request):
     if request.method == "GET":
         return Response({
             "profiles": [{"id": str(p.pk), "name": p.name, "reason": follow.usable(p)}
-                         for p in profiles.order_by("name")],
+                         for p in profiles.filter(follow_neighbours=True).order_by("name")],
             "steps": {"default": follow.STEPS_DEFAULT, "max": follow.STEPS_MAX},
             "limit": {"default": follow.LIMIT_DEFAULT, "max": follow.LIMIT_MAX},
         })
