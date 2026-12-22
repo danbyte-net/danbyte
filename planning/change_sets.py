@@ -45,6 +45,10 @@ from api.object_writes import (
 from audit.context import cause, suspended
 from audit.site_capture import entry_site_id
 from auth_api import rbac
+from compliance import whatif
+from compliance.models import CONNECTION_CHECKS
+from compliance.runs import request_run
+from compliance.whatif import safely
 from core.reserved_ids import reserve
 
 from . import approval
@@ -1024,8 +1028,9 @@ def settle(change_set, change_id, field, keep, user) -> None:
 
 # ─── Review and merge ────────────────────────────────────────────────────────
 
-def _run_all(run, cs, deadline) -> dict:
-    """Run every change of ``cs`` in the open transaction and report."""
+def _run_all(run, cs, deadline, watch=None) -> dict:
+    """Run every change of ``cs`` in the open transaction and report.
+    ``watch`` compares the compliance rules around it (compliance.whatif)."""
     graph = Graph(cs.changes())
     order = graph.ordered()
     # Live rows first, all of them, before anything is written: a change in
@@ -1041,6 +1046,14 @@ def _run_all(run, cs, deadline) -> dict:
             gone.add(pc.pk)
         elif pc.kind == PlannedChangeKind.UPDATE:
             clash[pc.pk] = conflicts_of(obj, pc)
+    live = [(pc, (pc.object_type, pk_in(model_for_label(pc.object_type), pc.object_id)))
+            for pc in order if pc.kind != PlannedChangeKind.CREATE
+            and str(pc.object_id) not in graph.maker and pc.pk not in gone]
+    if watch is not None:
+        safely(lambda: watch.starts(
+            [key for _pc, key in live],
+            [key for pc, key in live if pc.kind == PlannedChangeKind.DELETE]))
+    wrote: list = []
     rows, failed = [], set()
     for pc in order:
         if time.monotonic() > deadline:
@@ -1076,6 +1089,7 @@ def _run_all(run, cs, deadline) -> dict:
             row.update(status="error", errors=errors_of(exc, pc.title, model))
             continue
         if obj is not None:
+            wrote += [(o._meta.label_lower, o.pk) for o in (obj, *made)]
             row["name"] = name_of(obj)[:120]
             row["display"] = display_rows(run.tenant, model, pc.payload,
                                           pc.before if pc.kind == PlannedChangeKind.UPDATE
@@ -1089,6 +1103,8 @@ def _run_all(run, cs, deadline) -> dict:
                 _check_deferred()
         except IntegrityError as exc:
             report.update(ok=False, errors=errors_of(exc))
+    if watch is not None and report["ok"]:
+        safely(lambda: watch.wrote(wrote))
     n = {k: 0 for k in ("create", "update", "delete")}
     for r in rows:
         n[r["kind"]] += 1
@@ -1107,20 +1123,27 @@ def _token(cs, rows) -> str:
     return hashlib.sha256(raw).hexdigest()[:40]
 
 
-def run_undone(tenant, user, change_set, *, outer=None) -> tuple[dict, int]:
-    """``(report, revision)`` of running the whole set and undoing it."""
+def run_undone(tenant, user, change_set, *, outer=None, check=False) -> tuple[dict, int]:
+    """``(report, revision)`` of running the whole set and undoing it. With
+    ``check``, the report's ``checks`` say which compliance rules it would
+    newly fail or meet."""
     report = {}
     started = time.monotonic()
+    rules = whatif.rules_for(tenant) if check else []
+    watch = whatif.Watch(tenant, rules) if rules else None
     with _undone():
         cs = lock_open(change_set)
-        report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS)
+        report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS, watch)
+    if watch is not None and watch.after is not None:
+        # Undone: this is how the same objects are live, and nobody waits.
+        report["checks"] = safely(lambda: watch.compare(watch.live()))
     report["seconds"] = round(time.monotonic() - started, 1)
     return report, cs.revision
 
 
 def review(tenant, user, change_set, *, outer=None) -> dict:
     """Run the whole set, keep the report on it, change nothing else."""
-    report, revision = run_undone(tenant, user, change_set, outer=outer)
+    report, revision = run_undone(tenant, user, change_set, outer=outer, check=True)
     _keep(change_set, user, report, revision)
     return report
 
@@ -1132,13 +1155,19 @@ def _keep(change_set, user, report, revision) -> None:
         reviewed_by=user, updated_at=now)
 
 
-def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) -> dict:
+def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
+          past_rule=None) -> dict:
     """Put the whole set live, or nothing of it.
 
     Needs ``merge`` on change sets. Where the tenant asks for a second person,
     only an approved set goes live (:class:`NotApproved`), unless
     ``unapproved`` gives the reason to go without and ``user`` holds
     ``merge_unapproved``.
+
+    A compliance rule set to block that would newly fail stops it
+    (:class:`compliance.whatif.Blocked`), approved or not, unless ``past_rule``
+    gives the reason to go past it and ``user`` holds ``override_block`` on
+    compliance rules.
 
     ``token`` is the one the review gave; with it, a run that comes out
     differently from what was reviewed is undone (:class:`NotReviewed`).
@@ -1151,6 +1180,9 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) 
     deadline = time.monotonic() + RUN_SECONDS
     moved = outdated = False
     must = approval.required(tenant)
+    rules = whatif.rules_for(tenant, blocking=True)
+    if rules and not token:
+        review(tenant, user, change_set, outer=outer)
     try:
         with transaction.atomic():
             _limit_locks()
@@ -1167,13 +1199,22 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) 
                 why += f", approved by {cs.approved_by.username if cs.approved_by_id else '?'}"
             elif skipped:
                 why += f", merged without approval: {unapproved}"
+            seen = (cs.review or {}).get("checks") if (
+                cs.review_revision == cs.revision) else None
+            watch, before, past = _rule_watch(tenant, user, cs, rules, seen, past_rule)
+            if past:
+                why += f", past a rule that blocks it: {past}"
             with cause(why):
-                report = _run_all(Run(tenant, user, outer), cs, deadline)
+                report = _run_all(Run(tenant, user, outer), cs, deadline, watch)
+            if seen is not None:
+                report["checks"] = seen
             moved = bool(token) and report["ok"] and report["token"] != token
             outdated = must and approved and report["ok"] and (
                 report["token"] != cs.approved_token)
             if not report["ok"] or moved or outdated:
                 raise _Rollback
+            if watch is not None:
+                _stop_at_rules(watch, before, seen, past)
             now = timezone.now()
             mine = PlannedChange.in_sets.filter(change_set=cs)
             mine.update(state=PlannedChangeState.APPLIED, applied_at=now, applied_by=user)
@@ -1182,13 +1223,19 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) 
             # Read back, so the change log has the merge and not the report.
             cs.refresh_from_db()
             cs.state, cs.merged_at, cs.merged_by = ChangeSetState.MERGED, now, user
-            cs.merge_reason = unapproved if skipped else ""
+            cs.merge_reason = unapproved if skipped else past
             cs.save(update_fields=["state", "merged_at", "merged_by", "merge_reason",
                                    "updated_at"])
             kinds = ChangeSetEvent.Kind
+            if past:
+                approval.note(cs, kinds.PAST_RULE, user, past)
             approval.note(cs, kinds.MERGED_UNAPPROVED if skipped else kinds.MERGED, user,
-                          cs.merge_reason)
-            if skipped:
+                          unapproved if skipped else "")
+            if past:
+                approval._tell(approval.told_past_rule, cs, user,
+                               whatif.blocking_names(seen), past,
+                               unapproved if skipped else "")
+            elif skipped:
                 approval._tell(approval.told_unapproved, cs, user)
     except _Rollback:
         _keep(cs, user, report, cs.revision)
@@ -1205,7 +1252,52 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None) 
         return {**report, "merged": False}
     except OperationalError as exc:
         raise Busy from exc
+    # Uplinks, power and single points of failure are worked out in the
+    # background: not first tonight.
+    request_run(tenant.pk)
     return {**report, "merged": True}
+
+
+def _rule_watch(tenant, user, cs, rules, seen, reason):
+    """``(watch, how it is live, reason to go past)`` for the rules that
+    block, or a refusal for what the review already showed."""
+    if not rules:
+        return None, None, ""
+    known = whatif.blocking(seen)
+    # A review from before the rule blocked, or one that could not check.
+    if seen is None or {r.check_type for r in rules} & set(CONNECTION_CHECKS) - set(
+            seen["checks"]) or {e["rule_id"] for e in seen["failing"]} & {
+                str(r.pk) for r in rules} - {e["rule_id"] for e in known}:
+        raise NotReviewed
+    reason = str(reason or "").strip()[:500]
+    if known:
+        if not reason:
+            raise whatif.Blocked(seen, _made_in(cs))
+        if not whatif.may_override(user, tenant):
+            raise PermissionDenied(
+                "You need the right to put a change live past a blocking rule.")
+    watch = whatif.Watch(tenant, rules, seen["concern"])
+    return watch, watch.live(), reason if known else ""
+
+
+def _stop_at_rules(watch, before, seen, past) -> None:
+    """Undo the merge when a blocking rule newly fails, other than what the
+    person was shown and goes past."""
+    if watch.after is None:
+        raise ValidationError("The compliance rules could not be checked. Try again.")
+    found = watch.compare(before)
+    shown = {(e["rule_id"], e["object_id"]) for e in whatif.blocking(seen)} if past else set()
+    fresh = [e for e in found["failing"] if (e["rule_id"], e["object_id"]) not in shown]
+    if not fresh:
+        return
+    looked_at = {i for ids in seen["concern"].values() for i in ids}
+    if any(e["object_id"] not in looked_at for e in fresh):
+        raise NotReviewed  # live data moved: nobody knows how it was before
+    raise whatif.Blocked({**found, "failing": fresh, "failing_count": len(fresh)})
+
+
+def _made_in(cs) -> set[str]:
+    return {i for pc in cs.changes() for i in made_ids(pc)}
 
 
 def _reason_to_skip(tenant, user, reason) -> str:

@@ -97,6 +97,50 @@ many updates there are, and the list says what each would do.
 
 Adding rules needs *add* on compliance rules, and updating them *change*.
 
+## Before a change is live {#before-saving}
+
+Rules are also asked *before* a change is made, in two places:
+
+- the **review** of a [change set](change-sets.md#compliance): the whole set at
+  once, so a switch and its two uplinks added together are judged together;
+- **Apply** on a [planned change](planning.md#compliance).
+
+Both run the change for real, look, and undo it. Listed is only what is new:
+
+| | |
+|---|---|
+| **Would fail** | An object newly fails the rule. A warning; it can go ahead |
+| **Blocks** | The same, for a rule with **Block merging** on. It stops |
+| **Would be unknown** | A [connection rule](#connections) could tell before and can't any more, such as after the last uplink cable is removed. Never stops anything |
+| **Would pass** | An object that fails now would pass |
+
+What failed already is not listed and never blocks. Neither does a rule that is
+broken or [not checked](#not-checked).
+
+Checked are the objects the change touches and the ones whose rules read them:
+the devices at both ends of a cable, also through patch panels, what is plugged
+into a PDU, the prefix of a gateway address, what a deleted object was used by.
+Changing a shared entry, such as a device role or a region, concerns
+everything that uses it; that is left to the next evaluation. Known
+vulnerabilities are read as they are now: new matches follow after the save.
+
+**Not checked:** ordinary saves, bulk edits, imports and blueprint deployments,
+staged ones included. An import's **Check all rows** tries and undoes one row
+at a time, so there is no moment at which the whole file is in place to judge.
+
+### Going past a rule that blocks {#past-a-rule}
+
+Only the right **override_block** on compliance rules does, with a reason. The
+reason goes in the change log of everything that is written, and on the change
+set's **Steps** or in the object's journal. The right to merge without approval
+does not include it, no built-in role has it, and a grant on *All object types*
+never carries it. Superusers have it.
+
+Whoever can approve change sets gets the bell and a mail, as
+when a set is merged without approval, with the rule, the reason and who did it;
+one message when a set does both. For a planned change the bell rings for the
+task's assignees and for the people who can edit compliance rules.
+
 ## Create a rule
 
 1. Go to **Governance → Compliance** and open the **Rules** tab.
@@ -106,9 +150,10 @@ Adding rules needs *add* on compliance rules, and updating them *change*.
    | Card | Field | What it does |
    |---|---|---|
    | Rule | **Name** | A short label for the rule. |
-   | Rule | **Severity** | `Critical`, `Warning`, or `Info`. Used for sorting and triage - it does not block or enforce anything. |
+   | Rule | **Severity** | `Critical`, `Warning`, or `Info`. Used for sorting and triage - it does not block or enforce anything; **Block merging** does. |
    | Rule | **Description** | Optional note explaining the rationale. |
    | Rule | **Enabled** | Turn the rule off to skip it during evaluation without deleting it. |
+   | Rule | **Block merging** | Stop a change that would make an object newly fail this rule ([before a change is live](#before-saving)). Off by default. |
    | Remediation | **How to fix** | Optional **Markdown remediation guide** - step-by-step instructions rendered wherever the rule's violations appear (see below). |
    | Applies to | **Object types** | Toggle the types the rule covers; at least one. |
    | Applies to | **Only objects where** | The scope. Leave it empty to judge every object of the chosen types. |

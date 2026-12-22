@@ -24,10 +24,11 @@ for a maintenance window, [plan a change](planning.md) instead.
 The change set button in the top bar lists the open sets, and **New change
 set** starts one. They are also under **Organization → Work → Change sets**.
 
-While you work in a set, an amber line under the top bar names it:
-*Collecting changes in Office Utrecht*, with the number of changes, **Review**
-and **Leave**. It belongs to that browser tab. Another tab stays live until
-you choose a set there too.
+While you work in a set, an amber chip in the top bar says **Not live** with
+the set's name and its number of changes. Its menu has **Review changes**,
+**Leave change set**, which keeps it as it is, and your other sets. It belongs to that browser tab. Another tab
+stays live until you choose a set there too. On a page that can't save to a
+set, a line under the top bar says so.
 
 - Save buttons read **Add to change set**, and delete buttons **Add delete to
   change set**. The save is checked as a live save is, so a missing field, a
@@ -69,6 +70,22 @@ takes with it. The review stays until something in the set changes.
 
 A review holds locks on the rows it touches while it runs, a second or two for
 an office, so somebody saving one of those objects waits that long.
+
+### Compliance rules {#compliance}
+
+The review also asks your [compliance rules](compliance.md#before-saving) what
+they would say afterwards. Objects that would **newly** fail are listed above
+the changes, in the rule's words: *sw-acc-12, Access switches have two uplinks,
+1 uplink (sw-dist-1), needs 2*. So is what would newly pass. What fails already
+is not listed.
+
+This is a warning, and approvers see it too. A rule with **Block merging** on
+stops the merge: take the change out, complete it, or go past it with **More →
+Merge past the rule…**. That takes a reason and the right *override_block* on
+compliance rules; merging without approval does not include it. Everybody who can
+approve is told, once, also when the set goes without approval too.
+
+Everybody sees the objects they may view; the rest is counted.
 
 ## Merge
 
@@ -139,6 +156,7 @@ the approvers too when it waits for them. Merge it, or close it.
 | Add to it, review, submit, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
 | Merge | **merge** on change sets, and those same rights |
 | Approve, send back | **approve** on change sets; to approve, those same rights |
+| Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
 | Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
 
 Rights are checked when a change is added and again when it is merged, for the
@@ -160,12 +178,12 @@ should review.
 | --- | --- |
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed` |
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
-| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` |
+| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
 | `POST /api/change-sets/{id}/review/` | Review it |
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
 | `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
-| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved` or `approval_outdated`, and nothing written |
+| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live` |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |

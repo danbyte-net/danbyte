@@ -18,6 +18,8 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from api.object_writes import CREATE, UPDATE, write
+from audit.context import cause
+from compliance import whatif
 
 from .diffing import (
     _display_of,
@@ -98,12 +100,48 @@ def is_stale(pc) -> bool:
     return bool(stale_keys(obj, pc.before))
 
 
+def probe(pc, request, *, force=False, rules=None):
+    """What the compliance rules would say after applying ``pc``: applied for
+    real, looked at, and undone (compliance.whatif). None without rules, or
+    for a staged blueprint, whose objects are its own. Call it inside a
+    transaction."""
+    rules = whatif.rules_for(pc.tenant) if rules is None else rules
+    model = model_for_label(pc.object_type)
+    if not rules or model is None or pc.object_type == "blueprints.blueprintdeployment":
+        return None
+    watch = whatif.Watch(pc.tenant, rules)
+    new = set()
+    try:
+        with transaction.atomic():
+            if pc.kind != PlannedChangeKind.CREATE:
+                watch.starts([(pc.object_type, pc.object_id)], ())
+            _write_planned(pc, request, force=force)
+            if pc.kind == PlannedChangeKind.CREATE:
+                new.add(str(pc.object_id))
+            watch.wrote([(pc.object_type, pc.object_id)])
+            raise _Undo
+    except _Undo:
+        pass
+    finally:
+        pc.refresh_from_db()
+    return watch.compare(watch.live()), new
+
+
+class _Undo(Exception):
+    pass
+
+
 @transaction.atomic
-def apply_change(pc, request, *, force=False):
+def apply_change(pc, request, *, force=False, check=False, past_rule=""):
     """Write the planned change into Danbyte's record and mark the plan applied.
 
     Every check fails closed. Raises ``ValidationError``/``PermissionDenied``, or
     ``StaleValue`` when the premise has changed and ``force`` is not set.
+
+    A compliance rule set to block that would newly fail raises
+    ``whatif.Blocked``, unless ``past_rule`` gives a reason and the caller holds
+    ``override_block``. With ``check``, any rule that would newly fail raises
+    ``whatif.WouldFail`` first, so a person can decide.
 
     This updates *Danbyte's* record only - pushing the change to hardware is the
     separate automation/deploy path.
@@ -129,9 +167,43 @@ def apply_change(pc, request, *, force=False):
         from blueprints import staging
 
         return staging.apply_staged(pc, request)
+    past, rules = _ask_rules(pc, request, force, check, str(past_rule or "").strip()[:500])
+    if not past:
+        return _write_planned(pc, request, force=force)
+    with cause(f"Planned change {pc.label}, past a rule that blocks it: {past}"):
+        done = _write_planned(pc, request, force=force, past=past)
+    from .notifications import enqueue, send_past_rule
+
+    args = (str(pc.pk), request.user.pk, rules, past)
+    transaction.on_commit(lambda: enqueue(send_past_rule, *args))
+    return done
+
+
+def _write_planned(pc, request, *, force=False, past=""):
     if pc.kind == PlannedChangeKind.CREATE:
-        return _apply_create(pc, request)
-    return _apply_update(pc, request, force=force)
+        return _apply_create(pc, request, past=past)
+    return _apply_update(pc, request, force=force, past=past)
+
+
+def _ask_rules(pc, request, force, check, reason) -> tuple[str, list]:
+    """The reason to go past blocking rules and those (``[id, name]``), "" and
+    none when none is in the way."""
+    rules = whatif.rules_for(pc.tenant, blocking=not check)
+    got = probe(pc, request, force=force, rules=rules) if rules else None
+    if got is None:
+        return "", []
+    found, new = got
+    if whatif.blocking(found):
+        if not reason:
+            raise whatif.Blocked(found, new)
+        if not whatif.may_override(request.user, pc.tenant):
+            raise PermissionDenied(
+                "You need the right to put a change live past a blocking rule.")
+        return reason, [list(r) for r in dict.fromkeys(
+            (e["rule_id"], e["rule"]) for e in whatif.blocking(found))]
+    if check and found["failing"]:
+        raise whatif.WouldFail(found, new)
+    return "", []
 
 
 def _target_gate(request, pc, action):
@@ -144,7 +216,7 @@ def _target_gate(request, pc, action):
         )
 
 
-def _apply_update(pc, request, *, force=False):
+def _apply_update(pc, request, *, force=False, past=""):
     from audit.api import _can_act_on_object, _object_site_id
 
     # The TARGET's change permission, row- and site-scoped. Holding rights on
@@ -184,11 +256,11 @@ def _apply_update(pc, request, *, force=False):
             # Record what was actually overwritten, not the stale premise.
             pc.before = {**pc.before, **json_safe(overwritten)}
         _finish(pc, request, _object_site_id(pc.object_type, str(pc.object_id)))
-        _journal(pc, request, obj)
+        _journal(pc, request, obj, past=past)
     return pc
 
 
-def _apply_create(pc, request):
+def _apply_create(pc, request, *, past=""):
     """Create the planned object. Gated on **add**, not change - making a new
     interface is not the same right as editing an existing one."""
     from audit.api import _can_act_on_object, _object_site_id
@@ -224,7 +296,7 @@ def _apply_create(pc, request):
                 task=pc.task, object_type=pc.object_type, object_id=obj.pk,
                 defaults={"tenant": pc.tenant, "object_site_id": site_id},
             )
-        _journal(pc, request, obj, created=True)
+        _journal(pc, request, obj, created=True, past=past)
     return pc
 
 
@@ -247,7 +319,7 @@ def _finish(pc, request, site_id):
     ])
 
 
-def _journal(pc, request, obj, *, created=False):
+def _journal(pc, request, obj, *, created=False, past=""):
     """Leave a note on the TARGET saying why it changed.
 
     The change-log entry is automatic (audited model + a normal save), but it
@@ -269,6 +341,8 @@ def _journal(pc, request, obj, *, created=False):
         body = f"{what} planned change «{pc.label}»"
     if lines:
         body += ": " + "; ".join(lines)
+    if past:
+        body += f". Past a rule that blocks it: {past}"
     user = request.user if request.user.is_authenticated else None
     JournalEntry.objects.create(
         tenant=pc.tenant,
@@ -289,6 +363,7 @@ __all__ = [
     "is_access_type",
     "is_stale",
     "model_for_label",
+    "probe",
     "resolve_target",
     "validate_payload",
 ]
