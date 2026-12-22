@@ -249,22 +249,29 @@ def _resolve_fk(field, value, tenant, user=None, scope=None, memo=None, known=No
     if known is not None and scope and _only_match(related, known, value, tenant, scope):
         return known
     if scope:
-        exact = {}
-        for name, val in scope.items():
-            exact[name if val is not None else f"{name}__isnull"] = (
-                val if val is not None else True
-            )
-        rows = list(qs.filter(**exact).order_by()[:2])
-        if len(rows) == 1:
-            return rows[0]
-        if not rows:
-            ranked = _rank(qs, related, scope)
-            if ranked is not None:
-                return ranked
+        found = batch_memo.remember(
+            ("in scope", *memo_key, getattr(user, "pk", None),
+             tuple(sorted((k, str(getattr(v, "pk", v))) for k, v in scope.items()))),
+            [related], lambda: _in_scope(qs, related, scope))
+        if found is not None:
+            return found
     raise ValidationError(
         f"{field.name}: '{value}' matches more than one {noun} here; "
         "use its id to say which."
     )
+
+
+def _in_scope(qs, related, scope):
+    """The one of ``qs`` that fits ``scope``, else ``None``."""
+    exact = {}
+    for name, val in scope.items():
+        exact[name if val is not None else f"{name}__isnull"] = (
+            val if val is not None else True
+        )
+    rows = list(qs.filter(**exact).order_by()[:2])
+    if len(rows) == 1:
+        return rows[0]
+    return None if rows else _rank(qs, related, scope)
 
 
 def _rank(qs, related, scope):
@@ -420,6 +427,14 @@ def import_rows(model, tenant, rows, *, dry_run=False, user=None) -> dict:
             "dry_run": dry_run}
 
 
+def sniff_delimiter(head: str) -> str:
+    """What separates the cells of a CSV file, by its header line."""
+    try:
+        return csv.Sniffer().sniff(head, delimiters=",;\t|").delimiter
+    except csv.Error:
+        return ","
+
+
 def parse_rows(content: str, fmt: str) -> list[dict]:
     """Parse uploaded text into a list of row dicts."""
     content = content or ""
@@ -432,12 +447,7 @@ def parse_rows(content: str, fmt: str) -> list[dict]:
         return [d for d in data if isinstance(d, dict)]
     # CSV - Excel writes ";" in half of Europe, so take the delimiter from
     # the header line rather than assuming a comma.
-    head = content.lstrip("\ufeff").split("\n", 1)[0]
-    try:
-        dialect = csv.Sniffer().sniff(head, delimiters=",;\t|")
-        delimiter = dialect.delimiter
-    except csv.Error:
-        delimiter = ","
+    delimiter = sniff_delimiter(content.lstrip("\ufeff").split("\n", 1)[0])
     reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff")), delimiter=delimiter)
     from .spreadsheet import csv_unescape
 

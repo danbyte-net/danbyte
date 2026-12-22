@@ -95,7 +95,8 @@ prefix** (the workflow that replaced the old "IPs" dropdown).
 Rows are matched by **`id`** first; if the `id` is blank or gone, by the type's
 **natural key** - everything that makes the object unique: a prefix by `cidr` +
 `vrf`, an IP by address + `vrf`, a VLAN by number + `site` + `group`, a device by
-name + site, a rack by site + name, a location by site + slug. Otherwise a new row
+name + site, a rack by site + name, a location by site + slug, a port by device +
+name, a VM interface by VM + name. Otherwise a new row
 is **created**, so a keyless row for another site makes a new rack there instead
 of moving the one you already have. A key column left out of the file is not
 matched on: a rack file with `name` but no `site` column updates the one rack of
@@ -236,6 +237,35 @@ background, with their status and result.
     You can only import object types you have **add** permission for - see
     [Permissions & access](permissions.md).
 
+## Interfaces and other device components
+
+Interfaces, front and rear ports, console, power, aux and cooling ports,
+antennas, module bays, device bays, inventory items and VM interfaces import
+like any other type, on **device + name** (VM interfaces on **vm + name**).
+
+```csv
+device,name,type,description,mode,vlan,tagged_vlans,lag
+sw-01,ge-0/0/0,1000base-t,Office,access,10,,
+sw-01,ge-0/0/1,1000base-t,Trunk,tagged,10,20;30,
+sw-01,ae1,lag,Uplink,,,,
+sw-01,xe-0/1/0,10gbase-x-sfpp,,,,,ae1
+```
+
+- A device's type makes its ports when the device is created. A row that names
+  such a port **updates** it; only a name the device doesn't have makes a new
+  one.
+- Every row names its device. One row is one port: a range such as
+  `ge-0/0/[0-47]` is refused.
+- `parent`, `lag`, `bridge`, `rear_port` and `power_port` are looked up on the
+  row's own device. List an aggregate before its members. A port on another
+  member of a stack is named by its id.
+- `vlan` and `tagged_vlans` hold VLAN numbers, looked up in the device's site
+  first. Separate several with `;` (or `,`). The cell replaces the port's whole
+  list; an empty cell empties it, and a file without the column leaves it alone.
+- An inventory item in stock has no device and is matched by `id` only, since
+  ten spare optics may share a name. Without an `id` the row makes a new one.
+- Modules are not importable: installing one also makes its ports.
+
 ## From a script
 
 `POST /api/io/<type>/import/` takes a multipart `file` (Excel), `content` with
@@ -289,7 +319,10 @@ instead of the file.
 
 ## Extending it (for developers / plugins)
 
-Every registered, tenant-scoped model gets round-trip export/import automatically.
+Every registered model with a `tenant` column gets round-trip export/import
+automatically. One that reaches its tenant through a parent needs a handler
+registered for it and an entry in `_PARENT_TENANT_PATH` (`api/serializers.py`),
+which every lookup is filtered through.
 A model with special keys - or a model shipped by a **plugin app** - customises it
 by subclassing `ModelIOHandler` and registering the handler from the app's
 `io.py` (auto-imported at startup):
@@ -303,6 +336,7 @@ from .models import Widget
 class WidgetIO(ModelIOHandler):
     model = Widget
     natural_key = ["serial"]          # fallback match key when id is absent
+    list_columns = ("groups",)        # many-to-many fields, as one cell each
     fk_keys = {"vendor": "name"}      # how each FK is rendered/looked up
     # override to_row / apply for full control
 

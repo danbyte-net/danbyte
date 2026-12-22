@@ -429,6 +429,8 @@ _PARENT_TENANT_PATH = {
     "ModuleBay": "device__tenant",
     "Module": "device__tenant",
     "InventoryItem": "device__tenant",
+    "DeviceBay": "device__tenant",
+    "Antenna": "device__tenant",
 }
 
 # Models whose ownership is not one lookup path: the Q a row of the tenant

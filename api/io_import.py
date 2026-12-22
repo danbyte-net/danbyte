@@ -85,7 +85,7 @@ class RowImporter:
         # Row scope for update-target / create-target enforcement.
         def scope(action):
             return handler.visible_rows(rbac.restrict_queryset(
-                model._default_manager.filter(tenant=tenant), self.user, tenant, slug, action,
+                handler.own_rows(tenant), self.user, tenant, slug, action,
             ), self.user)
 
         self.change_qs, self.add_qs = scope("change"), scope("add")
