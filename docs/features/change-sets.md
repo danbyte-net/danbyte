@@ -26,7 +26,7 @@ set** starts one. They are also under **Organization → Work → Change sets**.
 
 While you work in a set, an amber chip in the top bar says **Not live** with
 the set's name and its number of changes. Its menu has **Review changes**,
-**Leave** and your other sets. It belongs to that browser tab. Another tab
+**Leave change set**, which keeps it as it is, and your other sets. It belongs to that browser tab. Another tab
 stays live until you choose a set there too. On a page that can't save to a
 set, a line under the top bar says so.
 

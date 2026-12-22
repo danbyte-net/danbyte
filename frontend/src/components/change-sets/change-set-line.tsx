@@ -125,7 +125,7 @@ export function ChangeSetLine() {
         className="ml-auto h-7"
         onClick={() => work(null)}
       >
-        Leave the set
+        Leave change set
       </Button>
     </div>
   )

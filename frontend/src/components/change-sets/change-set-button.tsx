@@ -163,7 +163,7 @@ function ChangeSetMenu({
                       onSelect={pick(() => work(null))}
                     >
                       <LogOut className="size-4 shrink-0" />
-                      Leave, and save live again
+                      Leave change set
                     </CommandItem>
                   </CommandGroup>
                   <CommandSeparator />
