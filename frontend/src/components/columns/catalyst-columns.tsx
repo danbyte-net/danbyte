@@ -23,11 +23,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { ColorBadge } from "@/components/cells/color-badge"
 import { dash } from "@/components/cells/dash"
 import { DeviceCell } from "@/components/cells/device-cell"
 import { TimeCell } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
+import { NamedIcon } from "@/components/dynamic-icon"
 import { SyncStatusBadge } from "@/components/integrations/sync-status-badge"
 
 // The Catalyst Center tables: connections (/catalyst), and what is on one
@@ -361,8 +363,11 @@ export function catalystSummary(c: CatalystChange): string {
 
 export function buildCatalystChangeColumns({
   selectable,
+  accepting,
 }: {
   selectable: boolean
+  /** Rows a running accept has yet to come to. */
+  accepting?: ReadonlySet<string>
 }): ColumnDef<CatalystChange, unknown>[] {
   const state = (c: CatalystChange) =>
     c.error
@@ -397,6 +402,11 @@ export function buildCatalystChangeColumns({
       cell: ({ row }) => (
         <span className="flex items-center gap-1">
           <CatalystKindBadge kind={row.original.kind} />
+          {accepting?.has(row.original.id) && (
+            <Badge variant="outline" className="text-[10px]">
+              Accepting…
+            </Badge>
+          )}
           {row.original.needs_choice && row.original.kind !== "ambiguous" && (
             <Badge variant="warning" className="text-[10px]">
               {row.original.kind === "new" ? "No site" : "Choose"}
@@ -466,9 +476,40 @@ export function buildCatalystChangeColumns({
 
 // ─── Linked devices, models, runs ────────────────────────────────────────────
 
+const REACHABLE = {
+  yes: { label: "Reachable", variant: "success" },
+  no: { label: "Unreachable", variant: "destructive" },
+  "": { label: "Not reported", variant: "secondary" },
+} as const
+
+/** A column of an object of the device, with its filter. */
+function linkObject(
+  key: "site" | "device_type" | "stack",
+  label: string,
+  none: string
+): ColumnDef<CatalystLink, unknown> {
+  return {
+    id: key,
+    accessorFn: (l) => l[key]?.name ?? "",
+    header: ({ column }) => <SortHeader column={column} label={label} />,
+    meta: {
+      facet: {
+        kind: "enum",
+        label,
+        get: (l: CatalystLink) => l[key]?.id ?? "__none__",
+        formatValue: (_v: string, sample: CatalystLink) => ({
+          label: sample[key]?.name ?? none,
+        }),
+      },
+    },
+    cell: ({ row }) => row.original[key]?.name || dash,
+  }
+}
+
 export function buildCatalystLinkColumns(opts: {
   actions?: ActionsColumnOpts<CatalystLink>
 }): ColumnDef<CatalystLink, unknown>[] {
+  const state = (l: CatalystLink) => (l.missing_since ? "Missing" : "Present")
   const cols: ColumnDef<CatalystLink, unknown>[] = [
     {
       id: "name",
@@ -476,8 +517,9 @@ export function buildCatalystLinkColumns(opts: {
       header: ({ column }) => (
         <SortHeader column={column} label="In Catalyst Center" />
       ),
+      meta: { facet: { kind: "enum", label: "State", get: state } },
       cell: ({ row }) => (
-        <span className="flex items-center gap-2 font-medium">
+        <span className="flex items-center gap-2 font-medium whitespace-nowrap">
           {row.original.name || dash}
           {row.original.missing_since && <CatalystKindBadge kind="missing" />}
         </span>
@@ -494,10 +536,66 @@ export function buildCatalystLinkColumns(opts: {
           dash
         ),
     },
+    linkObject("site", "Site", "No site"),
+    linkObject("device_type", "Type", "No type"),
+    {
+      id: "role",
+      accessorFn: (l) => l.role?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Role" />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Role",
+          get: (l: CatalystLink) => l.role?.id ?? "__none__",
+          formatValue: (_v: string, sample: CatalystLink) => ({
+            label: sample.role?.name ?? "No role",
+            color: sample.role?.color,
+          }),
+        },
+      },
+      cell: ({ row }) =>
+        row.original.role ? (
+          <ColorBadge
+            name={row.original.role.name}
+            color={row.original.role.color || undefined}
+            icon={<NamedIcon name={row.original.role.icon} />}
+          />
+        ) : (
+          dash
+        ),
+    },
+    {
+      id: "reachable",
+      accessorFn: (l) => REACHABLE[l.reachable].label,
+      header: ({ column }) => (
+        <SortHeader column={column} label="Reachability" />
+      ),
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Reachability",
+          get: (l: CatalystLink) => REACHABLE[l.reachable].label,
+        },
+      },
+      cell: ({ row }) =>
+        row.original.reachable ? (
+          <ReasonBadge {...REACHABLE[row.original.reachable]} />
+        ) : (
+          dash
+        ),
+    },
+    linkObject("stack", "Stack", "Not in a stack"),
     {
       id: "matched_by",
       accessorKey: "matched_by_display",
       header: ({ column }) => <SortHeader column={column} label="Matched by" />,
+      meta: {
+        facet: {
+          kind: "enum",
+          label: "Matched by",
+          get: (l: CatalystLink) => l.matched_by_display || "Not known",
+        },
+      },
       cell: ({ row }) =>
         row.original.matched_by_display ? (
           <Badge variant="outline" className="text-[10px]">

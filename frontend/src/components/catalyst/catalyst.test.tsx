@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import { useState } from "react"
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
+  CatalystAccepting,
   CatalystBayLine,
   CatalystChange,
   CatalystConnection,
+  CatalystLink,
   CatalystPlace,
   CatalystPlaces,
 } from "@/lib/api"
@@ -18,6 +21,12 @@ import { CatalystAcceptDialog } from "./accept-dialog"
 import { CatalystChangeDialog } from "./change-dialog"
 import { CatalystConnectionDialog } from "./connection-dialog"
 import { choicesBody, startChoices } from "./module-choices"
+import {
+  AcceptingDialog,
+  useAcceptingWatch,
+  useCatalystAccepting,
+} from "./accepting"
+import { CatalystLinksPanel } from "./panels"
 import { CatalystReview } from "./review"
 import { defaultSpots } from "./setup-steps"
 
@@ -33,6 +42,23 @@ vi.mock("@/lib/use-me", () => ({
 }))
 Element.prototype.scrollIntoView = () => {}
 Element.prototype.hasPointerCapture = () => false
+
+const RUN: CatalystAccepting = {
+  id: "r1",
+  state: "queued",
+  waiting: "",
+  total: 12,
+  done: 0,
+  counts: {},
+  detail: "",
+  cancelling: false,
+  started_by: "ann",
+  mine: true,
+  created_at: "2026-12-22T10:00:00Z",
+  started_at: null,
+  finished_at: null,
+  may_stop: true,
+}
 
 const CONN: CatalystConnection = {
   id: "c1",
@@ -170,51 +196,136 @@ describe("the import setup", () => {
 })
 
 describe("the review", () => {
-  it("accepts what is ready in batches, sites first, and what was left", async () => {
-    const rows = [
-      ...Array.from({ length: 60 }, (_, n) => change(n)),
-      change(100, { kind: "site", name: "HQ" }),
+  it("hands many to the server, which counts along until the end", async () => {
+    const said = vi.spyOn(toast, "success")
+    const warned = vi.spyOn(toast, "warning").mockClear()
+    let rows = [
+      ...Array.from({ length: 12 }, (_, n) => change(n)),
       change(101, { needs_choice: true }),
       change(102, { kind: "missing" }),
     ]
-    let first = true
+    const ids = Array.from({ length: 12 }, (_, n) => `x${n}`)
+    let run: CatalystAccepting | null = null
     apiMock.mockImplementation((path = "") => {
+      if (path.includes("ids=1")) return Promise.resolve({ run, ids })
+      if (path.includes("/accepting/")) return Promise.resolve({ run })
       if (path.includes("counts"))
-        return Promise.resolve({ open: 63, ignored: 0 })
+        return Promise.resolve({ open: rows.length, ignored: 0 })
       if (path.includes("accept-selected")) {
-        const left = first ? ["x7"] : []
-        first = false
-        return Promise.resolve({
-          accepted: 1,
-          needs_choice: 0,
-          failed: [],
-          left,
-        })
+        run = RUN
+        return Promise.resolve({ run })
       }
       if (path.includes("module-models")) return Promise.resolve({ models: [] })
       return Promise.resolve({ count: rows.length, next: null, results: rows })
     })
-    mountWithRouter(() => <CatalystReview id="c1" canChange />)
+    function Page() {
+      const now = useCatalystAccepting("c1")
+      useAcceptingWatch("c1", now, vi.fn())
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <CatalystReview id="c1" canChange onDetails={() => setOpen(true)} />
+          {open && now && (
+            <AcceptingDialog
+              run={now}
+              onClose={() => setOpen(false)}
+              onShow={vi.fn()}
+            />
+          )}
+        </>
+      )
+    }
+    mountWithRouter(() => <Page />)
     fireEvent.click(
-      await screen.findByRole("button", { name: "Accept 61 ready" })
+      await screen.findByRole("button", { name: "Accept 12 ready" })
     )
     const accept = await screen.findByRole("button", { name: "Accept" })
     await waitFor(() => expect(accept).toHaveProperty("disabled", false))
     fireEvent.click(accept)
-    await waitFor(() =>
-      expect(body("/api/catalyst-changes/accept-selected/")).toHaveLength(2)
-    )
+    const button = await screen.findByRole("button", {
+      name: "Accepting 0 of 12…",
+    })
     const sent = body("/api/catalyst-changes/accept-selected/")
-    expect(sent[0].ids).toHaveLength(50)
-    expect(sent[0].ids[0]).toBe("x100")
-    expect(sent[1].ids).toHaveLength(12)
-    expect(sent[1].ids.at(-1)).toBe("x7")
-    expect(sent.flatMap((s) => s.ids)).not.toContain("x101")
-    expect(sent.flatMap((s) => s.ids)).not.toContain("x102")
+    expect(sent).toHaveLength(1)
+    expect(sent[0].background).toBe(true)
+    expect(sent[0].ids).toEqual(ids)
+    expect(screen.queryByRole("button", { name: /ready$/ })).toBeNull()
+    await waitFor(() =>
+      expect(screen.getAllByText("Accepting…")).toHaveLength(12)
+    )
+    run = { ...RUN, state: "running", done: 5, counts: { accepted: 5 } }
+    await screen.findByRole(
+      "button",
+      { name: "Accepting 5 of 12…" },
+      { timeout: 4000 }
+    )
+    expect(screen.getAllByText("Accepting…")).toHaveLength(7)
+    fireEvent.click(button)
+    expect(
+      await screen.findByText("Goes on when you close this or leave the page.")
+    ).toBeTruthy()
+    rows = rows.slice(12)
+    run = {
+      ...RUN,
+      state: "done",
+      done: 12,
+      counts: { accepted: 11, needs_choice: 1 },
+      may_stop: false,
+    }
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Accepted 11."), {
+      timeout: 4000,
+    })
+    expect(warned.mock.calls[0][0]).toBe("1 needs a choice.")
+    expect(screen.queryByText("Accepting…")).toBeNull()
+  }, 15_000)
+
+  it("shows another person's accept, without a way to stop it", async () => {
+    const run = {
+      ...RUN,
+      state: "running",
+      done: 3,
+      mine: false,
+      may_stop: false,
+    }
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("ids=1")
+          ? { run, ids: [] }
+          : path.includes("/accepting/")
+            ? { run }
+            : { count: 0, next: null, results: [] }
+      )
+    )
+    mountWithRouter(() => <CatalystReview id="c1" canChange={false} />)
+    expect(
+      await screen.findByRole("button", { name: "Accepting 3 of 12…" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+  })
+
+  it("filters to what a link names", async () => {
+    const shown = vi.fn()
+    const rows = [
+      change(1, { name: "sw-ready" }),
+      change(2, { name: "sw-failed", error: "The name is taken." }),
+    ]
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("/accepting/")
+          ? { run: null }
+          : { count: rows.length, next: null, results: rows }
+      )
+    )
+    mountWithRouter(() => (
+      <CatalystReview id="c1" canChange rest="failed" onRestShown={shown} />
+    ))
+    expect(await screen.findByText("sw-failed")).toBeTruthy()
+    expect(screen.queryByText("sw-ready")).toBeNull()
+    expect(shown).toHaveBeenCalledTimes(1)
   })
 
   it("leads from the message to the rows that need a choice", async () => {
-    const warned = vi.spyOn(toast, "warning")
+    const warned = vi.spyOn(toast, "warning").mockClear()
     const rows = [
       change(1, { name: "sw-ready" }),
       change(2, { name: "sw-no-site", needs_choice: true }),
@@ -402,6 +513,35 @@ describe("modules", () => {
   })
 })
 
+describe("linked devices", () => {
+  it("filters on what the device is", async () => {
+    const link = (n: number, over: Partial<CatalystLink> = {}) =>
+      ({
+        id: `l${n}`,
+        name: `sw-${n}`,
+        device: { id: `d${n}`, name: `sw-${n}` },
+        site: { id: "s1", name: "Aarhus" },
+        device_type: { id: "t1", name: "C9300-24P" },
+        role: null,
+        stack: null,
+        reachable: "yes",
+        matched_by_display: "Created",
+        last_seen_at: null,
+        missing_since: null,
+        ...over,
+      }) as CatalystLink
+    const results = [link(1), link(2, { reachable: "no" })]
+    apiMock.mockResolvedValue({ count: 2, next: null, results })
+    mountWithRouter(() => <CatalystLinksPanel id="c1" />)
+    expect((await screen.findAllByText("sw-1")).length).toBeGreaterThan(0)
+    for (const label of ["Site", "Type", "Role", "Reachability", "Stack"])
+      expect(screen.getAllByText(label).length).toBeGreaterThan(1)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Unreachable" }))
+    await waitFor(() => expect(screen.queryAllByText("sw-1")).toHaveLength(0))
+    expect(screen.getAllByText("sw-2").length).toBeGreaterThan(0)
+  })
+})
+
 describe("the connection", () => {
   it("asks for the password again when the address changes", async () => {
     mountWithRouter(() => (
@@ -419,7 +559,7 @@ describe("the connection", () => {
   })
 
   it("shows what the account may not read, with the answer", async () => {
-    apiMock.mockResolvedValue({ open: 0, ignored: 0 })
+    apiMock.mockResolvedValue({ open: 0, ignored: 0, count: 0, results: [] })
     mountWithRouter(() => <CatalystConnectionDetail conn={CONN} />)
     expect(
       await screen.findByText("The account may not read this.")
