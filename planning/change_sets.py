@@ -1012,6 +1012,95 @@ def _collect_delete(run, cs, graph, changes, model, pk, own) -> Collected:
     return Collected(pc, None)
 
 
+#: Rows one call may tick for deletion: each is a delete of its own, tried
+#: within a web request.
+MAX_TICKED = 200
+
+
+@transaction.atomic
+def collect_deletes(tenant, user, change_set, model, pks, *, dry=False, outer=None) -> dict:
+    """The ticked rows of a list, one delete each, answered like the list's
+    own bulk delete: what can't be deleted is kept and says why. With ``dry``
+    only the answer."""
+    cs = lock_open(change_set)
+    problem = refuse_type(model)
+    if problem is not None:
+        raise problem
+    pks = list(dict.fromkeys(str(id_in(model, pk)) for pk in pks))
+    if len(pks) > MAX_TICKED:
+        raise ValidationError(
+            {"ids": f"At most {MAX_TICKED} at a time can go into a change set."})
+    changes = list(cs.changes())
+    graph, run = Graph(changes), Run(tenant, user, outer)
+    label = model._meta.label_lower
+    own = {str(c.object_id): c for c in changes
+           if c.object_type == label and c.kind != PlannedChangeKind.CREATE}
+    new, taken_out, already = [], [], []
+    for i, pk in enumerate(pks):
+        maker, mine = graph.maker.get(pk), own.get(pk)
+        if maker is not None and str(maker.object_id) == pk:
+            taken_out.append(maker)
+        elif mine is not None and mine.kind == PlannedChangeKind.DELETE:
+            already.append(mine)
+        else:
+            new.append(PlannedChange(
+                tenant=tenant, change_set=cs, kind=PlannedChangeKind.DELETE,
+                object_type=label, object_id=uuid.UUID(pk), created_by=user,
+                payload={}, before={}, position=_next_position(changes) + i, title=pk))
+    if not dry and len(changes) + len(new) > MAX_CHANGES:
+        raise ValidationError(f"A change set holds at most {MAX_CHANGES} changes.")
+    kept: dict = {}
+
+    def attempt(todo, first):
+        """Delete ``todo`` one after the other on top of ``first``, undone."""
+        with _undone():
+            _replay(run, graph.closure(first))
+            for pc in todo:
+                kept.pop(pc.pk, None)
+                try:
+                    obj = _viewable(run, model, str(pc.object_id))
+                    pc.title = name_of(obj)[:120]
+                    pc.object_site_id = entry_site_id(obj)
+                    pc.made = {"rows": [], "also": goes_with(obj)}
+                    with transaction.atomic():
+                        run.write(pc)
+                        _check_deferred()
+                except _REFUSED as exc:
+                    kept[pc.pk] = " ".join(errors_of(exc, pc.title, model))
+
+    if new:
+        attempt(new, [])
+        # In use live, and perhaps no longer in this set.
+        freed = [c for c in changes if c.kind in (
+            PlannedChangeKind.DELETE, PlannedChangeKind.UPDATE)]
+        again = [pc for pc in new if pc.pk in kept]
+        if again and freed:
+            attempt(again, freed)
+    going = [pc for pc in new if pc.pk not in kept]
+    if not dry:
+        for maker in taken_out:
+            remove(cs, Graph(cs.changes()), maker, user)
+        if going:
+            with suspended():
+                PlannedChange.in_sets.filter(pk__in=[
+                    own[str(pc.object_id)].pk for pc in going if str(pc.object_id) in own
+                ]).delete()  # the edit of what goes
+                for pc in going:
+                    pc.save()
+            _touch(cs, user)
+    impact: dict = {}
+    for pc in going:
+        for a in pc.made["also"]:
+            impact[a["label"]] = impact.get(a["label"], 0) + a["count"]
+    gone = [*taken_out, *already, *going]
+    return {"answer": {
+        "deleted": len(gone), "deleted_ids": [str(pk_in(model, pc.object_id)) for pc in gone],
+        "skipped": [{"id": str(pk_in(model, pc.object_id)), "name": pc.title,
+                     "reason": kept[pc.pk]} for pc in new if pc.pk in kept],
+        "impact": [{"label": k, "count": v} for k, v in impact.items()],
+        "released": [], "notes": [], "dry_run": dry}, "changes": going}
+
+
 def remove(cs, graph, pc, user) -> None:
     """Take one change out. Refused while another change needs what it makes."""
     # Edits of what it makes, a port's description say, go with it.

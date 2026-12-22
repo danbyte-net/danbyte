@@ -23,8 +23,7 @@ from __future__ import annotations
 import re
 import uuid
 
-from django.db import transaction
-from django.http import JsonResponse
+from django.http import JsonResponse, QueryDict
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.settings import api_settings
@@ -46,7 +45,7 @@ _OWN = re.compile(
 
 #: POSTs that only read: the question is too long for a URL.
 _ASKS = re.compile(
-    r"^/api/(?:search|topology|diagram/export/pdf|routing/topology|device-leds"
+    r"^/api/(?:search|topology|diagram/export/pdf|routing/topology|topology/routing|device-leds"
     r"|regions/parse-boundary|monitoring/status|monitoring/sla-status"
     r"|blueprints/(?:[^/]+/plan|check)|dependencies/suggest"
     r"|(?:export-templates|virtual-machines)/[^/]+/render"
@@ -201,30 +200,36 @@ def _with_changes(request, user, tenant, graph, makers, view_func, args, kwargs)
     return out.get("response")
 
 
+def _params(request) -> QueryDict:
+    """The query as plain values. Reading it here must not count as the list
+    having read it, or a parameter it does not know would pass unnoticed
+    (core.query_params)."""
+    return QueryDict(request.GET.urlencode())
+
+
 def _with_new(request, cls, graph, view_func, args, kwargs):
     """A list with the set's new objects first, or None when the set has none
     to add to it."""
     model = getattr(getattr(cls, "queryset", None), "model", None)
     # A cursor read (#579) is a walk of the live rows; a new one belongs to
     # no page of it.
-    if model is None or request.GET.get("page", "1") != "1" or "cursor" in request.GET:
+    asked = _params(request)
+    if model is None or asked.get("page", "1") != "1" or "cursor" in asked:
         return None
     label = model._meta.label_lower
-    shape = "picker" if request.GET.get("picker") == "1" else "row"
+    shape = "picker" if asked.get("picker") == "1" else "row"
     new = [pc for pc in graph.changes if pc.kind == PlannedChangeKind.CREATE
            and pc.object_type == label and (pc.made or {}).get(shape)
-           and _matches(pc, request.GET)]
+           and _matches(pc, asked)]
     if not new:
         return None
     response = view_func(request, *args, **kwargs)
     data = getattr(response, "data", None)
     if getattr(response, "status_code", 0) != 200:
-        if response.status_code not in (400, 404) or not hasattr(response, "data"):
+        response = _under_new(request, response, graph, view_func, args, kwargs)
+        data = getattr(response, "data", None)
+        if response.status_code != 200:
             return response
-        # Asked for what is under an object that only exists in the set.
-        response.status_code = 200
-        response.data = data = [] if cls.pagination_class is None else {
-            "count": 0, "next": None, "previous": None, "results": []}
     rows = [{**pc.made[shape], "in_change_set": True} for pc in new]
     if isinstance(data, dict) and isinstance(data.get("results"), list):
         data["results"] = [*rows, *data["results"]]
@@ -232,6 +237,35 @@ def _with_new(request, cls, graph, view_func, args, kwargs):
             data["count"] += len(rows)
     elif isinstance(data, list):
         response.data = [*rows, *data]
+    return response
+
+
+def _under_new(request, refused, graph, view_func, args, kwargs):
+    """A list refused by the ordinary view: the empty list when that is only
+    because it was asked for what is under an object the set makes, else the
+    refusal itself. Told apart by asking again without that object: a parameter
+    the list does not know is refused then too."""
+    params = request.GET.copy()
+    new = [key for key, values in _params(request).lists()
+           if values and all(v.lower() in graph.maker for v in values)]
+    if refused.status_code not in (400, 404) or not new:
+        return refused
+    for key in new:
+        del params[key]
+    asked, request.GET = request.GET, params
+    try:
+        response = view_func(request, *args, **kwargs)
+    finally:
+        request.GET = asked
+    data = getattr(response, "data", None)
+    if response.status_code != 200:
+        return refused
+    if isinstance(data, list):
+        response.data = []
+    elif isinstance(data, dict) and isinstance(data.get("results"), list):
+        data.update(count=0, next=None, previous=None, results=[])
+    else:
+        return refused
     return response
 
 
@@ -285,6 +319,9 @@ class CollectView(APIView):
         problem = engine.refuse_type(model)
         if problem is not None:
             return refused(str(problem.detail["detail"]))
+        if request.query_params.get("prtg", "keep") not in ("", "keep"):
+            return refused("PRTG is changed at once, so that can't go into a change set. "
+                           "Nothing was saved.")
         if request.FILES:
             return refused("Files can't go into a change set. Add them after the merge.")
         if request.data and not isinstance(request.data, dict):
@@ -298,6 +335,10 @@ class CollectView(APIView):
             return engine.collect_many(tenant, user, cs, model, rows, outer=request)
 
         try:
+            if action == "bulk_delete":
+                return self._bulk_delete(
+                    lambda m, ids, dry: engine.collect_deletes(
+                        tenant, user, cs, m, ids, dry=dry, outer=request), model, cs, body)
             if bulk is not None:
                 return bulk(one, many, model, cs, body)
             got = one(action, payload=body, pk=pk)
@@ -342,23 +383,28 @@ class CollectView(APIView):
         return Response({"created": len(rows), "count": len(rows), "results": rows,
                          "change_set": stamp(cs, *(g.change for g in got))}, status=202)
 
-    def _bulk_delete(self, one, many, model, cs, body):
-        """The ticked rows of a list, one delete each, all or none."""
+    def _bulk_delete(self, deletes, model, cs, body):
+        """The ticked rows of a list, one delete each; first only asked, as
+        the dialog does before it offers the button."""
         from rest_framework.response import Response
 
         from . import change_sets as engine
 
         ids = body.get("ids")
-        if set(body) - {"ids"} or not isinstance(ids, list) or not ids or len(ids) > 200:
+        if set(body) - {"ids", "dry_run", "background"} or not isinstance(ids, list) or not ids:
             return refused(REFUSED)
-        with transaction.atomic():
+        try:
             for pk in ids:
-                try:
-                    engine.id_in(model, pk)
-                except ValueError:
-                    raise ValidationError({"ids": "Not a list of ids."}) from None
-                last = one("destroy", pk=pk)
-        return Response({"deleted": len(ids), "change_set": stamp(cs, last.change)}, status=202)
+                engine.id_in(model, pk)
+        except (ValueError, TypeError, AttributeError):
+            raise ValidationError({"ids": "Not a list of ids."}) from None
+        dry = body.get("dry_run") is True
+        got = deletes(model, ids, dry)
+        if dry:
+            return Response(got["answer"])
+        if not got["answer"]["deleted"]:
+            raise ValidationError(got["answer"]["skipped"][0]["reason"])
+        return Response({**got["answer"], "change_set": stamp(cs, *got["changes"])}, status=202)
 
 
 def _detail(exc) -> dict:
