@@ -12,6 +12,7 @@ import {
   tally,
   useBackgroundRun,
 } from "@/components/background-run"
+import { FormCheckbox } from "@/components/forms/checkbox"
 import { OutsideSet } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
 
@@ -21,23 +22,16 @@ export type ImportSource = Parameters<typeof ioImport>[1]
 /** Rows looked at right away; the rest on request or by the import itself. */
 export const FIRST_CHECK = 200
 
-export async function sourceOf(file: File): Promise<ImportSource> {
-  const ext = file.name.split(".").pop()?.toLowerCase()
-  if (ext === "xlsx") return { file }
-  return {
-    format: ext === "json" ? "json" : "csv",
-    content: await file.text(),
-    filename: file.name,
-  }
-}
-
 /** "First 200 of 5,000 rows checked: 180 new, 18 to update, 2 with errors" */
 export function checkedText(r: ImportResult): string {
-  const left = r.not_processed ?? 0
-  const seen = r.total - left
-  const rows = left
-    ? `First ${seen.toLocaleString()} of ${r.total.toLocaleString()} rows checked`
-    : `${r.total.toLocaleString()} ${r.total === 1 ? "row" : "rows"} checked`
+  const seen = (r.continue_from ?? (r.total ?? 0) + 1) - 1
+  const n = seen.toLocaleString()
+  // A very large sheet is not read to its end for a first look.
+  const rows = !r.continue_from
+    ? `${n} ${seen === 1 ? "row" : "rows"} checked`
+    : r.total === null
+      ? `First ${n} rows checked`
+      : `First ${n} of ${r.total.toLocaleString()} rows checked`
   return `${rows}: ${outcome(r) || "nothing to import"}`
 }
 
@@ -61,6 +55,7 @@ export function useImport(slug: string, onDone?: () => void) {
   const [source, setSource] = useState<ImportSource | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
   const [run, setRun] = useState<BackgroundRun | null>(null)
+  const [strict, setStrict] = useState(false)
 
   const send = useMutation({
     mutationFn: ({ src, ...opts }: ImportOptions & { src: ImportSource }) =>
@@ -73,7 +68,7 @@ export function useImport(slug: string, onDone?: () => void) {
         return
       }
       setResult(r)
-      if (r.dry_run) return
+      if (r.dry_run || r.imported === false) return
       void qc.invalidateQueries()
       if (!r.errors.length && !r.not_processed) {
         toast.success(`Imported: ${outcome(r)}`)
@@ -95,6 +90,8 @@ export function useImport(slug: string, onDone?: () => void) {
     result,
     run,
     reset,
+    strict,
+    setStrict,
     busy: send.isPending ? send.variables : null,
     /** Look at the first rows, writing nothing. */
     check(src: ImportSource) {
@@ -113,6 +110,7 @@ export function useImport(slug: string, onDone?: () => void) {
         dry_run: false,
         background: true,
         start_row: from,
+        only_if_valid: strict || undefined,
       })
     },
   }
@@ -144,7 +142,9 @@ export function ImportOutcome({
       <p className="text-sm" role="status">
         {result.dry_run
           ? checkedText(result)
-          : `Imported: ${outcome(result) || "nothing"}`}
+          : result.imported === false
+            ? "Nothing was imported: fix these rows and choose the file again."
+            : `Imported: ${outcome(result) || "nothing"}`}
         {!result.dry_run && left > 0 && (
           <span className="text-muted-foreground">
             {`. ${left.toLocaleString()} rows left, from row ${result.continue_from?.toLocaleString()}.`}
@@ -161,12 +161,23 @@ export function ImportActions({ job }: { job: Import }) {
   const { result, run, busy, source } = job
   if (run)
     return run.dry_run ? <ImportAfterCheck job={job} id={run.id} /> : null
-  const left = result?.not_processed ?? 0
+  const left = !!result?.continue_from
   const done = !!result && !result.dry_run
   if (done && !left) return null
+  // A bad row already seen: this import would only come back with it.
+  const refused = job.strict && !done && !!result?.errors.length
   return (
     <>
-      {!done && left > 0 && (
+      {!done && (
+        <FormCheckbox
+          label="Only if every row is fine"
+          info="All rows are checked first, and nothing is imported when one has an error. If something changes in between, a row can still fail and the others stay imported."
+          checked={job.strict}
+          onChange={job.setStrict}
+          className="order-first mr-auto items-center"
+        />
+      )}
+      {!done && left && (
         <OutsideSet what="Imports">
           {(blocked) => (
             <Button
@@ -184,7 +195,7 @@ export function ImportActions({ job }: { job: Import }) {
         {(blocked) => (
           <Button
             size="sm"
-            disabled={!source || !!busy || blocked}
+            disabled={!source || !!busy || refused || blocked}
             onClick={() =>
               job.start(done ? (result.continue_from ?? undefined) : undefined)
             }
@@ -203,12 +214,15 @@ export function ImportActions({ job }: { job: Import }) {
 
 function ImportAfterCheck({ job, id }: { job: Import; id: string }) {
   const { data } = useBackgroundRun(id)
+  const refused = job.strict && !!data?.counts.failed
   return (
     <OutsideSet what="Imports">
       {(blocked) => (
         <Button
           size="sm"
-          disabled={!!job.busy || !data || isRunActive(data) || blocked}
+          disabled={
+            !!job.busy || !data || isRunActive(data) || refused || blocked
+          }
           onClick={() => job.start()}
         >
           {job.busy ? "Importing…" : "Import"}

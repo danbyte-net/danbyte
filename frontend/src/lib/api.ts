@@ -5568,6 +5568,8 @@ export interface ModuleBayRow {
   /** Part numbers of the module types that fit, from the type's bay
    * template - offered first on install. */
   suggested_modules?: string[]
+  /** The module type only the device's own interfaces explain. */
+  suggested_type?: { id: string; name: string } | null
   /** The chassis' manufacturer: its module types come first when the bay
    * suggests none. */
   chassis_manufacturer?: { id: string; name: string } | null
@@ -14048,6 +14050,31 @@ export type IPSecEncryption =
 export type IPSecAuth =
   "hmac-sha1" | "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-md5"
 
+/** An additional key exchange (RFC 9370), named as the API names it. */
+export type AdditionalKeyExchange = "ml-kem-512" | "ml-kem-768" | "ml-kem-1024"
+export type KeyPolicy = "required" | "optional"
+
+/** One row of `/api/ipsec-profiles/key-exchanges/`. */
+export interface KeyExchangeMethod {
+  number: number
+  name: string
+  /** "20 - NIST P-384" */
+  label: string
+  judgement: "weak" | "fine" | "quantum_safe"
+  /** Its name in `additional_key_exchanges`; empty when it can't go there. */
+  additional: string
+}
+
+export type QuantumSafetyValue =
+  "quantum_safe" | "may_fall_back" | "classical" | "unknown"
+
+/** The key exchange a profile documents, worked out on read (#583). */
+export interface QuantumSafety {
+  value: QuantumSafetyValue
+  label: string
+  reason: string
+}
+
 export interface IPSecProfileOption {
   id: string
   name: string
@@ -14064,8 +14091,31 @@ export interface IPSecProfile {
   authentication: IPSecAuth
   authentication_display: string
   dh_group: number
+  dh_group_display: string
+  /** Empty for a number that isn't on the list. */
+  dh_group_judgement: KeyExchangeMethod["judgement"] | ""
   pfs_group: number | null
+  pfs_group_display: string
+  pfs_group_judgement: KeyExchangeMethod["judgement"] | ""
   sa_lifetime: number | null
+  /** The IPsec (phase 2) settings; empty = same as IKE. */
+  ipsec_encryption: IPSecEncryption | ""
+  ipsec_encryption_display: string
+  ipsec_authentication: IPSecAuth | ""
+  ipsec_authentication_display: string
+  ipsec_lifetime: number | null
+  /** In order, after the DH group. IKEv2 only. */
+  additional_key_exchanges: AdditionalKeyExchange[]
+  additional_key_exchanges_display: string[]
+  kem_policy: KeyPolicy | ""
+  kem_policy_display: string
+  /** Post-quantum pre-shared key (RFC 8784); empty = off. */
+  ppk_policy: KeyPolicy | ""
+  ppk_policy_display: string
+  ppk_id: string
+  /** As `psk_set`; the key comes from `reveal-ppk/`. */
+  ppk_set: boolean
+  quantum_safety: QuantumSafety
   /** Whether a pre-shared key is stored (#168). The key itself never rides
    * along: fetch it from `POST /api/ipsec-profiles/{id}/reveal-psk/`. */
   psk_set: boolean
@@ -14086,6 +14136,15 @@ export interface IPSecProfileWritePayload {
   /** Write-only: a value stores the key, `null` clears it, omitting or
    * blank keeps what is stored. */
   psk?: string | null
+  ipsec_encryption?: IPSecEncryption | ""
+  ipsec_authentication?: IPSecAuth | ""
+  ipsec_lifetime?: number | null
+  additional_key_exchanges?: AdditionalKeyExchange[]
+  kem_policy?: KeyPolicy | ""
+  ppk_policy?: KeyPolicy | ""
+  ppk_id?: string
+  /** Write-only, as `psk`. */
+  ppk?: string | null
   description?: string
 }
 
@@ -14162,6 +14221,9 @@ export interface Tunnel {
   tunnel_id: number | null
   group: TunnelGroupOption | null
   ipsec_profile: IPSecProfileOption | null
+  quantum_safety: QuantumSafety
+  /** How the two ends prove who they are; empty when nothing says. */
+  sign_in: string
   terminations: TunnelTermination[]
   /** How fast the tunnel's path is, in kbps; null when unknown. The site map
    * shows it on the tunnel's line (#246) - nothing derives it. */
@@ -14199,6 +14261,8 @@ export interface Webhook {
   on_create: boolean
   on_update: boolean
   on_delete: boolean
+  /** One message when an import is through. */
+  on_import: boolean
   payload_url: string
   http_method: WebhookMethod
   http_content_type: string
@@ -14219,6 +14283,7 @@ export interface WebhookWritePayload {
   on_create?: boolean
   on_update?: boolean
   on_delete?: boolean
+  on_import?: boolean
   payload_url: string
   http_method?: WebhookMethod
   http_content_type?: string
@@ -14458,11 +14523,14 @@ export interface ImportFieldInfo {
 }
 
 export interface ImportResult {
-  total: number
+  /** Null when a first look stopped before the end of a very large file. */
+  total: number | null
   created: number
   updated?: number
   errors: { row: number; error: string; action?: string }[]
   dry_run: boolean
+  /** False for a check, and when `only_if_valid` found an error. */
+  imported?: boolean
   preview?: {
     row: number
     action: "create" | "update"
@@ -14470,23 +14538,25 @@ export interface ImportResult {
     changes: Record<string, [unknown, unknown]>
   }[]
   /** Rows left when the answer had to stop, and the row to go on from. */
-  not_processed?: number
+  not_processed?: number | null
   continue_from?: number | null
 }
 
-/** Long work the server does by itself: an import, an export. */
+/** Long work the server does by itself: an import, a bulk delete. */
 export interface BackgroundRun {
   id: string
   kind: string
   title: string
   object_type: string
   dry_run: boolean
+  /** It wants every row to be fine, and is looking at them now. */
+  checking: boolean
   state: "queued" | "running" | "done" | "cancelled" | "failed"
   /** Why a queued run has not started. */
   waiting: string
   total: number | null
   done: number
-  /** Rows by outcome: created, updated, failed, exported. */
+  /** Rows by outcome: created, updated, deleted, failed, skipped, exported. */
   counts: Record<string, number | undefined>
   /** "Stopped at row 3,398", with `detail` saying why. */
   stopped_at: string
@@ -14507,8 +14577,8 @@ export interface BackgroundRun {
 }
 
 export interface BackgroundRunDetail extends BackgroundRun {
-  /** The first failed rows. */
-  issues: { row: number; error: string }[]
+  /** The first failed rows; a bulk edit or delete names the object it left. */
+  issues: { row: number; error: string; name?: string }[]
 }
 
 const RUNS = "/api/background-runs/"
@@ -14631,6 +14701,8 @@ export const ioFields = (slug: string) =>
 
 export interface ImportOptions {
   dry_run: boolean
+  /** Check every row first; import nothing when one has an error. */
+  only_if_valid?: boolean
   /** Stop after this many rows. */
   limit?: number
   /** First row to import, counted from 1. */
@@ -14639,7 +14711,7 @@ export interface ImportOptions {
   background?: boolean
 }
 
-/** Import via JSON body (csv/json text) or a multipart xlsx file. */
+/** Import a file, or pasted csv/json text. */
 export function ioImport(
   slug: string,
   source:
@@ -19284,7 +19356,7 @@ export interface ServiceNowSetupScripts {
 
 /** One kind of data the connection test tried to read. */
 export interface CatalystCheck {
-  key: "version" | "devices" | "sites" | "assigned" | "interfaces"
+  key: "version" | "devices" | "sites" | "assigned" | "interfaces" | "modules"
   label: string
   status: "readable" | "not_allowed" | "not_found" | "failed"
   rows: number | null
@@ -19335,6 +19407,7 @@ export interface CatalystConnection {
   setup_at: string | null
   groups: { key: string; role: string | null }[]
   read_interfaces: boolean
+  read_modules: boolean
   last_sync_at: string | null
   last_sync_status: "" | "ok" | "failed"
   last_sync_error: string
@@ -19368,6 +19441,7 @@ export interface CatalystSetup {
   setup_at: string | null
   groups: { key: string; label: string; read: boolean; role: string | null }[]
   read_interfaces: boolean
+  read_modules: boolean
   places: {
     id: string
     name: string
@@ -19413,7 +19487,55 @@ export interface CatalystPreviewRow {
   fields: string[]
 }
 
+export interface CatalystModuleType {
+  id: string
+  name: string
+  part_number: string
+}
+
+/** Where a module's type comes from; blank: nothing is known. */
+export type CatalystModuleSource =
+  "" | "controller" | "ports" | "before" | "likely" | "only"
+
+/** One empty bay of a single change's device. */
+export interface CatalystBay {
+  bay: string
+  type: CatalystModuleType | null
+  serial: string
+  source: CatalystModuleSource
+  source_label: string
+  /** A reported part number no module type has. */
+  unknown: string
+  options: CatalystModuleType[]
+  /** What to search the library for when nothing fits. */
+  find: string
+}
+
+/** Alike bays of one device type, over all devices of an accept. */
+export interface CatalystBayLine {
+  bays: string[]
+  label: string
+  /** Certain already, and never changed by the choice. */
+  found: (CatalystModuleType & { count: number })[]
+  likely: (CatalystModuleType & { count: number })[]
+  unknown: string[]
+  /** How many devices the choice is for. */
+  open: number
+  chosen: string | null
+  source: CatalystModuleSource
+  options: CatalystModuleType[]
+  find: string
+}
+
+/** POST /api/catalyst-changes/module-models/ */
+export interface CatalystModuleModel {
+  device_type: { id: string; name: string }
+  devices: number
+  bays: CatalystBayLine[]
+}
+
 export interface CatalystUnmatchedModel {
+  kind: "device" | "module"
   manufacturer: string
   model: string
   count: number
@@ -19497,6 +19619,8 @@ export interface CatalystChange {
     add_count: number
     set_count: number
   } | null
+  /** Only on a single change. */
+  modules: CatalystBay[] | null
   version: string
   needs_choice: boolean
   ignored: boolean

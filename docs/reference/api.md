@@ -350,6 +350,28 @@ parameter (the `hint` usually names it), send `strict=0`, or set
 requests are checked against the lists in the test suite
 (`api/tests_frontend_query_params.py`).
 
+## Unknown fields in a write
+
+A write drops a body field its type doesn't have. From 0.22
+`/api/ipsec-profiles/` says so. The write goes through as before and the
+answer names what was ignored:
+
+```
+X-Danbyte-Unknown-Fields: ml_kem
+Warning: 299 - "Unknown fields ignored: ml_kem"
+```
+
+With `?strict=1` or `X-Danbyte-Strict: 1` the request is a `400` naming each
+field, and nothing is written:
+
+```json
+{"kem_polcy": ["Unknown field. Did you mean kem_policy?"]}
+```
+
+Read-only fields are known, so sending back what you read is fine. The
+`API_STRICT_QUERY_PARAMS` setting is about lists and doesn't change this. Other
+types still ignore unknown fields without a word.
+
 Some lists also take `<x>_id` as an alias of an id filter `<x>`. Sending
 both with different values is a `400`.
 
@@ -491,9 +513,24 @@ touches nothing; a body that is not an object answers as in
 tenant or the caller's permissions are left out, as in a list.
 
 More ids than a call takes answer `400` (`{"ids": "At most 1000 ids per
-call."}`) and touch nothing. Send them in consecutive calls of at most that
-many, as the web UI does with a big selection (see
-[Large selections](../features/table-preferences.md#large-selections)).
+call."}`) and touch nothing. Send them with `background`, below, or in
+consecutive calls of at most that many.
+
+**`"background": true`** hands a list of more than 200 ids, up to 100,000, to a
+background run: the answer is `202` with `{"run": {...}}`, and
+`GET /api/background-runs/<id>/` says how far it is (see
+[Import & export](../features/import-export.md#from-a-script)). The run makes
+the same call with a part of the ids at a time, as you, so permissions and checks are the
+same - but each part stands on its own: a value refused for a later part stops
+the run there and what was done stays. Objects a delete keeps are counted in
+`counts.skipped` and listed with the reason. A shorter list, and a `dry_run`,
+are answered directly. Without a job queue it answers `503` and does nothing.
+The DHCP lists don't take it, because each row is agreed with a Windows server.
+
+`/api/ips/bulk-update/` and `/api/ips/bulk-delete/` take any number of ids in
+one direct call, as they always have. More than about 1,000 is better sent with
+`background`: a direct call works in one transaction and is cut off by the web
+server's time limit, with nothing saved.
 
 A value a field cannot take answers `400` too - `{"non_field_errors":
 [...]}` when no serializer named the field - never a server error.

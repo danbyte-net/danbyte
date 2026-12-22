@@ -35,12 +35,134 @@ every tunnel that shares that policy - no retyping the same parameters.
 | **IKE version** | 1 or 2. |
 | **Encryption** | the encryption algorithm. |
 | **Authentication** | the authentication/hashing algorithm. |
-| **DH group** | the Diffie-Hellman group for key exchange. |
-| **PFS group** | the Perfect Forward Secrecy group (optional). |
+| **DH group** | the group for the IKE key exchange, picked by number and name: `20 - NIST P-384`. See [the groups](#the-groups). |
+| **PFS group** | the Perfect Forward Secrecy group of the IPsec (phase 2) rekeys, or *Off*. |
 | **SA lifetime** | how long a security association stays valid. |
 | **Pre-shared key** | the IKE pre-shared key - stored in the secret store, never in this record (see below). |
 
-4. Save.
+4. Open **IPsec** if the devices use other settings for IPsec (phase 2) than
+   for IKE (phase 1).
+5. Open **Post-quantum** if the tunnel uses an
+   [additional key exchange or a PPK](#post-quantum-settings).
+6. Save.
+
+### Separate IPsec settings
+
+Encryption, authentication and SA lifetime apply to IKE and to IPsec alike
+unless the **IPsec** section says otherwise. Each field there is on its own:
+empty, shown as *Same as IKE*, takes the value above it. A profile from
+before 0.22 has them all empty, so it means what it always meant.
+
+In the API they are `ipsec_encryption`, `ipsec_authentication` (`""` = same as
+IKE) and `ipsec_lifetime` (`null` = same as IKE).
+
+### The groups
+
+The form lists the groups in the IANA registry of IKEv2 key exchange methods:
+
+| Numbers | Groups | Listed as |
+|---|---|---|
+| 14 - 18 | MODP 2048 to 8192 | |
+| 19 - 21 | NIST P-256, P-384, P-521 | |
+| 26 - 30 | NIST P-224, Brainpool P224r1 to P512r1 | |
+| 31, 32 | Curve25519, Curve448 | |
+| 33, 34 | GOST 2012 256-bit and 512-bit | |
+| 35, 36, 37 | ML-KEM-512, ML-KEM-768, ML-KEM-1024 | Post-quantum, IKEv2 only |
+| 1, 2, 5, 22, 23, 24, 25 | MODP 768, 1024 and 1536, the MODP groups with a subgroup, NIST P-192 | Weak |
+
+*Weak* follows RFC 8247, which says not to use 1, 2, 5, 22, 23 and 24; group
+25 is a shorter curve than any it recommends. A weak group still saves: the
+profile records what the devices run.
+
+A number that isn't in the registry, such as 999, is refused. A profile that
+already had one keeps it and keeps saving; only a new or changed value is
+checked. `GET /api/ipsec-profiles/key-exchanges/` returns the list.
+
+### Post-quantum settings
+
+Traffic recorded today can be read later by someone who can break the
+Diffie-Hellman exchange its keys came from. Two additions to IKEv2 guard
+against that. Both need IKEv2; a profile set to IKEv1 refuses them.
+
+**Additional key exchange** (RFC 9370) runs one or more ML-KEM exchanges after
+the DH group, in the order you list them.
+
+- Pick **ML-KEM-512**, **ML-KEM-768** or **ML-KEM-1024**, and **Add another**
+  for a second one. The protocol allows seven and none twice, so with three
+  methods to choose from three is the most you can list.
+- **Use** says what happens when an end can't do it. *Required*: no tunnel.
+  *Optional*: the ends may connect without it.
+
+**PPK**, the post-quantum pre-shared key (RFC 8784), is a second shared key
+mixed into the tunnel's keys.
+
+- Choose *Required* or *Optional*, then set the **PPK ID** both ends know it by
+  and the **Key**. RFC 8784 advises at least 256 random bits; a password or a
+  name is not enough. Danbyte doesn't check the strength.
+- The key is kept, revealed and removed exactly as
+  [the pre-shared key](#the-pre-shared-key), in its own place in the store.
+- Turning the PPK off removes the stored key and its ID.
+
+A PPK doesn't replace the key or certificate the ends sign in with.
+
+| API field | Value |
+|---|---|
+| `additional_key_exchanges` | list in order, such as `["ml-kem-768"]` |
+| `kem_policy` | `required` or `optional`; must be sent with the list, there is no default |
+| `ppk_policy` | `required`, `optional` or `""` for off |
+| `ppk_id` | text |
+| `ppk` | write-only: a value stores it, `null` clears it, blank keeps it |
+| `ppk_set` | read-only |
+
+`POST /api/ipsec-profiles/<id>/reveal-ppk/` returns the key under the
+**reveal** permission, with an entry in the change log.
+
+In a CSV import `additional_key_exchanges` may be written as
+`ml-kem-768, ml-kem-1024`. A file without the new columns imports as before.
+Keys are never exported or imported.
+
+### The key exchange label
+
+Every tunnel and every profile shows one label for its key exchange, worked
+out from the profile each time it is shown:
+
+| Label | The profile says |
+|---|---|
+| **Quantum-safe** | an ML-KEM exchange or a PPK is **required**, or the DH group itself is ML-KEM (35 - 37). |
+| **May fall back** | ML-KEM or a PPK is there but **optional**, so the ends may connect without it. |
+| **Classical** | Diffie-Hellman only. |
+| **Unknown** | nothing usable: no profile, a group number that isn't in the registry, or post-quantum settings on IKEv1. WireGuard tunnels are always *Unknown*; they aren't assessed. |
+
+On **VPN → Tunnels** the label is the **Key exchange** column and filter. Tick
+**Not quantum-safe** for every tunnel with one of the other three labels. In
+the API it is `quantum_safety` (`value`, `label`, `reason`) on
+`/api/tunnels/` and `/api/ipsec-profiles/`, and the filter is
+`/api/tunnels/?quantum_safety=not_quantum_safe`; one or more of
+`quantum_safe`, `may_fall_back`, `classical` and `unknown`, separated by
+commas, work too.
+
+What the label doesn't say:
+
+- **It is what is documented, not measured.** Danbyte reads the profile, not
+  the devices.
+- **It is about the key exchange only.** How the ends sign in is a row of its
+  own on the tunnel's page, **Sign-in**: *Pre-shared key* when the profile
+  stores one, else *Not recorded*. The encryption algorithm isn't judged
+  either.
+- **A PFS group of ML-KEM alone is Classical.** The tunnel's first keys come
+  from the IKE exchange, before the PFS group is used.
+- **A PPK doesn't hide the setup.** It protects the keys of the traffic, but
+  someone who breaks the DH group can still read the first IKE messages,
+  including the identities of the ends (RFC 8784, section 6).
+
+Sources, read on 2026-12-22:
+[IANA IKEv2 parameters](https://www.iana.org/assignments/ikev2-parameters/ikev2-parameters.xhtml),
+[RFC 8247](https://www.rfc-editor.org/rfc/rfc8247) section 2.4,
+[RFC 9370](https://www.rfc-editor.org/rfc/rfc9370),
+[RFC 8784](https://www.rfc-editor.org/rfc/rfc8784),
+[FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) and
+[draft-ietf-ipsecme-ikev2-mlkem-09](https://datatracker.ietf.org/doc/draft-ietf-ipsecme-ikev2-mlkem/).
+The last one is approved but not yet an RFC; IANA has already assigned 35 - 37.
 
 ### The pre-shared key
 
@@ -219,8 +341,9 @@ detail page - the pencil in the header edits it.
 - A **tunnel group** page shows its name, slug and description, with a
   **Tunnels** tab listing every tunnel in the group.
 - An **IPSec profile** page puts the crypto parameters - IKE version,
-  encryption, authentication, DH and PFS groups, SA lifetime, and whether a
-  pre-shared key is stored - on its Overview,
+  encryption, authentication, DH and PFS groups, SA lifetime, whether a
+  pre-shared key is stored, the post-quantum settings and the IPsec ones - on
+  its Overview,
   with a **Tunnels** tab listing every tunnel that inherits them. Read that tab
   before changing a profile: the edit lands on all of them at once.
 

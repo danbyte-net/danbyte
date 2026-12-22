@@ -15,10 +15,10 @@ nothing alone, because private ones overlap: see :meth:`Planner._address_doubt`.
   shows beyond the fields), ``notes``, ``link`` (its link, when it has one)
 * ``new`` and ``ambiguous``: ``waits_for`` (a place whose site is still to be
   created)
-* ``new``: ``ports``, ``stack``
+* ``new``: ``ports``, ``parts``, ``stack``
 * ``link``: ``matched_by``, ``entries`` (``catalyst_fields.compare``),
-  ``ports``, ``stack``
-* ``update``: ``entries``, ``ports``, ``stack``
+  ``ports``, ``parts``, ``stack``
+* ``update``: ``entries``, ``ports``, ``parts``, ``stack``
 * ``ambiguous``: ``reason``, ``candidates`` (device ids)
 * ``site``: ``address``
 * ``missing``: ``since``, ``status`` (the one proposed)
@@ -39,6 +39,7 @@ from api.vrf_placement import Placement, existing_row, load_prefixes, place
 from .catalyst_fields import (
     DEVICE_COLUMNS,
     GROUPS,
+    KEEP,
     NAME_LIMIT,
     PORT_COLUMNS,
     SiteTree,
@@ -53,12 +54,13 @@ from .catalyst_fields import (
     units_of,
     without_kept,
 )
+from .catalyst_modules import Modules, missing_types
 from .models import CatalystChange, CatalystLink
 from .servicenow_fields import TypeIndex, _squash, identity
 
 C = CatalystChange
 #: What an unclear match keeps of a proposal.
-KEPT_WHEN_CONTESTED = ("values", "info", "notes", "ports", "stack", "link", "waits_for",
+KEPT_WHEN_CONTESTED = ("values", "info", "notes", "ports", "parts", "stack", "link", "waits_for",
                        "waits_for_name")
 #: Records compared per round of queries.
 CHUNK = 200
@@ -85,6 +87,7 @@ class Config:
     rules: dict[str, str]
     places: dict[str, Place]
     interfaces: bool = True
+    modules: bool = True
 
     @classmethod
     def stored(cls, conn) -> Config:
@@ -93,7 +96,7 @@ class Config:
             rules=dict(conn.field_maps.values_list("field", "rule")),
             places={m.ext_id: Place(m.name, str(m.site_id) if m.site_id else None, m.create)
                     for m in conn.site_maps.all()},
-            interfaces=conn.read_interfaces,
+            interfaces=conn.read_interfaces, modules=conn.read_modules,
         )
 
 
@@ -109,6 +112,8 @@ class Inventory:
     members: dict[str, list[dict]] = field(default_factory=dict)
     #: device id → its interfaces.
     ports: dict[str, list[dict]] = field(default_factory=dict)
+    #: device id → its modules, power supplies and fans.
+    parts: dict[str, list[dict]] = field(default_factory=dict)
     #: The site assignment could be read.
     placed: bool = True
 
@@ -149,6 +154,8 @@ class Planner:
         self.skipped: Counter = Counter()
         self.skip_samples: list[str] = []
         self.unmatched: Counter = Counter()
+        self.unmatched_parts: Counter = Counter()
+        self.modules = Modules(conn)
         #: Links whose record is still on the controller.
         self.seen_links: set = set()
         self.units = self._units()
@@ -180,6 +187,10 @@ class Planner:
                 continue
             for u in units:
                 u.place = self.read.assigned.get(d["id"], "")
+                u.parts = self.read.parts.get(d["id"], [])
+            if d["group"] in self.config.groups:
+                self.unmatched_parts.update(missing_types(
+                    units[0].parts, units[0].model, self.modules.catalog))
             out += units
         give_keys(out)
         return out
@@ -256,12 +267,14 @@ class Planner:
             for row in Interface.objects.filter(
                 device__in=near | set(linked)).values(*PORT_COLUMNS):
                 have.setdefault(row["device_id"], []).append(row)
+        self.modules.types.load([d["device_type_id"] for d in linked.values()])
+        bays = self.modules.installed(near | set(linked)) if self.config.modules else {}
         out = []
         for u in units:
             link = links.get(u.key)
             try:
                 out.append(self._decide(u, link, linked, by, taken, addresses, have,
-                                        macs))
+                                        macs, bays))
             except Exception as exc:  # noqa: BLE001 - one odd device never stops a run
                 self._odd(u.name, exc)
                 out.append(Outcome(u, "skipped", reason=ODD, link_id=link and link.pk))
@@ -392,7 +405,8 @@ class Planner:
             values["stack"] = side(u.member, f"{u.hostname}, member {u.member}")
         return values, notes
 
-    def _decide(self, u, link, linked, by, taken, addresses, have, macs) -> Outcome:
+    def _decide(self, u, link, linked, by, taken, addresses, have, macs,
+                bays) -> Outcome:
         device = linked.get(link.device_id) if link else None
         if u.group not in self.config.groups:
             self.counts["not_chosen"] += 1
@@ -425,6 +439,8 @@ class Planner:
         }
         if self.config.interfaces and u.ports:
             detail["ports"] = u.ports
+        if self.config.modules and u.parts:
+            detail["parts"] = u.parts
         if u.stack:
             detail["stack"] = {**u.stack, "member": u.member, "name": u.hostname}
         if link:
@@ -443,7 +459,13 @@ class Planner:
         common["site_id"] = None  # the device's own site decides
         entries = compare(
             values, device, self.config.rules, have=have.get(device_id),
-            ports=detail.get("ports"), linking=how != "link")
+            ports=detail.get("ports"), linking=how != "link",
+            modules=self.modules.entries(
+                device["device_type_id"], bays.get(device_id),
+                self.config.rules.get("modules", KEEP), model=u.model, member=u.member,
+                position=device["vc_position"],
+                parts=u.parts, ports=u.ports,
+                left=(link.kept or {}).get("bays_left") if link else None))
         if how != "link":
             detail.update(entries=entries, matched_by=how)
             return Outcome(u, C.LINK, device_id, needs_choice=needs_choice(entries),
@@ -560,5 +582,6 @@ class Planner:
                 o.kind, o.device_id, o.needs_choice = C.AMBIGUOUS, None, True
 
     def unmatched_models(self, cap: int = 500) -> list[dict]:
-        return [{"manufacturer": MAKER, "model": model, "count": n}
-                for model, n in self.unmatched.most_common(cap)]
+        return [{"kind": kind, "manufacturer": MAKER, "model": model, "count": n}
+                for kind, found in (("device", self.unmatched), ("module", self.unmatched_parts))
+                for model, n in found.most_common(cap)]

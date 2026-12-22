@@ -582,6 +582,20 @@ def unindex(model, pk) -> None:
         logger.exception("search index: failed to drop %s %s", model._meta.model_name, pk)
 
 
+def unindex_rows(model, pks) -> None:
+    """:func:`unindex` for many rows at once. A row whose delete was undone
+    keeps its entry."""
+    from .models import SearchEntry
+
+    try:
+        with transaction.atomic():
+            back = model._default_manager.filter(pk__in=pks).values_list("pk", flat=True)
+            SearchEntry.objects.filter(
+                object_type=model._meta.model_name, object_id__in=set(pks) - set(back)).delete()
+    except Exception:  # noqa: BLE001
+        logger.exception("search index: failed to drop %s rows", model._meta.model_name)
+
+
 def indexed_models() -> list:
     out = []
     for spec in SPECS.values():
@@ -779,9 +793,14 @@ def write_deferred(pending: dict) -> None:
     """Write the collected entries, one read and one write per type. The rows
     are read back, so one whose save was undone gets no entry."""
     by_model: dict = {}
+    gone: dict = {}
     for item in pending.values():
-        if not callable(item):
+        if isinstance(item, _Gone):
+            gone.setdefault(item.model, []).append(item.pk)
+        elif not callable(item):
             by_model.setdefault(type(item), []).append(item.pk)
+    for model, pks in gone.items():
+        unindex_rows(model, pks)
     for model, pks in by_model.items():
         reindex_rows(model, pks)
     for item in pending.values():
@@ -802,7 +821,22 @@ def _on_save(sender, instance, **kwargs):
 
 
 def _on_delete(sender, instance, **kwargs):
+    pending = _deferred.get()
+    if pending is not None:
+        pending.pop((instance._meta.label_lower, str(instance.pk)), None)
+        # The instance loses its pk once the delete is through.
+        pending[("gone", instance._meta.label_lower, str(instance.pk))] = _Gone(
+            sender, instance.pk)
+        return
     unindex(sender, instance.pk)
+
+
+@dataclass(frozen=True)
+class _Gone:
+    """A row that was deleted while entries were being collected."""
+
+    model: type
+    pk: object
 
 
 # ─── renames ───────────────────────────────────────────────────────────────

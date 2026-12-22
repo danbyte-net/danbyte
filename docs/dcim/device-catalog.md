@@ -368,10 +368,10 @@ markers.
 
 Deletion runs through `POST /api/device-types/bulk-delete/` (`{ids}`) and
 returns `{"deleted": n}` - a count of **types**, not of the templates that
-cascaded with them. The bar sends 100 types per call, one call after another -
-a library's worth of templates in one request outruns the request timeout -
-and the button counts the calls (*Deleting… 3 / 8*). A call that fails stops
-the run and the message says how many types went; the rest stay selected (see
+cascaded with them. More than 100 types go to a background run - a library's
+worth of templates in one request outruns the request timeout - and the button
+counts along in hundreds (*Deleting… 3 / 8*). If one is refused the run stops
+and the message says how many types went; the rest stay selected (see
 [Large selections](../features/table-preferences.md#large-selections)). The
 submitted ids are re-checked server-side against your
 tenant and, where the deployment scopes catalogs per site, your site scope: an
@@ -1467,6 +1467,15 @@ it, the device type does not define it (as a template or a faceplate or photo
 marker), and it was created no earlier than the module. Anything else stays
 the device's own - it survives removing the module, and you delete it by hand
 if it was the module's.
+
+A port under its short name counts as the same port: `Te1/1/1` is adopted and
+takes the module's spelling, `TenGigabitEthernet1/1/1`.
+
+An empty bay may say **Suggested**: a module that fits the bay has all the ports
+in that slot and no others. **Install** beside it installs that one and adopts
+the ports; **Other…** opens the dialog. Power supplies and fans are never
+suggested this way. In the API it is `suggested_type` on
+`/api/module-bays/?device=<id>`.
 
 ### A module type's 3D model {#module-3d-model}
 

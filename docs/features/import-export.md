@@ -38,8 +38,8 @@ A file of up to 200 rows is imported while you wait. A larger one becomes a
 done, and **Integrations → Import** lists your recent imports and exports.
 
 - **Rows that failed** are listed with the reason. **Failed rows** downloads
-  just those, in the format you sent and with an extra `import_error` column at
-  the end. Correct them and import that file; the extra column is ignored.
+  just those, in the format you sent (CSV when they are more than 5,000 rows of
+  an Excel file) and with an extra `import_error` column at the end. Correct them and import that file; the extra column is ignored.
 - **Cancel** stops after the rows being saved at that moment. What was
   imported stays, and **Continue** goes on from there.
 - **A restart or a crashed worker loses nothing.** Rows are saved in small
@@ -52,11 +52,19 @@ done, and **Integrations → Import** lists your recent imports and exports.
   read-only.
 - **The change log** names you on every change, with `Import: <file name>` as the
   cause.
+- **Webhooks** can send one message when an import is through, see
+  [Import finished](webhooks.md#import-finished).
 - **Taking turns.** A tenant has one import and one export running at a time,
   and an installation two runs in all. The others wait and say so. A run also
   steps back every minute when other jobs are waiting for the same workers.
 - **Files** are kept for 7 days, the entry in the list for 90. Only you and the
   tenant's administrators can see a run, download its files or cancel it.
+
+**Only if every row is fine** checks all rows first and imports nothing when one
+of them has an error. It is a check followed by an import, not one big
+transaction: a row can still fail if something changes in between, and then the
+others stay imported. A row that refers to another new row of the same file
+fails the check, because the check saves nothing.
 
 Background runs need the job queue (Redis and a worker). Without it, files of up
 to 200 rows still work and larger ones are refused before anything is saved.
@@ -95,7 +103,8 @@ prefix** (the workflow that replaced the old "IPs" dropdown).
 Rows are matched by **`id`** first; if the `id` is blank or gone, by the type's
 **natural key** - everything that makes the object unique: a prefix by `cidr` +
 `vrf`, an IP by address + `vrf`, a VLAN by number + `site` + `group`, a device by
-name + site, a rack by site + name, a location by site + slug. Otherwise a new row
+name + site, a rack by site + name, a location by site + slug, a port by device +
+name, a VM interface by VM + name. Otherwise a new row
 is **created**, so a keyless row for another site makes a new rack there instead
 of moving the one you already have. A key column left out of the file is not
 matched on: a rack file with `name` but no `site` column updates the one rack of
@@ -230,38 +239,78 @@ background, with their status and result.
 | Devices | A new device gets its type's interfaces and other components, as one added in the UI does. |
 | Cables | Updated only: a row can't carry a cable's ends, and a cable needs both. |
 | **Check** | A dry run - the same checks as the import, with the same errors, writing nothing. |
-| Limit | Up to 5000 rows per import. An Excel file may be up to 25 MB, 50 MB once unpacked, with at most 250,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
+| Limit | Up to 100,000 rows. A CSV or JSON file may be up to 200 MB. An Excel file may be up to 50 MB, 300 MB once unpacked, with at most 500,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
 
 !!! note
     You can only import object types you have **add** permission for - see
     [Permissions & access](permissions.md).
 
+## Interfaces and other device components
+
+Interfaces, front and rear ports, console, power, aux and cooling ports,
+antennas, module bays, device bays, inventory items and VM interfaces import
+like any other type, on **device + name** (VM interfaces on **vm + name**).
+
+```csv
+device,name,type,description,mode,vlan,tagged_vlans,lag
+sw-01,ge-0/0/0,1000base-t,Office,access,10,,
+sw-01,ge-0/0/1,1000base-t,Trunk,tagged,10,20;30,
+sw-01,ae1,lag,Uplink,,,,
+sw-01,xe-0/1/0,10gbase-x-sfpp,,,,,ae1
+```
+
+- A device's type makes its ports when the device is created. A row that names
+  such a port **updates** it; only a name the device doesn't have makes a new
+  one.
+- Every row names its device. One row is one port: a range such as
+  `ge-0/0/[0-47]` is refused.
+- `parent`, `lag`, `bridge`, `rear_port` and `power_port` are looked up on the
+  row's own device. List an aggregate before its members. A port on another
+  member of a stack is named by its id.
+- `vlan` and `tagged_vlans` hold VLAN numbers, looked up in the device's site
+  first. Separate several with `;` (or `,`). The cell replaces the port's whole
+  list; an empty cell empties it, and a file without the column leaves it alone.
+- An inventory item in stock has no device and is matched by `id` only, since
+  ten spare optics may share a name. Without an `id` the row makes a new one.
+- Modules are not importable: installing one also makes its ports.
+
 ## From a script
 
-`POST /api/io/<type>/import/` takes a multipart `file` (Excel), `content` with
+`POST /api/io/<type>/import/` takes a multipart `file` (CSV, JSON or Excel), `content` with
 `format` (`csv` or `json`), or `rows` (a JSON array), and saves the rows before
 it answers:
 
 ```json
-{"total": 5000, "created": 3397, "updated": 0, "errors": [], "dry_run": false,
+{"total": 5000, "created": 3397, "updated": 0, "errors": [], "imported": true, "dry_run": false,
  "preview": [], "not_processed": 1603, "continue_from": 3398}
 ```
 
 It stops in time rather than being cut off: `not_processed` counts the rows it
 did not get to, and `continue_from` is the first of them (`null` when every row
-was handled). Send the same file again with `"start_row": 3398`.
+was handled). Send the same file again with `"start_row": 3398`. A file too
+large to even read in that time is refused with a `413`: send it with
+`background`. With `limit`, `total` and `not_processed` are `null` when a very
+large file was not read to its end.
 
 | Field | Meaning |
 |---|---|
 | `dry_run` | Check only. `preview` then lists each row's action and changes. |
 | `start_row` | First row to import, counted from 1. |
 | `limit` | Stop after this many rows. |
+| `only_if_valid` | Check every row first; with an error nothing is imported and `imported` is `false`. |
 | `background` | Hand a file of more than 200 rows to a background run: the answer is `202` with a `run`. A smaller file is answered directly. `503` when there is no job queue. |
 | `filename` | Named in the change log and in the list of runs. |
 
 `GET`/`POST /api/io/<type>/export/` takes `background` too: an export of more
 than 5,000 rows, or one that runs out of time, then answers `202` with a `run`
 instead of the file.
+
+**Retrying safely.** Send an `Idempotency-Key` header (any text up to 200
+characters) with a call that starts a run. The same call with the same key within
+24 hours answers with the first run instead of starting another. The key with
+other content answers `409`. It works for every call that takes `background`; a
+file small enough to be answered directly ignores it, since importing it again
+updates the rows it made.
 
 | Path | |
 |---|---|
@@ -275,7 +324,8 @@ instead of the file.
 ## File formats
 
 - **CSV**, **Excel (.xlsx)**, and **JSON** are detected by file extension.
-- CSV files should be UTF-8 (a byte-order mark is tolerated). The
+- CSV files are read as UTF-8, or as Windows-1252 when they aren't valid UTF-8,
+  which is how Excel saves a plain CSV in western locales. The
   delimiter is read from the header line - a comma, or the semicolon Excel
   writes in locales that use a decimal comma, a tab or a pipe.
 - An empty cell in a required column that has a default (`gateway_policy`
@@ -289,7 +339,10 @@ instead of the file.
 
 ## Extending it (for developers / plugins)
 
-Every registered, tenant-scoped model gets round-trip export/import automatically.
+Every registered model with a `tenant` column gets round-trip export/import
+automatically. One that reaches its tenant through a parent needs a handler
+registered for it and an entry in `_PARENT_TENANT_PATH` (`api/serializers.py`),
+which every lookup is filtered through.
 A model with special keys - or a model shipped by a **plugin app** - customises it
 by subclassing `ModelIOHandler` and registering the handler from the app's
 `io.py` (auto-imported at startup):
@@ -303,6 +356,7 @@ from .models import Widget
 class WidgetIO(ModelIOHandler):
     model = Widget
     natural_key = ["serial"]          # fallback match key when id is absent
+    list_columns = ("groups",)        # many-to-many fields, as one cell each
     fk_keys = {"vendor": "name"}      # how each FK is rendered/looked up
     # override to_row / apply for full control
 

@@ -35,17 +35,17 @@ import {
   IDS_PER_CALL,
   batchCount,
   batchStoppedToast,
-  runBatches,
   sumOf,
 } from "@/lib/bulk-batches"
 import type { BatchProgress } from "@/lib/bulk-batches"
+import { bulkWrite } from "@/lib/bulk-write"
 import { invalidatePortCounts } from "@/lib/port-utilization"
 
 // Generic bulk bar for component tables (interfaces, ports, VM interfaces,
 // device-type component templates). Tick rows → the bar floats up; Edit
 // opens a KEEP/SET dialog where only explicitly chosen fields are sent to
 // the viewset's bulk-update endpoint; Delete confirms then bulk-deletes.
-// Edit and Delete send more rows than one call takes in batches (#286);
+// Edit and Delete hand more rows than one call takes to a background run;
 // rename and clone check names across the whole selection, so they take
 // one call's worth at most.
 //
@@ -267,16 +267,7 @@ function BulkDeleteDialog({
   const del = useMutation({
     mutationFn: async () =>
       sumOf(
-        await runBatches(
-          ids,
-          IDS_PER_CALL,
-          (part) =>
-            api<{ deleted: number }>(`${endpoint}bulk-delete/`, {
-              method: "POST",
-              body: JSON.stringify({ ids: part }),
-            }),
-          setProgress
-        ),
+        await bulkWrite(`${endpoint}bulk-delete/`, ids, {}, setProgress),
         (r) => r.deleted
       ),
     onSuccess: (deleted) => {

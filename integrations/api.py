@@ -89,7 +89,7 @@ class WebhookSerializer(serializers.ModelSerializer):
     class Meta:
         model = Webhook
         fields = ["id", "name", "enabled", "object_types", "on_create",
-                  "on_update", "on_delete", "payload_url", "http_method",
+                  "on_update", "on_delete", "on_import", "payload_url", "http_method",
                   "http_content_type", "secret", "secret_set",
                   "additional_headers", "additional_headers_set",
                   "additional_header_names", "ssl_verification",
@@ -104,7 +104,7 @@ class WebhookViewSet(BulkEditMixin, TenantScopedViewSet):
     # The URL, the secret and the headers belong to one webhook: not bulk
     # edits, and never read back.
     bulk_edit = BulkEditSpec(
-        fields=("enabled", "on_create", "on_update", "on_delete"), tags=False
+        fields=("enabled", "on_create", "on_update", "on_delete", "on_import"), tags=False
     )
 
     def get_queryset(self):

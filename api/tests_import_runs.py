@@ -5,6 +5,7 @@ import csv
 import io
 import shutil
 import tempfile
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
@@ -194,7 +195,7 @@ class ImportRunTests(RunCase):
         run = runs._claim(run_id, BackgroundRun().id)
         with self.assertRaises(runs._Lost):
             runs._batch(run.pk, BackgroundRun().id, runs.HANDLERS["import"],
-                        runs.HANDLERS["import"].open(run), limit=None, careful=False)
+                        runs.HANDLERS["import"].open(run, lambda: None), limit=None, careful=False)
         self.assertEqual(self.count(), 0)
 
     def test_an_error_of_ours_is_tried_again_not_left_running(self):
@@ -320,6 +321,172 @@ class ImportRunTests(RunCase):
             self.assertEqual(self.send(self.names(5)).status_code, 503)
         self.assertFalse(BackgroundRun.objects.exists())
         self.assertEqual(run_files.stored_ids(), [])
+
+
+class OnlyIfValidTests(RunCase):
+    """"Only if every row is fine": a check of all rows, then the import."""
+
+    def test_one_bad_row_and_nothing_is_imported(self):
+        run_id = self.start([*self.names(120), {"name": ""}], only_if_valid=True)
+        self.assertEqual(runs.work(run_id), "done")
+        run = self.get(run_id)
+        self.assertEqual((run["state"], run["stopped_at"], run["can_continue"]),
+                         ("failed", "", False))
+        self.assertEqual(run["detail"], "Nothing was imported: 1 of 121 rows has an error.")
+        self.assertEqual(run["counts"], {"failed": 1})
+        self.assertEqual([i["row"] for i in run["issues"]], [121])
+        self.assertTrue(run["can_download_failed"])
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(Notification.objects.get().title, "Sites: nothing imported")
+
+    def test_all_fine_and_it_goes_on_to_import(self):
+        run_id = self.start(self.names(120), only_if_valid=True, start_row=11)
+        with self.die_at(77), self.assertRaises(Killed):
+            runs.work(run_id)
+        run = self.get(run_id)
+        self.assertEqual((run["checking"], run["done"], self.count()), (True, 60, 0))
+        self.silence(run_id)
+        self.assertEqual(runs.work(run_id), "done")
+        run = self.get(run_id)
+        self.assertEqual((run["state"], run["checking"], run["counts"]["created"]),
+                         ("done", False, 110))
+        self.assertEqual(self.count(), 110)
+
+    def test_a_small_file(self):
+        body = self.send([*self.names(1), {"name": ""}], only_if_valid=True).json()
+        self.assertEqual((body["imported"], body["created"], len(body["errors"])), (False, 0, 1))
+        self.assertEqual(self.count(), 0)
+        body = self.send(self.names(2), only_if_valid=True).json()
+        self.assertEqual((body["imported"], body["created"], self.count()), (True, 2, 2))
+        with mock.patch.object(io_views, "_export_seconds", return_value=0.0):
+            self.assertEqual(self.send(self.names(2), only_if_valid=True).status_code, 413)
+
+
+class IdempotencyTests(RunCase):
+    """A retry after a lost answer gets the run the first call started."""
+
+    def send(self, rows, slug="site", key="k1", **kw):
+        return self.client.post(
+            f"/api/io/{slug}/import/", {"rows": rows, "background": True, **kw},
+            format="json", HTTP_IDEMPOTENCY_KEY=key)
+
+    def test_the_same_call_again_is_the_same_run(self):
+        run_id = self.start(self.names(5))
+        self.assertEqual(self.start(self.names(5)), run_id)
+        runs.work(run_id)
+        again = self.send(self.names(5)).json()["run"]
+        self.assertEqual((again["id"], again["state"]), (run_id, "done"))
+        self.assertEqual(BackgroundRun.objects.count(), 1)
+        self.assertEqual(run_files.stored_ids(), [uuid.UUID(run_id)])
+
+    def test_the_key_for_something_else_is_refused(self):
+        self.start(self.names(5))
+        for rows, kw in ((self.names(6), {}), (self.names(5), {"dry_run": True})):
+            resp = self.send(rows, **kw)
+            self.assertEqual(resp.status_code, 409)
+        self.assertEqual(self.client.post(
+            "/api/ips/bulk-delete/", {"ids": [str(uuid.uuid4()) for _ in range(300)],
+                                      "background": True},
+            format="json", HTTP_IDEMPOTENCY_KEY="k1").status_code, 409)
+        self.assertEqual(BackgroundRun.objects.count(), 1)
+        self.assertEqual(len(run_files.stored_ids()), 1)
+
+    def test_it_holds_per_person_and_tenant_for_a_day(self):
+        first = self.start(self.names(5))
+        self.as_(self.root2)
+        self.assertNotEqual(self.start(self.names(5)), first)
+        self.as_(self.root, self.t2)
+        self.assertNotEqual(self.start(self.names(5)), first)
+        self.as_(self.root)
+        BackgroundRun.objects.filter(pk=first).update(
+            created_at=timezone.now() - timedelta(hours=25))
+        self.assertNotEqual(self.start(self.names(5)), first)
+
+    def test_without_a_key_every_call_counts(self):
+        ids = {self.send(self.names(5), key="").json()["run"]["id"] for _ in range(2)}
+        self.assertEqual(len(ids), 2)
+
+    def test_two_at_the_same_moment(self):
+        first = self.start(self.names(5))
+        real, calls = runs._earlier, []
+
+        def late(run):
+            calls.append(1)
+            return None if len(calls) == 1 else real(run)
+
+        with mock.patch.object(runs, "_earlier", late):
+            self.assertEqual(self.start(self.names(5)), first)
+
+
+class LargeFileTests(RunCase):
+    """Files are read row by row; one too slow to read in the request is read
+    by the run."""
+
+    CSV = "name,description\n" + "".join(f"s{i:03d},x\n" for i in range(1, 131))
+
+    def upload(self, name, data, **kw):
+        fh = io.BytesIO(data if isinstance(data, bytes) else data.encode())
+        fh.name = name
+        return self.client.post("/api/io/site/import/", {"file": fh, **kw})
+
+    def test_a_file_the_request_has_no_time_for_is_read_by_the_run(self):
+        from api import io_files
+
+        # The clock runs out at the first look at it, after 200 rows.
+        text = "name\n" + "".join(f"s{i:03d}\n" for i in range(1, 251))
+        with mock.patch.object(io_views, "READ_SECONDS", -1):
+            run = self.upload("f.csv", text, background="true").json()["run"]
+            self.assertIsNone(run["total"])
+            look = self.upload("f.csv", text, dry_run="true", limit=2).json()
+        self.assertEqual((look["total"], look["created"], look["continue_from"]), (None, 2, 3))
+        with self.die_at(77), self.assertRaises(Killed):
+            runs.work(run["id"])
+        self.assertEqual(self.get(run["id"])["total"], 250)
+        self.silence(run["id"])
+        self.assertEqual(runs.work(run["id"]), "done")
+        self.assertEqual(self.count(), 250)
+
+        with mock.patch.object(io_views, "READ_SECONDS", -1):
+            run_id = self.upload("f.csv", text, background="true").json()["run"]["id"]
+        with mock.patch.object(io_files, "MAX_IMPORT_ROWS", 200):
+            self.assertEqual(runs.work(run_id), "stopped")
+        self.assertIn("Too many rows", self.get(run_id)["detail"])
+        self.assertFalse(self.get(run_id)["can_continue"])
+
+    def test_a_direct_import_needs_the_whole_file(self):
+        with mock.patch.object(io_views, "_export_seconds", return_value=-1):
+            resp = self.upload("f.csv", "name\n" + "x\n" * 250)
+        self.assertEqual(resp.status_code, 413)
+        self.assertIn("background", resp.json()["detail"])
+
+    def test_every_format_uploads_as_a_file(self):
+        self.assertEqual(self.upload("f.csv", self.CSV, limit=3).json()["created"], 3)
+        self.assertEqual(self.upload(
+            "f.json", '[{"name": "j1"}, {"name": "j2"}]').json()["created"], 2)
+        self.assertEqual(self.upload("noext", '[{"name": "j3"}]').json()["created"], 1)
+        # A plain CSV out of a western Excel.
+        self.assertEqual(self.upload(
+            "f.csv", "name;description\nÅrhus;Ærø\n".encode("cp1252")).json()["created"], 1)
+        self.assertEqual(Site.objects.get(name="Århus").description, "Ærø")
+        self.assertEqual(self.upload("f.json", "[{").status_code, 400)
+        self.assertEqual(self.upload("f.xlsx", b"PKnope").status_code, 400)
+
+    def test_failed_rows_too_many_for_a_sheet_come_as_csv(self):
+        from openpyxl import Workbook
+
+        from api import io_runs
+
+        wb = Workbook()
+        for row in (["name", "description"], ["", "a"], ["", "b"], ["", "c"]):
+            wb.active.append(row)
+        buf = io.BytesIO()
+        wb.save(buf)
+        run_id = self.upload("f.xlsx", buf.getvalue(), background="true").json()["run"]["id"]
+        runs.work(run_id)
+        path = f"/api/background-runs/{run_id}/failed-rows/"
+        self.assertIn("f-failed.xlsx", self.client.get(path)["Content-Disposition"])
+        with mock.patch.object(io_runs, "MAX_FAILED_SHEET", 2):
+            self.assertIn("f-failed.csv", self.client.get(path)["Content-Disposition"])
 
 
 class FairUseTests(RunCase):

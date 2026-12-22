@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
+  CatalystBayLine,
   CatalystChange,
   CatalystConnection,
   CatalystPlace,
@@ -13,8 +14,10 @@ import { catalystSummary } from "@/components/columns/catalyst-columns"
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
 import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import { CatalystConnectionDetail } from "@/routes/catalyst.$id"
+import { CatalystAcceptDialog } from "./accept-dialog"
 import { CatalystChangeDialog } from "./change-dialog"
 import { CatalystConnectionDialog } from "./connection-dialog"
+import { choicesBody, startChoices } from "./module-choices"
 import { CatalystReview } from "./review"
 import { defaultSpots } from "./setup-steps"
 
@@ -49,6 +52,7 @@ const CONN: CatalystConnection = {
   setup_at: "2026-12-22T10:00:00Z",
   groups: [{ key: "access", role: null }],
   read_interfaces: true,
+  read_modules: true,
   last_sync_at: null,
   last_sync_status: "",
   last_sync_error: "",
@@ -95,6 +99,7 @@ const change = (n: number, over: Partial<CatalystChange> = {}) =>
     stack: null,
     interface_count: 0,
     interfaces: null,
+    modules: null,
     version: `v${n}`,
     needs_choice: false,
     ignored: false,
@@ -186,13 +191,16 @@ describe("the review", () => {
           left,
         })
       }
+      if (path.includes("module-models")) return Promise.resolve({ models: [] })
       return Promise.resolve({ count: rows.length, next: null, results: rows })
     })
     mountWithRouter(() => <CatalystReview id="c1" canChange />)
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept 61 ready" })
     )
-    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    const accept = await screen.findByRole("button", { name: "Accept" })
+    await waitFor(() => expect(accept).toHaveProperty("disabled", false))
+    fireEvent.click(accept)
     await waitFor(() =>
       expect(body("/api/catalyst-changes/accept-selected/")).toHaveLength(2)
     )
@@ -215,14 +223,18 @@ describe("the review", () => {
       Promise.resolve(
         path.includes("accept-selected")
           ? { accepted: 0, needs_choice: 1, failed: [], left: [] }
-          : { count: rows.length, next: null, results: rows }
+          : path.includes("module-models")
+            ? { models: [] }
+            : { count: rows.length, next: null, results: rows }
       )
     )
     mountWithRouter(() => <CatalystReview id="c1" canChange />)
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept 1 ready" })
     )
-    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    const confirm = await screen.findByRole("button", { name: "Accept" })
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+    fireEvent.click(confirm)
     await waitFor(() => expect(warned).toHaveBeenCalled())
     const { action } = warned.mock.calls[0][1] as {
       action: { label: string; onClick: () => void }
@@ -295,6 +307,98 @@ describe("the review", () => {
         })
       )
     ).toBe("C9300-24P · member 2 of 3 · 30 interfaces")
+  })
+})
+
+describe("modules", () => {
+  const type = (id: string) => ({ id, name: id, part_number: id })
+  const line = (over: Partial<CatalystBayLine>): CatalystBayLine => ({
+    bays: [over.label ?? "PS-A"],
+    label: "PS-A",
+    found: [],
+    likely: [],
+    unknown: [],
+    open: 10,
+    chosen: null,
+    source: "",
+    options: [type("psu1"), type("psu2")],
+    find: "",
+    ...over,
+  })
+  const model = (id: string, bays: CatalystBayLine[]) => ({
+    device_type: { id, name: `Catalyst ${id}` },
+    devices: 118,
+    bays,
+  })
+  const models = [
+    model("9300", [
+      line({
+        label: "Network Module",
+        found: [{ ...type("NM-8X"), count: 96 }],
+        likely: [{ ...type("NM-2Q"), count: 6 }],
+        options: [type("NM-8X"), type("NM-2Q")],
+      }),
+      line({}),
+      line({
+        label: "FAN 1-3",
+        bays: ["FAN 1", "FAN 2", "FAN 3"],
+        chosen: "fan",
+        source: "only",
+        options: [type("fan")],
+      }),
+      line({ label: "PS-B", options: [], find: "PWR-X" }),
+      line({ label: "Stack", open: 0 }),
+    ]),
+    ...["9500", "9200", "9400"].map((id) => model(id, [line({})])),
+  ]
+
+  it("starts from what is known and assumes no power supply", () => {
+    const start = startChoices(models)
+    expect(start["9300"]).toEqual({
+      "Network Module": "*",
+      "PS-A": "",
+      "FAN 1-3": "fan",
+      "PS-B": "",
+      Stack: "",
+    })
+    // What each one's ports suggest is left to the server.
+    expect(choicesBody(models, start)["9300"]).toEqual({
+      "PS-A": "",
+      "FAN 1": "fan",
+      "FAN 2": "fan",
+      "FAN 3": "fan",
+      "PS-B": "",
+    })
+  })
+
+  it("asks once per model and sends the answer with the accept", async () => {
+    const onAccept = vi.fn()
+    apiMock.mockResolvedValue({ models })
+    mountWithRouter(() => (
+      <CatalystAcceptDialog
+        rows={[change(1), change(2, { needs_choice: true })]}
+        description="d"
+        onClose={vi.fn()}
+        onAccept={onAccept}
+      />
+    ))
+    expect(
+      await screen.findByText("NM-8X on 96. Likely NM-2Q on 6")
+    ).toBeTruthy()
+    expect(screen.getByText("Only fit · 10 devices")).toBeTruthy()
+    expect(
+      screen.getByRole("link", { name: "Find PWR-X in the library" })
+    ).toBeTruthy()
+    expect(body("/api/catalyst-changes/module-models/")).toEqual([
+      { ids: ["x1"] },
+    ])
+    expect(screen.queryByText("Catalyst 9400")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 models" }))
+    expect(screen.getByText("Catalyst 9400")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }))
+    expect(onAccept).toHaveBeenCalledWith(
+      choicesBody(models, startChoices(models))
+    )
   })
 })
 

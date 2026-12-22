@@ -59,7 +59,7 @@ inside Danbyte's own managed namespace of **any** tenant - on Vault that is
 `<mount>/data/<tenant id>/…` in every KV v2 form (`data`, `metadata`,
 `subkeys`, …), on Azure Key Vault a `danbyte-<tenant id>-…` name, and on the
 local store a `device-credentials/`, `wireless-lans/`, `ipsec-profiles/`,
-`routing-keychains/`, `routing-rpki-caches/`, `fhrp-groups/`,
+`ipsec-ppks/`, `routing-keychains/`, `routing-rpki-caches/`, `fhrp-groups/`,
 `shared-credentials/`, `csr/` or `issuer/` ref. Paths are compared after
 percent-decoding. A credential saved before these rules whose path breaks them
 is refused at reveal and connect time with the reason; one that follows them
