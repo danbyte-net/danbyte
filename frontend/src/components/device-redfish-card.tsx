@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Section } from "@/components/ui/section"
 import { Input } from "@/components/ui/input"
-import { Field, FormCheckbox } from "@/components/forms"
+import { Field, FormCheckbox, useFieldErrors } from "@/components/forms"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -78,6 +78,7 @@ export function DeviceRedfishCard({ deviceId }: { deviceId: string }) {
     qc.invalidateQueries({ queryKey: ["device-face-ports", deviceId] })
   }
 
+  const { fieldErrors, handleApiError, reset } = useFieldErrors()
   const save = useMutation({
     mutationFn: () => {
       const payload: Record<string, unknown> = {
@@ -103,9 +104,13 @@ export function DeviceRedfishCard({ deviceId }: { deviceId: string }) {
       toast.success("BMC endpoint saved")
       setUsername("")
       setPassword("")
+      reset()
       invalidateHardware()
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   const poll = useMutation({
@@ -244,6 +249,7 @@ export function DeviceRedfishCard({ deviceId }: { deviceId: string }) {
               </Field>
               <Field
                 label="Password"
+                error={fieldErrors.password}
                 hint={s?.has_credentials ? "blank = keep stored" : undefined}
               >
                 <Input

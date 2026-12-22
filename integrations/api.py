@@ -11,6 +11,7 @@ from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from api.viewsets import TenantScopedViewSet
 from core.hidden_fields import PermissionHiddenFieldsMixin
+from core.stored_secret import require_again
 from scripting.models import Script
 
 from .models import DeviceConfigSnapshot, DeviceConfigState, Webhook
@@ -61,6 +62,18 @@ class WebhookSerializer(serializers.ModelSerializer):
         if not isinstance(value, list) or not value:
             raise serializers.ValidationError("Pick at least one object type.")
         return value
+
+    def validate(self, attrs):
+        # The signing secret never travels, only a signature made with it.
+        # The headers do. ``null`` clears them, blank keeps them.
+        headers = attrs.get("additional_headers", "")
+        require_again(
+            "additional_headers", self.instance, attrs,
+            given=headers is None or headers,
+            stored=self.instance and self.instance.additional_headers,
+            urls=("payload_url",), checks=("ssl_verification",),
+        )
+        return attrs
 
     def update(self, instance, validated):
         # A blank secret on update leaves the stored one untouched.
@@ -180,6 +193,13 @@ class AutomationTargetSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"base_url": ["This field is required."]})
             if "script" in attrs or (inst is not None and inst.script_id):
                 attrs["script"] = None  # only a script target names a script
+            if kind != "webhook":
+                # A webhook's token only signs; every other kind sends it.
+                require_again(
+                    "token", inst, attrs, given=attrs.get("token"),
+                    stored=inst and inst.token,
+                    urls=("base_url",), address=("kind",), checks=("ssl_verify",),
+                )
         return attrs
 
     def _tenant(self):

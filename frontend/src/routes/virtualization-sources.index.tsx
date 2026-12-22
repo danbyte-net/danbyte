@@ -32,6 +32,7 @@ import {
   FormSelect,
   FormText,
   FormCombobox,
+  useFieldErrors,
 } from "@/components/forms"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -399,6 +400,7 @@ export function SourceDialog({
   const [tokenId, setTokenId] = useState("")
   const [secret, setSecret] = useState("")
   const [username, setUsername] = useState("")
+  const { fieldErrors, handleApiError } = useFieldErrors()
   const [password, setPassword] = useState("")
 
   // On create, switching kind swaps the conventional default API port unless the
@@ -528,7 +530,10 @@ export function SourceDialog({
       qc.invalidateQueries({ queryKey: ["virtualization-sources"] })
       onOpenChange(false)
     },
-    onError: (e) => apiErrorToast(e),
+    onError: (e) => {
+      const msg = handleApiError(e)
+      if (msg) toast.error(msg)
+    },
   })
 
   // Which pair of credential fields is on screen; the rest of the pair's
@@ -556,6 +561,7 @@ export function SourceDialog({
         <div className="grid gap-3 sm:grid-cols-2">
           <FormText
             label="Name"
+            error={fieldErrors.name}
             value={name}
             onChange={setName}
             required
@@ -571,6 +577,7 @@ export function SourceDialog({
           )}
           <FormText
             label="Host"
+            error={fieldErrors.host}
             value={host}
             onChange={setHost}
             required
@@ -614,6 +621,11 @@ export function SourceDialog({
           />
           <FormText
             label={spec.secretLabel}
+            error={
+              spec.auth === "userpass"
+                ? fieldErrors.password
+                : fieldErrors.secret
+            }
             value={cred.secret}
             onChange={cred.setSecret}
             type="password"

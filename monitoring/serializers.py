@@ -15,6 +15,7 @@ from rest_framework import serializers
 
 from api.models import Device, DeviceRole, DeviceType, IPAddress, Platform, Prefix, Site, Status, VRF
 from core.models import Tag
+from core.stored_secret import require_again
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 
 from .checkers import CheckConfigError, get_checker
@@ -1752,6 +1753,24 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
     def get_binding_count(self, obj) -> int:
         return obj.bindings.count()
 
+    def _keep_password_home(self, attrs):
+        """A private key never leaves Danbyte; a password is sent to the host
+        that answers. Moving the host, or giving up the pinned host key, needs
+        it typed again."""
+        old = self.instance
+        pinned = old is not None and (old.ssh_host_key or "").strip()
+        repinned = pinned and "ssh_host_key" in attrs and (
+            (attrs["ssh_host_key"] or "").strip() != pinned)
+        # A credential in the request replaces the stored one whole.
+        given = attrs.get("ssh_credential") is not None
+        stored = old is not None and (old.ssh_credential or {}).get("password")
+        require_again("ssh_credential", old, attrs, given=given, stored=stored,
+                      address=("ssh_host", "ssh_port"))
+        if repinned and stored and not given:
+            raise serializers.ValidationError(
+                {"ssh_credential": "Enter it again: the host key changed."}
+            )
+
     def get_check_count(self, obj) -> int:
         return obj.check_states.count()
 
@@ -1767,6 +1786,7 @@ class MonitoringEngineSerializer(serializers.ModelSerializer):
                 {"kind": "An engine's kind cannot change - create a new one "
                          "and move its bindings."}
             )
+        self._keep_password_home(attrs)
         return attrs
 
 

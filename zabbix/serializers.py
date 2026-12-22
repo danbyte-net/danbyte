@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
+from core.stored_secret import require_again
 
 from .models import (
     ZabbixAdoptionRule,
@@ -158,6 +159,15 @@ class ZabbixConnectionSerializer(TenantScopedModelSerializer):
                 "switched off."
             )
         return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        require_again(
+            "token", self.instance, attrs, given=attrs.get("token"),
+            stored=self.instance and (self.instance.credentials or {}).get("token"),
+            urls=("url",), checks=("verify_tls",),
+        )
+        return attrs
 
     def create(self, validated_data):
         token = validated_data.pop("token", "")

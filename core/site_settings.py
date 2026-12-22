@@ -28,6 +28,7 @@ from auth_api.permissions import can_manage_admin
 
 from .effective_settings import effective_email, effective_separation
 from .models import SiteSettings
+from .stored_secret import require_smtp_password
 
 
 class SiteSettingsSerializer(serializers.ModelSerializer):
@@ -54,6 +55,10 @@ class SiteSettingsSerializer(serializers.ModelSerializer):
 
     def get_smtp_password_set(self, obj) -> bool:
         return bool((obj.secrets or {}).get("password"))
+
+    def validate(self, attrs):
+        require_smtp_password(self.instance, attrs)
+        return attrs
 
     def update(self, instance, validated_data):
         pw = validated_data.pop("smtp_password", None)

@@ -63,6 +63,9 @@ and wasn't tampered with.
     The secret is write-only: the list and form show only whether a secret is set,
     never its value. Store your copy securely on the receiving end.
 
+Changing the URL to another host, or turning certificate checks off, asks for
+the additional headers again: they often carry a token. Clearing them works too.
+
 ## Test a webhook
 
 Each webhook in the list has a **Send test** action. It fires a sample delivery

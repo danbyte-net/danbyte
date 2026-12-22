@@ -81,6 +81,7 @@ const UNMIGRATED_FORMS = new Set<string>([
   "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
   "routes/settings.sso.tsx",
+  "routes/settings.email.tsx",
   "routes/settings.backups.tsx",
   // External-sync writes: saving pushes to a live Windows server over WinRM
   // (Add/Set/Remove-DhcpServerv4Reservation, Add-DhcpServerv4Scope) - replaying
@@ -91,6 +92,8 @@ const UNMIGRATED_FORMS = new Set<string>([
   "components/integrations/dhcp-scope-dialog.tsx",
   "components/integrations/dns-zone-dialog.tsx",
   "components/integrations/windows-connection-dialog.tsx",
+  // A hypervisor connection: it carries a login, which no plan may hold.
+  "routes/virtualization-sources.index.tsx",
 ])
 
 function walk(dir: string): string[] {

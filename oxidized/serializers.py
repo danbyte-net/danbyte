@@ -8,13 +8,9 @@ from rest_framework.exceptions import PermissionDenied
 
 from api.models import Device, VirtualMachine
 from api.serializers import TenantScopedPrimaryKeyRelatedField
+from core.stored_secret import moved, require_again
 
 from .models import OxidizedConnection, OxidizedNode, OxidizedNodeLink
-
-
-def _origin(url: str) -> tuple:
-    p = urlparse(url or "")
-    return (p.scheme, (p.hostname or "").lower(), p.port)
 
 
 class OxidizedConnectionSerializer(serializers.ModelSerializer):
@@ -80,10 +76,14 @@ class OxidizedConnectionSerializer(serializers.ModelSerializer):
             # A stored password is for the server it was typed for. Moving the
             # URL to another origin without retyping it would hand that
             # password to whatever answers there - so it is dropped instead.
-            moved = "url" in attrs and _origin(attrs["url"]) != _origin(self.instance.url)
+            elsewhere = moved(self.instance, attrs, urls=("url",))
             renamed = "username" in attrs and attrs["username"] != self.instance.username
-            if moved or renamed:
+            if elsewhere or renamed:
                 creds.pop("password", None)
+            require_again(
+                "password", self.instance, attrs, given=None,
+                stored=creds.get("password"), checks=("verify_tls",),
+            )
         attrs["credentials"] = creds
         return attrs
 

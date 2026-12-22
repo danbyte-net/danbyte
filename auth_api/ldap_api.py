@@ -21,6 +21,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.models import DeploymentSettings
+from core.stored_secret import require_ldap_password
 
 from .models import LDAPGroupMapping
 from .permissions import can_manage_deployment
@@ -59,6 +60,10 @@ class LDAPSettingsSerializer(serializers.ModelSerializer):
 
     def get_bind_password_set(self, obj) -> bool:
         return bool((obj.secrets or {}).get("ldap_bind_password"))
+
+    def validate(self, attrs):
+        require_ldap_password(self.instance, attrs)
+        return attrs
 
     def update(self, instance, validated_data):
         pw = validated_data.pop("ldap_bind_password", None)
@@ -413,6 +418,7 @@ class TenantLDAPSettingsSerializer(serializers.ModelSerializer):
         return [d.strip().lstrip("@").lower() for d in value if d.strip()]
 
     def validate(self, attrs):
+        require_ldap_password(self.instance, attrs)
         # A login domain routes ``user@domain`` straight to one tenant's
         # directory (ldap_directory_chain short-circuits on it). If two tenants
         # claimed the same domain, that routing would be ambiguous and a tenant

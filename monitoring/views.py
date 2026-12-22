@@ -35,6 +35,7 @@ from api.models import (
 )
 from api.views import _get_active_tenant
 from auth_api import rbac, working_site
+from core.stored_secret import require_again
 
 from django.db.models import BooleanField, Count, F, Func, Q
 from django.db.models.functions import Coalesce
@@ -3895,8 +3896,15 @@ def device_redfish_view(request, device_id):
         return Response({"host": "Provide the BMC address."}, status=400)
     if ep is None:
         ep = RedfishEndpoint(device=device, tenant=tenant, secret_params={})
-    ep.host = host
-    ep.port = int(request.data.get("port") or ep.port or 443)
+    edit = {"host": host, "port": int(request.data.get("port") or ep.port or 443)}
+    if "verify_tls" in request.data:
+        edit["verify_tls"] = bool(request.data["verify_tls"])
+    require_again(
+        "password", ep if ep.host else None, edit, given=request.data.get("password"),
+        stored=(ep.secret_params or {}).get("password"),
+        address=("host", "port"), checks=("verify_tls",),
+    )
+    ep.host, ep.port = edit["host"], edit["port"]
     if "verify_tls" in request.data:
         ep.verify_tls = bool(request.data["verify_tls"])
     if "enabled" in request.data:
