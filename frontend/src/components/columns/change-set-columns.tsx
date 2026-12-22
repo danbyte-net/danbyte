@@ -13,8 +13,30 @@ import {
 
 // The one source of truth for "a table of change sets"
 // (docs/features/change-sets.md).
-export function buildChangeSetColumns(): ColumnDef<ChangeSet, unknown>[] {
-  return [
+export function buildChangeSetColumns(
+  /** The list of what went live without approval: by whom, when and why. */
+  without = false
+): ColumnDef<ChangeSet, unknown>[] {
+  const merged: ColumnDef<ChangeSet, unknown>[] = [
+    {
+      id: "merged_by",
+      accessorFn: (r) => r.merged_by_username ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Merged by" />,
+      cell: ({ row }) => row.original.merged_by_username ?? dash,
+    },
+    {
+      id: "reason",
+      accessorKey: "merge_reason",
+      header: "Reason",
+      cell: ({ row }) => row.original.merge_reason || dash,
+    },
+    timeAgoColumn<ChangeSet>({
+      id: "merged_at",
+      header: "Merged",
+      get: (r) => r.merged_at,
+    }),
+  ]
+  const columns: ColumnDef<ChangeSet, unknown>[] = [
     {
       id: "name",
       accessorKey: "name",
@@ -83,4 +105,12 @@ export function buildChangeSetColumns(): ColumnDef<ChangeSet, unknown>[] {
     },
     timeAgoColumn<ChangeSet>({ get: (r) => r.updated_at }),
   ]
+  return without
+    ? [
+        ...columns.filter((c) =>
+          ["name", "changes", "author"].includes(c.id ?? "")
+        ),
+        ...merged,
+      ]
+    : columns
 }

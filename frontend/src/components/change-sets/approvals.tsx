@@ -1,0 +1,356 @@
+import { useState } from "react"
+import { ExternalLink } from "lucide-react"
+
+import type { ChangeSet, ChangeSetAsk, ChangeSetChanges } from "@/lib/api"
+import { useDateFormat } from "@/lib/datetime"
+import { TimeCell } from "@/components/cells/time-ago"
+import { KvCard } from "@/components/kv-card"
+import type { KvRow } from "@/components/kv-card"
+import { FormTextarea } from "@/components/forms"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { SimpleTable } from "@/components/ui/simple-table"
+import type { SimpleColumn } from "@/components/ui/simple-table"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
+
+// Which approvals a set needs, who gave them, and what a person who doesn't
+// edit decides on (docs/features/change-sets.md#approval).
+
+const RISK = {
+  low: "secondary",
+  medium: "warning",
+  high: "destructive",
+} as const
+
+function RiskBadge({ risk }: { risk: ChangeSet["risk"] }) {
+  if (!risk) return null
+  return (
+    <Badge variant={RISK[risk]}>
+      {RISKS.find((r) => r.value === risk)?.label}
+    </Badge>
+  )
+}
+
+/** "22 Dec 2026 22:00 to 23:30", the date once when it is one evening. */
+export function usePlannedTime(set: ChangeSet): string {
+  const f = useDateFormat()
+  const { planned_from: from, planned_to: to } = set
+  if (!from || !to) return ""
+  const sameDay = f.formatDate(from) === f.formatDate(to)
+  return `${f.formatDateTime(from)} to ${sameDay ? f.formatTime(to) : f.formatDateTime(to)}`
+}
+
+const isAsked = (state: ChangeSet["state"]) =>
+  state === "submitted" || state === "approved"
+
+const left = (a: ChangeSetAsk) => a.people - a.given.length
+
+function askColumns(state: ChangeSet["state"]): SimpleColumn<ChangeSetAsk>[] {
+  return [
+    {
+      id: "kind",
+      header: "Approval",
+      cell: (a) => <span className="font-medium">{a.label}</span>,
+    },
+    {
+      id: "state",
+      header: "Status",
+      cell: (a) =>
+        left(a) <= 0 ? (
+          <Badge variant="success">Approved</Badge>
+        ) : (
+          <Badge variant={isAsked(state) ? "warning" : "secondary"}>
+            {a.people > 1
+              ? `${a.given.length} of ${a.people}`
+              : isAsked(state)
+                ? "Waiting"
+                : state === "open"
+                  ? "Needed"
+                  : "Not given"}
+          </Badge>
+        ),
+    },
+    {
+      id: "from",
+      header: "From",
+      cell: (a) => a.group || "Anybody with the right",
+    },
+    {
+      id: "why",
+      header: "Asked by the rule",
+      cell: (a) => (
+        <span className="grid gap-0.5 text-muted-foreground">
+          {a.why.map((w) => (
+            <span key={w}>{w}</span>
+          ))}
+        </span>
+      ),
+    },
+    {
+      id: "by",
+      header: "Approved by",
+      flex: true,
+      cell: (a) => (
+        <span className="grid gap-0.5">
+          {a.given.map((g) => (
+            <span key={g.by + g.at}>
+              {g.by} <TimeCell iso={g.at} />
+              {g.comment && (
+                <span className="whitespace-pre-wrap text-muted-foreground">
+                  {" · "}
+                  {g.comment}
+                </span>
+              )}
+            </span>
+          ))}
+          {a.problem && (
+            <span className="whitespace-normal text-destructive">
+              {a.problem}
+            </span>
+          )}
+          {!a.given.length && !a.problem && "-"}
+        </span>
+      ),
+    },
+  ]
+}
+
+/** One line per approval the set needs. */
+export function ApprovalsTable({
+  asks,
+  state,
+}: {
+  asks: ChangeSetAsk[]
+  state: ChangeSet["state"]
+}) {
+  return (
+    <SimpleTable
+      columns={askColumns(state)}
+      data={asks}
+      getRowKey={(a) => `${a.kind}:${a.group}`}
+    />
+  )
+}
+
+/** Whether the set says more than its name: then it has an Overview. */
+export function hasPlan(set: ChangeSet): boolean {
+  return !!(
+    set.risk ||
+    set.planned_from ||
+    set.impact ||
+    set.rollback ||
+    set.change_number ||
+    set.change_url
+  )
+}
+
+function sitesText(sites: ChangeSetChanges["sites"]): string {
+  const names = [
+    ...sites.names,
+    ...(sites.shared ? ["Shared by all sites"] : []),
+  ]
+  return names.join(", ")
+}
+
+/** The set for somebody who decides without reading the changes. */
+export function ChangeSetOverview({
+  set,
+  data,
+}: {
+  set: ChangeSet
+  data: ChangeSetChanges
+}) {
+  const time = usePlannedTime(set)
+  const { approval } = data
+  // Asked for and empty: named, so the author sees what is still to do.
+  const empty = (f: (typeof approval.missing)[number]) =>
+    approval.missing.includes(f) && (
+      <span className="text-muted-foreground">To be filled in</span>
+    )
+  const rows: (KvRow | false)[] = [
+    {
+      label: "What it does",
+      value: (
+        <span className="grid gap-0.5">
+          {data.plainly.map((s) => (
+            <span key={s}>{s}</span>
+          ))}
+          {!data.plainly.length && "Nothing yet"}
+          {data.hidden > 0 && (
+            <span className="text-destructive">
+              And {data.hidden} more you can’t see
+            </span>
+          )}
+        </span>
+      ),
+    },
+    // One site is in the sentence already, and the description in the header.
+    (data.sites.names.length > 1 || data.sites.shared) && {
+      label: "Sites",
+      value: sitesText(data.sites),
+    },
+    approval.missing.includes("description") && {
+      label: FIELD_LABELS.description,
+      value: empty("description"),
+    },
+    { label: "Risk", value: empty("risk") || <RiskBadge risk={set.risk} /> },
+    {
+      label: FIELD_LABELS.planned,
+      value: empty("planned") || (
+        <span className="num inline-flex items-center gap-2">
+          {time || "Any time"}
+          {approval.outside && set.state === "approved" && (
+            <Badge variant="secondary">Not now</Badge>
+          )}
+        </span>
+      ),
+    },
+    (!!set.impact || approval.missing.includes("impact")) && {
+      label: FIELD_LABELS.impact,
+      value: empty("impact") || (
+        <span className="whitespace-pre-wrap">{set.impact}</span>
+      ),
+    },
+    (!!set.rollback || approval.missing.includes("rollback")) && {
+      label: FIELD_LABELS.rollback,
+      value: empty("rollback") || (
+        <span className="whitespace-pre-wrap">{set.rollback}</span>
+      ),
+    },
+    (!!set.change_number ||
+      !!set.change_url ||
+      approval.missing.includes("change_number")) && {
+      label: FIELD_LABELS.change_number,
+      value:
+        empty("change_number") ||
+        (set.change_url ? (
+          <a
+            href={set.change_url}
+            target="_blank"
+            rel="noreferrer"
+            className="link inline-flex items-center gap-1"
+          >
+            {set.change_number || "Open"}
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        ) : (
+          set.change_number
+        )),
+    },
+  ]
+  return (
+    <div className="grid gap-5">
+      <KvCard title="The change" rows={rows.filter((r) => r !== false)} />
+      {approval.asks.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
+            Approvals
+          </h2>
+          <ApprovalsTable asks={approval.asks} state={set.state} />
+        </section>
+      )}
+    </div>
+  )
+}
+
+/** A step somebody may take, or why not. */
+export function GatedButton({
+  label,
+  busy,
+  blocked,
+  pending = false,
+  onClick,
+}: {
+  label: string
+  busy?: string
+  blocked: string
+  pending?: boolean
+  onClick: () => void
+}) {
+  const button = (
+    <Button size="sm" disabled={!!blocked || pending} onClick={onClick}>
+      {pending ? (busy ?? label) : label}
+    </Button>
+  )
+  if (!blocked) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex">
+          {button}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{blocked}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The business approval: what, when, and a word if there is one to say. */
+export function DecideDialog({
+  set,
+  data,
+  pending,
+  onConfirm,
+  onClose,
+}: {
+  set: ChangeSet
+  data: ChangeSetChanges
+  pending: boolean
+  onConfirm: (comment: string) => void
+  onClose: () => void
+}) {
+  const time = usePlannedTime(set)
+  const [comment, setComment] = useState("")
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Approve {set.name}?</DialogTitle>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!pending) onConfirm(comment.trim())
+          }}
+        >
+          <div className="grid gap-1 text-[13px]">
+            {data.plainly.map((s) => (
+              <span key={s}>{s}</span>
+            ))}
+            <span className="num text-muted-foreground">
+              {time
+                ? `It may go live from ${time}.`
+                : "It may go live at any time."}
+            </span>
+          </div>
+          <FormTextarea label="Comment" value={comment} onChange={setComment} />
+          <div className="mt-2 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={pending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Approving…" : "Approve"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

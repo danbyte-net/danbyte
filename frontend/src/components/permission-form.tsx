@@ -52,6 +52,7 @@ const ACTION_ORDER: RBACAction[] = [
   "scan",
   "deploy",
   "approve",
+  "approve_business",
   "merge",
   "merge_unapproved",
   "override_block",
@@ -66,6 +67,8 @@ const ACTION_HINT: Partial<Record<RBACAction, string>> = {
   scan: "Start a discovery run that logs in to the profile's hosts",
   deploy: "Make a blueprint's objects at a site",
   approve: "Be the second person on a change set",
+  approve_business:
+    "Decide whether and when a change set goes live, without editing it",
   merge: "Put a change set live",
   merge_unapproved:
     "Put a change set live without the approval the tenant asks for",

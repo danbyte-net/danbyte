@@ -687,6 +687,7 @@ export type RBACAction =
   | "scan"
   | "deploy"
   | "approve"
+  | "approve_business"
   | "merge"
   | "merge_unapproved"
   | "override_block"
@@ -12560,7 +12561,10 @@ export interface TenantSettings {
   allow_site_editor_delegation: boolean
   /** Local IT may send to any site of the tenant (deliveries). */
   sites_may_send?: boolean
+  /** Whether there are approval rules (`/api/change-sets/rules/`). */
   change_sets_need_approval?: boolean
+  /** Null: the default choice. */
+  change_set_fields?: ChangeSetField[] | null
   override_datetime: boolean
   date_format: DateFormat
   time_style: TimeStyle
@@ -12905,6 +12909,8 @@ export interface PlanningCalendar {
   milestones: PlanningCalendarMilestone[]
   changes: PlanningCalendarChange[]
   events: PlanningCalendarEvent[]
+  /** Change sets planned for a time in the window, like events. */
+  change_sets?: PlanningCalendarEvent[]
   /** Open deliveries expected in the window; empty with a board filter. */
   deliveries?: PlanningCalendarDelivery[]
 }
@@ -12949,7 +12955,7 @@ export interface PlanningCalendarMilestone {
 /** A maintenance window or outage on the calendar (issue #20). */
 export interface PlanningCalendarEvent {
   id: string
-  kind: "maintenance" | "outage"
+  kind: "maintenance" | "outage" | "change_set"
   status_name: string
   status_color: string
   name: string
@@ -13090,6 +13096,65 @@ export interface ChangeSet {
   closed_at: string | null
   created_at: string
   updated_at: string
+  /** What the people who approve go by, besides the changes. */
+  risk: ChangeSetRisk
+  planned_from: string | null
+  planned_to: string | null
+  impact: string
+  rollback: string
+  change_number: string
+  change_url: string
+}
+
+/** Empty: nobody chose one, which a rule counts as high. */
+export type ChangeSetRisk = "" | "low" | "medium" | "high"
+
+export type ApprovalKind = "technical" | "business"
+
+/** One line of what a set needs, with who gave it. */
+export interface ChangeSetAsk {
+  kind: ApprovalKind
+  label: string
+  people: number
+  /** Only from this group; "" for anybody with the right. */
+  group: string
+  why: string[]
+  given: { by: string; at: string; comment: string }[]
+  /** Why nobody is left to give it, or "". */
+  problem: string
+}
+
+/** What a set has to say before a business approval. */
+export type ChangeSetField =
+  | "description"
+  | "risk"
+  | "planned"
+  | "impact"
+  | "rollback"
+  | "change_number"
+
+/** `/api/change-sets/rules/`: when change sets need approval. */
+export interface ApprovalRule {
+  id: string
+  when: "always" | "sites" | "types" | "tags" | "roles" | "risk" | "deletes"
+  match: string[]
+  technical: number
+  business: number
+  technical_group: number | null
+  business_group: number | null
+  condition: string
+  technical_group_name: string
+  business_group_name: string
+  problem: string
+}
+
+export interface ApprovalRuleOptions {
+  types: { value: string; label: string }[]
+  /** Per group, how many of its members can give each approval. */
+  groups: { id: number; name: string; technical: number; business: number }[]
+  anybody: { technical: number; business: number }
+  /** The group the caller may have made for those who only decide. */
+  group_to_make: string | null
 }
 
 export interface ChangeSetConflict {
@@ -13175,11 +13240,28 @@ export interface ChangeSetChanges {
     rules?: RuleChecks | null
   } | null
   approval: {
-    /** The tenant asks for a second person. */
+    /** A rule asks for approval of this set. */
     required: boolean
-    /** Why the reader can't be that person; "" when they can. */
+    met: boolean
+    /** Some rules can tell only once it is reviewed. */
+    later: boolean
+    /** Why the reader can't give the technical approval; "" when they can. */
     blocked: string
+    /** The business approval is asked for, and why the reader can't give it. */
+    business: boolean
+    business_blocked: string
+    may_send_back: boolean
+    /** A mark of the risk, time and texts shown; sent back with a decision. */
+    plan: string
+    missing: ChangeSetField[]
+    /** Now is not the time it is approved for. */
+    outside: boolean
+    asks: ChangeSetAsk[]
   }
+  /** What it does, for whoever doesn't read the changes. */
+  plainly: string[]
+  /** The sites it changes something at; `shared`: also what is at no site. */
+  sites: { names: string[]; shared: boolean }
   /** Of an undo or merging again: what it does to which objects. */
   in_words: string[]
   /** A large undo is reviewed and approved in the background: the reader's
@@ -13199,11 +13281,13 @@ export interface ChangeSetEvent {
   kind:
     | "submitted"
     | "approved"
+    | "approved_business"
     | "sent_back"
     | "withdrawn"
     | "merged"
     | "merged_unapproved"
     | "past_rule"
+    | "outside_window"
     | "closed"
     | "reopened"
     | "undone"

@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button"
 import { openSetupWizard } from "@/components/setup/setup-wizard"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
-  FormCheckbox,
   FormCombobox,
   FormSelect,
   FormText,
@@ -21,6 +20,7 @@ import {
   SettingsHeader,
 } from "@/components/settings/settings-card"
 import { QueryError } from "@/components/query-error"
+import { ApprovalRulesCard } from "@/components/change-sets/approval-rules"
 import { ReportCoverCard } from "@/components/settings/report-cover-card"
 import { VulnerabilityPolicyCard } from "@/components/vulnerabilities/policy-card"
 import { Loading } from "@/components/loading"
@@ -286,29 +286,11 @@ function TenantGeneralPage() {
         </div>
       </SettingsCard>
 
-      <SettingsCard
-        title="Change sets"
-        description="Changes prepared together and merged in one step."
-        onSave={() =>
-          save.mutate({
-            change_sets_need_approval: form.change_sets_need_approval ?? false,
-          })
-        }
-        dirty={
-          !!server &&
-          (form.change_sets_need_approval ?? false) !==
-            (server.change_sets_need_approval ?? false)
-        }
+      <ApprovalRulesCard
+        fields={form.change_set_fields}
         saving={save.isPending}
-        saveLabel="Save change sets"
-      >
-        <FormCheckbox
-          label="A second person must approve"
-          checked={form.change_sets_need_approval ?? false}
-          onChange={(v) => set("change_sets_need_approval", v)}
-          info="Nobody approves a set they changed something in. Give the approve action on change sets to the people who should review."
-        />
-      </SettingsCard>
+        onSaveFields={(patch) => save.mutate(patch)}
+      />
 
       <SettingsCard
         title="Rack capacity"

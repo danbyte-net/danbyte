@@ -193,38 +193,133 @@ merge can't be undone: it is too long ago, it was merged before this existed
 
 ## Approval
 
-A tenant can ask for a second person: **Settings → Tenant policy → Change sets →
-A second person must approve**, off by default. Then:
+A tenant says with [rules](#approval-rules) which change sets need approval. With
+no rules, the default, they are merged without it. Otherwise:
 
 1. After a review without problems, **Submit for approval**. Everybody who can
    approve gets the bell, and a mail unless they turned it off under
    **Preferences**.
-2. One of them opens the set and picks **Approve**, or **Send back** with what
-   has to change. Whoever worked on the set is told.
-3. An approved set can be merged.
+2. They open the set and pick **Approve**, or **Send back** with what has to
+   change. Whoever worked on the set is told.
+3. Once every approval is given, the set can be merged.
 
-**Nobody approves their own work.** Whoever started the set, or added, edited or
-took out a change in it, cannot approve it, also when their change is gone
-again. That holds for superusers.
+There are two kinds of approval, and a rule asks for one or both:
 
-**You approve only what you could change yourself.** Approving runs the whole
-set with your rights and undoes it, so a right you lack, or a site that is not
-yours, stops it.
+| Kind | Given by | Says |
+| --- | --- | --- |
+| Technical | Somebody who could make every change themselves | The changes are right |
+| Business | Somebody who decides, a service delivery manager say, and need not be able to edit | It may go live, at the planned time |
 
-**Any change withdraws the approval**, and the page says so. Taking a change out
-or settling a conflict counts. So does live data that moved: when the merge
-would come out differently from what was approved, nothing is merged and the
-set goes back for a new review. The name and description can be edited freely.
+**Nobody approves their own work, in either kind.** Whoever started the set,
+added, edited or took out a change in it, or set its risk, planned time, impact
+or rollback plan, cannot approve it, also when their change is gone again. That
+holds for superusers.
+
+**A technical approver approves only what they could change themselves.**
+Approving runs the whole set with their rights and undoes it, so a right they
+lack, or a site that is not theirs, stops it.
+
+**A business approver sees everything in the set and changes nothing.** The right
+to give a business approval gives no other right. When a set holds something they
+can't see, the page says how much, and they can't approve it: nobody decides on
+what they don't know of. A grant limited to sites must cover every change.
+
+One person who holds both rights may give both.
+
+**Any change withdraws both approvals**, and the page says so. Taking a change
+out or settling a conflict counts. So does live data that moved: when the merge
+would come out differently from what was approved, nothing is merged and the set
+goes back for a new review.
+
+| Edited after it was submitted | What happens |
+| --- | --- |
+| Name, description, change number | Nothing |
+| Planned time, expected impact, rollback plan, a higher risk | The business approval is withdrawn |
+| A lower risk | Both are withdrawn: it might ask for fewer people now |
 
 **Steps** on the set's page lists who submitted, approved or sent it back, when,
-and what they said.
+and what they said. **More → Report (PDF)** holds that with what the set does, the
+rules that applied and every change, for an auditor.
+
+**Change sets → Waiting for me** lists the sets that wait for your approval. The
+bell counts them too. Both are there only for people who approve.
+
+### Approval rules
+
+**Settings → Tenant policy → Change sets** lists the rules. Each has a condition,
+and how many people of each kind have to approve, from anybody with the right or
+from one group.
+
+| Condition | A set counts when |
+| --- | --- |
+| Always | Always |
+| Something changes at a site | It changes something at one of the sites, moves something away from it, or changes what is at no site, a VRF for example: that reaches every site |
+| It changes a type of object | It adds, edits or deletes one of the types, or deletes something that takes one along |
+| It touches something tagged | The object, or its device, virtual machine or site, has one of the tags, before or after the change |
+| It touches a device role | It changes a device with one of the roles, a part or address of it, or a cable to it |
+| The risk is at least | The risk is that high, or nobody chose one |
+| It deletes something | It deletes anything |
+
+Every rule that applies counts, so their order says nothing. Of each kind, the
+one that asks for the most people decides, and a rule that names a group is met
+by people in that group.
+
+The set's page lists which approvals it needs, which rule asks for each, and who
+gave it. Some conditions can only be judged once the set is reviewed. They are
+judged again when it is merged, on live data as it is then: a tag added in the
+meantime can ask for one more approval.
+
+A rule is never dropped without a word:
+
+- When a site, tag, role or type it names is deleted, it counts for **every** set
+  until you change it. The list of rules says so.
+- When its group is deleted, nobody can meet it.
+- When nobody, or too few people, can meet it, the list of rules says so, and so
+  does each set it holds up. Everybody who worked on the set is left out of that
+  count.
+
+Changing a rule reaches the sets under way: one that is approved and needs more
+now waits again.
+
+**Before 0.22.0-dev2** there was one switch, **A second person must approve**. An
+upgrade turns it into the rule *Always, 1 person, technical*, which does exactly
+what the switch did, and sets that were approved stay approved.
+
+### What a business approver sees
+
+When a business approval is asked for, the set has an **Overview**: what it does
+in a sentence, at which sites, the description, the risk, the planned time, the
+expected impact, the rollback plan and the change number with a link. Fill them
+in with **Edit**, or when you submit it. The rollback plan starts as undoing the
+set, which works for 30 days. An undo needs approval like any other set, and a
+risk of its own: it does not take over the risk of what it undoes.
+
+Which of them have to be filled in is up to the tenant, under the rules:
+description, risk and planned time by default.
+
+For people who only decide, **Create the group Service delivery managers** in the
+rule's form makes a group that sees everything in the tenant and gives business
+approvals. It is an ordinary group: edit it, limit it to sites, or delete it. It
+is made when you ask for it, not on every installation, since most have no use
+for it. Only an administrator of the installation can make groups.
+
+### Planned time
+
+A set with a planned time is on the [calendar](planning.md), next to the
+maintenance windows, and in its iCal feed. A set that needs approval is approved
+for that time: merging it earlier or later asks for a reason, which goes in the
+change log, and tells everybody who can approve. Danbyte does not merge it by
+itself when the time comes; somebody presses **Merge**.
 
 ### Without approval
 
-For an emergency, **More → Merge without approval…** asks for a reason. It needs
-its own right, *merge_unapproved*, on top of *merge*. The reason goes in the
-change-log entry of every object and on the set's page, and everybody who can
-approve is told.
+For an emergency, **More → Merge without approval…** asks for a reason. It skips
+both kinds. It needs its own right, *merge_unapproved*, on top of *merge*. The
+reason goes in the change-log entry of every object and on the set's page, and
+everybody who could have approved it, of both kinds, is told.
+
+**Change sets → Merged without approval** lists them for the last 90 days, for
+people who approve.
 
 A grant on **All object types** never carries that right, whatever else it
 lists: give it with a grant that names **Change sets**. No built-in role has it;
@@ -244,7 +339,10 @@ the approvers too when it waits for them. Merge it, or close it.
 | Add to it, review, submit, close | **change** on change sets, and for each change the right you would need live: **add**, **change** or **delete** on that object, at that site |
 | Merge | **merge** on change sets, and those same rights |
 | Undo a merge | **add** and **change** on change sets to prepare it, **merge** to undo it, and for each object the right it takes: **delete** what was added, **change** what was changed, **add** what comes back |
-| Approve, send back | **approve** on change sets; to approve, those same rights |
+| Give the technical approval | **approve** on change sets, and those same rights |
+| Give the business approval | **approve_business** on change sets, and **view** on everything in the set |
+| Send back | Either of the two |
+| Set the approval rules | Tenant administrator: **change** on users |
 | Merge past a compliance rule that blocks | **merge**, and **override_block** on compliance rules, by a grant that names them |
 | Merge without the approval the tenant asks for | **merge_unapproved**, by a grant that names change sets |
 
@@ -255,24 +353,29 @@ A grant on change sets that is limited to sites reaches your own sets and
 those with a change at one of your sites. Changes on objects you can't see are
 counted, not shown, and a set that holds any is read-only for you.
 
-Of the built-in roles, Administrator merges and approves, Operator merges, and
+Of the built-in roles, Administrator merges and approves in both kinds, Operator merges, and
 Read-only looks. An upgrade adds *merge* to every grant that could already change
 change sets, since a merge puts live only what its holder may save live anyway.
-It adds *approve* to the Administrator role only: give it to the people who
-should review.
+It adds *approve* and *approve_business* to the Administrator role only: give
+them to the people who should review and decide.
 
 ## API
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed`. Finished undos are not listed; they are in the `events` of their set |
-| `POST /api/change-sets/` | Start one: `name`, optional `description` |
-| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
+| `GET /api/change-sets/?waiting=me` | Those that wait for your approval; `waiting/` has only the `count` |
+| `GET /api/change-sets/?without_approval=1` | Merged without approval in the last 90 days, for people who approve |
+| `POST /api/change-sets/` | Start one: `name`, optional `description`, `risk` (`low`, `medium`, `high`), `planned_from` with `planned_to`, `impact`, `rollback`, `change_number`, `change_url` |
+| `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden`. `approval` has the approvals it needs as `asks`, with who gave them |
 | `POST /api/change-sets/{id}/review/` | Review it. With `background: true`, here and on `approve/`, a large undo answers `202` with a `run`; while that goes on, `changes/` has it as `run` |
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
-| `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
+| `POST /api/change-sets/{id}/approve/` | `{token}`: give the technical approval to what was reviewed, with an optional `comment` |
+| `POST /api/change-sets/{id}/approve-business/` | `{token, plan}`: give the business approval, with an optional `comment`. `plan` is `approval.plan` of `changes/`: a mark of the risk, time and texts you were shown |
+| `GET /api/change-sets/{id}/report/` | The report, as PDF |
+| `GET`, `POST /api/change-sets/rules/`, `PATCH`, `DELETE …/{id}/` | The approval rules: `when` (`always`, `sites`, `types`, `tags`, `roles`, `risk`, `deletes`), `match` (ids, type labels or one risk), `technical` and `business` (how many people), `technical_group` and `business_group`. `change_sets_need_approval` in the tenant settings is whether there are any |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
-| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
+| `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated`, `outside_window` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks, `{outside_window}` the one to merge outside the planned time. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |
 | `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |

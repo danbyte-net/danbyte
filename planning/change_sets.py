@@ -56,7 +56,7 @@ from compliance.whatif import safely
 from core.reserved_ids import reserve
 from core.trial import inside_only
 
-from . import approval, undo
+from . import approval, approval_rules, undo
 from .change_set_access import SLUG
 from .change_set_types import TAKEN, refuse_server, why_not
 from .diffing import (
@@ -105,6 +105,10 @@ class NotReviewed(Exception):
 
 class NotApproved(Exception):
     """The tenant asks for a second person, and nobody approved this."""
+
+
+class OutsideWindow(Exception):
+    """It is approved for a planned time, and that is not now."""
 
 
 class ApprovalOutdated(Exception):
@@ -1134,6 +1138,8 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
     ``tick(done)`` hears of every change and may raise to stop."""
     graph = Graph(cs.changes())
     order = graph.ordered()
+    touched = approval_rules.Touched(order)
+    touched.look()
     # Live rows first, all of them, before anything is written: a change in
     # the set may move what a later one edits, and that is no conflict.
     clash: dict = {}
@@ -1248,6 +1254,8 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
             report.update(ok=False, errors=errors_of(exc))
     if watch is not None and report["ok"]:
         safely(lambda: watch.wrote(wrote))
+    touched.look()
+    report["touches"] = touched.found()
     n = {k: 0 for k in ("create", "update", "delete", "restore", "kept")}
     for r in rows:
         n["kept" if r.get("kept") else r["kind"]] += 1
@@ -1312,14 +1320,18 @@ def _keep(change_set, user, report, revision) -> None:
 
 
 def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
-          past_rule=None, seconds=None, tick=None) -> dict:
+          past_rule=None, outside=None, seconds=None, tick=None) -> dict:
     """Put the whole set live, or nothing of it. ``seconds`` is how long it
     may take, ``tick`` see :func:`_run_all`.
 
-    Needs ``merge`` on change sets. Where the tenant asks for a second person,
+    Needs ``merge`` on change sets. Where the tenant's rules ask for approval,
     only an approved set goes live (:class:`NotApproved`), unless
     ``unapproved`` gives the reason to go without and ``user`` holds
-    ``merge_unapproved``.
+    ``merge_unapproved``. The rules are asked again after the run: what it
+    touched then is what counts.
+
+    One approved for a planned time goes live then. Before or after it needs
+    ``outside``, a reason (:class:`OutsideWindow`).
 
     A compliance rule set to block that would newly fail stops it
     (:class:`compliance.whatif.Blocked`), approved or not, unless ``past_rule``
@@ -1335,8 +1347,8 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
         raise PermissionDenied("You need the right to merge change sets.")
     report: dict = {}
     deadline = time.monotonic() + (seconds or RUN_SECONDS)
-    moved = outdated = False
-    must = approval.required(tenant)
+    moved = outdated = short = False
+    asked = approval_rules.rules_of(tenant)
     rules = whatif.rules_for(tenant, blocking=True)
     if rules and not token:
         review(tenant, user, change_set, outer=outer)
@@ -1346,14 +1358,20 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             cs = lock_open(change_set)
             if token and cs.review_revision != cs.revision:
                 raise NotReviewed
-            approved = cs.state == ChangeSetState.APPROVED
-            skipped = must and not approved
+            now_has = approval.standing(cs, rules=asked)
+            must = bool(now_has.asks)
+            # What isn't known before the first review is asked after the run.
+            approved = cs.state == ChangeSetState.APPROVED and (now_has.met or now_has.later)
+            # A reason given where the rules can't tell yet is for what they
+            # may ask after the run.
+            skipped = (must or now_has.later and bool(unapproved)) and not approved
             if skipped:
                 unapproved = _reason_to_skip(tenant, user, unapproved)
+            outside = "" if skipped or not must else _reason_outside(cs, outside)
             author = cs.created_by.username if cs.created_by_id else "somebody"
             why = f"Change set {cs.name}, prepared by {author}"
             if approved:
-                why += f", approved by {cs.approved_by.username if cs.approved_by_id else '?'}"
+                why += _approved_by(cs)
             elif skipped:
                 why += f", merged without approval: {unapproved}"
             seen = (cs.review or {}).get("checks") if (
@@ -1361,15 +1379,19 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             watch, before, past = _rule_watch(tenant, user, cs, rules, seen, past_rule)
             if past:
                 why += f", past a rule that blocks it: {past}"
+            if outside:
+                why += f", outside the planned time: {outside}"
             keep = undo.Keeper()
             with cause(why), keep.listening(), inside_only():
                 report = _run_all(Run(tenant, user, outer), cs, deadline, watch, tick, keep)
             if seen is not None:
                 report["checks"] = seen
             moved = bool(token) and report["ok"] and report["token"] != token
-            outdated = must and approved and report["ok"] and (
-                report["token"] != cs.approved_token)
-            if not report["ok"] or moved or outdated:
+            now_has = approval.standing(cs, rules=asked, facts=report["touches"])
+            outdated = bool(now_has.asks) and approved and report["ok"] and (
+                cs.approvals.exclude(token=report["token"]).exists())
+            short = report["ok"] and bool(now_has.asks) and not now_has.met and not skipped
+            if not report["ok"] or moved or outdated or short:
                 raise _Rollback
             if watch is not None:
                 _stop_at_rules(watch, before, seen, past)
@@ -1386,14 +1408,18 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             # Read back, so the change log has the merge and not the report.
             cs.refresh_from_db()
             cs.state, cs.merged_at, cs.merged_by = ChangeSetState.MERGED, now, user
-            cs.merge_reason = unapproved if skipped else past
+            cs.merge_reason = unapproved if skipped else past or outside
+            cs.asked = now_has.as_json()
             cs.save(update_fields=["state", "merged_at", "merged_by", "merge_reason",
-                                   "updated_at"])
+                                   "asked", "updated_at"])
             if cs.undoes_id:
                 undo.done(cs, user)
             kinds = ChangeSetEvent.Kind
             if past:
                 approval.note(cs, kinds.PAST_RULE, user, past)
+            if outside:
+                approval.note(cs, kinds.OUTSIDE, user, outside)
+                approval._tell(approval.told_outside, cs, user, outside)
             approval.note(cs, kinds.MERGED_UNAPPROVED if skipped else kinds.MERGED, user,
                           unapproved if skipped else "")
             if past:
@@ -1414,6 +1440,9 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
             raise ApprovalOutdated from None
         if moved:
             raise NotReviewed from None
+        if short:
+            approval.fell_short(change_set, user)
+            raise NotApproved from None
         return {**report, "merged": False}
     except OperationalError as exc:
         raise Busy from exc
@@ -1465,6 +1494,27 @@ def _made_in(cs) -> set[str]:
     return {i for pc in cs.changes() for i in made_ids(pc)}
 
 
+def _approved_by(cs) -> str:
+    rows = list(cs.approvals.all())
+    said = ""
+    for kind, how in (("technical", ""), ("business", " for the business")):
+        names = approval._names([r for r in rows if r.kind == kind])
+        if names:
+            said += f"{' and' if said else ', approved'}{how} by {names}"
+    return said
+
+
+def _reason_outside(cs, reason) -> str:
+    """Why it goes live at another time than it is approved for; "" within
+    that time, or when none was planned."""
+    if cs.planned_from is None or cs.planned_from <= timezone.now() <= cs.planned_to:
+        return ""
+    reason = str(reason or "").strip()[:500]
+    if not reason:
+        raise OutsideWindow
+    return reason
+
+
 def _reason_to_skip(tenant, user, reason) -> str:
     reason = str(reason or "").strip()
     if not reason:
@@ -1475,7 +1525,7 @@ def _reason_to_skip(tenant, user, reason) -> str:
 
 
 __all__ = [
-    "ApprovalOutdated", "NotApproved", "run_undone",
+    "ApprovalOutdated", "NotApproved", "OutsideWindow", "run_undone",
     "Busy", "COLLECTABLE", "Collected", "Graph", "NotReviewed", "TooLong", "collect",
     "collect_many",
     "merge", "review", "settle", "take_out",

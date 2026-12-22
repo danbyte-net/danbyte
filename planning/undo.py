@@ -435,6 +435,7 @@ def prepare(tenant, user, origin) -> ChangeSet:
     back = origin.undone_at is not None
     undo = ChangeSet.objects.create(
         tenant=tenant, undoes=cs, origin=origin, redo=back, created_by=user, revision=1,
+        change_number=origin.change_number, change_url=origin.change_url,
         name=f"Merge {origin.name[:108]} again" if back else f"Undo {origin.name}"[:120])
     with suspended():
         for i, pc in enumerate(out, 1):

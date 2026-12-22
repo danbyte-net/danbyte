@@ -1,22 +1,29 @@
-"""The second person on a change set (#582).
+"""Who approves a change set (#582).
 
-A tenant can ask for one (``TenantSettings.change_sets_need_approval``, off by
-default). Then a set is submitted, somebody who changed nothing in it approves
-it or sends it back with a comment, and only an approved set merges.
+A tenant's rules (:mod:`planning.approval_rules`, none by default) say how many
+people must approve a set, and of which kind. It is submitted, they approve it
+or send it back with a comment, and only then it merges.
 
+* **Technical**: approving is a run of the whole set as the approver, undone.
+  So they can approve only what they could change themselves, at their sites,
+  by the same checks as a save and not by a second list of rules.
+* **Business**: whether and when it goes live, by somebody who holds
+  ``approve_business`` and sees every change in the set. They need no right to
+  edit, and get none: this module writes nothing live for them.
 * Nobody who added, edited or took out a change may approve, nor who started
-  the set - superusers included.
-* Approving is a run of the whole set as the approver, undone. So they can
-  approve only what they could change themselves, at their sites, by the same
-  checks as a save and not by a second list of rules.
-* Any change afterwards withdraws the approval (:func:`withdraw`), and what is
-  merged must come out exactly as it was approved.
+  the set - superusers included, in either kind.
+* Any change afterwards withdraws both (:func:`withdraw`), and what is merged
+  must come out exactly as it was approved. Another risk or planned time
+  withdraws the business approval (:func:`edited`).
 * ``merge_unapproved`` gets past all of it, with a reason. That is written on
   the set and in the change log, and told to everybody who could have approved.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.db import transaction
@@ -26,8 +33,10 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from auth_api import rbac
 
+from . import approval_rules as rules_
+from .approval_rules import BUSINESS, TECHNICAL
 from .change_set_access import SLUG
-from .models import ChangeSet, ChangeSetEvent, ChangeSetState
+from .models import ChangeSet, ChangeSetApproval, ChangeSetEvent, ChangeSetRisk, ChangeSetState
 
 log = logging.getLogger(__name__)
 
@@ -38,11 +47,119 @@ Kind = ChangeSetEvent.Kind
 QUIET_DAYS = 30
 
 
-def required(tenant) -> bool:
-    from core.models import TenantSettings
+#: The right each kind takes, on change sets.
+VERB = {TECHNICAL: "approve", BUSINESS: "approve_business"}
 
-    return bool(TenantSettings.objects.filter(tenant=tenant)
-                .values_list("change_sets_need_approval", flat=True).first())
+
+def required(tenant) -> bool:
+    """Whether the tenant has rules at all. Which of them apply to a set:
+    :func:`standing`."""
+    return bool(rules_.rules_of(tenant))
+
+
+# ─── What a set needs, and what it has ───────────────────────────────────────
+
+@dataclass
+class Standing:
+    """The approvals a set needs now, and those it has."""
+
+    asks: list = field(default_factory=list)
+    #: Per ask, the approvals that count for it.
+    given: list = field(default_factory=list)
+    #: Some rules are known to apply only once the set is reviewed.
+    later: bool = False
+
+    @property
+    def met(self) -> bool:
+        return not self.later and all(
+            len(g) >= a.people for a, g in zip(self.asks, self.given, strict=True))
+
+    def open(self, kind=None) -> list:
+        """The asks still short of people."""
+        return [a for a, g in zip(self.asks, self.given, strict=True)
+                if len(g) < a.people and kind in (None, a.kind)]
+
+    def wants(self, kind) -> bool:
+        return any(a.kind == kind for a in self.asks)
+
+    def as_json(self) -> list[dict]:
+        return [a.as_json() for a in self.asks]
+
+
+def facts_of(cs):
+    """What the last review said the set touches, while it still holds."""
+    if cs.review is None or cs.review_revision != cs.revision:
+        return None
+    return cs.review.get("touches")
+
+
+def _members(group) -> set[int]:
+    from django.contrib.auth import get_user_model
+
+    return set(get_user_model().objects.filter(groups=group).values_list("pk", flat=True))
+
+
+def standing(cs, *, rules=None, facts=None) -> Standing:
+    """``rules`` and ``facts`` when the caller has them; else the tenant's
+    rules now and the last review."""
+    rules = rules_.rules_of(cs.tenant) if rules is None else rules
+    if not rules:
+        return Standing()
+    found, later = rules_.asks(rules, facts_of(cs) if facts is None else facts, cs.risk)
+    rows = list(cs.approvals.all())
+    given = []
+    for ask in found:
+        of = None if ask.group is None else _members(ask.group)
+        given.append([r for r in rows if r.kind == ask.kind
+                      and (of is None or r.user_id in of)])
+    return Standing(found, given, later)
+
+
+def _settle(cs) -> bool:
+    """Put ``cs`` (locked, submitted or approved) in the state its approvals
+    are in. True when it became approved."""
+    now = standing(cs)
+    to = ChangeSetState.APPROVED if now.asks and now.met else ChangeSetState.SUBMITTED
+    if cs.state == to or not now.asks:
+        return False
+    cs.state = to
+    if to == ChangeSetState.SUBMITTED and not cs.approvals.filter(kind=TECHNICAL).exists():
+        cs.approved_at = cs.approved_by = None
+        cs.approved_token = ""
+    cs.save(update_fields=CLEARED)
+    return to == ChangeSetState.APPROVED
+
+
+@transaction.atomic
+def fell_short(change_set, user) -> None:
+    """A merge found that the rules ask for more than the set has: what it
+    touches, or who is in a group, changed since. It waits for the rest."""
+    cs = ChangeSet.objects.select_for_update().get(pk=change_set.pk)
+    if cs.state != ChangeSetState.APPROVED:
+        return
+    _settle(cs)
+    if cs.state != ChangeSetState.APPROVED:
+        note(cs, Kind.WITHDRAWN, None, "It needs more approvals now.")
+        _tell(told_submitted, cs, user)
+
+
+def rules_changed(tenant, user) -> None:
+    """The rules are others now: sets under way may need more approvals than
+    they have, or no more."""
+    for pk in list(ChangeSet.objects.filter(
+            tenant=tenant, state__in=[ChangeSetState.SUBMITTED, ChangeSetState.APPROVED]
+            ).values_list("pk", flat=True)):
+        with transaction.atomic():
+            cs = ChangeSet.objects.select_for_update().get(pk=pk)
+            was = cs.state
+            if was not in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED):
+                continue
+            if _settle(cs):
+                _tell(told_approved, cs, user)
+            elif cs.state != was:
+                note(cs, Kind.WITHDRAWN, user, "The approval rules changed, and it needs "
+                     "more approvals now.")
+                _tell(told_submitted, cs, user)
 
 
 def note(cs, kind, user=None, comment="") -> ChangeSetEvent:
@@ -57,6 +174,8 @@ def clear(cs) -> None:
     cs.submitted_at = cs.submitted_by = None
     cs.approved_at = cs.approved_by = None
     cs.approved_token = ""
+    if cs.pk:
+        cs.approvals.all().delete()
 
 
 CLEARED = ["state", "submitted_at", "submitted_by", "approved_at", "approved_by",
@@ -66,8 +185,8 @@ CLEARED = ["state", "submitted_at", "submitted_by", "approved_at", "approved_by"
 def withdraw(cs, user, why="") -> None:
     """Something in the set changed: what was submitted or approved is not
     what it holds now. ``cs`` is locked by the caller."""
-    if cs.state == ChangeSetState.APPROVED and not why:
-        by = cs.approved_by.get_username() if cs.approved_by_id else "somebody"
+    by = _names(cs.approvals.all())
+    if by and not why:
         why = f"The set was changed after {by} approved it."
     elif not why:
         why = "The set was changed after it was submitted."
@@ -76,14 +195,115 @@ def withdraw(cs, user, why="") -> None:
     note(cs, Kind.WITHDRAWN, user, why)
 
 
-def why_not(user, tenant, cs) -> str:
-    """Why ``user`` may not be this set's second person, or "". Whether each
-    change is within their rights only the run tells (:func:`approve`)."""
-    if not rbac.has_action(user, tenant, SLUG, "approve"):
-        return "You need the right to approve change sets."
-    if (cs.created_by_id == user.pk or cs.editors.filter(pk=user.pk).exists()
-            or cs.changes().filter(created_by=user).exists()):
+def _names(rows) -> str:
+    names = list(dict.fromkeys(r.user_name or "somebody" for r in rows))
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def withdraw_business(cs, user, what) -> None:
+    """Take back only the business approval, as what it decided on changed:
+    ``what`` is that, in words. ``cs`` is locked, submitted or approved."""
+    rows, was = cs.approvals.filter(kind=BUSINESS), cs.state
+    by = _names(rows)
+    if by:
+        rows.delete()
+        note(cs, Kind.WITHDRAWN, user, f"{what} after {by} approved it for the business.")
+    _settle(cs)
+    if not by and was != cs.state:
+        note(cs, Kind.WITHDRAWN, user, f"{what}, and it needs more approvals now.")
+        _tell(told_submitted, cs, user)
+    elif standing(cs).open(BUSINESS):
+        _tell(told_submitted, cs, user, BUSINESS)
+
+
+#: What a business approval is about, besides the changes: another value and it
+#: has to be given again. The reason and the change number are left out.
+DECIDED = {"risk": "The risk was changed", "planned_from": "The planned time was changed",
+           "planned_to": "The planned time was changed",
+           "impact": "The expected impact was changed",
+           "rollback": "The rollback plan was changed"}
+
+
+@transaction.atomic
+def edited(cs, user, before: dict) -> None:
+    """The set's own fields were saved; ``before`` holds what they were. Whoever
+    says how risky it is, or when it goes live, works on it."""
+    changed = [f for f in DECIDED if f in before and before[f] != getattr(cs, f)]
+    if not changed:
+        return
+    cs.editors.add(user)
+    locked = ChangeSet.objects.select_for_update().get(pk=cs.pk)
+    if locked.state not in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED):
+        return
+    if "risk" in changed and rules_.rank(cs.risk) < rules_.rank(before["risk"]):
+        # It may ask for fewer people now, who would never have been asked.
+        withdraw(locked, user, "The risk was lowered after it was submitted.")
+    else:
+        withdraw_business(locked, user, DECIDED[changed[0]])
+
+
+def check_fields(cs, had: list) -> None:
+    """What a business approval was asked with is not emptied under it.
+    ``had``: what was already missing."""
+    cs.refresh_from_db(fields=["state"])
+    if cs.state in (ChangeSetState.SUBMITTED, ChangeSetState.APPROVED) and (
+            standing(cs).wants(BUSINESS)):
+        empty = [f for f in rules_.missing(cs) if f not in had]
+        if empty:
+            raise ValidationError({
+                rules_.FIELDS[f][0]: "Needed for the business approval." for f in empty})
+
+
+def plan_mark(cs) -> str:
+    """What a business approver was shown besides the changes, hashed."""
+    said = [str(getattr(cs, f) or "") for f in
+            ("description", *DECIDED, "change_number", "change_url")]
+    return hashlib.sha256(json.dumps(said).encode()).hexdigest()[:16]
+
+
+def workers_of(cs) -> set[int]:
+    """Who made the set or worked on it: none of them approves it."""
+    return ({cs.created_by_id, *cs.editors.values_list("pk", flat=True),
+             *cs.changes().values_list("created_by_id", flat=True)} - {None})
+
+
+def _reaches(user, cs, verb, sites=None) -> bool:
+    """A grant limited to sites reaches every change of the set."""
+    from .access import plan_scope
+
+    scope = plan_scope(user, cs.tenant, verb, SLUG)
+    if scope is None:
+        return True
+    if sites is None:
+        sites = set(cs.changes().values_list("object_site_id", flat=True))
+    return sites <= scope
+
+
+def why_not(user, tenant, cs, kind=TECHNICAL, now=None) -> str:
+    """Why ``user`` may not give this set an approval of ``kind``, or "".
+    Whether each change is within their rights only the run tells
+    (:func:`approve`)."""
+    if not rbac.has_action(user, tenant, SLUG, VERB[kind]):
+        return ("You need the right to approve change sets." if kind == TECHNICAL else
+                "You need the right to give the business approval on change sets.")
+    if user.pk in workers_of(cs):
         return "You worked on this set, so somebody else must approve it."
+    if kind == BUSINESS and not _reaches(user, cs, VERB[kind]):
+        return "It changes something outside the sites you approve for."
+    now = standing(cs) if now is None else now
+    if not now.asks:
+        return ""
+    # Submitted before a rule asked for it.
+    if kind == BUSINESS and now.wants(kind) and rules_.missing(cs):
+        return "The people who made it have to fill in more first."
+    if not now.wants(kind):
+        return f"This set needs no {kind} approval."
+    if cs.approvals.filter(kind=kind, user=user, token=(cs.review or {}).get("token") or ""
+                           ).exists():
+        return "You approved it."
+    short = now.open(kind)
+    if short and not any(a.group is None or user.pk in _members(a.group) for a in short):
+        return f"Somebody from {' or '.join(a.group_name for a in short)} must approve it."
     return ""
 
 
@@ -103,15 +323,65 @@ def submit(tenant, user, change_set) -> ChangeSet:
     cs = _locked(change_set, [ChangeSetState.OPEN], "{name} is {state}.")
     if not cs.review or cs.review_revision != cs.revision or not cs.review.get("ok"):
         raise ValidationError("Review it first. Only a set that can be merged is submitted.")
+    now = standing(cs)
+    if now.later:
+        raise ValidationError("Review it first. The rules need to know what it changes.")
+    if not now.asks:
+        raise ValidationError(f"No rule asks for approval of {cs.name}. Merge it.")
+    if now.wants(BUSINESS):
+        empty = rules_.missing(cs)
+        if empty:
+            raise ValidationError({
+                rules_.FIELDS[f][0]: "Needed for the business approval." for f in empty})
+    cs.asked = now.as_json()
     cs.state = ChangeSetState.SUBMITTED
     cs.submitted_at, cs.submitted_by = timezone.now(), user
-    cs.save(update_fields=["state", "submitted_at", "submitted_by", "updated_at"])
+    cs.save(update_fields=["state", "submitted_at", "submitted_by", "asked", "updated_at"])
     note(cs, Kind.SUBMITTED, user)
     _tell(told_submitted, cs, user)
     return cs
 
 
-def approve(tenant, user, change_set, *, token, outer=None, **how) -> ChangeSet:
+def _waiting(change_set, revision, token):
+    """The set locked, still waiting for an approval, and still what the
+    approver looked at."""
+    from . import change_sets as engine
+
+    cs = _locked(change_set, [ChangeSetState.SUBMITTED, ChangeSetState.APPROVED],
+                 "{name} is {state}, not waiting for approval.")
+    if cs.state == ChangeSetState.APPROVED and standing(cs).met:
+        raise ValidationError(f"{cs.name} is approved, not waiting for approval.")
+    if cs.revision != revision:
+        raise engine.NotReviewed
+    old = cs.approvals.exclude(token=token)
+    if old.exists():
+        by = _names(old)
+        old.delete()
+        note(cs, Kind.WITHDRAWN, None, "Live data changed, so the set comes out differently "
+             f"from what {by} approved.")
+        _tell(told_submitted, cs, None)
+    return cs
+
+
+def _give(cs, user, kind, token, comment) -> ChangeSet:
+    ChangeSetApproval.objects.create(
+        change_set=cs, kind=kind, user=user, user_name=user.get_username(), token=token,
+        comment=comment)
+    note(cs, Kind.APPROVED if kind == TECHNICAL else Kind.APPROVED_BUSINESS, user, comment)
+    if kind == TECHNICAL:
+        cs.approved_at, cs.approved_by = timezone.now(), user
+        cs.approved_token = token
+        cs.save(update_fields=["approved_at", "approved_by", "approved_token", "updated_at"])
+    now = standing(cs)
+    # Approved with nothing asking for it any more: the rules went meanwhile.
+    if cs.state != ChangeSetState.APPROVED and now.met:
+        cs.state = ChangeSetState.APPROVED
+        cs.save(update_fields=["state", "updated_at"])
+        _tell(told_approved, cs, user)
+    return cs
+
+
+def approve(tenant, user, change_set, *, token, outer=None, comment="", **how) -> ChangeSet:
     """Run the set as the approver, and approve it when it comes out as the
     review they looked at."""
     from . import change_sets as engine
@@ -130,22 +400,46 @@ def approve(tenant, user, change_set, *, token, outer=None, **how) -> ChangeSet:
     if report["token"] != token:
         raise engine.NotReviewed
     with transaction.atomic():
-        cs = _locked(change_set, [ChangeSetState.SUBMITTED],
-                     "{name} is {state}, not waiting for approval.")
+        cs = _waiting(change_set, revision, report["token"])
         # Asked again under the lock: they may have changed it since.
         blocked = why_not(user, tenant, cs)
         if blocked:
             raise PermissionDenied(blocked)
-        if cs.revision != revision:
-            raise engine.NotReviewed
-        cs.state = ChangeSetState.APPROVED
-        cs.approved_at, cs.approved_by = timezone.now(), user
-        cs.approved_token = report["token"]
-        cs.save(update_fields=["state", "approved_at", "approved_by", "approved_token",
-                               "updated_at"])
-        note(cs, Kind.APPROVED, user)
-        _tell(told_approved, cs, user)
-    return cs
+        return _give(cs, user, TECHNICAL, report["token"], str(comment or "").strip()[:2000])
+
+
+@transaction.atomic
+def approve_business(tenant, user, change_set, *, token, plan, comment="") -> ChangeSet:
+    """The decision that it may go live, at the time it is planned for. Nothing
+    is run: ``token`` is the review they were shown and ``plan`` the mark of
+    its risk, time and texts (:func:`plan_mark`). The caller checked that they
+    see every change."""
+    from . import change_sets as engine
+
+    blocked = why_not(user, tenant, change_set, BUSINESS)
+    if blocked:
+        raise PermissionDenied(blocked)
+    cs = _waiting(change_set, change_set.revision, token)
+    blocked = why_not(user, tenant, cs, BUSINESS)
+    if blocked:
+        raise PermissionDenied(blocked)
+    review = cs.review or {}
+    if (cs.review_revision != cs.revision or not review.get("ok") or review.get("stale")
+            or review.get("token") != token or plan_mark(cs) != plan):
+        raise engine.NotReviewed
+    return _give(cs, user, BUSINESS, token, str(comment or "").strip()[:2000])
+
+
+def may_send_back(user, cs) -> bool:
+    """Whoever may give one of the two approvals, at this set's sites."""
+    from .change_set_access import fence
+
+    for kind, verb in VERB.items():
+        if rbac.has_action(user, cs.tenant, SLUG, verb) and (
+                fence(ChangeSet.objects.filter(pk=cs.pk), user, cs.tenant, verb).exists()
+                if kind == TECHNICAL else _reaches(user, cs, verb)):
+            return True
+    return False
 
 
 @transaction.atomic
@@ -153,7 +447,7 @@ def send_back(tenant, user, change_set, comment) -> ChangeSet:
     comment = str(comment or "").strip()
     if not comment:
         raise ValidationError({"comment": "Say what has to change."})
-    if not rbac.has_action(user, tenant, SLUG, "approve"):
+    if not may_send_back(user, change_set):
         raise PermissionDenied("You need the right to approve change sets.")
     cs = _locked(change_set, [ChangeSetState.SUBMITTED, ChangeSetState.APPROVED],
                  "{name} is {state}, not waiting for approval.")
@@ -189,24 +483,75 @@ def holders(tenant, slug: str, action: str):
         Q(pk__in=users) | Q(groups__in=groups)).filter(member_q(tenant)).distinct()
 
 
-def approvers(cs) -> list:
-    """Who can be this set's second person, as far as the grants tell: they
-    hold ``approve``, worked on nothing in it, and a grant limited to sites
-    reaches every change. With no such grant anywhere, the superusers."""
+def able(tenant, kind, group=None) -> set[int]:
+    """The people who can give an approval of ``kind`` in ``tenant``, by their
+    grants or as a superuser; of ``group`` only."""
     from django.contrib.auth import get_user_model
 
-    from .access import plan_scope
+    found = {u.pk for u in holders(tenant, SLUG, VERB[kind])}
+    found |= set(get_user_model().objects.filter(
+        is_active=True, is_superuser=True).values_list("pk", flat=True))
+    return found if group is None else found & _members(group)
 
-    people = get_user_model().objects.filter(is_active=True)
-    found = holders(cs.tenant, SLUG, "approve")
+
+def approvers(cs, kind=TECHNICAL, now=None) -> list:
+    """Who can give this set an approval of ``kind``, as far as the grants
+    tell: they hold the right, worked on nothing in it, a grant limited to
+    sites reaches every change, and where it asks for a group they are in it.
+    With nobody who holds it, the superusers."""
+    from django.contrib.auth import get_user_model
+
+    now = standing(cs) if now is None else now
+    worked = workers_of(cs)
     sites = set(cs.changes().values_list("object_site_id", flat=True))
+    wanted = [a.group for a in now.asks if a.kind == kind]
+    of = (set().union(*(_members(g) for g in wanted))
+          if wanted and None not in wanted else None)
 
-    def reaches(user):
-        scope = plan_scope(user, cs.tenant, "approve", SLUG)
-        return scope is None or sites <= scope
+    def fits(user):
+        return user.pk not in worked and (of is None or user.pk in of)
 
-    out = [u for u in found if not why_not(u, cs.tenant, cs) and reaches(u)]
-    return out or [u for u in people.filter(is_superuser=True) if not why_not(u, cs.tenant, cs)]
+    out = [u for u in holders(cs.tenant, SLUG, VERB[kind])
+           if fits(u) and _reaches(u, cs, VERB[kind], sites)]
+    return out or [u for u in get_user_model().objects.filter(
+        is_active=True, is_superuser=True) if fits(u)]
+
+
+def short_of(cs, now) -> list[str]:
+    """Per ask of ``now``, why nobody is left to meet it, or ""."""
+    out = []
+    pools = {kind: approvers(cs, kind, now) for kind in {a.kind for a in now.asks}}
+    for ask, given in zip(now.asks, now.given, strict=True):
+        left = ask.people - len(given)
+        had = {r.user_id for r in given}
+        of = None if ask.group is None else _members(ask.group)
+        n = len([u for u in pools[ask.kind]
+                 if u.pk not in had and (of is None or u.pk in of)])
+        who = f"in {ask.group_name}" if ask.group_name else "who didn't work on it"
+        out.append("" if left <= 0 or n >= left else
+                   f"Nobody {who} can approve it." if not n else
+                   f"Only {n} more {'person' if n == 1 else 'people'} {who} can approve it.")
+    return out
+
+
+def everybody(cs) -> list:
+    """Who could have approved a set: of each kind it asks for."""
+    kinds = {a["kind"] for a in cs.asked or []} or {TECHNICAL}
+    return list({u.pk: u for kind in kinds for u in approvers(cs, kind)}.values())
+
+
+def waiting_for(user, tenant, sets) -> list:
+    """Of ``sets``, those that wait for an approval ``user`` can give."""
+    kinds = [k for k, verb in VERB.items() if rbac.has_action(user, tenant, SLUG, verb)]
+    if not kinds:
+        return []
+    rules = rules_.rules_of(tenant)
+    out = []
+    for cs in sets.filter(state__in=[ChangeSetState.SUBMITTED, ChangeSetState.APPROVED]):
+        now = standing(cs, rules=rules)
+        if any(now.open(k) and not why_not(user, tenant, cs, k, now) for k in kinds):
+            out.append(cs)
+    return out
 
 
 def workers(cs, *more) -> list:
@@ -234,18 +579,33 @@ def _load(set_id, actor_id):
     return cs, actor, actor.get_username() if actor else "Somebody"
 
 
-def told_submitted(set_id, actor_id) -> None:
+def told_submitted(set_id, actor_id, only=None) -> None:
+    """Everybody whose approval it waits for, of one kind with ``only``."""
     cs, actor, who = _load(set_id, actor_id)
     if cs is None or cs.state != ChangeSetState.SUBMITTED:
         return
-    _send(approvers(cs), cs, actor, "change_set_submitted",
-          f"Waits for your approval: {cs.name}", f"{who} submitted it. {_size(cs)}")
+    now = standing(cs)
+    had = {(r.kind, r.user_id) for r in cs.approvals.all()}
+    seen: set = set()
+    for kind in (TECHNICAL, BUSINESS):
+        if only not in (None, kind) or not (now.open(kind) or not now.asks and kind == TECHNICAL):
+            continue
+        people = [u for u in approvers(cs, kind, now)
+                  if u.pk not in seen and (kind, u.pk) not in had]
+        seen |= {u.pk for u in people}
+        body = (f"{who} submitted it. " if actor else "") + _size(cs)
+        if kind == BUSINESS:
+            risk = f"{ChangeSetRisk(cs.risk).label} risk. " if cs.risk else ""
+            body = f"{who} asks whether it may go live. " * bool(actor) + risk + _size(cs)
+        _send(people, cs, actor, "change_set_submitted",
+              f"Waits for your approval: {cs.name}", body)
 
 
 def told_approved(set_id, actor_id) -> None:
     cs, actor, who = _load(set_id, actor_id)
     if cs is None or cs.state != ChangeSetState.APPROVED:
         return
+    who = _names(cs.approvals.all()) or who
     _send(workers(cs, cs.submitted_by_id), cs, actor, "change_set_approved",
           f"Approved: {cs.name}", f"{who} approved it. It can be merged.")
 
@@ -260,7 +620,7 @@ def told_sent_back(set_id, actor_id, comment, submitter=None) -> None:
 def told_unapproved(set_id, actor_id) -> None:
     cs, actor, who = _load(set_id, actor_id)
     if cs is not None and cs.state == ChangeSetState.MERGED:
-        _send(approvers(cs), cs, actor, "change_set_unapproved",
+        _send(everybody(cs), cs, actor, "change_set_unapproved",
               f"Merged without approval: {cs.name}", f"{who}: {cs.merge_reason}")
 
 
@@ -275,7 +635,16 @@ def told_past_rule(set_id, actor_id, rules, reason, unapproved="") -> None:
         title = f"Merged without approval and past a rule: {cs.name}"
         if unapproved != reason:
             body += f"\nWithout approval: {unapproved}"
-    _send(approvers(cs), cs, actor, "change_set_past_rule", title, body)
+    _send(everybody(cs) if unapproved else approvers(cs), cs, actor, "change_set_past_rule",
+          title, body)
+
+
+def told_outside(set_id, actor_id, reason) -> None:
+    """It went live at another time than was approved."""
+    cs, actor, who = _load(set_id, actor_id)
+    if cs is not None and cs.state == ChangeSetState.MERGED:
+        _send(everybody(cs), cs, actor, "change_set_outside",
+              f"Merged outside the planned time: {cs.name}", f"{who}: {reason}")
 
 
 def _size(cs) -> str:
@@ -323,7 +692,7 @@ def tell_quiet(now=None) -> int:
         people = {u.pk: u for u in workers(cs)}
         body = f"Nothing happened to it for {QUIET_DAYS} days. Merge it, or close it."
         if cs.state == ChangeSetState.SUBMITTED:
-            people |= {u.pk: u for u in approvers(cs)}
+            people |= {u.pk: u for u in everybody(cs)}
             body = f"It has been waiting for approval for {QUIET_DAYS} days."
         try:
             _send(list(people.values()), cs, None, "change_set_quiet",

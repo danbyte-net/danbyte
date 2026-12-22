@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type {
+  ApprovalKind,
   BackgroundRun,
   ChangeSet,
   ChangeSetChange,
@@ -40,6 +41,14 @@ import {
   roundWords,
 } from "@/components/change-sets/undo"
 import type { Settle } from "@/components/change-sets/undo"
+import {
+  ApprovalsTable,
+  ChangeSetOverview,
+  DecideDialog,
+  GatedButton,
+  hasPlan,
+  usePlannedTime,
+} from "@/components/change-sets/approvals"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -254,77 +263,19 @@ function TakeOut({
   )
 }
 
-/** Approve, or why this person can't be the one. */
-function ApproveButton({
-  blocked,
-  pending,
-  onClick,
-}: {
-  blocked: string
-  pending: boolean
-  onClick: () => void
-}) {
-  const button = (
-    <Button size="sm" disabled={!!blocked || pending} onClick={onClick}>
-      {pending ? "Approving…" : "Approve"}
-    </Button>
-  )
-  if (!blocked) return button
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-flex">
-          {button}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{blocked}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** Merge, or why a compliance rule stops it. */
-function MergeButton({
-  label,
-  blocked,
-  onClick,
-}: {
-  label: string
-  blocked: boolean
-  onClick: () => void
-}) {
-  if (!blocked)
-    return (
-      <Button size="sm" onClick={onClick}>
-        {label}
-      </Button>
-    )
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-flex">
-          <Button size="sm" disabled>
-            {label}
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        A rule that blocks merging would newly fail
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
 const STEP: Record<
   ChangeSetEvent["kind"],
   "info" | "success" | "warning" | "destructive" | "secondary"
 > = {
   submitted: "info",
   approved: "success",
+  approved_business: "success",
   sent_back: "warning",
   withdrawn: "warning",
   merged: "success",
   merged_unapproved: "destructive",
   past_rule: "destructive",
+  outside_window: "warning",
   closed: "secondary",
   reopened: "secondary",
   undone: "secondary",
@@ -388,20 +339,42 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const working = useWorkingSet()
   const { canDo } = useMe()
   const search = Route.useSearch()
-  const [tab, setTab] = useUrlTab<"changes" | "steps" | "history">("changes")
+  // Somebody decides on the whole of it, or it says more than its name.
+  const overview = data.approval.business || hasPlan(set)
+  const [tab, setTab] = useUrlTab<"overview" | "changes" | "steps" | "history">(
+    overview && !search.change ? "overview" : "changes",
+    "tab",
+    overview
+      ? ["overview", "changes", "steps", "history"]
+      : ["changes", "steps", "history"]
+  )
   const [show, setShow] = useState<Show>("all")
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState<
-    "merge" | "close" | "send-back" | "unapproved" | "past-rule" | null
+    | "merge"
+    | "close"
+    | "send-back"
+    | "unapproved"
+    | "past-rule"
+    | "outside"
+    | "decide"
+    | "submit"
+    | null
   >(null)
   // Still worked on: it takes changes, whether or not somebody approved it.
   const open = isLive(set.state)
   // Holding changes this person can't see, a set is theirs to read only.
   const may = canDo("changeset", "change") && !data.hidden
   const { changes, review, approval, events } = data
-  // The second person: asked for, and is it the reader?
-  const waits = approval.required && set.state !== "approved"
-  const approves = canDo("changeset", "approve") && !data.hidden
+  // Approval: asked for, and is it the reader's to give?
+  const waits = approval.required && !(set.state === "approved" && approval.met)
+  const lacks = (kind: ApprovalKind) =>
+    approval.asks.some((a) => a.kind === kind && a.given.length < a.people)
+  const approves =
+    canDo("changeset", "approve") &&
+    !data.hidden &&
+    (lacks("technical") || !approval.required)
+  const decides = canDo("changeset", "approve_business") && lacks("business")
   const merges = canDo("changeset", "merge") && !data.hidden
   const rules = review?.rules
   // A compliance rule set to block: only a reason and its own right get past.
@@ -418,6 +391,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const plain = round ? round.title.slice(0, -1) : `Merge ${set.name}`
   const lastRound = events.find((e) => e.round)
   const problems = changes.filter(isProblem)
+  const planned = usePlannedTime(set)
+  const approvers = approval.asks.flatMap((a) => a.given.map((g) => g.by))
+  const approvedBy =
+    [...new Set(approvers)].join(", ") || set.approved_by_username
 
   const put = (fresh: ChangeSetChanges) => {
     qc.setQueryData(["change-set", set.id, "changes"], fresh)
@@ -470,7 +447,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   })
   const step = useMutation({
     mutationFn: (v: {
-      path: "submit" | "approve" | "send-back"
+      path: "submit" | "approve" | "approve-business" | "send-back"
       body?: unknown
     }) =>
       post<ChangeSet | { run: BackgroundRun }>(v.path, {
@@ -485,6 +462,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         {
           submit: "Submitted for approval",
           approve: "Approved",
+          "approve-business": "Approved",
           "send-back": "Sent back",
         }[v.path]
       )
@@ -497,7 +475,11 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const busy = round?.busy ?? "Merging"
   const [merged, setMerged] = useState(`${busy}…`)
   const merging = useMutation({
-    mutationFn: async (why: { reason?: string; past_rule?: string }) => {
+    mutationFn: async (why: {
+      reason?: string
+      past_rule?: string
+      outside_window?: string
+    }) => {
       const out = await post<ChangeSet | { run: BackgroundRun }>("merge", {
         token: review?.token,
         background: true,
@@ -699,13 +681,17 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             <Button
               size="sm"
               disabled={step.isPending}
-              onClick={() => step.mutate({ path: "submit" })}
+              onClick={() =>
+                approval.missing.length
+                  ? setAsking("submit")
+                  : step.mutate({ path: "submit" })
+              }
             >
               {step.isPending ? "Submitting…" : "Submit for approval"}
             </Button>
           )}
           {(set.state === "submitted" || set.state === "approved") &&
-            approves && (
+            approval.may_send_back && (
               <Button
                 variant="outline"
                 size="sm"
@@ -714,8 +700,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                 Send back
               </Button>
             )}
-          {set.state === "submitted" && approves && (
-            <ApproveButton
+          {waits && set.state !== "open" && open && approves && (
+            <GatedButton
+              label={decides ? "Approve technical part" : "Approve"}
+              busy="Approving…"
               blocked={
                 approval.blocked ||
                 (review ? "" : "It has to be reviewed again first.")
@@ -732,14 +720,28 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               }
             />
           )}
-          {open && merges && !waits && review?.ok && !going && (
-            <MergeButton
-              label={round?.verb ?? "Merge"}
-              blocked={stopped}
-              onClick={() => setAsking("merge")}
+          {waits && set.state !== "open" && open && decides && (
+            <GatedButton
+              label={approves ? "Approve for the business" : "Approve"}
+              blocked={
+                approval.business_blocked ||
+                (review && !review.stale
+                  ? ""
+                  : "It has to be reviewed again first.")
+              }
+              onClick={() => setAsking("decide")}
             />
           )}
-          {!live && may && !set.origin && (
+          {open && merges && !waits && review?.ok && !going && (
+            <GatedButton
+              label={round?.verb ?? "Merge"}
+              blocked={
+                stopped ? "A rule that blocks merging would newly fail" : ""
+              }
+              onClick={() => setAsking(approval.outside ? "outside" : "merge")}
+            />
+          )}
+          {!live && may && (!set.origin || approval.business) && (
             <Button
               variant="outline"
               size="sm"
@@ -770,20 +772,30 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         </>
       }
       more={
-        open &&
-        merges &&
-        review?.ok &&
-        (mayPast ? (
-          <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
-            {waits
-              ? `${round?.verb ?? "Merge"} without approval, past the rule…`
-              : `${round?.verb ?? "Merge"} past the rule…`}
+        <>
+          {open && merges && review?.ok && mayPast && (
+            <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
+              {waits
+                ? `${round?.verb ?? "Merge"} without approval, past the rule…`
+                : `${round?.verb ?? "Merge"} past the rule…`}
+            </DropdownMenuItem>
+          )}
+          {open &&
+            merges &&
+            review?.ok &&
+            waits &&
+            !stopped &&
+            canDo("changeset", "merge_unapproved") && (
+              <DropdownMenuItem onSelect={() => setAsking("unapproved")}>
+                {round?.verb ?? "Merge"} without approval…
+              </DropdownMenuItem>
+            )}
+          <DropdownMenuItem asChild>
+            <a href={`/api/change-sets/${set.id}/report/`} download>
+              Report (PDF)
+            </a>
           </DropdownMenuItem>
-        ) : waits && !stopped && canDo("changeset", "merge_unapproved") ? (
-          <DropdownMenuItem onSelect={() => setAsking("unapproved")}>
-            {round?.verb ?? "Merge"} without approval…
-          </DropdownMenuItem>
-        ) : undefined)
+        </>
       }
       hero={
         <DetailHero
@@ -806,8 +818,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                 </>
               ) : live && set.merged_at ? (
                 <>
-                  {set.approved_by_username &&
-                    `Approved by ${set.approved_by_username} · `}
+                  {approvedBy && `Approved by ${approvedBy} · `}
                   {set.origin ? "Done" : "Merged"} by{" "}
                   {set.merged_by_username ?? "somebody"}{" "}
                   <TimeCell iso={set.merged_at} />
@@ -817,7 +828,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               )}
               {open && set.approved_at ? (
                 <>
-                  {` · Approved by ${set.approved_by_username ?? "somebody"} `}
+                  {` · Approved by ${approvedBy || "somebody"} `}
                   <TimeCell iso={set.approved_at} />
                 </>
               ) : (
@@ -840,6 +851,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         />
       }
       tabs={[
+        ...(overview ? [{ value: "overview", label: "Overview" }] : []),
         { value: "changes", label: "Changes", count: total },
         ...(events.length
           ? [{ value: "steps", label: "Steps", count: events.length }]
@@ -849,8 +861,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       tab={tab}
       onTabChange={setTab}
     >
+      {overview && (
+        <DetailTab value="overview">
+          <LastWord set={set} event={events.at(0)} />
+          <ChangeSetOverview set={set} data={data} />
+        </DetailTab>
+      )}
       <DetailTab value="changes">
-        <LastWord set={set} event={events.at(0)} />
+        {!overview && <LastWord set={set} event={events.at(0)} />}
+        {!overview && approval.asks.length > 0 && (
+          <div className="mb-4">
+            <ApprovalsTable asks={approval.asks} state={set.state} />
+          </div>
+        )}
         <UndoWord set={set} changes={changes} />
         {total === 0 ? (
           <EmptyState title="No changes yet.">
@@ -872,8 +895,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               )}
               {data.hidden > 0 && (
                 <span className="text-[13px] text-muted-foreground">
-                  {data.hidden} more you can’t see, so you can’t review or merge
-                  this set.
+                  {data.hidden} more you can’t see, so you can’t review, approve
+                  or merge this set.
+                </span>
+              )}
+              {open && approval.later && (
+                <span className="text-[13px] text-muted-foreground">
+                  Review it to see which approvals it needs.
                 </span>
               )}
               {review?.errors.map((e) => (
@@ -916,7 +944,53 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       <DetailTab value="history">
         <ChangeLogPanel objectType="planning.changeset" objectId={set.id} />
       </DetailTab>
-      {editing && <ChangeSetDialog set={set} onOpenChange={setEditing} />}
+      {editing && (
+        <ChangeSetDialog
+          set={set}
+          plan={overview || approval.required}
+          onOpenChange={setEditing}
+        />
+      )}
+      {asking === "submit" && (
+        <ChangeSetDialog
+          set={set}
+          plan
+          needed={approval.missing}
+          then={{
+            label: "Submit for approval",
+            pending: "Submitting…",
+            // A refusal is told by the step itself.
+            run: () => step.mutateAsync({ path: "submit" }).catch(() => null),
+          }}
+          onOpenChange={(o) => !o && setAsking(null)}
+        />
+      )}
+      {asking === "decide" && (
+        <DecideDialog
+          set={set}
+          data={data}
+          pending={step.isPending}
+          onConfirm={(comment) =>
+            step.mutate({
+              path: "approve-business",
+              body: { token: review?.token, plan: approval.plan, comment },
+            })
+          }
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === "outside" && (
+        <ReasonDialog
+          title={`${plain} outside the planned time`}
+          label="Reason"
+          note={`It is approved for ${planned}. Everybody who can approve is told.`}
+          confirmLabel={`${round?.verb ?? "Merge"} now`}
+          pendingLabel={merged}
+          pending={merging.isPending}
+          onConfirm={(outside_window) => merging.mutate({ outside_window })}
+          onClose={() => setAsking(null)}
+        />
+      )}
       <ConfirmDialog
         open={asking === "merge"}
         onOpenChange={(o) => !o && setAsking(null)}
@@ -977,6 +1051,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             merging.mutate({
               past_rule: why,
               reason: waits ? why : undefined,
+              outside_window: approval.outside ? why : undefined,
             })
           }
           onClose={() => setAsking(null)}
