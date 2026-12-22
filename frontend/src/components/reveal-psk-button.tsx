@@ -26,18 +26,22 @@ export function RevealPskButton({
   id,
   endpoint = "/api/wireless-lans",
   label = "Pre-shared key",
+  field = "psk",
 }: {
   id: string
   endpoint?: string
   label?: string
+  /** Which key: the action is `reveal-<field>/` and answers `{<field>}`. */
+  field?: "psk" | "ppk"
 }) {
   const [value, setValue] = useState<string | null>(null)
   const reveal = useMutation({
     mutationFn: () =>
-      api<{ psk: string }>(`${endpoint}/${id}/reveal-psk/`, {
-        method: "POST",
-      }),
-    onSuccess: (r) => setValue(r.psk),
+      api<Partial<Record<"psk" | "ppk", string>>>(
+        `${endpoint}/${id}/reveal-${field}/`,
+        { method: "POST" }
+      ),
+    onSuccess: (r) => setValue(r[field] ?? ""),
     onError: (e) => apiErrorToast(e, "Couldn't reveal the key"),
   })
   return (
