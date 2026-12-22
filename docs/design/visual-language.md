@@ -596,10 +596,28 @@ Every object detail page follows one tab convention (source of truth:
 - After Overview come the related-object tabs (with a count where the API
   provides one), then always **Journal** and **Change log** as the last two, in
   that order.
-- On a narrow window the tab strip wraps onto more rows instead of scrolling,
-  so Journal and Change log never sit out of sight past its edge. The header's
-  actions do the same beside the breadcrumb, moving under it when less than
-  18rem is left.
+- A page with a handful of tabs lists them all, and on a narrow window the strip
+  wraps onto more rows instead of scrolling, so Journal and Change log never
+  sit out of sight past its edge. The header's actions do the same beside the
+  breadcrumb, moving under it when less than 18rem is left.
+- A page whose tabs take more than one row at 1440 px with the sidebar open puts
+  them in **groups**: give the tabs a `group` and `DetailShell` draws
+  `GroupedTabs` (`frontend/src/components/grouped-tabs.tsx`), one row at every
+  width. Never build a second tab menu.
+    - Keep the two or three tabs people open most without a group, right after
+      Overview. A group is a subject (*Monitoring*, *Space*), not a leftover.
+    - `RECORDS` is the last group, on every grouped page: Contacts, Documents,
+      Planning, Journal, Change log.
+    - A tab doesn't repeat its group's name (*Monitoring* holds *Checks*). The
+      one exception is a group named after its main tab, like *Components*:
+      then its count stands on the button.
+    - Renaming a tab never changes its `value`: links and pins carry it.
+    - A mark on a tab (the drift dot) goes in `marker`, not in the label, so a
+      closed group can show it.
+    - One pin, one meaning: on a grouped bar the pin keeps a tab on the bar and
+      the house marks the tab the page opens on.
+    - The menus open on hover, but nothing is behind hover only: a click, a tap
+      and the keyboard reach every tab.
 
 Never render Change log (`ChangeLogPanel`) or Journal (`JournalPanel`) - or a
 wall of attribute fields - inline in the header. Attributes go in the Overview

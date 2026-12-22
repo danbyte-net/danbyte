@@ -374,6 +374,13 @@ def me_prefs(request):
                 body["sidebar"] = clean_layout(body["sidebar"])
             except ValueError as e:
                 return JsonResponse({"error": str(e)}, status=400)
+        if body.get("tab_pins") is not None:
+            from .tab_pins import clean_tab_pins
+
+            try:
+                body["tab_pins"] = clean_tab_pins(body["tab_pins"])
+            except ValueError as e:
+                return JsonResponse({"error": str(e)}, status=400)
         for k, v in body.items():
             user_prefs.set_user(request.user, k, v)
 

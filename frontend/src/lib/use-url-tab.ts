@@ -35,9 +35,15 @@ export function writeStoredDefault(
  * name (so `?tab=` and `?sub=` pin independently). Null when no route matched
  * (e.g. the unit-test mock), which disables the preference entirely. */
 function usePageKey(tabKey: string): string | null {
-  const matches = useMatches() as Array<{ routeId?: string }> | undefined
-  const routeId = matches?.[matches.length - 1]?.routeId
+  const routeId = usePagePattern()
   return routeId ? `${routeId}:${tabKey}` : null
+}
+
+/** The route pattern of the current page (`/devices/$id`): what a preference
+ * for every page of this kind is stored under. */
+export function usePagePattern(): string | null {
+  const matches = useMatches() as Array<{ routeId?: string }> | undefined
+  return matches?.[matches.length - 1]?.routeId ?? null
 }
 
 /**

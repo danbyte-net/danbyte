@@ -142,6 +142,7 @@ nav = [
     { "The dashboard"     = "features/dashboard.md" },
     { "Saved views & filters" = "features/saved-views.md" },
     { "Table columns"     = "features/table-preferences.md" },
+    { "Tabs on detail pages" = "features/detail-tabs.md" },
     { "Exporting tables"  = "features/exporting-tables.md" },
     { "Import & export"   = "features/import-export.md" },
     { "Printing labels"   = "features/label-templates.md" },

@@ -6,12 +6,19 @@ import {
   useSearch,
   type LinkProps,
 } from "@tanstack/react-router"
-import { CalendarClock, ChevronLeft, ChevronRight, Pin } from "lucide-react"
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  House,
+  Pin,
+} from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { GroupedTabs } from "@/components/grouped-tabs"
 import { useDetailIO } from "@/components/detail-actions"
 import { ExportMenu, MoreMenu } from "@/components/action-ribbon"
 import {
@@ -71,10 +78,14 @@ import {
 
 export interface DetailTabItem {
   value: string
-  /** Node, not string: a tab may carry a marker (e.g. a drift dot) beside its
-   * name without every caller reaching into SegmentedTabs. */
   label: React.ReactNode
   count?: number
+  /** A small mark after the label (a drift dot). */
+  marker?: ReactNode
+  /** The group whose menu holds this tab (#586), for a page with more tabs
+   * than fit a row. Tabs that name none stay on the bar. A page where no tab
+   * names a group has the plain strip. */
+  group?: string
 }
 
 /** Route-derived planned-change pill: every object detail page announces open
@@ -105,10 +116,15 @@ export function withPlanningTab(
   count: number | undefined
 ): DetailTabItem[] {
   if (tabs.some((t) => t.value === PLANNING_TAB)) return tabs
-  const item: DetailTabItem = { value: PLANNING_TAB, label: "Planning", count }
   const at = tabs.findIndex(
     (t) => t.value === "journal" || t.value === "history"
   )
+  const item: DetailTabItem = {
+    value: PLANNING_TAB,
+    label: "Planning",
+    count,
+    ...(tabs[at]?.group ? { group: tabs[at].group } : {}),
+  }
   return at === -1
     ? [...tabs, item]
     : [...tabs.slice(0, at), item, ...tabs.slice(at)]
@@ -218,6 +234,7 @@ export function DetailShell({
   const io = useDetailIO()
   const plan = usePlanFromObject()
   const planning = useObjectPlanning(tabs, tab, onTabChange)
+  const grouped = planning.tabs.some((t) => t.group)
   // The route says what the page is about, the same way its edit page does;
   // `presence` is for a page the route table doesn't know.
   const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -301,19 +318,28 @@ export function DetailShell({
         onValueChange={planning.onTabChange}
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
       >
-        {/* The tabs wrap rather than scroll, so a narrow window still shows
-            Journal and Change log instead of hiding them past the edge. */}
+        {/* Grouped tabs stay on one row. Plain ones wrap rather than scroll,
+            so a narrow window still shows Journal and Change log instead of
+            hiding them past the edge. */}
         <div className="flex min-h-10 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4 py-1 lg:px-6">
-          <SegmentedTabs
-            value={planning.tab}
-            onValueChange={planning.onTabChange}
-            items={planning.tabs}
-            wrap
-          />
+          {grouped ? (
+            <GroupedTabs
+              value={planning.tab}
+              onValueChange={planning.onTabChange}
+              items={planning.tabs}
+            />
+          ) : (
+            <SegmentedTabs
+              value={planning.tab}
+              onValueChange={planning.onTabChange}
+              items={planning.tabs}
+              wrap
+            />
+          )}
           {/* Planning is the shell's tab, outside a page's own allow-list,
               so it can't be a page's pinned default. */}
           {planning.tab !== PLANNING_TAB && (
-            <DefaultTabPin current={planning.tab} />
+            <DefaultTabPin current={planning.tab} grouped={grouped} />
           )}
         </div>
         {children}
@@ -509,9 +535,18 @@ export function DetailStat({
 /** Pin/unpin the current tab as the default starting tab for this page type
  * (#5). Stored per-user in localStorage keyed by the route pattern, and read by
  * `useUrlTab` when a page is opened without an explicit `?tab=`. */
-function DefaultTabPin({ current }: { current: string }) {
+function DefaultTabPin({
+  current,
+  grouped,
+}: {
+  current: string
+  /** On a grouped bar a pin keeps a tab on the bar, so the tab a page opens
+   * on is marked with a house there. */
+  grouped: boolean
+}) {
   const { pinned, setPinned } = useDefaultTabPref()
   const isPinned = pinned === current
+  const Icon = grouped ? House : Pin
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -523,18 +558,22 @@ function DefaultTabPin({ current }: { current: string }) {
             isPinned ? "text-foreground" : "text-muted-foreground/60"
           )}
           aria-label={
-            isPinned ? "Unpin this default tab" : "Make this the default tab"
+            isPinned && !grouped
+              ? "Unpin this default tab"
+              : "Make this the default tab"
           }
           aria-pressed={isPinned}
           onClick={() => setPinned(isPinned ? null : current)}
         >
-          <Pin className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
+          <Icon className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent variant="panel">
-        {isPinned
-          ? "This tab opens by default - click to unpin"
-          : "Open this tab by default on this kind of page"}
+        {!isPinned
+          ? "Open this tab by default on this kind of page"
+          : grouped
+            ? "This tab opens by default"
+            : "This tab opens by default - click to unpin"}
       </TooltipContent>
     </Tooltip>
   )
