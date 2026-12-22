@@ -15,6 +15,7 @@ import { FormCheckbox } from "@/components/forms/checkbox"
 import { FormRow } from "@/components/forms/row"
 import { FormSelect } from "@/components/forms/select"
 import { FormText } from "@/components/forms/text"
+import { WRITE_MODES, allows } from "@/components/write-mode"
 
 const PARAM_TYPES: { value: ScriptParamType; label: string }[] = [
   { value: "string", label: "Text" },
@@ -103,12 +104,15 @@ export function ScriptSettingsPanel({
       <FormRow cols={3}>
         <FormSelect
           label="API access"
-          info="A read-only run cannot create, change or delete anything, whatever the script's code says."
+          info="Propose only: what a run changes goes into a change set for a person to review and merge. Read only: every change is refused."
           value={scope}
           onChange={(v) => setScope((v ?? "full") as Script["token_scope"])}
           options={[
-            ...(mayWiden ? [{ value: "full", label: "Read and write" }] : []),
-            { value: "read", label: "Read only" },
+            ...WRITE_MODES.filter(
+              (m) =>
+                (mayWiden || allows(script.token_scope, m.value)) &&
+                !(m.value === "propose" && script.trusted)
+            ).map(({ value, label }) => ({ value, label })),
           ]}
           disabled={!canEdit}
         />

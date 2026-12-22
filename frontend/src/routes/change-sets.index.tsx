@@ -50,7 +50,7 @@ export function ChangeSetsPage() {
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return (query.data?.results ?? []).filter((r) =>
-      `${r.name} ${r.description} ${r.created_by_username ?? ""}`
+      `${r.name} ${r.description} ${r.created_by_username ?? ""} ${r.proposer?.name ?? ""}`
         .toLowerCase()
         .includes(needle)
     )

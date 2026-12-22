@@ -34,7 +34,7 @@ def forwards(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("auth_api", "0074_change_set_verbs"),
+        ("auth_api", "0075_propose_only"),
     ]
 
     operations = [

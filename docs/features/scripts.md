@@ -88,15 +88,17 @@ the change log under that name.
 
 Two settings shape it:
 
-- **API access** - read and write, or read only. A read-only run cannot
-  create, change or delete anything, whatever the code says.
+- **API access** - write live, propose only, or read only. What a
+  [propose-only](change-sets.md#propose-only) run changes goes into a change set
+  of its own, linked on the run's page, for a person to review and merge. A
+  read-only run cannot create, change or delete anything, whatever the code says.
+  The tenant can allow scripts less than you pick here.
 - **Runs as** - the person who clicks Run, or the script's owner. Choose
   the owner when you share a script and want it to see the same data for
   everyone. Because that lends the owner's identity to the code, only the
   owner or someone with `trust` can choose it, and only they can change
   what such a script executes: its source, its parameters and its schedule
-  parameters, and only they can widen its API access from read only to
-  read and write. Anyone with `change` can still switch it back to the
+  parameters, and only they can widen its API access. Anyone with `change` can still switch it back to the
   caller, or to read only.
 
 A run is stopped when it exceeds its **timeout** (five minutes by default,

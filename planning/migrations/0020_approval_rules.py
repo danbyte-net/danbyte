@@ -9,8 +9,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0079_change_set_fields'),
-        ('planning', '0018_undo_rounds'),
+        ('core', '0080_change_set_fields'),
+        ('planning', '0019_proposer'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -10,7 +10,7 @@ Frames, matching the terminal's short-tag style
 
     client → {"t": "ask", "text": …, "conversation": id?}
              {"t": "ping"}
-    server → {"t": "ready", "model": …, "writes": bool}
+    server → {"t": "ready", "model": …, "writes": bool, "mode": str}
              {"t": "start", "conversation": id, "title": …}
              {"t": "delta", "d": "…"}            text as it arrives
              {"t": "tool", "name", "args", "rows", "error"}
@@ -55,12 +55,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=CLOSE_DISABLED)
             return
         self.tenant_id = ready["tenant_id"]
-        self.writes = ready["writes"]
-        await self.send_json({"t": "ready", "model": ready["model"], "writes": ready["writes"]})
+        await self.send_json({"t": "ready", "model": ready["model"], "mode": ready["mode"],
+                              "writes": ready["mode"] != "read"})
 
     @database_sync_to_async
     def _prepare(self) -> dict:
         """Tenant, toggle and model connection, resolved once per socket."""
+        from agents.views import agent_mode
         from core.models import DeploymentSettings
         from integrations.toggles import integration_enabled
 
@@ -78,7 +79,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return {
             "tenant_id": str(tenant.id),
             "model": conn.describe(),
-            "writes": integration_enabled(tenant, "ai_writes"),
+            "mode": agent_mode(tenant),
         }
 
     def _active_tenant(self):
@@ -113,11 +114,11 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return
         self._busy = True
         try:
-            # While the page works in a change set nothing may be written live,
-            # and the assistant's tools can't write into one.
+            # While the page works in a change set nothing may be written live:
+            # the assistant adds to that set.
             await self._answer(question, content.get("conversation"),
                                content.get("context"),
-                               writes=self.writes and not content.get("change_set"))
+                               into=str(content.get("change_set") or "")[:40] or None)
         except Exception as exc:  # noqa: BLE001 - never drop the socket on one bad turn
             logger.exception("assistant turn failed")
             await self.send_json({"t": "error", "m": _readable(exc)})
@@ -125,7 +126,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             self._busy = False
 
     async def _answer(self, question: str, conversation_id, context=None, *,
-                      writes: bool = False) -> None:
+                      into: str | None = None) -> None:
         setup = await self._begin(question, conversation_id)
         if setup.get("error"):
             await self.send_json({"t": "error", "m": setup["error"]})
@@ -133,7 +134,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"t": "start", "conversation": setup["conversation"],
                               "title": setup["title"]})
 
-        frames = await self._run(setup["conversation"], question, context, writes)
+        frames = await self._run(setup["conversation"], question, context, into)
         final = None
         for frame in frames:
             if frame["t"] == "final":
@@ -168,7 +169,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def _run(self, conversation_id: str, question: str, context=None,
-             writes: bool = False) -> list[dict]:
+             into: str | None = None) -> list[dict]:
         """The whole turn, in one worker thread.
 
         The model call and the tool calls are both blocking, and every tool
@@ -176,6 +177,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         rather than streamed straight out. Text still arrives in pieces from
         the client's point of view because a turn sends many frames.
         """
+        from agents.views import agent_mode
         from core.models import DeploymentSettings, Tenant
 
         from . import loop, providers
@@ -183,7 +185,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         tenant = Tenant.objects.get(pk=self.tenant_id)
         conversation = Conversation.objects.get(pk=conversation_id, user=self.user)
         conn = providers.connection_from(DeploymentSettings.load())
-        ctx = loop.context_for(self.user, tenant, writes=writes)
+        ctx = loop.context_for(self.user, tenant, mode=agent_mode(tenant),
+                               conversation=conversation, into=into)
         history = _history(conversation, conn.provider)
         out: list[dict] = []
         try:

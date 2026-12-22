@@ -34,7 +34,7 @@ ADMIN_DEPLOY_VERBS: tuple[str, ...] = ("deploy",)
 # grant that names change sets (object_types.NAMED_ONLY_VERBS).
 MERGE_VERBS: tuple[str, ...] = ("merge",)
 APPROVE_VERBS: tuple[str, ...] = ("approve",)
-# The business approval, in 0075: administrators have it until they give it to
+# The business approval, in 0076: administrators have it until they give it to
 # the people who decide when things go live.
 BUSINESS_VERBS: tuple[str, ...] = ("approve_business",)
 

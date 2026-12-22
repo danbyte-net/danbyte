@@ -80,6 +80,9 @@ class TenantSettingsSerializer(serializers.ModelSerializer):
             # and what one must say before a business approval
             "change_sets_need_approval",
             "change_set_fields",
+            "max_token_mode",
+            "max_script_mode",
+            "max_agent_mode",
             # date & time display (its own override group)
             "override_datetime",
             "date_format",

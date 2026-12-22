@@ -93,23 +93,33 @@ describe("ScriptSettingsPanel API access", () => {
 
   it("offers it to the owner and to a holder of trust", () => {
     meMock.username = "alice"
-    expect(scopeOptions(script({}))).toEqual(["Read and write", "Read only"])
+    expect(scopeOptions(script({}))).toEqual([
+      "Write live",
+      "Propose only",
+      "Read only",
+    ])
     cleanup()
     meMock.username = "bob"
     meMock.trust = true
-    expect(scopeOptions(script({}))).toEqual(["Read and write", "Read only"])
+    expect(scopeOptions(script({}))).toEqual([
+      "Write live",
+      "Propose only",
+      "Read only",
+    ])
   })
 
   it("offers it when the script runs as the caller", () => {
     expect(scopeOptions(script({ run_as: "caller" }))).toEqual([
-      "Read and write",
+      "Write live",
+      "Propose only",
       "Read only",
     ])
   })
 
   it("keeps it on a script that already has it, so it can be narrowed", () => {
     expect(scopeOptions(script({ token_scope: "full" }))).toEqual([
-      "Read and write",
+      "Write live",
+      "Propose only",
       "Read only",
     ])
   })

@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0078_people_visibility'),
+        ('core', '0079_write_mode_caps'),
     ]
 
     operations = [

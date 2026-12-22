@@ -602,7 +602,7 @@ class VerbUpgradeTests(_Approval):
         from auth_api.builtin_groups import BUSINESS_VERBS, ensure_builtin_groups
 
         ensure_builtin_groups()
-        migration = importlib.import_module("auth_api.migrations.0075_business_approval_verb")
+        migration = importlib.import_module("auth_api.migrations.0076_business_approval_verb")
         self.assertEqual(tuple(migration.BUSINESS_VERBS), BUSINESS_VERBS)
         for perm in ObjectPermission.objects.all():
             perm.actions = [a for a in perm.actions if a != "approve_business"]
@@ -618,7 +618,7 @@ class UpgradeTests(_Approval):
 
     def test_the_setting_becomes_its_rule_and_approvals_stand(self):
         migrate = importlib.import_module(
-            "planning.migrations.0020_approval_rules_from_setting").forwards
+            "planning.migrations.0021_approval_rules_from_setting").forwards
         self.approved()
         ChangeSetApproval.objects.all().delete()
         self.assertFalse(ApprovalRule.objects.exists())

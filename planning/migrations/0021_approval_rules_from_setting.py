@@ -36,7 +36,7 @@ def forwards(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("planning", "0019_approval_rules"),
+        ("planning", "0020_approval_rules"),
     ]
 
     operations = [

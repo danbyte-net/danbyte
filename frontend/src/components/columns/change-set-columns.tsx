@@ -2,6 +2,8 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { ChangeSet } from "@/lib/api"
+import { Badge } from "@/components/ui/badge"
+import { proposerText } from "@/components/write-mode"
 import { SortHeader } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
 import { timeAgoColumn } from "@/components/cells/time-ago"
@@ -79,14 +81,24 @@ export function buildChangeSetColumns(
     },
     {
       id: "author",
-      accessorFn: (r) => r.created_by_username ?? "",
+      accessorFn: (r) => r.proposer?.name ?? r.created_by_username ?? "",
       header: ({ column }) => <SortHeader column={column} label="Author" />,
-      cell: ({ row }) => row.original.created_by_username ?? dash,
+      cell: ({ row }) => {
+        const { created_by_username: by, proposer } = row.original
+        if (!proposer) return by ?? dash
+        return (
+          <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+            <Badge variant="info">Proposed</Badge>
+            <span className="truncate">by {proposerText(proposer)}</span>
+          </span>
+        )
+      },
       meta: {
         facet: {
           kind: "enum",
           label: "Author",
-          get: (r: ChangeSet) => r.created_by_username ?? "",
+          get: (r: ChangeSet) =>
+            r.proposer?.name ?? r.created_by_username ?? "",
         },
       },
     },

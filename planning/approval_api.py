@@ -24,7 +24,7 @@ from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin
 
-from . import approval, approval_rules
+from . import approval, approval_rules, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from .approval_rules import BUSINESS, TECHNICAL, When
@@ -358,9 +358,10 @@ class ApprovalActions:
         """The business approval: whether and when it goes live. ``{token,
         plan, comment}``: the review's token and ``approval.plan``, as the
         reader was shown them. Needs ``approve_business`` and view on every
-        change; writes nothing live."""
+        change; writes nothing live. A person's, never an API token's."""
         from .change_set_api import _review_again
 
+        proposing.by_a_person(request)
         cs = self.get_object()
         _shown, hidden = access.visible_changes(request, cs.tenant, cs)
         if hidden:
@@ -467,7 +468,9 @@ def report_pdf(request, cs):
     where = sites_of(request, cs, rows)
     facts = [
         ("Status", "Undone" if cs.undone_at else cs.get_state_display()),
-        ("Prepared by", people.username(cs.created_by) or "somebody"),
+        ("Prepared by", (people.username(cs.created_by) or "somebody") + (
+            f" through {engine.PROPOSED_THROUGH.get(cs.proposer_kind, '')}{cs.proposer_name}"
+            if cs.proposer_kind else "")),
         ("Merged", f"{at(cs.merged_at)} by {people.username(cs.merged_by) or 'somebody'}"
          if cs.merged_at else ""),
         ("Generated", stamp(generated)),

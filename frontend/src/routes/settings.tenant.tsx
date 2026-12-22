@@ -10,17 +10,14 @@ import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import { openSetupWizard } from "@/components/setup/setup-wizard"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  FormCombobox,
-  FormSelect,
-  FormText,
-} from "@/components/forms"
+import { FormCombobox, FormSelect, FormText } from "@/components/forms"
 import {
   SettingsCard,
   SettingsHeader,
 } from "@/components/settings/settings-card"
 import { QueryError } from "@/components/query-error"
 import { ApprovalRulesCard } from "@/components/change-sets/approval-rules"
+import { WriteModeCard } from "@/components/settings/write-mode-card"
 import { ReportCoverCard } from "@/components/settings/report-cover-card"
 import { VulnerabilityPolicyCard } from "@/components/vulnerabilities/policy-card"
 import { Loading } from "@/components/loading"
@@ -290,6 +287,14 @@ function TenantGeneralPage() {
         fields={form.change_set_fields}
         saving={save.isPending}
         onSaveFields={(patch) => save.mutate(patch)}
+      />
+
+      <WriteModeCard
+        form={form}
+        server={server}
+        onChange={set}
+        onSave={(patch) => save.mutate(patch)}
+        saving={save.isPending}
       />
 
       <SettingsCard

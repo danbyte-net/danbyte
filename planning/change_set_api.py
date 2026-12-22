@@ -21,7 +21,7 @@ from auth_api.people_scope import current as people_now
 from compliance import whatif
 from jobs.runs import QueueDown
 
-from . import approval, change_set_types, merge_runs
+from . import approval, change_set_types, merge_runs, proposing
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -46,6 +46,8 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     #: What a merged set's page offers, there only: ``redo`` when that is
     #: merging it again, until when, why not, and the round being prepared.
     undo = serializers.SerializerMethodField()
+    #: What proposed it, when that was not a person: ``{kind, name}``.
+    proposer = serializers.SerializerMethodField()
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
 
@@ -55,6 +57,7 @@ class ChangeSetSerializer(serializers.ModelSerializer):
             "origin", "redo", "undone_at", "undone_by_username", "undo",
             "id", "name", "description", "state", "state_label", "counts", "revision",
             "reviewed", "reviewed_at", "created_by", "created_by_username",
+            "proposer",
             "submitted_at", "submitted_by_username", "approved_at", "approved_by_username",
             "merged_at", "merged_by_username", "merge_reason", "closed_at", "created_at",
             "updated_at",
@@ -89,6 +92,10 @@ class ChangeSetSerializer(serializers.ModelSerializer):
         if start and end <= start:
             raise serializers.ValidationError({"planned_to": "It ends before it starts."})
         return attrs
+
+    def get_proposer(self, obj) -> dict | None:
+        return {"kind": obj.proposer_kind, "name": obj.proposer_name} if (
+            obj.proposer_kind) else None
 
     def _alone(self) -> bool:
         return getattr(self.context.get("view"), "action", None) != "list"
@@ -237,7 +244,8 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         caller's own."""
 
     def perform_create(self, serializer):
-        serializer.save(tenant=self._tenant_or_403(), created_by=self.request.user)
+        serializer.save(tenant=self._tenant_or_403(), created_by=self.request.user,
+                        **proposing.stamp_of(self.request))
 
     def perform_update(self, serializer):
         if serializer.instance.state == ChangeSetState.MERGED:
@@ -396,7 +404,9 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):
         """Be the second person. ``{token}`` is the review's. The set runs as
-        the caller first, so every right it needs is theirs."""
+        the caller first, so every right it needs is theirs. A person does this,
+        signed in: never an API token."""
+        proposing.by_a_person(request)
         cs, token = self._whole(request), self._token(request)
         if self._in_background(request, cs):
             return _run_response(lambda: merge_runs.start_review(request, cs, token))
@@ -413,6 +423,7 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     @action(detail=True, methods=["post"], url_path="send-back")
     def send_back(self, request, pk=None):
         """``{comment}``: say what has to change. The set is open again."""
+        proposing.by_a_person(request)
         cs = self._whole(request)
         body = request.data if isinstance(request.data, dict) else {}
         approval.send_back(cs.tenant, request.user, cs, body.get("comment"))
