@@ -645,8 +645,9 @@ class _AcceptSerializer(serializers.Serializer):
 
 
 class _PickSerializer(serializers.Serializer):
+    #: Null: none of them, it is a new device.
     device_id = TenantScopedPrimaryKeyRelatedField(
-        source="device", queryset=Device.objects.all())
+        source="device", queryset=Device.objects.all(), allow_null=True)
 
 
 class _IdsSerializer(serializers.Serializer):
@@ -758,16 +759,18 @@ class CatalystChangeViewSet(IntegrationToggleMixin, TenantScopedViewSet):
     @extend_schema(request=_PickSerializer, responses=OpenApiTypes.OBJECT)
     @action(detail=True, methods=["post"])
     def pick(self, request, pk=None):
-        """Say which device the record is. Answers the row to compare; nothing
-        changes until it is accepted."""
+        """Say which device the record is, or with a null ``device_id`` that it
+        is a new one. Answers the row to compare; nothing changes until it is
+        accepted."""
         change = self.get_object()
         ser = _PickSerializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         tenant = self._tenant_or_403()
-        device = _visible_devices(request, tenant).filter(
-            pk=ser.validated_data["device"].pk).first()
-        if device is None:
-            raise serializers.ValidationError({"device_id": "Unknown device."})
+        device = ser.validated_data["device"]
+        if device is not None:
+            device = _visible_devices(request, tenant).filter(pk=device.pk).first()
+            if device is None:
+                raise serializers.ValidationError({"device_id": "Unknown device."})
         try:
             change = apply_.pick(change.pk, device, tenant=tenant, user=request.user)
         except apply_.Gone as exc:

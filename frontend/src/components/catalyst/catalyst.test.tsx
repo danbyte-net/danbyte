@@ -230,6 +230,33 @@ describe("the review", () => {
     )
   })
 
+  it("turns an unclear match into a new device", async () => {
+    const row = change(1, {
+      kind: "ambiguous",
+      needs_choice: true,
+      reason: "A device has this management address, but at another site.",
+    })
+    apiMock.mockImplementation((path = "") =>
+      Promise.resolve(
+        path.includes("/pick/")
+          ? { ...row, kind: "new", reason: "", version: "v2" }
+          : path.startsWith("/api/catalyst-changes/")
+            ? row
+            : { count: 0, next: null, results: [] }
+      )
+    )
+    mountWithRouter(() => (
+      <CatalystChangeDialog id="x1" canChange onClose={vi.fn()} />
+    ))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add as new device" })
+    )
+    expect(await screen.findByRole("button", { name: "Accept" })).toBeTruthy()
+    expect(body("/api/catalyst-changes/x1/pick/")).toEqual([
+      { device_id: null },
+    ])
+  })
+
   it("says in one line what a change does", () => {
     expect(
       catalystSummary(

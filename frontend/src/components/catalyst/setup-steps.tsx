@@ -366,10 +366,11 @@ export function PreviewStep({
         <span className="ml-auto flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
           Matched by serial number, address, then name
           <InfoTip>
-            The serial number decides, then the management address, then the
-            name at the same site. When two devices fit, the device waits for
-            you to choose. Interfaces and the exact stack member numbers are
-            read by the sync, not here.
+            The serial number decides, then the management address when the
+            name, type or MAC address agrees with it, then the name at the same
+            site. When two devices fit, the device waits for you to choose.
+            Interfaces and the exact stack member numbers are read by the sync,
+            not here.
           </InfoTip>
         </span>
       </div>

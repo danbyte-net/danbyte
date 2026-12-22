@@ -204,7 +204,7 @@ def _site(change, how: _Accept) -> str:
             done = f"{site.name} added."
         spot.site = site
         spot.save()
-    C.objects.filter(connection=change.connection, kind=C.NEW, site=None,
+    C.objects.filter(connection=change.connection, kind__in=(C.NEW, C.AMBIGUOUS), site=None,
                      detail__waits_for=change.ext_id).update(site=site)
     change.delete()
     return done
@@ -548,7 +548,8 @@ def _quiet(change, ignored: bool) -> None:
 
 def pick(change_id, device, *, tenant, user):
     """The operator says which device a record is: the row becomes a match, to
-    be compared and accepted like any other."""
+    be compared and accepted like any other. ``device`` None says it is none
+    of them: the row becomes a new device."""
     with transaction.atomic():
         change = rbac.restrict_queryset(
             C.objects.select_for_update(of=("self",)).filter(pk=change_id, tenant=tenant),
@@ -556,13 +557,21 @@ def pick(change_id, device, *, tenant, user):
         ).select_related("connection").first()
         if change is None or change.ignored or change.kind not in (C.AMBIGUOUS, C.NEW):
             raise Gone("This change was already handled.")
+        keep = {k: change.detail[k] for k in KEPT_WHEN_CONTESTED if k in change.detail}
+        if device is None:
+            if not (keep.get("values") or {}).get("name"):
+                raise Refused("It has no name to add it under.")
+            change.kind, change.detail, change.error = C.NEW, keep, ""
+            change.needs_choice = not (change.site_id or keep.get("waits_for"))
+            change.save()
+            return change
         _require(user, tenant, "device", "change", device, "You may not change this device.")
         link = link_of(change)
         if CatalystLink.objects.filter(connection_id=change.connection_id, device=device).exclude(
             pk=link.pk if link else None
         ).exists():
             raise Refused("The device is linked to another controller record.")
-        keep = {k: change.detail[k] for k in KEPT_WHEN_CONTESTED if k in change.detail}
+        keep = {k: v for k, v in keep.items() if not k.startswith("waits_for")}
         change.kind, change.device, change.site = C.LINK, device, None
         change.detail = {**keep, "matched_by": "manual"}
         entries = live_entries(change, rules_of(change.connection))
