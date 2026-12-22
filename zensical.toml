@@ -42,6 +42,7 @@ nav = [
     { "Sites overview"    = "features/site-overview.md" },
     { "Contacts"          = "features/contacts.md" },
     { "Planning boards & calendar" = "features/planning.md" },
+    { "Change sets"       = "features/change-sets.md" },
     { "Maintenance & outages" = "features/maintenance.md" },
     { "Deliveries"        = "features/deliveries.md" },
     { "Blueprints"        = "features/blueprints.md" },

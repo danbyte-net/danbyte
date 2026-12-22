@@ -323,6 +323,9 @@ keeps only the keys that differ. Saving without changing anything records
 nothing and says so. Validation happens at plan time too, so a change that could
 never apply is refused up front rather than failing later.
 
+Many changes that belong together, with new objects that point at each other,
+go in a [change set](change-sets.md) instead.
+
 **An optional implementation date** (`planned_for`) sits on each change, because
 one task often changes several things on different days - disable the port on
 Friday, decommission the device on Monday. Leave it empty and a change in a

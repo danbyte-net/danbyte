@@ -51,6 +51,7 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
+from core.reserved_ids import stamp
 from core.models import (
     CustomFieldsMixin,
     Organization,
@@ -1615,7 +1616,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.interface_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    Interface.objects.bulk_create(made)
+    Interface.objects.bulk_create(stamp(made))
     created["interfaces"] = len(made)
 
     have = _names(device.console_ports)
@@ -1625,7 +1626,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.console_port_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ConsolePort.objects.bulk_create(made)
+    ConsolePort.objects.bulk_create(stamp(made))
     created["console_ports"] = len(made)
 
     have = _names(device.console_server_ports)
@@ -1635,7 +1636,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.console_server_port_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ConsoleServerPort.objects.bulk_create(made)
+    ConsoleServerPort.objects.bulk_create(stamp(made))
     created["console_server_ports"] = len(made)
 
     have = _names(device.power_ports)
@@ -1646,7 +1647,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.power_port_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    PowerPort.objects.bulk_create(made)
+    PowerPort.objects.bulk_create(stamp(made))
     created["power_ports"] = len(made)
 
     # Outlets after ports: resolve each outlet's feeding inlet by name.
@@ -1666,7 +1667,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.power_outlet_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    PowerOutlet.objects.bulk_create(made)
+    PowerOutlet.objects.bulk_create(stamp(made))
     created["power_outlets"] = len(made)
 
     # Cooling intakes before outflows: an outflow names its intake by name.
@@ -1680,7 +1681,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.cooling_intake_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    CoolingIntake.objects.bulk_create(made)
+    CoolingIntake.objects.bulk_create(stamp(made))
     created["cooling_intakes"] = len(made)
 
     intakes_by_name = {i.name: i for i in device.cooling_intakes.all()}
@@ -1698,7 +1699,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.cooling_outflow_templates.select_related("intake_template")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    CoolingOutflow.objects.bulk_create(made)
+    CoolingOutflow.objects.bulk_create(stamp(made))
     created["cooling_outflows"] = len(made)
 
     # Rear ports before front ports (front ports map onto rear positions).
@@ -1710,7 +1711,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.rear_port_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    RearPort.objects.bulk_create(made)
+    RearPort.objects.bulk_create(stamp(made))
     created["rear_ports"] = len(made)
 
     rears_by_name = {r.name: r for r in device.rear_ports.all()}
@@ -1729,7 +1730,7 @@ def materialize_device_components(device) -> dict[str, int]:
         if (n := render_component_name(t.name, pos)) not in have
         and render_component_name(t.rear_port_template.name, pos) in rears_by_name
     ]
-    FrontPort.objects.bulk_create(made)
+    FrontPort.objects.bulk_create(stamp(made))
     created["front_ports"] = len(made)
 
     have = _names(device.aux_ports)
@@ -1738,7 +1739,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.aux_port_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    AuxPort.objects.bulk_create(made)
+    AuxPort.objects.bulk_create(stamp(made))
     created["aux_ports"] = len(made)
 
     have = _names(device.antennas)
@@ -1752,7 +1753,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.antenna_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    Antenna.objects.bulk_create(made)
+    Antenna.objects.bulk_create(stamp(made))
     created["antennas"] = len(made)
 
     have = _names(device.inventory_items)
@@ -1766,7 +1767,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.inventory_item_templates.select_related("manufacturer")
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    InventoryItem.objects.bulk_create(made)
+    InventoryItem.objects.bulk_create(stamp(made))
     created["inventory_items"] = len(made)
 
     have = _names(device.device_bays)
@@ -1775,7 +1776,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.device_bay_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    DeviceBay.objects.bulk_create(made)
+    DeviceBay.objects.bulk_create(stamp(made))
     created["device_bays"] = len(made)
 
     have = _names(device.module_bays)
@@ -1785,7 +1786,7 @@ def materialize_device_components(device) -> dict[str, int]:
         for t in dt.module_bay_templates.all()
         if (n := render_component_name(t.name, pos)) not in have
     ]
-    ModuleBay.objects.bulk_create(made)
+    ModuleBay.objects.bulk_create(stamp(made))
     created["module_bays"] = len(made)
 
     # Seat each bay template's default module into a matching *empty* bay - the
@@ -1810,7 +1811,7 @@ def materialize_device_components(device) -> dict[str, int]:
     # every block but the first.
     for svc in made:
         svc._mirror_protocol_ports()
-    Service.objects.bulk_create(made)
+    Service.objects.bulk_create(stamp(made))
     created["services"] = len(made)
     # Wire up any monitored ones. No-ops on a fresh device with no IP yet; the
     # checks activate when a primary IP appears (DeviceViewSet.perform_update).
@@ -2526,7 +2527,7 @@ def install_module_report(module, *, adopt=False) -> dict:
         made = [k.build(module, t, n)
                 for t, n in _module_template_names(module, k).items() if n not in have]
         made = [c for c in made if c is not None]
-        k.model.objects.bulk_create(made)
+        k.model.objects.bulk_create(stamp(made))
         created[k.key] = len(made)
     _ports_changed(module.device)
     return {"created": created, "adopted": sorted(adopted)}

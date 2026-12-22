@@ -243,6 +243,7 @@ AUDITED_MODELS = [
     "planning.TaskLink",
     "planning.Milestone",
     "planning.PlannedChange",
+    "planning.ChangeSet",
     "deliveries.Delivery",
     "blueprints.Blueprint",
     "blueprints.BlueprintDeployment",

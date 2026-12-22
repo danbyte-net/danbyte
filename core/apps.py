@@ -9,10 +9,14 @@ class CoreConfig(AppConfig):
         from django.contrib.auth.signals import user_logged_in
         from django.db.models.signals import m2m_changed, post_migrate
 
+        from . import reserved_ids
         from .middleware import start_idle_window
         from .models import TaggedItem
         from .tags import forget_prefetched_tags
         from .whats_new import record_after_migrate
+
+        # Ids a change set gave its new objects (core.reserved_ids).
+        reserved_ids.connect()
 
         # A new session starts its idle window at sign-in (core.middleware).
         user_logged_in.connect(start_idle_window, dispatch_uid="core-idle-window-at-login")

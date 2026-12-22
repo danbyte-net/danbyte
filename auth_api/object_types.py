@@ -432,6 +432,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("planning.TaskLink", "Task links", "Planning"),
     ("planning.Milestone", "Milestones", "Planning"),
     ("planning.PlannedChange", "Planned changes", "Planning"),
+    ("planning.ChangeSet", "Change sets", "Planning"),
     # Equipment sent between sites (docs/features/deliveries.md).
     ("deliveries.Delivery", "Deliveries", "Planning"),
     # Blueprints (#542): the catalog, and the record of each deploy.
