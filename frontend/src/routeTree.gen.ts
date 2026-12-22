@@ -581,6 +581,7 @@ import { Route as FhrpGroupsIdEditRouteImport } from './routes/fhrp-groups.$id_.
 import { Route as FloorTileTypesIdEditRouteImport } from './routes/floor-tile-types.$id_.edit'
 import { Route as FloorplansStacksIdRouteImport } from './routes/floorplans.stacks.$id'
 import { Route as GroupsIdEditRouteImport } from './routes/groups.$id_.edit'
+import { Route as ImportRunsRunIdRouteImport } from './routes/import.runs.$runId'
 import { Route as InterfacesIdEditRouteImport } from './routes/interfaces.$id_.edit'
 import { Route as IoSystemsIdEditRouteImport } from './routes/io-systems.$id_.edit'
 import { Route as IpRangesIdEditRouteImport } from './routes/ip-ranges.$id_.edit'
@@ -3524,6 +3525,11 @@ const GroupsIdEditRoute = GroupsIdEditRouteImport.update({
   path: '/$id/edit',
   getParentRoute: () => GroupsRoute,
 } as any)
+const ImportRunsRunIdRoute = ImportRunsRunIdRouteImport.update({
+  id: '/runs/$runId',
+  path: '/runs/$runId',
+  getParentRoute: () => ImportRoute,
+} as any)
 const InterfacesIdEditRoute = InterfacesIdEditRouteImport.update({
   id: '/$id_/edit',
   path: '/$id/edit',
@@ -4496,6 +4502,7 @@ export interface FileRoutesByFullPath {
   '/floor-tile-types/$id/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
   '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
@@ -5063,6 +5070,7 @@ export interface FileRoutesByTo {
   '/floor-tile-types/$id/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id/edit': typeof InterfacesIdEditRoute
   '/io-systems/$id/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id/edit': typeof IpRangesIdEditRoute
@@ -5716,6 +5724,7 @@ export interface FileRoutesById {
   '/floor-tile-types/$id_/edit': typeof FloorTileTypesIdEditRoute
   '/floorplans/stacks/$id': typeof FloorplansStacksIdRoute
   '/groups/$id_/edit': typeof GroupsIdEditRoute
+  '/import/runs/$runId': typeof ImportRunsRunIdRoute
   '/interfaces/$id_/edit': typeof InterfacesIdEditRoute
   '/io-systems/$id_/edit': typeof IoSystemsIdEditRoute
   '/ip-ranges/$id_/edit': typeof IpRangesIdEditRoute
@@ -6370,6 +6379,7 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id/edit'
     | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
@@ -6937,6 +6947,7 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id/edit'
     | '/io-systems/$id/edit'
     | '/ip-ranges/$id/edit'
@@ -7589,6 +7600,7 @@ export interface FileRouteTypes {
     | '/floor-tile-types/$id_/edit'
     | '/floorplans/stacks/$id'
     | '/groups/$id_/edit'
+    | '/import/runs/$runId'
     | '/interfaces/$id_/edit'
     | '/io-systems/$id_/edit'
     | '/ip-ranges/$id_/edit'
@@ -11960,6 +11972,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GroupsIdEditRouteImport
       parentRoute: typeof GroupsRoute
     }
+    '/import/runs/$runId': {
+      id: '/import/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/import/runs/$runId'
+      preLoaderRoute: typeof ImportRunsRunIdRouteImport
+      parentRoute: typeof ImportRoute
+    }
     '/interfaces/$id_/edit': {
       id: '/interfaces/$id_/edit'
       path: '/$id/edit'
@@ -13098,11 +13117,13 @@ const GroupsRouteWithChildren =
 interface ImportRouteChildren {
   ImportNetboxRoute: typeof ImportNetboxRoute
   ImportIndexRoute: typeof ImportIndexRoute
+  ImportRunsRunIdRoute: typeof ImportRunsRunIdRoute
 }
 
 const ImportRouteChildren: ImportRouteChildren = {
   ImportNetboxRoute: ImportNetboxRoute,
   ImportIndexRoute: ImportIndexRoute,
+  ImportRunsRunIdRoute: ImportRunsRunIdRoute,
 }
 
 const ImportRouteWithChildren =

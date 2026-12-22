@@ -1,16 +1,15 @@
 import { useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ArrowDownUp, ChevronDown, Upload } from "lucide-react"
-import { toast } from "sonner"
 
+import { api } from "@/lib/api"
+import type { IOFormat, IOTypeMeta } from "@/lib/api"
 import {
-  api,
-  ioExportFile,
-  ioImport,
-  type IOFormat,
-  type IOTypeMeta,
-  type ImportResult,
-} from "@/lib/api"
+  ImportActions,
+  ImportOutcome,
+  sourceOf,
+  useImport,
+} from "@/components/import-steps"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -27,8 +26,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { apiErrorToast } from "@/lib/api-toast"
-import { downloadBlob } from "@/lib/table-export"
+import { InfoTip } from "@/components/ui/info-tip"
+import { saveExport } from "@/lib/run-export"
 
 /** A further export in the menu, under the round-trip formats - e.g. the
  * device list's SBOM. */
@@ -77,21 +76,8 @@ export function useTableIO({
   const available = !!meta && (meta.can_export || meta.can_import)
   const ids = selectedIds.length ? selectedIds : undefined
   // The menu closes on a choice, so a toast says the file is being made.
-  const save = async (fmt: IOFormat) => {
-    const id = toast.loading("Exporting…")
-    try {
-      const { blob, filename } = await ioExportFile(slug, {
-        fmt,
-        ids,
-        filter: exportFilter,
-      })
-      downloadBlob(filename, blob.type, blob)
-    } catch (e) {
-      apiErrorToast(e)
-    } finally {
-      toast.dismiss(id)
-    }
-  }
+  const save = (fmt: IOFormat) =>
+    saveExport(slug, { fmt, ids, filter: exportFilter })
   const fmts: [IOFormat, string][] = [
     ["csv", "CSV (.csv)"],
     ["xlsx", "Excel (.xlsx)"],
@@ -213,148 +199,66 @@ function TableIODialog({
   open: boolean
   onOpenChange: (o: boolean) => void
 }) {
-  const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const [result, setResult] = useState<ImportResult | null>(null)
+  const job = useImport(slug, () => onOpenChange(false))
 
-  const reset = () => {
-    setFile(null)
-    setResult(null)
-    if (inputRef.current) inputRef.current.value = ""
+  const onPick = async (f: File | null) => {
+    if (f) job.check(await sourceOf(f))
+    else job.reset()
   }
-
-  async function run(f: File, dry_run: boolean): Promise<ImportResult> {
-    const ext = f.name.split(".").pop()?.toLowerCase()
-    if (ext === "xlsx") return ioImport(slug, { file: f, dry_run })
-    const content = await f.text()
-    const format = ext === "json" ? "json" : "csv"
-    return ioImport(slug, { format, content, dry_run })
-  }
-
-  const preview = useMutation({
-    mutationFn: (f: File) => run(f, true),
-    onSuccess: setResult,
-    onError: (e) => apiErrorToast(e),
-  })
-  const apply = useMutation({
-    mutationFn: (f: File) => run(f, false),
-    onSuccess: (r) => {
-      qc.invalidateQueries()
-      toast.success(
-        `Imported - ${r.created ?? 0} created, ${r.updated ?? 0} updated` +
-          (r.errors.length ? `, ${r.errors.length} failed` : "")
-      )
-      if (!r.errors.length) {
-        reset()
-        onOpenChange(false)
-      } else {
-        setResult(r) // keep dialog open to show remaining errors
-      }
-    },
-    onError: (e) => apiErrorToast(e),
-  })
-
-  const onPick = (f: File | null) => {
-    setFile(f)
-    setResult(null)
-    if (f) preview.mutate(f)
-  }
+  const over = !!job.run || (!!job.result && !job.result.dry_run)
 
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) reset()
+        // A run goes on without the dialog; opening it again starts afresh.
+        if (!o) job.reset()
         onOpenChange(o)
       }}
     >
       <DialogContent size="2xl">
         <DialogHeader>
-          <DialogTitle>Import {name ?? slug}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            Import {name ?? slug}
+            <InfoTip>
+              Rows are matched by id
+              {naturalKey.length > 0 && `, else by ${naturalKey.join(" + ")}`}.
+              A match is updated, any other row is created. An export has the
+              right columns.
+            </InfoTip>
+          </DialogTitle>
           <DialogDescription>
-            Upload a CSV, Excel, or JSON file. Rows are matched by{" "}
-            <span className="font-mono text-[11px]">id</span>
-            {naturalKey.length > 0 && (
-              <>
-                {" "}
-                (or{" "}
-                <span className="font-mono text-[11px]">
-                  {naturalKey.join(" + ")}
-                </span>
-                )
-              </>
-            )}{" "}
-            to update existing rows; new rows are created. Tip: export first to
-            get the exact columns.
+            {job.run ? job.run.input_name : "CSV, Excel or JSON file"}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3">
-          <input
-            aria-label="Import file"
-            ref={inputRef}
-            type="file"
-            accept=".csv,.json,.xlsx"
-            onChange={(e) => onPick(e.target.files?.[0] ?? null)}
-            className="block w-full text-xs file:mr-3 file:rounded-md file:border file:border-border file:bg-muted file:px-3 file:py-1.5 file:text-xs"
-          />
-
-          {preview.isPending && (
-            <p className="text-xs text-muted-foreground">Checking file…</p>
+        <div className="grid min-w-0 gap-4">
+          {!job.run && (
+            <input
+              aria-label="Import file"
+              ref={inputRef}
+              type="file"
+              accept=".csv,.json,.xlsx"
+              onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
+              className="block w-full text-xs file:mr-3 file:rounded-md file:border file:border-border file:bg-muted file:px-3 file:py-1.5 file:text-xs"
+            />
           )}
 
-          {result && (
-            <div className="rounded-md border border-border p-3 text-xs">
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                <span>
-                  <b className="num">{result.created ?? 0}</b> to create
-                </span>
-                <span>
-                  <b className="num">{result.updated ?? 0}</b> to update
-                </span>
-                <span
-                  className={
-                    result.errors.length
-                      ? "text-destructive"
-                      : "text-muted-foreground"
-                  }
-                >
-                  <b className="num">{result.errors.length}</b> error
-                  {result.errors.length === 1 ? "" : "s"}
-                </span>
-                {result.dry_run && (
-                  <span className="text-muted-foreground">· preview</span>
-                )}
-              </div>
-
-              {result.errors.length > 0 && (
-                <ul className="mt-2 max-h-40 space-y-0.5 overflow-auto">
-                  {result.errors.slice(0, 50).map((e, i) => (
-                    <li key={i} className="text-destructive">
-                      Row {e.row}: {e.error}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+          <ImportOutcome job={job} hint="Closing this does not stop it." />
 
           <div className="flex justify-end gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                job.reset()
+                onOpenChange(false)
+              }}
             >
-              Cancel
+              {over ? "Close" : "Cancel"}
             </Button>
-            <Button
-              size="sm"
-              disabled={!file || apply.isPending || preview.isPending}
-              onClick={() => file && apply.mutate(file)}
-            >
-              {apply.isPending ? "Importing…" : "Apply import"}
-            </Button>
+            <ImportActions job={job} />
           </div>
         </div>
       </DialogContent>
