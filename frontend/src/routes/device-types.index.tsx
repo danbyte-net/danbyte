@@ -18,7 +18,6 @@ import {
 } from "@/components/table-filters"
 import { DeviceTypeBulkBar } from "@/components/device-type-bulk-bar"
 import { DeviceTypeDeleteDialog } from "@/components/device-type-delete-dialog"
-import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
 import { ModelPackInstallDialog } from "@/components/model-pack-install-dialog"
 import { DeviceTypeReimportImagesDialog } from "@/components/device-type-reimport-images-dialog"
 import { useMe, objCan } from "@/lib/use-me"
@@ -36,7 +35,6 @@ function DeviceTypesPage() {
   const [q, setQ] = useUrlSearch()
   const [deleting, setDeleting] = useState<DeviceType | null>(null)
   const [selectedRows, setSelectedRows] = useState<DeviceType[]>([])
-  const [importing, setImporting] = useState(false)
   const [importingBundle, setImportingBundle] = useState(false)
   const [reimportingImages, setReimportingImages] = useState(false)
   const [installingPack, setInstallingPack] = useState(false)
@@ -134,16 +132,17 @@ function DeviceTypesPage() {
       actions={
         <>
           <TableActions ioType="devicetype" />
-          {/* The NetBox library import sits where the Module types and Rack
-              types pages put it; CSV round-trips live in Import / Export. */}
+          {/* The device library sits where the Module types and Rack types
+              pages put it; CSV round-trips live in Import / Export. */}
           {canAdd && (
             <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setImporting(true)}
-              >
-                Import from library
+              <Button size="sm" variant="outline" asChild>
+                <Link
+                  to="/settings/device-library/browse"
+                  search={{ tab: "types", kind: "device" }}
+                >
+                  Import from library
+                </Link>
               </Button>
               {/* A bundle is a whole configured model - templates, faceplate,
                   photo ports, sensors - not just catalog rows. */}
@@ -202,7 +201,6 @@ function DeviceTypesPage() {
           onCleared={() => setSelectedRows([])}
         />
       )}
-      <DeviceTypeImportDialog open={importing} onOpenChange={setImporting} />
       <ModelPackInstallDialog
         open={installingPack}
         onOpenChange={setInstallingPack}

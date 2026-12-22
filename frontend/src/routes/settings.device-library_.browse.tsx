@@ -1,87 +1,207 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronLeft, RefreshCw, Upload } from "lucide-react"
+import { ChevronLeft, RefreshCw, X } from "lucide-react"
+import { toast } from "sonner"
 
-import { api } from "@/lib/api"
+import { api, ApiError, apiErrorMessage } from "@/lib/api"
 import type {
-  LibraryDevice,
+  LibraryOffer,
   LibraryPack,
+  LibrarySource,
   ModelPackDetail,
   ModelPackLibrary,
+  OfferedPack,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { fetchPackZip, handOverLibrary } from "@/lib/library-browser"
 import { useMe } from "@/lib/use-me"
+import { useUrlTab } from "@/lib/use-url-tab"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
-import { EmptyState } from "@/components/empty-state"
+import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
+import { LibraryOffline } from "@/components/library-offline"
+import { LibraryTypes } from "@/components/library-types"
 import { Loading } from "@/components/loading"
-import { QueryError } from "@/components/query-error"
+import { ModelPackInstallDialog } from "@/components/model-pack-install-dialog"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { SettingsHeader } from "@/components/settings/settings-card"
 import { TimeCell } from "@/components/cells/time-ago"
 import { useTableFilters } from "@/components/table-filters"
-import {
-  buildLibraryDeviceColumns,
-  buildLibraryPackColumns,
-} from "@/components/columns/model-pack-library-columns"
-import { ModelPackInstallDialog } from "@/components/model-pack-install-dialog"
+import { buildLibraryPackColumns } from "@/components/columns/model-pack-library-columns"
 
-type Tab = "packs" | "devices"
+const TABS = ["packs", "types"] as const
+type Tab = (typeof TABS)[number]
+
+/** ?find=C9606R opens the list of types with that model searched for; the
+ * other keys are the list's own filters. */
+interface BrowseSearch {
+  tab?: Tab
+  find?: string
+  vendor?: string
+  kind?: string
+}
 
 export const Route = createFileRoute("/settings/device-library_/browse")({
-  // ?find=C9300-24P opens the Devices tab with that model searched for.
-  validateSearch: (s: Record<string, unknown>): { find?: string } =>
-    typeof s.find === "string" && s.find ? { find: s.find } : {},
+  validateSearch: (s: Record<string, unknown>): BrowseSearch => {
+    const out: BrowseSearch = {}
+    // The router reads ?find=9300 as a number.
+    for (const k of ["find", "vendor", "kind"] as const)
+      if ((typeof s[k] === "string" && s[k]) || typeof s[k] === "number")
+        out[k] = String(s[k])
+    if (TABS.includes(s.tab as Tab)) out.tab = s.tab as Tab
+    return out
+  },
   component: BrowseLibraryPage,
 })
 
 const LIBRARY_KEY = ["model-packs", "library"] as const
+const OFFER_KEY = ["model-packs", "library", "offer"] as const
+const OFFER_URL = "/api/model-packs/library/offer/"
+const NO_PACKS: LibraryPack[] = []
 
-/** Settings → Device library → Browse library: the public device library's
- * packs and the types in them, read by the server (docs/dcim/model-packs.md
- * #browse-the-library). An install opens the install dialog at the check. */
+/** Settings → Device library → Browse library: what the public device library
+ * offers, read by this server, by this browser or from a file
+ * (docs/dcim/model-packs.md#browse-the-library). */
 function BrowseLibraryPage() {
   const qc = useQueryClient()
   const { canDo, isLoading: meLoading } = useMe()
   const canView = canDo("devicetype", "view")
-  const { find } = Route.useSearch()
-  const [tab, setTab] = useState<Tab>(find ? "devices" : "packs")
+  const { find, vendor, kind } = Route.useSearch()
+  const [tab, setTab] = useUrlTab<Tab>(
+    find || vendor || kind ? "types" : "packs",
+    "tab",
+    TABS
+  )
   const [dialog, setDialog] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [started, setStarted] = useState<ModelPackDetail | null>(null)
+  /** An uploaded file is shown at once, online or not. */
+  const [useFile, setUseFile] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const q = useQuery({
     queryKey: LIBRARY_KEY,
     queryFn: () => api<ModelPackLibrary>("/api/model-packs/library/"),
     enabled: canView,
     staleTime: 5 * 60_000,
+    retry: false,
   })
+  const offerQ = useQuery({
+    queryKey: OFFER_KEY,
+    queryFn: () => api<LibraryOffer>(OFFER_URL),
+    enabled: canView,
+    staleTime: 5 * 60_000,
+  })
+  const online = q.data && !q.data.offline ? q.data : null
+  const mine = offerQ.data
+  const offer = mine?.offer ?? null
+  const source: LibrarySource | null =
+    // A server that can't get out may take a while to say so: what this
+    // browser read before is shown meanwhile.
+    offer &&
+    (useFile || (!online && (offer.source === "browser" || !q.isLoading)))
+      ? offer.source
+      : online
+        ? "server"
+        : null
 
+  const setOffer = useCallback(
+    (o: LibraryOffer) => {
+      qc.setQueryData(OFFER_KEY, o)
+      void qc.invalidateQueries({ queryKey: ["library-types"] })
+    },
+    [qc]
+  )
+  // The library through this browser: the first time, and to refresh it.
   const refresh = useMutation({
-    mutationFn: () =>
-      api<ModelPackLibrary>("/api/model-packs/library/?refresh=1"),
-    onSuccess: (data) => qc.setQueryData(LIBRARY_KEY, data),
+    mutationFn: async () => {
+      if (source !== "server")
+        return setOffer(await handOverLibrary(mine?.catalog_url ?? ""))
+      const data = await api<ModelPackLibrary>(
+        "/api/model-packs/library/?refresh=1"
+      )
+      qc.setQueryData(LIBRARY_KEY, data)
+      void qc.invalidateQueries({ queryKey: ["library-types"] })
+    },
     onError: (e) => apiErrorToast(e),
   })
-
-  const start = useMutation({
-    mutationFn: (pack: LibraryPack) =>
-      api<ModelPackDetail>("/api/model-packs/library/install/", {
-        method: "POST",
-        body: JSON.stringify({ id: pack.id }),
-      }),
-    onSuccess: (row) => {
-      setStarted(row)
-      setDialog(true)
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const body = new FormData()
+      body.append("file", file)
+      try {
+        setOffer(await api<LibraryOffer>(OFFER_URL, { method: "POST", body }))
+      } catch (e) {
+        // One button for both kinds of zip: a 3D model pack goes on to its
+        // own check.
+        const isPack =
+          e instanceof ApiError && !!(e.body as { pack?: boolean } | null)?.pack
+        if (!isPack || !mine?.can_install) throw e
+        const pack = new FormData()
+        pack.append("file", file)
+        return api<ModelPackDetail>("/api/model-packs/", {
+          method: "POST",
+          body: pack,
+        })
+      }
+      return null
+    },
+    onSuccess: (pack) => {
+      setImporting(false)
+      if (pack) {
+        setStarted(pack)
+        setDialog(true)
+        return
+      }
+      setUseFile(true)
+      setTab("types")
+    },
+    onError: (e) => apiErrorToast(e),
+  })
+  const close = useMutation({
+    mutationFn: () => api(OFFER_URL, { method: "DELETE" }),
+    onSuccess: () => {
+      setUseFile(false)
+      void qc.invalidateQueries({ queryKey: OFFER_KEY })
     },
     onError: (e) => apiErrorToast(e),
   })
 
-  const lib = q.data && !q.data.offline ? q.data : null
-  const canInstall = !!q.data?.can_install
-  const packs = useMemo(() => lib?.packs ?? [], [lib])
-  const devices = useMemo(() => lib?.devices ?? [], [lib])
+  const start = useMutation({
+    mutationFn: async (pack: LibraryPack) => {
+      if (source === "browser") {
+        const body = new FormData()
+        body.append("file", await fetchPackZip(pack as OfferedPack))
+        return api<ModelPackDetail>("/api/model-packs/", {
+          method: "POST",
+          body,
+        })
+      }
+      return api<ModelPackDetail>("/api/model-packs/library/install/", {
+        method: "POST",
+        body: JSON.stringify({ id: pack.id }),
+      })
+    },
+    onSuccess: (row) => {
+      setStarted(row)
+      setDialog(true)
+    },
+    onError: (e) =>
+      e instanceof ApiError
+        ? apiErrorToast(e)
+        : toast.error(e instanceof Error ? e.message : "The download failed."),
+  })
+
+  const canInstall =
+    (source === "server" ? online?.can_install : mine?.can_install) ?? false
+  const packs = (source === "server" ? online?.packs : offer?.packs) ?? NO_PACKS
   const byId = useMemo(() => new Map(packs.map((p) => [p.id, p])), [packs])
+  const addable = (mine?.can_add ?? []).join(" ")
+  const canAdd = useMemo(
+    () => new Set(addable ? addable.split(" ") : []),
+    [addable]
+  )
   const pendingId = start.isPending ? start.variables.id : null
   const install = start.mutate
   const packColumns = useMemo(
@@ -89,18 +209,7 @@ function BrowseLibraryPage() {
       buildLibraryPackColumns({ canInstall, onInstall: install, pendingId }),
     [canInstall, install, pendingId]
   )
-  const deviceColumns = useMemo(
-    () =>
-      buildLibraryDeviceColumns({
-        canInstall,
-        onInstall: install,
-        pendingId,
-        packs: byId,
-      }),
-    [canInstall, install, pendingId, byId]
-  )
   const packFilters = useTableFilters(packColumns, packs)
-  const deviceFilters = useTableFilters<LibraryDevice>(deviceColumns, devices)
 
   if (meLoading) return null
   if (!canView)
@@ -110,11 +219,9 @@ function BrowseLibraryPage() {
       </p>
     )
 
-  const openUpload = () => {
-    setStarted(null)
-    setDialog(true)
-  }
-  const f = tab === "packs" ? packFilters : deviceFilters
+  const fetchedAt =
+    source === "server" ? online?.fetched_at : (offer?.fetched_at ?? undefined)
+  const shown = source === "file" ? "types" : tab
 
   return (
     <div className="space-y-4">
@@ -125,14 +232,31 @@ function BrowseLibraryPage() {
       </Button>
       <div className="flex flex-wrap items-start gap-3">
         <SettingsHeader title="Browse library">
-          Packs from the public device library.
+          Device and module types from the public device library.
         </SettingsHeader>
-        {lib && (
-          <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          {source && (
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              Fetched <TimeCell iso={lib.fetched_at} />
+              {source === "server"
+                ? "Fetched"
+                : source === "browser"
+                  ? "Read by your browser"
+                  : `From ${offer?.file || "a file"},`}{" "}
+              <TimeCell iso={fetchedAt ?? ""} />
             </span>
-            {canInstall && (
+          )}
+          {source === "file" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={close.isPending}
+              onClick={() => close.mutate()}
+            >
+              <X className="h-3.5 w-3.5" /> Close file
+            </Button>
+          ) : (
+            source &&
+            (source === "browser" || canInstall) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -142,47 +266,64 @@ function BrowseLibraryPage() {
                 <RefreshCw className="h-3.5 w-3.5" />
                 {refresh.isPending ? "Refreshing…" : "Refresh"}
               </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {q.isError ? (
-        <QueryError error={q.error} />
-      ) : q.isLoading || !q.data ? (
-        <Loading />
-      ) : q.data.offline ? (
-        <EmptyState title="The library needs internet access">
-          <p>{q.data.detail}</p>
-          <p>Packs can be uploaded as a .zip.</p>
-          {canInstall && (
+            )
+          )}
+          {canAdd.size > 0 && (
             <Button
               size="sm"
               variant="outline"
-              className="mt-3"
-              onClick={openUpload}
+              onClick={() => setImporting(true)}
             >
-              <Upload className="h-3.5 w-3.5" /> Upload .zip…
+              Link or file…
             </Button>
           )}
-        </EmptyState>
+        </div>
+      </div>
+
+      {!source && (q.isLoading || offerQ.isLoading) ? (
+        <Loading />
+      ) : !source ? (
+        <LibraryOffline
+          detail={
+            q.isError
+              ? apiErrorMessage(q.error)
+              : q.data?.offline
+                ? q.data.detail
+                : ""
+          }
+          catalogUrl={mine?.catalog_url ?? ""}
+          canUse={canAdd.size > 0 || !!mine?.can_install}
+          reading={refresh.isPending}
+          onBrowser={() => refresh.mutate()}
+          onUpload={() => fileRef.current?.click()}
+          uploading={upload.isPending}
+        />
       ) : (
         <>
-          <SegmentedTabs
-            items={[
-              { value: "packs", label: "Packs", count: packs.length },
-              { value: "devices", label: "Devices", count: devices.length },
-            ]}
-            value={tab}
-            onValueChange={setTab}
-            label="Library sections"
-          />
-          <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
-            {f.rail}
-            <div className="flex min-w-0 flex-col gap-2 p-3">
-              {tab === "packs" ? (
+          {source !== "file" && (
+            <SegmentedTabs
+              items={[
+                {
+                  value: "packs",
+                  label: "3D model packs",
+                  count: packs.length,
+                },
+                {
+                  value: "types",
+                  label: "Device types",
+                  count: source === "server" ? online?.types : offer?.types,
+                },
+              ]}
+              value={tab}
+              onValueChange={setTab}
+              label="Library sections"
+            />
+          )}
+          {shown === "packs" ? (
+            <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
+              {packFilters.rail}
+              <div className="flex min-w-0 flex-col gap-2 p-3">
                 <DataTable
-                  key="packs"
                   tableId="model-pack-library"
                   data={packFilters.filteredRows}
                   columns={packFilters.columns}
@@ -191,23 +332,40 @@ function BrowseLibraryPage() {
                   searchable
                   searchPlaceholder="Search packs…"
                 />
-              ) : (
-                <DataTable
-                  key="devices"
-                  tableId="model-pack-library-devices"
-                  data={deviceFilters.filteredRows}
-                  columns={deviceFilters.columns}
-                  flexColumn="model"
-                  autoColumns={false}
-                  searchable
-                  searchPlaceholder="Search devices…"
-                  initialSearch={find}
-                />
-              )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <LibraryTypes
+              source={source}
+              stamp={fetchedAt ?? ""}
+              catalogUrl={mine?.catalog_url ?? ""}
+              packs={byId}
+              canInstall={canInstall}
+              canAdd={canAdd}
+              onInstall={install}
+              pendingId={pendingId}
+            />
+          )}
         </>
       )}
+      <input
+        ref={fileRef}
+        type="file"
+        aria-label="Zip file"
+        accept=".zip,application/zip"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ""
+          if (file) upload.mutate(file)
+        }}
+      />
+      <DeviceTypeImportDialog
+        open={importing}
+        onOpenChange={setImporting}
+        onZip={(file) => upload.mutate(file)}
+        zipPending={upload.isPending}
+      />
       <ModelPackInstallDialog
         open={dialog}
         onOpenChange={(o) => {
@@ -215,6 +373,7 @@ function BrowseLibraryPage() {
           if (!o) {
             setStarted(null)
             void qc.invalidateQueries({ queryKey: LIBRARY_KEY })
+            void qc.invalidateQueries({ queryKey: ["library-types"] })
           }
         }}
         startWith={started}

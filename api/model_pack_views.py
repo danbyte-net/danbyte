@@ -269,14 +269,202 @@ class ModelPackViewSet(viewsets.GenericViewSet):
             data = lib.load(refresh=refresh)
         except lib.LibraryUnavailable as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        from . import community_library as cl
+
+        types = len(cl.library(cl.data_for(tenant, request.user, "server")).rows)
         return Response({
             "offline": False,
+            "types": types,
             "can_install": can_install,
             "generated": data["generated"],
             "fetched_at": data["fetched_at"],
             "packs": lib.annotate(tenant, data["packs"]),
-            "devices": data["devices"],
+            "devices": lib.slim_devices(data["devices"]),
         })
+
+    # ── the one list of types, and community types (api.community_library) ──
+
+    def _source(self) -> str:
+        from . import community_library as cl
+
+        source = self.request.query_params.get("source") or "server"
+        if source not in cl.SOURCES:
+            raise ValidationError({"source": f"One of {', '.join(cl.SOURCES)}."})
+        return source
+
+    def _types(self):
+        """``(tenant, library, the rows the search leaves, what was searched
+        for instead, the picked facet values)`` of a request."""
+        from . import community_library as cl
+        from .list_table import decode_list
+
+        tenant = self._viewer()
+        library = cl.library(cl.data_for(tenant, self.request.user, self._source()))
+        params = self.request.query_params
+        rows, instead = library.search((params.get("search") or "")[:200])
+        picked = {f: set(decode_list(params.get(f"f_{f}"))) for f in cl.FACETS}
+        return tenant, library, rows, instead, picked
+
+    @action(detail=False, methods=["get"], url_path="library/types")
+    def library_types(self, request):
+        """Every type the library offers, a page at a time: the packs' types
+        (with a 3D model) first, then the community ones. ``search``,
+        ``f_has_3d``, ``f_vendor``, ``f_kind``, ``f_category``, ``ordering``,
+        ``page`` and ``page_size``. ``searched`` is the shorter text that
+        matched when ``search`` itself didn't (an ordering suffix).
+        ``source`` (server, browser, file): where the list comes from."""
+        from . import community_library as cl
+        from . import model_pack_library as lib
+
+        try:
+            tenant, library, rows, instead, picked = self._types()
+        except lib.LibraryUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        rows = library.filtered(rows, picked)
+        rows = library.ordered(rows, request.query_params.get("ordering") or "")
+        page = self.paginate_queryset(rows)
+        have = cl.present(tenant, request.user, page)
+        resp = self.get_paginated_response([cl.row_dict(t, have) for t in page])
+        resp.data["searched"] = instead
+        return resp
+
+    @action(detail=False, methods=["get"], url_path="library/types/facets")
+    def library_type_facets(self, request):
+        """The counts of the type list's filters, each over the rows the
+        search and the other filters leave."""
+        from . import community_library as cl
+        from . import model_pack_library as lib
+
+        try:
+            _tenant, library, rows, _instead, picked = self._types()
+        except lib.LibraryUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"facets": library.facets(rows, picked), "sortable": list(cl.SORTS)})
+
+    def _adder(self) -> tuple:
+        """The tenant and the import kinds the caller may add there."""
+        from .devicetype_import import allowed_kinds
+
+        tenant = self._viewer()
+        allowed = allowed_kinds(self.request.user, tenant) & {"device-type", "module-type"}
+        if not allowed:
+            raise PermissionDenied("You can't add device or module types.")
+        return tenant, allowed
+
+    @action(detail=False, methods=["post"], url_path="library/add")
+    def library_add(self, request):
+        """Add community types: ``{"ids": [row id, …], "source",
+        "stack_positions": bool, "images": bool}``, up to 20 at a time.
+        Needs add on what each creates, as the library import does. The YAML
+        comes from the library, from the uploaded file, or - ``source``
+        browser - from ``"yaml": {id: text}`` as the caller's browser read
+        it. Answers one result per id; one that fails stops no other."""
+        from . import community_library as cl
+        from . import model_pack_library as lib
+        from .devicetype_import import import_owning_site
+
+        tenant, allowed = self._adder()
+        body = request.data if isinstance(request.data, dict) else {}
+        ids = body.get("ids")
+        if (not isinstance(ids, list) or not ids or len(ids) > cl.MAX_ADD
+                or not all(isinstance(i, str) for i in ids)):
+            raise ValidationError({"ids": f"A list of 1 to {cl.MAX_ADD} ids from the library."})
+        source = body.get("source") or "server"
+        if source not in cl.SOURCES:
+            raise ValidationError({"source": f"One of {', '.join(cl.SOURCES)}."})
+        flags = {}
+        for key in ("stack_positions", "images"):
+            flags[key] = body.get(key, False)
+            if not isinstance(flags[key], bool):
+                raise ValidationError({key: "true or false."})
+        texts = body.get("yaml")
+        if source == "browser" and not isinstance(texts, dict):
+            raise ValidationError({"yaml": "An object of id to YAML."})
+        # Pictures come from the internet, which only an online server has.
+        flags["images"] = flags["images"] and source == "server"
+        owning_site = import_owning_site(request.user, tenant)
+        try:
+            data = cl.data_for(tenant, request.user, source)
+        except lib.LibraryUnavailable as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        library = cl.library(data)
+        results = []
+        for tid in dict.fromkeys(ids):
+            t = library.by_id.get(tid)
+            if t is None or not t.community:
+                results.append({"id": tid, "ok": False, "name": "",
+                                "error": "It isn't in the library any more."})
+                continue
+            row = {"id": tid, "name": t.model, "vendor": t.vendor}
+            try:
+                raw = (cl.fetch_yaml(t) if source == "server"
+                       else cl.zip_yaml(tenant, request.user, data, t) if source == "file"
+                       else cl.browser_yaml(t, texts.get(tid)))
+                made = cl.add_type(tenant, t, raw, allowed=allowed, owning_site=owning_site,
+                                   **flags)
+            except cl.NotAdded as exc:
+                results.append({**row, "ok": False, "error": str(exc)})
+                continue
+            results.append({**row, "ok": True, "error": None, "type": made})
+        return Response({"results": results})
+
+    @action(detail=False, methods=["get", "post", "delete"], url_path="library/offer")
+    def library_offer(self, request):
+        """The library as this user brought it, for a server that can't reach
+        it: their browser's copy (multipart ``packs``, ``catalog`` and
+        ``community``, the library's JSON files) or a ``file``, a zip of YAML
+        files. GET answers it with the catalog's URL, for the browser to
+        read; DELETE forgets it. Only this user sees it."""
+        from . import community_library as cl
+        from . import model_pack_library as lib
+
+        tenant = self._viewer()
+        if request.method == "GET":
+            return Response(self._offer(tenant))
+        if request.method == "DELETE":
+            cl.drop_offer(tenant, request.user)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        self._adder()
+        upload = request.FILES.get("file")
+        try:
+            if upload is not None:
+                cl.offer_from_file(tenant, request.user, upload)
+            else:
+                caps = {"packs": mpi.MAX_CATALOG_BYTES, "catalog": lib.MAX_INDEX_BYTES,
+                        "community": cl.MAX_INDEX_BYTES}
+                files = {}
+                for name, cap in caps.items():
+                    f = request.FILES.get(name)
+                    if f is None:
+                        continue
+                    if f.size > cap:
+                        raise cl.OfferRefused("The library's files are too large.")
+                    files[name] = f.read()
+                if "packs" not in files or "catalog" not in files:
+                    raise ValidationError({"file": "Upload a .zip."})
+                cl.offer_from_browser(tenant, request.user, files)
+        except cl.OfferRefused as exc:
+            body = {"file": str(exc)}
+            if exc.pack:  # the page sends it to the pack upload instead
+                body["pack"] = True
+            return Response(body, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._offer(tenant), status=status.HTTP_201_CREATED)
+
+    def _offer(self, tenant) -> dict:
+        from . import community_library as cl
+        from . import model_pack_library as lib
+        from .devicetype_import import allowed_kinds
+
+        data = cl.load_offer(tenant, self.request.user)
+        offer = None
+        if data is not None:
+            offer = {"source": data["source"], "file": data.get("file") or "",
+                     "fetched_at": data["fetched_at"], "types": len(cl.library(data).rows),
+                     "packs": lib.annotate(tenant, data["packs"], urls=True)}
+        kinds = allowed_kinds(self.request.user, tenant)
+        return {"catalog_url": mpi.catalog_url(), "offer": offer,
+                "can_install": mpi.may_install(self.request.user, tenant),
+                "can_add": [k for k, v in cl.KIND_FOR_IMPORT.items() if v in kinds]}
 
     @action(detail=False, methods=["post"], url_path="library/install")
     def library_install(self, request):

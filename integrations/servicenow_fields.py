@@ -265,6 +265,18 @@ _COMPANY_WORDS = frozenset({
 })
 
 
+#: A Catalyst 9000 ordering code's end: the licence it was bought with, or
+#: an access point's regulatory domain. The hardware is the part before it.
+#: Older ranges are left alone: a C6509-E is not a C6509.
+_CATALYST_ORDER = re.compile(r"^(C9\d{3}[0-9A-Z]*(?:-[0-9A-Z]+)*)-(?:10)?[AE]$", re.IGNORECASE)
+
+
+def _hardware(text: str) -> str:
+    """``C9300-48P-A`` → ``C9300-48P``; "" when there is no such ending."""
+    m = _CATALYST_ORDER.match((text or "").strip().rstrip("="))
+    return m[1] if m else ""
+
+
 def _squash(text: str) -> str:
     return re.sub(r"[\W_]+", "", (text or "").casefold())
 
@@ -315,7 +327,16 @@ class TypeIndex:
 
     def match(self, manufacturer: str, texts) -> str | None:
         """The one type with this maker and part number, else with this maker
-        and model name. Without a maker the model name must be unique."""
+        and model name. Without a maker the model name must be unique. A
+        Cisco ordering code whose own type isn't there is its hardware's."""
+        texts = [t for t in texts if t]
+        found = self._match(manufacturer, texts)
+        if found is None and _company(manufacturer) in ("", "cisco"):
+            short = [h for h in map(_hardware, texts) if h]
+            found = self._match(manufacturer, short) if short else None
+        return found
+
+    def _match(self, manufacturer: str, texts) -> str | None:
         company = _company(manufacturer)
         keys = set().union(*(self._names(t, manufacturer) for t in texts if t))
         tables = (self._parts, self._models) if company else (self._models,)

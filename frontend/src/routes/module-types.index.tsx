@@ -29,7 +29,6 @@ import { RowActions } from "@/components/row-actions"
 import { LocalityBadge } from "@/components/locality-badge"
 import { objCan, useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
-import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
 import { useUrlSearch } from "@/lib/url-filters"
 
 export const Route = createFileRoute("/module-types/")({
@@ -43,7 +42,6 @@ function ModuleTypesPage() {
   const canAdd = canDo("moduletype", "add")
   // The import lives on the device-type catalog, which it needs to see.
   const canImport = canDo("devicetype", "view")
-  const [importing, setImporting] = useState(false)
   const canEdit = canDo("moduletype", "change")
   const canDelete = canDo("moduletype", "delete")
 
@@ -82,15 +80,14 @@ function ModuleTypesPage() {
       actions={
         <>
           <TableActions ioType="moduletype" />
-          {/* The NetBox library's module-types folder, through the same
-              import the device types use. */}
           {canAdd && canImport && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setImporting(true)}
-            >
-              Import from library
+            <Button size="sm" variant="outline" asChild>
+              <Link
+                to="/settings/device-library/browse"
+                search={{ tab: "types", kind: "module" }}
+              >
+                Import from library
+              </Link>
             </Button>
           )}
         </>
@@ -99,8 +96,7 @@ function ModuleTypesPage() {
     >
       {rows.length === 0 ? (
         <p className="max-w-xl text-sm text-muted-foreground">
-          No module types yet. Add one, or use Import from library for the
-          NetBox devicetype-library's module-types folder.
+          No module types yet. Add one, or pick it with Import from library.
         </p>
       ) : (
         <DataTable
@@ -114,11 +110,6 @@ function ModuleTypesPage() {
       <ModuleTypeDeleteDialog
         moduleType={deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-      />
-      <DeviceTypeImportDialog
-        open={importing}
-        onOpenChange={setImporting}
-        kind="module-type"
       />
     </ListPageShell>
   )

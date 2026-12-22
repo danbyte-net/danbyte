@@ -1,9 +1,12 @@
+import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 
 import { formatBytes } from "@/lib/api"
-import type { LibraryDevice, LibraryPack, LibraryPackStatus } from "@/lib/api"
+import type { LibraryPack, LibraryPackStatus, LibraryType } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { InfoTip } from "@/components/ui/info-tip"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
 
@@ -26,7 +29,7 @@ export function libraryActionLabel(status: LibraryPackStatus): string | null {
 /** The pack a type's "Get pack" installs: the first of its packs with an
  * update, else the first not installed; null when all are current. */
 export function devicePackTarget(
-  device: LibraryDevice,
+  device: Pick<LibraryType, "packs">,
   packs: ReadonlyMap<string, LibraryPack>
 ): LibraryPack | null {
   const mine = device.packs
@@ -182,22 +185,80 @@ export function buildLibraryPackColumns(
   return cols
 }
 
-export function buildLibraryDeviceColumns(
-  opts: LibraryColumnOpts & { packs: ReadonlyMap<string, LibraryPack> }
-): ColumnDef<LibraryDevice, unknown>[] {
+const KIND_LABEL: Record<LibraryType["kind"], string> = {
+  device: "Device",
+  module: "Module",
+  pluggable: "Pluggable",
+  "rack-kit": "Rack kit",
+  "rack-type": "Rack",
+}
+
+export interface LibraryTypeColumnOpts extends LibraryColumnOpts {
+  packs: ReadonlyMap<string, LibraryPack>
+  /** The kinds of community type the user may add here. */
+  canAdd: ReadonlySet<string>
+  onAdd: (type: LibraryType) => void
+}
+
+/** Whether a row can be ticked: a community type that isn't here yet. */
+export const canTick = (t: LibraryType, canAdd: ReadonlySet<string>) =>
+  t.community && !t.added && canAdd.has(t.kind)
+
+const number = (n: number | null) =>
+  n ? <span className="num">{n}</span> : dash
+
+/** The library's one list of types: the packs' (3D) and the community ones.
+ * Searched, sorted and paged on the server (api/community_library.py). */
+export function buildLibraryTypeColumns(
+  opts: LibraryTypeColumnOpts
+): ColumnDef<LibraryType, unknown>[] {
   const packName = (id: string) => opts.packs.get(id)?.name ?? id
-  const cols: ColumnDef<LibraryDevice, unknown>[] = [
+  const cols: ColumnDef<LibraryType, unknown>[] = []
+  if (opts.canAdd.size > 0)
+    cols.push({
+      id: "select",
+      enableSorting: false,
+      enableHiding: false,
+      header: ({ table }) => {
+        const rows = table
+          .getRowModel()
+          .rows.filter((r) => canTick(r.original, opts.canAdd))
+        const on = rows.filter((r) => r.getIsSelected()).length
+        return (
+          <Checkbox
+            disabled={rows.length === 0}
+            checked={
+              on > 0 && on === rows.length ? true : on > 0 && "indeterminate"
+            }
+            onCheckedChange={(v) => rows.forEach((r) => r.toggleSelected(!!v))}
+            aria-label="Select all that can be added"
+          />
+        )
+      },
+      cell: ({ row }) =>
+        canTick(row.original, opts.canAdd) ? (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(v) => row.toggleSelected(!!v)}
+            aria-label={`Select ${row.original.model}`}
+          />
+        ) : null,
+    })
+  cols.push(
     {
-      id: "vendor",
-      accessorKey: "vendor",
-      header: ({ column }) => <SortHeader column={column} label="Vendor" />,
-      cell: ({ row }) => row.original.vendor || dash,
+      // The rail's first filter; the badge beside the model says the same.
+      id: "has_3d",
+      accessorKey: "has_3d",
+      header: "3D model",
+      cell: ({ row }) => (row.original.has_3d ? "Yes" : "No"),
       meta: {
-        label: "Vendor",
+        label: "3D model",
+        defaultHidden: true,
         facet: {
           kind: "enum",
-          label: "Vendor",
-          get: (d: LibraryDevice) => d.vendor || null,
+          label: "3D model",
+          get: () => null,
+          hideWhenSingle: true,
         },
       },
     },
@@ -205,9 +266,29 @@ export function buildLibraryDeviceColumns(
       id: "model",
       accessorKey: "model",
       header: ({ column }) => <SortHeader column={column} label="Model" />,
-      cell: ({ row }) => (
-        <span className="font-medium">{row.original.model || dash}</span>
-      ),
+      cell: ({ row }) => {
+        const t = row.original
+        return (
+          <span className="inline-flex max-w-full items-center gap-2 font-medium">
+            {t.added ? (
+              <Link
+                to={
+                  t.kind === "module"
+                    ? "/module-types/$id"
+                    : "/device-types/$id"
+                }
+                params={{ id: t.added.id }}
+                className="link truncate"
+              >
+                {t.model}
+              </Link>
+            ) : (
+              <span className="truncate">{t.model || dash}</span>
+            )}
+            {t.has_3d && <Badge variant="secondary">3D</Badge>}
+          </span>
+        )
+      },
       meta: { label: "Model" },
     },
     {
@@ -217,11 +298,68 @@ export function buildLibraryDeviceColumns(
         <SortHeader column={column} label="Part number" />
       ),
       cell: ({ row }) => (
-        <span className="font-mono text-xs">
+        <span className="font-mono text-xs whitespace-nowrap">
           {row.original.part_number || dash}
         </span>
       ),
       meta: { label: "Part number" },
+    },
+    {
+      id: "vendor",
+      accessorKey: "vendor",
+      header: ({ column }) => <SortHeader column={column} label="Vendor" />,
+      cell: ({ row }) => row.original.vendor || dash,
+      meta: {
+        label: "Vendor",
+        facetClickable: false,
+        facet: { kind: "enum", label: "Vendor", get: (t) => t.vendor || null },
+      },
+    },
+    {
+      id: "source",
+      accessorFn: (t) =>
+        t.community ? "Community" : t.packs.map(packName).join(", "),
+      header: () => (
+        <span className="inline-flex items-center gap-1">
+          Source
+          <InfoTip>
+            Community device types are made by the people who own the hardware.
+            They have no 3D model and may miss details.
+          </InfoTip>
+        </span>
+      ),
+      enableSorting: false,
+      cell: ({ row }) =>
+        row.original.community ? (
+          <span className="text-muted-foreground">Community</span>
+        ) : (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {row.original.packs.map((id) => {
+              const p = opts.packs.get(id)
+              return (
+                <span key={id} className="inline-flex items-center gap-1.5">
+                  <span className="whitespace-nowrap">{packName(id)}</span>
+                  {p && p.status !== "not_installed" && (
+                    <LibraryStatusBadge status={p.status} />
+                  )}
+                </span>
+              )
+            })}
+          </span>
+        ),
+      meta: { label: "Source" },
+    },
+    {
+      id: "kind",
+      accessorKey: "kind",
+      header: "Type",
+      enableSorting: false,
+      cell: ({ row }) => KIND_LABEL[row.original.kind],
+      meta: {
+        label: "Type",
+        defaultHidden: true,
+        facet: { kind: "enum", label: "Type", get: (t) => t.kind },
+      },
     },
     {
       id: "category",
@@ -230,10 +368,11 @@ export function buildLibraryDeviceColumns(
       cell: ({ row }) => row.original.category || dash,
       meta: {
         label: "Category",
+        facetClickable: false,
         facet: {
           kind: "enum",
           label: "Category",
-          get: (d: LibraryDevice) => d.category || null,
+          get: (t) => t.category || null,
         },
       },
     },
@@ -242,38 +381,56 @@ export function buildLibraryDeviceColumns(
       accessorKey: "family",
       header: ({ column }) => <SortHeader column={column} label="Family" />,
       cell: ({ row }) => row.original.family || dash,
-      meta: { label: "Family" },
+      meta: { label: "Family", defaultHidden: true },
     },
     {
-      id: "pack",
-      accessorFn: (d) => d.packs.map(packName).join(", "),
-      header: ({ column }) => <SortHeader column={column} label="Pack" />,
-      cell: ({ row }) => (
-        <span className="inline-flex flex-wrap items-center gap-1.5">
-          {row.original.packs.map((id) => {
-            const p = opts.packs.get(id)
-            return (
-              <span key={id} className="inline-flex items-center gap-1.5">
-                <span className="whitespace-nowrap">{packName(id)}</span>
-                {p && p.status !== "not_installed" && (
-                  <LibraryStatusBadge status={p.status} />
-                )}
-              </span>
-            )
-          })}
-        </span>
-      ),
-      meta: { label: "Pack" },
+      id: "u_height",
+      accessorKey: "u_height",
+      header: ({ column }) => <SortHeader column={column} label="Height" />,
+      cell: ({ row }) =>
+        row.original.u_height ? (
+          <span className="num">{row.original.u_height}U</span>
+        ) : (
+          dash
+        ),
+      meta: { label: "Height" },
     },
-  ]
-  if (opts.canInstall)
+    {
+      id: "ports",
+      accessorKey: "ports",
+      header: ({ column }) => <SortHeader column={column} label="Ports" />,
+      cell: ({ row }) => number(row.original.ports),
+      meta: { label: "Ports" },
+    },
+    {
+      id: "bays",
+      accessorKey: "bays",
+      header: ({ column }) => <SortHeader column={column} label="Bays" />,
+      cell: ({ row }) => number(row.original.bays),
+      meta: { label: "Bays" },
+    }
+  )
+  if (opts.canInstall || opts.canAdd.size > 0)
     cols.push({
       id: "actions",
       header: "",
       enableSorting: false,
       enableHiding: false,
       cell: ({ row }) => {
-        const target = devicePackTarget(row.original, opts.packs)
+        const t = row.original
+        if (t.added) return <Badge variant="success">Added</Badge>
+        if (t.community)
+          return opts.canAdd.has(t.kind) ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => opts.onAdd(t)}
+            >
+              Add
+            </Button>
+          ) : null
+        const target = opts.canInstall ? devicePackTarget(t, opts.packs) : null
         return target ? (
           <InstallButton pack={target} label="Get pack" opts={opts} />
         ) : null
