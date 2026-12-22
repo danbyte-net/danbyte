@@ -446,13 +446,29 @@ part of the saved layout (`pinned` beside `order` and `hidden` in
 `/api/prefs/columns/<table>/`; the list's order does not matter, and older
 layouts without the key load unchanged). Guardrails: the stuck band is
 capped at 60% of the frame (later pins scroll), and pins are ignored in a
-frame under 640 px. A stuck cell is opaque - `--background` with the row's
-stripe / hover / selected tint over it (styles.css) - and the right-most
+frame under 640 px. A stuck cell - the row actions too - is opaque:
+`--background` with the row's stripe / `rowStyle` / hover / selected tint
+over it (styles.css) - and the right-most
 column that is actually stuck carries a 1 px `--border` hairline; no shadow.
 Nothing is reordered, so exports and prints keep the table's order. A
-table where pinning makes no sense passes `pinnable={false}`. Known limit: a
-page's own `rowClassName` tint does not reach the stuck cells, which show
-the plain row colour.
+table where pinning makes no sense passes `pinnable={false}`. A page's
+own row colour goes in `rowStyle`, which reaches the stuck cells; a background
+in `rowClassName` does not.
+
+**What makes a row render again.** A table row (`components/data-table-row.tsx`)
+renders only when its own data, the columns, its tick, its class or its style
+changed, so a tick on a page of a thousand rows renders one. Per-row state
+therefore reaches a row in one of three ways: in the row's data, in columns
+built again when what they close over changed (list it in their `useMemo`), or
+through `rowClassName` / `rowStyle`, which are read for every row on each
+render of the table. A ref changed in place is not seen. A column's `cell` is
+called as a function and uses no hooks itself; one that needs a hook returns a
+component. Build a list's columns in one `useMemo` and wire them to the filter
+rail in another (`wireFacetColumns`), so a filter ticked leaves the rows alone.
+A new page of rows is drawn behind the old one; `refreshing` (set by `useServerList`)
+dims the old rows while the server answers. Never put a `has-*` class on an
+element that wraps the page: the browser then restyles everything in it for
+any change anywhere.
 
 ## The action ribbon
 

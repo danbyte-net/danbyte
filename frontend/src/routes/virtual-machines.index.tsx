@@ -124,28 +124,25 @@ function VirtualMachinesPage() {
   const sla = useSlaStatus("vm", vmIds)
   const prtg = usePrtgVmStates()
 
-  const columns = useMemo<ColumnDef<VirtualMachine>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<VirtualMachine>[]>(
     () =>
-      wireFacetColumns(
-        buildVmColumns({
-          selection: true,
-          humanIds,
-          eol: eolOn,
-          vulns: vulnsOn,
-          monitoring,
-          prtg,
-          sla: { entries: sla.entries, frame: sla.frame },
-          actions: {
-            editTo: "/virtual-machines/$id/edit",
-            editParams: (vm) => ({ id: vm.id }),
-            canEdit: () => canEdit,
-            onDelete: handleDelete,
-            canDelete: () => canDelete,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
+      buildVmColumns({
+        selection: true,
+        humanIds,
+        eol: eolOn,
+        vulns: vulnsOn,
+        monitoring,
+        prtg,
+        sla: { entries: sla.entries, frame: sla.frame },
+        actions: {
+          editTo: "/virtual-machines/$id/edit",
+          editParams: (vm) => ({ id: vm.id }),
+          canEdit: () => canEdit,
+          onDelete: handleDelete,
+          canDelete: () => canDelete,
+        },
+      }),
     [
       handleDelete,
       canEdit,
@@ -157,9 +154,11 @@ function VirtualMachinesPage() {
       prtg,
       sla.entries,
       sla.frame,
-      selectedValues,
-      toggleValue,
     ]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   const { rail, allIds, total } = list

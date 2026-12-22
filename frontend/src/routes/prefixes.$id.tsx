@@ -1082,39 +1082,30 @@ function ChildPrefixesPane({
 
   // Shared factory - a child-prefix row reads exactly like /prefixes,
   // including the depth chevrons and the always-visible row actions.
-  const columns = useMemo<ColumnDef<NestedPrefix>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<NestedPrefix>[]>(
     () =>
-      wireFacetColumns(
-        buildPrefixColumns<NestedPrefix>({
-          selection: true,
-          nested: true,
-          include: [...includeCols],
-          cfDefs,
-          tagFilter: {
-            activeSlugs: tagSelection,
-            onToggle: (slug) => toggleValue("tags", slug),
-          },
-          actions: {
-            onEdit,
-            onDelete,
-            canEdit: (p) => objCan(p, "change", canEdit),
-            canDelete: (p) => objCan(p, "delete", canDelete),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [
-      onEdit,
-      onDelete,
-      canEdit,
-      canDelete,
-      includeCols,
-      cfDefs,
-      tagSelection,
-      selectedValues,
-      toggleValue,
-    ]
+      buildPrefixColumns<NestedPrefix>({
+        selection: true,
+        nested: true,
+        include: [...includeCols],
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+        actions: {
+          onEdit,
+          onDelete,
+          canEdit: (p) => objCan(p, "change", canEdit),
+          canDelete: (p) => objCan(p, "delete", canDelete),
+        },
+      }),
+    [onEdit, onDelete, canEdit, canDelete, includeCols, cfDefs, tagSelection]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   const narrow = narrowTreeRail({

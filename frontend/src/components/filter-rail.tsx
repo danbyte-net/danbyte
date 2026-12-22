@@ -304,6 +304,20 @@ function FacetList({
 }: FacetGroupProps & { onHide?: () => void }) {
   const [q, setQ] = useState("")
   const [all, setAll] = useState(false)
+  // A box answers its click at once; the list it filters may take a moment to
+  // hand the new selection back. A click holds until that selection arrives.
+  const [clicked, setClicked] = useState<{
+    over: Set<string>
+    values: Record<string, boolean>
+  } | null>(null)
+  const isOn = (v: string) =>
+    (clicked?.over === selected ? clicked.values[v] : undefined) ??
+    selected.has(v)
+  const toggle = (v: string) => {
+    const values = clicked?.over === selected ? clicked.values : {}
+    setClicked({ over: selected, values: { ...values, [v]: !isOn(v) } })
+    onToggle(v)
+  }
   const long = options.length > FACET_SEARCH_MIN
   const needle = q.trim().toLowerCase()
   const matching = needle
@@ -341,8 +355,8 @@ function FacetList({
           <li key={opt.value}>
             <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/50">
               <Checkbox
-                checked={selected.has(opt.value)}
-                onCheckedChange={() => onToggle(opt.value)}
+                checked={isOn(opt.value)}
+                onCheckedChange={() => toggle(opt.value)}
                 aria-label={opt.label}
               />
               {opt.color ? (

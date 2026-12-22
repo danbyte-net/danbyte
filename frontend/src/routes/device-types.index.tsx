@@ -75,37 +75,30 @@ function DeviceTypesPage() {
   const tagSelection = selectedValues("tags")
 
   const handleDelete = useCallback((d: DeviceType) => setDeleting(d), [])
-  const columns = useMemo<ColumnDef<DeviceType>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<DeviceType>[]>(
     () =>
-      wireFacetColumns(
-        buildDeviceTypeColumns<DeviceType>({
-          selection: true,
-          humanIds,
-          omit: ["part_number"],
-          tagFilter: {
-            activeSlugs: tagSelection,
-            onToggle: (slug) => toggleValue("tags", slug),
-          },
-          actions: {
-            editTo: "/device-types/$id/edit",
-            editParams: (d) => ({ id: d.id }),
-            canEdit: (d) => objCan(d, "change", canEdit),
-            onDelete: handleDelete,
-            canDelete: (d) => objCan(d, "delete", canDelete),
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
-    [
-      handleDelete,
-      canEdit,
-      canDelete,
-      humanIds,
-      tagSelection,
-      selectedValues,
-      toggleValue,
-    ]
+      buildDeviceTypeColumns<DeviceType>({
+        selection: true,
+        humanIds,
+        omit: ["part_number"],
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+        actions: {
+          editTo: "/device-types/$id/edit",
+          editParams: (d) => ({ id: d.id }),
+          canEdit: (d) => objCan(d, "change", canEdit),
+          onDelete: handleDelete,
+          canDelete: (d) => objCan(d, "delete", canDelete),
+        },
+      }),
+    [handleDelete, canEdit, canDelete, humanIds, tagSelection]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (

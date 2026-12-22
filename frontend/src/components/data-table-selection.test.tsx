@@ -146,7 +146,7 @@ function tick(name: string) {
 function ticked() {
   return screen
     .queryAllByRole("row")
-    .filter((r) => r.getAttribute("data-state") === "selected")
+    .filter((r) => r.hasAttribute("data-ticked"))
     .map((r) => r.textContent)
 }
 

@@ -439,49 +439,35 @@ function PrefixesPage() {
     total === 0
   )
 
-  const columns = useMemo<ColumnDef<ListRow>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<ListRow>[]>(
     () =>
-      withFreeCells(
-        wireFacetColumns(
-          buildPrefixColumns<ListRow>({
-            // The group banner names the VRF or the site, so the rows don't.
-            omit: bySite ? ["site"] : ["vrf"],
-            selection: true,
-            nested: true,
-            violations,
-            monitoring,
-            sla: { entries: sla.entries, frame: sla.frame },
-            cfDefs,
-            tagFilter: {
-              activeSlugs: tagSelection,
-              onToggle: (slug) => toggleValue("tags", slug),
-            },
-            vrfGroupColumn: !bySite,
-            siteGroupColumn: bySite,
-            actions: {
-              editTo: "/prefixes/$id/edit",
-              editParams: (p) => ({ id: p.id }),
-              canEdit: (p) => objCan(p, "change", canEdit),
-              onDelete: setDeleting,
-              canDelete: (p) => objCan(p, "delete", canDelete),
-            },
-          }),
-          selectedValues,
-          toggleValue
-        ),
-        {
-          canAdd: canCreateIn,
-          onExpand: (id) =>
-            setExpandedIds((prev) =>
-              prev.includes(id) ? prev : [...prev, id]
-            ),
-        }
-      ),
+      buildPrefixColumns<ListRow>({
+        // The group banner names the VRF or the site, so the rows don't.
+        omit: bySite ? ["site"] : ["vrf"],
+        selection: true,
+        nested: true,
+        violations,
+        monitoring,
+        sla: { entries: sla.entries, frame: sla.frame },
+        cfDefs,
+        tagFilter: {
+          activeSlugs: tagSelection,
+          onToggle: (slug) => toggleValue("tags", slug),
+        },
+        vrfGroupColumn: !bySite,
+        siteGroupColumn: bySite,
+        actions: {
+          editTo: "/prefixes/$id/edit",
+          editParams: (p) => ({ id: p.id }),
+          canEdit: (p) => objCan(p, "change", canEdit),
+          onDelete: setDeleting,
+          canDelete: (p) => objCan(p, "delete", canDelete),
+        },
+      }),
     [
       bySite,
-      canCreateIn,
       tagSelection,
-      selectedValues,
       toggleValue,
       cfDefs,
       monitoring,
@@ -491,6 +477,19 @@ function PrefixesPage() {
       sla.entries,
       sla.frame,
     ]
+  )
+  const wired = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
+  )
+  const columns = useMemo<ColumnDef<ListRow>[]>(
+    () =>
+      withFreeCells(wired, {
+        canAdd: canCreateIn,
+        onExpand: (id) =>
+          setExpandedIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
+      }),
+    [wired, canCreateIn]
   )
 
   return (
