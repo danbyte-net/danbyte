@@ -278,7 +278,7 @@ export function buildDeviceColumns<T extends Device = Device>(
               map={opts.violations === true ? undefined : opts.violations}
             />
           )}
-          {/* Drift beside compliance: a rule you wrote failing and the device
+          {/* Drift beside compliance: a compliance rule failing and the device
               reporting something else are different problems, and the list was
               only ever showing the first. Distinct glyph, distinct tooltip. */}
           {opts.drift && (
