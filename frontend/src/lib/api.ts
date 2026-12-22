@@ -894,6 +894,8 @@ export interface SpaceMapCell {
   /** Under a label: the prefix itself, or a prefix inside it, takes the
    * cell. False: there is room here. */
   taken?: boolean
+  /** In a prefix, with nothing in it: a prefix can be made here. */
+  room?: boolean
   /** Under a label with room: where smaller prefixes sit. */
   inner_spans?: SpaceMapSpan[]
   /** The labelled prefixes inside the cell, larger first. */
@@ -927,6 +929,8 @@ export interface SpaceMapRow {
   count: number
   free_count: number
   partial_count: number
+  /** Cells inside a prefix with nothing in them. */
+  room_count?: number
   dirty_count: number
   /** Cells an IP range reaches. */
   ranged_count: number

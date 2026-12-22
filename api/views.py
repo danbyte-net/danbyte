@@ -484,7 +484,7 @@ def _space_map_label_facts(kids, labels, hidden, ip_ints) -> dict:
 
 def _build_space_map(
     net, *, child_nets, tenant, vrf, max_v4=None, max_v6=None, deeper=0,
-    hidden=frozenset(), labels=None, label_facts=None,
+    hidden=frozenset(), labels=None, label_facts=None, reserved=frozenset(),
 ):
     """Build the space-map row list for ``net``.
 
@@ -525,7 +525,9 @@ def _build_space_map(
     whether something inside that prefix (or the prefix itself) fills it;
     ``inner_spans`` say where smaller prefixes sit in a cell that is not.
     ``role_spans`` are ``[start, end, role id]`` of the labelled prefixes
-    inside the cell. ``label_facts`` is filled with what is inside each of the
+    inside the cell. ``room`` says a cell sits in a prefix the reader may view
+    and no prefix takes any of it, so one can be made there - never inside a
+    ``reserved`` one. ``label_facts`` is filled with what is inside each of the
     largest labels.
 
     ``max_v4`` / ``max_v6`` are the user's per-family "deepest prefix length to
@@ -649,6 +651,13 @@ def _build_space_map(
                         continue  # inside one listed, or what covers the cell
                     inside.append(kid)
                     end = int(kid.broadcast_address)
+            # In a prefix, but nothing of it is taken: a prefix can go here.
+            room = bool(covering) and covering[0].prefixlen < new_prefixlen and not any(
+                c in hidden or c in reserved for c in covering)
+            if room:
+                at = bisect_left(kid_firsts, cell_first)
+                upto = bisect_right(kid_firsts, cell_last)
+                room = not any(k.prefixlen > new_prefixlen for k in kids[at:upto])
             inner_spans = []
             if covering and inside:
                 inner_spans = _space_map_spans(
@@ -731,6 +740,7 @@ def _build_space_map(
                 "label": label and label[0],
                 "role": label and label[1],
                 "taken": taken,
+                "room": room,
                 "inner_spans": inner_spans,
                 "role_spans": role_spans,
                 # "dirty" = free but the address range already holds IPs.
@@ -752,6 +762,8 @@ def _build_space_map(
             "count": len(cells),
             "free_count": free_count,
             "partial_count": partial_count,
+            # In a prefix, with nothing in them.
+            "room_count": sum(1 for c in cells if c["room"]),
             "dirty_count": dirty_count,
             "ranged_count": ranged_count,
             "cells": cells,

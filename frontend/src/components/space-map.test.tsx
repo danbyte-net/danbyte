@@ -404,7 +404,7 @@ describe("SpaceMap", () => {
       await screen.findByRole("button", { name: /^10\.196\.238\.64\/26/ })
     )
     fireEvent.click(
-      await screen.findByRole("menuitem", { name: /New child prefix here/ })
+      await screen.findByRole("menuitem", { name: /New prefix/ })
     )
     expect(navMock).toHaveBeenCalledWith({
       to: "/prefixes/new",

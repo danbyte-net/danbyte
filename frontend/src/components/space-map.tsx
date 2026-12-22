@@ -68,7 +68,7 @@ interface SpaceMapProps {
    * keeps it in the URL, so Back, a reload or a link lands on the same view. */
   zoom: string[]
   onZoomChange: (zoom: string[]) => void
-  /** Offer "New child prefix here" / "Register an IP here" (RBAC). */
+  /** Offer "New prefix" / "Register an IP here" (RBAC). */
   canAddPrefix?: boolean
   canAddIp?: boolean
   /** Where the create forms return to after saving (this map, zoom kept). */
@@ -384,6 +384,12 @@ function RowHeading({
       {row.partial_count > 0 && (
         <span className="ml-2 font-normal text-muted-foreground">
           · <span className="num">{row.partial_count}</span> partly used
+        </span>
+      )}
+      {!!row.room_count && (
+        <span className="ml-2 font-normal text-muted-foreground">
+          · <span className="num">{row.room_count.toLocaleString()}</span> empty
+          inside prefixes
         </span>
       )}
       {row.dirty_count > 0 && (
@@ -759,6 +765,11 @@ const TAKEN_FILL =
   "bg-[color-mix(in_oklab,var(--foreground)_8%,var(--background))]"
 const ROOM_FILL = "bg-background"
 
+/** The fill of a cell that is a prefix, and of the smaller prefixes inside a
+ * cell: its role's colour, quiet enough to read on. */
+const roleTint = (role: PrefixRoleRef) =>
+  `color-mix(in oklab, ${cssColor(role.color) ?? "var(--foreground)"} 30%, var(--background))`
+
 /** A role's line along the top edge of what it labels. */
 function RoleLine({
   role,
@@ -871,6 +882,18 @@ function CellFace({
       )}
       {role && <RoleLine role={role} />}
       {roleSpans.map(([a, b, id], i) => (
+        <span
+          key={`t${i}`}
+          aria-hidden
+          data-slot="role-span"
+          className="pointer-events-none absolute inset-y-0"
+          style={{
+            ...spanStyle([a, b, 1]),
+            backgroundColor: roleTint(marks.roles[id]),
+          }}
+        />
+      ))}
+      {roleSpans.map(([a, b, id], i) => (
         <RoleLine
           key={`r${i}`}
           role={marks.roles[id]}
@@ -961,11 +984,17 @@ function Cell({
             : `${ROOM_FILL} text-muted-foreground`
         )
       : TONE[cell.state],
+    // A prefix's own cell, whether or not it has a role.
+    cell.exact && "font-semibold ring-foreground/45 dark:ring-foreground/45",
     focused === "self" &&
       "outline-2 outline-offset-2 outline-primary outline-solid",
     focused === "holder" &&
       "outline-1 outline-offset-1 outline-primary/70 outline-dashed"
   )
+  // The cell is itself a prefix: filled in its role's colour, so it stands out
+  // from the empty parts of the prefix around it.
+  const own = role && cell.exact && cell.label === cell.prefix_id
+  const style = own ? { backgroundColor: roleTint(role) } : undefined
   const face = <CellFace cell={cell} fit={fit} marks={marks} named={named} />
   const run = (action: SpaceMapAction) => {
     if (action.kind === "zoom") onZoom()
@@ -1010,6 +1039,7 @@ function Cell({
         tabIndex={0}
         aria-label={label}
         className={cn(cls, "cursor-default")}
+        style={style}
       >
         {face}
       </span>
@@ -1024,6 +1054,7 @@ function Cell({
           type="button"
           aria-label={label}
           className={cls}
+          style={style}
           onClick={onFocusSelect}
         >
           {face}
@@ -1037,6 +1068,7 @@ function Cell({
           params={{ id: only.prefix.id }}
           aria-label={label}
           className={cls}
+          style={style}
         >
           {face}
         </Link>
@@ -1047,6 +1079,7 @@ function Cell({
         type="button"
         aria-label={label}
         className={cls}
+        style={style}
         onClick={() => run(only)}
       >
         {face}
@@ -1058,7 +1091,12 @@ function Cell({
     <DropdownMenu>
       {tip(
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={label} className={cls}>
+          <button
+            type="button"
+            aria-label={label}
+            className={cls}
+            style={style}
+          >
             {face}
           </button>
         </DropdownMenuTrigger>
@@ -1086,7 +1124,8 @@ function Cell({
                 </>
               ) : action.kind === "new-prefix" ? (
                 <>
-                  <Plus className="h-3.5 w-3.5" /> New child prefix here
+                  <Plus className="h-3.5 w-3.5" />
+                  <MenuLabel verb="New prefix" cidr={action.cidr} />
                 </>
               ) : (
                 <>

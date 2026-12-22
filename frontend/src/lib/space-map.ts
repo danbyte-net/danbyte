@@ -153,7 +153,7 @@ export function cellPrefix(cell: SpaceMapCell): SpaceMapPrefixRef | null {
  * - partly used: zoom in - its free space is one level down. Only a block
  *   too small to zoom falls back to opening the child inside it.
  * - full: open the prefix it is (or sits in), then zoom in to carve up that
- *   prefix's own space.
+ *   prefix's own space. An empty part of a prefix offers a new one first.
  */
 export function cellActions(
   cell: SpaceMapCell,
@@ -171,7 +171,13 @@ export function cellActions(
     case "partial":
       return zoom.length ? zoom : open
     case "full":
-      return [...open, ...zoom]
+      return [
+        ...(cell.room && allowPrefix
+          ? [{ kind: "new-prefix" as const, cidr: cell.cidr }]
+          : []),
+        ...open,
+        ...zoom,
+      ]
     default:
       return [
         ...zoom,
@@ -217,7 +223,9 @@ export function cellNote(cell: SpaceMapCell): string {
     case "full":
       return cell.exact
         ? "Existing prefix"
-        : `In ${cell.overlap_with[0] ?? "a prefix"}`
+        : `In ${cell.overlap_with[0] ?? "a prefix"}${
+            cell.room ? " · nothing in it yet" : ""
+          }`
     default:
       return `Free${
         cell.dirty

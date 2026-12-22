@@ -547,6 +547,27 @@ class LabelTests(SpaceMapCase):
         self.assertEqual((data["labels"][m]["prefixes"], data["labels"][m]["empty"]), (0, True))
         self.assertEqual(data["labels_more"], 0)
 
+    def test_the_empty_part_of_a_prefix_has_room(self):
+        rows = self._get(self.root)["rows"]
+        c24 = _cells(rows, 24)
+        self.assertTrue(c24["10.20.2.0/24"]["room"])  # in IT, empty
+        self.assertTrue(c24["10.20.33.0/24"]["room"])  # in one without a role
+        self.assertFalse(c24["10.20.1.0/24"]["room"])  # is a prefix
+        self.assertFalse(c24["10.20.48.0/24"]["room"])  # free: in no prefix
+        self.assertFalse(_cells(rows, 23)["10.20.0.0/23"]["room"])  # holds one
+        # IT's 32 less Management, and 16 in the plain /20.
+        self.assertEqual(next(r for r in rows if r["prefixlen"] == 24)["room_count"], 47)
+
+    def test_no_room_in_reserved_or_hidden_space(self):
+        Prefix.objects.filter(pk=self.plain.pk).update(
+            status=status_for(self.tenant, "reserved"))
+        self._label("10.20.2.0/23", self.hall, site=self.far)
+        self._reader()
+        c24 = _cells(self._get(self.root)["rows"], 24)
+        self.assertFalse(c24["10.20.33.0/24"]["room"])
+        self.assertFalse(c24["10.20.2.0/24"]["room"])
+        self.assertFalse(_cells(self._get(self.root)["rows"], 22)["10.20.0.0/22"]["room"])
+
     def test_an_address_makes_a_label_not_empty(self):
         IPAddress.objects.create(tenant=self.tenant, prefix=self.net_m, ip_address="10.20.1.9")
         self.assertFalse(self._get(self.root)["labels"][str(self.net_m.pk)]["empty"])

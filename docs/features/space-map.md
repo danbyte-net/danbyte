@@ -63,9 +63,11 @@ rather than *used*:
 - **Grid** has the line on every chip, with the role's name in front of the
   address where it fits.
 
-Under a label a chip is grey instead of rose or green: **filled** when it is
-taken - it is the labelled prefix, or a prefix inside it fills it - and
-**open** when there is room, with a filled part where something smaller sits.
+A chip that **is** a prefix is filled in its role's colour, on its own row and,
+as a part of the chip, on every row above. Under a label the other chips are
+grey instead of rose or green: filled when a prefix inside takes them, **open**
+when there is room. A row's heading counts the open ones: *63 empty inside
+prefixes*.
 The most specific label counts. Free space outside every prefix stays green,
 and a prefix without a role stays rose.
 
@@ -82,7 +84,7 @@ shows its role.
 The API sends the `roles` on the map by id, and `labels` on
 `GET /api/prefixes/<id>/space-map/`: the named prefixes by id with their
 `cidr`, `role` id, `description`, `prefixes` and `empty`. A cell has `role`,
-`label`, `taken`, `inner_spans` and `role_spans`; a deep row has `role_runs`.
+`label`, `taken`, `room`, `inner_spans` and `role_spans`; a deep row has `role_runs`.
 `reserved` says the block on screen is in
 [reserved space](prefix-crud.md#reserved-space), where the map offers no new
 prefix.
@@ -97,17 +99,18 @@ menu.
 
 | Chip | Click |
 |---|---|
-| Free | Menu: **Zoom into …**, **New child prefix here**, **Register an IP here**. |
+| Free | Menu: **Zoom into …**, **New prefix …**, **Register an IP here**. |
 | Partly used | **Zooms in** - the map re-roots at that block, showing the child that is taken and the free blocks around it. |
 | Used, exactly a prefix | Menu: **Open …** (the prefix's detail page) and **Zoom into …** (its own space). |
-| Used, inside a larger prefix | Menu: **Open …** (that larger prefix) and **Zoom into …**. |
+| Empty, inside a prefix | Menu: **New prefix …**, **Open …** (the prefix it is in) and **Zoom into …**. |
+| Taken, inside a larger prefix | Menu: **Open …** (that larger prefix) and **Zoom into …**. |
 
 A used block always offers **Zoom into** as well as **Open**, even when it is a
 single prefix: zooming maps that prefix's own space, so you can carve it up
 without leaving the map you started on. Blocks too small to split further
 (IPv4 `/31`, IPv6 `/128`) only offer **Open**.
 
-**New child prefix here** opens the new-prefix form with that block pre-filled
+**New prefix …** opens the new-prefix form with that block pre-filled
 and the site and VRF inherited from the smallest prefix containing it, so you
 only confirm and save. Saving (or cancelling) brings you back to the map, zoomed
 where you were, with the new prefix drawn - so the next block is one click away.
@@ -115,7 +118,7 @@ where you were, with the new prefix drawn - so the next block is one click away.
 
 The two create actions only show when you may add prefixes or IPs. Without
 either, a free block has just **Zoom into …**, so a click zooms straight in.
-**New child prefix here** also hides when your access is limited to some
+**New prefix …** also hides when your access is limited to some
 sites and the prefix is shared or another site's space (see
 [Prefixes](prefix-crud.md#who-sees-what)).
 

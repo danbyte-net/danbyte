@@ -311,3 +311,31 @@ describe("deep rows", () => {
     expect(runAt(runs, 600)).toBeNull()
   })
 })
+
+describe("the empty part of a prefix", () => {
+  const empty = cell({
+    cidr: "10.20.39.0/24",
+    state: "full",
+    used: true,
+    room: true,
+    overlap_with: ["10.20.32.0/19"],
+    prefix_id: "ot",
+  })
+  it("offers a new prefix first, then the prefix it is in", () => {
+    expect(cellActions(empty).map((a) => a.kind)).toEqual([
+      "new-prefix",
+      "open",
+      "zoom",
+    ])
+    expect(cellNote(empty)).toBe("In 10.20.32.0/19 · nothing in it yet")
+  })
+  it("offers none without the right, or where a prefix takes it", () => {
+    expect(
+      cellActions(empty, { allowPrefix: false }).map((a) => a.kind)
+    ).toEqual(["open", "zoom"])
+    expect(cellActions({ ...empty, room: false }).map((a) => a.kind)).toEqual([
+      "open",
+      "zoom",
+    ])
+  })
+})

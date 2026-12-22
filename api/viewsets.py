@@ -1750,6 +1750,7 @@ class PrefixViewSet(
         # The role and description of the visible prefixes that carry a role.
         labelled: dict[str, dict] = {}
         label_nets: dict = {}
+        reserved_nets = set()
         roles: dict[str, dict] = {}
         context = None
         zoomed = map_net != net
@@ -1781,6 +1782,8 @@ class PrefixViewSet(
                         hidden_nets.add(half)
                 elif sn.subnet_of(map_net):
                     child_nets.append(sn)
+                    if is_reserved(sib.status):
+                        reserved_nets.add(sn)
                     if seen:
                         cidr_to_pk[str(sn)] = str(sib.id)
                         if sib.role_id:
@@ -1814,6 +1817,7 @@ class PrefixViewSet(
             map_net, child_nets=child_nets, tenant=prefix.tenant,
             vrf=prefix.vrf, max_v4=max_v4, max_v6=max_v6, deeper=deeper,
             hidden=hidden_nets, labels=label_nets, label_facts=facts,
+            reserved=reserved_nets,
         )
         # Stamp prefix_id onto every "used" cell so the React map can link
         # the right cell to the right detail page.
