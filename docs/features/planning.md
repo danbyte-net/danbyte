@@ -303,8 +303,9 @@ apply a plan for them, including one staged before 0.17.
     A plan is readable by everyone who can see the task, so any field the API
     treats as write-only - a password, a webhook signing secret - is dropped
     before the change set is stored. The payload is still validated in full, so
-    the form behaves normally; the secret simply is not part of the plan, and
-    such a value has to be set by editing the object directly.
+    the form behaves normally; the plan shows *Left out, type it again* for the
+    secret, and applying it leaves the stored one as it is. Set such a value by
+    editing the object directly.
 
 !!! important "Apply updates Danbyte, not the device"
     Applying writes the values into Danbyte's own record - it does not push

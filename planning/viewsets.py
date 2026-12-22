@@ -560,6 +560,7 @@ class PlannedChangeViewSet(TenantScopedViewSet):
         from .diffing import (
             describe_create,
             diff_update,
+            left_out_rows,
             strip_secrets,
             validate_payload,
         )
@@ -593,13 +594,13 @@ class PlannedChangeViewSet(TenantScopedViewSet):
             site_id = access.site_of_new(model, payload, self.request, tenant)
             # Validated in full, stored without secrets - a plan is readable by
             # everyone who can see it.
-            payload = strip_secrets(model, payload)
+            full, payload = payload, strip_secrets(model, payload)
             if not payload:
                 raise ValidationError(
                     {"payload": "Nothing here can be planned."}
                 )
             changed, before = payload, {}
-            display = describe_create(model, payload)
+            display = describe_create(model, payload) + left_out_rows(model, full, payload)
         else:
             oid = data.get("object_id")
             if oid is None:
@@ -619,12 +620,13 @@ class PlannedChangeViewSet(TenantScopedViewSet):
                 )
             validate_payload(model, payload, instance=obj,
                              request=self.request)
-            payload = strip_secrets(model, payload)
+            full, payload = payload, strip_secrets(model, payload)
             changed, before, display = diff_update(obj, payload)
             if not changed:
                 raise ValidationError(
                     {"payload": "Nothing changed - no plan was recorded."}
                 )
+            display += left_out_rows(model, full, payload)
             site_id = _object_site_id(otype, str(oid))
         access.check_site(self.request.user, tenant, site_id, "add")
 

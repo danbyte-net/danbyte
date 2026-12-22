@@ -655,8 +655,31 @@ def _no_secret_orphans() -> bool:
     )
 
 
+def _no_plan_secrets_cleaned() -> bool:
+    """Done when the upgrade took no key out of a planned change (planning
+    0016 marks the ones it did)."""
+    from planning.models import PlannedChange
+
+    return not PlannedChange._base_manager.filter(
+        display__contains=[{"cleaned": True}]).exists()
+
+
 # Newest first.
 NOTES: tuple[UpgradeNote, ...] = (
+    UpgradeNote(
+        id="0.22.0-planned-secrets",
+        version="0.22.0",
+        title="Decide whether to change keys that were in planned changes",
+        body=(
+            "Some planned changes held a password or key, such as a Wi-Fi or "
+            "IPsec pre-shared key, that people who could see the plan may have "
+            "been able to read. The upgrade removed them from the plans and the "
+            "change log; change a key if somebody saw it who shouldn't have. "
+            "Text in assistant conversations is left as it was."
+        ),
+        docs="getting-started/upgrading/#keys-in-planned-changes-022",
+        check=_no_plan_secrets_cleaned,
+    ),
     UpgradeNote(
         id="0.22.0-nginx-library-csp",
         version="0.22.0",

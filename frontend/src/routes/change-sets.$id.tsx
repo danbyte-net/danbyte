@@ -889,7 +889,7 @@ function ChangeDetail({
                     Keep this set’s
                   </Button>
                 </span>
-              ) : c.display.length > 1 ? (
+              ) : c.display.length > 1 && !d.left_out ? (
                 <Button
                   size="sm"
                   variant="ghost"

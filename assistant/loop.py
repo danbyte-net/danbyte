@@ -19,6 +19,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from agents import redact
 from agents import tools as tool_registry
 from agents.dispatch import ToolError
 from agents.models import AgentCall, AgentSettings
@@ -93,6 +94,10 @@ answered together, so a question like "which model, and what naming
 scheme?" carries an `object_type` field for the model and a text field for
 the pattern - do not ask again for something you could have asked for
 here.
+
+A password or key a person gives you goes into the tool call only. Never
+repeat one in an answer or a question; say that it is set. `•••` stands for a
+value Danbyte hides: never send it as a password or key.
 
 Finish what you start. An object that needs another to be usable is not
 done until both exist, and if you cannot finish it, say which part is
@@ -382,15 +387,13 @@ def _rows_in(payload) -> int:
 
 def _record(ctx, name, arguments, *, rows, ms, wrote, error="") -> None:
     """Chat tool calls land in the same log as agent ones, marked `chat`."""
-    from agents.views import _digest
-
     try:
         AgentCall.objects.create(
             tenant=ctx.tenant, user=ctx.user, token=None, token_name="",
             client="chat", tool=name,
             object_type=str((arguments or {}).get("type") or "")[:64],
-            arguments=_digest(arguments), rows=rows, ms=ms, wrote=wrote,
-            error=error[:2000],
+            arguments=redact.digest(arguments), rows=rows, ms=ms, wrote=wrote,
+            error=redact.scrub(error, arguments)[:2000],
         )
     except Exception:  # noqa: BLE001 - the log must never break an answer
         logger.warning("could not record chat tool call %s", name, exc_info=True)
@@ -469,8 +472,12 @@ def answer(conn, ctx, history: list[dict], question: str, context: dict | None =
             if call["name"] == "ask_user" and not error:
                 asked = json.loads(result)
                 continue  # a question is not a lookup; it gets its own frame
-            yield {"t": "tool", "name": call["name"], "args": call["arguments"],
-                   "rows": rows, "error": error, "card": card}
+            # Shown and stored: the tool had the real values, nobody else
+            # needs them.
+            yield {"t": "tool", "name": call["name"],
+                   "args": redact.digest(call["arguments"], max_items=None),
+                   "rows": rows, "error": redact.scrub(error, call["arguments"]),
+                   "card": redact.scrub(card, call["arguments"])}
         if asked is not None:
             # The turn ends here: the answer arrives as their next message.
             for piece in pending_text:

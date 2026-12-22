@@ -12985,6 +12985,8 @@ export interface PlanningChangeLine {
   label: string
   from: string
   to: string
+  /** A secret the plan doesn't hold; applying leaves the stored one alone. */
+  left_out?: boolean
 }
 
 /** A change set a task says it will make: one saved submission of the object's
