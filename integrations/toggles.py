@@ -18,6 +18,7 @@ KEYS = {
     "virt_proxmox": "virt_proxmox_enabled",
     "virt_vcenter": "virt_vcenter_enabled",
     "virt_vcloud": "virt_vcloud_enabled",
+    "virt_datalix": "virt_datalix_enabled",
     "ai": "ai_access_enabled",
     "ai_writes": "ai_writes_enabled",
     "ai_chat": "ai_chat_enabled",
@@ -39,7 +40,7 @@ DEPLOYMENT_GATES = {
 #: hypervisors stays reachable while either one is on, so splitting the
 #: switch did not have to touch every viewset that guards it.
 ANY_OF = {
-    "virtualization": ("virt_proxmox", "virt_vcenter", "virt_vcloud"),
+    "virtualization": ("virt_proxmox", "virt_vcenter", "virt_vcloud", "virt_datalix"),
 }
 
 

@@ -10,8 +10,10 @@ deactivated between enqueue and execution wins.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 import django_rq
+from django.db.models import Q
 from django.utils import timezone
 
 from .toggles import integration_enabled
@@ -81,6 +83,7 @@ def enqueue_due_syncs() -> dict:
 
 def run_virt_sync(source_id: str) -> dict:
     """RQ job: sync one virtualization source (Proxmox or vCenter)."""
+    from .datalix_sync import sync_datalix
     from .models import VirtualizationSource
     from .virt_sync import (
         record_virt_failure,
@@ -102,6 +105,7 @@ def run_virt_sync(source_id: str) -> dict:
     engine = {
         "vcenter": sync_vcenter,
         "vcloud": sync_vcloud,
+        "datalix": sync_datalix,
     }.get(source.kind, sync_proxmox)
     from .synclog import capture_sync_log, text_of
     from .virt_client import VirtAPIError
@@ -134,6 +138,43 @@ def run_virt_sync(source_id: str) -> dict:
     return result
 
 
+#: Longer than the longest run, so a killed worker does not block a source.
+BACKGROUND_TIMEOUT = 60 * 60
+BACKGROUND_TTL = timedelta(seconds=BACKGROUND_TIMEOUT + 600)
+
+
+def background_run_going(source) -> bool:
+    return bool(source.sync_queued_at) and source.sync_queued_at > timezone.now() - BACKGROUND_TTL
+
+
+def enqueue_background_run(source_id, queue=None) -> bool:
+    """Queue a run unless one is queued or going; True when this call did."""
+    from .models import VirtualizationSource
+
+    now = timezone.now()
+    rows = VirtualizationSource.objects.filter(pk=source_id)
+    if not rows.filter(Q(sync_queued_at=None) | Q(sync_queued_at__lte=now - BACKGROUND_TTL)
+                       ).update(sync_queued_at=now):
+        return False
+    try:
+        (queue or django_rq.get_queue("low")).enqueue(
+            run_background_sync, str(source_id), job_timeout=BACKGROUND_TIMEOUT)
+    except Exception:
+        rows.update(sync_queued_at=None)
+        raise
+    return True
+
+
+def run_background_sync(source_id: str) -> dict:
+    """RQ job: :func:`run_virt_sync` for a source that takes minutes to read."""
+    from .models import VirtualizationSource
+
+    try:
+        return run_virt_sync(source_id)
+    finally:
+        VirtualizationSource.objects.filter(pk=source_id).update(sync_queued_at=None)
+
+
 def enqueue_due_virt_syncs() -> int:
     from .models import VirtualizationSource
 
@@ -149,6 +190,9 @@ def enqueue_due_virt_syncs() -> int:
         if integration_enabled(source.tenant, f"virt_{source.kind}") and _due(
             source, now
         ):
+            if source.kind == "datalix":
+                queued += enqueue_background_run(source.pk, q)
+                continue
             q.enqueue(run_virt_sync, str(source.id), job_timeout=600)
             queued += 1
     return queued

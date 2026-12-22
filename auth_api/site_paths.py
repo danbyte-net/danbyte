@@ -164,7 +164,7 @@ SITE_PATHS: dict[str, str] = {
     "dhcplease": "scope__prefix__site",
     "dnsrecord": "ip_address__site|ip_address__prefix__site",
     "dnsdrift": "ip_address__site|ip_address__prefix__site",
-    "virtchange": "vm__site",
+    "virtchange": "vm__site|device__site",
     "servicenowlink": "device__site",
     # A change to a device follows it; a new device, the site it would get.
     "servicenowchange": "device__site|site",
@@ -257,6 +257,7 @@ SITE_PATH_EXEMPT: dict[str, str] = {
     "cable": "scoped through its ends; auto_chassis names the stack that made it",
     # Integration configuration naming a site as a target, managed tenant-wide.
     "virtplacementrule": "integration config; the site is where it places VMs",
+    "virtualizationsource": "integration config; the site is where it places servers",
     "zabbixadoptionrule": "integration config; the site is where it adopts hosts",
     "zabbixconnection": "integration config; adopt_site is a default",
     "prtgadoptionrule": "integration config; the site is where it adopts devices",

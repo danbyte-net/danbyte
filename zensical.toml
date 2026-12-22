@@ -177,6 +177,7 @@ nav = [
     { "Proxmox VE sync"   = "features/virt-proxmox.md" },
     { "VMware vCenter sync" = "features/virt-vcenter.md" },
     { "VMware Cloud Director sync" = "features/virt-vcloud.md" },
+    { "Datalix sync"      = "features/virt-datalix.md" },
     { "ServiceNow"        = "features/servicenow.md" },
     { "Catalyst Center"   = "features/catalyst-center.md" },
     { "Oxidized config backups" = "features/oxidized.md" },
