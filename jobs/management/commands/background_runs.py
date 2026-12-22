@@ -1,10 +1,15 @@
 """The background-run tick: continue runs whose worker died, start waiting
-ones, have expired files removed. One row in core/schedule.py runs it every minute."""
+ones, have expired files removed, and pick up follow-up work that was left behind. One row in core/schedule.py runs it every minute."""
 from __future__ import annotations
+
+import logging
 
 from django.core.management.base import BaseCommand
 
+from jobs import followups
 from jobs.runs import sweep
+
+log = logging.getLogger("danbyte.jobs")
 
 
 class Command(BaseCommand):
@@ -13,5 +18,12 @@ class Command(BaseCommand):
     requires_system_checks: list = []
 
     def handle(self, *args, **opts):
+        from vulnerabilities.jobs import sweep as changed_hosts
+
         out = sweep()
+        for name, step in (("put_back", followups.repair), ("changed_hosts", changed_hosts)):
+            try:
+                out[name] = step()
+            except Exception:  # noqa: BLE001 - Redis away: next minute
+                log.warning("background tick: %s failed", name, exc_info=True)
         self.stdout.write(", ".join(f"{k.replace('_', ' ')} {v}" for k, v in out.items()))

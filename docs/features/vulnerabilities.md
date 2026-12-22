@@ -750,8 +750,13 @@ The purge runs even while vulnerability data is off.
 | The feature switched on | every tenant with a mapping |
 | A device's or VM's site changes; a device, VM or install is deleted | no matching: the tenant's [counts](#counts-on-a-large-tenant) are refreshed |
 
-All of it runs as background jobs on the `low` queue; a bulk edit queues one
-job. A job re-reads its scope when it runs: nothing happens while the
+All of it runs as background jobs on the `low` queue, one at a time per
+tenant. Changed hosts are written down and share a run: the first change starts
+one, and what changes in the 30 seconds after it goes into the next, so an import
+of 1,000 devices is a few runs. The last changes of a burst are matched within
+about a minute and a half. A host stays on the list until its matches are written, so a run that
+fails or a queue that is down forgets none; every minute the scheduler
+(`background_runs`) asks again. A job re-reads its scope when it runs: nothing happens while the
 feature is off or for an inactive tenant.
 
 ## Priority

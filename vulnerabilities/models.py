@@ -21,6 +21,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Now
 
 from api.models import NumIdMixin
 from core.models import TimestampedModel
@@ -826,3 +827,23 @@ class VulnerabilityTenantState(models.Model):
     def evaluated(cls, tenant_id):
         return cls.objects.filter(tenant_id=tenant_id).values_list(
             "evaluated_at", flat=True).first()
+
+
+class ChangedHost(models.Model):
+    """A device or VM whose software changed and whose matches are still to be
+    looked up again (#578). Written when the change is committed, removed in the
+    transaction that did the work: a run that fails, or a job queue that is
+    away, forgets none. A host may be here twice."""
+
+    id = models.BigAutoField(primary_key=True)
+    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="+")
+    #: ``device`` or ``virtual_machine``; the id is plain, the host may be gone.
+    kind = models.CharField(max_length=16)
+    host_id = models.UUIDField()
+    at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        indexes = [models.Index(fields=["tenant", "id"], name="vuln_changed_host_tenant")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.host_id}"
