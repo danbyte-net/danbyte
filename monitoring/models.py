@@ -2463,6 +2463,13 @@ class NetworkNeighbor(models.Model):
         "api.Interface", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="neighbors",
     )
+    #: Found by following neighbours (``discovery.follow``): the unknown box
+    #: that reported this one. ``device`` is then the documented device the
+    #: way there started from, so who may see the row does not change, and
+    #: ``port_name`` is a port of that box. Cleared once it is a device.
+    seen_by = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="found",
+    )
     port_key = models.CharField(max_length=128)
     port_name = models.CharField(max_length=128, blank=True, default="")
     #: What tells this neighbour from another on the same port: its MAC, else

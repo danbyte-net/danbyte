@@ -1,4 +1,11 @@
-import { Fragment, Suspense, useMemo, useRef, useState } from "react"
+import {
+  Fragment,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -26,9 +33,12 @@ import { fmtMm } from "@/lib/din-geometry"
 import {
   DEFAULT_MODULE_MM,
   STRIP_MARGIN_MM,
+  captionsFit,
   invalidateStationViews,
   moveInOrder,
+  stationCabinet,
   stationNotices,
+  stationPlate,
   stationStrip,
   stripDevices,
 } from "@/lib/stations"
@@ -58,6 +68,7 @@ import { HScroll } from "@/components/table-scroll"
 
 // The 3D view - three.js and all - in its own chunk, as on the cabinet page.
 const CabinetScene = lazyChunk(() => import("@/components/cabinet-scene"))
+const StationScene = lazyChunk(() => import("@/components/station-scene"))
 
 const VIZ = ["front", "schematic", "3d"] as const
 type Viz = (typeof VIZ)[number]
@@ -65,12 +76,17 @@ type Viz = (typeof VIZ)[number]
 /** Screen pixels per mm the Front view never goes under or over. */
 const MIN_PX_PER_MM = 1.4
 const MAX_PX_PER_MM = 4
-/** The tallest the Front view's modules draw, px: compact, whatever the width. */
-const MAX_BODY_PX = 240
-/** Schematic blocks, px. */
-const BLOCK_W = 88
+/** The tallest the Front view's modules draw, px: about as tall as the 3D
+ * view, whatever the width. */
+const MAX_BODY_PX = 400
+/** Schematic blocks, px: as wide as the longest caption, within these. */
+const MIN_BLOCK_W = 88
+const MAX_BLOCK_W = 150
 const BLOCK_H = 132
 const BLOCK_GAP = 4
+/** One tooltip at a time: a fading one would still be up when the pointer is
+ * on the next module. */
+const NO_FADE = "animate-none!"
 /** Travel before a press drags, px. */
 const DRAG_SLOP_PX = 4
 
@@ -88,7 +104,8 @@ export function useStationDevices(stationId: string) {
 /**
  * A station drawn three ways - Front (as it hangs, photos and live ports),
  * Schematic (one block per slot, coloured by role, with its I/O) and 3D (its
- * cabinet, cut to its modules) - over its Slots table. Drag a module sideways
+ * cabinet, cut to its modules, or the station by itself) - over its Slots
+ * table. Drag a module sideways
  * to renumber; Undo is on the toast. Click a module for its panel; the
  * dashed slot at the end adds one.
  */
@@ -151,6 +168,14 @@ export function StationView({
   })
 
   const selected = members.find((m) => m.id === picked) ?? null
+  const panel = selected && (
+    <MemberPanel
+      station={station}
+      member={selected}
+      canEdit={canEdit}
+      onClose={() => setPicked(null)}
+    />
+  )
   const draggable = canEdit && !reorder.isPending && members.length > 1
 
   return (
@@ -246,16 +271,17 @@ export function StationView({
               onAdd={() => setAdding(true)}
             />
           ) : (
-            <Station3D station={station} />
-          )}
-          {selected && viz !== "3d" && (
-            <MemberPanel
+            <Station3D
               station={station}
-              member={selected}
+              devices={byId}
               canEdit={canEdit}
-              onClose={() => setPicked(null)}
+              picked={picked}
+              onPick={setPicked}
+              onAdd={() => setAdding(true)}
+              panel={panel}
             />
           )}
+          {viz !== "3d" && panel}
         </div>
       </div>
       {canEdit && (
@@ -362,7 +388,7 @@ function useSlotDrag(
   return { drag, handlers, marker }
 }
 
-/** The module's numbers on hover: type, order number, serial, firmware. */
+/** The module on hover: its name, status and type, then its numbers. */
 function MemberHover({ member: m }: { member: StationMember }) {
   const rows: [string, string][] = [
     ["Order number", m.device_type?.part_number ?? ""],
@@ -372,20 +398,22 @@ function MemberHover({ member: m }: { member: StationMember }) {
   ]
   return (
     <div className="grid gap-1">
-      <div className="flex items-baseline gap-2 font-medium">
+      <div className="flex items-center gap-2 font-medium whitespace-nowrap">
         {m.name}
-        {m.device_type && (
-          <span className="font-normal text-muted-foreground">
-            {m.device_type.name}
-          </span>
-        )}
+        {m.is_controller && <Badge variant="secondary">Controller</Badge>}
+        {m.status && <StatusBadge status={m.status} />}
       </div>
+      {m.device_type && (
+        <span className="text-muted-foreground">{m.device_type.name}</span>
+      )}
       <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
         {rows
           .filter(([, v]) => v)
           .map(([label, value]) => (
             <Fragment key={label}>
-              <dt className="text-muted-foreground">{label}</dt>
+              <dt className="whitespace-nowrap text-muted-foreground">
+                {label}
+              </dt>
               <dd className="font-mono">{value}</dd>
             </Fragment>
           ))}
@@ -394,13 +422,19 @@ function MemberHover({ member: m }: { member: StationMember }) {
   )
 }
 
+/** The space under a module its caption is centred in, and the same where
+ * the captions don't fit. */
+const CAPTION_SLOT = "absolute flex justify-center"
+const CAPTION_HIDDEN = "invisible h-0 overflow-hidden"
+
 /** Under a module: its name, the Controller mark, its status pill. */
 function MemberCaption({ member: m }: { member: StationMember }) {
   return (
-    <div className="flex min-w-0 flex-col items-center gap-1 pt-1.5">
-      <span className="w-full truncate text-center text-xs font-medium">
-        {m.name}
-      </span>
+    <div
+      data-caption
+      className="flex w-max flex-none flex-col items-center gap-1 pt-1.5"
+    >
+      <span className="text-xs font-medium whitespace-nowrap">{m.name}</span>
       {m.is_controller && <Badge variant="secondary">Controller</Badge>}
       {m.status && <StatusBadge status={m.status} />}
     </div>
@@ -416,7 +450,7 @@ function AddSlot({
   onAdd: () => void
 }) {
   return (
-    <Tooltip>
+    <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -428,7 +462,9 @@ function AddSlot({
           <Plus className="size-4" />
         </button>
       </TooltipTrigger>
-      <TooltipContent variant="panel">Add module</TooltipContent>
+      <TooltipContent variant="panel" className={NO_FADE}>
+        Add module
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -475,7 +511,7 @@ function SlotButton({
   children?: ReactNode
 }) {
   return (
-    <Tooltip>
+    <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -496,7 +532,11 @@ function SlotButton({
         </button>
       </TooltipTrigger>
       {showHover && (
-        <TooltipContent variant="panel" side="top">
+        <TooltipContent
+          variant="panel"
+          side="top"
+          className={cn(NO_FADE, "max-w-md")}
+        >
           <MemberHover member={m} />
         </TooltipContent>
       )}
@@ -518,6 +558,31 @@ function useColumnWidth(): [(el: HTMLDivElement | null) => void, number] {
     observer.current.observe(el)
   }
   return [ref, width]
+}
+
+/** The width each module's caption wants, px, in slot order: what decides
+ * whether they fit side by side. Put `ref` on the element that holds them;
+ * a caption that doesn't fit is only hidden, so it can be measured again. */
+function useCaptionWidths(): [(el: HTMLDivElement | null) => void, number[]] {
+  const holder = useRef<HTMLDivElement | null>(null)
+  const [widths, setWidths] = useState<number[]>([])
+  const read = () => {
+    const found = Array.from(
+      holder.current?.querySelectorAll<HTMLElement>("[data-caption]") ?? [],
+      (el) => el.offsetWidth
+    )
+    setWidths((was) => (was.join() === found.join() ? was : found))
+  }
+  // After every render: a name or a status may have changed.
+  useLayoutEffect(read)
+  // And once the font they are drawn in has loaded.
+  useLayoutEffect(() => {
+    void (document as Partial<Document>).fonts?.ready.then(read)
+  }, [])
+  const ref = (el: HTMLDivElement | null) => {
+    holder.current = el
+  }
+  return [ref, widths]
 }
 
 // ── Front ───────────────────────────────────────────────────────────────────
@@ -548,6 +613,8 @@ function StationFront({
     [members, devices, station.layout]
   )
   const drawn = useMemo(() => stripDevices(strip), [strip])
+  // Ports are read off a type: a module without one is its body only.
+  const faces = useMemo(() => drawn.filter((d) => d.device_type?.id), [drawn])
   const [columnRef, width] = useColumnWidth()
   const plateW = strip.length + 2 * STRIP_MARGIN_MM
   const plateH = strip.height + 2 * STRIP_MARGIN_MM
@@ -563,6 +630,9 @@ function StationFront({
   const sx = (mm: number) => (STRIP_MARGIN_MM + mm - frame.x) * px
   const top = (STRIP_MARGIN_MM - frame.y) * px
   const bodyH = strip.height * px
+  // Slot numbers and captions stand clear of the plate's edges.
+  const plateTop = -frame.y * px
+  const plateBottom = plateTop + plateH * px
   const rail = strip.rail
   const slots: SlotBox[] = strip.slots.map((s) => ({
     id: s.member.id,
@@ -576,13 +646,24 @@ function StationFront({
     onMove
   )
 
+  const [captionsRef, widths] = useCaptionWidths()
+  const captions = captionsFit(
+    widths,
+    slots.map((s) => s.width)
+  )
+
   if (members.length === 0) return <NoModules canEdit={canEdit} onAdd={onAdd} />
 
   return (
     <div ref={columnRef}>
       <HScroll label="Station">
-        <div className="relative mx-auto w-max pt-5 pb-20 select-none">
-          <div className="relative">
+        <div
+          className={cn(
+            "relative mx-auto w-max pt-5 select-none",
+            captions && "pb-20"
+          )}
+        >
+          <div ref={captionsRef} className="relative">
             <CabinetElevation
               width={plateW}
               height={plateH}
@@ -600,7 +681,7 @@ function StationFront({
             </CabinetElevation>
             <CabinetFaceplates
               rails={[rail]}
-              devices={drawn}
+              devices={faces}
               frame={{ x: frame.x, y: frame.y, pxPerMm: px }}
               mode="images"
               labels={false}
@@ -613,7 +694,7 @@ function StationFront({
                 <Fragment key={m.id}>
                   <span
                     className="num absolute text-center text-[11px] text-muted-foreground"
-                    style={{ left, width: w, top: top - 18 }}
+                    style={{ left, width: w, top: plateTop - 18 }}
                   >
                     {m.slot}
                   </span>
@@ -623,7 +704,7 @@ function StationFront({
                     draggable={draggable}
                     dragging={dragging}
                     picked={picked === m.id}
-                    showHover={!drag?.moved}
+                    showHover={!drag?.moved && picked !== m.id}
                     className={cn("rounded-[2px]", dragging && "bg-primary/10")}
                     style={{
                       left,
@@ -636,8 +717,8 @@ function StationFront({
                     }}
                   />
                   <div
-                    className="absolute"
-                    style={{ left, width: w, top: top + bodyH }}
+                    className={cn(CAPTION_SLOT, !captions && CAPTION_HIDDEN)}
+                    style={{ left, width: w, top: plateBottom }}
                   >
                     <MemberCaption member={m} />
                   </div>
@@ -689,10 +770,19 @@ function StationSchematic({
   onAdd: () => void
 }) {
   const sorted = [...members].sort((a, b) => a.slot - b.slot)
+  const [captionsRef, widths] = useCaptionWidths()
+  const blockW = Math.min(
+    MAX_BLOCK_W,
+    Math.max(MIN_BLOCK_W, ...widths.map((w) => w + 8))
+  )
+  const captions = captionsFit(
+    widths,
+    widths.map(() => blockW)
+  )
   const slots: SlotBox[] = sorted.map((m, i) => ({
     id: m.id,
-    x: i * (BLOCK_W + BLOCK_GAP),
-    width: BLOCK_W,
+    x: i * (blockW + BLOCK_GAP),
+    width: blockW,
   }))
   const { drag, handlers, marker } = useSlotDrag(
     slots,
@@ -701,12 +791,13 @@ function StationSchematic({
     onMove
   )
   if (members.length === 0) return <NoModules canEdit={canEdit} onAdd={onAdd} />
-  const total = slots.length * (BLOCK_W + BLOCK_GAP) + (canEdit ? BLOCK_W : 0)
+  const total = slots.length * (blockW + BLOCK_GAP) + (canEdit ? blockW : 0)
   return (
     <HScroll label="Schematic">
       <div
+        ref={captionsRef}
         className="relative select-none"
-        style={{ width: total, height: 18 + BLOCK_H + 84 }}
+        style={{ width: total, height: 18 + BLOCK_H + (captions ? 84 : 4) }}
       >
         {sorted.map((m, i) => {
           const fill = m.role?.color || null
@@ -717,7 +808,7 @@ function StationSchematic({
             <Fragment key={m.id}>
               <span
                 className="num absolute text-center text-[11px] text-muted-foreground"
-                style={{ left, width: BLOCK_W, top: 0 }}
+                style={{ left, width: blockW, top: 0 }}
               >
                 {m.slot}
               </span>
@@ -727,7 +818,7 @@ function StationSchematic({
                 draggable={draggable}
                 dragging={dragging}
                 picked={picked === m.id}
-                showHover={!drag?.moved}
+                showHover={!drag?.moved && picked !== m.id}
                 className={cn(
                   "flex flex-col items-center justify-between overflow-hidden rounded-md border px-1 py-2 text-center",
                   fill ? "border-transparent" : "border-border bg-muted",
@@ -736,7 +827,7 @@ function StationSchematic({
                 style={{
                   left,
                   top: 18,
-                  width: BLOCK_W,
+                  width: blockW,
                   height: BLOCK_H,
                   background: fill ?? undefined,
                   color: ink,
@@ -751,8 +842,8 @@ function StationSchematic({
                 </span>
               </SlotButton>
               <div
-                className="absolute"
-                style={{ left, width: BLOCK_W, top: 18 + BLOCK_H }}
+                className={cn(CAPTION_SLOT, !captions && CAPTION_HIDDEN)}
+                style={{ left, width: blockW, top: 18 + BLOCK_H }}
               >
                 <MemberCaption member={m} />
               </div>
@@ -774,9 +865,9 @@ function StationSchematic({
           <AddSlot
             onAdd={onAdd}
             style={{
-              left: slots.length * (BLOCK_W + BLOCK_GAP),
+              left: slots.length * (blockW + BLOCK_GAP),
               top: 18,
-              width: BLOCK_W,
+              width: blockW,
               height: BLOCK_H,
             }}
           />
@@ -788,45 +879,62 @@ function StationSchematic({
 
 // ── 3D ──────────────────────────────────────────────────────────────────────
 
-/** The station's cabinet in 3D, cut to its modules. A station that hangs in
- * no cabinet, or in more than one, has none to draw. */
-function Station3D({ station }: { station: Station }) {
-  const cabinetId =
-    station.layout?.cabinets === 1
-      ? (station.members?.find((m) => m.cabinet)?.cabinet?.id ?? null)
-      : null
+/** The station in 3D: its cabinet cut to its modules where they all hang in
+ * one, else the station by itself on a rail - also when the cabinet can't be
+ * read. */
+function Station3D({
+  station,
+  devices,
+  canEdit,
+  picked,
+  onPick,
+  onAdd,
+  panel,
+}: {
+  station: Station
+  devices: Map<string, Device>
+  canEdit: boolean
+  picked: string | null
+  onPick: (id: string | null) => void
+  onAdd: () => void
+  /** The picked module's panel. */
+  panel: ReactNode
+}) {
+  const cabinetId = stationCabinet(station)
   const q = useQuery({
     queryKey: ["cabinet", cabinetId],
     queryFn: () => api<Cabinet>(`/api/cabinets/${cabinetId}/`),
     enabled: !!cabinetId,
+    retry: false,
   })
-  const only = useMemo(
-    () => new Set((station.members ?? []).map((m) => m.id)),
-    [station.members]
+  const members = useMemo(() => station.members ?? [], [station.members])
+  const only = useMemo(() => new Set(members.map((m) => m.id)), [members])
+  const plate = useMemo(
+    () => stationPlate(stationStrip(members, devices, station.layout)),
+    [members, devices, station.layout]
   )
-  if (!cabinetId)
-    return (
-      <EmptyState
-        title={
-          (station.layout?.cabinets ?? 0) > 1
-            ? "Split across cabinets."
-            : "Not in a cabinet."
-        }
-      >
-        <p className="text-xs text-muted-foreground">
-          Hang the modules on one cabinet&apos;s rail to see them in 3D.
-        </p>
-      </EmptyState>
-    )
-  if (q.isLoading)
-    return <Loading className="aspect-[4/3] h-auto max-h-[28rem]" />
-  if (q.isError) return <QueryError error={q.error} />
-  if (!q.data) return null
+  const loading = <Loading className="aspect-[4/3] h-auto max-h-[28rem]" />
+  if (members.length === 0) return <NoModules canEdit={canEdit} onAdd={onAdd} />
+  if (cabinetId && q.isLoading) return loading
   return (
-    <Suspense
-      fallback={<Loading className="aspect-[4/3] h-auto max-h-[28rem]" />}
-    >
-      <CabinetScene cabinet={q.data} only={only} doorless />
+    <Suspense fallback={loading}>
+      {q.data ? (
+        <CabinetScene cabinet={q.data} only={only} doorless />
+      ) : (
+        <StationScene
+          stationId={station.id}
+          name={station.name}
+          plate={plate}
+          picked={picked}
+          onPick={onPick}
+          tip={(id) => {
+            const m = members.find((x) => x.id === id)
+            return m && <MemberHover member={m} />
+          }}
+        >
+          {panel}
+        </StationScene>
+      )}
     </Suspense>
   )
 }

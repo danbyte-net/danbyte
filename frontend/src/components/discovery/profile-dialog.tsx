@@ -305,6 +305,7 @@ export function ProfileDialog({
   const [concurrency, setConcurrency] = useState("4")
   const [timeout, setTimeoutSecs] = useState("60")
   const [authorisation, setAuthorisation] = useState("")
+  const [follow, setFollow] = useState(false)
   const [sharedId, setSharedId] = useState<string | null>(null)
   const [kind, setKind] = useState<DiscoveryProfileKind>("inventory")
   const [ports, setPorts] = useState("")
@@ -362,6 +363,7 @@ export function ProfileDialog({
     setIntensity(String(profile?.nmap_version_intensity ?? 2))
     setTiming(String(profile?.nmap_timing ?? 3))
     setRunsOn(profile?.runs_on ?? "server")
+    setFollow(profile?.follow_neighbours ?? false)
     setOutpostId(profile?.outpost_id ?? null)
     if (!profile && fromPolicy) copyPolicy(fromPolicy)
     // copyPolicy only reads its argument and the setters.
@@ -422,6 +424,7 @@ export function ProfileDialog({
         window_end: windowEnd,
         max_concurrency: Number(concurrency),
         runs_on: runsOn,
+        follow_neighbours: follow,
         outpost_id: runsOn === "outpost" ? outpostId : null,
       }
       if (!profile) body.kind = kind
@@ -795,16 +798,26 @@ export function ProfileDialog({
               info="A shared credential tried for every host right after the host's own device credential, before the shared credentials whose scope matches."
             />
           )}
+          <FormCheckbox
+            label="Follow neighbours"
+            checked={follow}
+            onChange={setFollow}
+            info="Lets a person follow LLDP and CDP neighbours into the ranges named above, reading each unknown switch over SNMP. Never on a schedule, and from the server only. Turning it on needs a new authorisation."
+          />
           <FormTextarea
             label="Authorisation"
             value={authorisation}
             onChange={setAuthorisation}
             error={fieldErrors.authorisation}
-            placeholder="Who approved reading these hosts, and the reference"
+            placeholder={
+              follow
+                ? "Who approved reading these hosts and following their neighbours, and the reference"
+                : "Who approved reading these hosts, and the reference"
+            }
             info={
               scan
-                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, ports, engine, a higher nmap intensity or timing, Runs on."
-                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, Runs on."
+                ? "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, ports, engine, a higher nmap intensity or timing, Runs on, Follow neighbours turned on."
+                : "Required before the profile runs. Saving a statement records you and the time as the authoriser. Cleared by a change to: scope, Runs on, Follow neighbours turned on."
             }
           />
           <FormFooter

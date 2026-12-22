@@ -12,6 +12,7 @@ import uuid
 
 from django.db import transaction
 
+from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
 
 logger = logging.getLogger("danbyte.deploy")
@@ -266,13 +267,11 @@ def auto_fire(instance, slug: str | None = None) -> None:
             return
         from .models import AutomationTarget
 
-        targets = [
-            t
-            for t in AutomationTarget.objects.filter(
-                tenant_id=tenant_id, enabled=True, auto_on_change=True
-            )
-            if target_covers(t, slug)
-        ]
+        on_change = remember(
+            ("auto targets", tenant_id), [AutomationTarget],
+            lambda: list(AutomationTarget.objects.filter(
+                tenant_id=tenant_id, enabled=True, auto_on_change=True)))
+        targets = [t for t in on_change if target_covers(t, slug)]
         from .pipelines import auto_pipelines
 
         pipelines = auto_pipelines(tenant_id, slug)

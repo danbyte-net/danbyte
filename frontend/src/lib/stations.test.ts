@@ -3,11 +3,15 @@ import { describe, expect, it } from "vitest"
 import type { Device, StationLayout, StationMember } from "@/lib/api"
 import {
   DEFAULT_MODULE_MM,
+  RAIL_OVERHANG_MM,
   MISSING_SLOT_MM,
+  captionsFit,
   moduleName,
   moveInOrder,
   nextSlot,
+  stationCabinet,
   stationNotices,
+  stationPlate,
   stationStrip,
   stripDevices,
 } from "@/lib/stations"
@@ -41,16 +45,15 @@ function member(
   }
 }
 
-const layout = (over: Partial<StationLayout> = {}): StationLayout =>
-  ({
-    placed: 0,
-    rails: 0,
-    cabinets: 0,
-    loose: 0,
-    order: true,
-    rail: null,
-    ...over,
-  })
+const layout = (over: Partial<StationLayout> = {}): StationLayout => ({
+  placed: 0,
+  rails: 0,
+  cabinets: 0,
+  loose: 0,
+  order: true,
+  rail: null,
+  ...over,
+})
 
 describe("stationStrip", () => {
   it("packs unplaced members in slot order, a missing slot as a gap", () => {
@@ -108,7 +111,13 @@ describe("stationStrip", () => {
     const dev = {
       id: "a",
       name: "a",
-      device_type: { id: "t", width_mm: 25, height_mm: 100, din_rail_mm: null },
+      device_type: {
+        id: "t",
+        width_mm: 25,
+        height_mm: 100,
+        din_rail_mm: null,
+        din_profiles: [],
+      },
     } as unknown as Device
     const strip = stationStrip(
       [member("a", 1)],
@@ -157,5 +166,103 @@ describe("slots and names", () => {
     expect(moveInOrder(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"])
     expect(moveInOrder(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"])
     expect(moveInOrder(["a", "b", "c"], "b", 9)).toEqual(["a", "c", "b"])
+  })
+})
+
+const device = (id: string, type: Record<string, unknown> | null) =>
+  ({ id, name: id, device_type: type }) as unknown as Device
+const s7 = (over: Record<string, unknown> = {}) => ({
+  id: "t",
+  width_mm: 35,
+  height_mm: 147,
+  din_rail_mm: null,
+  din_profiles: ["ts35", "s7-1500"],
+  ...over,
+})
+
+describe("stationPlate", () => {
+  const plateOf = (
+    types: (Record<string, unknown> | null)[],
+    slots: number[]
+  ) =>
+    stationPlate(
+      stationStrip(
+        slots.map((slot, i) => member(`m${i}`, slot)),
+        new Map(types.map((t, i) => [`m${i}`, device(`m${i}`, t)])),
+        layout()
+      )
+    )
+
+  it("puts the modules side by side on a rail that runs past them", () => {
+    const plate = plateOf([s7(), s7({ width_mm: 25 })], [1, 2])
+    expect(plate.devices.map((d) => d.din_offset_mm)).toEqual([
+      RAIL_OVERHANG_MM,
+      RAIL_OVERHANG_MM + 35,
+    ])
+    expect(plate.width).toBe(60 + 2 * RAIL_OVERHANG_MM)
+    expect(plate.rail.length_mm).toBe(plate.width)
+  })
+
+  it("leaves an empty slot as a gap", () => {
+    const [a, b] = plateOf([s7(), s7()], [1, 3]).devices
+    expect(b.din_offset_mm! - a.din_offset_mm!).toBe(35 + MISSING_SLOT_MM)
+  })
+
+  it("takes the PLC's own rail where every type mounts on it", () => {
+    const plate = plateOf([s7(), s7()], [1, 2])
+    expect(plate.rail.profile).toBe("s7-1500")
+    expect(plate.height).toBe(155)
+    const mixed = plateOf([s7(), s7({ din_profiles: ["ts35"] })], [1, 2])
+    expect(mixed.rail.profile).toBe("ts35")
+    expect(mixed.height).toBe(147)
+  })
+
+  it("reaches as far over the rail as any module does", () => {
+    const plate = plateOf(
+      [s7({ din_rail_mm: 40, din_profiles: ["ts35"] }), s7()],
+      [1, 2]
+    )
+    expect(plate.rail.y_mm).toBe(73.5)
+    expect(plate.height).toBe(73.5 + 107)
+  })
+
+  it("draws a module without a type as a plain body", () => {
+    const [d] = plateOf([null], [1]).devices
+    expect(d.device_type).toMatchObject({
+      id: "",
+      width_mm: 25,
+      height_mm: 120,
+    })
+  })
+})
+
+describe("stationCabinet", () => {
+  const on = (cabinet: string | null) =>
+    cabinet
+      ? {
+          cabinet: { id: cabinet, name: cabinet },
+          din_rail: { id: "r", label: "A" },
+        }
+      : {}
+  const of = (cabinets: (string | null)[]) =>
+    stationCabinet({
+      members: cabinets.map((c, i) => member(`m${i}`, i, on(c))),
+      layout: layout({ cabinets: new Set(cabinets.filter(Boolean)).size }),
+    })
+
+  it("is the one cabinet every module hangs in", () => {
+    expect(of(["k1", "k1"])).toBe("k1")
+    expect(of(["k1", "k2"])).toBeNull()
+    expect(of(["k1", null])).toBeNull()
+    expect(of([null])).toBeNull()
+    expect(of([])).toBeNull()
+  })
+})
+
+describe("captionsFit", () => {
+  it("is all or none", () => {
+    expect(captionsFit([50, 60], [80, 70])).toBe(true)
+    expect(captionsFit([50, 66], [80, 70])).toBe(false)
+    expect(captionsFit([], [])).toBe(true)
   })
 })

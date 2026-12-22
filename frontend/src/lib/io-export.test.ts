@@ -35,8 +35,13 @@ describe("ioExportFile", () => {
     const [path, init] = fetchMock.mock.calls[0]
     expect(path).toBe("/api/io/vlan/export/")
     expect(init?.method).toBe("POST")
-    expect(JSON.parse(String(init?.body))).toEqual({ fmt: "csv", ids })
+    expect(JSON.parse(String(init?.body))).toEqual({
+      fmt: "csv",
+      ids,
+      background: true,
+    })
     expect(new Headers(init?.headers).get("X-CSRFToken")).toBe("tok123")
+    if (!("blob" in out)) throw new Error("expected a file")
     expect(out.filename).toBe("vlan.csv")
     expect(await out.blob.text()).toBe("id\n")
   })
@@ -50,13 +55,23 @@ describe("ioExportFile", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
       fmt: "csv",
       prefix: "p1",
+      background: true,
     })
   })
 
   it("falls back to slug.fmt without a Content-Disposition", async () => {
     stubFetch(new Response("[]"))
     const out = await ioExportFile("prefix", { fmt: "json", ids: ["a"] })
-    expect(out.filename).toBe("prefix.json")
+    expect(out).toMatchObject({ filename: "prefix.json" })
+  })
+
+  it("answers with the run when a large export is made in the background", async () => {
+    stubFetch(
+      new Response(JSON.stringify({ run: { id: "r1" } }), { status: 202 })
+    )
+    expect(await ioExportFile("prefix", { fmt: "csv" })).toEqual({
+      run: { id: "r1" },
+    })
   })
 
   it("throws the server's refusal as an ApiError", async () => {

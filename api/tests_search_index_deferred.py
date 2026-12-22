@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from django.db import connection
+from django.db import connection, transaction
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from core.models import Organization, Tag, Tenant
 
 from . import search_index
-from .models import Site
+from .models import SearchEntry, Site
 
 
 class SearchIndexCostTests(TestCase):
@@ -30,7 +30,7 @@ class SearchIndexCostTests(TestCase):
         self.assertIn("core", values["facets"]["tag"])
 
     def test_deferred_indexes_each_object_once_at_the_end(self):
-        with patch.object(search_index, "index_object") as index:
+        with patch.object(search_index, "reindex_rows", wraps=search_index.reindex_rows) as index:
             with search_index.deferred():
                 site = Site.objects.create(tenant=self.tenant, name="HQ")
                 site.description = "a"
@@ -38,11 +38,18 @@ class SearchIndexCostTests(TestCase):
                 site.description = "b"
                 site.save()
                 index.assert_not_called()
-            index.assert_called_once()
-            self.assertEqual(index.call_args.args[0].description, "b")
+            index.assert_called_once_with(Site, [site.pk])
+        entry = SearchEntry.objects.get(object_type="site", object_id=site.pk)
+        self.assertIn("b", entry.body.split())
+
+    def test_a_row_that_was_undone_gets_no_entry(self):
+        with search_index.deferred(), transaction.atomic():
+            site = Site.objects.create(tenant=self.tenant, name="HQ")
+            transaction.set_rollback(True)
+        self.assertFalse(SearchEntry.objects.filter(object_id=site.pk).exists())
 
     def test_a_dry_run_indexes_nothing(self):
-        with patch.object(search_index, "index_object") as index:
+        with patch.object(search_index, "reindex_rows") as index:
             with search_index.deferred(flush=False):
                 Site.objects.create(tenant=self.tenant, name="HQ")
             index.assert_not_called()

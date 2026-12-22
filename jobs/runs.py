@@ -1,0 +1,541 @@
+"""Running, continuing and ending background runs.
+
+How a run stays exact: work is done in short batches, and each batch is one
+transaction that holds the run's row, does the work and moves ``done`` on. A
+worker that is killed loses the open batch and nothing else, and whoever picks
+the run up next starts at ``done``. Only the process named in ``holder`` may
+commit a batch, so two workers can never both do the same rows.
+
+A kind of work is a :class:`Handler`, registered with :func:`register`. It
+never sees locks, workers or retries, and knows the person it acts for from
+``request`` - rebuilt from the database for every batch, so rights taken away
+during a run count at once.
+
+Runs share the ordinary worker pool. A tenant has one run of a kind at a time
+and the deployment :data:`MAX_RUNNING`; the rest wait their turn.
+"""
+from __future__ import annotations
+
+import contextlib
+import logging
+import time
+import uuid
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import DatabaseError, connection, transaction
+from django.utils import timezone
+
+from . import run_files
+from .models import BackgroundRun, RunIssue
+
+log = logging.getLogger("danbyte.runs")
+
+#: Runs working at the same time in the deployment.
+MAX_RUNNING = 2
+#: A run whose worker said nothing for this long is picked up again. A worker
+#: inside a batch holds the run's row, so it is never taken for dead.
+STALE = timedelta(minutes=2)
+#: How often a run is picked up again without getting any further.
+MAX_CONTINUES = 3
+#: After this long a run gives its worker back when other jobs are waiting,
+#: and queues up behind them: an install with one worker keeps monitoring.
+SLICE_SECONDS = 60
+#: Files and failed rows are removed after this, the run itself later.
+FILE_DAYS = 7
+KEEP_DAYS = 90
+JOB_TIMEOUT = 6 * 3600
+#: How long a batch waits for a lock a colleague's save holds. Below the
+#: database's own deadlock check (1 s), so in a tangle the batch gives way
+#: and not the person.
+LOCK_WAIT_MS = 500
+BUSY_RETRIES = 20
+#: Units done one at a time after a crash, to stop exactly at the one that
+#: caused it.
+CAREFUL = 50
+
+_ACTIVE = BackgroundRun.ACTIVE
+
+
+class Stop(Exception):
+    """The run cannot go on; the message is for the person who started it."""
+
+
+class Busy(Exception):
+    """A lock was not to be had in time; the batch is tried again."""
+
+
+class QueueDown(Exception):
+    """The job queue cannot be reached, so nothing was started."""
+
+
+class _Lost(Exception):
+    """The run is no longer this worker's."""
+
+
+class _Cancelled(Exception):
+    pass
+
+
+class Handler:
+    """What one kind of run does."""
+
+    kind = ""
+    #: What a unit of work is called in "Stopped at row 3,398".
+    unit = "row"
+    #: False: the work is made in one go by :meth:`whole` and starts over when
+    #: its worker dies (a file is written whole or not at all).
+    batched = True
+
+    def open(self, run):
+        """Load what the work needs, once per pickup. Kept in memory only."""
+        return None
+
+    def cause(self, run) -> str:
+        """The reason written on every change-log entry the run makes."""
+        return ""
+
+    def step(self, run, opened, request, tenant, limit: int | None) -> bool:
+        """Do one batch, starting after ``run.done``: move ``run.done`` and
+        ``run.counts`` on, add a ``RunIssue`` per failed unit, and return
+        whether it was the last. Runs in the transaction that saves the run.
+        ``limit`` caps the units when set. May run again after a rollback, so
+        what it learns belongs on ``run``. A step that writes nothing keeps
+        that promise itself."""
+        raise NotImplementedError
+
+    def whole(self, run, opened, request, tenant, beat) -> None:
+        """Do it all in one go. Call ``beat(done)`` every second or so."""
+        raise NotImplementedError
+
+    def issues_file(self, run):
+        """``(file, extension)`` with the units that failed and why."""
+        raise NotImplementedError
+
+    def notice(self, run) -> tuple[str, str]:
+        """``(title, body)`` for the bell when the run ended by itself."""
+        return run.title or run.kind, ""
+
+
+HANDLERS: dict[str, Handler] = {}
+
+
+def register(handler: Handler) -> None:
+    HANDLERS[handler.kind] = handler
+
+
+# ── acting for the person who started it ─────────────────────────────────────
+
+
+def acting(run):
+    """``(request, tenant)`` as the person who started ``run``, read from the
+    database now. Raises :class:`Stop` when they may no longer act there."""
+    from rest_framework.exceptions import PermissionDenied
+
+    from api.object_report import job_request
+
+    gone = "The person who started this no longer has access here."
+    if run.user_id is None or not run.tenant.is_active:
+        raise Stop(gone)
+    hosts = [h for h in settings.ALLOWED_HOSTS if h and "*" not in h and not h.startswith(".")]
+    try:
+        request, tenant = job_request(
+            run.user_id, str(run.tenant_id), run.token_id,
+            hosts[0] if hosts else "localhost", True)
+    except PermissionDenied:
+        raise Stop("The API token that started this is no longer valid." if run.token_id
+                   else gone) from None
+    if request.auth is not None and request.auth.read_only:
+        raise Stop("The API token that started this is now read-only.")
+    return request, tenant
+
+
+@contextlib.contextmanager
+def _logged_as(run, user, handler):
+    """Change-log entries name the person, how they started it, and why."""
+    from audit.context import cause, clear_context, set_context
+
+    set_context(user, run.request_id, run.via)
+    try:
+        with cause(handler.cause(run)):
+            yield
+    finally:
+        clear_context()
+
+
+# ── starting ─────────────────────────────────────────────────────────────────
+
+
+def create(request, tenant, *, kind, title, object_type="", params=None, total=None,
+           done=0, input_name="", chunks=None) -> BackgroundRun:
+    """Keep the input, open the run and ask a worker for it. Nothing stays
+    behind when the queue is down (:class:`QueueDown`)."""
+    from audit.context import current_request_id, current_via
+
+    if not queue_up():
+        raise QueueDown
+    token = getattr(request, "auth", None)
+    run = BackgroundRun(
+        tenant=tenant, user=request.user, user_name=request.user.get_username(),
+        token_id=getattr(token, "pk", None),
+        via=current_via() or ("api" if token is not None else "ui"),
+        request_id=current_request_id() or uuid.uuid4().hex,
+        kind=kind, title=title[:200], object_type=object_type, params=params or {},
+        total=total, done=done, input_name=input_name[:255],
+    )
+    try:
+        if chunks is not None:
+            run_files.write(run_files.input_path(run), chunks)
+        run.save()
+        if not nudge(run):
+            raise QueueDown
+    except BaseException:
+        run_files.remove(run.pk)
+        BackgroundRun.objects.filter(pk=run.pk, state=BackgroundRun.QUEUED).delete()
+        raise
+    return run
+
+
+def queue_up() -> bool:
+    import django_rq
+
+    try:
+        return bool(django_rq.get_connection("low").ping())
+    except Exception:  # noqa: BLE001 - down, refused, timed out: all the same here
+        return False
+
+
+def nudge(run) -> bool:
+    """Ask a worker to look at ``run``, unless a job that will is waiting."""
+    import django_rq
+    from rq.exceptions import NoSuchJobError
+    from rq.job import Job
+
+    try:
+        queue = django_rq.get_queue("low")
+        if run.job_id:
+            try:
+                if Job.fetch(run.job_id, connection=queue.connection).get_status() == "queued":
+                    return True
+            except NoSuchJobError:
+                pass
+        # The id is on the run before a worker can see the job.
+        job_id = uuid.uuid4().hex
+        BackgroundRun.objects.filter(pk=run.pk).update(job_id=job_id)
+        run.job_id = job_id
+        queue.enqueue(
+            work, str(run.pk), job_id=job_id, job_timeout=JOB_TIMEOUT, result_ttl=3600,
+            description=f"{run.kind.capitalize()}: {run.title}")
+    except Exception:  # noqa: BLE001 - the sweep asks again within a minute
+        log.warning("background run %s not queued", run.pk, exc_info=True)
+        return False
+    return True
+
+
+def kick() -> int:
+    """Ask for the waiting runs there is room for, oldest first."""
+    running = list(BackgroundRun.objects.filter(state=BackgroundRun.RUNNING)
+                   .values_list("tenant_id", "kind"))
+    asked = 0
+    for run in BackgroundRun.objects.filter(state=BackgroundRun.QUEUED).order_by("created_at"):
+        if len(running) >= MAX_RUNNING:
+            break
+        if (run.tenant_id, run.kind) in running:
+            continue
+        running.append((run.tenant_id, run.kind))
+        asked += nudge(run)
+    return asked
+
+
+# ── working ──────────────────────────────────────────────────────────────────
+
+_CLAIM_LOCK = 0x44425231
+
+
+def _claim(run_id, holder):
+    """The run, now this worker's - or None: finished, held by a live worker,
+    or no room for it yet."""
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", [_CLAIM_LOCK])
+        run = (BackgroundRun.objects.select_for_update(skip_locked=True, of=("self",))
+               .filter(pk=run_id, state__in=_ACTIVE).first())
+        if run is None:
+            return None
+        now = timezone.now()
+        if run.state == BackgroundRun.QUEUED:
+            running = BackgroundRun.objects.filter(state=BackgroundRun.RUNNING)
+            if (running.count() >= MAX_RUNNING
+                    or running.filter(tenant_id=run.tenant_id, kind=run.kind).exists()):
+                return None
+        elif run.holder is not None and run.heartbeat_at and run.heartbeat_at > now - STALE:
+            return None
+        run.state = BackgroundRun.RUNNING
+        run.holder = holder
+        run.heartbeat_at = now
+        run.started_at = run.started_at or now
+        run.attempts += 1
+        run.save()
+        return run
+
+
+def _locked(run_id, holder):
+    run = (BackgroundRun.objects.select_for_update(of=("self",)).select_related("tenant")
+           .filter(pk=run_id, holder=holder, state=BackgroundRun.RUNNING).first())
+    if run is None:
+        raise _Lost
+    if run.cancel_requested:
+        raise _Cancelled
+    return run
+
+
+def work(run_id) -> str:
+    """The queue job: take the run and work on it until it ends, is
+    cancelled, or other jobs need the worker. Returns what became of it."""
+    holder = uuid.uuid4()
+    run = _claim(run_id, holder)
+    if run is None:
+        return "nothing to do"
+    try:
+        if run.attempts > 1 + MAX_CONTINUES:
+            raise Stop(f"It broke off {MAX_CONTINUES + 1} times here. "
+                       "The details are in the server log.")
+        handler = HANDLERS.get(run.kind)
+        if handler is None:
+            raise Stop("This version of Danbyte does not know this kind of work.")
+        opened = handler.open(run)
+        if handler.batched:
+            if not _batches(run, holder, handler, opened):
+                return "handed back"
+        else:
+            _whole(run, holder, handler, opened)
+    except _Lost:
+        return "lost"
+    except _Cancelled:
+        _end(run_id, holder, BackgroundRun.CANCELLED)
+        return "cancelled"
+    except Stop as exc:
+        _end(run_id, holder, BackgroundRun.FAILED, str(exc))
+        return "stopped"
+    except Exception:
+        # Left as running with nobody holding it: the sweep picks it up, and
+        # gives up after MAX_CONTINUES tries at the same place.
+        log.exception("background run %s broke off", run_id)
+        BackgroundRun.objects.filter(pk=run_id, holder=holder).update(
+            holder=None, heartbeat_at=timezone.now())
+        raise
+    _end(run_id, holder, BackgroundRun.DONE)
+    return "done"
+
+
+def _batches(run, holder, handler, opened) -> bool:
+    """Batch after batch; False when the worker was handed back halfway."""
+    end = time.monotonic() + SLICE_SECONDS
+    careful = CAREFUL if run.attempts > 1 else 0
+    busy = 0
+    while True:
+        try:
+            finished = _batch(run.pk, holder, handler, opened,
+                              limit=1 if careful or busy else None, careful=bool(careful))
+        except Busy:
+            busy += 1
+            if busy > BUSY_RETRIES:
+                raise
+            time.sleep(min(0.1 * busy, 2))
+            continue
+        busy = 0
+        careful = max(0, careful - 1)
+        if finished:
+            return True
+        if time.monotonic() > end and _others_waiting():
+            BackgroundRun.objects.filter(pk=run.pk, holder=holder).update(holder=None)
+            nudge(run)
+            return False
+
+
+def _batch(run_id, holder, handler, opened, *, limit, careful) -> bool:
+    from auth_api import rbac
+
+    try:
+        with rbac.short_memo(), transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute(f"SET LOCAL lock_timeout = {int(LOCK_WAIT_MS)}")
+            run = _locked(run_id, holder)
+            request, tenant = acting(run)
+            with _logged_as(run, request.user, handler):
+                finished = handler.step(run, opened, request, tenant, limit)
+            run.heartbeat_at = timezone.now()
+            if not careful:
+                run.attempts = 0
+            run.save(update_fields=[
+                "done", "counts", "total", "heartbeat_at", "attempts", "updated_at"])
+    except DatabaseError as exc:
+        if is_lock_conflict(exc):
+            raise Busy from exc
+        raise
+    return finished
+
+
+def _whole(run, holder, handler, opened) -> None:
+    from auth_api import rbac
+
+    def beat(done=None):
+        fields = {"heartbeat_at": timezone.now()}
+        if done is not None:
+            fields["done"] = done
+        mine = BackgroundRun.objects.filter(pk=run.pk, holder=holder,
+                                            state=BackgroundRun.RUNNING)
+        if not mine.filter(cancel_requested=False).update(**fields):
+            raise _Cancelled if mine.exists() else _Lost
+
+    with rbac.short_memo():
+        request, tenant = acting(run)
+        with _logged_as(run, request.user, handler):
+            handler.whole(run, opened, request, tenant, beat)
+    beat()
+    run.save(update_fields=[
+        "done", "counts", "total", "output_name", "output_size", "updated_at"])
+
+
+def is_lock_conflict(exc: BaseException) -> bool:
+    """Whether a database error means "someone else has it": a lock wait that
+    ran out, a deadlock, a serialization failure."""
+    cause = getattr(exc, "__cause__", None)
+    code = getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None)
+    return code in ("55P03", "40P01", "40001")
+
+
+def _others_waiting() -> bool:
+    import django_rq
+
+    try:
+        return any(django_rq.get_queue(name).count for name in settings.RQ_QUEUES)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ── ending ───────────────────────────────────────────────────────────────────
+
+
+def _close(run, state, detail="") -> None:
+    """Write the end of a locked ``run``."""
+    now = timezone.now()
+    run.state = state
+    run.detail = detail
+    run.finished_at = now
+    run.files_until = now + timedelta(days=FILE_DAYS)
+    run.holder = None
+    run.cancel_requested = False
+    run.save()
+
+
+def _end(run_id, holder, state, detail="") -> None:
+    from core.models import Notification
+
+    with transaction.atomic():
+        run = (BackgroundRun.objects.select_for_update(of=("self",))
+               .select_related("user", "tenant")
+               .filter(pk=run_id, holder=holder, state=BackgroundRun.RUNNING).first())
+        if run is None:
+            return
+        _close(run, state, detail)
+        handler = HANDLERS.get(run.kind)
+        if state != BackgroundRun.CANCELLED and run.user is not None and handler is not None:
+            title, body = handler.notice(run)
+            Notification.push([run.user], kind="background_run", title=title, body=body,
+                              url=f"/import/runs/{run.pk}", tenant=run.tenant)
+    kick()
+
+
+def stopped_at(run) -> str:
+    """ "Stopped at row 3,398" - the first unit that was not done."""
+    unit = HANDLERS[run.kind].unit if run.kind in HANDLERS else "row"
+    return f"Stopped at {unit} {run.done + 1:,}"
+
+
+def cancel(run_id) -> BackgroundRun | None:
+    """Stop a run: at once when no worker has it, else after its batch."""
+    with transaction.atomic():
+        run = (BackgroundRun.objects.select_for_update(of=("self",))
+               .filter(pk=run_id, state__in=_ACTIVE).first())
+        if run is None:
+            return None
+        dead = run.holder is None or (
+            run.heartbeat_at is not None and run.heartbeat_at < timezone.now() - STALE)
+        if run.state == BackgroundRun.RUNNING and not dead:
+            run.cancel_requested = True
+            run.save(update_fields=["cancel_requested", "updated_at"])
+            return run
+        _close(run, BackgroundRun.CANCELLED)
+    kick()
+    return run
+
+
+def can_continue(run) -> bool:
+    return (run.state in (BackgroundRun.FAILED, BackgroundRun.CANCELLED)
+            and (run.total is None or run.done < run.total)
+            and (run.files_until is None or run.files_until > timezone.now()))
+
+
+def resume(run_id) -> BackgroundRun | None:
+    """Queue a stopped or cancelled run again, from where it stopped."""
+    if not queue_up():
+        raise QueueDown
+    with transaction.atomic():
+        run = BackgroundRun.objects.select_for_update(of=("self",)).get(pk=run_id)
+        if not can_continue(run):
+            return None
+        run.state = BackgroundRun.QUEUED
+        run.detail = ""
+        run.attempts = 0
+        run.finished_at = run.files_until = None
+        run.job_id = ""
+        run.save()
+    nudge(run)
+    return run
+
+
+# ── the minute sweep ─────────────────────────────────────────────────────────
+
+
+def sweep() -> dict:
+    """Pick up runs whose worker died and start waiting ones there is room
+    for. Run every minute (``core.schedule``); on the hour it also has a
+    worker :func:`tidy`, which is where the files are: the scheduler's
+    container does not see them."""
+    now = timezone.now()
+    picked = 0
+    for run in BackgroundRun.objects.filter(
+            state=BackgroundRun.RUNNING, heartbeat_at__lt=now - STALE):
+        picked += nudge(run)
+    if now.minute == 0:
+        _ask_tidy()
+    return {"picked_up": picked, "started": kick()}
+
+
+def _ask_tidy() -> None:
+    import django_rq
+
+    try:
+        django_rq.get_queue("low").enqueue(
+            tidy, result_ttl=3600, description="Remove old import and export files")
+    except Exception:  # noqa: BLE001 - next hour
+        log.warning("background runs: clean-up not queued", exc_info=True)
+
+
+def tidy() -> dict:
+    """Remove expired files and failed rows, and old runs."""
+    now = timezone.now()
+    RunIssue.objects.filter(run__files_until__lt=now).delete()
+    BackgroundRun.objects.exclude(state__in=_ACTIVE).filter(
+        finished_at__lt=now - timedelta(days=KEEP_DAYS)).delete()
+    on_disk = run_files.stored_ids()
+    keep = set(BackgroundRun.objects.filter(pk__in=on_disk).exclude(
+        files_until__lt=now).values_list("pk", flat=True))
+    removed = 0
+    for run_id in on_disk:
+        # A young folder without a run may be an upload being saved.
+        if run_id not in keep and run_files.older_than(run_id, 3600):
+            run_files.remove(run_id)
+            removed += 1
+    return {"files_removed": removed}

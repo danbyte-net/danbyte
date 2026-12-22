@@ -100,7 +100,7 @@ function NewDevicePage() {
       title={cloning ? "Clone device" : "Add device"}
       subtitle={
         seen && seen.state !== "hidden"
-          ? `${seen.label}, seen on ${seen.device.name} ${seen.port_name}.`
+          ? `${seen.label}, seen on ${seen.seen_by?.label ?? seen.device.name} ${seen.port_name}.`
           : cloning
             ? "Pre-filled from an existing device - give it a new name, serial, and rack placement."
             : "A physical device - its type, site, and status."

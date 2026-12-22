@@ -51,7 +51,7 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
-from core.reserved_ids import stamp
+from core.batch_memo import remember
 from core.models import (
     CustomFieldsMixin,
     Organization,
@@ -59,6 +59,7 @@ from core.models import (
     Tenant,
     TimestampedModel,
 )
+from core.reserved_ids import stamp
 
 
 # ─── Human-readable per-tenant object numbers (numid) ──────────────────────
@@ -98,13 +99,16 @@ class NumIdSequence(models.Model):
     @classmethod
     def next_value(cls, tenant_id, model_label: str) -> int:
         """Allocate and return the next numid for ``(tenant_id, model_label)``."""
-        with transaction.atomic():
-            # Ensure the counter row exists (get_or_create swallows the race on
-            # first concurrent create), then lock it for the read-modify-write.
-            cls.objects.get_or_create(tenant_id=tenant_id, model_label=model_label)
-            row = cls.objects.select_for_update().get(
-                tenant_id=tenant_id, model_label=model_label
-            )
+        with transaction.atomic(savepoint=False):
+            # Lock the counter row for the read-modify-write. The first number
+            # of a type has none yet: make it (get_or_create swallows the race
+            # on a concurrent first create), then lock it.
+            rows = cls.objects.select_for_update().filter(
+                tenant_id=tenant_id, model_label=model_label)
+            row = rows.first()
+            if row is None:
+                cls.objects.get_or_create(tenant_id=tenant_id, model_label=model_label)
+                row = rows.get()
             row.last_value = (row.last_value or 0) + 1
             row.save(update_fields=["last_value"])
             return row.last_value
@@ -1582,6 +1586,19 @@ def rename_components(device, model, rows) -> tuple[int, list[str]]:
     return done, sorted(c.name for c, _new in pending.values())
 
 
+class _LazyNames:
+    """The names a device's components of one kind have, read on first use."""
+
+    def __init__(self, manager):
+        self.manager = manager
+        self.names = None
+
+    def __contains__(self, name) -> bool:
+        if self.names is None:
+            self.names = set(self.manager.values_list("name", flat=True))
+        return name in self.names
+
+
 @transaction.atomic
 def materialize_device_components(device) -> dict[str, int]:
     """Stamp a device's components out of its device type's templates -
@@ -1597,8 +1614,16 @@ def materialize_device_components(device) -> dict[str, int]:
         return {}
     created: dict[str, int] = {}
 
-    def _names(manager) -> set[str]:
-        return set(manager.values_list("name", flat=True))
+    def _names(manager):
+        # Read when first asked: a type without templates of a kind asks not.
+        return _LazyNames(manager)
+
+    def templates(name, *related) -> list:
+        # Many devices of one type in a row share one read of its templates.
+        manager = getattr(dt, name)
+        return remember(
+            ("type templates", name, dt.pk), [manager.model],
+            lambda: list(manager.select_related(*related) if related else manager.all()))
 
     pos = device.vc_position
 
@@ -1613,7 +1638,7 @@ def materialize_device_components(device) -> dict[str, int]:
                   stack_port=t.stack_port,
                   poe_mode=t.poe_mode, poe_type=t.poe_type,
                   description=t.description)
-        for t in dt.interface_templates.all()
+        for t in templates("interface_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     Interface.objects.bulk_create(stamp(made))
@@ -1623,7 +1648,7 @@ def materialize_device_components(device) -> dict[str, int]:
     made = [
         ConsolePort(device=device, name=n, type=t.type,
                     description=t.description)
-        for t in dt.console_port_templates.all()
+        for t in templates("console_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     ConsolePort.objects.bulk_create(stamp(made))
@@ -1633,7 +1658,7 @@ def materialize_device_components(device) -> dict[str, int]:
     made = [
         ConsoleServerPort(device=device, name=n, type=t.type,
                           description=t.description)
-        for t in dt.console_server_port_templates.all()
+        for t in templates("console_server_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     ConsoleServerPort.objects.bulk_create(stamp(made))
@@ -1644,14 +1669,15 @@ def materialize_device_components(device) -> dict[str, int]:
         PowerPort(device=device, name=n, type=t.type,
                   maximum_draw=t.maximum_draw, allocated_draw=t.allocated_draw,
                   description=t.description)
-        for t in dt.power_port_templates.all()
+        for t in templates("power_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     PowerPort.objects.bulk_create(stamp(made))
     created["power_ports"] = len(made)
 
     # Outlets after ports: resolve each outlet's feeding inlet by name.
-    ports_by_name = {p.name: p for p in device.power_ports.all()}
+    ports_by_name = {p.name: p for p in device.power_ports.all()} if templates(
+        "power_outlet_templates", "power_port_template") else {}
     have = _names(device.power_outlets)
     made = [
         PowerOutlet(
@@ -1664,7 +1690,7 @@ def materialize_device_components(device) -> dict[str, int]:
             ),
             description=t.description,
         )
-        for t in dt.power_outlet_templates.all()
+        for t in templates("power_outlet_templates", "power_port_template")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     PowerOutlet.objects.bulk_create(stamp(made))
@@ -1678,13 +1704,14 @@ def materialize_device_components(device) -> dict[str, int]:
             diameter_mm=t.diameter_mm, max_flow_lpm=t.max_flow_lpm,
             description=t.description,
         )
-        for t in dt.cooling_intake_templates.all()
+        for t in templates("cooling_intake_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     CoolingIntake.objects.bulk_create(stamp(made))
     created["cooling_intakes"] = len(made)
 
-    intakes_by_name = {i.name: i for i in device.cooling_intakes.all()}
+    intakes_by_name = {i.name: i for i in device.cooling_intakes.all()} if templates(
+        "cooling_outflow_templates", "intake_template") else {}
     have = _names(device.cooling_outflows)
     made = [
         CoolingOutflow(
@@ -1696,7 +1723,7 @@ def materialize_device_components(device) -> dict[str, int]:
             ),
             description=t.description,
         )
-        for t in dt.cooling_outflow_templates.select_related("intake_template")
+        for t in templates("cooling_outflow_templates", "intake_template")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     CoolingOutflow.objects.bulk_create(stamp(made))
@@ -1708,13 +1735,14 @@ def materialize_device_components(device) -> dict[str, int]:
         RearPort(device=device, name=n, marker_key=n, type=t.type,
                  positions=t.positions,
                  is_splitter=t.is_splitter, description=t.description)
-        for t in dt.rear_port_templates.all()
+        for t in templates("rear_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     RearPort.objects.bulk_create(stamp(made))
     created["rear_ports"] = len(made)
 
-    rears_by_name = {r.name: r for r in device.rear_ports.all()}
+    rears_by_name = {r.name: r for r in device.rear_ports.all()} if templates(
+        "front_port_templates", "rear_port_template") else {}
     have = _names(device.front_ports)
     made = [
         FrontPort(
@@ -1726,7 +1754,7 @@ def materialize_device_components(device) -> dict[str, int]:
             positions=t.positions,
             description=t.description,
         )
-        for t in dt.front_port_templates.select_related("rear_port_template")
+        for t in templates("front_port_templates", "rear_port_template")
         if (n := render_component_name(t.name, pos)) not in have
         and render_component_name(t.rear_port_template.name, pos) in rears_by_name
     ]
@@ -1736,7 +1764,7 @@ def materialize_device_components(device) -> dict[str, int]:
     have = _names(device.aux_ports)
     made = [
         AuxPort(device=device, name=n, type=t.type, description=t.description)
-        for t in dt.aux_port_templates.all()
+        for t in templates("aux_port_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     AuxPort.objects.bulk_create(stamp(made))
@@ -1750,7 +1778,7 @@ def materialize_device_components(device) -> dict[str, int]:
             polarization=t.polarization, connector=t.connector,
             direct_mount=t.direct_mount, description=t.description,
         )
-        for t in dt.antenna_templates.all()
+        for t in templates("antenna_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     Antenna.objects.bulk_create(stamp(made))
@@ -1764,7 +1792,7 @@ def materialize_device_components(device) -> dict[str, int]:
             kind=t.kind, media=t.media, capacity_bytes=t.capacity_bytes,
             speed=t.speed,
         )
-        for t in dt.inventory_item_templates.select_related("manufacturer")
+        for t in templates("inventory_item_templates", "manufacturer")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     InventoryItem.objects.bulk_create(stamp(made))
@@ -1773,7 +1801,7 @@ def materialize_device_components(device) -> dict[str, int]:
     have = _names(device.device_bays)
     made = [
         DeviceBay(device=device, name=n, description=t.description)
-        for t in dt.device_bay_templates.all()
+        for t in templates("device_bay_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     DeviceBay.objects.bulk_create(stamp(made))
@@ -1783,7 +1811,7 @@ def materialize_device_components(device) -> dict[str, int]:
     made = [
         ModuleBay(device=device, name=n, label=t.label, position=t.position,
                   description=t.description)
-        for t in dt.module_bay_templates.all()
+        for t in templates("module_bay_templates")
         if (n := render_component_name(t.name, pos)) not in have
     ]
     ModuleBay.objects.bulk_create(stamp(made))
@@ -1792,7 +1820,8 @@ def materialize_device_components(device) -> dict[str, int]:
     # Seat each bay template's default module into a matching *empty* bay - the
     # ones just stamped, and any pre-existing empty ones (so sync-from-type fills
     # them on existing devices too). Idempotent: occupied bays are left alone.
-    seated = _seat_default_modules(device, pos)
+    seated = (_seat_default_modules(device, pos)
+              if templates("module_bay_templates") else 0)
     if seated:
         created["modules"] = seated
 
@@ -1803,7 +1832,7 @@ def materialize_device_components(device) -> dict[str, int]:
                 protocol=t.protocol, ports=list(t.ports or []),
                 protocol_ports=dict(t.protocol_ports or {}),
                 monitored=t.monitor, description=t.description)
-        for t in dt.service_templates.all()
+        for t in templates("service_templates")
         if t.name not in have
     ]
     # bulk_create skips save(), so mirror the legacy pair here - a template

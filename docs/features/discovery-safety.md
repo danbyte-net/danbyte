@@ -37,6 +37,7 @@ tenant narrowing.
 | **Hosts at once** | hosts (or addresses) read in parallel, 1 to 16 | 4 |
 | **Per-host timeout** | package inventory: seconds per host, 10 to 600 | 60 |
 | **Credential** | package inventory: a shared credential to pin ([which login](discovery-credentials.md#which-login-a-host-gets)) | *Host's own, then matching shared* |
+| **Follow neighbours** | whether neighbours may be [followed](neighbours.md#follow) into its ranges, by hand and from the server | off |
 | **Authorisation** | who authorised it, at most 2,000 characters ([below](#authorisation)) | empty: never runs |
 
 ## Scope
@@ -109,6 +110,7 @@ unless someone with the authority said yes. A profile therefore records it:
       clear it);
     - changes **Runs on**, or the Outpost it names: another vantage point
       reaches other networks;
+    - turns **Follow neighbours** on (turning it off does not clear it);
     - empties the statement.
 - A profile without an authorisation never runs, on schedule or by hand.
 
@@ -152,6 +154,10 @@ row on the run with no connection made:
 A run reads at most 4,096 hosts or addresses; the rest are not contacted and
 the run says so. On a profile that runs on Outposts, the Outpost rows come
 after these ([On an Outpost](discovery-outposts.md#what-a-host-row-says)).
+
+[Following neighbours](neighbours.md#follow) rides on a profile and applies
+the same rules to addresses that switches announce. Its own results are
+*Outside the ranges*, *Not followed* and *Over the limit*.
 
 ### Do not scan
 

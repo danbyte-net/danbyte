@@ -229,6 +229,12 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         label="Run scheduled scripts that are due; time out waiting pipeline steps",
     ),
     ScheduledTask(
+        unit="danbyte-background-runs",
+        commands=("background_runs",),
+        every=MINUTE,
+        label="Continue imports and exports whose worker died; remove their old files",
+    ),
+    ScheduledTask(
         unit="danbyte-search-reindex",
         commands=("rebuild_search_index", "list_summaries"),
         at=("03:40",),

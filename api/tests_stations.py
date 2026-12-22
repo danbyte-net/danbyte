@@ -434,6 +434,62 @@ class StationSiteScopeTests(StationTestCase):
         self.assertFalse(Device.objects.filter(name="x").exists())
 
 
+class StationModelsTests(StationTestCase):
+    """``/api/stations/<id>/models/``: the 3D models of the modules, wherever
+    they hang, under the cabinet endpoint's rules."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from django.core.files.base import ContentFile
+        from django.test import override_settings
+
+        from .tests_model_3d import glb
+
+        super().setUp()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        over = override_settings(MEDIA_ROOT=media)
+        over.enable()
+        self.addCleanup(over.disable)
+        self.cpu_t.model_3d.save("cpu.glb", ContentFile(glb()), save=True)
+        self.st = self._station().json()
+        self.di = self._module("di-1", self.st).json()
+
+    def url(self, station_id=None):
+        return f"/api/stations/{station_id or self.st['id']}/models/"
+
+    def test_a_module_with_a_model_carries_it_without_a_cabinet(self):
+        self.assertIsNone(self.cpu.cabinet_id)
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        devices = r.json()["devices"]
+        self.assertEqual(set(devices), {str(self.cpu.id)})
+        self.assertTrue(devices[str(self.cpu.id)]["url"].startswith(
+            f"/api/device-types/{self.cpu_t.id}/model/"))
+
+    def test_only_the_modules_the_reader_may_view(self):
+        self._login(self._limited_user("st-only", ["station"], ["view"], sites=[self.site]))
+        r = self.client.get(self.url())
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json(), {"devices": {}})
+
+    def test_the_type_url_only_for_a_reader_who_may_view_the_type(self):
+        self._login(self._limited_user("vw", ["station", "device"], ["view"],
+                                       sites=[self.site]))
+        model = self.client.get(self.url()).json()["devices"][str(self.cpu.id)]
+        self.assertTrue(model["url"].startswith(f"/api/devices/{self.cpu.id}/model/"))
+
+    def test_another_tenants_or_sites_station_is_not_found(self):
+        cpu = Device.objects.create(tenant=self.tenant2, name="x", site=self.their_site)
+        theirs = Station.objects.create(tenant=self.tenant2, name="Theirs", controller=cpu)
+        self.assertEqual(self.client.get(self.url(theirs.id)).status_code, 404)
+        self._login(self._limited_user("far", ["station", "device"], ["view"],
+                                       sites=[self.site2]))
+        self.assertEqual(self.client.get(self.url()).status_code, 404)
+
+
 class StationIoTests(StationTestCase):
     def test_clean_io_keeps_counts_and_voltage(self):
         self.assertEqual(clean_io({"di": 16, "dq": 0, "voltage": " 24 V DC "}),

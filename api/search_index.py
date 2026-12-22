@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from django.apps import apps
-from django.db import transaction
+from django.db import connection, transaction
 
 from core.tags import tags_of
 
@@ -699,14 +699,17 @@ def _reindex(slug: str, spec: IndexSpec, model, **filters) -> int:
 
 
 def reindex_rows(model, pks) -> None:
-    """Rewrite the entries of rows a bulk write changed without a save. Call
-    it after the write's transaction; never raises, like ``index_object``."""
+    """Rewrite the entries of rows a bulk write changed without a save. Never
+    raises, like ``index_object``, nor spoils the transaction it runs in."""
     pks = list(pks)
     slug = model._meta.model_name
     if not pks or slug not in SPECS:
         return
     try:
-        _reindex(slug, SPECS[slug], model, pk__in=pks)
+        # A savepoint when a transaction is open; the chunks commit one by one
+        # when none is.
+        with transaction.atomic() if connection.in_atomic_block else contextlib.nullcontext():
+            _reindex(slug, SPECS[slug], model, pk__in=pks)
     except Exception:  # noqa: BLE001 - the index must not break a save
         logger.exception("search index: failed to rewrite %s rows", slug)
 
@@ -769,11 +772,23 @@ def deferred(flush: bool = True):
     finally:
         _deferred.reset(token)
         if flush:
-            for instance in pending.values():
-                if callable(instance):
-                    instance()  # a rename's dependents, see _on_related_save
-                else:
-                    index_object(instance)
+            write_deferred(pending)
+
+
+def write_deferred(pending: dict) -> None:
+    """Write the collected entries, one read and one write per type. The rows
+    are read back, so one whose save was undone gets no entry."""
+    by_model: dict = {}
+    for item in pending.values():
+        if not callable(item):
+            by_model.setdefault(type(item), []).append(item.pk)
+    for model, pks in by_model.items():
+        reindex_rows(model, pks)
+    for item in pending.values():
+        if callable(item):
+            # A rename's dependents (_on_related_save), after the commit: they
+            # can be thousands, and a queued rewrite must read the new name.
+            transaction.on_commit(item)
 
 
 def _on_save(sender, instance, **kwargs):

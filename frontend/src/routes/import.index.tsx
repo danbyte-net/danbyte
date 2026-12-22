@@ -1,62 +1,42 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type { ColumnDef } from "@tanstack/react-table"
-import { CheckCircle2, Upload } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { Upload, X } from "lucide-react"
 
-import {
-  api,
-  ioFields,
-  ioImport,
-  type IOTypeMeta,
-  type ImportResult,
-} from "@/lib/api"
+import { api, backgroundRuns, ioFields } from "@/lib/api"
+import type { IOTypeMeta } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
-import { invalidatePortCounts } from "@/lib/port-utilization"
-import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
-import { Badge } from "@/components/ui/badge"
+import { isRunActive } from "@/components/background-run"
+import { backgroundRunColumns } from "@/components/columns/background-run-columns"
 import { DataTable } from "@/components/data-table"
-import { Field, FormSelect, type SelectOption } from "@/components/forms"
+import { Field, FormSelect } from "@/components/forms"
+import type { SelectOption } from "@/components/forms"
+import {
+  ImportActions,
+  ImportOutcome,
+  sourceOf,
+  useImport,
+} from "@/components/import-steps"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 
 export const Route = createFileRoute("/import/")({ component: ImportPage })
 
 type Format = "csv" | "json"
-type ImportError = ImportResult["errors"][number]
-
-// Read-only preview of rows the importer rejected. Built once - the shape is
-// always { row, error } - so the columns are derived rather than hand-rolled,
-// keeping every table in the app on the shared DataTable.
-const errorColumns: ColumnDef<ImportError, unknown>[] = [
-  {
-    id: "row",
-    accessorKey: "row",
-    header: "Row",
-    cell: ({ row }) => (
-      <span className="font-mono tabular-nums">{row.original.row}</span>
-    ),
-  },
-  {
-    id: "error",
-    accessorKey: "error",
-    header: "Error",
-    // Rejected rows are a danger state - tint the message so invalid cells
-    // read at a glance.
-    cell: ({ row }) => (
-      <span className="text-red-700 dark:text-red-300">
-        {row.original.error}
-      </span>
-    ),
-  },
-]
 
 function ImportPage() {
   const { isLoading } = useMe()
-  const qc = useQueryClient()
   const [objectType, setObjectType] = useState<string | null>(null)
   const [format, setFormat] = useState<Format>("csv")
   const [content, setContent] = useState("")
-  const [result, setResult] = useState<ImportResult | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const clear = () => {
+    setContent("")
+    setFile(null)
+  }
+  const job = useImport(objectType ?? "", clear)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const types = useQuery({
@@ -82,64 +62,49 @@ function ImportPage() {
     staleTime: 5 * 60_000,
   })
 
-  const run = useMutation({
-    mutationFn: (dryRun: boolean) =>
-      ioImport(objectType!, { format, content, dry_run: dryRun }),
-    onSuccess: (r, dryRun) => {
-      setResult(r)
-      // Imported ports, cables and devices move the port counts.
-      if (!dryRun) invalidatePortCounts(qc)
-    },
-    onError: () => setResult(null),
-  })
-
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
+    e.target.value = ""
     if (!f) return
-    if (f.name.endsWith(".json")) setFormat("json")
-    else if (f.name.endsWith(".csv")) setFormat("csv")
-    const reader = new FileReader()
-    reader.onload = () => setContent(String(reader.result ?? ""))
-    reader.readAsText(f)
+    setFile(f)
+    job.reset()
   }
 
-  if (isLoading)
-    return <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+  if (isLoading) return <Loading />
 
-  const ready = !!objectType && content.trim().length > 0
-  const err = run.error as Error | null
+  const check = async () =>
+    job.check(file ? await sourceOf(file) : { format, content })
+  const ready = !!objectType && (!!file || content.trim().length > 0)
+
+  const imported = job.run
+    ? !job.run.dry_run
+    : !!job.result && !job.result.dry_run
 
   return (
     <div className="flex-1 overflow-auto p-4 lg:p-6">
       <div className="grid max-w-3xl gap-4">
-        <p className="text-xs text-muted-foreground">
-          Bulk import from CSV or JSON - rows are matched by <code>id</code> or
-          natural key, so existing rows <b>update</b> and new ones are created.
-          Links resolve by human-readable name within the current tenant.
-          Validate first to preview, then import. Tip: export from any table to
-          get a ready-to-edit file.
-        </p>
-
-        <div className="grid grid-cols-[1fr_auto] gap-3">
+        <div className={file ? "grid" : "grid grid-cols-[1fr_auto] gap-3"}>
           <FormSelect
             label="Object type"
             value={objectType}
             onChange={(v) => {
               setObjectType(v)
-              setResult(null)
+              job.reset()
             }}
             options={typeOptions}
             placeholder="Pick a type"
           />
-          <FormSelect
-            label="Format"
-            value={format}
-            onChange={(v) => setFormat((v as Format) ?? "csv")}
-            options={[
-              { value: "csv", label: "CSV" },
-              { value: "json", label: "JSON" },
-            ]}
-          />
+          {!file && (
+            <FormSelect
+              label="Format"
+              value={format}
+              onChange={(v) => setFormat((v as Format) ?? "csv")}
+              options={[
+                { value: "csv", label: "CSV" },
+                { value: "json", label: "JSON" },
+              ]}
+            />
+          )}
         </div>
 
         {objectType && fields.data && (
@@ -163,33 +128,52 @@ function ImportPage() {
         <Field
           label="Data"
           hint={
-            format === "csv"
-              ? "First row = column headers"
-              : "A JSON array of objects"
+            file
+              ? undefined
+              : format === "csv"
+                ? "First row = column headers"
+                : "A JSON array of objects"
           }
         >
-          <textarea
-            value={content}
-            onChange={(e) => {
-              setContent(e.target.value)
-              setResult(null)
-            }}
-            rows={12}
-            spellCheck={false}
-            className="w-full rounded-md border border-input bg-transparent p-3 font-mono text-[12px] leading-relaxed outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            placeholder={
-              format === "csv"
-                ? "name,slug,description\nAcme,acme,A provider"
-                : '[\n  { "name": "Acme", "slug": "acme" }\n]'
-            }
-          />
+          {file ? (
+            <div className="flex h-9 items-center gap-2 rounded-md border border-input px-3 text-sm">
+              <span className="min-w-0 flex-1 truncate">{file.name}</span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Remove file"
+                onClick={() => {
+                  setFile(null)
+                  job.reset()
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+          ) : (
+            <textarea
+              value={content}
+              onChange={(e) => {
+                setContent(e.target.value)
+                job.reset()
+              }}
+              rows={12}
+              spellCheck={false}
+              className="w-full rounded-md border border-input bg-transparent p-3 font-mono text-[12px] leading-relaxed outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              placeholder={
+                format === "csv"
+                  ? "name,slug,description\nAcme,acme,A provider"
+                  : '[\n  { "name": "Acme", "slug": "acme" }\n]'
+              }
+            />
+          )}
         </Field>
 
         <div className="flex items-center gap-2">
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,.json,text/csv,application/json"
+            accept=".csv,.json,.xlsx"
             className="hidden"
             onChange={onFile}
           />
@@ -201,69 +185,54 @@ function ImportPage() {
             <Upload className="size-4" /> Upload file
           </Button>
           <div className="ml-auto flex items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={() => run.mutate(true)}
-              disabled={!ready || run.isPending}
-            >
-              {run.isPending && run.variables === true && (
-                <Spinner className="size-4" />
-              )}
-              Validate
-            </Button>
-            <Button
-              onClick={() => run.mutate(false)}
-              disabled={!ready || run.isPending}
-            >
-              {run.isPending && run.variables === false && (
-                <Spinner className="size-4" />
-              )}
-              Import
-            </Button>
+            {!job.source ? (
+              <Button size="sm" onClick={() => void check()} disabled={!ready}>
+                Check
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (imported) clear()
+                  job.reset()
+                }}
+              >
+                {imported ? "New import" : "Back"}
+              </Button>
+            )}
+            {job.source && <ImportActions job={job} />}
           </div>
         </div>
 
-        {err && <p className="text-[13px] text-destructive">{err.message}</p>}
-
-        {result && (
-          <div className="rounded-lg border border-border">
-            <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-              <CheckCircle2
-                className={
-                  "size-4 " +
-                  (result.errors.length ? "text-amber-500" : "text-emerald-500")
-                }
-              />
-              <span className="text-sm font-medium">
-                {result.dry_run ? "Preview" : "Imported"}: {result.created}{" "}
-                created · {result.updated ?? 0} updated
-                <span className="text-muted-foreground">
-                  {" "}
-                  of {result.total} rows
-                </span>
-              </span>
-              {result.errors.length > 0 && (
-                <Badge variant="destructive" className="text-[10px]">
-                  {result.errors.length} error
-                  {result.errors.length > 1 ? "s" : ""}
-                </Badge>
-              )}
-            </div>
-            {result.errors.length > 0 && (
-              <div className="max-h-72 overflow-auto p-2">
-                <DataTable
-                  columns={errorColumns}
-                  data={result.errors}
-                  flexColumn="error"
-                  enableExport={false}
-                  searchable
-                  searchPlaceholder="Search errors…"
-                />
-              </div>
-            )}
-          </div>
-        )}
+        <ImportOutcome job={job} />
       </div>
+      <RecentRuns />
     </div>
+  )
+}
+
+/** The imports and exports that ran by themselves, newest first. */
+function RecentRuns() {
+  const runs = useQuery({
+    queryKey: ["background-runs"],
+    queryFn: () => backgroundRuns(),
+    refetchInterval: (q) => (q.state.data?.some(isRunActive) ? 2000 : false),
+  })
+  const others = !!runs.data?.some((r) => !r.mine)
+  const columns = useMemo(() => backgroundRunColumns(others), [others])
+  if (runs.error) return <QueryError error={runs.error} />
+  if (!runs.data?.length) return null
+  return (
+    <section className="mt-8 grid gap-2">
+      <h2 className="text-sm font-semibold">Recent</h2>
+      <DataTable
+        columns={columns}
+        data={runs.data}
+        flexColumn="file"
+        embedded
+        enableExport={false}
+      />
+    </section>
   )
 }

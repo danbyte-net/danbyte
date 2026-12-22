@@ -1205,6 +1205,8 @@ setting). Off by default: phones and access points can make hundreds.
 - Click a card for its address, MAC and ports, and **Add this device**:
   the device form opens filled in, and saving adds the ports and the cable
   too. See [Neighbours](neighbours.md#add).
+- What [following neighbours](neighbours.md#follow) found hangs on the unknown
+  card that reported it.
 - They come and go with **LLDP** in the Objects sidebar, and leave the map when
   you ignore them. A grouped map has none. Neighbours that are devices you
   can't view are not drawn.

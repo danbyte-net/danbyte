@@ -30,7 +30,7 @@ import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Case, Q, When
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -62,7 +62,7 @@ from danbyte_checks import service_scan
 from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredential
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
 
-from . import gate, outposts, runner, scope, services, shared_scope
+from . import follow, gate, outposts, runner, scope, services, shared_scope
 from . import nmap as nmap_engine
 from .models import (
     PROFILE_KINDS,
@@ -129,6 +129,7 @@ def run_dict(r: InventoryRun) -> dict:
         "counts": r.counts or {},
         "summary": runner.summary(r.counts or {}),
         "accept_new_host_keys": r.accept_new_host_keys,
+        "options": {k: r.options[k] for k in ("steps", "limit") if k in (r.options or {})},
         "errors": r.errors or [],
         # A run on Outposts: hosts still waiting for or with their Outpost.
         "outstanding": r.work_items.filter(status__in=outposts.OPEN).count()
@@ -412,7 +413,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
             "interval_hours", "window_start", "window_end", "max_concurrency",
             "timeout_seconds", "ports", "connects_per_second", "rate_cap",
             "scan_engine", "nmap_version_intensity", "nmap_timing",
-            "runs_on", "outpost_id", "outpost",
+            "runs_on", "outpost_id", "outpost", "follow_neighbours",
             "authorisation", "authorised", "authorised_by_name",
             "authorised_at", "blocked_reason", "last_run_at", "last_run",
             "created_at", "updated_at", "permissions",
@@ -478,7 +479,7 @@ class InventoryProfileSerializer(ObjectPermsSerializerMixin, serializers.ModelSe
         return runner.can_run(obj)
 
     def get_last_run(self, obj) -> dict | None:
-        r = obj.runs.order_by("-created_at").first()
+        r = obj.runs.exclude(kind="follow").order_by("-created_at").first()
         if r is None:
             return None
         return {"id": str(r.pk), "status": r.status, "created_at": r.created_at,
@@ -631,7 +632,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     and who authorised it. Writing ``authorisation`` (a non-empty statement)
     records the caller and the time as the authoriser; a change to what it
     covers without one - the scope, Runs on, for a service scan the ports,
-    the engine, or a higher nmap intensity or timing - clears the
+    the engine, or a higher nmap intensity or timing, following neighbours
+    switched on - clears the
     authorisation, and a profile without one never runs. Filters:
     ``enabled``, ``search``. ``bulk-update`` sets ``enabled`` only;
     ``bulk-delete`` removes profiles with their runs, as the single delete."""
@@ -672,13 +674,14 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             qs = qs.filter(q).distinct() if q is not None else qs.none()
         return qs.order_by("name", "pk")
 
-    def _stamp(self, profile, data, before_scope, before_nmap=None):
+    def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
         text = (data.get("authorisation") or "").strip() if given else profile.authorisation
         changed_scope = (before_scope is not None and before_scope != _scope_ids(profile)) \
-            or _nmap_rose(profile, before_nmap)
+            or _nmap_rose(profile, before_nmap) \
+            or (profile.follow_neighbours and not followed)
         fields = []
         if given and text:
             profile.authorised_by = user
@@ -704,10 +707,11 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
     def perform_update(self, serializer):
         before = _scope_ids(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
+        followed = serializer.instance.follow_neighbours
         try:
             with transaction.atomic():
                 super().perform_update(serializer)
-                self._stamp(serializer.instance, self.request.data, before, nmap)
+                self._stamp(serializer.instance, self.request.data, before, nmap, followed)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
@@ -923,6 +927,15 @@ def _visible_hosts_q(request, tenant, prefix="", *, addresses=False):
     return q
 
 
+def _found_q(request, tenant) -> Q:
+    """Rows of neighbours that are no device, found from a device the caller
+    may view."""
+    devices = rbac.restrict_queryset(Device.objects.filter(tenant=tenant), request.user,
+                                     tenant, "device", "view")
+    return Q(device__isnull=True, virtual_machine__isnull=True, ip_address__isnull=True,
+             found_from__in=devices.values("pk"))
+
+
 class InventoryRunViewSet(viewsets.ViewSet):
     """Runs of the profiles the caller may view, newest first. Filters:
     ``profile``, ``status``."""
@@ -934,6 +947,8 @@ class InventoryRunViewSet(viewsets.ViewSet):
         if not request.user.is_superuser and not rbac.has_action(
                 request.user, tenant, "inventoryprofile", "view"):
             raise PermissionDenied("inventoryprofile.view required.")
+        # A run whose worker died is not shown as running.
+        follow.give_up_silent()
         return tenant, InventoryRun.objects.filter(
             tenant=tenant, profile__in=_visible_profiles(request, tenant).values("pk")
         ).select_related("profile")
@@ -986,9 +1001,10 @@ class InventoryRunViewSet(viewsets.ViewSet):
         """The hosts the run considered that the caller may view: status,
         transport, address, package counts. Filter: ``status``."""
         r = self._get(request, pk)
-        qs = InventoryHostResult.objects.filter(run=r).filter(
-            _visible_hosts_q(request, r.tenant, addresses=r.kind == "service_scan")
-        ).select_related("device", "virtual_machine")
+        visible = _visible_hosts_q(request, r.tenant, addresses=r.kind == "service_scan")
+        if r.kind == "follow" and not request.user.is_superuser:
+            visible |= _found_q(request, r.tenant)
+        qs = InventoryHostResult.objects.filter(run=r).filter(visible).select_related("device", "virtual_machine")
         status = (request.query_params.get("status") or "").strip()
         if status:
             qs = qs.filter(status__in=[s for s in status.split(",") if s])
@@ -997,6 +1013,7 @@ class InventoryRunViewSet(viewsets.ViewSet):
             return [{
                 "id": str(h.pk),
                 "device": _ref(h.device), "virtual_machine": _ref(h.virtual_machine),
+                "name": h.name, "step": h.step,
                 "address": h.address, "status": h.status, "transport": h.transport,
                 "credential_source": h.credential_source, "key_first_use": h.key_first_use,
                 "attempts": h.attempts or [],
@@ -1006,7 +1023,30 @@ class InventoryRunViewSet(viewsets.ViewSet):
                 "services": h.services, "connects": h.connects, "engine": h.engine,
             } for h in page]
 
-        return _paginate(request, qs.order_by("status", "address", "pk"), rows)
+        order = ("status", "address", "pk")
+        if r.kind == "follow":
+            # The way it went; the phones it left alone last.
+            qs = qs.annotate(_left=Case(When(status="not_followed", then=1), default=0))
+            order = ("_left", "step", *order)
+        return _paginate(request, qs.order_by(*order), rows)
+
+    @extend_schema(summary="Cancel a run that follows neighbours", tags=["discovery"],
+                   request=None, responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        """Stops before the next device is read. Needs ``scan`` on the run's
+        profile. 409 when the run is over, or of another kind."""
+        r = self._get(request, pk)
+        if not request.user.is_superuser and not rbac.can_act_on(
+                request.user, r.tenant, "inventoryprofile", "scan", r.profile):
+            raise PermissionDenied("scan on the profile required.")
+        if r.kind != "follow":
+            return Response({"detail": "Only following neighbours can be cancelled."},
+                            status=409)
+        if not follow.cancel(r):
+            return Response({"detail": "The run is over."}, status=409)
+        r.refresh_from_db()
+        return Response(run_dict(r))
 
     @extend_schema(summary="Host keys to review for a run's hosts", tags=["discovery"],
                    responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
@@ -1021,6 +1061,75 @@ class InventoryRunViewSet(viewsets.ViewSet):
             hosts.filter(device__isnull=False).values("device_id"),
             hosts.filter(virtual_machine__isnull=False).values("virtual_machine_id"))
         return Response({"results": rows, "count": len(rows)})
+
+
+# ─── following neighbours ────────────────────────────────────────────────────
+
+
+@extend_schema(summary="Follow neighbours from a switch", tags=["discovery"],
+               request=OpenApiTypes.OBJECT, methods=["GET", "POST"],
+               responses=OpenApiResponse(response=OpenApiTypes.OBJECT))
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def discovery_follow(request):
+    """``GET``: the profiles the caller may run that allow following
+    neighbours (``follow_neighbours``), each with the reason it can't carry a run now (``""`` when it can), and the limits. ``POST {profile,
+    devices: [id] | prefix: id, steps, limit}`` queues a run (202). It needs
+    ``scan`` on the profile and *change* on the devices it starts from, as
+    Poll now does. It creates nothing: what it finds is under Neighbours."""
+    tenant = gate.require(request)
+    user = request.user
+    profiles = InventoryProfile.objects.filter(tenant=tenant)
+    if not user.is_superuser:
+        profiles = rbac.restrict_queryset(profiles, user, tenant, "inventoryprofile", "scan")
+    if request.method == "GET":
+        return Response({
+            "profiles": [{"id": str(p.pk), "name": p.name, "reason": follow.usable(p)}
+                         for p in profiles.filter(follow_neighbours=True).order_by("name")],
+            "steps": {"default": follow.STEPS_DEFAULT, "max": follow.STEPS_MAX},
+            "limit": {"default": follow.LIMIT_DEFAULT, "max": follow.LIMIT_MAX},
+        })
+    data = request.data if isinstance(request.data, dict) else {}
+    errors, options = {}, {"devices": [], "prefix": None}
+    for name, default, top in (("steps", follow.STEPS_DEFAULT, follow.STEPS_MAX),
+                               ("limit", follow.LIMIT_DEFAULT, follow.LIMIT_MAX)):
+        value = data.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
+            errors[name] = f"From 1 to {top}."
+        options[name] = value
+    profile = None
+    try:
+        profile = profiles.filter(pk=uuid.UUID(str(data.get("profile") or ""))).first()
+    except ValueError:
+        pass
+    if profile is None:
+        errors["profile"] = "Pick a profile you may run."
+    raw = data.get("devices") or []
+    prefix = data.get("prefix") or None
+    if not isinstance(raw, list) or len(raw) > follow.STARTS_MAX:
+        errors["devices"] = f"At most {follow.STARTS_MAX} devices."
+    elif bool(raw) == bool(prefix):
+        errors["devices"] = "Pick a device or a prefix to start from."
+    else:
+        try:
+            options["devices"] = sorted({str(uuid.UUID(str(i))) for i in raw})
+            options["prefix"] = str(uuid.UUID(str(prefix))) if prefix else None
+        except ValueError:
+            errors["prefix" if prefix else "devices"] = "Not a valid id."
+    if not errors:
+        found = follow.start_devices(profile, options, user)
+        if options["devices"] and len(found) != len(options["devices"]):
+            errors["devices"] = "Pick devices you may change."
+        elif not found:
+            errors["prefix"] = "No device you may change has its address in this prefix."
+    if errors:
+        raise ValidationError(errors)
+    try:
+        r = follow.start(profile, options, user=user)
+    except runner.RunRefused as exc:
+        return Response({"detail": exc.message}, status=exc.status)
+    r.profile = profile
+    return Response(run_dict(r), status=202)
 
 
 # ─── host keys to review ─────────────────────────────────────────────────────

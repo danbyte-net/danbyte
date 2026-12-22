@@ -8809,6 +8809,30 @@ class CabinetTypeViewSet(TenantScopedViewSet):
         return TenantScopedViewSet.destroy(self, request, *args, **kwargs)
 
 
+def _models_answer(request, devices):
+    """``{devices: {id: model}}``: the uploaded 3D model of each of
+    ``devices`` the caller may view, under the scene's rules
+    (api.scene_geo) - a cabinet's insides and a station's modules."""
+    from auth_api import rbac
+
+    from .model_3d import effective, installed_parts
+
+    tenant = _get_active_tenant(request)
+    rows = list(
+        rbac.restrict_queryset(
+            devices.filter(tenant=tenant), request.user, tenant, "device", "view",
+        ).select_related("device_type")
+    )
+    installed_parts(rows, request.user, tenant)
+    types = scene_geo.viewable_type_ids(request.user, tenant, rows)
+    out = {}
+    for d in rows:
+        model = effective(d, type_viewable=d.device_type_id in types, generate=False)
+        if model:
+            out[str(d.id)] = model
+    return Response({"devices": out})
+
+
 class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
     """DIN-rail enclosures at a site (#277)."""
 
@@ -8932,28 +8956,8 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         at its type's URL only when the caller may view the type (the scene's
         rule, api.scene_geo). Never a generated model: a DIN device with no
         upload keeps its photo box."""
-        from auth_api import rbac
-
-        from .model_3d import effective, installed_parts
-
         cabinet = self.get_object()
-        tenant = _get_active_tenant(request)
-        devices = list(
-            rbac.restrict_queryset(
-                Device.objects.filter(tenant=tenant, cabinet=cabinet),
-                request.user, tenant, "device", "view",
-            ).select_related("device_type")
-        )
-        installed_parts(devices, request.user, tenant)
-        types = scene_geo.viewable_type_ids(request.user, tenant, devices)
-        out = {}
-        for d in devices:
-            model = effective(
-                d, type_viewable=d.device_type_id in types, generate=False
-            )
-            if model:
-                out[str(d.id)] = model
-        return Response({"devices": out})
+        return _models_answer(request, Device.objects.filter(cabinet=cabinet))
 
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
@@ -11681,6 +11685,26 @@ class StationViewSet(SafeBulkDeleteMixin, TenantScopedViewSet):
 
     def _fresh(self, station):
         return Response(self.get_serializer(self.get_queryset().get(pk=station.pk)).data)
+
+    @extend_schema(
+        summary="The 3D models of a station's modules, as the 3D room draws them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`devices`: the 3D model drawn for each module the caller may view, "
+                "by device id - the shape `/api/cabinets/{id}/models/` answers. A "
+                "module without an uploaded model is left out."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="models")
+    @revision_scope.scoped
+    def device_models(self, request, pk=None):
+        """The models the station draws by itself in 3D, in a cabinet or not:
+        the cabinet's rules, over the station's modules."""
+        station = self.get_object()
+        return _models_answer(request, Device.objects.filter(station=station))
 
     @action(detail=True, methods=["post"], url_path="reorder")
     def reorder(self, request, pk=None):

@@ -1,0 +1,93 @@
+import type { ColumnDef } from "@tanstack/react-table"
+import { Link } from "@tanstack/react-router"
+
+import type { BackgroundRun } from "@/lib/api"
+import {
+  isRunActive,
+  progressText,
+  runKind,
+  RunStateBadge,
+  tally,
+} from "@/components/background-run"
+import { TimeCell } from "@/components/cells/time-ago"
+
+const muted = "text-xs text-muted-foreground"
+
+/** What the row says it came to. */
+export function runResult(run: BackgroundRun): string {
+  if (run.state === "queued") return run.waiting
+  if (isRunActive(run)) {
+    const failed = run.counts.failed ?? 0
+    return failed
+      ? `${progressText(run)}, ${failed.toLocaleString()} failed`
+      : progressText(run)
+  }
+  if (run.state === "failed") return run.stopped_at
+  if (run.state === "cancelled") return `${progressText(run)} rows done`
+  return tally(run.counts, run.dry_run) || "Nothing to do"
+}
+
+/** Imports and exports that ran by themselves. `others`: some rows were
+ * started by someone else, so the table says by whom. */
+export function backgroundRunColumns(
+  others: boolean
+): ColumnDef<BackgroundRun>[] {
+  const cols: ColumnDef<BackgroundRun>[] = [
+    {
+      id: "title",
+      header: "Objects",
+      accessorKey: "title",
+      cell: ({ row }) => (
+        <Link
+          to="/import/runs/$runId"
+          params={{ runId: row.original.id }}
+          className="link"
+        >
+          {row.original.title}
+        </Link>
+      ),
+    },
+    {
+      id: "kind",
+      header: "What",
+      accessorFn: runKind,
+      cell: ({ getValue }) => getValue<string>(),
+    },
+    {
+      id: "state",
+      header: "Status",
+      accessorKey: "state",
+      cell: ({ row }) => <RunStateBadge run={row.original} />,
+    },
+    {
+      id: "result",
+      header: "Result",
+      accessorFn: runResult,
+      cell: ({ getValue }) => <span className="num">{getValue<string>()}</span>,
+    },
+    {
+      id: "file",
+      header: "File",
+      accessorFn: (r) => r.input_name || r.output_name,
+      cell: ({ getValue }) => (
+        <span className={muted}>{getValue<string>()}</span>
+      ),
+    },
+  ]
+  if (others)
+    cols.push({
+      id: "started_by",
+      header: "Started by",
+      accessorKey: "started_by",
+      cell: ({ row }) => (
+        <span className={muted}>{row.original.started_by}</span>
+      ),
+    })
+  cols.push({
+    id: "created_at",
+    header: "Started",
+    accessorKey: "created_at",
+    cell: ({ row }) => <TimeCell iso={row.original.created_at} />,
+  })
+  return cols
+}

@@ -100,7 +100,7 @@ What it runs:
 
 | Cadence | Work |
 | --- | --- |
-| every minute | dispatch due checks, SNMP drift, Outpost work, alert escalation |
+| every minute | dispatch due checks, SNMP drift, Outpost work, alert escalation, interrupted imports and exports |
 | every 5 min | materialise check assignments, discover subnets |
 | every 15/30 min | prefix utilisation, hardware health |
 | daily | ACME renewal, retention, stale-IP cleanup, flow requirement sweep, link check, certificate expiry, digest |

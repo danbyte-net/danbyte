@@ -2142,10 +2142,19 @@ function TopologyPage() {
     const bgpEdges = (bgp.data?.edges ?? []).filter(between)
     const depEdges = depsOn ? (deps.data?.edges ?? []).filter(between) : []
     // An undocumented neighbour comes with the switches it is seen on.
-    const unknownEdges = unknownOn
-      ? (unknown.data?.edges ?? []).filter((e) => present.has(e.source))
-      : []
-    const seen = new Set(unknownEdges.map((e) => e.target))
+    // One found by following hangs on another, so go on until none is left.
+    const unknownEdges: TopoEdge[] = []
+    const seen = new Set<string>()
+    let rest = unknownOn ? (unknown.data?.edges ?? []) : []
+    for (;;) {
+      const held = rest.filter(
+        (e) => present.has(e.source) || seen.has(e.source)
+      )
+      if (!held.length) break
+      unknownEdges.push(...held)
+      for (const e of held) seen.add(e.target)
+      rest = rest.filter((e) => !held.includes(e))
+    }
     return {
       ...q.data,
       nodes: seen.size

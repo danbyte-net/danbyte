@@ -23,6 +23,8 @@ from django.core.exceptions import FieldError, ValidationError
 from django.db import DatabaseError, transaction
 from django.db.models import UniqueConstraint
 
+from core import batch_memo
+
 # Field names never set from import input (managed by the system).
 _SKIP = {"id", "created_at", "updated_at", "tenant"}
 # Natural keys tried, in order, when resolving a FK by value. Includes the
@@ -232,7 +234,11 @@ def _resolve_fk(field, value, tenant, user=None, scope=None, memo=None, known=No
     if memo is not None and memo_key in memo:
         qs, rows = memo[memo_key]
     else:
-        qs, rows = _candidates(field, value, tenant, user)
+        # Within a batch of an import, what a name matches is asked once; a
+        # row that writes one of those objects makes it be asked again.
+        qs, rows = batch_memo.remember(
+            ("name", *memo_key, getattr(user, "pk", None)), [related],
+            lambda: _candidates(field, value, tenant, user))
         if memo is not None:
             memo[memo_key] = (qs, rows)
     if qs is None:

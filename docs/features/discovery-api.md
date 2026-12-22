@@ -68,7 +68,8 @@ rows go with it; packages and open ports already read stay.
 | `scan_engine` | `builtin` or `nmap` (service scan only; refused while nmap cannot be used) |
 | `nmap_version_intensity`, `nmap_timing` | 0 to 5; 2 to 4 |
 | `runs_on`, `outpost_id` / `outpost` | `server`, `outpost` (needs `outpost_id`) or `host` / read-only: the Outpost as `outposts/` shows it |
-| `authorisation` | at most 2,000 characters. A non-empty value records the caller and the time; an empty one, or a change without one to the scope, `runs_on`, and for a service scan the ports, `scan_engine`, or a higher `nmap_version_intensity` or `nmap_timing`, clears it. |
+| `follow_neighbours` | whether neighbours may be [followed](neighbours.md#follow) into its ranges; default `false` |
+| `authorisation` | at most 2,000 characters. A non-empty value records the caller and the time; an empty one, or a change without one to the scope, `runs_on`, and for a service scan the ports, `scan_engine`, or a higher `nmap_version_intensity` or `nmap_timing`, or `follow_neighbours` turned on, clears it. |
 | `authorised`, `authorised_by_name`, `authorised_at` | read-only |
 | `blocked_reason` | read-only: why it cannot run now, or `""` |
 | `last_run_at`, `last_run` | read-only: the newest run's `id`, `status`, times and `counts` |
@@ -86,9 +87,11 @@ rows go with it; packages and open ports already read stay.
 
 | Method, path | Purpose | Needs |
 |---|---|---|
-| `GET /api/discovery/runs/` | Runs of the profiles you may view, newest first. Filters `profile`, `status`, `kind` (comma-separated). Each run: `id`, `profile`, `trigger` (`manual`, `schedule`), `kind`, `started_by_name`, `authorisation` and `authorised_by_name` (the profile's, as recorded when the run was queued), `engine` (`server`, `outposts` or `outpost: <name>`), `status`, `created_at`, `started_at`, `finished_at`, `counts`, `summary`, `accept_new_host_keys`, `errors`, `outstanding` (hosts still with Outposts) | *view* on Discovery profiles |
+| `GET /api/discovery/runs/` | Runs of the profiles you may view, newest first. Filters `profile`, `status`, `kind` (comma-separated). Each run: `id`, `profile`, `trigger` (`manual`, `schedule`), `kind` (`inventory`, `service_scan`, `follow`), `options` (`steps`, `limit` of a follow run), `started_by_name`, `authorisation` and `authorised_by_name` (the profile's, as recorded when the run was queued), `engine` (`server`, `outposts` or `outpost: <name>`), `status`, `created_at`, `started_at`, `finished_at`, `counts`, `summary`, `accept_new_host_keys`, `errors`, `outstanding` (hosts still with Outposts) | *view* on Discovery profiles |
 | `GET /api/discovery/runs/<id>/` | One run, plus `advisories` (below) | the same |
-| `GET /api/discovery/runs/<id>/hosts/` | The run's host rows you may view: `device`, `virtual_machine`, `ip_address`, `address`, `status`, `transport`, `credential_source`, `key_first_use`, `attempts` (`transport`, `outcome`, `reason`), `message`, `packages`, `added`, `removed`, `updated`, `services`, `connects`, `engine`, `finished_at`. Filter `status`. | the same |
+| `GET /api/discovery/runs/<id>/hosts/` | The run's host rows you may view: `device`, `virtual_machine`, `ip_address`, `name` and `step` (following neighbours), `address`, `status`, `transport`, `credential_source`, `key_first_use`, `attempts` (`transport`, `outcome`, `reason`), `message`, `packages`, `added`, `removed`, `updated`, `services`, `connects`, `engine`, `finished_at`. Filter `status`. | the same |
+| `POST /api/discovery/runs/<id>/cancel/` | Cancel a run that [follows neighbours](neighbours.md#follow). 409 when it is over, or of another kind | **scan** on the profile |
+| `GET`, `POST /api/discovery/follow/` | See [Neighbours](neighbours.md#api) | **scan** on the profile, *change* on the start devices |
 | `GET /api/discovery/runs/<id>/host-keys/` | Keys to review for the run's hosts | the same, and *view* on SSH host keys |
 
 `counts` holds, for an inventory, `hosts`, `ok`, `packages`, `changed` and

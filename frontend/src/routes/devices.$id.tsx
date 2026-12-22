@@ -9,6 +9,10 @@ import {
 } from "@/components/cells/software-version-cell"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useUrlSubTab, useUrlTab } from "@/lib/use-url-tab"
+import {
+  FollowDialog,
+  useCanFollow,
+} from "@/components/discovery/follow-dialog"
 import { ShowOnFloorPlan } from "@/components/show-on-floor-plan"
 import { HScroll } from "@/components/table-scroll"
 import { PrintLabelMenuItem } from "@/components/print-label-button"
@@ -22,6 +26,7 @@ import {
   Plus,
   RefreshCw,
   Truck,
+  Waypoints,
   Cable as CableIcon,
 } from "lucide-react"
 import { DeviceOnTheWay, useOnTheWay } from "@/components/delivery-bits"
@@ -372,6 +377,9 @@ function Body({ device: d }: { device: Device }) {
   const canDelete = objCan(d, "delete", canDo("device", "delete"))
   const [deleting, setDeleting] = useState<Device | null>(null)
   const [syncingType, setSyncingType] = useState(false)
+  const mayFollow = useCanFollow()
+  const canFollow = mayFollow && canEdit
+  const [following, setFollowing] = useState(false)
   // The I/O systems it controls (#570). With none the tab shows only once
   // opened from the menu, which is where the first one is added.
   const canViewIo = canDo("iosystem", "view")
@@ -496,8 +504,14 @@ function Body({ device: d }: { device: Device }) {
         (canDo("device", "add") ||
           (canEdit && d.device_type) ||
           canSend ||
+          canFollow ||
           canAddIo) && (
           <>
+            {canFollow && (
+              <DropdownMenuItem onSelect={() => setFollowing(true)}>
+                <Waypoints className="h-3.5 w-3.5" /> Follow neighbours
+              </DropdownMenuItem>
+            )}
             {canAddIo && (
               <DropdownMenuItem onSelect={() => setTab("io-systems")}>
                 <CircuitBoard className="h-3.5 w-3.5" /> I/O systems
@@ -893,6 +907,12 @@ function Body({ device: d }: { device: Device }) {
         />
       )}
       {report.dialog}
+      {following && (
+        <FollowDialog
+          device={{ id: d.id, name: d.name }}
+          onClose={() => setFollowing(false)}
+        />
+      )}
       {sending && (
         <SendToSiteDialog
           rows={[{ id: d.id, kind: "device", name: d.name }]}

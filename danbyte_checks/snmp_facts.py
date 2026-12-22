@@ -1001,7 +1001,7 @@ def _close_engine(engine) -> None:
 
 async def fetch_topology(
     target: str, version: str, params: dict, secret_params: dict, timeout_ms: int = 4000,
-    interfaces: list | None = None,
+    interfaces: list | None = None, *, arp: bool = True,
 ) -> dict:
     """Discover LLDP and CDP neighbours + the ARP table → ``{neighbors,
     neighbors_meta, chassis_mac, arp, arp_meta}``.
@@ -1018,7 +1018,8 @@ async def fetch_topology(
     this device's own chassis id, what its neighbours know it by.
     ``neighbors_meta`` is ``{complete}``: whether every table was read to its end.
 
-    ``arp_meta`` is ``{complete, rows, error}``: ``complete`` only when the ARP
+    ``arp=False`` leaves the ARP table alone. ``arp_meta`` is
+    ``{complete, rows, error}``: ``complete`` only when the ARP
     walk ran to its end, so a table cut short by an error or a timeout never
     reads as one whose entries went away.
     """
@@ -1081,10 +1082,12 @@ async def fetch_topology(
                 "if_index",
             )
         arp_stats: dict = {}
-        arp, arp_complete = await _walk_columns(
-            mod, engine, auth, transport, {"mac": _ARP_PHYS, "type": _ARP_TYPE},
-            max_rep=_ARP_REPETITIONS, retries=0, stats=arp_stats,
-        )
+        arp_table, arp_complete = {}, False
+        if arp:
+            arp_table, arp_complete = await _walk_columns(
+                mod, engine, auth, transport, {"mac": _ARP_PHYS, "type": _ARP_TYPE},
+                max_rep=_ARP_REPETITIONS, retries=0, stats=arp_stats,
+            )
     finally:
         _close_engine(engine)
 
@@ -1094,7 +1097,7 @@ async def fetch_topology(
         ports, _column(loc, "subtype"), _column(loc, "id"), _column(loc, "desc"),
         interfaces, base,
     )
-    arp_rows = parse_arp(_column(arp, "mac"), _column(arp, "type"))
+    arp_rows = parse_arp(_column(arp_table, "mac"), _column(arp_table, "type"))
     neighbors = parse_lldp(
         _column(loc, "desc"), _column(rem, "sysname"), _column(rem, "port_desc"),
         _column(rem, "port_id"), rem_caps=_column(rem, "caps"), local_if_index=local,
@@ -1108,7 +1111,8 @@ async def fetch_topology(
         "arp": arp_rows,
         "arp_meta": _arp_meta(
             complete=arp_complete, rows=len(arp_rows),
-            error="" if arp_complete else _why(arp_stats)[:300],
+            error="" if arp_complete else (
+                _why(arp_stats)[:300] if arp else "not read"),
         ),
     }
 

@@ -386,6 +386,7 @@ export function UnknownNeighborPanel({
   const canAdd = canDo("device", "add")
   const one = d.count > 1 ? null : d.neighbors[0]
   const onOneSwitch =
+    d.neighbors.every((n) => !n.seen_by) &&
     new Set(d.neighbors.map((n) => n.device.id)).size === 1
       ? d.neighbors[0].device
       : null
@@ -438,7 +439,7 @@ export function UnknownNeighborPanel({
         <PanelSection label="Seen on">
           {d.neighbors.map((n) => (
             <div key={n.id} className="py-0.5">
-              {n.device.name}{" "}
+              {n.seen_by?.label ?? n.device.name}{" "}
               <span className="font-mono text-muted-foreground">
                 {n.port_name}
                 {n.remote_port && ` ↔ ${n.remote_port}`}

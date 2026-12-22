@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   OBJECT_VIEWS,
   SOLO_PLAN,
+  fitBoxView,
   fitDistance,
   objectViewpoint,
   sceneCabinetOf,
@@ -131,5 +132,46 @@ describe("fitDistance", () => {
     const wide = { width: 3, height: 0.5, depth: 0.2 }
     const d = fitDistance(wide)
     expect(wide.width / 2).toBeLessThan((d - wide.depth / 2) * half * (4 / 3))
+  })
+})
+
+describe("fitBoxView", () => {
+  const strip = { width: 0.5, height: 0.15, depth: 0.13 }
+  const tan = Math.tan(Math.PI / 8)
+  /** Where the box reaches in the picture, edges of the view at ±1. */
+  const reach = (yaw: number, pitch: number, aspect: number) => {
+    const { target, position, dist } = fitBoxView(strip, yaw, pitch, aspect, 1)
+    const f = target.map((t, i) => (t - position[i]) / dist)
+    const right = [-Math.cos(yaw), 0, Math.sin(yaw)]
+    const up = [
+      right[1] * f[2] - right[2] * f[1],
+      right[2] * f[0] - right[0] * f[2],
+      right[0] * f[1] - right[1] * f[0],
+    ]
+    const dot = (a: number[], b: number[]) =>
+      a.reduce((sum, v, i) => sum + v * b[i], 0)
+    const xs: number[] = []
+    const ys: number[] = []
+    for (const x of [-0.25, 0.25])
+      for (const y of [0, 0.15])
+        for (const z of [-0.065, 0.065]) {
+          const v = [x, y, z].map((c, i) => c - position[i])
+          xs.push(dot(v, right) / (dot(v, f) * tan * aspect))
+          ys.push(dot(v, up) / (dot(v, f) * tan))
+        }
+    return {
+      x: [Math.min(...xs), Math.max(...xs)],
+      y: [Math.min(...ys), Math.max(...ys)],
+    }
+  }
+
+  it("has the box centred and touching the edge of the view", () => {
+    for (const { yaw, pitch } of Object.values(OBJECT_VIEWS))
+      for (const aspect of [1, 2.4]) {
+        const { x, y } = reach(yaw, pitch, aspect)
+        expect(x[0] + x[1]).toBeCloseTo(0, 2)
+        expect(y[0] + y[1]).toBeCloseTo(0, 2)
+        expect(Math.max(x[1], y[1])).toBeCloseTo(1, 2)
+      }
   })
 })

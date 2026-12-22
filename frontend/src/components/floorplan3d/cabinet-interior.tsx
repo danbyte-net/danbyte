@@ -9,6 +9,7 @@ import type {
   Cabinet,
   Device,
   DeviceType,
+  DinRail,
   ImagePortMarker,
   ImagePorts,
   PortLabelSource,
@@ -33,7 +34,7 @@ import {
   plateFrameM,
   railBoxM,
 } from "./cabinet-geometry"
-import type { CabinetBoxM, PlacedDevice } from "./cabinet-geometry"
+import type { CabinetBoxM, PlacedDevice, PlateFrameM } from "./cabinet-geometry"
 import {
   DEVICE_EDGE,
   DEVICE_FALLBACK,
@@ -73,6 +74,7 @@ const DEVICE_HOVER = "#71717a"
 
 const NO_ASPECTS: ReadonlyMap<string, number> = new Map()
 const NO_MARKERS: ImagePortMarker[] = []
+const NO_DEVICES: Device[] = []
 const NO_MODELS: Readonly<Record<string, SceneModel>> = {}
 const AT_ORIGIN: readonly [number, number] = [0, 0]
 
@@ -122,7 +124,7 @@ export function cabinetModelSlots(
 
 /** What the interior reads off a device type beyond the device rows: its
  * depth, and the ports marked on its photos. */
-interface TypeFacts {
+export interface TypeFacts {
   depth: number | null
   ports: ImagePorts | null
 }
@@ -190,24 +192,8 @@ export function CabinetInterior({
   cabinetId,
   box,
   owner,
-  centre = AT_ORIGIN,
-  rotY = 0,
-  leds: roomLeds,
-  budget: roomBudget,
-  selectedDeviceId = null,
-  selectedPort = null,
-  markReserved = false,
-  portLabelSource = "",
-  portLabelColor = "#ffffff",
-  onSelectDevice,
-  onHoverDevice,
-  onSelectPort,
-  onSelectModelPort,
-  onHoverPort,
-  onPortMenu,
-  onDeviceMenu,
-  onLegend,
   only,
+  ...rest
 }: {
   cabinetId: string
   box: CabinetBoxM
@@ -216,6 +202,100 @@ export function CabinetInterior({
   /** Its share of the room's model budget: its tile id (default: the
    * cabinet's id). */
   owner?: string
+} & RailDevicesProps) {
+  const cabinet = useQuery({
+    queryKey: ["cabinet", cabinetId],
+    queryFn: () => api<Cabinet>(`/api/cabinets/${cabinetId}/`),
+  })
+  const devices = useCabinetDevices(cabinetId)
+  const all = devices.data?.results
+  const rows = useMemo(
+    () => (only && all ? all.filter((d) => only.has(d.id)) : all) ?? NO_DEVICES,
+    [all, only]
+  )
+  const { factsOf } = useTypeFacts(rows)
+
+  const c = cabinet.data
+  const frame = useMemo(
+    () =>
+      c
+        ? plateFrameM(box, {
+            width_mm: c.inner_width_mm,
+            height_mm: c.inner_height_mm,
+          })
+        : null,
+    [c, box]
+  )
+
+  // Their 3D models: one request for the cabinet, shared by the room's
+  // budget, LOD and instancing with the racks (rack-model-draw).
+  const models = useQuery({
+    queryKey: ["cabinet-models", cabinetId],
+    queryFn: () => api<CabinetModels>(`/api/cabinets/${cabinetId}/models/`),
+    staleTime: 60_000,
+    retry: false,
+  })
+
+  if (!frame || !c) return null
+  const plate = plateBoxM(frame)
+  return (
+    <group>
+      <mesh position={plate.center} castShadow receiveShadow>
+        <boxGeometry args={plate.size} />
+        <meshStandardMaterial
+          color={PLATE_COLOR}
+          roughness={0.5}
+          metalness={0.45}
+        />
+      </mesh>
+      <RailDevices
+        {...rest}
+        owner={owner ?? cabinetId}
+        frame={frame}
+        rails={c.rails}
+        devices={rows}
+        factsOf={factsOf}
+        models={models.data?.devices ?? NO_MODELS}
+        stationOutlines
+      />
+    </group>
+  )
+}
+
+/** What the types of `devices` say beyond the device rows, one request per
+ * type; `loading` until each has answered, or failed. */
+export function useTypeFacts(devices: readonly Device[]): {
+  factsOf: (typeId: string | undefined) => TypeFacts | null
+  loading: boolean
+} {
+  const typeIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          devices.flatMap((d) => (d.device_type?.id ? [d.device_type.id] : []))
+        ),
+      ].sort(),
+    [devices]
+  )
+  const { facts, loading } = useQueries({
+    queries: typeIds.map((id) => ({
+      queryKey: ["device-type", id],
+      queryFn: () => api<DeviceType>(`/api/device-types/${id}/`),
+      staleTime: 5 * 60_000,
+      // No depth is no reason to wait: the fallback depth stands in.
+      retry: false,
+    })),
+    combine: typeFactsOf,
+  })
+  const factsOf = useMemo(() => {
+    const byType = new Map(typeIds.map((id, i) => [id, facts[i] ?? null]))
+    return (id: string | undefined) => (id ? byType.get(id) : null) ?? null
+  }, [typeIds, facts])
+  return { factsOf, loading }
+}
+
+/** How the devices on the rails are drawn and what they report. */
+export interface RailDevicesProps {
   /** Where the cabinet stands in the room and its turn about Y - its
    * devices' size on screen is measured from them. */
   centre?: readonly [number, number]
@@ -252,88 +332,75 @@ export function CabinetInterior({
   /** A port or module bay on a photo or a model right-clicked: the device
    * menus. */
   onDeviceMenu?: OnDeviceMenu
-}) {
-  const cabinet = useQuery({
-    queryKey: ["cabinet", cabinetId],
-    queryFn: () => api<Cabinet>(`/api/cabinets/${cabinetId}/`),
-  })
-  const devices = useCabinetDevices(cabinetId)
-  const all = devices.data?.results
-  const rows = useMemo(
-    () => (only && all ? all.filter((d) => only.has(d.id)) : all),
-    [all, only]
-  )
-  const typeIds = useMemo(
-    () =>
-      [
-        ...new Set(
-          (rows ?? []).flatMap((d) => (d.device_type ? [d.device_type.id] : []))
-        ),
-      ].sort(),
-    [rows]
-  )
-  const facts = useQueries({
-    queries: typeIds.map((id) => ({
-      queryKey: ["device-type", id],
-      queryFn: () => api<DeviceType>(`/api/device-types/${id}/`),
-      staleTime: 5 * 60_000,
-      // No depth is no reason to wait: the fallback depth stands in.
-      retry: false,
-    })),
-    combine: typeFactsOf,
-  })
-  const factsOf = useMemo(() => {
-    const byType = new Map(typeIds.map((id, i) => [id, facts[i] ?? null]))
-    return (id: string | undefined) => (id ? byType.get(id) : null) ?? null
-  }, [typeIds, facts])
+}
+
+/**
+ * Rails and the devices on them, placed in `frame` - a cabinet's insides
+ * less its plate, or a PLC station by itself (station-scene). The rows,
+ * their types' facts and their models come from the caller.
+ */
+export function RailDevices({
+  owner,
+  frame,
+  rails,
+  devices,
+  factsOf,
+  models,
+  stationOutlines = false,
+  centre = AT_ORIGIN,
+  rotY = 0,
+  leds: roomLeds,
+  budget: roomBudget,
+  selectedDeviceId = null,
+  selectedPort = null,
+  markReserved = false,
+  portLabelSource = "",
+  portLabelColor = "#ffffff",
+  onSelectDevice,
+  onHoverDevice,
+  onSelectPort,
+  onSelectModelPort,
+  onHoverPort,
+  onPortMenu,
+  onDeviceMenu,
+  onLegend,
+}: {
+  /** Its share of the model budget. */
+  owner: string
+  frame: PlateFrameM
+  rails: DinRail[]
+  devices: Device[]
+  /** `useTypeFacts` of the devices. */
+  factsOf: (typeId: string | undefined) => TypeFacts | null
+  /** The 3D model of each device that has one, by device id. */
+  models: Readonly<Record<string, SceneModel>>
+  /** Outline each PLC station's modules, with its name. */
+  stationOutlines?: boolean
+} & RailDevicesProps) {
   const depthOf = useMemo(
     () => (id: string) => factsOf(id)?.depth ?? null,
     [factsOf]
   )
-
-  const c = cabinet.data
-  const frame = useMemo(
-    () =>
-      c
-        ? plateFrameM(box, {
-            width_mm: c.inner_width_mm,
-            height_mm: c.inner_height_mm,
-          })
-        : null,
-    [c, box]
-  )
   const placed = useMemo(
-    () => (frame && c ? placeDevices(frame, c.rails, rows ?? [], depthOf) : []),
-    [frame, c, rows, depthOf]
+    () => placeDevices(frame, rails, devices, depthOf),
+    [frame, rails, devices, depthOf]
   )
-
-  // Their 3D models: one request for the cabinet, shared by the room's
-  // budget, LOD and instancing with the racks (rack-model-draw).
-  const models = useQuery({
-    queryKey: ["cabinet-models", cabinetId],
-    queryFn: () => api<CabinetModels>(`/api/cabinets/${cabinetId}/models/`),
-    staleTime: 60_000,
-    retry: false,
-  })
-  const modelsById = models.data?.devices ?? NO_MODELS
   const centreX = centre[0]
   const centreZ = centre[1]
   const slots = useMemo(
     () =>
-      frame
-        ? cabinetModelSlots(
-            placed,
-            modelsById,
-            depthOf,
-            frame.width,
-            [centreX, centreZ],
-            rotY
-          )
-        : [],
-    [placed, modelsById, depthOf, frame, centreX, centreZ, rotY]
+      cabinetModelSlots(
+        placed,
+        models,
+        depthOf,
+        frame.width,
+        [centreX, centreZ],
+        rotY
+      ),
+    [placed, models, depthOf, frame, centreX, centreZ, rotY]
   )
   const budget = useModelBudget(roomBudget)
-  const draws = useSlotModels({ owner: owner ?? cabinetId, slots, budget })
+  const draws = useSlotModels({ owner, slots, budget })
   // Their LEDs: the room's, else the cabinet's own request.
   const drawn = useDrawnModelDevices(budget)
   const ownLeds = useDeviceLeds(
@@ -349,19 +416,9 @@ export function CabinetInterior({
     invalidate()
   }, [frame, placed, invalidate])
 
-  if (!frame || !c) return null
-  const plate = plateBoxM(frame)
   return (
     <group>
-      <mesh position={plate.center} castShadow receiveShadow>
-        <boxGeometry args={plate.size} />
-        <meshStandardMaterial
-          color={PLATE_COLOR}
-          roughness={0.5}
-          metalness={0.45}
-        />
-      </mesh>
-      {c.rails.map((r) => {
+      {rails.map((r) => {
         const bar = railBoxM(frame, r)
         return (
           <mesh key={r.id} position={bar.center} castShadow receiveShadow>
@@ -402,7 +459,7 @@ export function CabinetInterior({
         />
       ))}
       <RackModelInstances draws={draws} leds={leds} />
-      <StationOutlines3D placed={placed} />
+      {stationOutlines && <StationOutlines3D placed={placed} />}
     </group>
   )
 }
@@ -673,13 +730,19 @@ function InteriorDevice({
 
 /** Each device type's facts, in query order - null until it has loaded. */
 function typeFactsOf(
-  results: { data?: Pick<DeviceType, "depth_mm" | "image_ports"> }[]
-): (TypeFacts | null)[] {
-  return results.map((r) =>
-    r.data
-      ? { depth: r.data.depth_mm ?? null, ports: r.data.image_ports ?? null }
-      : null
-  )
+  results: {
+    isPending: boolean
+    data?: Pick<DeviceType, "depth_mm" | "image_ports">
+  }[]
+): { facts: (TypeFacts | null)[]; loading: boolean } {
+  return {
+    facts: results.map((r) =>
+      r.data
+        ? { depth: r.data.depth_mm ?? null, ports: r.data.image_ports ?? null }
+        : null
+    ),
+    loading: results.some((r) => r.isPending),
+  }
 }
 
 /** A loaded texture's height over its width; null until it has loaded. */

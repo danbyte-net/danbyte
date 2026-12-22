@@ -2,11 +2,14 @@ import type { QueryClient } from "@tanstack/react-query"
 
 import type {
   Device,
+  DeviceTypeMini,
+  DinProfile,
   DinRail,
   Station,
   StationLayout,
   StationMember,
 } from "@/lib/api"
+import { PROFILE_HEIGHT_MM } from "@/lib/din-geometry"
 
 // PLC stations (#570): what the station page, its slot table and the device
 // page share - the cached views a station write changes, the strip the
@@ -17,6 +20,7 @@ export const STATION_VIEW_KEYS: string[][] = [
   ["stations"],
   ["station"],
   ["station-members"],
+  ["station-models"],
   ["stations-picker"],
   ["devices"],
   ["device"],
@@ -63,10 +67,26 @@ export interface StationStrip {
 }
 
 const widthOf = (m: StationMember, d: Device | null): number =>
-  d?.device_type?.width_mm ?? m.device_type?.width_mm ?? DEFAULT_MODULE_MM
+  d?.device_type?.width_mm || m.device_type?.width_mm || DEFAULT_MODULE_MM
 
 const heightOf = (d: Device | null): number =>
-  d?.device_type?.height_mm ?? DEFAULT_MODULE_HEIGHT_MM
+  d?.device_type?.height_mm || DEFAULT_MODULE_HEIGHT_MM
+
+/** Where the rail crosses a module, mm below its top edge. */
+const railAtOf = (d: Device | null): number =>
+  d?.device_type?.din_rail_mm ?? heightOf(d) / 2
+
+/** The rail a station hangs on that has none: a profile every module's type
+ * mounts on, a PLC's own rail before the general TS 35; else TS 35. */
+function sharedProfile(devices: (Device | null)[]): DinProfile {
+  const lists = devices.flatMap((d) =>
+    d?.device_type?.din_profiles.length ? [d.device_type.din_profiles] : []
+  )
+  const shared = (lists.at(0) ?? []).filter((p) =>
+    lists.every((list) => list.includes(p))
+  )
+  return shared.find((p) => p !== "ts35") ?? "ts35"
+}
 
 /**
  * The station drawn as it hangs: one rail at true scale, each member at its
@@ -107,10 +127,15 @@ export function stationStrip(
       prev = m.slot
     }
   }
-  const height = Math.max(
-    DEFAULT_MODULE_HEIGHT_MM,
-    ...slots.map((s) => heightOf(s.device))
+  // The rail crosses every module where its type says, so the strip reaches
+  // as far above it and below it as any module does.
+  const above = Math.max(0, ...slots.map((s) => railAtOf(s.device)))
+  const below = Math.max(
+    0,
+    ...slots.map((s) => heightOf(s.device) - railAtOf(s.device))
   )
+  const spare = Math.max(0, DEFAULT_MODULE_HEIGHT_MM - above - below)
+  const height = above + below + spare
   const length = at + addWidth
   return {
     slots,
@@ -121,9 +146,10 @@ export function stationStrip(
     rail: {
       id: STRIP_RAIL_ID,
       label: "",
-      profile: layout?.rail?.profile ?? "ts35",
+      profile:
+        layout?.rail?.profile ?? sharedProfile(slots.map((s) => s.device)),
       x_mm: STRIP_MARGIN_MM,
-      y_mm: STRIP_MARGIN_MM + height / 2,
+      y_mm: STRIP_MARGIN_MM + spare / 2 + above,
       // The rail runs under the modules only: the "Add module" slot after
       // them stays an empty dashed outline.
       length_mm: Math.max(at, 1),
@@ -131,13 +157,29 @@ export function stationStrip(
   }
 }
 
+/** What a module without a type is drawn as: a plain body. */
+const NO_TYPE: DeviceTypeMini = {
+  id: "",
+  name: "",
+  manufacturer: null,
+  manufacturer_id: null,
+  u_height: 0,
+  rack_width: "full",
+  is_full_depth: false,
+  width_mm: null,
+  height_mm: null,
+  din_profiles: [],
+  din_rail_mm: null,
+  front_image: null,
+  rear_image: null,
+}
+
 /** The members' device rows put on the virtual rail at their strip
  * offsets, so the cabinet plate's renderers draw them as they hang. */
 export function stripDevices(strip: StationStrip): Device[] {
   return strip.slots.flatMap((s) => {
     if (!s.device) return []
-    const t = s.device.device_type
-    const height = heightOf(s.device)
+    const t = s.device.device_type ?? NO_TYPE
     return [
       {
         ...s.device,
@@ -149,17 +191,69 @@ export function stripDevices(strip: StationStrip): Device[] {
         din_offset_mm: s.x,
         // A body needs a width and a height to be drawn: a type without
         // them draws at the strip's defaults.
-        device_type: t
-          ? {
-              ...t,
-              width_mm: s.width,
-              height_mm: height,
-              din_rail_mm: t.din_rail_mm ?? height / 2,
-            }
-          : t,
+        device_type: {
+          ...t,
+          width_mm: s.width,
+          height_mm: heightOf(s.device),
+          din_rail_mm: railAtOf(s.device),
+        },
       },
     ]
   })
+}
+
+/** How far the rail runs past the modules in 3D, mm: enough to read as one. */
+export const RAIL_OVERHANG_MM = 15
+
+/** A station by itself, as the cabinet's 3D renderer takes a plate: one rail
+ * from the left edge, the devices on it, and the size of the whole, mm. */
+export interface StationPlate {
+  rail: DinRail
+  devices: Device[]
+  width: number
+  height: number
+}
+
+/** The strip as a plate for the 3D view: the modules at their strip offsets
+ * on a rail a little longer than they are, nothing round them. */
+export function stationPlate(strip: StationStrip): StationPlate {
+  const over = RAIL_OVERHANG_MM
+  const width = strip.rail.length_mm + 2 * over
+  const railH = PROFILE_HEIGHT_MM[strip.rail.profile]
+  // Its top and bottom: the modules', or the rail's where that is taller.
+  const railAt = strip.rail.y_mm - STRIP_MARGIN_MM
+  const above = Math.max(railAt, railH / 2)
+  const below = Math.max(strip.height - railAt, railH / 2)
+  return {
+    rail: { ...strip.rail, x_mm: 0, y_mm: above, length_mm: width },
+    devices: stripDevices(strip).map((d) => ({
+      ...d,
+      din_offset_mm: (d.din_offset_mm ?? 0) + over,
+    })),
+    width,
+    height: above + below,
+  }
+}
+
+/** The cabinet a station's 3D view opens: the one all its modules hang in.
+ * Null when they hang in several, or some hang nowhere - the station is
+ * drawn by itself then. */
+export function stationCabinet(
+  station: Pick<Station, "members" | "layout">
+): string | null {
+  const members = station.members ?? []
+  if (station.layout?.cabinets !== 1) return null
+  if (!members.every((m) => m.din_rail && m.cabinet)) return null
+  return members.at(0)?.cabinet?.id ?? null
+}
+
+/** Space kept between two modules' captions, px. */
+const CAPTION_GAP_PX = 6
+
+/** Whether every caption fits under its own module, so none runs into the
+ * next: all of them show, or none. Widths in px, one per module. */
+export function captionsFit(captions: number[], modules: number[]): boolean {
+  return captions.every((w, i) => w + CAPTION_GAP_PX <= (modules[i] ?? 0))
 }
 
 /** What the station page says where slot order and placement disagree. */

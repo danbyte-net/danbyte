@@ -36,7 +36,7 @@ from .mac_api import _int_param, _uuid_param, _vendor
 from .mac_location import viewable_devices
 from .mac_tables import hexkey
 from .models import NetworkNeighbor
-from .neighbors import keep_fresh, rematch
+from .neighbors import HIDDEN, keep_fresh, rehome, rematch
 
 _MAX_PAGE = 500
 _MAX_BULK = 1000
@@ -50,6 +50,7 @@ class _Reader:
 
     def __init__(self, tenant, user, rows):
         self.scope = viewable_devices(tenant, user)
+        rows = [*rows, *(r.seen_by for r in rows if r.seen_by_id)]
         ids = {r.matched_device_id for r in rows if r.matched_device_id}
         for r in rows:
             ids.update(r.candidates or [])
@@ -80,6 +81,12 @@ class _Reader:
                 if row.interface_id else None
             ),
             "port_name": row.port_name,
+            # Found by following: the unknown box whose port it is on.
+            "seen_by": (
+                {"id": str(row.seen_by_id), "label": (
+                    HIDDEN if self.state(row.seen_by) == "hidden" else row.seen_by.label)}
+                if row.seen_by_id else None
+            ),
             "state": state,
             "first_seen": row.first_seen, "last_seen": row.last_seen, "gone_at": row.gone_at,
             "ignored": row.ignored,
@@ -102,7 +109,8 @@ class _Reader:
 
 def _rows(request, tenant, action="view"):
     """The neighbours of the devices the caller may ``action``."""
-    qs = NetworkNeighbor.objects.filter(tenant=tenant).select_related("device", "interface")
+    qs = NetworkNeighbor.objects.filter(tenant=tenant).select_related(
+        "device", "interface", "seen_by")
     if getattr(request.user, "is_superuser", False):
         return qs
     devices = rbac.restrict_queryset(
@@ -117,7 +125,7 @@ def _hidden_q(tenant, user, base) -> Q | None:
     if scope is None:
         return None
     unsure = base.filter(matched_device__isnull=True).exclude(candidates=[])
-    reader_rows = list(unsure.select_related(None).only("id", "candidates", "mac"))
+    reader_rows = list(unsure.select_related(None).only("id", "candidates", "mac", "seen_by"))
     reader = _Reader(tenant, user, reader_rows)
     hidden = [r.pk for r in reader_rows if reader.state(r) == "hidden"]
     return (Q(matched_device__isnull=False) & ~Q(matched_device_id__in=scope)) | Q(pk__in=hidden)
@@ -345,6 +353,7 @@ def settle(row, device) -> None:
         same |= Q(tenant_id=row.tenant_id, remote_key=row.remote_key, matched_device__isnull=True)
     NetworkNeighbor.objects.filter(same).update(
         matched_device=device, matched_by=NetworkNeighbor.USER, candidates=[], ignored=False)
+    rehome(row.tenant)
     rematch(row.tenant, NetworkNeighbor.objects.filter(
         tenant_id=row.tenant_id, gone_at__isnull=True, matched_device__isnull=True))
 
@@ -378,7 +387,7 @@ def neighbor_add_view(request, neighbor_id):
 def _card(row, reader) -> dict:
     return {k: v for k, v in reader.payload(row).items() if k in (
         "id", "label", "address", "mac", "vendor", "remote_port", "platform", "kind",
-        "kind_label", "port_name", "device", "state", "last_seen")}
+        "kind_label", "port_name", "device", "seen_by", "state", "last_seen")}
 
 
 @extend_schema(
@@ -415,24 +424,33 @@ def unknown_neighbors_topology_view(request):
     reader = _Reader(tenant, request.user, rows)
     boxes: dict = defaultdict(set)
     for r in rows:
-        boxes[r.device_id].add(r.remote_key)
+        boxes[r.seen_by_id or r.device_id].add(r.remote_key)
+
+    def card_of(r) -> str:
+        on = r.seen_by_id or r.device_id
+        if len(boxes[on]) > MAP_SINGLES:
+            return f"unknown:{on}"
+        if r.remote_key.startswith(("mac:", "id:")):
+            return f"unknown:{r.remote_key}"  # one card for a box two switches report
+        return f"unknown:{r.pk}"
+
+    card = {r.pk: card_of(r) for r in rows}
     nodes: dict = {}
     edges: dict = {}
     for r in rows:
-        if len(boxes[r.device_id]) > MAP_SINGLES:
-            node_id = f"unknown:{r.device_id}"
-        elif r.remote_key.startswith(("mac:", "id:")):
-            node_id = f"unknown:{r.remote_key}"  # one card for a box two switches report
-        else:
-            node_id = f"unknown:{r.pk}"
+        node_id = card[r.pk]
+        # A box found by following hangs on the unknown box that reports it.
+        source = card.get(r.seen_by_id) if r.seen_by_id else f"dev:{r.device_id}"
+        if source is None or source == node_id:
+            continue
         data = nodes.setdefault(node_id, {
             "id": node_id, "type": "unknown_neighbor",
             "data": {"kind": "unknown_neighbor", "name": r.label, "count": 0, "kinds": [],
                      "neighbors": []},
         })["data"]
         data["neighbors"].append(_card(r, reader))
-        pair = edges.setdefault((r.device_id, node_id), {
-            "id": f"unknown:{r.device_id}:{node_id}", "source": f"dev:{r.device_id}",
+        pair = edges.setdefault((source, node_id), {
+            "id": f"unknown:{r.seen_by_id or r.device_id}:{node_id}", "source": source,
             "target": node_id, "type": "ghost",
             "data": {"neighbor": True, "target_node": node_id, "pairs": []},
         })["data"]["pairs"]
