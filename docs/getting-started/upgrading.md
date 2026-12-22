@@ -585,6 +585,28 @@ it has nothing to remove.
 
 See [Removing orphaned secrets](../monitoring/certificates.md#removing-orphaned-secrets).
 
+## Keys in planned changes (0.22)
+
+Before 0.22 a planned change could hold a key typed into the form it was made
+from, such as a Wi-Fi, IPsec or routing pre-shared key, an FHRP key or a
+webhook's extra headers, and people who could see the plan may have been able
+to read it. The upgrade removes these from every planned change and change set,
+the change log and the journal, so you only need to decide whether to change
+the keys.
+
+An open plan still works. It shows *Left out, type it again* for the key, and
+applying it leaves the stored key as it is. The *After an upgrade* card says so
+when the upgrade found any.
+
+The upgrade can't reach copies outside the database:
+
+- backups made before the upgrade, `.dbk` archives and `pg_dump` files alike;
+- receivers of a [webhook](../features/webhooks.md) on planned changes, which
+  got the plan with every save;
+- change log or list exports that somebody downloaded.
+
+Text in assistant conversations isn't searched either.
+
 ## Unknown list parameters are refused (0.20)
 
 From 0.20 a list endpoint answers `400` to a query parameter it does not
