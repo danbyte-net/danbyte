@@ -362,6 +362,16 @@ def why_not(origin) -> str:
     return ""
 
 
+def is_heavy(merged, rows, seconds) -> bool:
+    """Whether undoing ``merged`` is more than a web request should wait for:
+    it took long itself, or took many rows along."""
+    if ((merged.review or {}).get("seconds") or 0) > seconds:
+        return True
+    kept = MergeCopy.objects.filter(change_set=merged).first()
+    return sum(len(e["rows"]) + len(e["beside"]) + len(e["parts"])
+               for e in ((kept and kept.data) or {}).get("entries", [])) > rows
+
+
 @transaction.atomic
 def prepare(tenant, user, origin) -> ChangeSet:
     """The change set that undoes ``origin``, or merges it again when it is
@@ -997,7 +1007,8 @@ def in_words(round_, changes) -> list[str]:
     verb = "Changes" if round_.redo else "Changes back"
     for kind, start in ((Kind.DELETE, "Deletes"), (Kind.RESTORE, "Brings back"),
                         (Kind.UPDATE, verb)):
-        rows = [pc for pc in changes if pc.kind == kind]
+        rows = [pc for pc in changes if pc.kind == kind
+                and not (pc.made or {}).get("kept")]
         if not rows:
             continue
         if len(rows) > FEW:

@@ -362,6 +362,9 @@ class SinceTests(_Undo):
         n = self.client.get(f"/api/change-sets/{undo.pk}/").json()["counts"]
         self.assertEqual((n["kept"], n["delete"], got["review"]["counts"]["kept"]),
                          (7, len(rows) - 7, 7))
+        # Only what goes is named: not the kept switch, address or VLANs.
+        self.assertEqual(got["in_words"], [
+            "Deletes 1 VLAN, 1 cable, 1 device and 1 prefix."])
         self.merge(got["review"]["token"], undo)
         # The switch is as it was, with its address, and the rest is gone.
         after = snapshot(*DOMAIN)

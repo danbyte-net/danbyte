@@ -3,14 +3,17 @@ from __future__ import annotations
 
 from unittest import mock
 
+from django.contrib.auth import get_user_model
+
 from api.models import Cable, Device, Site
 from audit.models import ChangeLogEntry
-from core.models import Notification
+from core.models import Notification, TenantSettings
 from jobs import runs
 from jobs.models import BackgroundRun
 
 from . import change_sets as engine
 from . import merge_runs
+from .models import ChangeSet
 from .tests_change_sets import _Sets
 
 
@@ -64,7 +67,23 @@ class MergeRunTests(_Sets):
         r = self.client.post(f"/api/change-sets/{self.set.pk}/undo/")
         self.assertEqual(r.status_code, 201, r.content)
         undo = r.json()["id"]
-        token = self.client.get(f"/api/change-sets/{undo}/changes/").json()["review"]["token"]
+        url = f"/api/change-sets/{undo}"
+
+        def look():
+            return self.client.get(f"{url}/changes/").json()
+
+        # Its review runs too, and asking again finds that one.
+        got = look()
+        self.assertEqual((got["review"], got["run"]["approves"], got["run"]["total"]),
+                         (None, False, 5))
+        r = self.client.post(f"{url}/review/", {"background": True}, format="json")
+        self.assertEqual((r.status_code, r.json()["run"]["id"]), (202, got["run"]["id"]))
+        self.client.post(f"/api/change-sets/{self.set.pk}/undo/")
+        self.assertEqual(BackgroundRun.objects.filter(kind="review").count(), 1)
+        self.assertEqual(runs.work(got["run"]["id"]), "done")
+        self.assertEqual(Device.objects.count(), 2)
+        self.assertIsNone(look()["run"])
+        token = look()["review"]["token"]
         r = self.client.post(f"/api/change-sets/{undo}/merge/",
                              {"token": token, "background": True}, format="json")
         self.assertEqual(r.status_code, 202, r.content)
@@ -74,6 +93,49 @@ class MergeRunTests(_Sets):
                           Site.objects.filter(name="Utrecht").count()), (0, 0, 0))
         self.assertEqual(self.client.get(
             f"/api/change-sets/{self.set.pk}/").json()["state"], "undone")
+
+    def test_a_large_undo_is_approved_the_same_way(self):
+        self.office()
+        self.assertEqual(runs.work(self.start()), "done")
+        row = TenantSettings.for_tenant(self.tenant)
+        row.change_sets_need_approval = True
+        row.save()
+        undo = ChangeSet.objects.get(
+            pk=self.client.post(f"/api/change-sets/{self.set.pk}/undo/").json()["id"])
+        self.assertEqual(runs.work(BackgroundRun.objects.get(kind="review").pk), "done")
+        url = f"/api/change-sets/{undo.pk}"
+        self.assertEqual(self.client.post(f"{url}/submit/").status_code, 200)
+        token = self.client.get(f"{url}/changes/").json()["review"]["token"]
+
+        def approve(user):
+            self.as_user(user)
+            r = self.client.post(f"{url}/approve/", {"token": token, "background": True},
+                                 format="json")
+            self.assertEqual(r.status_code, 202, r.content)
+            got = runs.work(r.json()["run"]["id"])
+            undo.refresh_from_db()
+            return got, undo.state
+
+        # In the background it is still nobody's own work.
+        self.assertEqual(approve(self.admin), ("stopped", "submitted"))
+        bob = get_user_model().objects.create_superuser("bob", "b@a.c", "pw")
+        self.assertEqual(approve(bob), ("done", "approved"))
+        self.assertEqual(undo.approved_by, bob)
+
+    def test_an_undo_has_more_time_than_its_merge(self):
+        self.office()
+        self.assertEqual(runs.work(self.start()), "done")
+        undo = ChangeSet.objects.get(
+            pk=self.client.post(f"/api/change-sets/{self.set.pk}/undo/").json()["id"])
+        self.assertGreater(merge_runs.seconds_for(undo), merge_runs.seconds_for(self.set))
+        # A merge that took long, or many rows along: its undo is large too,
+        # however few its changes.
+        with mock.patch.object(merge_runs, "LARGE", 100):
+            self.assertFalse(merge_runs.is_large(undo))
+            ChangeSet.objects.filter(pk=self.set.pk).update(review={"seconds": 30})
+            self.assertTrue(merge_runs.is_large(ChangeSet.objects.get(pk=undo.pk)))
+        with mock.patch.object(merge_runs, "LARGE", 1):
+            self.assertTrue(merge_runs.is_large(ChangeSet.objects.get(pk=undo.pk)))
 
     def test_a_small_set_merges_directly(self):
         with mock.patch.object(merge_runs, "LARGE", 100):

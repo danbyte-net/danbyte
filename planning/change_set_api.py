@@ -17,8 +17,9 @@ from api.io_views import _run_response, truthy
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
 from compliance import whatif
+from jobs.runs import QueueDown
 
-from . import approval
+from . import approval, merge_runs
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -270,6 +271,10 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 if found.get(str(pc.pk), {}).get("notes") != ["Already gone"]])
             if cs.origin_id else [],
             "events": _steps(cs),
+            # The review or approval of a large undo that the reader started.
+            "run": (run := merge_runs.reviewing(cs, request.user) if cs.undoes_id else None) and {
+                "id": str(run.pk), "approves": bool(run.params["token"]),
+                "done": run.done, "total": run.total, "state": run.state},
         })
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -296,6 +301,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
         """Run every change and undo it all again: what a merge would do now,
         and everything that stands in its way. Writes nothing live."""
         cs = self._whole(request)
+        if self._in_background(request, cs):
+            return _run_response(lambda: merge_runs.start_review(request, cs))
         try:
             engine.review(cs.tenant, request.user, cs, outer=request)
         except (engine.Busy, engine.TooLong) as exc:
@@ -315,13 +322,28 @@ class ChangeSetViewSet(TenantScopedViewSet):
         if not rbac.has_action(request.user, cs.tenant, access.SLUG, "change"):
             raise PermissionDenied("You need the right to change change sets.")
         undo = undoing.prepare(cs.tenant, request.user, cs)
-        if undo.state == ChangeSetState.OPEN:  # not under an approver's hands
+        if undo.state != ChangeSetState.OPEN:
+            pass  # under an approver's hands
+        elif merge_runs.is_large(undo):
+            if undo.review_revision != undo.revision and not merge_runs.reviewing(
+                    undo, request.user):
+                try:
+                    merge_runs.start_review(request, undo)
+                except QueueDown:
+                    pass  # its page offers Review
+        else:
             try:
                 engine.review(cs.tenant, request.user, undo, outer=request)
             except (engine.Busy, engine.TooLong):
                 pass  # its page offers Review
         undo = self.queryset.get(pk=undo.pk)
         return Response(self.get_serializer(undo).data, status=201)
+
+    @staticmethod
+    def _in_background(request, cs) -> bool:
+        """Only an undo: it may take longer than a request waits."""
+        return bool(isinstance(request.data, dict) and truthy(request.data.get("background"))
+                    and cs.undoes_id and merge_runs.is_large(cs))
 
     def _answer(self):
         return Response(self.get_serializer(self.get_object()).data)
@@ -339,10 +361,11 @@ class ChangeSetViewSet(TenantScopedViewSet):
     def approve(self, request, pk=None):
         """Be the second person. ``{token}`` is the review's. The set runs as
         the caller first, so every right it needs is theirs."""
-        cs = self._whole(request)
+        cs, token = self._whole(request), self._token(request)
+        if self._in_background(request, cs):
+            return _run_response(lambda: merge_runs.start_review(request, cs, token))
         try:
-            approval.approve(cs.tenant, request.user, cs, token=self._token(request),
-                             outer=request)
+            approval.approve(cs.tenant, request.user, cs, token=token, outer=request)
         except engine.NotReviewed:
             return _review_again()
         except (engine.Busy, engine.TooLong) as exc:
@@ -385,8 +408,6 @@ class ChangeSetViewSet(TenantScopedViewSet):
         why = {"unapproved": request.data.get("reason"),
                "past_rule": request.data.get("past_rule")}
         if truthy(request.data.get("background")):
-            from . import merge_runs
-
             if merge_runs.is_large(cs):
                 return _run_response(lambda: merge_runs.start(request, cs, token, why))
         try:

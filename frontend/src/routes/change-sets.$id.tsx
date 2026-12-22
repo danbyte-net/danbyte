@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Pencil, X } from "lucide-react"
+import { Pencil, Undo2, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/api"
@@ -36,8 +36,10 @@ import {
   KeepOrDelete,
   UndoButton,
   UndoWord,
+  keptText,
   roundWords,
 } from "@/components/change-sets/undo"
+import type { Settle } from "@/components/change-sets/undo"
 import { ReasonDialog } from "@/components/change-sets/reason-dialog"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
@@ -82,7 +84,7 @@ const KIND: Record<
 }
 
 const STATUS: Record<
-  NonNullable<ChangeSetChange["status"]>,
+  Exclude<NonNullable<ChangeSetChange["status"]>, "kept">,
   {
     label: string
     variant: "success" | "warning" | "destructive" | "secondary"
@@ -98,7 +100,11 @@ const STATUS: Record<
 const isBorn = (c: ChangeSetChange) =>
   c.kind === "create" || c.kind === "restore"
 
-type Show = "all" | ChangeSetChange["kind"] | "problems"
+/** What stands in the way of merging. */
+const isProblem = (c: ChangeSetChange) =>
+  !!c.status && c.status !== "ok" && c.status !== "kept"
+
+type Show = "all" | "kept" | ChangeSetChange["kind"] | "problems"
 
 function ChangeSetPage() {
   const { id } = Route.useParams()
@@ -129,6 +135,9 @@ function also(c: ChangeSetChange): string {
 
 /** One line of what a change does; the row opens for the rest. */
 function Summary({ c }: { c: ChangeSetChange }) {
+  if (c.errors.length) return <span>{c.errors.join(" ")}</span>
+  if (c.kept)
+    return <span className="text-muted-foreground">{keptText(c)}</span>
   if (c.kind === "delete" && c.conflicts.length)
     return (
       <span>
@@ -148,7 +157,6 @@ function Summary({ c }: { c: ChangeSetChange }) {
         {c.conflicts.map((x) => x.label).join(", ")} changed live meanwhile
       </span>
     )
-  if (c.errors.length) return <span>{c.errors.join(" ")}</span>
   const lines = c.display
     .filter((d) => !isBorn(c) || d.to !== c.name)
     .map((d) =>
@@ -166,7 +174,7 @@ function Summary({ c }: { c: ChangeSetChange }) {
 function ObjectName({ c, live }: { c: ChangeSetChange; live: boolean }) {
   const route = OBJECT_DETAIL_ROUTES[c.object_type]
   // Live before a merge: what it edits or deletes. After it: all but those.
-  const linked = live ? c.kind !== "delete" : !isBorn(c)
+  const linked = live ? c.kind !== "delete" || !!c.kept : !isBorn(c)
   return linked && route && c.object_id ? (
     <Link
       to={route}
@@ -200,6 +208,48 @@ function EditChange({ c }: { c: ChangeSetChange }) {
         </Button>
       </TooltipTrigger>
       <TooltipContent>Edit</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Take a change out of the set. Out of an undo, that keeps the object it
+ * would delete, and what that needs; the same button takes the choice back. */
+function TakeOut({
+  c,
+  keeps,
+  pending,
+  onClick,
+}: {
+  c: ChangeSetChange
+  keeps: boolean
+  pending: boolean
+  onClick: () => void
+}) {
+  if (c.kept && !c.kept.chosen) return null
+  const label = c.kept
+    ? "Don’t keep it"
+    : keeps && c.kind === "delete"
+      ? "Keep it"
+      : "Take out"
+  const Icon = c.kept ? Undo2 : X
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          aria-label={`${label}: ${c.name}`}
+          disabled={pending}
+          onClick={(e) => {
+            e.stopPropagation()
+            onClick()
+          }}
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   )
 }
@@ -367,7 +417,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const round = set.origin ? roundWords(set) : null
   const plain = round ? round.title.slice(0, -1) : `Merge ${set.name}`
   const lastRound = events.find((e) => e.round)
-  const problems = changes.filter((c) => c.status && c.status !== "ok")
+  const problems = changes.filter(isProblem)
 
   const put = (fresh: ChangeSetChanges) => {
     qc.setQueryData(["change-set", set.id, "changes"], fresh)
@@ -380,9 +430,39 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       method: "POST",
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+  const refresh = () =>
+    qc.invalidateQueries({ queryKey: ["change-set", set.id] })
+  // A large undo is reviewed or approved by itself, also when this page is
+  // left; coming back finds it here.
+  const going = data.run
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    if (!going) return
+    let mounted = true
+    setAt(going.done)
+    void followRun(going, (r) => mounted && setAt(r.done))
+      .then((r) => {
+        if (!mounted) return
+        if (r.state === "failed") toast.error(r.detail)
+        else if (r.state === "done" && going.approves) toast.success("Approved")
+        void invalidateChangeSets(qc)
+      })
+      .catch((e: unknown) => mounted && apiErrorToast(e))
+    return () => {
+      mounted = false
+    }
+    // Per run: its progress is followed, not read again with the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [going?.id])
+  const progress = (what: string) =>
+    going ? `${what} ${at} / ${going.total}` : what
   const reviewing = useMutation({
-    mutationFn: () => post<ChangeSetChanges>("review"),
+    mutationFn: () =>
+      post<ChangeSetChanges | { run: BackgroundRun }>("review", {
+        background: true,
+      }),
     onSuccess: (fresh) => {
+      if (!("changes" in fresh)) return refresh()
       put(fresh)
       setShow(fresh.review && !fresh.review.ok ? "problems" : "all")
     },
@@ -392,9 +472,14 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     mutationFn: (v: {
       path: "submit" | "approve" | "send-back"
       body?: unknown
-    }) => post<ChangeSet>(v.path, v.body ?? {}),
-    onSuccess: (_done, v) => {
+    }) =>
+      post<ChangeSet | { run: BackgroundRun }>(v.path, {
+        ...(v.body ?? {}),
+        background: true,
+      }),
+    onSuccess: (done, v) => {
       setAsking(null)
+      if ("run" in done) return refresh()
       invalidateChangeSets(qc)
       toast.success(
         {
@@ -472,13 +557,15 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     show === "all"
       ? true
       : show === "problems"
-        ? !!c.status && c.status !== "ok"
-        : c.kind === show
+        ? isProblem(c)
+        : show === "kept"
+          ? !!c.kept
+          : c.kind === show && !c.kept
   )
   // Filtered to problems and none left: everything again.
   useEffect(() => {
-    if (show === "problems" && review?.ok !== false) setShow("all")
-  }, [show, review?.ok])
+    if (show === "problems" && !problems.length) setShow("all")
+  }, [show, problems.length])
 
   const columns = useMemo<SimpleColumn<ChangeSetChange>[]>(
     () => [
@@ -486,10 +573,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         id: "kind",
         header: "Change",
         cell: (c) => (
-          <Badge variant={KIND[c.kind].variant}>
-            {c.kind === "update" && set.origin && !set.redo
-              ? "Change back"
-              : KIND[c.kind].label}
+          <Badge variant={c.kept ? "secondary" : KIND[c.kind].variant}>
+            {c.kept
+              ? "Keep"
+              : c.kind === "update" && set.origin && !set.redo
+                ? "Change back"
+                : KIND[c.kind].label}
           </Badge>
         ),
       },
@@ -517,7 +606,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               id: "status",
               header: "Review",
               cell: (c: ChangeSetChange) =>
-                c.status && (
+                c.status &&
+                c.status !== "kept" && (
                   <Badge variant={STATUS[c.status].variant}>
                     {STATUS[c.status].label}
                   </Badge>
@@ -534,24 +624,18 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               cell: (c: ChangeSetChange) => (
                 <span className="flex justify-end">
                   {here && <EditChange c={c} />}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        aria-label={`Take out ${c.name}`}
-                        disabled={settling.isPending}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          settling.mutate({ change: c.id })
-                        }}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Take out</TooltipContent>
-                  </Tooltip>
+                  <TakeOut
+                    c={c}
+                    keeps={!!set.origin}
+                    pending={settling.isPending}
+                    onClick={() =>
+                      settling.mutate(
+                        c.kept
+                          ? { change: c.id, field: "object", keep: "ask" }
+                          : { change: c.id }
+                      )
+                    }
+                  />
                 </span>
               ),
             },
@@ -571,8 +655,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
         update: "Changed",
         delete: "Deleted",
       }[k],
-      count: changes.filter((c) => c.kind === k).length,
+      count: changes.filter((c) => c.kind === k && !c.kept).length,
     })),
+    {
+      value: "kept",
+      label: "Kept",
+      count: changes.filter((c) => c.kept).length,
+    },
     { value: "problems", label: "Problems", count: problems.length },
   ]
 
@@ -594,13 +683,13 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           )}
           {open && may && total > 0 && (
             <Button
-              variant={review ? "outline" : "default"}
+              variant={review && !review.stale ? "outline" : "default"}
               size="sm"
-              disabled={reviewing.isPending}
+              disabled={reviewing.isPending || !!going}
               onClick={() => reviewing.mutate()}
             >
-              {reviewing.isPending
-                ? "Reviewing…"
+              {reviewing.isPending || (going && !going.approves)
+                ? progress("Reviewing…")
                 : review
                   ? "Review again"
                   : "Review"}
@@ -631,7 +720,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                 approval.blocked ||
                 (review ? "" : "It has to be reviewed again first.")
               }
-              pending={step.isPending && step.variables.path === "approve"}
+              pending={
+                !!going?.approves ||
+                (step.isPending && step.variables.path === "approve")
+              }
               onClick={() =>
                 step.mutate({
                   path: "approve",
@@ -640,7 +732,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               }
             />
           )}
-          {open && merges && !waits && review?.ok && (
+          {open && merges && !waits && review?.ok && !going && (
             <MergeButton
               label={round?.verb ?? "Merge"}
               blocked={stopped}
@@ -737,7 +829,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
                   </>
                 )
               )}
-              {open && review && (
+              {open && review && !review.stale && (
                 <>
                   {" · Reviewed "}
                   <TimeCell iso={review.at} />
@@ -915,17 +1007,13 @@ function ChangeDetail({
 }: {
   c: ChangeSetChange
   merged: boolean
-  settle?: (field: string, keep: "mine" | "live") => void
+  settle?: Settle
   pending: boolean
 }) {
-  if (c.kind === "delete" && c.conflicts.length)
+  if (c.kind === "delete" && (c.conflicts.length || c.kept || c.errors.length))
     return (
       <div className="whitespace-normal">
-        <KeepOrDelete
-          conflicts={c.conflicts}
-          settle={settle}
-          pending={pending}
-        />
+        <KeepOrDelete c={c} settle={settle} pending={pending} />
       </div>
     )
   const conflict = new Map(c.conflicts.map((x) => [x.field, x]))

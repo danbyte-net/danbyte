@@ -1241,17 +1241,19 @@ def _token(cs, rows) -> str:
     return hashlib.sha256(raw).hexdigest()[:40]
 
 
-def run_undone(tenant, user, change_set, *, outer=None, check=False) -> tuple[dict, int]:
+def run_undone(tenant, user, change_set, *, outer=None, check=False, seconds=None,
+               tick=None) -> tuple[dict, int]:
     """``(report, revision)`` of running the whole set and undoing it. With
     ``check``, the report's ``checks`` say which compliance rules it would
-    newly fail or meet."""
+    newly fail or meet. ``seconds`` and ``tick`` as for :func:`merge`."""
     report = {}
     started = time.monotonic()
     rules = whatif.rules_for(tenant) if check else []
     watch = whatif.Watch(tenant, rules) if rules else None
     with _undone():
         cs = lock_open(change_set)
-        report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS, watch)
+        report = _run_all(Run(tenant, user, outer), cs,
+                          started + (seconds or RUN_SECONDS), watch, tick)
     if watch is not None and watch.after is not None:
         # Undone: this is how the same objects are live, and nobody waits.
         report["checks"] = safely(lambda: watch.compare(watch.live()))
@@ -1259,9 +1261,10 @@ def run_undone(tenant, user, change_set, *, outer=None, check=False) -> tuple[di
     return report, cs.revision
 
 
-def review(tenant, user, change_set, *, outer=None) -> dict:
+def review(tenant, user, change_set, *, outer=None, **how) -> dict:
     """Run the whole set, keep the report on it, change nothing else."""
-    report, revision = run_undone(tenant, user, change_set, outer=outer, check=True)
+    report, revision = run_undone(tenant, user, change_set, outer=outer, check=True,
+                                  **how)
     _keep(change_set, user, report, revision)
     if change_set.undoes_id:
         undo.note_kept(change_set.changes(), *_kept_in(report))
