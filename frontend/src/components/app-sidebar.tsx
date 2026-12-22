@@ -1661,17 +1661,13 @@ function NavGroup({
           on the inner button, which is why the first pass changed nothing. */}
       {/* Sticky: while you're inside a section's items, its name stays
           pinned at the top of the rail - the next section's header pushes it
-          away. The solid accent band doubles as the backdrop items slide
-          under (translucent would ghost) and as the visual chip that makes
-          section names read at a glance. */}
+          away. The sidebar's own colour, solid, is what items slide under. */}
       <SidebarGroupLabel
         asChild
         className={cn(
-          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar-band px-2.5 text-sm font-semibold text-sidebar-foreground",
-          // You-are-here: the group holding the current page wears a primary
-          // edge inside the band (inset shadow - no layout shift, respects
-          // the rounding).
-          hasActive && "shadow-[inset_3px_0_0_0_var(--primary)]"
+          "group/band sticky top-0 z-10 h-8 rounded-md bg-sidebar px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
+          // Folded over the current page: the only trace of where you are.
+          hasActive && !shown && "bg-sidebar-band hover:bg-sidebar-band"
         )}
       >
         <div
@@ -1736,17 +1732,10 @@ function NavGroup({
           </button>
         </div>
       </SidebarGroupLabel>
-      {/* You-are-here rail: the category holding the current page gets a
-          primary line down its whole body. Inactive groups keep a transparent
-          border so nothing shifts. The padding keeps the first row and the
-          active-row ring off the band. */}
+      {/* The pages hang on a quiet line under the category's icon. The
+          current one turns its own piece of it primary (NavItem). */}
       {shown && (
-        <SidebarGroupContent
-          className={cn(
-            "border-l-2 pt-1 pb-0.5 pl-1 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0",
-            hasActive ? "border-primary/60" : "border-transparent"
-          )}
-        >
+        <SidebarGroupContent className="mb-1.5 ml-[17px] w-auto border-l border-sidebar-border pl-2 group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:pl-0">
           {children}
         </SidebarGroupContent>
       )}
@@ -1881,16 +1870,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <FavoritesSection />
 
         {/* Dashboard sits above the grouped sections. It is a single page,
-            not a category, but it wears the same band as the category
-            headers (#166) - same height, weight and you-are-here edge -
-            without a chevron, since there is nothing to fold. The icon
-            rail keeps an ordinary icon button, as bands hide there. */}
+            not a category, but it looks like the category headers (#166) -
+            same height and weight - without a chevron, since there is
+            nothing to fold. The icon rail keeps an ordinary icon button, as
+            headers hide there. */}
         <SidebarGroup className="py-0">
           <SidebarGroupLabel
             asChild
             className={cn(
-              "h-8 rounded-md bg-sidebar-band px-2.5 text-sm font-semibold text-sidebar-foreground",
-              pathname === "/" && "shadow-[inset_3px_0_0_0_var(--primary)]"
+              "h-8 rounded-md px-2.5 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent",
+              pathname === "/" && "bg-sidebar-band hover:bg-sidebar-band"
             )}
           >
             <Link
@@ -1938,17 +1927,28 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     there's no room for text) and omitted for unlabelled
                     clusters so short sections stay flat. */}
                 {cluster.label && (
-                  <div className="px-2 pt-1 pb-0 text-[10px] font-bold tracking-[0.1em] text-primary uppercase group-data-[collapsible=icon]:hidden">
+                  <div
+                    className={cn(
+                      "px-2 pb-1 text-[10px] font-medium tracking-[0.06em] text-muted-foreground uppercase group-data-[collapsible=icon]:hidden",
+                      i === 0 ? "pt-1" : "pt-3"
+                    )}
+                  >
                     {cluster.label}
                   </div>
                 )}
                 <SidebarMenu className="gap-0.5">
                   {cluster.items.map((item) => (
-                    <SidebarMenuItem key={item.id}>
+                    <SidebarMenuItem
+                      key={item.id}
+                      className={cn(
+                        isPage(item.url) &&
+                          "before:absolute before:inset-y-1 before:-left-[10px] before:w-[3px] before:rounded-full before:bg-primary group-data-[collapsible=icon]:before:hidden"
+                      )}
+                    >
                       <SidebarMenuButton
                         asChild
                         size="sm"
-                        className="h-6 text-[13px]"
+                        className="h-6.5 text-[13px]"
                         tooltip={item.title}
                         isActive={isPage(item.url)}
                       >
