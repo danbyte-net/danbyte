@@ -174,6 +174,15 @@ def group_of(family: str, kind: str, role: str) -> str:
     return _ROLES.get(re.sub(r"[\W_]+", "", role.casefold()), "other")
 
 
+def reachable(said: str) -> str:
+    """``yes`` or ``no`` as the controller last saw it, "" when it says
+    neither."""
+    said = said.casefold()
+    if said.startswith(("unreach", "not reach")):
+        return "no"
+    return "yes" if said.startswith(("reach", "ping reach")) else ""
+
+
 def device_row(row: dict) -> dict:
     """What is kept of a device record between reading and comparing."""
     ip = ""
@@ -188,6 +197,7 @@ def device_row(row: dict) -> dict:
         "version": text(row, "softwareVersion", limit=64), "os": text(row, "softwareType"),
         "ip": ip, "family": family, "role": role, "group": group_of(family, kind, role),
         "status": text(row, "collectionStatus", "managementState"),
+        "reach": reachable(text(row, "reachabilityStatus")),
         "mac": mac(text(row, "macAddress")),
         "cards": digest([text(row, "lineCardId", limit=4000), text(row, "lineCardCount")]),
     }
@@ -241,6 +251,8 @@ class Unit:
     family: str = ""
     role: str = ""
     status: str = ""
+    #: ``yes``, ``no`` or "".
+    reach: str = ""
     #: The controller's place it is assigned to, "" for none.
     place: str = ""
     #: Stack member number, 0 on its own.
@@ -258,7 +270,7 @@ def units_of(d: dict, members: list[dict] | None) -> list[Unit]:
     """The hardware behind one controller record."""
     base = {"ext_id": d["id"], "hostname": d["name"], "group": d["group"],
             "version": d["version"], "os": d["os"], "family": d["family"], "role": d["role"],
-            "status": d["status"]}
+            "status": d["status"], "reach": d.get("reach", "")}
     serials = [s for s in d["serials"] if identity(s)]
     models = [m for m in d["models"] if m]
     listed = members or []

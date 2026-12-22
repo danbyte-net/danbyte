@@ -2195,6 +2195,9 @@ class CatalystLink(TimestampedModel):
     #: quiet until the controller says something else. ``bays_left`` holds the
     #: module bays a person left empty, with what was offered for them.
     kept = models.JSONField(default=dict, blank=True)
+    #: Whether the controller reached it when it was last seen: ``yes``,
+    #: ``no``, or "" when it did not say.
+    reachable = models.CharField(max_length=3, blank=True, default="", db_default="")
     last_seen_at = models.DateTimeField(null=True, blank=True)
     missing_since = models.DateTimeField(null=True, blank=True)
 

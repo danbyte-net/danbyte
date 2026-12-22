@@ -157,7 +157,8 @@ class Planner:
         self.unmatched_parts: Counter = Counter()
         self.modules = Modules(conn)
         #: Links whose record is still on the controller.
-        self.seen_links: set = set()
+        #: ``{reachable: {link ids}}`` of the links met.
+        self.seen_links: dict[str, set] = {}
         self.units = self._units()
         self._keys = {u.key for u in self.units}
         #: Management addresses found outside the connection's own VRF.
@@ -246,7 +247,7 @@ class Planner:
             link = by_key.get(u.key) or by_ext.get((u.ext_id, u.member))
             if link is not None:
                 found[u.key] = link
-                self.seen_links.add(link.pk)
+                self.seen_links.setdefault(u.reach, set()).add(link.pk)
         return found
 
     def _round(self, units) -> list[Outcome]:
@@ -433,6 +434,7 @@ class Planner:
             "info": {
                 "model": u.model, "hostname": u.hostname, "family": u.family, "role": u.role,
                 "location": self.tree.path(u.place), "status": u.status, "software": u.os,
+                "reach": u.reach,
                 "kind": dict(GROUPS).get(u.group, ""),
             },
             "notes": notes,
