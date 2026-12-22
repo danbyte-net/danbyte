@@ -39,11 +39,11 @@ Pins are yours, not the tenant's. They are saved on your account per kind of
 page, so a tab pinned on one device is pinned on every device, in every
 browser. On an object that doesn't have the tab, the pin does nothing.
 
-## Open a page on another tab {#start-tab}
+## Default tab {#start-tab}
 
-The button at the end of the bar makes the open tab the one this kind of page
-opens on. It is a **house**, and
-it is saved in this browser. A link with `?tab=` always opens the tab it names.
+The house at the end of the bar sets the open tab as the default. Every page of
+the same kind, such as every device, then starts on it. Press it again to go
+back to Overview. The choice is saved in this browser. A link with `?tab=` always opens the tab it names.
 
 ## API
 
