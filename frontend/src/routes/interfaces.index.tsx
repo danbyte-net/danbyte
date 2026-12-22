@@ -81,71 +81,68 @@ function InterfacesPage() {
   // references (MAC / admin-status / speed / VLAN, stale ports, discovered IPs).
   const drift = useInterfaceDriftMap()
   const planned = usePlannedChangeMap()
-  const columns = useMemo<ColumnDef<Interface>[]>(
+  // Built without the rail's selection, so a facet ticked leaves the rows be.
+  const built = useMemo<ColumnDef<Interface>[]>(
     () =>
-      wireFacetColumns(
-        buildInterfaceColumns<Interface>({
-          selection: true,
-          drift,
-          planned,
-          include: [...COLUMNS],
-          // Only this table lets you flip a cable's status inline; the
-          // per-device tables keep that control in their actions column.
-          cableControl: { canEdit: canChangeCable },
-          actions: {
-            editTo: "/interfaces/$id/edit",
-            editParams: (i) => ({ id: i.id }),
-            canEdit: () => canEdit,
-            onDelete: handleDelete,
-            canDelete: () => canDelete,
-            extra: (i) =>
-              !i.cable && !i.virtual ? (
-                <>
-                  {canAddCable && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      asChild
-                      className="h-7 px-1.5 text-muted-foreground hover:text-primary"
-                      title="Connect cable"
+      buildInterfaceColumns<Interface>({
+        selection: true,
+        drift,
+        planned,
+        include: [...COLUMNS],
+        // Only this table lets you flip a cable's status inline; the
+        // per-device tables keep that control in their actions column.
+        cableControl: { canEdit: canChangeCable },
+        actions: {
+          editTo: "/interfaces/$id/edit",
+          editParams: (i) => ({ id: i.id }),
+          canEdit: () => canEdit,
+          onDelete: handleDelete,
+          canDelete: () => canDelete,
+          extra: (i) =>
+            !i.cable && !i.virtual ? (
+              <>
+                {canAddCable && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    asChild
+                    className="h-7 px-1.5 text-muted-foreground hover:text-primary"
+                    title="Connect cable"
+                  >
+                    <Link
+                      to="/cables/new"
+                      search={{
+                        a_kind: "interface",
+                        a_id: i.id,
+                        ret: hereUrl(),
+                      }}
                     >
-                      <Link
-                        to="/cables/new"
-                        search={{
-                          a_kind: "interface",
-                          a_id: i.id,
-                          ret: hereUrl(),
-                        }}
-                      >
-                        <CableIcon className="h-3.5 w-3.5" />
-                      </Link>
-                    </Button>
-                  )}
-                  {!i.mark_connected && (
-                    <PortReserveAction
-                      kind="interface"
-                      portId={i.id}
-                      name={i.name}
-                      reservation={i.reservation}
-                      canReserve={canReserve}
-                    />
-                  )}
-                  {!i.reservation && (
-                    <MarkConnectedToggle
-                      endpoint="/api/interfaces/"
-                      portId={i.id}
-                      name={i.name}
-                      marked={i.mark_connected}
-                      canEdit={canEdit}
-                    />
-                  )}
-                </>
-              ) : null,
-          },
-        }),
-        selectedValues,
-        toggleValue
-      ),
+                      <CableIcon className="h-3.5 w-3.5" />
+                    </Link>
+                  </Button>
+                )}
+                {!i.mark_connected && (
+                  <PortReserveAction
+                    kind="interface"
+                    portId={i.id}
+                    name={i.name}
+                    reservation={i.reservation}
+                    canReserve={canReserve}
+                  />
+                )}
+                {!i.reservation && (
+                  <MarkConnectedToggle
+                    endpoint="/api/interfaces/"
+                    portId={i.id}
+                    name={i.name}
+                    marked={i.mark_connected}
+                    canEdit={canEdit}
+                  />
+                )}
+              </>
+            ) : null,
+        },
+      }),
     [
       handleDelete,
       canEdit,
@@ -155,9 +152,11 @@ function InterfacesPage() {
       canReserve,
       drift,
       planned,
-      selectedValues,
-      toggleValue,
     ]
+  )
+  const columns = useMemo(
+    () => wireFacetColumns(built, selectedValues, toggleValue),
+    [built, selectedValues, toggleValue]
   )
 
   return (
