@@ -14,7 +14,7 @@ import { usePageTitle } from "@/lib/page-title"
 export const Route = createFileRoute("/import")({ component: ImportLayout })
 
 const TABS = [
-  { value: "/import", label: "Files (CSV/JSON)" },
+  { value: "/import", label: "Files" },
   { value: "/import/netbox", label: "NetBox" },
 ] as const
 

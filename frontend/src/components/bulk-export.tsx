@@ -1,9 +1,8 @@
 import { useState } from "react"
 import { Download } from "lucide-react"
 
-import { ioExportFile, type IOFormat } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
-import { downloadBlob } from "@/lib/table-export"
+import type { IOFormat } from "@/lib/api"
+import { saveExport } from "@/lib/run-export"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -40,14 +39,8 @@ export function BulkExport({
   if (ids.length === 0) return null
   const run = async (fmt: IOFormat) => {
     setBusy(true)
-    try {
-      const { blob, filename } = await ioExportFile(ioType, { fmt, ids })
-      downloadBlob(filename, blob.type, blob)
-    } catch (e) {
-      apiErrorToast(e)
-    } finally {
-      setBusy(false)
-    }
+    await saveExport(ioType, { fmt, ids })
+    setBusy(false)
   }
   return (
     <DropdownMenu>

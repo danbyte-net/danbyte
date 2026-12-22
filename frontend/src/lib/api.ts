@@ -14356,7 +14356,64 @@ export interface ImportResult {
     key: string
     changes: Record<string, [unknown, unknown]>
   }[]
+  /** Rows left when the answer had to stop, and the row to go on from. */
+  not_processed?: number
+  continue_from?: number | null
 }
+
+/** Long work the server does by itself: an import, an export. */
+export interface BackgroundRun {
+  id: string
+  kind: string
+  title: string
+  object_type: string
+  dry_run: boolean
+  state: "queued" | "running" | "done" | "cancelled" | "failed"
+  /** Why a queued run has not started. */
+  waiting: string
+  total: number | null
+  done: number
+  /** Rows by outcome: created, updated, failed, exported. */
+  counts: Record<string, number | undefined>
+  /** "Stopped at row 3,398", with `detail` saying why. */
+  stopped_at: string
+  detail: string
+  cancelling: boolean
+  input_name: string
+  output_name: string
+  output_size: number
+  started_by: string
+  mine: boolean
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  files_until: string | null
+  can_download: boolean
+  can_download_failed: boolean
+  can_continue: boolean
+}
+
+export interface BackgroundRunDetail extends BackgroundRun {
+  /** The first failed rows. */
+  issues: { row: number; error: string }[]
+}
+
+const RUNS = "/api/background-runs/"
+
+export const backgroundRuns = (query = "") =>
+  api<{ results: BackgroundRun[] }>(`${RUNS}${query}`).then((r) => r.results)
+
+export const backgroundRun = (id: string) =>
+  api<BackgroundRunDetail>(`${RUNS}${id}/`)
+
+export const backgroundRunAction = (id: string, act: "cancel" | "continue") =>
+  api<BackgroundRun>(`${RUNS}${id}/${act}/`, { method: "POST" })
+
+/** The file a run made, or the rows it could not do. */
+export const backgroundRunFile = (
+  id: string,
+  file: "download" | "failed-rows"
+) => `${RUNS}${id}/${file}/`
 
 // ─── Round-trip export/import (generic, any IO-capable type) ─────────────
 export interface IOTypeMeta {
@@ -14380,11 +14437,12 @@ export type IOFormat = "csv" | "xlsx" | "json"
  * model field (`{ prefix: prefixId }` for a prefix's IPs), neither for every
  * row. Fetched, not linked: a failed export then shows its reason. POSTed: a
  * selection can run to more ids than a URL holds (a few hundred UUIDs pass
- * the proxy's 8 KB request-line limit). */
+ * the proxy's 8 KB request-line limit). A large one is made in the background
+ * and answers with that run. */
 export async function ioExportFile(
   slug: string,
   opts: { fmt: IOFormat; ids?: string[]; filter?: Record<string, string> }
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{ blob: Blob; filename: string } | { run: BackgroundRun }> {
   const path = `/api/io/${slug}/export/`
   const filter = Object.fromEntries(
     Object.entries(opts.filter ?? {}).filter(([, v]) => v)
@@ -14393,10 +14451,16 @@ export async function ioExportFile(
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrf() },
-    body: JSON.stringify({ ...filter, fmt: opts.fmt, ids: opts.ids }),
+    body: JSON.stringify({
+      ...filter,
+      fmt: opts.fmt,
+      ids: opts.ids,
+      background: true,
+    }),
   })
   if (res.status === 401) onUnauthorized?.()
   if (!res.ok) throw await apiErrorOf(res, path)
+  if (res.status === 202) return (await res.json()) as { run: BackgroundRun }
   const named = /filename="([^"]+)"/.exec(
     res.headers.get("Content-Disposition") ?? ""
   )
@@ -14452,26 +14516,32 @@ export async function sbomFile(
 export const ioFields = (slug: string) =>
   api<IOFields>(`/api/io/${slug}/fields/`)
 
+export interface ImportOptions {
+  dry_run: boolean
+  /** Stop after this many rows. */
+  limit?: number
+  /** First row to import, counted from 1. */
+  start_row?: number
+  /** Let a large file run by itself; the answer is then its `run`. */
+  background?: boolean
+}
+
 /** Import via JSON body (csv/json text) or a multipart xlsx file. */
 export function ioImport(
   slug: string,
-  payload:
-    | { format: "csv" | "json"; content: string; dry_run: boolean }
-    | { file: File; dry_run: boolean }
-): Promise<ImportResult> {
-  if ("file" in payload) {
-    const fd = new FormData()
-    fd.append("file", payload.file)
-    fd.append("dry_run", String(payload.dry_run))
-    return api<ImportResult>(`/api/io/${slug}/import/`, {
-      method: "POST",
-      body: fd,
-    })
-  }
-  return api<ImportResult>(`/api/io/${slug}/import/`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  })
+  source:
+    | { format: "csv" | "json"; content: string; filename?: string }
+    | { file: File },
+  opts: ImportOptions
+): Promise<ImportResult | { run: BackgroundRun }> {
+  let body: FormData | string
+  if ("file" in source) {
+    body = new FormData()
+    body.append("file", source.file)
+    for (const [k, v] of Object.entries(opts))
+      if (v !== undefined) body.append(k, String(v))
+  } else body = JSON.stringify({ ...source, ...opts })
+  return api(`/api/io/${slug}/import/`, { method: "POST", body })
 }
 
 // ─── API tokens (runner auth) ──────────────────────────────────────────

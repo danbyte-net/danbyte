@@ -23,6 +23,7 @@ from django.db import transaction
 from django.db.models.fields.files import FieldFile
 from django.db.models.signals import post_delete, post_save
 
+from core.batch_memo import remember
 from core.ssrf import safe_get, safe_post, safe_request  # SSRF-guarded outbound
 
 logger = logging.getLogger("danbyte.webhooks")
@@ -84,11 +85,10 @@ def _fire(instance, event: str) -> None:
             return
         from .models import Webhook
 
-        hooks = [
-            h
-            for h in Webhook.objects.filter(tenant_id=tenant_id, enabled=True)
-            if h.matches(slug, event)
-        ]
+        enabled = remember(
+            ("webhooks", tenant_id), [Webhook],
+            lambda: list(Webhook.objects.filter(tenant_id=tenant_id, enabled=True)))
+        hooks = [h for h in enabled if h.matches(slug, event)]
         if not hooks:
             return
         data = _field_dict(instance)

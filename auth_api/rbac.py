@@ -8,6 +8,7 @@ groups that applies in the active tenant. ``constraints`` then limit which rows
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import logging
 
@@ -48,6 +49,18 @@ class RequestCacheMiddleware:
             return self.get_response(request)
         finally:
             _request_cache.reset(token)
+
+
+@contextlib.contextmanager
+def short_memo():
+    """The per-request memo for a short stretch of a background job - one
+    batch of an import. A job must open a new one often: what a user may do
+    is read once inside the block."""
+    token = _request_cache.set({})
+    try:
+        yield
+    finally:
+        _request_cache.reset(token)
 
 
 def invalidate_request_cache(*args, **kwargs):

@@ -26,8 +26,45 @@ Every list page has an **Import / Export** button in its header, after the
   store it as text; CSV files put an apostrophe in front, which the import
   takes off again. The SLA report CSV, a table's own export, the History
   tab's **Export CSV** and a script's `run.output_csv` file do the same.
-- **Import…** → upload an edited file. Danbyte first shows a **preview** (how many
-  rows would be created vs updated, and any errors) before you **Apply**.
+- **Import…** → upload an edited file. Danbyte checks the first 200 rows at once
+  and says how many would be created and updated, and which have errors. Then
+  **Import**, or **Check all rows** first.
+
+## Large files
+
+A file of up to 200 rows is imported while you wait. A larger one becomes a
+**background run**: the dialog counts along ("2,300 of 5,000, 4 failed") with a
+**Cancel** button, and you can close it and carry on. The bell says when it is
+done, and **Integrations → Import** lists your recent imports and exports.
+
+- **Rows that failed** are listed with the reason. **Failed rows** downloads
+  just those, in the format you sent and with an extra `import_error` column at
+  the end. Correct them and import that file; the extra column is ignored.
+- **Cancel** stops after the rows being saved at that moment. What was
+  imported stays, and **Continue** goes on from there.
+- **A restart or a crashed worker loses nothing.** Rows are saved in small
+  batches together with the count of rows done, so the run continues at the
+  first row that wasn't saved, within two minutes. If it keeps
+  breaking off at the same row, it stops and names it: "Stopped at row 3,398".
+- **Your rights count while it runs.** They are read again for every batch. A
+  run stops when its starter is deactivated, loses access to the tenant or the
+  type, or when the API token that started it is deleted, expires or becomes
+  read-only.
+- **The change log** names you on every change, with `Import: <file name>` as the
+  cause.
+- **Taking turns.** A tenant has one import and one export running at a time,
+  and an installation two runs in all. The others wait and say so. A run also
+  steps back every minute when other jobs are waiting for the same workers.
+- **Files** are kept for 7 days, the entry in the list for 90. Only you and the
+  tenant's administrators can see a run, download its files or cancel it.
+
+Background runs need the job queue (Redis and a worker). Without it, files of up
+to 200 rows still work and larger ones are refused before anything is saved.
+
+A large **export** (over 5,000 rows, or one that takes too long for a single
+request) is made in the background as well. The message counts along and the
+file is saved when it is ready; if you left the page, download it from
+**Integrations → Import**.
 
 **Export only the rows you select:** tick rows in any table and the **bulk bar**
 at the bottom gains an **Export** button that exports just the selection. The
@@ -84,12 +121,12 @@ change which types are offered. The import and export themselves check access
 on every request.
 
 **An export holds every row, or it is an error.** The file is built in full
-before the download starts, so you never get one with rows missing. An export
-that would take longer than a request may run (about 40 seconds by default,
-see `GUNICORN_TIMEOUT` in
-[installation](../getting-started/installation.md)) is refused with a
-`413` and the reason, and an Excel file is refused above 50,000 rows. Export
-as CSV, or select fewer rows.
+before the download starts, so you never get one with rows missing. An Excel
+file is refused above 50,000 rows. Over the API, an export that would take
+longer than a request may run (about 40 seconds by default, see
+`GUNICORN_TIMEOUT` in [installation](../getting-started/installation.md)) is
+refused with a `413` unless you allow a background run, see
+[From a script](#from-a-script).
 
 **An unchanged export imports back as a no-op.** Re-uploading a file you didn't
 edit changes nothing, for every type.
@@ -170,22 +207,19 @@ this prefix** if it was elsewhere. If it doesn't exist, it's created here.
     re-importing a freshly exported sheet always tidies its IPs back under the
     sheet's prefix.
 
-## The Import hub (paste a big file)
+## The Import page
 
-For a large paste or a one-off load, the **Integrations → Import** hub imports any
-type without leaving the page - the same round-trip engine as the per-table
-button.
+**Integrations → Import** imports any type from one place, with the same steps
+as the per-table button.
 
-1. Go to **Integrations → Import**.
-2. Pick the **object type** and the **format** (CSV or JSON).
-3. **Upload** your file, or paste its contents.
-4. Review the available columns - required ones are marked.
-5. Click **Validate** to preview without saving anything.
-6. Click **Import** - rows are matched by `id`/natural key, so existing rows
-   **update** and new ones are created.
+1. Pick the **object type**. The columns it takes are listed, required ones
+   marked.
+2. **Upload** a CSV, Excel or JSON file, or paste CSV or JSON.
+3. **Check** looks at the first 200 rows without saving anything.
+4. **Import**.
 
-Results show how many rows were created vs updated, with a per-row table for any
-errors.
+Below the form, **Recent** lists your imports and exports that ran in the
+background, with their status and result.
 
 | Detail | Behavior |
 |---|---|
@@ -195,12 +229,48 @@ errors.
 | Validation | The same rules as the API: uniqueness within the tenant, the type's own checks (a VLAN within its group's range, a rack's location in its site, a device's rack position free), and [custom fields](tags-and-custom-fields.md) against their definitions. Custom fields are checked when a row sets or changes them. Each row is checked and saved on its own, so one bad row doesn't stop the rest. |
 | Devices | A new device gets its type's interfaces and other components, as one added in the UI does. |
 | Cables | Updated only: a row can't carry a cable's ends, and a cable needs both. |
-| **Validate** | A dry run - the same checks as the import, with the same errors, writing nothing. |
+| **Check** | A dry run - the same checks as the import, with the same errors, writing nothing. |
 | Limit | Up to 5000 rows per import. An Excel file may be up to 25 MB, 50 MB once unpacked, with at most 250,000 distinct texts and 500 columns per row; a larger workbook is refused before it is read. |
 
 !!! note
     You can only import object types you have **add** permission for - see
     [Permissions & access](permissions.md).
+
+## From a script
+
+`POST /api/io/<type>/import/` takes a multipart `file` (Excel), `content` with
+`format` (`csv` or `json`), or `rows` (a JSON array), and saves the rows before
+it answers:
+
+```json
+{"total": 5000, "created": 3397, "updated": 0, "errors": [], "dry_run": false,
+ "preview": [], "not_processed": 1603, "continue_from": 3398}
+```
+
+It stops in time rather than being cut off: `not_processed` counts the rows it
+did not get to, and `continue_from` is the first of them (`null` when every row
+was handled). Send the same file again with `"start_row": 3398`.
+
+| Field | Meaning |
+|---|---|
+| `dry_run` | Check only. `preview` then lists each row's action and changes. |
+| `start_row` | First row to import, counted from 1. |
+| `limit` | Stop after this many rows. |
+| `background` | Hand a file of more than 200 rows to a background run: the answer is `202` with a `run`. A smaller file is answered directly. `503` when there is no job queue. |
+| `filename` | Named in the change log and in the list of runs. |
+
+`GET`/`POST /api/io/<type>/export/` takes `background` too: an export of more
+than 5,000 rows, or one that runs out of time, then answers `202` with a `run`
+instead of the file.
+
+| Path | |
+|---|---|
+| `GET /api/background-runs/` | Your runs, newest first. `kind`, `object_type`, `active`, `mine`, `limit`. |
+| `GET /api/background-runs/<id>/` | `state` (`queued`, `running`, `done`, `cancelled`, `failed`), `done` of `total`, `counts` and the first 200 failed rows in `issues`. |
+| `POST …/<id>/cancel/` | Stop after the current batch. |
+| `POST …/<id>/continue/` | Go on from the first row that wasn't done. |
+| `GET …/<id>/failed-rows/` | The failed rows with their reason, as a file. |
+| `GET …/<id>/download/` | The file an export made. |
 
 ## File formats
 
@@ -242,6 +312,13 @@ register_io(WidgetIO())
 
 Add the app to `INSTALLED_APPS` and its `Widgets` type appears in the permission
 picker and gains a **Data** menu wherever its table is shown - no core changes.
+
+Rows are saved in batches that share lookups: inside one, a name is resolved
+once and asked again only after a row wrote that type. Code called while saving
+can join in with `core.batch_memo.remember(key, [Model, …], ask)`.
+
+Other long work can use the same runs: subclass `jobs.runs.Handler`, do one
+batch in `step()`, and start it with `jobs.runs.create()`.
 
 Import and export go through the type's routed viewset: its `initial()` gates
 (`PluginEnabledMixin`, `IntegrationToggleMixin`), permission classes and
