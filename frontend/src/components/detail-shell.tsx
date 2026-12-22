@@ -6,13 +6,7 @@ import {
   useSearch,
   type LinkProps,
 } from "@tanstack/react-router"
-import {
-  CalendarClock,
-  ChevronLeft,
-  ChevronRight,
-  House,
-  Pin,
-} from "lucide-react"
+import { CalendarClock, ChevronLeft, ChevronRight, House } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -339,7 +333,7 @@ export function DetailShell({
           {/* Planning is the shell's tab, outside a page's own allow-list,
               so it can't be a page's pinned default. */}
           {planning.tab !== PLANNING_TAB && (
-            <DefaultTabPin current={planning.tab} grouped={grouped} />
+            <DefaultTabButton current={planning.tab} />
           )}
         </div>
         {children}
@@ -532,21 +526,12 @@ export function DetailStat({
   )
 }
 
-/** Pin/unpin the current tab as the default starting tab for this page type
+/** Mark the current tab as the one to open on for this page type
  * (#5). Stored per-user in localStorage keyed by the route pattern, and read by
  * `useUrlTab` when a page is opened without an explicit `?tab=`. */
-function DefaultTabPin({
-  current,
-  grouped,
-}: {
-  current: string
-  /** On a grouped bar a pin keeps a tab on the bar, so the tab a page opens
-   * on is marked with a house there. */
-  grouped: boolean
-}) {
+function DefaultTabButton({ current }: { current: string }) {
   const { pinned, setPinned } = useDefaultTabPref()
   const isPinned = pinned === current
-  const Icon = grouped ? House : Pin
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -557,23 +542,17 @@ function DefaultTabPin({
             "ml-auto shrink-0 self-center",
             isPinned ? "text-foreground" : "text-muted-foreground/60"
           )}
-          aria-label={
-            isPinned && !grouped
-              ? "Unpin this default tab"
-              : "Make this the default tab"
-          }
+          aria-label="Open here first"
           aria-pressed={isPinned}
           onClick={() => setPinned(isPinned ? null : current)}
         >
-          <Icon className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
+          <House className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
         </Button>
       </TooltipTrigger>
       <TooltipContent variant="panel">
-        {!isPinned
-          ? "Open this tab by default on this kind of page"
-          : grouped
-            ? "This tab opens by default"
-            : "This tab opens by default - click to unpin"}
+        {isPinned
+          ? "Pages of this kind open here"
+          : "Open this kind of page here first"}
       </TooltipContent>
     </Tooltip>
   )

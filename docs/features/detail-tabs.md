@@ -42,7 +42,7 @@ browser. On an object that doesn't have the tab, the pin does nothing.
 ## Open a page on another tab {#start-tab}
 
 The button at the end of the bar makes the open tab the one this kind of page
-opens on. It is a **house** on a page with groups and a pin on the others, and
+opens on. It is a **house**, and
 it is saved in this browser. A link with `?tab=` always opens the tab it names.
 
 ## API
