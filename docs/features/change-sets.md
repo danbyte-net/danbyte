@@ -125,10 +125,14 @@ more. You can go back and forth as often as you like: it stays one set with one
 state. Under **Steps** is every time, with a link to what it did.
 
 An undo in preparation is a change set like any other. The same rights,
-compliance rules and approval apply, checked for the person who does it, and a
-large one runs in the background. It takes no other changes, and there is one at
+compliance rules and approval apply, checked for the person who does it. It
+takes no other changes, and there is one at
 a time: the button opens the one that exists. While it waits for a review or an
 approval, it is in the list of change sets.
+
+The undo of a large merge is reviewed, approved and carried out as a background
+run: the button counts along, and you can leave the page. It may take up to ten
+minutes, so what could be merged can also be undone.
 
 **Work done since the merge is kept**, unless you choose otherwise:
 
@@ -137,10 +141,18 @@ approval, it is in the list of change sets.
 | Somebody changed a field the merge had changed | **Conflict**, with both values: **Keep live** or **Keep this set's** |
 | Somebody edited an object the merge added | **Conflict**, with each edit: **Keep it** or **Delete it anyway** |
 | Something else uses an object the merge added | **Conflict**, naming what uses it, with the same choice |
+| You keep an object that needs one you chose to delete | **Conflict** on both rows, each naming the other |
 | The place of a deleted object was taken: its name, its rack position | **Can't merge**, until you free it or take the change out |
 | Something a deleted object pointed at is gone | It comes back without that link, and the row says so |
 
 Other fields of a changed object are left alone.
+
+**Keep it** also keeps what the object needs: the rack and site of a switch, its
+addresses with their prefix, and the VLANs on its ports, through any number of
+links. Its row says so, *Also keeps rack R01 and site Aarhus*, and theirs say
+what they are kept for. **Don't keep it** takes the choice back and releases
+them. Any other new object is kept the same way, with the button at the end of
+its row. Make all your choices, then **Review again** once.
 
 **Some things can't be brought back.** The page lists them before you put
 anything back, for each deleted object:
@@ -234,13 +246,13 @@ should review.
 | `GET /api/change-sets/?state=open` | The sets: `counts`, `state`, `reviewed`. Finished undos are not listed; they are in the `events` of their set |
 | `POST /api/change-sets/` | Start one: `name`, optional `description` |
 | `GET /api/change-sets/{id}/changes/` | Its changes with what the last review said, `hidden`, and `review` with its `token` and `rules`, what it does to the compliance rules: `failing`, `unsure`, `fixed`, `blocked`, `hidden` |
-| `POST /api/change-sets/{id}/review/` | Review it |
+| `POST /api/change-sets/{id}/review/` | Review it. With `background: true`, here and on `approve/`, a large undo answers `202` with a `run`; while that goes on, `changes/` has it as `run` |
 | `POST /api/change-sets/{id}/submit/` | Ask for approval |
 | `POST /api/change-sets/{id}/approve/` | `{token}`: approve what was reviewed |
 | `POST /api/change-sets/{id}/send-back/` | `{comment}` |
 | `POST /api/change-sets/{id}/merge/` | `{token}`: merge what was reviewed; `{reason}` to go without the approval the tenant asks for. `409` with `code` `merge_failed`, `not_reviewed`, `not_approved`, `approval_outdated` or `rule_blocked`, and nothing written. `{past_rule}` is the reason to go past a compliance rule that blocks. With `background: true` a large set answers `202` with a `run` |
 | `POST /api/change-sets/{id}/changes/{change}/remove/` | Take a change out |
-| `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it, `mine` deletes it |
+| `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |
 | `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
 | `GET /api/change-sets/types/` | The object types a set takes |

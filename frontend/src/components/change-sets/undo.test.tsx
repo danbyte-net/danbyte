@@ -124,15 +124,20 @@ describe("undoing a merge", () => {
     const settle = vi.fn()
     show(
       <KeepOrDelete
-        conflicts={[
-          {
-            field: "object",
-            label: "Used by",
-            was: "",
-            live: "device sw9",
-            yours: "",
-          },
-        ]}
+        c={{
+          status: "conflict",
+          kept: null,
+          errors: [],
+          conflicts: [
+            {
+              field: "object",
+              label: "Used by",
+              was: "",
+              live: "device sw9",
+              yours: "",
+            },
+          ],
+        }}
         settle={settle}
         pending={false}
       />
@@ -144,5 +149,33 @@ describe("undoing a merge", () => {
       ["object", "live"],
       ["object", "mine"],
     ])
+  })
+
+  it("says what a choice keeps, and takes it back", () => {
+    const settle = vi.fn()
+    const kept = { chosen: true, also: "rack R1 and site Utrecht" }
+    show(
+      <KeepOrDelete
+        c={{ status: "kept", kept, errors: [], conflicts: [] }}
+        settle={settle}
+        pending={false}
+      />
+    )
+    screen.getByText("Also keeps rack R1 and site Utrecht.")
+    fireEvent.click(screen.getByRole("button", { name: "Don’t keep it" }))
+    expect(settle).toHaveBeenCalledWith("object", "ask")
+  })
+
+  it("offers no choice on what is kept for another", () => {
+    const kept = { chosen: false, for: "device sw1" }
+    show(
+      <KeepOrDelete
+        c={{ status: "kept", kept, errors: [], conflicts: [] }}
+        settle={vi.fn()}
+        pending={false}
+      />
+    )
+    screen.getByText("Kept for device sw1.")
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })

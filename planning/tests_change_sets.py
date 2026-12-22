@@ -389,7 +389,7 @@ class ReviewAndMergeTests(_Sets):
         self.assertTrue(got["review"]["ok"], got)
         self.assertEqual(got["review"]["counts"],
                          {"create": 7, "update": 0, "delete": 0, "problems": 0,
-                          "waiting": 0, "restore": 0})
+                          "waiting": 0, "restore": 0, "kept": 0})
         self.assertEqual(got["changes"][2]["also"], [{"label": "interfaces", "count": 4}])
         self.assertFalse(Site.objects.filter(pk=site["id"]).exists())
         merged = self.merge(got["review"]["token"])

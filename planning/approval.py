@@ -111,7 +111,7 @@ def submit(tenant, user, change_set) -> ChangeSet:
     return cs
 
 
-def approve(tenant, user, change_set, *, token, outer=None) -> ChangeSet:
+def approve(tenant, user, change_set, *, token, outer=None, **how) -> ChangeSet:
     """Run the set as the approver, and approve it when it comes out as the
     review they looked at."""
     from . import change_sets as engine
@@ -119,7 +119,7 @@ def approve(tenant, user, change_set, *, token, outer=None) -> ChangeSet:
     blocked = why_not(user, tenant, change_set)
     if blocked:
         raise PermissionDenied(blocked)
-    report, revision = engine.run_undone(tenant, user, change_set, outer=outer)
+    report, revision = engine.run_undone(tenant, user, change_set, outer=outer, **how)
     if not report["ok"]:
         bad = next((r for r in report["rows"] if r["errors"] or r["conflicts"]), None)
         said = " ".join(report["errors"])

@@ -19,8 +19,9 @@ from auth_api import rbac
 from auth_api.people_scope import PersonId, PersonName
 from auth_api.people_scope import current as people_now
 from compliance import whatif
+from jobs.runs import QueueDown
 
-from . import approval
+from . import approval, merge_runs
 from . import change_set_access as access
 from . import change_sets as engine
 from . import undo as undoing
@@ -93,11 +94,12 @@ class ChangeSetSerializer(serializers.ModelSerializer):
                                    "state_label": there.get_state_display()}}
 
     def get_counts(self, obj) -> dict:
-        n = {k: getattr(obj, f"{k}_n", None) for k in ("create", "update", "delete", "restore")}
+        n = {k: getattr(obj, f"{k}_n", None)
+             for k in ("create", "update", "delete", "restore", "kept")}
         if n["create"] is None:
             n = {k: 0 for k in n}
-            for kind in obj.changes().values_list("kind", flat=True):
-                n[kind] += 1
+            for kind, kept in obj.changes().values_list("kind", "made__kept"):
+                n["kept" if kept else kind] += 1
         return n
 
     def get_reviewed(self, obj) -> bool:
@@ -110,13 +112,17 @@ def _with_counts(qs):
     from django.db.models import OuterRef, Subquery
     from django.db.models.functions import Coalesce
 
+    every = PlannedChange.in_sets.filter(change_set=OuterRef("pk"))
+    kept = every.filter(made__has_key="kept")  # by an undo
+
     def n(kind):
-        rows = (PlannedChange.in_sets.filter(change_set=OuterRef("pk"), kind=kind)
-                .order_by().values("change_set").annotate(n=Count("pk")).values("n"))
+        rows = (kept if kind == "kept" else
+                every.filter(kind=kind).exclude(made__has_key="kept"))
+        rows = (rows.order_by().values("change_set").annotate(n=Count("pk")).values("n"))
         return Coalesce(Subquery(rows), 0)
 
     return qs.annotate(create_n=n("create"), update_n=n("update"), delete_n=n("delete"),
-                       restore_n=n("restore"))
+                       restore_n=n("restore"), kept_n=n("kept"))
 
 
 def change_row(pc, result=None) -> dict:
@@ -133,6 +139,8 @@ def change_row(pc, result=None) -> dict:
             model, (result or {}).get("display") or pc.display),
         "added_by": people.username(pc.created_by),
         "added_at": pc.created_at,
+        # What an undo leaves: ``{"chosen", "also" or "for"}``.
+        "kept": (pc.made or {}).get("kept"),
         "status": (result or {}).get("status"),
         "errors": (result or {}).get("errors", []),
         "conflicts": people.displayed(model, (result or {}).get("conflicts", [])),
@@ -242,6 +250,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 "ok": review["ok"], "errors": review["errors"], "counts": review["counts"],
                 "token": review["token"] if not hidden else None,
                 "seconds": review.get("seconds"),
+                # A choice was made since: nothing goes live before the next.
+                "stale": bool(review.get("stale")),
                 "at": cs.reviewed_at,
                 "by": people_now().username(cs.reviewed_by),
                 # The compliance rules it would newly fail or meet; null when
@@ -264,6 +274,10 @@ class ChangeSetViewSet(TenantScopedViewSet):
                 if found.get(str(pc.pk), {}).get("notes") != ["Already gone"]])
             if cs.origin_id else [],
             "events": _steps(cs),
+            # The review or approval of a large undo that the reader started.
+            "run": (run := merge_runs.reviewing(cs, request.user) if cs.undoes_id else None) and {
+                "id": str(run.pk), "approves": bool(run.params["token"]),
+                "done": run.done, "total": run.total, "state": run.state},
         })
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
@@ -290,6 +304,8 @@ class ChangeSetViewSet(TenantScopedViewSet):
         """Run every change and undo it all again: what a merge would do now,
         and everything that stands in its way. Writes nothing live."""
         cs = self._whole(request)
+        if self._in_background(request, cs):
+            return _run_response(lambda: merge_runs.start_review(request, cs))
         try:
             engine.review(cs.tenant, request.user, cs, outer=request)
         except (engine.Busy, engine.TooLong) as exc:
@@ -309,13 +325,28 @@ class ChangeSetViewSet(TenantScopedViewSet):
         if not rbac.has_action(request.user, cs.tenant, access.SLUG, "change"):
             raise PermissionDenied("You need the right to change change sets.")
         undo = undoing.prepare(cs.tenant, request.user, cs)
-        if undo.state == ChangeSetState.OPEN:  # not under an approver's hands
+        if undo.state != ChangeSetState.OPEN:
+            pass  # under an approver's hands
+        elif merge_runs.is_large(undo):
+            if undo.review_revision != undo.revision and not merge_runs.reviewing(
+                    undo, request.user):
+                try:
+                    merge_runs.start_review(request, undo)
+                except QueueDown:
+                    pass  # its page offers Review
+        else:
             try:
                 engine.review(cs.tenant, request.user, undo, outer=request)
             except (engine.Busy, engine.TooLong):
                 pass  # its page offers Review
         undo = self.queryset.get(pk=undo.pk)
         return Response(self.get_serializer(undo).data, status=201)
+
+    @staticmethod
+    def _in_background(request, cs) -> bool:
+        """Only an undo: it may take longer than a request waits."""
+        return bool(isinstance(request.data, dict) and truthy(request.data.get("background"))
+                    and cs.undoes_id and merge_runs.is_large(cs))
 
     def _answer(self):
         return Response(self.get_serializer(self.get_object()).data)
@@ -333,10 +364,11 @@ class ChangeSetViewSet(TenantScopedViewSet):
     def approve(self, request, pk=None):
         """Be the second person. ``{token}`` is the review's. The set runs as
         the caller first, so every right it needs is theirs."""
-        cs = self._whole(request)
+        cs, token = self._whole(request), self._token(request)
+        if self._in_background(request, cs):
+            return _run_response(lambda: merge_runs.start_review(request, cs, token))
         try:
-            approval.approve(cs.tenant, request.user, cs, token=self._token(request),
-                             outer=request)
+            approval.approve(cs.tenant, request.user, cs, token=token, outer=request)
         except engine.NotReviewed:
             return _review_again()
         except (engine.Busy, engine.TooLong) as exc:
@@ -379,8 +411,6 @@ class ChangeSetViewSet(TenantScopedViewSet):
         why = {"unapproved": request.data.get("reason"),
                "past_rule": request.data.get("past_rule")}
         if truthy(request.data.get("background")):
-            from . import merge_runs
-
             if merge_runs.is_large(cs):
                 return _run_response(lambda: merge_runs.start(request, cs, token, why))
         try:

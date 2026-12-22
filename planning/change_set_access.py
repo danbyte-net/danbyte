@@ -65,6 +65,7 @@ def marks(request, tenant, sets) -> dict:
 
     user = request.user
     qs = (PlannedChange.in_sets.filter(change_set__in=sets)
+          .exclude(made__has_key="kept")  # an undo leaves it as it is
           .exclude(kind__in=PlannedChangeKind.born()).select_related("change_set"))
     scope = plan_scope(user, tenant, "view", SLUG)
     if scope is not None:

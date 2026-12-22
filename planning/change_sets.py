@@ -1014,19 +1014,39 @@ def take_out(change_set, change_id, user) -> None:
     pc = next((c for c in graph.changes if str(c.pk) == str(change_id)), None)
     if pc is None:
         raise ValidationError("This change is no longer in the change set.")
-    remove(cs, graph, pc, user)
+    review = _current_review(cs)
+    if cs.undoes_id and pc.kind == PlannedChangeKind.DELETE:
+        # Not undone means kept, with what it needs.
+        _choose(cs, pc, "live", user)
+    else:
+        remove(cs, graph, pc, user)
+    if cs.undoes_id:
+        undo.settled(cs, review, change_id, "")
+
+
+def _current_review(cs) -> dict | None:
+    return cs.review if cs.review and cs.review_revision == cs.revision else None
 
 
 @transaction.atomic
 def settle(change_set, change_id, field, keep, user) -> None:
     """Settle one field of an edit: ``mine`` keeps the set's value over the
-    live one, ``live`` drops it from the set."""
-    if keep not in ("mine", "live"):
-        raise ValidationError({"keep": "One of mine, live."})
+    live one, ``live`` drops it from the set. In an undo, ``field`` may be
+    ``object``: see :func:`undo.choose`."""
     cs = lock_open(change_set)
-    if field == "object" and cs.undoes_id:
-        _settle_object(cs, change_id, keep, user)
-        return
+    whole = field == "object" and cs.undoes_id
+    if keep not in ("mine", "live", *(["ask"] if whole else [])):
+        raise ValidationError({"keep": "One of mine, live."})
+    review = _current_review(cs)
+    if whole:
+        _settle_object(cs, review, change_id, keep, user)
+    else:
+        _settle_field(cs, change_id, field, keep, user)
+    if cs.undoes_id:
+        undo.settled(cs, review, change_id, field)
+
+
+def _settle_field(cs, change_id, field, keep, user) -> None:
     pc = cs.changes().filter(pk=change_id, kind=PlannedChangeKind.UPDATE).first()
     key, _, name = str(field).partition(".")
     if pc is None or key not in pc.payload or (name and name not in (pc.payload[key] or {})):
@@ -1063,21 +1083,19 @@ def settle(change_set, change_id, field, keep, user) -> None:
     _touch(cs, user)
 
 
-def _settle_object(cs, change_id, keep, user) -> None:
-    """A new object that an undo would delete, but somebody edited it or uses
-    it: ``live`` keeps it, ``mine`` deletes it all the same."""
-    graph = Graph(cs.changes())
-    pc = next((c for c in graph.changes if str(c.pk) == str(change_id)
-               and c.kind == PlannedChangeKind.DELETE), None)
-    review = cs.review if cs.review_revision == cs.revision else None
+def _settle_object(cs, review, change_id, keep, user) -> None:
+    pc = cs.changes().filter(pk=change_id, kind=PlannedChangeKind.DELETE).first()
+    if pc is None:
+        raise ValidationError("This change is no longer in the change set.")
     row = next((r for r in (review or {}).get("rows", [])
                 if r["change"] == str(change_id) and r["conflicts"]), None)
-    if pc is None or row is None:
+    if keep == "mine" and row is None:
         raise ValidationError("Review it again first.")
-    if keep == "live":
-        remove(cs, graph, pc, user)
-        return
-    undo.accept(pc, row["conflicts"])
+    _choose(cs, pc, keep, user, row["conflicts"] if row else ())
+
+
+def _choose(cs, pc, keep, user, conflicts=()) -> None:
+    undo.choose(pc, keep, conflicts)
     with suspended():
         pc.save(update_fields=["made", "updated_at"])
     _touch(cs, user)
@@ -1143,6 +1161,12 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
             row.update(status="conflict", conflicts=clash[pc.pk])
         elif waits:
             row.update(status="waiting", errors=[f"Waits for {waits[0].title}."])
+        if undoing is not None and pc.pk in undoing.against:
+            row.update(status="conflict", errors=[undoing.against[pc.pk]], against=True,
+                       kept=undoing.kept.get(pc.pk))
+        elif undoing is not None and pc.pk in undoing.kept:
+            row.update(status="kept", kept=undoing.kept[pc.pk], errors=[], also=[])
+            continue
         if row["status"] != "ok":
             failed.add(pc.pk)
             continue
@@ -1152,7 +1176,7 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
                 obj = model._base_manager.filter(pk=pk_in(model, pc.object_id)).first()
                 if obj is None:
                     continue  # went along with an earlier delete of the set
-                row["also"] = goes_with(obj)
+                row["also"] = goes_with(obj) if undoing is None else undoing.also(pc)
             if keep is not None:
                 keep.before(pc, obj if pc.kind == PlannedChangeKind.DELETE else
                             model._base_manager.filter(pk=pk_in(model, pc.object_id)).first())
@@ -1188,7 +1212,10 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
                                           else None) + _left_out(pc)
         if pc.kind in PlannedChangeKind.born():
             row["also"] = _counts([m for m in made if _known(type(m))])
-    report = {"ok": not failed and bool(rows), "errors": [], "rows": rows}
+    report = {"ok": not failed and any(r["status"] != "kept" for r in rows),
+              "errors": [], "rows": rows}
+    if rows and all(r["status"] == "kept" for r in rows):
+        report["errors"] = ["All of it is kept, so there is nothing to put back."]
     if not failed:
         try:
             with transaction.atomic():
@@ -1197,9 +1224,9 @@ def _run_all(run, cs, deadline, watch=None, tick=None, keep=None) -> dict:
             report.update(ok=False, errors=errors_of(exc))
     if watch is not None and report["ok"]:
         safely(lambda: watch.wrote(wrote))
-    n = {k: 0 for k in ("create", "update", "delete", "restore")}
+    n = {k: 0 for k in ("create", "update", "delete", "restore", "kept")}
     for r in rows:
-        n[r["kind"]] += 1
+        n["kept" if r.get("kept") else r["kind"]] += 1
     report["counts"] = {**n, "problems": len(failed),
                         "waiting": sum(1 for r in rows if r["status"] == "waiting")}
     report["token"] = _token(cs, rows)
@@ -1210,22 +1237,25 @@ def _token(cs, rows) -> str:
     """What the reviewer was shown, hashed: a merge that comes out any other
     way is not the one that was reviewed."""
     shown = [[r["change"], r["kind"], r["status"], r["also"], r["notes"],
+              *([r["kept"]] if r.get("kept") else []),
               [[d["field"], d["from"], d["to"]] for d in r["display"]]] for r in rows]
     raw = json.dumps([str(cs.pk), cs.revision, shown], sort_keys=True).encode()
     return hashlib.sha256(raw).hexdigest()[:40]
 
 
-def run_undone(tenant, user, change_set, *, outer=None, check=False) -> tuple[dict, int]:
+def run_undone(tenant, user, change_set, *, outer=None, check=False, seconds=None,
+               tick=None) -> tuple[dict, int]:
     """``(report, revision)`` of running the whole set and undoing it. With
     ``check``, the report's ``checks`` say which compliance rules it would
-    newly fail or meet."""
+    newly fail or meet. ``seconds`` and ``tick`` as for :func:`merge`."""
     report = {}
     started = time.monotonic()
     rules = whatif.rules_for(tenant) if check else []
     watch = whatif.Watch(tenant, rules) if rules else None
     with _undone():
         cs = lock_open(change_set)
-        report = _run_all(Run(tenant, user, outer), cs, started + RUN_SECONDS, watch)
+        report = _run_all(Run(tenant, user, outer), cs,
+                          started + (seconds or RUN_SECONDS), watch, tick)
     if watch is not None and watch.after is not None:
         # Undone: this is how the same objects are live, and nobody waits.
         report["checks"] = safely(lambda: watch.compare(watch.live()))
@@ -1233,11 +1263,21 @@ def run_undone(tenant, user, change_set, *, outer=None, check=False) -> tuple[di
     return report, cs.revision
 
 
-def review(tenant, user, change_set, *, outer=None) -> dict:
+def review(tenant, user, change_set, *, outer=None, **how) -> dict:
     """Run the whole set, keep the report on it, change nothing else."""
-    report, revision = run_undone(tenant, user, change_set, outer=outer, check=True)
+    report, revision = run_undone(tenant, user, change_set, outer=outer, check=True,
+                                  **how)
     _keep(change_set, user, report, revision)
+    if change_set.undoes_id:
+        undo.note_kept(change_set.changes(), *_kept_in(report))
     return report
+
+
+def _kept_in(report) -> tuple[dict, dict]:
+    """What an undo keeps, and the choices against each other, by change."""
+    rows = {uuid.UUID(r["change"]): r for r in report["rows"]}
+    return ({pk: r["kept"] for pk, r in rows.items() if r.get("kept")},
+            {pk: r["errors"][0] for pk, r in rows.items() if r.get("against")})
 
 
 def _keep(change_set, user, report, revision) -> None:
@@ -1311,6 +1351,9 @@ def merge(tenant, user, change_set, *, token=None, outer=None, unapproved=None,
                 _stop_at_rules(watch, before, seen, past)
             now = timezone.now()
             mine = PlannedChange.in_sets.filter(change_set=cs)
+            kept = [r["change"] for r in report["rows"] if r["status"] == "kept"]
+            mine.filter(pk__in=kept).update(state=PlannedChangeState.CANCELLED)
+            mine = mine.exclude(pk__in=kept)
             mine.update(state=PlannedChangeState.APPLIED, applied_at=now, applied_by=user)
             mine.filter(kind__in=PlannedChangeKind.born()).update(
                 created_object_id=F("object_id"))

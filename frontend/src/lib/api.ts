@@ -13051,7 +13051,14 @@ export interface ChangeSet {
   description: string
   state: ChangeSetState
   state_label: string
-  counts: { create: number; update: number; delete: number; restore: number }
+  counts: {
+    create: number
+    update: number
+    delete: number
+    restore: number
+    /** By an undo, of what it would delete. */
+    kept: number
+  }
   /** Of an undo, or of merging again after one (`redo`): the set it belongs
    * to, where a person goes on. */
   origin: { id: string; name: string } | null
@@ -13104,7 +13111,10 @@ export interface ChangeSetChange {
   added_by: string | null
   added_at: string
   /** What the last review said; null while there is no current one. */
-  status: "ok" | "conflict" | "error" | "waiting" | null
+  status: "ok" | "conflict" | "error" | "waiting" | "kept" | null
+  /** In an undo: a new object that stays. Because somebody chose so, with
+   * what it keeps (`also`), or because it is needed (`for`). */
+  kept: { chosen: boolean; also?: string; for?: string } | null
   errors: string[]
   conflicts: ChangeSetConflict[]
   /** What an undo says about it besides: links it puts back too. */
@@ -13157,6 +13167,8 @@ export interface ChangeSetChanges {
     counts: ChangeSet["counts"] & { problems: number; waiting: number }
     token: string | null
     seconds: number | null
+    /** A choice was made since: it has to be reviewed again. */
+    stale: boolean
     at: string
     by: string | null
     /** Compliance rules it would move; null when there are none. */
@@ -13170,6 +13182,15 @@ export interface ChangeSetChanges {
   }
   /** Of an undo or merging again: what it does to which objects. */
   in_words: string[]
+  /** A large undo is reviewed and approved in the background: the reader's
+   * run that is going on. */
+  run: {
+    id: string
+    approves: boolean
+    done: number
+    total: number
+    state: BackgroundRun["state"]
+  } | null
   events: ChangeSetEvent[]
 }
 

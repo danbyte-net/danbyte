@@ -2,6 +2,7 @@
 its ids, and nothing lost that somebody made since."""
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
 from unittest import mock
 
@@ -313,11 +314,129 @@ class SinceTests(_Undo):
         got = self.review(undo)
         self.assertFalse(got["review"]["ok"])
         row = next(r for r in got["changes"] if r["name"] == "utr-sw1")
-        # Keep it: then its rack and site are in use, and say by what.
         self.settle(undo, row, "live")
+        self.assertTrue(self.review(undo)["review"]["ok"])
+
+    def network(self):
+        """An office with VLANs and addresses, merged; one address is on the
+        first switch, whose port is in the second VLAN."""
+        site, _rack, switches, _cable = self.office()
+        sw = switches[0]["id"]
+        for n in (10, 20, 30):
+            self.post("/api/vlans/", {"vlan_id": n, "name": f"v{n}", "site_id": site["id"]})
+        ids = {pc.title: str(pc.object_id) for pc in self.set.changes()}
+        vlans = [next(i for t, i in ids.items() if f"v{n}" in t) for n in (10, 20, 30)]
+        prefix = self.post("/api/prefixes/", {
+            "cidr": "10.20.0.0/24", "site_id": site["id"], "vlan_id": vlans[0]})["id"]
+        self.post("/api/prefixes/", {"cidr": "10.30.0.0/24", "site_id": site["id"]})
+        self.post("/api/ips/", {"ip_address": "10.20.0.5", "prefix_id": prefix,
+                                "assigned_device_id": sw})
+        self.go()
+        Interface.objects.filter(device_id=sw, name="Gi1/0/2").update(vlan_id=vlans[1])
+        return sw
+
+    def by_name(self, undo):
+        return {r["name"]: r for r in self.rows(undo)["changes"]}
+
+    def test_keeping_one_keeps_what_it_needs(self):
+        sw = self.network()
+        before = snapshot(*DOMAIN)
+        undo = self.undo()
+        rows = self.by_name(undo)
+        self.assertEqual({n for n, r in rows.items() if r["status"] == "conflict"},
+                         {"utr-sw1"})
+        self.settle(undo, rows["utr-sw1"], "live")
+        # At once, without another review, and nothing else is asked.
+        rows = self.by_name(undo)
+        kept = {n for n, r in rows.items() if r["kept"]}
+        self.assertEqual(len(kept), 7, kept)
+        self.assertTrue({"utr-sw1", "R1", "Utrecht", "10.20.0.0/24"} <= kept)
+        self.assertEqual({r["status"] for n, r in rows.items() if n in kept}, {"kept"})
+        for name in ("rack R1", "site Utrecht", "prefix 10.20.0.0/24", "v10", "v20"):
+            self.assertIn(name, rows["utr-sw1"]["kept"]["also"])
+        self.assertNotIn("v30", rows["utr-sw1"]["kept"]["also"])
+        self.assertEqual(rows["R1"]["kept"], {"chosen": False, "for": "device utr-sw1"})
         got = self.review(undo)
-        said = {r["name"]: r["conflicts"][0]["live"] for r in got["changes"] if r["conflicts"]}
-        self.assertEqual(said, {"R1": "device utr-sw1", "Utrecht": "device utr-sw1"})
+        self.assertTrue(got["review"]["ok"], got)
+        self.assertEqual({r["name"] for r in got["changes"] if r["kept"]}, kept)
+        n = self.client.get(f"/api/change-sets/{undo.pk}/").json()["counts"]
+        self.assertEqual((n["kept"], n["delete"], got["review"]["counts"]["kept"]),
+                         (7, len(rows) - 7, 7))
+        # Only what goes is named: not the kept switch, address or VLANs.
+        self.assertEqual(got["in_words"], [
+            "Deletes 1 VLAN, 1 cable, 1 device and 1 prefix."])
+        self.merge(got["review"]["token"], undo)
+        # The switch is as it was, with its address, and the rest is gone.
+        after = snapshot(*DOMAIN)
+        self.assertEqual(after["api.device"], {sw: before["api.device"][sw]})
+        ports = {pk: r for pk, r in before["api.interface"].items() if r["device_id"] == sw}
+        self.assertEqual(after["api.interface"], ports)
+        self.assertEqual({r["cidr"] for r in after["api.prefix"].values()}, {"10.20.0.0/24"})
+        self.assertEqual({r["vlan_id"] for r in after["api.vlan"].values()}, {10, 20})
+        self.assertEqual(after["api.cable"], {})
+        self.assertEqual(IPAddress.objects.get(ip_address="10.20.0.5").assigned_device_id,
+                         uuid.UUID(sw))
+        self.assertEqual({pc.state for pc in undo.changes() if pc.made.get("kept")},
+                         {"cancelled"})
+
+    def test_the_choice_can_be_taken_back(self):
+        self.network()
+        undo = self.undo()
+        row = self.by_name(undo)["utr-sw1"]
+        self.settle(undo, row, "live")
+        self.settle(undo, row, "ask")
+        rows = self.by_name(undo)
+        self.assertEqual([n for n, r in rows.items() if r["kept"]], [])
+        # What was asked before is asked again, without a review in between.
+        self.assertEqual(rows["utr-sw1"]["status"], "conflict")
+        # Taking its row out is the same as keeping it.
+        r = self.client.post(f"/api/change-sets/{undo.pk}/changes/{row['id']}/remove/")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(self.by_name(undo)["R1"]["kept"])
+
+    def test_a_kept_object_that_needs_a_deleted_one(self):
+        self.network()
+        rack = Rack.objects.get(name="R1")
+        Rack.objects.filter(pk=rack.pk).update(description="edited")
+        undo = self.undo()
+        rows = self.by_name(undo)
+        # Both chosen off the one review.
+        self.settle(undo, rows["R1"], "mine")
+        self.settle(undo, rows["utr-sw1"], "live")
+        for got in (self.rows(undo), self.review(undo)):
+            rows = {r["name"]: r for r in got["changes"]}
+            self.assertFalse(got["review"]["ok"])
+            self.assertEqual((rows["R1"]["status"], rows["utr-sw1"]["status"]),
+                             ("conflict", "conflict"))
+            self.assertEqual(rows["R1"]["errors"], [
+                "You chose to delete it, but device utr-sw1 needs it and you keep that."])
+            self.assertEqual(rows["utr-sw1"]["errors"], [
+                "It needs rack R1, which you chose to delete."])
+        self.settle(undo, rows["R1"], "live")
+        rows = self.by_name(undo)
+        self.assertEqual((rows["R1"]["kept"]["chosen"], rows["utr-sw1"]["status"]),
+                         (True, "kept"))
+        self.assertTrue(self.review(undo)["review"]["ok"])
+
+    def test_a_choice_is_no_way_past_the_review(self):
+        self.network()
+        undo = self.undo()
+        token = self.rows(undo)["review"]["token"]
+        self.settle(undo, self.by_name(undo)["utr-sw1"], "live")
+        review = self.rows(undo)["review"]
+        self.assertEqual((review["ok"], review["stale"], review["token"]), (False, True, ""))
+        r = self.client.post(f"/api/change-sets/{undo.pk}/merge/", {"token": token or "x"},
+                             format="json")
+        self.assertEqual(r.status_code, 409, r.content)
+
+    def test_all_of_it_kept_is_nothing_to_undo(self):
+        self.post("/api/sites/", {"name": "A"})
+        self.go()
+        undo = self.undo()
+        self.settle(undo, self.rows(undo)["changes"][0], "live")
+        got = self.review(undo)
+        self.assertEqual((got["review"]["ok"], got["review"]["errors"]), (
+            False, ["All of it is kept, so there is nothing to put back."]))
 
     def test_what_others_use_is_named(self):
         site, rack, switches, _cable = self.office()
