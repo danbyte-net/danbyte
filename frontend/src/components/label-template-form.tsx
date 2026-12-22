@@ -277,7 +277,7 @@ export function LabelTemplateFormDialog({
   }, [blocks, d.qr_enabled, mode])
 
   // A clicked field chip: adds a block in Simple mode, inserts `{{ }}` in HTML.
-  const useField = (token: string) => {
+  const insertField = (token: string) => {
     if (mode === "simple") {
       setBlocks((bs) => [
         ...bs,
@@ -776,7 +776,7 @@ export function LabelTemplateFormDialog({
                         <button
                           key={tok}
                           type="button"
-                          onClick={() => useField(tok)}
+                          onClick={() => insertField(tok)}
                           className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           {tok}
