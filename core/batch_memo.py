@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import threading
 from functools import cache
 
 _memo: contextvars.ContextVar[dict | None] = contextvars.ContextVar("batch_memo", default=None)
@@ -22,9 +23,11 @@ _memo: contextvars.ContextVar[dict | None] = contextvars.ContextVar("batch_memo"
 @contextlib.contextmanager
 def batch_memo():
     token = _memo.set({})
+    _listen(1)
     try:
         yield
     finally:
+        _listen(-1)
         _memo.reset(token)
 
 
@@ -69,8 +72,26 @@ def _changed(sender, **kwargs) -> None:
         forget(sender)
 
 
+_open = 0
+_lock = threading.Lock()
+
+
+def _listen(step: int) -> None:
+    """Hear of deletes only while a block is open somewhere in this process.
+    With a delete receiver for every model Django reads each row before it
+    deletes it, in every cascade and clean-up."""
+    from django.db.models.signals import post_delete
+
+    global _open
+    with _lock:
+        _open += step
+        if step > 0 and _open == 1:
+            post_delete.connect(_changed, dispatch_uid="batch_memo:delete")
+        elif _open == 0:
+            post_delete.disconnect(dispatch_uid="batch_memo:delete")
+
+
 def connect() -> None:
-    from django.db.models.signals import post_delete, post_save
+    from django.db.models.signals import post_save
 
     post_save.connect(_changed, dispatch_uid="batch_memo:save")
-    post_delete.connect(_changed, dispatch_uid="batch_memo:delete")

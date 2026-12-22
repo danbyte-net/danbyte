@@ -232,4 +232,5 @@ class AcknowledgementFollowsTheOccurrenceTests(_Base):
         self.triage(self.serial, self.sw1)  # still failing: nothing to clear
         with CaptureQueriesContext(connection) as ctx:
             self.client.get(SUMMARY)
-        self.assertEqual(len(ctx.captured_queries), before)
+        # Two for whose names the reader sees: the tenant's and the default setting.
+        self.assertEqual(len(ctx.captured_queries), before + 2)

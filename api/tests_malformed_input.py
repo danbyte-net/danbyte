@@ -62,7 +62,11 @@ SKIP_ROUTES = ("api/schema/", "api/docs/", "api/docs/redoc/")
 
 #: Reads that fetch from another host and answer 502 when it can't be
 #: reached, which is every time here: outbound connections are stubbed.
-GATEWAY_READS = ("/api/model-packs/library/",)
+GATEWAY_READS = (
+    "/api/model-packs/library/",
+    "/api/model-packs/library/types/",
+    "/api/model-packs/library/types/facets/",
+)
 
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
