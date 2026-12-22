@@ -5568,6 +5568,8 @@ export interface ModuleBayRow {
   /** Part numbers of the module types that fit, from the type's bay
    * template - offered first on install. */
   suggested_modules?: string[]
+  /** The module type only the device's own interfaces explain. */
+  suggested_type?: { id: string; name: string } | null
   /** The chassis' manufacturer: its module types come first when the bay
    * suggests none. */
   chassis_manufacturer?: { id: string; name: string } | null
@@ -19284,7 +19286,7 @@ export interface ServiceNowSetupScripts {
 
 /** One kind of data the connection test tried to read. */
 export interface CatalystCheck {
-  key: "version" | "devices" | "sites" | "assigned" | "interfaces"
+  key: "version" | "devices" | "sites" | "assigned" | "interfaces" | "modules"
   label: string
   status: "readable" | "not_allowed" | "not_found" | "failed"
   rows: number | null
@@ -19335,6 +19337,7 @@ export interface CatalystConnection {
   setup_at: string | null
   groups: { key: string; role: string | null }[]
   read_interfaces: boolean
+  read_modules: boolean
   last_sync_at: string | null
   last_sync_status: "" | "ok" | "failed"
   last_sync_error: string
@@ -19368,6 +19371,7 @@ export interface CatalystSetup {
   setup_at: string | null
   groups: { key: string; label: string; read: boolean; role: string | null }[]
   read_interfaces: boolean
+  read_modules: boolean
   places: {
     id: string
     name: string
@@ -19413,7 +19417,55 @@ export interface CatalystPreviewRow {
   fields: string[]
 }
 
+export interface CatalystModuleType {
+  id: string
+  name: string
+  part_number: string
+}
+
+/** Where a module's type comes from; blank: nothing is known. */
+export type CatalystModuleSource =
+  "" | "controller" | "ports" | "before" | "likely" | "only"
+
+/** One empty bay of a single change's device. */
+export interface CatalystBay {
+  bay: string
+  type: CatalystModuleType | null
+  serial: string
+  source: CatalystModuleSource
+  source_label: string
+  /** A reported part number no module type has. */
+  unknown: string
+  options: CatalystModuleType[]
+  /** What to search the library for when nothing fits. */
+  find: string
+}
+
+/** Alike bays of one device type, over all devices of an accept. */
+export interface CatalystBayLine {
+  bays: string[]
+  label: string
+  /** Certain already, and never changed by the choice. */
+  found: (CatalystModuleType & { count: number })[]
+  likely: (CatalystModuleType & { count: number })[]
+  unknown: string[]
+  /** How many devices the choice is for. */
+  open: number
+  chosen: string | null
+  source: CatalystModuleSource
+  options: CatalystModuleType[]
+  find: string
+}
+
+/** POST /api/catalyst-changes/module-models/ */
+export interface CatalystModuleModel {
+  device_type: { id: string; name: string }
+  devices: number
+  bays: CatalystBayLine[]
+}
+
 export interface CatalystUnmatchedModel {
+  kind: "device" | "module"
   manufacturer: string
   model: string
   count: number
@@ -19497,6 +19549,8 @@ export interface CatalystChange {
     add_count: number
     set_count: number
   } | null
+  /** Only on a single change. */
+  modules: CatalystBay[] | null
   version: string
   needs_choice: boolean
   ignored: boolean

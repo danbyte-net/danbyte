@@ -346,8 +346,8 @@ export function catalystSummary(c: CatalystChange): string {
       return (
         c.entries
           .map((e) =>
-            e.field === "interfaces"
-              ? `Interfaces: ${e.catalyst.label}`
+            e.field === "interfaces" || e.field === "modules"
+              ? `${e.label}: ${e.catalyst.label}`
               : e.label
           )
           .join(", ") || "No differences"
@@ -537,6 +537,13 @@ export function buildCatalystModelColumns(): ColumnDef<
       ),
     },
     {
+      id: "kind",
+      accessorFn: (m) => (m.kind === "module" ? "Module" : "Device"),
+      header: ({ column }) => <SortHeader column={column} label="Kind" />,
+      cell: ({ row }) =>
+        muted(row.original.kind === "module" ? "Module" : "Device"),
+    },
+    {
       id: "count",
       accessorKey: "count",
       header: ({ column }) => <SortHeader column={column} label="Devices" />,
@@ -572,6 +579,7 @@ const NOT_READ: Record<string, string> = {
   assigned: "devices per site",
   stacks: "stack members",
   interfaces: "interfaces",
+  modules: "modules",
 }
 
 export const notReadText = (steps: string[]) =>

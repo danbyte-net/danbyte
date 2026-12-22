@@ -8,7 +8,6 @@ import type { CatalystBulkResult, CatalystChange } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { batches } from "@/lib/bulk-batches"
 import { buildCatalystChangeColumns } from "@/components/columns/catalyst-columns"
-import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
@@ -16,6 +15,8 @@ import { QueryError } from "@/components/query-error"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { useTableFilters } from "@/components/table-filters"
 import { Button } from "@/components/ui/button"
+import { CatalystAcceptDialog } from "./accept-dialog"
+import type { AcceptModules } from "./accept-dialog"
 import { CatalystChangeDialog } from "./change-dialog"
 import { refreshCatalyst } from "./refresh"
 
@@ -50,7 +51,7 @@ export function CatalystReview({
   const [view, setView] = useState<"open" | "ignored">("open")
   const [selected, setSelected] = useState<CatalystChange[]>([])
   const [openId, setOpenId] = useState<string | null>(null)
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<CatalystChange[] | null>(null)
   const [progress, setProgress] = useState<{ n: number; of: number } | null>(
     null
   )
@@ -76,7 +77,13 @@ export function CatalystReview({
   }
 
   const accept = useMutation({
-    mutationFn: async (rows: CatalystChange[]) => {
+    mutationFn: async ({
+      rows,
+      modules,
+    }: {
+      rows: CatalystChange[]
+      modules: AcceptModules
+    }) => {
       // New sites first: the devices in later batches may wait for them.
       const ids = [...rows]
         .sort((a, b) => Number(b.kind === "site") - Number(a.kind === "site"))
@@ -94,7 +101,7 @@ export function CatalystReview({
         const batch = ids.slice(at, at + PER_CALL)
         const r = await api<CatalystBulkResult>(
           "/api/catalyst-changes/accept-selected/",
-          { method: "POST", body: JSON.stringify({ ids: batch }) }
+          { method: "POST", body: JSON.stringify({ ids: batch, modules }) }
         )
         sum.accepted += r.accepted
         sum.needs_choice += r.needs_choice
@@ -112,7 +119,7 @@ export function CatalystReview({
         )
       if (r.needs_choice)
         toast.warning(
-          `${r.needs_choice} ${r.needs_choice === 1 ? "needs" : "need"} a choice.`
+          `${r.needs_choice} ${r.needs_choice === 1 ? "needs" : "need"} a choice. Filter on State: Needs a choice to see which.`
         )
       if (r.failed.length)
         toast.error(
@@ -202,7 +209,7 @@ export function CatalystReview({
                   <Button
                     size="sm"
                     disabled={busy}
-                    onClick={() => accept.mutate(selected)}
+                    onClick={() => setAsking(selected)}
                   >
                     Accept
                   </Button>
@@ -215,7 +222,7 @@ export function CatalystReview({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() => setAsking(true)}
+                  onClick={() => setAsking(ready)}
                 >
                   Accept {ready.length.toLocaleString()} ready
                 </Button>
@@ -259,24 +266,23 @@ export function CatalystReview({
           onClose={() => setOpenId(null)}
         />
       )}
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title={`Accept ${ready.length.toLocaleString()} ${ready.length === 1 ? "change" : "changes"}?`}
-        description={
-          filteredRows.length < rows.length
-            ? "Those the filters show that need no choice."
-            : "All that need no choice. Filter by site to accept one site at a time."
-        }
-        confirmLabel="Accept"
-        pendingLabel="Accepting…"
-        destructive={false}
-        pending={false}
-        onConfirm={() => {
-          setAsking(false)
-          accept.mutate(ready)
-        }}
-      />
+      {asking && (
+        <CatalystAcceptDialog
+          rows={asking}
+          description={
+            asking === selected
+              ? "Those that need a choice stay in the list."
+              : filteredRows.length < rows.length
+                ? "Those the filters show that need no choice."
+                : "All that need no choice. Filter by site to accept one site at a time."
+          }
+          onClose={() => setAsking(null)}
+          onAccept={(modules) => {
+            setAsking(null)
+            accept.mutate({ rows: asking, modules })
+          }}
+        />
+      )}
     </div>
   )
 }
