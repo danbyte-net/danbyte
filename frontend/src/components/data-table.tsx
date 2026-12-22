@@ -134,6 +134,8 @@ interface DataTableProps<T> {
    * handed it. When the parent empties it (a bulk bar's Clear, a finished
    * bulk action) the ticks clear to match. */
   selectedRows?: readonly T[]
+  /** What the search box starts with, for a link that names what to find. */
+  initialSearch?: string
   /** Fired when the rows on screen change - the current page after search,
    * filters and sorting (group header rows left out) - so a page can fetch
    * per-row extras for what is shown instead of the whole list. */
@@ -294,6 +296,7 @@ export function DataTable<T>({
   renderGroupHeader,
   onSelectedRowsChange,
   selectedRows,
+  initialSearch = "",
   onPageRowsChange,
   initialColumnVisibility,
   flexColumn,
@@ -329,7 +332,7 @@ export function DataTable<T>({
     else setLocalSorting(next)
   }
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-  const [globalFilter, setGlobalFilter] = useState("")
+  const [globalFilter, setGlobalFilter] = useState(initialSearch)
   // Show/hide ticks made in this session on a table without saved layouts.
   const [sessionVisibility, setSessionVisibility] = useState<VisibilityState>(
     {}

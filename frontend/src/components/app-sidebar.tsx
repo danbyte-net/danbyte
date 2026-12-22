@@ -211,6 +211,7 @@ type NavItem = {
     | "prtg"
     | "oxidized"
     | "servicenow"
+    | "catalyst"
     | "discovery"
   >
   /** Also require this deployment-wide feature to be on. */
@@ -1608,6 +1609,13 @@ export const sections: NavSection[] = [
             icon: Cloud,
             objectType: "servicenowconnection",
             integration: ["servicenow"],
+          },
+          {
+            title: "Catalyst Center",
+            url: "/catalyst",
+            icon: Network,
+            objectType: "catalystconnection",
+            integration: ["catalyst"],
           },
         ],
       },

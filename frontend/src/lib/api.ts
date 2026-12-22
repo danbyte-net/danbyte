@@ -13250,6 +13250,7 @@ export type SoftwareVersionSource =
   | "oxidized"
   | "import"
   | "discovery"
+  | "catalyst"
 
 /** One row of GET /api/lifecycle/versions/ (#451): a platform and version
  * with its device and VM counts. */
@@ -18731,6 +18732,270 @@ export interface ServiceNowSetupScripts {
   user: string
   setup: string
   undo: string
+}
+
+// ─── Cisco Catalyst Center ──────────────────────────────────────────────────
+
+/** One kind of data the connection test tried to read. */
+export interface CatalystCheck {
+  key: "version" | "devices" | "sites" | "assigned" | "interfaces"
+  label: string
+  status: "readable" | "not_allowed" | "not_found" | "failed"
+  rows: number | null
+  detail: string
+}
+
+export interface CatalystCounts {
+  read?: number
+  devices?: number
+  stacks?: number
+  interfaces?: number
+  new?: number
+  link?: number
+  update?: number
+  ambiguous?: number
+  same?: number
+  skipped?: number
+  not_chosen?: number
+  left_out?: number
+  hidden?: number
+  missing?: number
+  waiting?: number
+  calls?: number
+  complete?: boolean
+  skipped_by?: Record<string, number>
+  /** Step → why it could not be read. */
+  not_read?: Record<string, string>
+  applied?: Record<string, number>
+}
+
+export interface CatalystConnection {
+  id: string
+  name: string
+  address: string
+  credentials_set: boolean
+  verify_ssl: boolean
+  sync_mode: "review" | "auto" | "manual"
+  enabled: boolean
+  open_review: number | null
+  /** The controller's release; blank until a test or run read it. */
+  version: string
+  vrf_mode: "pinned" | "search"
+  vrf_id?: string | null
+  vrf_name: string
+  last_sync_skipped: string[]
+  poll_interval_minutes: number
+  grace_days: number
+  setup_at: string | null
+  groups: { key: string; role: string | null }[]
+  read_interfaces: boolean
+  last_sync_at: string | null
+  last_sync_status: "" | "ok" | "failed"
+  last_sync_error: string
+  last_sync_counts: CatalystCounts
+  last_full_at: string | null
+  queued_at: string | null
+  retry_at: string | null
+  /** A run stopped part way and goes on by itself. */
+  unfinished: boolean
+  last_test_at: string | null
+  last_test_status: "" | "ok" | "partial" | "failed"
+  last_test_error: string
+  last_test_checks: CatalystCheck[]
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/catalyst-connections/<id>/test/ - 200 also when it failed. */
+export interface CatalystTestResult {
+  ok: boolean
+  status: "ok" | "partial" | "failed"
+  error: string
+  version: string
+  checks: CatalystCheck[]
+}
+
+export type CatalystRule = "danbyte" | "catalyst" | "ask"
+
+/** GET and PUT /api/catalyst-connections/<id>/setup/ */
+export interface CatalystSetup {
+  setup_at: string | null
+  groups: { key: string; label: string; read: boolean; role: string | null }[]
+  read_interfaces: boolean
+  places: {
+    id: string
+    name: string
+    create: boolean
+    site: { id: string; name: string } | null
+  }[]
+  fields: { field: string; label: string; rule: CatalystRule }[]
+}
+
+export interface CatalystPlace {
+  id: string
+  name: string
+  path: string
+  parent: string
+  type: string
+  match: { id: string; name: string } | null
+  devices: number
+}
+
+/** GET /api/catalyst-connections/<id>/places/ */
+export interface CatalystPlaces {
+  places: CatalystPlace[]
+  counted: boolean
+  note: string
+  truncated: boolean
+}
+
+export type CatalystChangeKind =
+  "site" | "new" | "link" | "update" | "ambiguous" | "missing"
+
+export interface CatalystPreviewRow {
+  key: string
+  name: string
+  kind: CatalystChangeKind | "skipped"
+  reason: string
+  notes: string[]
+  device: { id: string; name: string } | null
+  site: string
+  device_type: string
+  model: string
+  serial: string
+  stack: string
+  fields: string[]
+}
+
+export interface CatalystUnmatchedModel {
+  manufacturer: string
+  model: string
+  count: number
+}
+
+/** POST /api/catalyst-connections/<id>/preview/ */
+export interface CatalystPreview {
+  counts: Record<
+    | "read"
+    | "new"
+    | "link"
+    | "update"
+    | "ambiguous"
+    | "same"
+    | "skipped"
+    | "not_chosen"
+    | "left_out",
+    number
+  >
+  skipped_by: Record<string, number>
+  sites: number
+  no_site: number
+  stopped: boolean
+  not_read: string[]
+  truncated: boolean
+  unmatched_models: CatalystUnmatchedModel[]
+  rows: CatalystPreviewRow[]
+}
+
+export interface CatalystSide {
+  value: string
+  label: string
+}
+
+export interface CatalystEntry {
+  field: string
+  label: string
+  /** `fill` a blank, `set` the controller's value, or `choose`. */
+  mode: "fill" | "set" | "choose"
+  required?: boolean
+  danbyte: CatalystSide
+  catalyst: CatalystSide
+}
+
+export interface CatalystChange {
+  id: string
+  connection: string
+  kind: CatalystChangeKind
+  kind_display: string
+  name: string
+  device: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  info: Partial<
+    Record<
+      | "model"
+      | "hostname"
+      | "family"
+      | "role"
+      | "location"
+      | "status"
+      | "software"
+      | "kind",
+      string
+    >
+  >
+  notes: string[]
+  reason: string
+  matched_by: string
+  waits_for: string
+  missing_since: string | null
+  proposed_status: { id: string; name: string; color: string } | null
+  values: Record<string, CatalystSide | undefined>
+  entries: CatalystEntry[]
+  candidates: { id: string; name: string }[]
+  stack: { size: number; member: number; master: boolean; name: string } | null
+  interface_count: number
+  /** Only on a single change. */
+  interfaces: {
+    add: { name: string; description: string }[]
+    set: { name: string; fields: Record<string, string | number | boolean> }[]
+    add_count: number
+    set_count: number
+  } | null
+  version: string
+  needs_choice: boolean
+  ignored: boolean
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** POST /api/catalyst-changes/accept-selected/ */
+export interface CatalystBulkResult {
+  accepted: number
+  needs_choice: number
+  failed: { id: string; name: string; detail: string }[]
+  /** Not reached in time: send them again. */
+  left: string[]
+}
+
+export interface CatalystLink {
+  id: string
+  connection: string
+  connection_name: string
+  name: string
+  member: number
+  device: { id: string; name: string } | null
+  matched_by: string
+  matched_by_display: string
+  last_seen_at: string | null
+  missing_since: string | null
+  last_sync_at: string | null
+  created_at: string
+}
+
+export type CatalystRunState =
+  "running" | "ok" | "failed" | "stopped" | "paused"
+
+/** GET /api/catalyst-connections/<id>/runs/ */
+export interface CatalystRun {
+  id: string
+  started_at: string
+  finished_at: string | null
+  state: CatalystRunState
+  counts: CatalystCounts
+  error: string
+  problems: { name: string; reason: string }[]
+  problem_count: number
 }
 
 // ─── Oxidized config backups (#35) ──────────────────────────────────────────
