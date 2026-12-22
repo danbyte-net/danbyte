@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from django.db import transaction
 from django.utils import timezone
 
+from auth_api.people_scope import current as people_now
+
 from .models import DeviceProfileAssignment, DeviceProfileItemLink
 
 KIND_GROUP = "application_group"
@@ -530,7 +532,7 @@ def missing_text(missing: list[dict]) -> str:
 def _item_ref(item: Item, reason: str = "") -> dict:
     out = {"key": item.key, "label": item.label, "from": item.source.name}
     if item.kind == KIND_CF:
-        out["value"] = item.value
+        out["value"] = people_now().custom_value(item.label, item.value)
     if reason:
         out["reason"] = reason
     return out

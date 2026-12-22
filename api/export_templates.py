@@ -790,7 +790,14 @@ def _template_environment_class():
 
         def getattr(self, obj, attribute):
             self.tick()
-            return self._fence(super().getattr(obj, attribute))
+            value = super().getattr(obj, attribute)
+            if attribute in ("custom_fields", "cf_values") and isinstance(value, dict):
+                from auth_api.people_scope import current, for_viewer
+
+                people = current() if self._gate is None else for_viewer(
+                    self._gate.user, self._gate.tenant)
+                value = people.custom_fields(value)
+            return self._fence(value)
 
         def getitem(self, obj, argument):
             self.tick()
@@ -1090,13 +1097,15 @@ def link_peer_of(iface, visible=None) -> dict | None:
             lag = peer.lag
             if lag is not None and visible is not None and lag.device_id not in visible:
                 lag = None  # a virtual-chassis aggregate on a box out of view
+            from auth_api.people_scope import current
+
             return {
                 "device": peer.device.name,
                 "interface": peer.name,
                 "description": peer.description or "",
                 "mac_address": peer.mac_address or "",
                 "mtu": peer.mtu,
-                "custom_fields": dict(peer.custom_fields or {}),
+                "custom_fields": dict(current().custom_fields(peer.custom_fields or {})),
                 "lag": (
                     {"name": lag.name, "mac_address": lag.mac_address or ""}
                     if lag is not None else None

@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from auth_api.people_scope import current as people_now
 from core.tags import TAGS, tags_of
 
 from .natural import natural
@@ -132,7 +133,8 @@ def enrich_card(ctx: EnrichContext) -> None:
             elif key == "loopback":
                 values[key] = [_card_ip(ip) for ip in loopbacks.get(d.id, ())]
             elif key.startswith("cf_"):
-                values[key] = (d.custom_fields or {}).get(key[3:])
+                values[key] = people_now().custom_value(
+                    key[3:], (d.custom_fields or {}).get(key[3:]))
             elif key == "cluster":
                 values[key] = _card_cluster(d) if shows["cluster"] else None
             elif key == "warranty_end":

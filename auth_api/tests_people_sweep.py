@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import uuid
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -28,7 +29,7 @@ from core.models import Organization, Tenant, TenantSettings
 
 User = get_user_model()
 ZUBO_ID = 918273645
-MARKS = re.compile(r"zubo|hiddenson|918273645|zz-avatar", re.I)
+MARKS = re.compile(r"zubo|hiddenson|918273645|zz-avatar|5aab0000", re.I)
 
 #: Text columns that keep a person's name.
 NAMES = re.compile(r"^(user_name|author_name|actor_name|owner_name|\w+_by_name)$")
@@ -53,6 +54,7 @@ class Factory:
         self.n = 100
         self.failed: dict[str, str] = {}
         self.made: dict = {}
+        self.zubo_contact = uuid.UUID("5aab0000-0000-4000-8000-00000000dead")
 
     def value(self, f):
         name = f.name
@@ -114,6 +116,9 @@ class Factory:
             if NAMES.match(f.name):
                 kw[f.name] = "zubo"
                 continue
+            if f.name in ("custom_fields", "cf_values"):
+                kw[f.name] = {"buddy": str(ZUBO_ID), "spoc": str(self.zubo_contact)}
+                continue
             # About the site itself, so whoever works there reads the row.
             if f.name in ("object_type", "object_id", "object_site_id"):
                 kw[f.name] = "api.site" if f.name == "object_type" else str(self.site.pk)
@@ -151,7 +156,7 @@ class Factory:
             kw.update(object_type="api.device",
                       object_id=str(self.get(apps.get_model("api.Device")).pk))
         if model._meta.label_lower == "api.contact":
-            kw.update(name="Zubo Hiddenson", email="zubo@example.com")
+            kw.update(id=self.zubo_contact, name="Zubo Hiddenson", email="zubo@example.com")
         if model._meta.label_lower == "monitoring.checkassignment":
             kw["prefix"] = self.get(apps.get_model("api.Prefix"))
         if model._meta.label_lower == "profiles.deviceprofileassignment":
@@ -233,6 +238,12 @@ class SweepTests(APITestCase):
     def make_everything(cls):
         cls.factory = Factory(cls.tenant, cls.a, cls.zubo)
         cls.rows: dict = {}
+        from customization.models import CustomField
+
+        for key, model in (("buddy", "user"), ("spoc", "contact")):
+            CustomField.objects.create(
+                tenant=cls.tenant, key=key, label=key, type="object", related_model=model,
+                applies_to=[m._meta.model_name for m in apps.get_models()])
         for model in apps.get_models():
             label = model._meta.label_lower
             if label in OWN or not model._meta.managed or model in (Tenant, Site, User) \

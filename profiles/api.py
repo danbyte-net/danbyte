@@ -61,6 +61,7 @@ from api.viewsets import (
     _all_n,
     _visible_n,
 )
+from auth_api.people_scope import CustomFieldsField
 from auth_api.people_scope import current as people_now
 from core.models import Tag
 from core.tags import TAGS
@@ -134,7 +135,7 @@ class DeviceProfileSerializer(
         source="add_tags", queryset=Tag.objects.all(), many=True,
         write_only=True, required=False,
     )
-    cf_values = serializers.DictField(required=False)
+    cf_values = CustomFieldsField(required=False)
     tags = TagSerializer(many=True, read_only=True)
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(), write_only=True, required=False, many=True,
@@ -193,7 +194,7 @@ class DeviceProfileSerializer(
             row = {"label": item.label, "from": item.source.name,
                    "inherited": item.source.pk != obj.pk}
             if item.kind == engine.KIND_CF:
-                row["value"] = item.value
+                row["value"] = people_now().custom_value(item.label, item.value)
             out[item.kind].append(row)
         return out
 

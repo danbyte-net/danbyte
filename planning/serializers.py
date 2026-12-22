@@ -190,9 +190,18 @@ class PlannedChangeSerializer(PermissionHiddenFieldsMixin, TenantScopedModelSeri
         if people.everyone:
             return {}
         model = model_for_label(obj.object_type)
-        return {"payload": people.planned(model, obj.payload),
-                "before": people.planned(model, obj.before),
-                "display": people.displayed(model, obj.display)}
+        payload, before = (people.planned(model, v) for v in (obj.payload, obj.before))
+        rows = people.displayed(model, obj.display)
+        if payload != obj.payload or before != obj.before:
+            from .diffing import _display_of
+
+            # All custom fields in one line: said again from what is shown.
+            rows = [
+                {**r, **{side: _display_of(model, "custom_fields", v.get("custom_fields"))
+                         for side, v in (("from", before), ("to", payload)) if r.get(side)}}
+                if isinstance(r, dict) and r.get("field") == "custom_fields" else r
+                for r in rows]
+        return {"payload": payload, "before": before, "display": rows}
 
     def get_responsible_detail(self, obj) -> dict | None:
         return people_now().person(obj.responsible)

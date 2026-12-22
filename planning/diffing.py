@@ -23,6 +23,7 @@ from rest_framework.exceptions import ValidationError
 
 from api.editable_fields import field_for, serializer_for
 from api.field_labels import label_for_field, label_for_name
+from auth_api.people_scope import as_stored
 from core.secret_fields import is_secret_field
 
 # Sentinel: the object has no such attribute (so we cannot diff that key).
@@ -248,6 +249,7 @@ def diff_update(obj, payload: dict) -> tuple[dict, dict, list[dict]]:
     a write key with no readable counterpart would otherwise always look changed.
     """
     model = type(obj)
+    payload = as_stored(obj, payload)
     changed: dict = {}
     before: dict = {}
     display: list[dict] = []

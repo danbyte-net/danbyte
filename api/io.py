@@ -29,7 +29,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import UniqueConstraint
 
 from auth_api.object_types import model_for, registry_payload, slug_for_model
-from auth_api.people_scope import ANOTHER, NAME_COLUMN
+from auth_api.people_scope import ANOTHER, NAME_COLUMN, restore_custom_fields
 from auth_api.people_scope import current as people_now
 from core import batch_memo
 from core.models import CustomFieldsMixin, TaggableMixin, Tag
@@ -560,6 +560,8 @@ class ModelIOHandler:
         if f.get_internal_type() == "JSONField" or isinstance(val, (list, dict)):
             # An empty list stays "[]": a blank cell would read back as
             # something else (#354).
+            if f.name == "cf_values":
+                return json.dumps(people_now().custom_fields(val))
             return json.dumps(people_now().data(val))
         return str(val)
 
@@ -593,7 +595,7 @@ class ModelIOHandler:
         if _is_taggable(self.model):
             row["tags"] = format_tag_cell(t.name for t in tags_of(obj))
         if _has_custom_fields(self.model):
-            cf = obj.custom_fields or {}
+            cf = people_now().custom_fields(obj.custom_fields or {})
             row["custom_fields"] = json.dumps(cf) if cf else ""
         for name in hidden:
             row.pop(name, None)
@@ -728,6 +730,9 @@ class ModelIOHandler:
                 continue
             setattr(obj, field.attname, self._coerce_scalar(field, raw, tenant, user))
             supplied.add(field.name)
+        if "cf_values" in supplied:
+            obj.cf_values = restore_custom_fields(
+                obj.cf_values, old.get("cf_values"), tenant)
         for name, val in resolved.items():
             check_status_offered(self._fields[name], val, existing)
             setattr(obj, name, val)
@@ -849,6 +854,7 @@ class ModelIOHandler:
                 raise ValidationError({"custom_fields": "Not valid JSON."}) from None
         if not isinstance(cf, dict):
             raise ValidationError({"custom_fields": "Must be a JSON object."})
+        cf = restore_custom_fields(cf, getattr(existing, "custom_fields", None), tenant)
         if existing is not None and cf == (existing.custom_fields or {}):
             return
         cleaned, errors = clean_custom_fields(tenant, self.model._meta.model_name, cf)

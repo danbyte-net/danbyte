@@ -326,7 +326,7 @@ def _hidden_people_q(user, tenant, slug: str):
     from .people_scope import for_viewer
 
     people = for_viewer(user, tenant)
-    return None if people.everyone else Q(user__isnull=True) | Q(user__in=people.ids)
+    return None if people.everyone else people.contacts()
 
 
 def restrict_queryset(qs, user, tenant, slug: str, action: str):

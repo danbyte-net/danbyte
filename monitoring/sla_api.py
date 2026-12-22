@@ -695,7 +695,7 @@ class SlaAgreementViewSet(TenantScopedViewSet):
             qs = qs.filter(
                 Q(name__icontains=p["q"]) | Q(customer_name__icontains=p["q"])
                 | Q(customer__name__icontains=p["q"]) 
-                & (Q(customer__user__isnull=True) | people_now().q("customer__user"))
+                & people_now().contacts("customer__")
                 | Q(sites__name__icontains=p["q"])
             ).distinct()
         if p.get("site"):
