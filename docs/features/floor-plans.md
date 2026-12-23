@@ -131,3 +131,5 @@ All changes to a plan are in the [change log](change-log.md).
 
 `make seed-floorplan-demo TENANT=<slug>` adds a site *Demo campus* with a plan of two floors, racks, trays
 and routed cables to that tenant. Running it again only adds what is missing.
+
+How it works inside: [Floor plans: how it works](../architecture/floor-plans.md).

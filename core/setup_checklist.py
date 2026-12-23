@@ -329,7 +329,7 @@ ITEMS: list[Item] = [
          "/compliance", "features/compliance/",
          visible=lambda c: c.can("compliancerule", "add"), done=_compliance),
     Item("email", "Set up email delivery", "Alerts, digests and password resets.",
-         "/settings/email", "architecture/tenant-settings/",
+         "/settings/email", "features/email/",
          visible=lambda c: c.tenant_admin, done=_email),
     Item("address", "Set the address of Danbyte", "Without the address, emails and messages have no links.",
          "/settings/email", "features/email/#address-of-danbyte",

@@ -89,7 +89,10 @@ You see the pages your permissions allow. **Settings** and **Engines** need an a
 ## Availability {#uptime-sla}
 
 Availability is the time up divided by the time up and down. Degraded counts as up. Time that wasn't measured, such as
-unknown, stale or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
+unknown or skipped, is left out and shown as **coverage**, so a check that didn't run never reads as 100 %.
+
+Stale counts as down on the address's own **Monitoring** tab. In **Checks** and **Performance** it counts as not measured, so
+the figure there can be higher. An [SLA](sla.md#counting-rules) has its own setting for it.
 
 | Data | Kept for |
 |---|---|
@@ -123,3 +126,5 @@ Who did it and why is shown on the tab, and is in the change log and the journal
 - [Summary email](email.md#email-digest)
 - [MAC addresses learned by switches](snmp-discovery.md#mac-tables)
 - [Names from reverse DNS](../monitoring/checks.md#reverse-dns)
+
+How it works inside: [Monitoring: how it works](../architecture/monitoring.md).

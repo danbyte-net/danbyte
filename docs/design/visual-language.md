@@ -633,13 +633,14 @@ tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
 
 A page answers one question for a network engineer who is in the middle of something. [§ Words](#words) applies here too.
 
-There are three kinds of page. Don't mix them.
+There are four kinds of page. Don't mix them.
 
 | Kind | Holds | Length |
 |---|---|---|
 | **Feature** (`features/`, `dcim/`, `monitoring/`) | What it is in two sentences, a table *To / See* when there are sub-pages, numbered steps for the first task, then a section per task | Up to 1,200 words |
 | **Guide** (`getting-started/`) | What you need, the steps, how you see that it worked, what to do when it didn't | Up to 1,500 words |
 | **Reference** (`reference/`) | Tables: settings, commands, calls, limits. No reasons | As long as the table |
+| **How it works** (`architecture/`) | For developers of Danbyte: how it is built, the numbers and the reasons | As long as needed |
 
 1. **Say what it is, then how to start.** The first screen has both.
 
@@ -653,7 +654,7 @@ There are three kinds of page. Don't mix them.
     |---|---|
     | "With the floor-plan add permission, **+** beside the switcher adds a floor. **Above** adds a floor (on top, or below a chosen floor above ground)…" | "1. Open the plan and press **+** beside the floor's name. 2. Choose **Above** for a floor, or **Below** for a basement." |
 
-3. **No design talk.** Leave out how it is built, why it was decided, what it was before, and pixel sizes. A release's change goes in the release notes, a design in `architecture/`.
+3. **No design talk on a user's page.** How it is built, why it was decided and pixel sizes go on the developers' page, see rule 11. A release's change goes in the release notes.
 
     | Before | After |
     |---|---|
@@ -700,6 +701,18 @@ There are three kinds of page. Don't mix them.
     | Before | After |
     |---|---|
     | A bookmark that opens the top of the page | The bookmark opens the section on its new page |
+
+11. **The technical why has its own page.** An area with something to explain has two pages: the user's, and `architecture/<area>.md`, *<Area>: how it works*.
+
+    It holds how it is built, why, what was tried or rejected, thresholds, formulas, where limits come from, the order things load, and the modules and tests. It doesn't repeat the user's page, tell what each release changed, or keep what is no longer true.
+
+    Give only reasons that the code, a test or the older text gives. Check every number against the code. What can't be confirmed goes in a note at the end.
+
+    The user's page ends with one line, *How it works inside: …*. The developers' page begins with a link back.
+
+    | Before | After, for users | After, for developers |
+    |---|---|---|
+    | "**Readable** (the default…) keeps every placed object at least 28 px on screen…" in the middle of a guide | "**Readable** keeps small objects large enough to see." | A table: smallest object 28 px on the screen, 5 mm on paper (`readable.ts`) |
 
 ## The action ribbon
 

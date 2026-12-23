@@ -120,3 +120,5 @@ Press **Delete** on its page, or tick several in the list. A list first shows wh
 
 With PRTG on, you can also remove it there. See
 [Deleting and retiring](../features/prtg.md#deleting-and-retiring).
+
+How it works inside: [Devices: how it works](../architecture/devices.md).
