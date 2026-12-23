@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('audit', '0015_changelog_provision_action'),
-        ('core', '0082_access_log_retention'),
+        ('core', '0083_access_log_retention'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

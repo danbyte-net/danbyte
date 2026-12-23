@@ -2,7 +2,8 @@ import { useState } from "react"
 import { ExternalLink } from "lucide-react"
 
 import type { ChangeSet, ChangeSetAsk, ChangeSetChanges } from "@/lib/api"
-import { useDateFormat } from "@/lib/datetime"
+import { dayIn, daysBetween, useDateFormat } from "@/lib/datetime"
+import { browserZone } from "@/lib/zones"
 import { TimeCell } from "@/components/cells/time-ago"
 import { KvCard } from "@/components/kv-card"
 import type { KvRow } from "@/components/kv-card"
@@ -50,15 +51,16 @@ export function usePlannedTime(set: ChangeSet): string {
   const f = useDateFormat()
   const { planned_from: from, planned_to: to } = set
   if (!from || !to) return ""
-  const sameDay = f.formatDate(from) === f.formatDate(to)
-  return `${f.formatDateTime(from)} to ${sameDay ? f.formatTime(to) : f.formatDateTime(to)}`
+  return f.formatSpan(from, to)
 }
 
 /** How the planned time relates to now: "Starts in 23 h", "Now". */
 export function plannedState(
   from: string,
   to: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** Whose days "today" and "yesterday" are. */
+  zone: string = browserZone()
 ): { label: string; variant: "secondary" | "success" | "warning" } {
   const start = new Date(from).getTime()
   const end = new Date(to).getTime()
@@ -74,8 +76,8 @@ export function plannedState(
       variant: "secondary",
     }
   if (now <= end) return { label: "Now", variant: "success" }
-  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
-  const days = Math.round((day(now) - day(end)) / 86_400_000)
+  const day = (t: number) => dayIn(t, zone)
+  const days = daysBetween(day(end), day(now))
   return {
     label:
       days === 0
@@ -88,8 +90,14 @@ export function plannedState(
 }
 
 function PlannedBadge({ set }: { set: ChangeSet }) {
+  const { settings } = useDateFormat()
   if (!set.planned_from || !set.planned_to) return null
-  const s = plannedState(set.planned_from, set.planned_to)
+  const s = plannedState(
+    set.planned_from,
+    set.planned_to,
+    Date.now(),
+    settings.timezone
+  )
   return <Badge variant={s.variant}>{s.label}</Badge>
 }
 

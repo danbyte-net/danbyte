@@ -15,8 +15,7 @@ Linux hosts ([Package inventory](discovery-packages.md)).
       HTTPS** in the **Host discovery** section of **Monitoring → Settings**
       (`/monitoring/settings`).
     - A host's own WinRM certificate: kind **WinRM certificate** on its
-      **Credentials** card (a device's **Logins** tab, a VM's **Checks**
-      tab). Shared ones: **Settings → Devices & polling → Credentials**.
+      **Credentials** card (the **Logins** tab of the device or VM). Shared ones: **Settings → Devices & polling → Credentials**.
     - What was read: the host's **Packages** tab. Its CVEs: the
       **Vulnerabilities** tab, **Via: OS build**.
     - Microsoft's data: the **Vulnerability data** card ([Known

@@ -31,7 +31,9 @@ import {
   SettingsHeader,
 } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
+import { useDateFormat } from "@/lib/datetime"
 import { useTimezoneOptions } from "@/lib/use-timezones"
+import { browserZone } from "@/lib/zones"
 import { LABEL_LANGUAGE_OPTIONS } from "@/components/site-map/vector-style"
 
 export const Route = createFileRoute("/settings/preferences")({
@@ -179,6 +181,10 @@ function DatesCard() {
   const d = usePrefDraft()
   const timezoneOptions = useTimezoneOptions()
   const timezone = String(d.get("timezone") ?? AUTO)
+  const { settings } = useDateFormat()
+  const autoZone = settings.one_timezone
+    ? "The same as everybody"
+    : `Your computer's (${browserZone()})`
   return (
     <SettingsCard
       title="Dates and times"
@@ -217,13 +223,13 @@ function DatesCard() {
         ]}
       />
       <FormCombobox
-        label="Timezone"
-        hint="Times render in this IANA timezone"
+        label="Time zone"
+        info="Pick one only to see times in another zone than your computer's."
         value={timezone === AUTO ? null : timezone}
         onChange={(v) => d.set("timezone", v ?? AUTO)}
-        noneLabel="Auto (tenant default)"
-        placeholder="Auto (tenant default)"
-        searchPlaceholder="Search timezones…"
+        noneLabel={autoZone}
+        placeholder={autoZone}
+        searchPlaceholder="Search time zones…"
         options={timezoneOptions}
       />
     </SettingsCard>

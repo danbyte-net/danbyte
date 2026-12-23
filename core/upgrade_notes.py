@@ -31,6 +31,8 @@ class UpgradeNote:
     platforms: tuple[str, ...] = PLATFORMS
     # Returns True when the step is already done; such a note is never shown.
     check: Callable[[], bool] | None = None
+    # What this install itself is like, said after the body.
+    says: Callable[[], str] | None = None
     # A step on the host as root (nginx, logrotate, the certificate unit):
     # the snippet starts with the one command that does all of those.
     host: bool = False
@@ -49,7 +51,7 @@ class UpgradeNote:
             "id": self.id,
             "version": self.version,
             "title": self.title,
-            "body": self.body,
+            "body": " ".join(filter(None, (self.body, self.says and self.says()))),
             "snippet": snippet,
             "docs": self.docs,
             "platforms": list(self.platforms),
@@ -665,7 +667,36 @@ def _no_plan_secrets_cleaned() -> bool:
 
 
 # Newest first.
+def _whose_timezone() -> str:
+    """Where one zone is still shown to everybody, after 0.22's migration."""
+    from .models import DeploymentSettings, TenantSettings
+
+    dep = DeploymentSettings.load()
+    said = []
+    if dep.one_timezone:
+        said.append(f"Here everybody still sees times in {dep.display_timezone or 'UTC'}, "
+                    "because that zone was saved in the settings.")
+    tenants = list(TenantSettings.objects.filter(override_datetime=True, one_timezone=True)
+                   .select_related("tenant").order_by("tenant__name")[:5])
+    if tenants:
+        said.append("Tenants with one zone for everybody: " + ", ".join(
+            f"{t.tenant.name} ({t.display_timezone or 'UTC'})" for t in tenants) + ".")
+    return " ".join(said) or "Here nobody had saved a zone, so this is what people see now."
+
+
 NOTES: tuple[UpgradeNote, ...] = (
+    UpgradeNote(
+        id="0.22.0-own-timezone",
+        version="0.22.0",
+        title="Check whose time zone people see",
+        body=(
+            "Each person now sees times in the zone of their own computer, unless "
+            "you show one zone to everybody. Change it under Settings → Branding & "
+            "identity → Date & time, or per tenant under Settings → Tenant policy."
+        ),
+        says=_whose_timezone,
+        docs="getting-started/upgrading/#time-zones-022",
+    ),
     UpgradeNote(
         id="0.22.0-planned-secrets",
         version="0.22.0",

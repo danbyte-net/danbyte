@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0081_people_pages'),
+        ('core', '0082_own_timezone'),
     ]
 
     operations = [

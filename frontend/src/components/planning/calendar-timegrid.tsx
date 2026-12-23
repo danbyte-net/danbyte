@@ -19,6 +19,8 @@ import type {
   PlanningCalendarTask,
 } from "@/lib/api"
 import { changeLink } from "@/components/planning/change-panel"
+import { wallStamp } from "@/lib/date-input"
+import { useDateFormat } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 import { layOutWeek } from "./calendar-month"
 
@@ -35,8 +37,7 @@ const parseISODay = (d: string) => new Date(`${d}T00:00:00Z`)
  *   actual hours, clipped per day for multi-day windows, side-by-side when
  *   they overlap, with a now-line on today.
  *
- * Times render exactly as the API serialises them (the same convention every
- * other calendar surface uses), so the grid never re-zones a timestamp.
+ * Times are drawn where the page's other times are: in the person's zone.
  */
 
 const HOUR_H = 44 // px per hour
@@ -57,13 +58,16 @@ interface Segment {
 /** The event's slice inside one day, in minutes since midnight. */
 function segmentFor(
   e: PlanningCalendarEvent,
-  day: string
+  day: string,
+  zone: string
 ): { startMin: number; endMin: number } | null {
-  const from = e.starts_at.slice(0, 10)
-  const rawEnd = e.ends_at ?? e.etr
-  const to = (rawEnd ?? e.starts_at).slice(0, 10)
+  const start = wallStamp(e.starts_at, zone)
+  const from = start.slice(0, 10)
+  const end = e.ends_at ?? e.etr
+  const rawEnd = end && wallStamp(end, zone)
+  const to = (rawEnd || start).slice(0, 10)
   if (day < from || day > to) return null
-  const startMin = day === from ? minutesOf(e.starts_at) : 0
+  const startMin = day === from ? minutesOf(start) : 0
   let endMin = DAY_MIN
   if (rawEnd && day === to) endMin = minutesOf(rawEnd)
   else if (!rawEnd && day === from) endMin = Math.min(startMin + 60, DAY_MIN)
@@ -72,10 +76,14 @@ function segmentFor(
 }
 
 /** Greedy side-by-side lanes for one day's overlapping segments. */
-function layOutDay(events: PlanningCalendarEvent[], day: string): Segment[] {
+function layOutDay(
+  events: PlanningCalendarEvent[],
+  day: string,
+  zone: string
+): Segment[] {
   const segs = events
     .map((event) => {
-      const s = segmentFor(event, day)
+      const s = segmentFor(event, day, zone)
       return s ? { event, ...s, lane: 0, lanes: 1 } : null
     })
     .filter((s): s is Segment => s !== null)
@@ -112,6 +120,7 @@ export function CalendarTimeGrid({
   onMoveTask?: (task: PlanningCalendarTask, day: string) => void
 }) {
   const navigate = useNavigate()
+  const { settings } = useDateFormat()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [dragTask, setDragTask] = useState<PlanningCalendarTask | null>(null)
   const sensors = useSensors(
@@ -339,7 +348,7 @@ export function CalendarTimeGrid({
             ))}
           </div>
           {days.map((d) => {
-            const segs = layOutDay(events, d)
+            const segs = layOutDay(events, d, settings.timezone)
             const isToday = d === today
             return (
               <div
@@ -455,6 +464,7 @@ function TaskBar({
 }
 
 function EventBlock({ seg }: { seg: Segment }) {
+  const { formatTime } = useDateFormat()
   const e = seg.event
   const outage = e.kind === "outage"
   const set = e.kind === "change_set"
@@ -499,8 +509,8 @@ function EventBlock({ seg }: { seg: Segment }) {
       </span>
       {height > 30 && (
         <span className="num block text-muted-foreground">
-          {e.starts_at.slice(11, 16)}
-          {e.ends_at ? `–${e.ends_at.slice(11, 16)}` : ""}
+          {formatTime(e.starts_at)}
+          {e.ends_at ? `–${formatTime(e.ends_at)}` : ""}
         </span>
       )}
     </Link>
