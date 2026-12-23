@@ -30,8 +30,9 @@ from api.views import _get_active_tenant
 from api.viewsets import TenantScopedReadViewSet, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.permissions import can_manage_admin
+from auth_api.prove import reader, require_reader
 
-from . import policy_scopes
+from . import host_key_trust, policy_scopes
 from .models import (
     PortUtilizationRule,
     AlertRule,
@@ -488,7 +489,9 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device", "virtual_machine_id": "virtual_machine"}
 
-    queryset = SSHHostKey.objects.select_related("device", "virtual_machine").all()
+    queryset = SSHHostKey.objects.select_related(
+        "device__primary_ip", "device__oob_ip", "virtual_machine__primary_ip",
+    ).prefetch_related("acceptances").all()
     serializer_class = SSHHostKeySerializer
     parser_classes = [ObjectJSONParser, FormParser, MultiPartParser]
     http_method_names = ["get", "post", "delete", "head", "options"]
@@ -534,27 +537,41 @@ class SSHHostKeyViewSet(TenantScopedViewSet):
             device = None  # not a UUID
         if device is None:
             raise ValidationError({field: "Not found in this tenant."})
+        host_key_trust.guard(request, [device])
+        # A key beside a declared one, or that one again for another address.
+        verb = "change" if host_key_trust.needs_change(tenant, device) else "add"
         # This create skips the base create(), so it runs the same post-save
         # site-scope guard itself: a site-scoped user may only put a key on a
         # device in their sites (#458).
         with transaction.atomic():
             try:
-                row, created = upload_host_key(tenant, device, line)
+                row, created = upload_host_key(tenant, device, line, by=request.user)
             except HostKeyUploadError as exc:
                 raise ValidationError({"public_key_line": str(exc)}) from exc
             response = Response(
                 self.get_serializer(row).data, status=201 if created else 200
             )
-            self._assert_write_in_site_scope(response, "add")
+            self._assert_write_in_site_scope(response, verb)
         return response
+
+    def perform_destroy(self, instance):
+        from auth_api.prove import in_browser
+
+        # Without the accepted key another one would be the first again.
+        if not in_browser(self.request):
+            require_reader(self.request)
+        super().perform_destroy(instance)
 
     @action(detail=True, methods=["post"], url_path="accept-observed")
     def accept_observed(self, request, pk=None):
-        """Declare this observed host key as expected; clears its mismatch."""
+        """Accept this host key for the address its machine is reached at now;
+        clears its mismatch. Also for a key accepted at another address."""
         from .ssh_host_keys import accept_observed
 
         key = self.get_object()
-        accept_observed(key)
+        host_key_trust.guard(request, [key.device or key.virtual_machine])
+        accept_observed(key, by=request.user)
+        key = self.get_object()
         return Response(self.get_serializer(key).data)
 
 
@@ -679,6 +696,28 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
             super().perform_create(serializer)
             self._store_secret(serializer.instance, value)
 
+    #: What says where a login goes. Moving it without typing its secret again
+    #: is a way to have the secret sent somewhere, so it asks for a proof.
+    _where = ("device", "virtual_machine", "kind", "port")
+
+    def _ask_before_moving(self, serializer, value) -> None:
+        inst = serializer.instance
+        if value is not None or not inst.secret_path:
+            return
+
+        def now(field):
+            is_many = inst._meta.get_field(field).many_to_many or field == "tags"
+            return {o.pk for o in getattr(inst, field).all()} if is_many \
+                else getattr(inst, field)
+
+        def new(field, given):
+            return {getattr(o, "pk", o) for o in given} if isinstance(now(field), set) else given
+
+        if any(field in serializer.validated_data
+               and new(field, serializer.validated_data[field]) != now(field)
+               for field in self._where):
+            require_reader(self.request)
+
     def perform_update(self, serializer):
         from django.db import transaction
 
@@ -688,6 +727,7 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         self._validate_device(serializer)
         self._validate_external_path(serializer)
         value = self._pop_secret(serializer)
+        self._ask_before_moving(serializer, value)
         inst = serializer.instance
         # Only the derived ref is ever removed, never a path taken from the row.
         was_managed = inst.secret_managed and inst.secret_path == inst.managed_secret_ref()
@@ -723,8 +763,6 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         (enforced by ``rbac_action_map`` at both the type and row gates) plus
         view access to the credential's device; audited; fail-closed when no
         secret store is enabled."""
-        from auth_api.prove import require_reader
-
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
         require_reader(request)
@@ -826,6 +864,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         kinds = [k for k, _label in SharedCredential._meta.get_field("kind").flatchoices]
         return [c.pk for c in CredentialResolver(tenant, kinds=kinds).shared_for(host)]
 
+    _where = ("kind", "port", "enabled", "all_hosts", "applies_to_devices", "applies_to_vms",
+              "roles", "device_types", "platforms", "sites", "tags")
+
     def _validate_device(self, serializer):
         """No host on a shared credential; the scope ids are tenant-checked
         by their fields."""
@@ -923,6 +964,8 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
             chosen.append((relation, rows))
         if not any(rows for _rel, rows in chosen):
             raise ValidationError({"detail": "Pick a machine first."})
+        if not remove:
+            require_reader(request)
         text = f"{describe(cred)}, shared"
         changed = 0
         with transaction.atomic():
@@ -945,8 +988,6 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared
         credential has no host. Needs ``reveal`` on it; audited."""
-        from auth_api.prove import require_reader
-
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
         require_reader(request)
@@ -1295,7 +1336,7 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
         from audit import events
         from audit.models import ChangeAction
 
-        events.record(req, ChangeAction.REVEAL, {"revealed": "private_key"},
+        events.record(req, ChangeAction.REVEAL, {"revealed": "private_key", **reader(self.request)},
                       user=self.request.user, label="Certificate request")
 
     def create(self, request, *args, **kwargs):
@@ -1341,13 +1382,12 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
 
     @action(detail=True, methods=["get"], url_path="private-key")
     def private_key(self, request, pk=None):
-        """The stored key, to a person who just proved it's them (audited)."""
-        from auth_api.prove import require_proof
-
+        """The stored key, to a person who just proved it's them or a token that
+        may read stored secrets (audited)."""
         from .csr import get_private_key
         from .secret_store import SecretStoreDisabled
 
-        require_proof(request)
+        require_reader(request)
         req = self.get_object()
         try:
             key = get_private_key(req)

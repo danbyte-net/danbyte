@@ -17,16 +17,22 @@ what has to be true before its password leaves this server.
 
 Which keys are trusted:
 
-* a key **accepted** for the machine (uploaded, or observed and then accepted)
-  is trusted for every login. A machine with accepted keys that shows another
-  one is refused for everybody;
+* a key **accepted** for the machine at the address and port about to be dialled
+  (:mod:`monitoring.host_key_trust`) is trusted for every login. A machine with
+  one that shows another is refused for everybody. Accepted for another address
+  is not accepted;
 * a login **kept here for more than one person** (on the machine, or shared)
   goes nowhere else. Accepting a new key for it accepts it for the machine, so it
   takes the right to change SSH host keys;
 * a login **of one's own** asks its owner once per machine, address and key,
   also when the key is accepted: whoever edits the machine's address or accepts
   its keys decides nothing about somebody else's password;
-* a **typed** login asks when the key isn't accepted.
+* a **typed** login asks when the key isn't accepted, or when this person last
+  typed one for the machine at another address or to another key.
+
+Agreeing sends a kept login somewhere new, so it takes a fresh proof that it's
+them (:mod:`auth_api.prove`), for a login of one's own as well. Using one's own
+takes a proof too, once in a while (``DeploymentSettings.personal_login_ask``).
 """
 from __future__ import annotations
 
@@ -34,13 +40,14 @@ import asyncio
 import hmac
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import asyncssh
 from channels.db import database_sync_to_async
 from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
+from . import host_key_trust
 from .ssh_line import TOO_MUCH, Line
 
 log = logging.getLogger(__name__)
@@ -55,6 +62,9 @@ NO_KEY = ("Nobody has accepted this {noun}'s SSH host key yet, so a stored login
           "{who} can accept it. You can use a login of your own.")
 CHANGED = ("This {noun} showed another SSH host key than the one that was accepted. It may have been "
            "reinstalled, or something else is answering at its address. Nothing was sent to it.")
+MOVED = ("This {noun}'s SSH host key was accepted for another address or port, so a stored login "
+         "isn't sent to it here. {who} can accept it. You can use a login of your own.")
+PROVE = "Prove it's you to use this login."
 REFUSED = "The {noun} refused this login."
 
 
@@ -142,21 +152,14 @@ def shared_for(user, tenant, host) -> list:
     from auth_api import rbac
 
     from .credentials import CredentialResolver
-    from .models import SharedCredential
 
-    usable = SharedCredential.objects.filter(tenant=tenant, enabled=True, kind__in=SSH_KINDS)
-    if not user.is_superuser:
-        if not rbac.has_action(user, tenant, "sharedcredential", "use"):
-            return []
-        usable = rbac.restrict_queryset(usable, user, tenant, "sharedcredential", "use")
-        site = getattr(host, "site_id", None)
-        grants = rbac._granting_perms(user, tenant, "sharedcredential", "use")
-        if not any(not sites or site in sites
-                   for sites in ({s.pk for s in g.sites.all()} for g in grants)):
-            return []
-    ids = set(usable.values_list("pk", flat=True))
+    if not user.is_superuser and not rbac.has_action(user, tenant, "sharedcredential", "use"):
+        return []
+    # Asked per login, at this machine's site: a grant for one login everywhere
+    # and one for every login here make no grant for every login everywhere.
     return [row for row in CredentialResolver(tenant, kinds=SSH_KINDS).shared_for(host)
-            if row.pk in ids]
+            if rbac.can_act_at_site(user, tenant, "sharedcredential", "use", row,
+                                    getattr(host, "site_id", None))]
 
 
 def _pick(source, row, user, tenant, host_kind, host) -> Pick:
@@ -229,8 +232,9 @@ def _find(pick: Pick) -> Pick | None:
 class HostKeys:
     """What is known about a machine's keys, read before connecting."""
 
-    accepted: dict  # fingerprint -> asyncssh key
+    accepted: dict  # fingerprint -> asyncssh key, for this address and port
     seen: set  # fingerprints observed and accepted by nobody
+    elsewhere: set = field(default_factory=set)  # accepted, for another place
     trusted: object = None  # this person's TrustedHost row for this login
     may_accept: bool = False
 
@@ -252,11 +256,14 @@ def host_keys(pick: Pick, address: str) -> HostKeys:
 
     from .models import SSHHostKey, TrustedHost
 
-    accepted, seen = {}, set()
+    accepted, seen, elsewhere = {}, set(), set()
     for row in SSHHostKey.objects.filter(
-            tenant_id=pick.tenant_id, **_host_filter(pick.host_kind, pick.host_id)):
-        if not row.uploaded:
-            seen.add(row.fingerprint_sha256)
+            tenant_id=pick.tenant_id, **_host_filter(pick.host_kind, pick.host_id),
+    ).prefetch_related("acceptances"):
+        places = [(host_key_trust.bare(a.address), a.port) for a in row.acceptances.all()
+                  if not a.checks_only]
+        if (host_key_trust.bare(address), pick.port) not in places:
+            (elsewhere if places or row.uploaded else seen).add(row.fingerprint_sha256)
             continue
         try:
             accepted[row.fingerprint_sha256] = asyncssh.import_public_key(
@@ -271,7 +278,7 @@ def host_keys(pick: Pick, address: str) -> HostKeys:
             **_host_q(pick.host_kind, pick.host_id)).first()
     user = get_user_model().objects.get(pk=pick.user_id)
     tenant = Tenant.objects.get(pk=pick.tenant_id)
-    return HostKeys(accepted, seen, trusted,
+    return HostKeys(accepted, seen, elsewhere, trusted,
                     may_accept=rbac.has_action(user, tenant, "sshhostkey", "change"))
 
 
@@ -283,44 +290,70 @@ def _same(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+@dataclass
+class Proof:
+    """Whether the person proved it's them: just now, which agreeing to a
+    machine takes, and lately, which using a login of their own takes."""
+
+    fresh: bool = False
+    lately: bool = False
+
+
+def proof_of(session, user_id) -> Proof:
+    from auth_api import prove
+    from core.models import DeploymentSettings
+
+    return Proof(
+        fresh=prove.proved_within(session, user_id, prove.SECONDS),
+        lately=not DeploymentSettings.load().personal_login_ask
+        or prove.proved_within(session, user_id, prove.LATELY))
+
+
 def _verdict(pick: Pick, keys: HostKeys, address: str, fingerprint: str, key_type: str,
-             accept: str) -> tuple[Refused | None, str]:
+             accept: str, proof: Proof) -> tuple[Refused | None, str]:
     """``(refusal, what to remember)`` for the key a machine just showed:
     remember "", ``person`` or ``machine``. Pure, so it can be asked while the
     connection waits; the rights behind ``machine`` are asked again when it is
-    written."""
+    written. ``whole``: agreeing speaks for the machine, not for one person."""
     noun = pick.noun
     shown = {"fingerprint": fingerprint, "key_type": key_type, "address": address,
              "seen": fingerprint in keys.seen}
+    prove = Refused(PROVE, "proof_required")
     accepted = fingerprint in keys.accepted
     if keys.accepted and not accepted:
         return Refused(CHANGED.format(noun=noun), "hostkey_changed", **shown), ""
     agreed = bool(accept) and _same(accept, fingerprint)
     if pick.source in ("personal", "typed"):
-        if accepted and pick.source == "typed":
-            return None, ""
+        own = pick.source == "personal"
         t = keys.trusted
-        if t is not None and (t.address, t.port, t.fingerprint) == (
+        if t is not None and (host_key_trust.bare(t.address), t.port, t.fingerprint) == (
                 address, pick.port, fingerprint):
-            return None, ""
-        if agreed:
+            return (prove if own and not proof.lately else None), ""
+        if accepted and not own and t is None:
             return None, "person"
+        if agreed:
+            return (prove, "") if own and not proof.fresh else (None, "person")
         changed = ""
         if t is not None:
             changed = "key" if t.fingerprint != fingerprint else "address"
+        elif not accepted and keys.elsewhere:
+            changed = "address" if fingerprint in keys.elsewhere else "key"
         return Refused(
             f"Send your login to this {noun}?" if pick.source == "personal"
             else f"This {noun}'s SSH host key is new.",
             "hostkey_confirm", changed=changed, accepted=accepted, whole=False, **shown), ""
     if accepted:
         return None, ""
+    moved = fingerprint in keys.elsewhere
     if not keys.may_accept:
-        return Refused(NO_KEY, "hostkey_nobody", **shown), ""
+        return Refused(MOVED if moved else NO_KEY, "hostkey_nobody", **shown), ""
     if agreed:
-        return None, "machine"
+        return (None, "machine") if proof.fresh else (prove, "")
     return Refused(
-        f"Nobody has accepted this {noun}'s SSH host key yet.", "hostkey_confirm",
-        changed="key" if keys.seen and fingerprint not in keys.seen else "",
+        f"This {noun}'s SSH host key was accepted for another address or port." if moved
+        else f"Nobody has accepted this {noun}'s SSH host key yet.", "hostkey_confirm",
+        changed="address" if moved else "key" if keys.elsewhere or (
+            keys.seen and fingerprint not in keys.seen) else "",
         accepted=False, whole=True, **shown), ""
 
 
@@ -347,33 +380,15 @@ def _note_key(pick: Pick, line: str):
         **_host_filter(pick.host_kind, pick.host_id)).first()
 
 
-def _who_accepts(pick: Pick, row) -> str:
-    """Up to three people who may accept this key, among those the person may
-    know by name; a superuser when nobody was given the right."""
+def _who_accepts(pick: Pick) -> str:
+    """Who can accept it, among those the person may know by name."""
     from django.contrib.auth import get_user_model
 
-    from auth_api import rbac
-    from auth_api.people_api import member_q
-    from auth_api.people_scope import for_viewer, full_name
-    from core.models import Tenant
-    from planning.approval import holders
-
-    if row is None:
+    host = _host(pick)
+    if host is None:
         return ""
-    users = get_user_model().objects
-    tenant = Tenant.objects.get(pk=pick.tenant_id)
-    seen = for_viewer(users.get(pk=pick.user_id), tenant)
-    names = []
-    for people in (holders(tenant, "sshhostkey", "change"),
-                   users.filter(member_q(tenant), is_active=True, is_superuser=True)):
-        for user in sorted(people, key=lambda u: full_name(u).lower()):
-            if len(names) < 3 and seen.sees(user.pk) and rbac.can_act_on(
-                    user, tenant, "sshhostkey", "change", row):
-                names.append(full_name(user))
-        if names:
-            break
-    return names[0] if len(names) == 1 else (
-        f"{', '.join(names[:-1])} or {names[-1]}" if names else "")
+    viewer = get_user_model().objects.get(pk=pick.user_id)
+    return host_key_trust.Accepters(host.tenant, viewer).of(host)
 
 
 def _host(pick: Pick):
@@ -383,7 +398,7 @@ def _host(pick: Pick):
         pk=pick.host_id, tenant_id=pick.tenant_id).first()
 
 
-def _accept_for_machine(pick: Pick, line: str) -> None:
+def _accept_for_machine(pick: Pick, line: str, address: str) -> None:
     from django.contrib.auth import get_user_model
 
     from auth_api import rbac
@@ -397,7 +412,8 @@ def _accept_for_machine(pick: Pick, line: str) -> None:
         tenant = Tenant.objects.get(pk=pick.tenant_id)
         if row is None or not rbac.can_act_on(user, tenant, "sshhostkey", "change", row):
             raise Refused(NO_KEY, "hostkey_nobody")
-        accept_observed(row)
+        # For the place that was dialled, whatever the record says by now.
+        accept_observed(row, address=address, ports=[pick.port], by=user)
 
 
 def _acting(user_id):
@@ -467,7 +483,8 @@ def _secret_of(pick: Pick) -> dict:
 class _Client(asyncssh.SSHClient):
     """Says whether the machine is the right one, then gives the secret once."""
 
-    def __init__(self, pick, keys, address, accept, typed):
+    def __init__(self, pick, keys, address, accept, typed, proof):
+        self.proof = proof
         self.pick, self.keys, self.address = pick, keys, address
         self.accept, self._typed = accept, typed
         self.refusal: Refused | None = None
@@ -485,7 +502,7 @@ class _Client(asyncssh.SSHClient):
         self.fingerprint = key.get_fingerprint()
         self.refusal, self.remember = _verdict(
             self.pick, self.keys, self.address, self.fingerprint,
-            key.get_algorithm(), self.accept)
+            key.get_algorithm(), self.accept, self.proof)
         return self.refusal is None
 
     def validate_host_ca_key(self, host, addr, port, key) -> bool:
@@ -499,7 +516,7 @@ class _Client(asyncssh.SSHClient):
         self._given = True
         try:
             if self.remember == "machine":
-                await _apart(_accept_for_machine, self.pick, self.line)
+                await _apart(_accept_for_machine, self.pick, self.line, self.address)
             if self.pick.source == "typed":
                 typed, self._typed = self._typed, None
                 return {"password": typed or ""}
@@ -530,11 +547,12 @@ class _Client(asyncssh.SSHClient):
             return None
 
 
-async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | None = None):
+async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | None = None,
+                   proof: Proof | None = None):
     """A signed-in connection to ``address``, or :class:`Refused`. ``accept`` is
     the fingerprint the person agreed to; ``typed`` a password not kept."""
     keys = await database_sync_to_async(host_keys)(pick, address)
-    client = _Client(pick, keys, address, accept, typed)
+    client = _Client(pick, keys, address, accept, typed, proof or Proof())
     options = {
         # Every key is asked of the client: an empty list trusts none.
         "known_hosts": ([], [], []), "client_factory": lambda: client,
@@ -565,10 +583,10 @@ async def open_ssh(pick: Pick, address: str, *, accept: str = "", typed: str | N
     finally:
         client._typed = None
         if client.line:
-            row = await _quietly(_note_key, pick, client.line)
+            await _quietly(_note_key, pick, client.line)
             if client.refusal is not None and client.refusal.code == "hostkey_nobody":
-                who = await _quietly(_who_accepts, pick, row)
-                client.refusal.message = NO_KEY.format(
+                who = await _quietly(_who_accepts, pick)
+                client.refusal.message = client.refusal.message.format(
                     noun=pick.noun, who=who or "Somebody who may change SSH host keys")
     await _quietly(_opened, pick, address, client)
     return conn
@@ -623,14 +641,20 @@ def _opened(pick: Pick, address: str, client: _Client) -> None:
 def offer(user, tenant, host_kind: str, host) -> dict:
     """The logins to pick from on ``host``, and the obvious one: the last one
     used here, else one's own that is offered first here, else the only one."""
+    from auth_api import rbac
+
     from .models import LoginChoice
 
+    # Connecting with a login takes its name; its user name is for who may see it.
+    slugs = {"device": "devicecredential", "shared": "sharedcredential"}
     rows = available(user, tenant, host_kind, host)
     out = []
     for pick, row in rows:
+        named = pick.source == "personal" or rbac.can_act_on(
+            user, tenant, slugs[pick.source], "view", row)
         out.append({
             "choice": pick.choice, "source": pick.source, "name": pick.name,
-            "username": pick.username, "kind": pick.kind, "port": pick.port,
+            "username": pick.username if named else "", "kind": pick.kind, "port": pick.port,
             "problem": problem_with(pick.source, row)})
     usable = [o["choice"] for o in out if not o["problem"]]
     last = LoginChoice.objects.filter(

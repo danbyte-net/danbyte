@@ -34,6 +34,9 @@ from monitoring.models import (
     SSHHostKey,
 )
 
+from auth_api.proof_testing import proved
+from monitoring import host_key_trust
+
 from . import packages, runner, scope
 from .models import (
     DiscoverySettings,
@@ -96,9 +99,9 @@ class Base(TestCase):
                 secret_managed=False, secret_provider="local", secret_path=f"x/{name}",
                 **{field: h})
         if key:
-            SSHHostKey.objects.create(tenant=tenant, key_type="ssh-ed25519", public_key=KEY,
-                                      fingerprint_sha256=f"SHA256:{name}", uploaded=True,
-                                      **{field: h})
+            host_key_trust.accept(SSHHostKey.objects.create(
+                tenant=tenant, key_type="ssh-ed25519", public_key=KEY,
+                fingerprint_sha256=f"SHA256:{name}", uploaded=True, **{field: h}))
         return h
 
     def profile(self, tenant=None, **kw):
@@ -216,6 +219,11 @@ class ScopeTests(Base):
                                         secret_managed=False)
         p = self.profile()
         p.sites.add(self.site)
+        # Accepted for port 22 only: the key login stays home.
+        (t,) = scope.resolve(p)
+        self.assertEqual(t.credential.kind, "ssh_password")
+        self.assertIn(scope.MOVED, [s["reason"] for s in t.extra["skipped"]])
+        host_key_trust.accept(SSHHostKey.objects.get(device=h))
         (t,) = scope.resolve(p)
         self.assertEqual(t.credential.kind, "ssh_key")
         self.assertIn(f"[10.0.0.1]:2222 ssh-ed25519 {KEY}\n".encode(), t.known_hosts)
@@ -485,6 +493,7 @@ class RunnerTests(Base):
 class ApiBase(APITestCase, Base):
     def login(self, user, tenant=None):
         self.client.force_login(user)
+        proved(self.client)
         s = self.client.session
         s["current_tenant_id"] = str((tenant or self.tenant).pk)
         s.save()
@@ -563,6 +572,11 @@ class ProfileApiTests(ApiBase):
         self.member("editor", {"inventoryprofile": ["view", "change", "delete"]})
         self.assertEqual(self.client.get(f"{self.URL}{mine.pk}/").json()["permissions"],
                          {"change": True, "delete": True})
+        # Starting its schedule is running it.
+        r = self.client.post(f"{self.URL}bulk-update/",
+                             {"ids": ids, "fields": {"enabled": True}}, format="json")
+        self.assertEqual(r.status_code, 403, r.content)
+        self.member("planner", {"inventoryprofile": ["view", "change", "delete", "scan"]})
         r = self.client.post(f"{self.URL}bulk-update/",
                              {"ids": ids, "fields": {"enabled": True}}, format="json")
         self.assertEqual(r.status_code, 200, r.content)

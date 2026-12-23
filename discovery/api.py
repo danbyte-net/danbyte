@@ -40,6 +40,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.bulk_delete import bulk_ids
 from api.bulk_edit import BulkEditMixin, BulkEditSpec
 from api.models import (
     VRF,
@@ -58,8 +59,10 @@ from api.viewsets import StandardPagination, TenantScopedViewSet
 from auth_api import rbac
 from auth_api.people_scope import current as people_now
 from auth_api.permissions import can_manage_admin, can_manage_deployment
+from auth_api.prove import require_reader
 from danbyte_checks import nmap as danbyte_nmap
 from danbyte_checks import service_scan
+from monitoring.host_key_trust import Accepters
 from monitoring.models import MonitoringEngine, MonitoringPolicy, SharedCredential
 from monitoring.policy_scopes import BY_VALUE as POLICY_SCOPES
 
@@ -105,6 +108,16 @@ def _ref(obj, label="name") -> dict | None:
     if obj is None:
         return None
     return {"id": str(obj.pk), "name": str(getattr(obj, label))}
+
+
+def _who_can_accept(accepters, h) -> str:
+    """Names, for a host whose login stayed home for want of an accepted key;
+    as whoever reads the result may see them, and as things are now."""
+    host = h.device or h.virtual_machine
+    if host is None or not (h.status == "host_key_refused" or any(
+            "SSH host key" in str(a.get("reason") or "") for a in h.attempts or [])):
+        return ""
+    return accepters.of(host)
 
 
 def _paginate(request, qs, rows):
@@ -680,7 +693,25 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             qs = qs.filter(q).distinct() if q is not None else qs.none()
         return qs.order_by("name", "pk")
 
-    def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True):
+    def _may_scan(self, profile) -> bool:
+        user = self.request.user
+        return user.is_superuser or rbac.can_act_on(
+            user, profile.tenant, "inventoryprofile", "scan", profile)
+
+    @staticmethod
+    def _on_schedule(profile) -> bool:
+        return bool(profile.enabled and profile.interval_hours and profile.authorised)
+
+    def _ask_to_start(self, profile, was_on: bool, signed: bool) -> None:
+        """A schedule runs with nobody's rights but its own, so what sets one
+        going takes what pressing Run now takes: ``scan``."""
+        if (signed or (self._on_schedule(profile) and not was_on)) \
+                and not self._may_scan(profile):
+            raise PermissionDenied(
+                "scan on the profile required to authorise it or to start its schedule.")
+
+    def _stamp(self, profile, data, before_scope, before_nmap=None, followed=True,
+               was_on=False):
         """The authorisation rule (see the class doc)."""
         user = self.request.user
         given = "authorisation" in data
@@ -701,6 +732,17 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             fields = ["authorised_by", "authorised_by_name", "authorised_at"]
         if fields:
             profile.save(update_fields=fields)
+        self._ask_to_start(profile, was_on, signed=bool(given and text))
+
+    @action(detail=False, methods=["post"], url_path="bulk-update")
+    def bulk_update(self, request):
+        ids = bulk_ids(request)
+        fields = request.data.get("fields")
+        if isinstance(fields, dict) and fields.get("enabled") is True:
+            for profile in self.get_queryset().filter(pk__in=ids, enabled=False):
+                was, profile.enabled = self._on_schedule(profile), True
+                self._ask_to_start(profile, was, signed=False)
+        return super().bulk_update(request)
 
     def perform_create(self, serializer):
         try:
@@ -714,10 +756,12 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
         before = _scope_ids(serializer.instance)
         nmap = (serializer.instance.nmap_version_intensity, serializer.instance.nmap_timing)
         followed = serializer.instance.follow_neighbours
+        was_on = self._on_schedule(serializer.instance)
         try:
             with transaction.atomic():
                 super().perform_update(serializer)
-                self._stamp(serializer.instance, self.request.data, before, nmap, followed)
+                self._stamp(serializer.instance, self.request.data, before, nmap, followed,
+                            was_on)
         except IntegrityError:
             raise ValidationError({"name": "A profile with this name exists."}) from None
 
@@ -748,6 +792,8 @@ class InventoryProfileViewSet(BulkEditMixin, TenantScopedViewSet):
             if not request.user.is_superuser and not rbac.has_action(
                     request.user, tenant, "sshhostkey", "change"):
                 raise PermissionDenied("sshhostkey.change required to accept host keys.")
+            # It says yes to every new host at once, and logs in to each.
+            require_reader(request)
         try:
             r = runner.start(profile, user=request.user, accept_new_host_keys=first_use)
         except runner.RunRefused as exc:
@@ -1015,6 +1061,8 @@ class InventoryRunViewSet(viewsets.ViewSet):
         if status:
             qs = qs.filter(status__in=[s for s in status.split(",") if s])
 
+        who = Accepters(r.tenant, request.user)
+
         def rows(page):
             return [{
                 "id": str(h.pk),
@@ -1023,7 +1071,8 @@ class InventoryRunViewSet(viewsets.ViewSet):
                 "address": h.address, "status": h.status, "transport": h.transport,
                 "credential_source": h.credential_source, "key_first_use": h.key_first_use,
                 "attempts": h.attempts or [],
-                "message": h.message, "packages": h.packages, "added": h.added,
+                "message": h.message, "can_accept_key": _who_can_accept(who, h),
+                "packages": h.packages, "added": h.added,
                 "removed": h.removed, "updated": h.updated, "finished_at": h.finished_at,
                 "ip_address": str(h.ip_address_id) if h.ip_address_id else None,
                 "services": h.services, "connects": h.connects, "engine": h.engine,
@@ -1144,10 +1193,11 @@ ACCEPT_MAX = 500
 
 
 def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
-    """Observed host keys not yet accepted, on the given hosts, that the
-    caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
+    """Observed host keys not yet accepted for where their host is reached now,
+    on the given hosts, that the caller may view (``sshhostkey`` view, site scope included). ``mismatch``:
     the host already has an accepted key of the same type - this one
     differs, so it is never bulk-accepted."""
+    from monitoring.host_key_trust import Reach, address_of, bare
     from monitoring.models import SSHHostKey
 
     user = request.user
@@ -1155,7 +1205,9 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
         raise PermissionDenied("sshhostkey.view required.")
     host_q = Q(device_id__in=dev_ids) | Q(virtual_machine_id__in=vm_ids)
     keys = SSHHostKey.objects.filter(tenant=tenant).filter(host_q).filter(
-        _visible_hosts_q(request, tenant)).select_related("device", "virtual_machine")
+        _visible_hosts_q(request, tenant)).select_related(
+        "device__primary_ip", "device__oob_ip", "virtual_machine__primary_ip",
+    ).prefetch_related("acceptances")
     if not user.is_superuser:
         keys = rbac.restrict_queryset(keys, user, tenant, "sshhostkey", "view")
         changeable = set(rbac.restrict_queryset(
@@ -1170,16 +1222,22 @@ def pending_host_keys(request, tenant, dev_ids, vm_ids) -> list[dict]:
     accepted |= set(SSHHostKey.objects.filter(tenant=tenant, uploaded=True).filter(
         host_q).values_list("device_id", "virtual_machine_id", "key_type"))
     out = []
+    reach = Reach(tenant)
     for k in keys:
-        if k.uploaded or not k.observed:
+        # One accepted for another address or port waits for a person again.
+        moved = k.uploaded and not reach.counts_here(k)
+        if (k.uploaded and not moved) or not (k.observed or moved):
             continue
-        mismatch = (k.device_id, k.virtual_machine_id, k.key_type) in accepted
         host = k.device or k.virtual_machine
-        ip = getattr(host, "primary_ip", None)
+        if moved and not address_of(host):
+            continue
+        mismatch = not moved and (k.device_id, k.virtual_machine_id, k.key_type) in accepted
         out.append({
             "id": str(k.pk),
             "device": _ref(k.device), "virtual_machine": _ref(k.virtual_machine),
-            "address": str(ip.ip_address).split("/")[0] if ip is not None else "",
+            "address": address_of(host),
+            "accepted_for": sorted({bare(p.address) for p in k.acceptances.all()
+                                    if not p.checks_only}) if moved else [],
             "key_type": k.key_type, "fingerprint": k.fingerprint_sha256,
             "first_seen": k.first_seen, "last_seen": k.last_seen,
             "mismatch": mismatch,
@@ -1202,6 +1260,7 @@ def discovery_accept_host_keys(request):
     accepted key of the same type on its host is refused, never accepted in
     bulk; ids of another tenant or out of the caller's scope count as not
     found. Each acceptance is change-logged."""
+    from monitoring.host_key_trust import guard
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import accept_observed
 
@@ -1221,10 +1280,16 @@ def discovery_accept_host_keys(request):
             raise PermissionDenied("sshhostkey.change required.")
         qs = rbac.restrict_queryset(qs, user, tenant, "sshhostkey", "change")
     seen = qs.count()
+    if seen:
+        guard(request, [k.device or k.virtual_machine
+                        for k in qs.select_related("device", "virtual_machine")])
     accepted, refused = [], []
     with transaction.atomic():
         for k in qs.select_for_update(of=("self",)):
             if k.uploaded:
+                # For the address its host has now.
+                accept_observed(k, by=user)
+                accepted.append(str(k.pk))
                 continue
             if SSHHostKey.objects.filter(
                     tenant=tenant, device_id=k.device_id, virtual_machine_id=k.virtual_machine_id,
@@ -1232,7 +1297,7 @@ def discovery_accept_host_keys(request):
                 refused.append({"id": str(k.pk),
                                 "reason": "Differs from the host's accepted key."})
                 continue
-            accept_observed(k)
+            accept_observed(k, by=user)
             accepted.append(str(k.pk))
     return Response({"accepted": accepted, "refused": refused,
                      "not_found": len(set(ids)) - seen})

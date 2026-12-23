@@ -19,7 +19,7 @@ from audit.models import ChangeLogEntry
 from auth_api.models import ApiToken, ObjectPermission, generate_api_key, hash_api_key
 
 from . import personal_logins as own
-from . import ssh_sessions, terminal_login
+from . import host_key_trust, ssh_sessions, terminal_login
 from .models import (
     DeviceCredential,
     LoginChoice,
@@ -103,6 +103,23 @@ class _Logins(_Sessions):
         self.cred.store_managed_secret({"password": MARK})
         self.cred.secret_managed = True
         self.cred.save()
+        # Everybody here proved it's them; tests about that take it away.
+        self.proof(ago=0)
+
+    def proof(self, ago=None, key=None, user=None):
+        """The session's proof as it was ``ago`` seconds ago, or none."""
+        import time
+        from importlib import import_module
+
+        from django.conf import settings
+
+        from auth_api import prove
+
+        session = import_module(settings.SESSION_ENGINE).SessionStore(key or self.key)
+        session.pop(prove.KEY, None)
+        if ago is not None:
+            session[prove.KEY] = {"user": (user or self.ann).pk, "at": time.time() - ago}
+        session.save()
 
     def run_(self, scene, machine=None, accept=True):
         """``scene(machine)`` with the machine up and every login on its port."""
@@ -135,10 +152,13 @@ class _Logins(_Sessions):
         connection.close()
 
     def host_key(self, m, uploaded=True, device=None):
-        return SSHHostKey.objects.create(
+        row = SSHHostKey.objects.create(
             tenant=self.tenant, device=device or self.device, key_type=m.key_type,
             public_key=m.key, fingerprint_sha256=m.fingerprint, observed=True,
             uploaded=uploaded)
+        if uploaded:
+            host_key_trust.accept(row)
+        return row
 
     def personal(self, user=None, **over):
         login = PersonalLogin.objects.create(**{
@@ -204,9 +224,9 @@ class HostKeyTests(_Logins):
         from django.db import connection
 
         line = real.host_key.export_public_key().decode().split()
-        SSHHostKey.objects.create(
+        host_key_trust.accept(SSHHostKey.objects.create(
             tenant=self.tenant, device=self.device, key_type=line[0], public_key=line[1],
-            fingerprint_sha256=real.host_key.get_fingerprint(), uploaded=True)
+            fingerprint_sha256=real.host_key.get_fingerprint(), uploaded=True))
         connection.close()
 
     def test_a_kept_login_goes_nowhere_nobody_vouched_for(self):

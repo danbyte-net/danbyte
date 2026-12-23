@@ -290,6 +290,24 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
     sites."""
 
     origin = serializers.CharField(read_only=True)
+    #: Accepted for where the machine is reached now; a kept login goes only
+    #: there. ``accepted_for`` lists every place.
+    accepted_here = serializers.SerializerMethodField()
+    accepted_for = serializers.SerializerMethodField()
+
+    def get_accepted_here(self, obj) -> bool:
+        from .host_key_trust import Reach
+
+        reach = self.context.setdefault("reach", {})
+        if obj.tenant_id not in reach:
+            reach[obj.tenant_id] = Reach(obj.tenant)
+        return reach[obj.tenant_id].counts_here(obj)
+
+    def get_accepted_for(self, obj) -> list[str]:
+        return sorted({
+            str(a.address) if a.port == 22 else f"{a.address} port {a.port}"
+            for a in obj.acceptances.all() if not a.checks_only})
+
     device_name = serializers.CharField(
         source="device.name", read_only=True, default=None
     )
@@ -307,8 +325,8 @@ class SSHHostKeySerializer(serializers.ModelSerializer):
             "id", "device", "device_name", "virtual_machine",
             "virtual_machine_name", "key_type", "public_key",
             "fingerprint_sha256", "comment", "bits", "origin", "observed",
-            "uploaded", "first_seen", "last_seen", "created_at", "updated_at",
-            "public_key_line",
+            "uploaded", "accepted_here", "accepted_for", "first_seen", "last_seen",
+            "created_at", "updated_at", "public_key_line",
         ]
         # Every fact is derived from the pasted key or the collector; the client
         # only supplies device (or virtual_machine) + public_key_line.

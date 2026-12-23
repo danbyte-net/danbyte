@@ -77,7 +77,7 @@ SETTINGS = frozenset({
     "routine_log_retention_days",
     # Who may keep a login, and what reads a stored secret.
     "tokens_may_read_secrets", "personal_logins", "personal_login_max_age_days",
-    "personal_login_show_own",
+    "personal_login_show_own", "personal_login_ask",
     # Who gets a shell from the browser, and for how long it lives.
     "ssh_terminal_enabled", "ssh_terminal_per_person", "ssh_terminal_total",
     "ssh_terminal_idle_minutes", "ssh_terminal_max_minutes", "ssh_terminal_keep_minutes",

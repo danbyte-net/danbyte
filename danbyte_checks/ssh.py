@@ -8,13 +8,15 @@ is ``degraded`` (it's up, the check just can't log in) - surfaced so a rotated
 password doesn't read as an outage.
 
 Credentials come from ``secret_params`` (encrypted at rest): ``username`` +
-``password`` and/or ``private_key`` (PEM string). Host keys are not verified -
-this is reachability monitoring, not a secure channel - which we note explicitly
-rather than silently trusting.
+``password`` and/or ``private_key`` (PEM string). ``params["host_keys"]`` (lines of
+key type and key) are the only host keys they are sent to. A host that shows
+another one, or a check without any, gets no login: ``degraded``, and says why. A
+check with no credentials verifies nothing, as it has nothing to lose.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 
@@ -47,6 +49,32 @@ def _capture_host_key(conn) -> dict | None:
         return None
 
 
+NOBODY = "Not signed in: nobody accepted this SSH host key for this address."
+ANOTHER = "Not signed in: this isn't the SSH host key that was accepted for this address."
+
+
+class _OnlyTo(asyncssh.SSHClient):
+    """Goes on to sign in only with a host whose key is one of ``lines``."""
+
+    def __init__(self, lines):
+        self.lines = {" ".join(str(x).split()[:2]) for x in lines}
+        self.algorithms: list[str] = []
+        for line in sorted(self.lines):
+            with contextlib.suppress(asyncssh.KeyImportError, ValueError):
+                self.algorithms += [
+                    a.decode() for a in asyncssh.import_public_key(line).sig_algorithms]
+        self.shown: dict | None = None
+
+    def validate_host_public_key(self, host, addr, port, key) -> bool:
+        blob = base64.b64encode(key.public_data).decode("ascii")
+        self.shown = {"key_type": key.get_algorithm(), "public_key": blob,
+                      "fingerprint": key.get_fingerprint()}
+        return f"{key.get_algorithm()} {blob}" in self.lines
+
+    def validate_host_ca_key(self, host, addr, port, key) -> bool:
+        return False
+
+
 @register
 class SshChecker:
     kind = "ssh"
@@ -71,11 +99,22 @@ class SshChecker:
         command = params.get("command")
         timeout_s = max(timeout_ms / 1000, 0.2)
         started = time.monotonic()
+        # Danbyte 0.22 and later say which keys, and give no password without.
+        trusted = params.get("host_keys")
+        client = _OnlyTo(trusted or []) if trusted is not None else None
+        nobody = trusted is not None and not (password or client_key)
 
         conn_kwargs = {
             "port": port,
-            "known_hosts": None,  # reachability check, not a trusted channel
+            "known_hosts": None if client is None else ([], [], []),
+            "compression_algs": None,
         }
+        if client is not None:
+            # Only the login it was given, and the accepted keys asked for first.
+            conn_kwargs |= {"client_factory": lambda: client, "agent_path": None,
+                            "client_keys": None}
+            if client.algorithms:
+                conn_kwargs["server_host_key_algs"] = "^" + ",".join(client.algorithms)
         # asyncssh rejects username=None; omit it to fall back to the local
         # user for a connect-only reachability probe.
         if username:
@@ -116,6 +155,12 @@ class SshChecker:
                         if not ok:
                             detail["output_mismatch"] = out_re
                     return CheckOutcome("up" if ok else "degraded", latency, detail)
+        except asyncssh.HostKeyNotVerifiable as e:
+            if client is None or client.shown is None:
+                return CheckOutcome("down", None, {"port": port, "error": str(e)})
+            return CheckOutcome("degraded", None, {
+                "port": port, "auth": False, "host_key": client.shown,
+                "error": NOBODY if nobody else ANOTHER})
         except asyncssh.PermissionDenied as e:
             # Reachable but auth rejected → degraded, not down.
             return CheckOutcome(

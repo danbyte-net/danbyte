@@ -3358,6 +3358,31 @@ class SSHHostKey(TimestampedModel):
         return super().save(*args, **kwargs)
 
 
+class HostKeyAcceptance(models.Model):
+    """One place an :class:`SSHHostKey` was accepted for: the address and port
+    the machine was reached at then. A kept login goes nowhere else
+    (:mod:`monitoring.host_key_trust`)."""
+
+    key = models.ForeignKey(SSHHostKey, on_delete=models.CASCADE, related_name="acceptances")
+    address = models.GenericIPAddressField()
+    port = models.PositiveIntegerField(default=22)
+    #: Taken over from before 0.22 for SSH checks that were signing in with it;
+    #: nobody accepted it for the logins of the machine.
+    checks_only = models.BooleanField(default=False)
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    accepted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["key", "address", "port"],
+                                    name="uniq_host_key_acceptance"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.address} port {self.port}"
+
+
 class DeviceCredential(TimestampedModel):
     """A named login for a device that points at an **externally-authored**
     secret - Danbyte stores only a *reference*, never the secret value.

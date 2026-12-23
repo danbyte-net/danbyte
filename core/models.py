@@ -768,6 +768,12 @@ class DeploymentSettings(TimestampedModel):
         "it's them. Off: it can only be replaced.",
     )
 
+    personal_login_ask = models.BooleanField(
+        default=True, db_default=True,
+        help_text="Using a personal login asks a person to prove it's them, once every "
+        "12 hours in a browser session.",
+    )
+
     # ─── built-in discovery (#451) ─────────────────────────────────────────
     # The deployment switch while DANBYTE_DISCOVERY_ENABLED is unset; the
     # environment wins when it is set (discovery.gate). Off by default; each

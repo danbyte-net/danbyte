@@ -286,22 +286,63 @@ def _before_profile(sender, instance, raw=False, **kwargs) -> None:
 
 #: Who answers "is this Ada?" for the accounts of a directory or a provider.
 #: Pointed elsewhere, whoever did it could sign in as any of them.
-_DIRECTORY = ("ldap_server_uri", "ldap_ignore_cert", "ldap_user_search_base",
+_DIRECTORY = ("ldap_server_uri", "ldap_start_tls", "ldap_ignore_cert", "ldap_user_search_base",
               "ldap_user_search_filter")
 _PROVIDER = ("protocol", "oidc_issuer", "oidc_client_id", "saml_idp_entity_id",
              "saml_idp_sso_url", "saml_idp_x509", "saml_idp_metadata_url")
+
+
+def _moves(old: dict, new: dict) -> bool:
+    """Whether somebody else could answer for the accounts after this: another
+    address or search, or a line anybody on the way can speak on. Only stricter
+    moves nothing."""
+    for field, before in old.items():
+        after = new[field]
+        if field == "ldap_start_tls":
+            # ldaps has encryption of its own and never asks for it.
+            plain = not str(new["ldap_server_uri"] or "").lower().startswith("ldaps:")
+            if before and not after and plain:
+                return True
+        elif field == "ldap_ignore_cert":
+            if after and not before:
+                return True
+        elif before != after:
+            return True
+    return False
+
+
+def _locked_by(accounts: dict):
+    """Whose logins such a change locks."""
+    from django.contrib.auth import get_user_model
+
+    owners = PersonalLogin.objects.filter(locked_at=None).values("owner_id")
+    return get_user_model().objects.filter(pk__in=owners, **accounts)
+
+
+def _sources() -> dict:
+    from auth_api.models import IdentityProvider
+    from core.models import DeploymentSettings, TenantSettings
+
+    return {"deployment": (DeploymentSettings, _DIRECTORY, _directory_accounts),
+            "tenant": (TenantSettings, _DIRECTORY, _directory_accounts),
+            "provider": (IdentityProvider, _PROVIDER, _provider_accounts)}
+
+
+def people_locked_by(source: str, instance, given: dict) -> int:
+    """How many people's logins saving ``given`` on ``instance`` would lock."""
+    _model, fields, accounts = _sources()[source]
+    old = {f: getattr(instance, f) for f in fields}
+    new = {f: given.get(f, old[f]) for f in fields}
+    return _locked_by(accounts(instance)).count() if _moves(old, new) else 0
 
 
 def _before_source(sender, instance, fields, accounts, raw=False, **kwargs) -> None:
     if raw or instance._state.adding:
         return
     old = sender.objects.filter(pk=instance.pk).values(*fields).first()
-    if not old or all(old[f] == getattr(instance, f) for f in fields):
+    if not old or not _moves(old, {f: getattr(instance, f) for f in fields}):
         return
-    from django.contrib.auth import get_user_model
-
-    owners = PersonalLogin.objects.filter(locked_at=None).values("owner_id")
-    for user in get_user_model().objects.filter(pk__in=owners, **accounts(instance)):
+    for user in _locked_by(accounts(instance)):
         lock_all(user, "Where the account signs in was changed")
 
 

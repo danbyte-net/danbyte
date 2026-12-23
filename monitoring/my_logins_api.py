@@ -8,6 +8,8 @@ somebody else's id answers exactly as an id nobody has.
 """
 from __future__ import annotations
 
+import uuid
+
 from django.db import IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
@@ -32,6 +34,14 @@ from .secret_store import secret_store_enabled
 DEFAULTS = (("default_site_ids", "default_sites", "site"),
             ("default_role_ids", "default_roles", "devicerole"),
             ("default_tag_ids", "default_tags", "tag"))
+
+
+def is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _viewable(model, user, tenant, slug):
@@ -293,6 +303,44 @@ class TerminalLogins(_Own):
 
 
 # ─── for administrators ──────────────────────────────────────────────────────
+
+
+class WouldLock(APIView):
+    """Before a directory or identity provider is saved: whose logins that
+    would lock (``personal_logins.connect``). A number, no names."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(tags=["auth"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary="How many people's own logins a change of where they sign in locks")
+    def post(self, request):
+        """``{source, id?, values}``: ``source`` is ``deployment`` or ``tenant``
+        for a directory's settings, ``provider`` for an identity provider with
+        its ``id``. ``values`` are the ones about to be saved. Saves nothing."""
+        from api.views import _get_active_tenant
+        from auth_api.models import IdentityProvider
+        from auth_api.permissions import can_manage_admin, can_manage_deployment
+        from core.models import DeploymentSettings, TenantSettings
+
+        data = request.data if isinstance(request.data, dict) else {}
+        source, values = data.get("source"), data.get("values")
+        if source not in ("deployment", "tenant", "provider") or not isinstance(values, dict):
+            raise ValidationError({"source": "Say what would be saved."})
+        if source == "tenant":
+            tenant = _get_active_tenant(request)
+            if tenant is None or not can_manage_admin(request.user, tenant):
+                raise PermissionDenied("Only an administrator sees this.")
+            row = TenantSettings.for_tenant(tenant)
+        elif not can_manage_deployment(request.user):
+            raise PermissionDenied("Only an administrator sees this.")
+        elif source == "deployment":
+            row = DeploymentSettings.load()
+        else:
+            pk = str(data.get("id") or "")
+            row = IdentityProvider.objects.filter(pk=pk).first() if is_uuid(pk) else None
+            if row is None:
+                raise NotFound()
+        return Response({"people": own.people_locked_by(source, row, values)})
 
 
 class _Person(APIView):

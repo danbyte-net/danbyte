@@ -81,6 +81,9 @@ class ResolvedCheck:
     source: str  # "direct" | "inherited" | "policy"
     prefix: "Prefix | None" = None  # origin prefix for inherited checks
     _overrides: dict = field(default_factory=dict, repr=False)
+    #: For an SSH check that signs in: the host keys it may sign in to
+    #: (``host_key_trust.for_check``). ``None``: nobody asked, so it doesn't.
+    host_keys: list | None = field(default=None, repr=False)
 
     @property
     def kind(self) -> str:
@@ -133,7 +136,24 @@ class ResolvedCheck:
         return merged
 
     @property
+    def signs_in(self) -> bool:
+        from .host_key_trust import signs_in
+
+        return self.kind == "ssh" and signs_in(self.template.secret_params)
+
+    @property
+    def run_params(self) -> dict:
+        """``params`` with, for an SSH check that signs in, the host keys it may
+        sign in to."""
+        return {**self.params, "host_keys": self.host_keys or []} if self.signs_in \
+            else self.params
+
+    @property
     def secret_params(self) -> dict:
+        """Without the password of an SSH check whose host key nobody accepted:
+        what isn't handed out can't be sent."""
+        if self.signs_in and not self.host_keys:
+            return {}
         return self.template.secret_params or {}
 
 

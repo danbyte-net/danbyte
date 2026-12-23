@@ -127,13 +127,17 @@ def effective_interval(state: CheckState, cfg: dict | None = None) -> int | None
 
 
 def _resolved_from_state(state: CheckState) -> ResolvedCheck:
-    return ResolvedCheck(
+    from .host_key_trust import for_check
+
+    rc = ResolvedCheck(
         template=state.template,
         assignment=state.assignment,
         source="direct" if state.assignment and state.assignment.ip_address_id else "inherited",
         prefix=None,
         _overrides=(state.assignment.overrides if state.assignment else {}) or {},
     )
+    for_check(rc, state.target_ip)
+    return rc
 
 
 # ─── ICMP fast path ───────────────────────────────────────────────────────
@@ -212,22 +216,23 @@ def run_generic(state_ids: list[str]) -> dict:
     _mark_skipped(skipped, settings_map)
 
     if runnable:
-        outcomes = asyncio.run(_run_generic_batch(runnable))
+        # Resolved first: an SSH check asks the database for its host keys.
+        outcomes = asyncio.run(_run_generic_batch(
+            [(_resolved_from_state(s), s.target_ip.ip_address) for s in runnable]))
         _finalise(runnable, outcomes, settings_map)
     return {"checked": len(runnable), "skipped": len(skipped)}
 
 
-async def _run_generic_batch(states: list[CheckState]) -> list[CheckOutcome]:
+async def _run_generic_batch(checks: list[tuple[ResolvedCheck, str]]) -> list[CheckOutcome]:
     sem = asyncio.Semaphore(_concurrency())
 
-    async def _one(state: CheckState) -> CheckOutcome:
+    async def _one(rc: ResolvedCheck, address: str) -> CheckOutcome:
         async with sem:
-            rc = _resolved_from_state(state)
             if get_checker(rc.kind) is None:
                 return CheckOutcome.unknown(f"no checker for kind '{rc.kind}'")
-            return await run_resolved(rc, state.target_ip.ip_address)
+            return await run_resolved(rc, address)
 
-    return await asyncio.gather(*(_one(s) for s in states))
+    return await asyncio.gather(*(_one(rc, address) for rc, address in checks))
 
 
 # ─── skip handling ────────────────────────────────────────────────────────
