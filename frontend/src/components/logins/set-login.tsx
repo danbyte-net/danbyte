@@ -23,7 +23,7 @@ import {
 
 type Kind = ConnectHost["kind"]
 
-const URL = "/api/monitoring/shared-credentials/"
+export const SHARED_LOGINS_URL = "/api/monitoring/shared-credentials/"
 const FIELD: Record<Kind, string> = {
   device: "device_ids",
   virtualmachine: "virtual_machine_ids",
@@ -37,7 +37,7 @@ export function sharedLoginMoved(qc: QueryClient) {
 
 /** *Stop using here*, for a login that was set on the host by hand. */
 export async function stopUsing(kind: Kind, hostId: string, loginId: string) {
-  return api<{ changed: number }>(`${URL}${loginId}/hosts/`, {
+  return api<{ changed: number }>(`${SHARED_LOGINS_URL}${loginId}/hosts/`, {
     method: "POST",
     body: JSON.stringify({ [FIELD[kind]]: [hostId], remove: true }),
   })
@@ -107,12 +107,12 @@ export function SetLoginDialog({
   const [picked, setPicked] = useState<string | null>(null)
   const q = useQuery({
     queryKey: ["shared-credentials", "enabled"],
-    queryFn: () => apiAll<SharedCredential>(`${URL}?enabled=1`),
+    queryFn: () => apiAll<SharedCredential>(`${SHARED_LOGINS_URL}?enabled=1`),
   })
   const save = useMutation({
     mutationFn: () =>
       proven(() =>
-        api<{ changed: number }>(`${URL}${picked}/hosts/`, {
+        api<{ changed: number }>(`${SHARED_LOGINS_URL}${picked}/hosts/`, {
           method: "POST",
           body: JSON.stringify({ [FIELD[kind]]: ids }),
         })

@@ -110,6 +110,7 @@ export const OBJECT_DETAIL_ROUTES: Record<string, string> = {
   "integrations.virtualizationsource": "/virtualization-sources/$id",
   "integrations.windowsserverconnection": "/windows-servers/$id",
   "monitoring.certificate": "/certificates/$id",
+  "monitoring.sharedcredential": "/device-access/$id",
   "monitoring.certificaterequest": "/certificate-requests/$id",
   "scripting.script": "/scripts/$id",
 }

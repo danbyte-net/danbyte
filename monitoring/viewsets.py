@@ -878,7 +878,47 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
         Prefetch("virtual_machines", VirtualMachine.objects.only("pk")))
     serializer_class = SharedCredentialSerializer
     rbac_action_map = {"reveal": "reveal", "preview": "view", "matches": "view",
-                       "hosts": "change"}
+                       "hosts": "change", "used_on": "view", "who": "view"}
+
+    def _read_rows(self, rows):
+        from . import shared_login_hosts
+
+        self.of_rows = shared_login_hosts.facts(rows, self.request.user, self._tenant_or_403())
+        return rows
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        return page if page is None or self.action != "list" else self._read_rows(page)
+
+    def get_object(self):
+        row = super().get_object()
+        if self.action == "retrieve":
+            self._read_rows([row])
+        return row
+
+    @action(detail=True, methods=["get"], url_path="used-on")
+    def used_on(self, request, pk=None):
+        """The hosts this login is used on that the caller may view, a page at a time,
+        each with why, when it was last used there and whether its SSH host key is
+        accepted. ``?search=``, ``?kind=device|virtualmachine``, ``?site=``, ``?role=``,
+        ``?by=hand|rule``, ``?page=``, ``?page_size=``."""
+        from . import shared_login_hosts
+
+        return Response(shared_login_hosts.page(
+            self.get_object(), request.user, self._tenant_or_403(), request.query_params))
+
+    @action(detail=True, methods=["get"], url_path="who")
+    def who(self, request, pk=None):
+        """The users and groups that may use or show this login, for administrators."""
+        from auth_api.permissions import can_manage_admin
+
+        from . import shared_login_hosts
+
+        tenant = self._tenant_or_403()
+        if not can_manage_admin(request.user, tenant):
+            raise PermissionDenied("Only administrators see who can use a login.")
+        return Response({"results": shared_login_hosts.holders(
+            self.get_object(), request.user, tenant)})
 
     def get_queryset(self):
         from .serializers import shared_credential_site_limit
@@ -898,6 +938,9 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
                     site__in=limit)
                 qs = qs.exclude(pk__in=SharedCredential.objects.filter(
                     **{f"{relation}__in": elsewhere}).values("pk"))
+        if self.action != "list":
+            # The page of one has filters of its own, over its hosts.
+            return qs.order_by("weight", "name", "pk")
         p = self.request.query_params
         if p.get("kind"):
             qs = qs.filter(kind=p["kind"])

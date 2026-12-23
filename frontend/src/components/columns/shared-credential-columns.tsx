@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 
 import type { SharedCredential, SharedCredentialKind } from "@/lib/api"
@@ -30,29 +31,32 @@ export function scopeSummary(
   c: SharedCredential,
   onAdd?: () => void
 ): React.ReactNode {
-  if (c.all_hosts) return <span className="text-sm">All hosts</span>
-  const parts: React.ReactNode[] = [
-    ...c.scope.roles.map((r) => (
-      <ColorBadge key={r.id} name={r.name} color={r.color || undefined} />
-    )),
-    ...c.scope.tags.map((t) => (
-      <ColorBadge key={t.id} name={t.name} color={t.color || undefined} />
-    )),
-    ...[...c.scope.sites, ...c.scope.platforms, ...c.scope.device_types].map(
-      (x) => (
-        <Badge key={x.id} variant="secondary">
-          {x.name}
-        </Badge>
-      )
-    ),
-  ]
+  const parts: React.ReactNode[] = c.all_hosts
+    ? []
+    : [
+        ...c.scope.roles.map((r) => (
+          <ColorBadge key={r.id} name={r.name} color={r.color || undefined} />
+        )),
+        ...c.scope.tags.map((t) => (
+          <ColorBadge key={t.id} name={t.name} color={t.color || undefined} />
+        )),
+        ...[
+          ...c.scope.sites,
+          ...c.scope.platforms,
+          ...c.scope.device_types,
+        ].map((x) => (
+          <Badge key={x.id} variant="secondary">
+            {x.name}
+          </Badge>
+        )),
+      ]
   if (c.named_hosts)
     parts.push(
       <Badge key="named" variant="outline">
         {c.named_hosts} set by hand
       </Badge>
     )
-  if (!parts.length)
+  if (!parts.length && !c.all_hosts)
     return (
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
         No hosts
@@ -69,7 +73,26 @@ export function scopeSummary(
         )}
       </span>
     )
-  return <span className="flex flex-wrap gap-1">{parts}</span>
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {c.hosts && (
+        <Link
+          to="/device-access/$id"
+          params={{ id: c.id }}
+          search={{ tab: "hosts" } as never}
+          className="link text-sm font-medium"
+        >
+          {c.hosts.count.toLocaleString()} host{c.hosts.count === 1 ? "" : "s"}
+        </Link>
+      )}
+      {c.all_hosts && (
+        <span className="text-sm text-muted-foreground">All hosts</span>
+      )}
+      {parts.length > 0 && (
+        <span className="flex flex-wrap gap-1">{parts}</span>
+      )}
+    </span>
+  )
 }
 
 export function buildSharedCredentialColumns({
@@ -88,7 +111,13 @@ export function buildSharedCredentialColumns({
       accessorKey: "name",
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) => (
-        <span className="font-medium">{row.original.name}</span>
+        <Link
+          to="/device-access/$id"
+          params={{ id: row.original.id }}
+          className="link font-medium"
+        >
+          {row.original.name}
+        </Link>
       ),
       meta: { label: "Name" },
     },
@@ -119,9 +148,8 @@ export function buildSharedCredentialColumns({
     },
     {
       id: "scope",
-      accessorFn: (c) => (c.all_hosts ? "all" : ""),
-      header: "Hosts",
-      enableSorting: false,
+      accessorFn: (c) => c.hosts?.count ?? 0,
+      header: ({ column }) => <SortHeader column={column} label="Hosts" />,
       cell: ({ row }) =>
         scopeSummary(
           row.original,
