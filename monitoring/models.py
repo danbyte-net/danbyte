@@ -529,7 +529,10 @@ class PrefixSweep(models.Model):
         "api.Prefix", on_delete=models.CASCADE, primary_key=True, related_name="+")
     #: One sweep; a second one that starts meanwhile takes the row over.
     run = models.UUIDField(default=uuid.uuid4)
-    started_at = models.DateTimeField()
+    #: Null when none has started yet.
+    started_at = models.DateTimeField(null=True, blank=True)
+    #: *Discover now* was pressed and the prefix's Outpost doesn't know yet.
+    requested_at = models.DateTimeField(null=True, blank=True)
     #: Null while it runs.
     finished_at = models.DateTimeField(null=True, blank=True)
     #: A large prefix is swept by several jobs: how many are still to report.
@@ -546,7 +549,7 @@ class PrefixSweep(models.Model):
     answered = models.BinaryField(default=bytes, blank=True)
 
     def __str__(self) -> str:
-        return f"{self.cidr} @ {self.started_at:%Y-%m-%d %H:%M}"
+        return f"{self.cidr} @ {self.started_at}"
 
 
 class MonitoringDenySubnet(TimestampedModel):

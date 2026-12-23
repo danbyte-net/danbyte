@@ -89,12 +89,19 @@ export function PrefixBulkBar({ selected, onCleared }: PrefixBulkBarProps) {
         shards: number
         skipped: number
         prefixes?: number
+        on_outposts?: number
       }>("/api/monitoring/bulk-discover/", {
         method: "POST",
         body: JSON.stringify({ prefix_ids: prefixIds }),
       }),
     onSuccess: (res) => {
+      const away = res.on_outposts ?? 0
+      if (away > 0)
+        toast.success(
+          `${away} prefix${away === 1 ? "" : "es"} wait${away === 1 ? "s" : ""} for ${away === 1 ? "its Outpost" : "their Outposts"}`
+        )
       if (!res.queued || !res.run_id) {
+        if (away > 0) return
         toast.warning(
           `Nothing to sweep${res.skipped ? ` - ${res.skipped} skipped (too large to enumerate)` : ""}.`
         )

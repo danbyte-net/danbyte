@@ -490,19 +490,22 @@ def _prefix_due(prefix, settings, now) -> bool:
 
 def sweep_work_for_engine(engine, now=None) -> list[dict]:
     """The discovery prefixes a remote Outpost should sweep - those resolving to
-    this engine, due, and small enough. Returns ``[{prefix_id, cidr}]``; the
+    this engine, due or asked for by hand, and small enough. Returns ``[{prefix_id, cidr}]``; the
     agent sweeps each locally and posts back live IPs to ``ingest_discovered``."""
     from .engines import engine_for_prefix
     from .models import MonitoringSettings
 
     now = now or timezone.now()
     s = MonitoringSettings.for_tenant(engine.tenant)
-    if not s.discovery_enabled:
-        return []
+    # What somebody asked for by hand, on auto-discover or not, and what is due.
+    asked = sweeps.asked_for(engine.tenant, now)
+    wanted = {p.pk: p for p in asked}
+    if s.discovery_enabled:
+        for prefix in discovery_candidates(engine.tenant, s):
+            if _prefix_due(prefix, s, now):
+                wanted.setdefault(prefix.pk, prefix)
     work = []
-    for prefix in discovery_candidates(engine.tenant, s):
-        if not _prefix_due(prefix, s, now):
-            continue
+    for prefix in wanted.values():
         if engine_for_prefix(prefix).id != engine.id:
             continue
         net = prefix.network

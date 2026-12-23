@@ -10187,6 +10187,26 @@ export interface InheritedCheck {
   addresses: number
 }
 
+/** Why a prefix can't be discovered. */
+export interface DiscoveryWhy {
+  code:
+    | "off"
+    | "no_addresses"
+    | "too_large"
+    | "denied"
+    | "outpost_down"
+    | "outpost_ssh"
+    | "outpost_old"
+    | "scheduler_down"
+    | "job_off"
+    | "failing"
+  at?: string | null
+  length?: number
+  limit?: number
+  /** Of the Outpost that is too old. */
+  release?: string
+}
+
 /** When discovery sweeps a prefix next, or why it doesn't. */
 export interface PrefixDiscovery {
   /** The server's clock, to count down on ours. */
@@ -10199,23 +10219,16 @@ export interface PrefixDiscovery {
     id?: string
     cidr?: string
   } | null
+  /** Discover now: why it can't, or that its Outpost has yet to come for it. */
+  by_hand: {
+    why: DiscoveryWhy | null
+    asked: boolean
+    /** When the Outpost comes, as far as that is known. */
+    contact_at?: string | null
+  }
   state: "off" | "blocked" | "running" | "waiting" | "planned"
   next_at: string | null
-  why: {
-    code:
-      | "off"
-      | "no_addresses"
-      | "too_large"
-      | "denied"
-      | "outpost_down"
-      | "outpost_ssh"
-      | "scheduler_down"
-      | "job_off"
-      | "failing"
-    at?: string | null
-    length?: number
-    limit?: number
-  } | null
+  why: DiscoveryWhy | null
   every_minutes: number
   /** The Outpost that scans it. */
   engine?: string

@@ -845,8 +845,6 @@ def prefix_discover_view(request, prefix_id):
     ``{"queued": true, "scanned": <host_count>}`` - a synchronous sweep of a
     /16 takes minutes and would blow past the proxy timeout (502). Cheap guards
     (bad CIDR / IPv6 / too-large) still resolve synchronously."""
-    import ipaddress
-
     from django.conf import settings as dj_settings
 
     from .discovery import discover_prefix, enqueue_prefix_discovery
@@ -882,30 +880,24 @@ def prefix_discover_view(request, prefix_id):
 
     msettings = MonitoringSettings.for_tenant(tenant)
 
-    # Cheap guards mirror discover_prefix so skips return instantly (no sweep).
-    try:
-        net = ipaddress.ip_network(prefix.cidr, strict=False)
-    except ValueError:
-        return Response({"skipped": "bad_cidr", "created": 0})
-    if net.version != 4:
-        return Response({"skipped": "ipv6", "created": 0})
-    if net.prefixlen < msettings.discovery_min_prefix_length:
-        return Response({"skipped": "too_large", "created": 0})
-
-    # A prefix served by a remote Outpost is swept **there**, not on the core
-    # (the core can't reach the remote subnet). Flag it + poke the Outpost to
-    # sweep on its next poll; the UI then waits for the result.
-    from django.utils import timezone
-
     from .engines import engine_for_prefix
     from .models import MonitoringEngine
+    from .next_discovery import cannot_by_hand
 
+    net = prefix.network
+    if net is None:
+        return Response({"skipped": "bad_cidr", "created": 0})
     engine = engine_for_prefix(prefix)
+    # What can't be swept is said at once, with why.
+    if why := cannot_by_hand(prefix, msettings, engine):
+        return Response({"skipped": why["code"], "why": why, "created": 0,
+                         "engine": {"id": str(engine.id), "name": engine.name}})
+
+    # A prefix served by a remote Outpost is swept **there**, not on the core
+    # (the core can't reach the remote subnet): the Outpost gets it at its next
+    # contact, whether the prefix is on auto-discover or not.
     if engine.kind == MonitoringEngine.REMOTE:
-        Prefix.objects.filter(pk=prefix.pk).update(last_discovered_at=None)
-        MonitoringEngine.objects.filter(pk=engine.pk).update(
-            sweep_requested_at=timezone.now()
-        )
+        _ask_outpost([prefix], engine)
         return Response(
             {"queued_on_outpost": True,
              "engine": {"id": str(engine.id), "name": engine.name}},
@@ -926,6 +918,16 @@ def prefix_discover_view(request, prefix_id):
         )
 
     return Response(discover_prefix(prefix, msettings))
+
+
+def _ask_outpost(prefixes, engine) -> None:
+    from . import sweeps
+    from .models import MonitoringEngine
+
+    for prefix in prefixes:
+        sweeps.ask(prefix)
+    # Told at its next poll that there is something to sweep.
+    MonitoringEngine.objects.filter(pk=engine.pk).update(sweep_requested_at=timezone.now())
 
 
 @extend_schema(
@@ -1001,14 +1003,31 @@ def bulk_discover_view(request):
     ]
     if not prefixes:
         return Response({"queued": False, "scanned": 0, "shards": 0, "skipped": 0})
-    res = enqueue_bulk_discovery(
-        prefixes,
-        MonitoringSettings.for_tenant(tenant),
-        owner_id=request.user.pk,
-    )
+    from .engines import engines_for_prefixes
+    from .models import MonitoringEngine
+    from .next_discovery import cannot_by_hand
+
+    # An Outpost's prefixes are swept there: from here the same addresses may be
+    # somebody else's.
+    conf = MonitoringSettings.for_tenant(tenant)
+    engines = engines_for_prefixes(prefixes)
+    here, away, refused = [], {}, 0
+    for p in prefixes:
+        engine = engines[p.id]
+        if engine.kind != MonitoringEngine.REMOTE:
+            here.append(p)
+        elif cannot_by_hand(p, conf, engine):
+            refused += 1
+        else:
+            away.setdefault(engine.pk, (engine, []))[1].append(p)
+    for engine, theirs in away.values():
+        _ask_outpost(theirs, engine)
+    res = enqueue_bulk_discovery(here, conf, owner_id=request.user.pk)
+    res["skipped"] += refused
+    on_outposts = sum(len(theirs) for _engine, theirs in away.values())
     return Response(
-        {"queued": bool(res["run_id"]), **res},
-        status=202 if res["run_id"] else 200,
+        {"queued": bool(res["run_id"]), **res, "on_outposts": on_outposts},
+        status=202 if res["run_id"] or on_outposts else 200,
     )
 
 

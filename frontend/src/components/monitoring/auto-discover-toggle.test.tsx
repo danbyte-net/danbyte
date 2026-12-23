@@ -22,6 +22,7 @@ const said: PrefixDiscovery = {
   state: "planned",
   next_at: at(START + 3 * 60_000),
   why: null,
+  by_hand: { why: null, asked: false },
   every_minutes: 30,
   last: null,
 }
@@ -125,6 +126,7 @@ it("has words for every reason", () => {
     "denied",
     "outpost_down",
     "outpost_ssh",
+    "outpost_old",
     "scheduler_down",
     "job_off",
     "failing",

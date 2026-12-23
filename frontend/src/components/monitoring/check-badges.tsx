@@ -96,13 +96,16 @@ function CheckBadge({ check: c, quiet }: { check: Check; quiet?: boolean }) {
           }
         >
           <Link to="/monitoring/checks/$id" params={{ id: c.id }}>
-            {c.template.name}
+            <span className="max-w-(--fit-check,12rem) truncate">
+              {c.template.name}
+            </span>
             <span className="sr-only">, {statusLabel(c.status, labels)}</span>
           </Link>
         </Badge>
       </TooltipTrigger>
       <TooltipContent variant="panel">
         <div className="space-y-1">
+          <div className="font-medium">{c.template.name}</div>
           <div className="flex items-center gap-2">
             <CheckStatusBadge status={c.status} />
             {c.since && (

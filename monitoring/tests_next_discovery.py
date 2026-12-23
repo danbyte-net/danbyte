@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.db import transaction
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from api.models import VRF, IPAddress, Prefix
@@ -303,3 +304,126 @@ class ApiTests(_Base):
         boss = User.objects.create_superuser("root", "r@a.c", "x")
         self.assertEqual(self.ask(boss).status_code, 200)
         self.assertEqual(self.ask(boss, theirs).status_code, 404)
+
+
+class OutpostByHandTests(_Base):
+    """*Discover now* behind an Outpost, with the requests its agent makes."""
+
+    def setUp(self):
+        super().setUp()
+        Prefix.objects.update(auto_discover=False)
+        self.now = timezone.now()
+        self.engine = self.outpost(
+            token={"secret": "tok"}, agent_version="0.10.1", last_seen_at=self.now)
+        self.boss = User.objects.create_superuser("root", "r@a.c", "x")
+
+    def press(self, user=None, prefix=None):
+        self.client.force_login(user or self.boss)
+        session = self.client.session
+        session["current_tenant_id"] = str(self.tenant.pk)
+        session.save()
+        return self.client.post(
+            f"/api/monitoring/prefixes/{(prefix or self.prefix).pk}/discover/")
+
+    def agent(self, path, body=None):
+        url, auth = f"/api/outpost/{path}/", {"HTTP_AUTHORIZATION": "Bearer tok"}
+        r = (Client().get(url, **auth) if body is None else
+             Client().post(url, body, content_type="application/json", **auth))
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_a_prefix_that_is_not_on_auto_discover(self):
+        self.assertEqual(self.agent("sweep-work")["prefixes"], [])
+        self.assertEqual(self.press().status_code, 202)
+        said = self.said(self.now)
+        self.assertEqual((said["state"], said["by_hand"]["asked"]), ("waiting", True))
+        self.assertLess(said["by_hand"]["contact_at"], timezone.now() + timedelta(seconds=20))
+
+        self.assertTrue(self.agent("work")["sweep_pending"])
+        # What every agent that sweeps has always been given.
+        self.assertEqual(self.agent("sweep-work"), {
+            "prefixes": [{"prefix_id": str(self.prefix.pk), "cidr": "192.0.2.0/24"}],
+            "interval_seconds": 600})
+        said = self.said(timezone.now())
+        self.assertEqual((said["state"], said["by_hand"]["asked"]), ("running", False))
+
+        self.agent("discovered", {"results": [
+            {"prefix_id": str(self.prefix.pk), "alive": ["192.0.2.4", "192.0.2.5"]}]})
+        said = self.said(timezone.now())
+        self.assertEqual((said["state"], said["last"]["new"]), ("off", 2))
+        # Once.
+        self.assertFalse(self.agent("work")["sweep_pending"])
+        self.assertEqual(self.agent("sweep-work")["prefixes"], [])
+
+    def test_with_discovery_off_for_the_tenant_as_from_the_server(self):
+        MonitoringSettings.objects.update(discovery_enabled=False)
+        self.press()
+        self.assertEqual(len(self.agent("sweep-work")["prefixes"]), 1)
+
+    def test_only_the_one_that_was_asked_for(self):
+        Prefix.objects.create(tenant=self.tenant, cidr="198.51.100.0/24")
+        self.press()
+        self.assertEqual([p["cidr"] for p in self.agent("sweep-work")["prefixes"]],
+                         ["192.0.2.0/24"])
+
+    def test_what_it_never_gets(self):
+        for said, change in {
+            "denied": lambda: MonitoringDenySubnet.objects.create(
+                tenant=self.tenant, cidr="192.0.2.8/29"),
+            "too_large": lambda: MonitoringSettings.objects.update(
+                discovery_min_prefix_length=25),
+            "outpost_ssh": lambda: MonitoringEngine.objects.update(transport="ssh"),
+            "outpost_old": lambda: MonitoringEngine.objects.update(agent_version="0.2.1"),
+        }.items():
+            with self.subTest(said):
+                # Asked for before the limit was there: the limit counts.
+                self.press()
+                with transaction.atomic():
+                    change()
+                    r = self.press()
+                    self.assertEqual((r.status_code, r.json()["skipped"]), (200, said))
+                    self.assertEqual(self.said(self.now)["by_hand"]["why"]["code"], said)
+                    if not said.startswith("outpost"):
+                        self.assertEqual(self.agent("sweep-work")["prefixes"], [])
+                    transaction.set_rollback(True)
+
+    def test_when_the_outpost_comes(self):
+        def contact(**values):
+            MonitoringEngine.objects.update(**values)
+            PrefixSweep.objects.all().delete()
+            sweeps.ask(self.prefix)
+            return self.said(self.now)["by_hand"]["contact_at"]
+
+        self.assertEqual(contact(), self.now + timedelta(seconds=15))
+        # 0.3 and 0.4 don't listen between their rounds of ten minutes.
+        polled = self.now - timedelta(minutes=4)
+        self.assertEqual(contact(agent_version="0.4.0", sweep_polled_at=polled),
+                         self.now + timedelta(minutes=6))
+        self.assertIsNone(contact(last_seen_at=self.now - timedelta(hours=1)))
+        self.assertEqual(self.said(self.now)["state"], "waiting")
+        self.assertEqual(self.said(self.now + timedelta(days=2))["state"], "off")
+
+    def test_who_may_not_discover_asks_nothing(self):
+        user = User.objects.create_user("ann", password="x")
+        UserProfile.objects.create(user=user, role="custom").tenants.add(self.tenant)
+        perm = ObjectPermission.objects.create(
+            name="p", object_types=["prefix", "ipaddress"], actions=["view"])
+        perm.users.add(user)
+        perm.tenants.add(self.tenant)
+        self.assertEqual(self.press(user).status_code, 403)
+        self.assertEqual(self.agent("sweep-work")["prefixes"], [])
+
+    def test_many_at_once_go_to_whom_they_belong(self):
+        here = Prefix.objects.create(tenant=self.tenant, cidr="198.51.100.0/24")
+        self.press()
+        PrefixSweep.objects.all().delete()
+        with (mock.patch("django_rq.get_queue") as queue,
+              mock.patch.object(discovery, "_run_conn")):
+            r = self.client.post(
+                "/api/monitoring/bulk-discover/",
+                {"prefix_ids": [str(here.pk), str(self.prefix.pk)]},
+                content_type="application/json")
+        self.assertEqual((r.status_code, r.json()["prefixes"], r.json()["on_outposts"]),
+                         (202, 1, 1))
+        self.assertEqual([c.args[1] for c in queue().enqueue.call_args_list], [str(here.pk)])
+        self.assertEqual(len(self.agent("sweep-work")["prefixes"]), 1)
