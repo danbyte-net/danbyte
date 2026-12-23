@@ -17,7 +17,7 @@ What holds, whatever store the values are in:
 * **Somebody else's new password locks them.** Who sets another person's
   password could sign in as them. So a password, a username or an identity
   changed by anybody but the person locks their logins until they type them
-  again.
+  again. So does pointing the directory or identity provider elsewhere.
 * **Plain words out, details in the log.** A store's own error text may hold
   addresses and more; people read :data:`STORE_AWAY`.
 
@@ -32,6 +32,7 @@ import logging
 import secrets
 import uuid
 from datetime import timedelta
+from functools import partial
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -283,11 +284,49 @@ def _before_profile(sender, instance, raw=False, **kwargs) -> None:
         lock_all(instance.user, "Where the account signs in was changed")
 
 
+#: Who answers "is this Ada?" for the accounts of a directory or a provider.
+#: Pointed elsewhere, whoever did it could sign in as any of them.
+_DIRECTORY = ("ldap_server_uri", "ldap_ignore_cert", "ldap_user_search_base",
+              "ldap_user_search_filter")
+_PROVIDER = ("protocol", "oidc_issuer", "oidc_client_id", "saml_idp_entity_id",
+             "saml_idp_sso_url", "saml_idp_x509", "saml_idp_metadata_url")
+
+
+def _before_source(sender, instance, fields, accounts, raw=False, **kwargs) -> None:
+    if raw or instance._state.adding:
+        return
+    old = sender.objects.filter(pk=instance.pk).values(*fields).first()
+    if not old or all(old[f] == getattr(instance, f) for f in fields):
+        return
+    from django.contrib.auth import get_user_model
+
+    owners = PersonalLogin.objects.filter(locked_at=None).values("owner_id")
+    for user in get_user_model().objects.filter(pk__in=owners, **accounts(instance)):
+        lock_all(user, "Where the account signs in was changed")
+
+
+def _directory_accounts(settings) -> dict:
+    return {"profile__auth_source": "ldap",
+            "profile__ldap_source_tenant": getattr(settings, "tenant", None)}
+
+
+def _provider_accounts(provider) -> dict:
+    return {"profile__sso_provider": provider}
+
+
 def connect() -> None:
     from django.contrib.auth import get_user_model
 
-    from auth_api.models import UserProfile
+    from auth_api.models import IdentityProvider, UserProfile
+    from core.models import DeploymentSettings, TenantSettings
 
+    for model, fields, accounts in (
+            (DeploymentSettings, _DIRECTORY, _directory_accounts),
+            (TenantSettings, _DIRECTORY, _directory_accounts),
+            (IdentityProvider, _PROVIDER, _provider_accounts)):
+        pre_save.connect(partial(_before_source, fields=fields, accounts=accounts),
+                         sender=model, weak=False,
+                         dispatch_uid=f"personal-logins:{model.__name__}")
     pre_save.connect(_before_user, sender=get_user_model(), dispatch_uid="personal-logins:user")
     pre_save.connect(_before_profile, sender=UserProfile, dispatch_uid="personal-logins:profile")
 

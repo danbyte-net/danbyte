@@ -41,7 +41,8 @@ The first time a login goes to a machine you are
 
 It is locked when somebody else changes how you sign in: a new password set by
 an administrator or through a reset link, another user name, another directory or
-identity provider. Whoever did that could sign in as you. Type the password or
+identity provider. Pointing the directory or provider at another server locks the
+logins of everybody who signs in through it. Whoever did that could sign in as you. Type the password or
 key again to unlock it. Changing your own password locks nothing.
 
 When your account is deactivated, your logins stop working at once and an open

@@ -324,6 +324,16 @@ class WhoTests(_Base):
                 self.assertTrue(f.remote_field.hidden, f.name)
 
 
+    def test_a_change_set_never_holds_one(self):
+        from planning.change_set_types import TAKEN
+        from planning.change_set_writes import why_not
+
+        self.assertNotIn("monitoring.personallogin", TAKEN)
+        # Not collected and not refused: saved at once, being one's own.
+        self.assertEqual(why_not("POST", "/api/me/logins/"), "")
+        self.assertTrue(why_not("POST", "/api/monitoring/shared-credentials/{}/hosts/"))
+
+
 class LockTests(_Base):
     def setUp(self):
         super().setUp()
@@ -370,6 +380,33 @@ class LockTests(_Base):
                 PersonalLogin.objects.update(locked_at=None)
                 act()
                 self.assertTrue(self._locked())
+
+    def test_a_directory_or_provider_pointed_elsewhere_locks_its_accounts(self):
+        from auth_api.models import IdentityProvider
+        from core.models import TenantSettings
+
+        idp = IdentityProvider.objects.create(name="I", slug="i", protocol="oidc",
+                                              oidc_issuer="https://a.example")
+        ts = TenantSettings.objects.get_or_create(tenant=self.tenant)[0]
+        profile = UserProfile.objects.filter(user=self.user)
+        bob = self.person("bob")
+        his = self.save_one(self.signed_in(bob))
+        for source, row, field in (
+                ({"auth_source": "sso", "sso_provider": idp, "sso_subject": "s"}, idp,
+                 "oidc_issuer"),
+                ({"auth_source": "ldap"}, DeploymentSettings.load(), "ldap_server_uri"),
+                ({"auth_source": "ldap", "ldap_source_tenant": self.tenant}, ts,
+                 "ldap_server_uri")):
+            with self.subTest(type(row).__name__):
+                profile.update(**source)
+                PersonalLogin.objects.update(locked_at=None)
+                row.save()
+                self.assertFalse(self._locked())
+                setattr(row, field, "https://elsewhere.example")
+                row.save()
+                self.assertTrue(self._locked())
+                his.refresh_from_db()
+                self.assertIsNone(his.locked_at)  # Bob signs in with a password
 
     def test_ones_own_change_and_a_new_hash_do_not(self):
         r = self.client.post("/api/auth/password/change/", {
