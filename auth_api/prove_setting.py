@@ -108,7 +108,7 @@ class ProveSetting(APIView):
 
         def ask_once_more(old, new):
             if is_less(old, new):
-                prove.require_proof(request, "ask people for this less often", prove.ACCOUNT)
+                prove.require_proof(request, "ask users to confirm less often", prove.ACCOUNT)
 
         change(**given.validated_data, by=request.user, check=ask_once_more)
         return Response(self._now(request))

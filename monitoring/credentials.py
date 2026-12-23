@@ -70,6 +70,16 @@ class _Set:
     named: set
 
 
+def as_set(row) -> _Set:
+    """A shared credential with what decides where it goes, read once."""
+    ids = {dim: {o.pk for o in getattr(row, dim).all()} for dim, _attr, _vm in DIMENSIONS}
+    ids["tags"] = {t.pk for t in row.tags.all()}
+    # Hosts named one by one: theirs whatever the scope says.
+    named = {("device", d.pk) for d in row.devices.all()} | {
+        ("virtual_machine", v.pk) for v in row.virtual_machines.all()}
+    return _Set(row, ids, sum(1 for v in ids.values() if v), named)
+
+
 def _host_kind(host) -> str:
     from api.models import VirtualMachine
 
@@ -104,15 +114,7 @@ class CredentialResolver:
             "roles", "device_types", "platforms", "sites", "tags",
             Prefetch("devices", Device.objects.only("pk")),
             Prefetch("virtual_machines", VirtualMachine.objects.only("pk"))))
-        for row in rows:
-            ids = {dim: {o.pk for o in getattr(row, dim).all()}
-                   for dim, _attr, _vm in DIMENSIONS}
-            ids["tags"] = {t.pk for t in row.tags.all()}
-            # Hosts named one by one: theirs whatever the scope says.
-            named = {("device", d.pk) for d in row.devices.all()} | {
-                ("virtual_machine", v.pk) for v in row.virtual_machines.all()}
-            spec = sum(1 for v in ids.values() if v)
-            self._sets.append(_Set(row, ids, spec, named))
+        self._sets += map(as_set, rows)
         self._sets.sort(key=lambda s: (s.row.weight, -s.specificity, s.row.name.lower(),
                                        str(s.row.pk)))
         self.pinned = None
@@ -178,7 +180,8 @@ class CredentialResolver:
                 return False
         return True
 
-    def why(self, s: _Set, kind: str, host, tag_ids=None) -> list[dict]:
+    @classmethod
+    def why(cls, s: _Set, kind: str, host, tag_ids=None) -> list[dict]:
         """What brings a login that :meth:`matches` to this host: ``by`` is
         ``host`` (set on it by hand), ``all``, or what of the host its scope
         names, with that object's name."""
@@ -188,7 +191,7 @@ class CredentialResolver:
             return out
         if not s.specificity:
             return out + ([{"by": "all", "name": "", "color": ""}] if s.row.all_hosts else [])
-        tags = self._tag_ids(host) if tag_ids is None and s.ids["tags"] else tag_ids or set()
+        tags = cls._tag_ids(host) if tag_ids is None and s.ids["tags"] else tag_ids or set()
         found = []
         for dim, attr, on_vm in DIMENSIONS:
             if s.ids[dim]:
@@ -269,41 +272,47 @@ def matching_hosts_for(shared, ids: dict):
     """:func:`matching_hosts` for a scope given as ``{dimension: [ids]}``
     (an unsaved set: the create dialog's preview). Same rule as
     :meth:`CredentialResolver.matches`."""
+    from api.models import Device, VirtualMachine
+
+    out = []
+    for model, kind in ((Device, "device"), (VirtualMachine, "virtual_machine")):
+        qs, q = model.objects.filter(tenant=shared.tenant), scope_q(shared, ids, kind)
+        out.append(qs.none() if q is None else qs.filter(q))
+    return tuple(out)
+
+
+def scope_q(shared, ids: dict, kind: str):
+    """The hosts of ``kind`` a set goes to, as a ``Q`` without joins, so that many of
+    them can be counted in one query. None: no host."""
+    from django.contrib.contenttypes.models import ContentType
     from django.db.models import Q
 
     from api.models import Device, VirtualMachine
+    from core.models import TaggedItem
 
-    tenant = shared.tenant
+    named = list(ids.get("devices" if kind == "device" else "virtual_machines") or [])
+    by_hand = Q(pk__in=named) if named else None
+    if not (shared.applies_to_devices if kind == "device" else shared.applies_to_vms):
+        return by_hand
     tags = list(ids.get("tags") or [])
-    named = {"device": ids.get("devices") or [],
-             "virtual_machine": ids.get("virtual_machines") or []}
-    ids = {dim: list(ids.get(dim) or []) for dim, _a, _v in DIMENSIONS}
-    empty = not any(ids.values()) and not tags
-
-    def build(model, kind):
-        qs = model.objects.filter(tenant=tenant)
-        if (kind == "device" and not shared.applies_to_devices) or \
-                (kind == "virtual_machine" and not shared.applies_to_vms):
-            return qs.none()
-        if empty:
-            return qs if shared.all_hosts else qs.none()
-        q = Q()
-        for dim, attr, on_vm in DIMENSIONS:
-            if not ids[dim]:
-                continue
+    rule = Q()
+    for dim, attr, on_vm in DIMENSIONS:
+        if ids.get(dim):
             if kind == "virtual_machine" and not on_vm:
-                return qs.none()
-            q &= Q(**{f"{attr}__in": ids[dim]})
-        qs = qs.filter(q)
-        if tags:
-            qs = qs.filter(tags__in=tags).distinct()
-        return qs
+                return by_hand
+            rule &= Q(**{f"{attr}__in": list(ids[dim])})
+    if tags:
+        model = Device if kind == "device" else VirtualMachine
+        rule &= Q(pk__in=TaggedItem.objects.filter(
+            content_type=ContentType.objects.get_for_model(model), tag_id__in=tags,
+        ).values("object_id"))
+    if not rule:
+        return Q() if shared.all_hosts else by_hand
+    return rule | by_hand if by_hand else rule
 
-    def whole(model, kind):
-        qs = build(model, kind)
-        if not named[kind]:
-            return qs
-        return model.objects.filter(tenant=tenant).filter(
-            Q(pk__in=qs.order_by().values("pk")) | Q(pk__in=named[kind]))
 
-    return whole(Device, "device"), whole(VirtualMachine, "virtual_machine")
+def ids_of(row) -> dict:
+    """What :func:`scope_q` takes, from a row with its relations read."""
+    s = as_set(row)
+    return {**s.ids, "devices": [pk for k, pk in s.named if k == "device"],
+            "virtual_machines": [pk for k, pk in s.named if k == "virtual_machine"]}

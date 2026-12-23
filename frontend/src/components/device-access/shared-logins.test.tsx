@@ -82,6 +82,7 @@ const LOGIN = {
   all_hosts: false,
   scope: SCOPE,
   named_hosts: 0,
+  hosts: { count: 0, hidden: 0 },
 }
 
 let rows: object[]
@@ -161,5 +162,20 @@ describe("A shared login's hosts", () => {
       device_ids: ["d1"],
       virtual_machine_ids: [],
     })
+  })
+
+  it("starts with the number of hosts, then what decides it", async () => {
+    rows = [
+      {
+        ...LOGIN,
+        named_hosts: 2,
+        hosts: { count: 3, hidden: 0 },
+        scope: { ...SCOPE, roles: [{ id: "r1", name: "Core", color: "" }] },
+      },
+    ]
+    show()
+    const count = await screen.findByText("3 hosts")
+    expect(count.tagName).toBe("A")
+    expect(count.closest("td")!.textContent).toBe("3 hostsCore2 set by hand")
   })
 })

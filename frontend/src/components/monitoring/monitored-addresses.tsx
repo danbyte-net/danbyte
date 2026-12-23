@@ -335,7 +335,7 @@ export function MonitoredAddressSection({
 
 /** One row over the table: these controls, and the table's own Download and
  * Columns at its end, as on a list page (lib/list-toolbar.ts). */
-function OneToolbar({
+export function OneToolbar({
   tools,
   children,
 }: {

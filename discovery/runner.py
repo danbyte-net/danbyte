@@ -470,6 +470,8 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             windows_products=windows_products, read=read)
         rows.append(row)
         outcome.append((row.status, r is not None))
+        if login is not None and r is not None and r.status == "ok":
+            shared_login_used(login.credential, t)
     InventoryHostResult.objects.bulk_create(rows, batch_size=1000)
     after_read(tenant, read, changed_hosts, counts, now)
 
@@ -522,6 +524,15 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
             continue
         work.append((t, "read"))
     return targets, work, errors
+
+
+def shared_login_used(credential, t) -> None:
+    """Remember that a shared login signed in to ``t``."""
+    from monitoring.models import SharedCredential
+    from monitoring.shared_login_hosts import used
+
+    if isinstance(credential, SharedCredential):
+        used(credential.pk, **{f"{t.kind}_id": t.host.pk})
 
 
 def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dict,

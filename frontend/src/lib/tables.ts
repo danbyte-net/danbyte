@@ -316,6 +316,7 @@ const ROWS: Row[] = [
   ["maintenance-events", "Maintenance", "Monitoring", "/api/monitoring/maintenance-events/"],
   ["watched-endpoints", "Watched endpoints", "Monitoring", "/api/monitoring/watched-endpoints/"],
   ["shared-credentials", "Shared logins", "Monitoring", "/api/monitoring/shared-credentials/"],
+  ["shared-login-hosts", "Shared login · Hosts", "Monitoring", null, sub],
   ["connect-protocols", "Connect protocols", "DCIM", "/api/monitoring/connect-protocols/"],
   ["snmp-profiles", "SNMP profiles", "Monitoring", "/api/monitoring/snmp-profiles/"],
   ["snmp-sensors", "SNMP sensors", "Monitoring", "/api/monitoring/snmp-sensors/"],

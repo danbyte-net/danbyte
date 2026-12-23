@@ -644,6 +644,7 @@ async def _quietly(fn, *args):
 def _opened(pick: Pick, address: str, client: _Client) -> None:
     """Remember what was used, and what the person agreed to."""
     from .models import LoginChoice, PersonalLogin, TrustedHost
+    from .shared_login_hosts import used
 
     where = _host_q(pick.host_kind, pick.host_id)
     LoginChoice.objects.update_or_create(
@@ -655,6 +656,8 @@ def _opened(pick: Pick, address: str, client: _Client) -> None:
                       "trusted_at": timezone.now()})
     if pick.source == "personal":
         PersonalLogin.objects.filter(pk=pick.row_id).update(last_used_at=timezone.now())
+    if pick.source == "shared":
+        used(pick.row_id, **where)
 
 
 # ─── what to offer ───────────────────────────────────────────────────────────
