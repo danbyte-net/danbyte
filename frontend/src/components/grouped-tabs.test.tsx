@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useState } from "react"
 
-import { groupCount, GroupedTabs } from "./grouped-tabs"
+import { countText, groupCount, GroupedTabs } from "./grouped-tabs"
 import type { GroupedTab } from "./grouped-tabs"
 
 class ResizeObserverStub {
@@ -122,6 +122,13 @@ describe("GroupedTabs", () => {
       )
     expect(of(2, undefined, "3", null, 0)).toBe(5)
     expect(of(0, undefined, "-")).toBeUndefined()
+  })
+
+  it("shows what a scan found beside the count", () => {
+    expect(countText({ count: 2, found: 5 })).toBe("2 · 5 found")
+    expect(countText({ count: 0, found: 5 })).toBe("5 found")
+    expect(countText({ count: 2, found: 0 })).toBe("2")
+    expect(countText({ count: undefined })).toBe("")
   })
 
   it("opens the tab last used in a group, else its first", async () => {

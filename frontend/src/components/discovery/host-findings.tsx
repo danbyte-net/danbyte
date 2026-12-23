@@ -50,12 +50,6 @@ export function useHostFindings(host: FindingHost) {
   }, [rows])
 }
 
-/** A tab's count with what waits beside it: "2 · 5 found". */
-export function countWithFound(count: number | undefined, found: number) {
-  if (!found) return count || undefined
-  return count ? `${count} · ${found} found` : `${found} found`
-}
-
 /** "Found, not accepted yet": the findings, each with Accept and Ignore, and
  * both for all of them. Nothing when there are none. */
 export function HostFindings({ findings }: { findings: DiscoveryFinding[] }) {
@@ -110,49 +104,54 @@ export function HostFindings({ findings }: { findings: DiscoveryFinding[] }) {
   )
 }
 
-/** The one line on the Overview: "5 findings to review", to the tab that has
- * the most of them. */
+/** The one line on the Overview, over both columns: "5 findings to review",
+ * with Review to the tab that has the most of them. */
 export function FindingsNotice({ host }: { host: FindingHost }) {
   const { rows, services, software } = useHostFindings(host)
   if (rows.length === 0) return null
   return (
-    <p className="text-sm">
-      <FoundLink
-        host={host}
-        tab={services.length >= software.length ? "services" : "software"}
-      >
-        {rows.length} {rows.length === 1 ? "finding" : "findings"} to review
-      </FoundLink>
-    </p>
+    <div className="flex items-center gap-3 rounded-md border border-border px-3 py-2 text-xs">
+      <span>
+        {rows.length.toLocaleString()}{" "}
+        {rows.length === 1 ? "finding" : "findings"} to review
+      </span>
+      <Button asChild size="sm" variant="outline" className="ml-auto shrink-0">
+        <FoundLink
+          host={host}
+          tab={services.length >= software.length ? "services" : "software"}
+          plain
+        >
+          Review
+        </FoundLink>
+      </Button>
+    </div>
   )
 }
 
+/** To the tab of the host where the findings stand. */
 export function FoundLink({
   host,
   tab,
-  children,
+  plain,
+  className,
+  ...props
 }: {
   host: FindingHost
   tab: "services" | "software"
+  /** Inside a button, which has its own looks. */
+  plain?: boolean
+  className?: string
   children: React.ReactNode
 }) {
+  const to = {
+    params: { id: host.id },
+    search: { tab },
+    className: plain ? className : "link text-foreground",
+    ...props,
+  }
   return host.kind === "device" ? (
-    <Link
-      to="/devices/$id"
-      params={{ id: host.id }}
-      search={{ tab }}
-      className="link"
-    >
-      {children}
-    </Link>
+    <Link to="/devices/$id" {...to} />
   ) : (
-    <Link
-      to="/virtual-machines/$id"
-      params={{ id: host.id }}
-      search={{ tab }}
-      className="link"
-    >
-      {children}
-    </Link>
+    <Link to="/virtual-machines/$id" {...to} />
   )
 }

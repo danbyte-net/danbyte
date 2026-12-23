@@ -31,6 +31,9 @@ import {
 
 export interface GroupedTab extends GroupableTab {
   count?: number | string | null
+  /** What a scan found here and nobody accepted yet, shown beside the count
+   * ("2 · 5 found"). */
+  found?: number
   /** A small mark after the label (a drift dot). A closed group shows it
    * too, so what it stands for isn't hidden in the menu. */
   marker?: ReactNode
@@ -58,13 +61,24 @@ const entryClass = (active: boolean) =>
       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[state=open]:bg-muted/60 data-[state=open]:text-foreground"
   )
 
-function Count({ value }: { value: GroupedTab["count"] }) {
-  if (value == null || value === "") return null
+/** "2", "2 · 5 found" or "5 found"; empty when there is nothing to say. */
+export function countText({
+  count,
+  found,
+}: Pick<GroupedTab, "count" | "found">) {
+  if (!found) return count == null ? "" : String(count)
+  const text = `${found.toLocaleString()} found`
+  return count ? `${count} · ${text}` : text
+}
+
+function Count(of: Pick<GroupedTab, "count" | "found">) {
+  const text = countText(of)
+  if (!text) return null
   return (
     <>
       {" "}
       <span className="text-[11px] text-muted-foreground/70 tabular-nums">
-        {value}
+        {text}
       </span>
     </>
   )
@@ -75,6 +89,9 @@ export function groupCount(tabs: GroupedTab[]): number | undefined {
   const sum = tabs.reduce((n, t) => n + (Number(t.count) || 0), 0)
   return sum || undefined
 }
+
+const groupFound = (tabs: GroupedTab[]) =>
+  tabs.reduce((n, t) => n + (t.found ?? 0), 0)
 
 /** The tab last open in each group, per page type and person: what a click on
  * the group's name opens. */
@@ -274,7 +291,7 @@ export function GroupedTabs({
               >
                 {tab.label}
                 {tab.marker}
-                <Count value={tab.count} />
+                <Count count={tab.count} found={tab.found} />
               </button>
               {pinned && (
                 <button
@@ -320,11 +337,12 @@ export function GroupedTabs({
                 {/* The open tab's own beside its name, else the group's. A tab
                     the group is named after counts what is in the others. */}
                 <Count
-                  value={
+                  count={
                     other
                       ? other.count
                       : (main?.count ?? groupCount(entry.tabs))
                   }
+                  found={other ? other.found : groupFound(entry.tabs)}
                 />
               </>
             }
@@ -508,7 +526,7 @@ function TabRow({
           {tab.marker}
         </span>
         <span className="ml-auto pl-4">
-          <Count value={tab.count} />
+          <Count count={tab.count} found={tab.found} />
         </span>
       </DropdownMenuItem>
       {onPin && (

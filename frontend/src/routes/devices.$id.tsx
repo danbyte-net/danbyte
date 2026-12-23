@@ -217,7 +217,6 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
 import { DeviceStoredConfigs } from "@/components/device-stored-configs"
 import {
-  countWithFound,
   FindingsNotice,
   HostFindings,
   useHostFindings,
@@ -676,7 +675,8 @@ function Body({ device: d }: { device: Device }) {
           value: "services",
           label: "Services",
           group: "Monitoring",
-          count: countWithFound(d.service_count, found.services.length),
+          count: d.service_count || undefined,
+          found: found.services.length,
         },
         {
           value: "routing",
@@ -710,10 +710,8 @@ function Body({ device: d }: { device: Device }) {
           value: "software",
           label: "Installed",
           group: "Software",
-          count: countWithFound(
-            software.data?.count ?? d.install_count,
-            found.software.length
-          ),
+          count: (software.data?.count ?? d.install_count) || undefined,
+          found: found.software.length,
         },
         ...(pkgs.show
           ? [
@@ -766,7 +764,7 @@ function Body({ device: d }: { device: Device }) {
         <div className="mb-6 empty:hidden">
           <UpcomingMaintenancePanel objectType="device" objectId={d.id} />
         </div>
-        <div className="mb-4 empty:hidden">
+        <div className="mb-6 empty:hidden">
           <FindingsNotice host={{ kind: "device", id: d.id }} />
         </div>
         {/* Marks any attribute a task plans to change, so the Overview says

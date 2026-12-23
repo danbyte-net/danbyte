@@ -50,7 +50,6 @@ import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
 import { ConfigContextPanel } from "@/components/config-context-panel"
 import { VmConfigBackups } from "@/components/oxidized/device-config-backups"
 import {
-  countWithFound,
   FindingsNotice,
   HostFindings,
   useHostFindings,
@@ -351,7 +350,8 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           value: "services",
           label: "Services",
           group: "Monitoring",
-          count: countWithFound(vm.service_count, found.services.length),
+          count: vm.service_count || undefined,
+          found: found.services.length,
         },
         {
           value: "routing",
@@ -368,10 +368,8 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
           group: "Software",
           // The Overview card's query is live after an edit on the tab; the
           // payload's figure stands in until it lands.
-          count: countWithFound(
-            software.data?.count ?? vm.install_count,
-            found.software.length
-          ),
+          count: (software.data?.count ?? vm.install_count) || undefined,
+          found: found.software.length,
         },
         ...(pkgs.show
           ? [
@@ -414,7 +412,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       onTabChange={(v) => setTab(v as typeof tab)}
     >
       <DetailTab value="overview">
-        <div className="mb-4 empty:hidden">
+        <div className="mb-6 empty:hidden">
           <FindingsNotice host={{ kind: "virtual_machine", id: vm.id }} />
         </div>
         <VmOverview vm={vm} onTab={setTab} />
