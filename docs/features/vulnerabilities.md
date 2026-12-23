@@ -550,7 +550,7 @@ searches run per press, and what is left is counted on the button.
 | `cisco_nxos` | `9.3(10)`, `10.2(5)M`, `7.0(3)I7(9)` | numbers; the F/M tag of a 10.x release is not an order | `cisco:nx-os` |
 | `junos` | `21.4R3-S5.4` | release then service; the build (`.4`) is dropped; X releases (`15.1X49-D200`) only against X releases | `juniper:junos` |
 | `arista_eos` | `4.28.3M` | numbers; the letter is a tag | `arista:eos` |
-| `semver` | `1.24.0`, `1.0.0-rc.1`, `16.4`, `14.13 (Debian …)`, `1.1.1w`, `9.6beta1` | semver precedence; a letter after the number sorts after it | CPE applications, `npm`, `cargo`, `golang` |
+| `semver` | `1.24.0`, `1.0.0-rc.1`, `16.4`, `14.13 (Debian …)`, `1.1.1w`, `9.6beta1` | semver precedence; a letter or a patch level (`9.3p2`) after the number sorts after it | CPE applications, `npm`, `cargo`, `golang` |
 | `pep440` | Python versions | PEP 440 | `pypi` |
 | `dpkg` | `1:2.3-4+deb12u1` | dpkg's own (epoch, `~` before anything) | `deb` |
 | `apk` | `1.2.3_rc1-r0` | Alpine's | `apk` |
@@ -795,7 +795,7 @@ object's matches, worst priority first:
 | Host | The device or VM (platform and application tabs). |
 | Application, Version | The install that matched, and the version tested. |
 | Via | Platform, application, package or OS build ([discovery](discovery.md)) - device and VM tabs. |
-| Confidence | *Exact*, *Range*, or *Partial* - the record also names hardware or an OS that is not mapped. |
+| Confidence | *Exact*, *Range*, *Partial* - the record also names hardware or an OS that is not mapped - or *Banner* - the version is what the program says on its port, and [may be patched](service-discovery.md#what-a-banner-says-about-vulnerabilities). |
 | Product, Summary, First seen | The mapping, the record's description, when the match appeared. |
 
 The rail filters by **Status** (open by default; tick *Resolved* for the
@@ -1098,6 +1098,8 @@ and `host`. When every match is at one site, the site's mail settings apply.
 
 Each match is told about once: replaying a sync, a second recompute or a
 resync says nothing more. Matches an exception covers are never named.
+A match with the confidence *Banner* is never sent.
+
 `notify_enabled: false` in the policy sends nothing; matches found while it
 was off are told about in the next message after it is turned on.
 

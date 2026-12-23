@@ -74,6 +74,7 @@ export const CONFIDENCE_LABELS: Record<VulnConfidence, string> = {
   exact: "Exact",
   range: "Range",
   partial: "Partial",
+  banner: "Banner",
 }
 
 /** A badge's own name ahead of its level, where nothing else names it
@@ -253,20 +254,23 @@ export function KevBadge({
   )
 }
 
-/** Exact and range read as text; partial is a chip with why on hover. */
+const CONFIDENCE_WHY: Partial<Record<VulnConfidence, string>> = {
+  partial: "The record also names hardware or an OS that is not mapped here",
+  banner: "By version from a banner, may be patched",
+}
+
+/** Exact and range read as text; the others are a chip with why on hover. */
 export function ConfidenceCell({ value }: { value: VulnConfidence }) {
-  if (value !== "partial")
-    return <span className="text-sm">{CONFIDENCE_LABELS[value]}</span>
+  const why = CONFIDENCE_WHY[value]
+  if (!why) return <span className="text-sm">{CONFIDENCE_LABELS[value]}</span>
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="warning" tabIndex={0}>
-          Partial
+          {CONFIDENCE_LABELS[value]}
         </Badge>
       </TooltipTrigger>
-      <TooltipContent variant="panel">
-        The record also names hardware or an OS that is not mapped here
-      </TooltipContent>
+      <TooltipContent variant="panel">{why}</TooltipContent>
     </Tooltip>
   )
 }

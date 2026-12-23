@@ -27,12 +27,15 @@ recognised proposes nothing; it is listed as an observed service only.
 
 Ignore is remembered per observation and kind (``FindingDecision``) until
 the observation's evidence changes (product, version, CPE or service name).
-Banner fingerprints never create vulnerability matches (decision 7).
+Software accepted from a banner says so (``version_source``), and vulnerability
+matching treats its version as one that may be patched.
 """
 from __future__ import annotations
 
 from django.db.models import Q
 from django.utils.text import slugify
+
+from .banner_builds import package_url
 
 KINDS = ("service", "software", "join", "cpe")
 MAX_ROWS = 5000
@@ -361,6 +364,8 @@ def accept_software(request, tenant, o) -> dict:
         raise Already("The host already has this application.")
     svcs = list(_on_port(tenant, o, kind, host)[:2]) if _alone_on_port(tenant, o) else []
     inst = InstalledSoftware(tenant=tenant, application=app, version=o.version[:64],
+                             version_source="banner" if o.version else "",
+                             purl=package_url(o.banner)[:255],
                              source="discovery", last_seen=o.last_seen,
                              service=svcs[0] if len(svcs) == 1 else None, **{kind: host})
     inst.save()

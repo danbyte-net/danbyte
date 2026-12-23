@@ -8304,6 +8304,11 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="manual",
                               db_default="manual")
     last_seen = models.DateTimeField(null=True, blank=True)
+    #: ``banner``: the version is what the program says on its port, so what a
+    #: distribution fixed since does not show (``vulnerabilities.matching``).
+    #: Blank once somebody sets the version.
+    version_source = models.CharField(max_length=8, blank=True, default="", db_default="",
+                                      editable=False)
     #: The version discovery's package inventory reads for this install
     #: (#451): kept current on every read, never written over ``version``
     #: of an install a person made. Blank when no linked package is there.
@@ -8386,6 +8391,9 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
 
         return self._package_id(self.cpe, self.application.cpe_template, render_cpe)
 
+    #: Set by the scan that writes a new version from the banner.
+    from_banner = False
+
     def save(self, *args, **kwargs):
         """Derive the cycle and point at the (application, cycle) mapping;
         a mapping no install uses any more goes."""
@@ -8394,10 +8402,16 @@ class InstalledSoftware(NumIdMixin, TimestampedModel, CustomFieldsMixin, Taggabl
         with transaction.atomic():
             before = None
             if not self._state.adding:
-                before = (
+                before, version, source = (
                     type(self).objects.filter(pk=self.pk)
-                    .values_list("eol_mapping_id", flat=True).first()
+                    .values_list("eol_mapping_id", "version", "version_source").first()
+                    or (None, "", "")
                 )
+                if source and source == self.version_source and version != self.version \
+                        and not self.from_banner:
+                    self.version_source = ""
+                    if kwargs.get("update_fields") is not None:
+                        kwargs["update_fields"] = {*kwargs["update_fields"], "version_source"}
             sync_install(self)
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = {

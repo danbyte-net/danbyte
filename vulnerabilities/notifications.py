@@ -87,6 +87,8 @@ def claim(tenant) -> list[dict]:
             VulnerabilityMatch.objects.select_for_update(skip_locked=True, of=("self",))
             .filter(eligible, due, tenant=tenant, resolved_at__isnull=True,
                     excepted__isnull=True)
+            # Seen on a port only: listed, but nobody is called out for it.
+            .exclude(confidence="banner")
             .select_related("cve", "device", "virtual_machine")
             .order_by("cve__vuln_id", "id"))
         if not rows:

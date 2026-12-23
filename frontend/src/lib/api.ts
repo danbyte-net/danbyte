@@ -3288,6 +3288,9 @@ export interface InstalledSoftware extends EffectiveOsDates {
   /** The version discovery's package inventory reads (#451); "" when no
    * linked package is there. Differs from `version` on a person's row. */
   observed_version?: string
+  /** `banner`: read from an open port, so a distribution's fixes do not show
+   * in the version. */
+  version_source?: "" | "banner"
   /** The application group that made the install, while it is its. */
   group: { id: string; name: string; slug: string } | null
   /** This install's own SPDX licence expression; "" = the application's. */
@@ -21845,7 +21848,7 @@ export type VulnUpdateSource = "upload" | "server" | "browser"
 export type VulnImportKind = "nvd" | "osv" | "msrc" | "kev" | "epss"
 export type VulnPriority = "fix_first" | "high" | "medium" | "low"
 export type VulnSeverity = "critical" | "high" | "medium" | "low" | "none" | ""
-export type VulnConfidence = "exact" | "range" | "partial"
+export type VulnConfidence = "exact" | "range" | "partial" | "banner"
 export type VulnRunStatus = "running" | "ok" | "failed" | "abandoned"
 /** DRF sends decimals as strings. */
 export type DecimalValue = string | number

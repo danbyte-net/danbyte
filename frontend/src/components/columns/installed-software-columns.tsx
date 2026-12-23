@@ -3,6 +3,11 @@ import { Link } from "@tanstack/react-router"
 
 import type { InstalledSoftware, InstalledSoftwareSource } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { dash } from "@/components/cells/dash"
 import { EolBadge, eolColumn } from "@/components/cells/eol-cell"
@@ -163,6 +168,18 @@ export function buildInstalledSoftwareColumns<
               <span className="font-mono text-xs">{r.version}</span>
             ) : (
               dash
+            )}
+            {r.version && r.version_source === "banner" && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary" tabIndex={0}>
+                    Banner
+                  </Badge>
+                </TooltipTrigger>
+                <TooltipContent variant="panel">
+                  By version from a banner, may be patched
+                </TooltipContent>
+              </Tooltip>
             )}
             {drift && (
               <Badge variant="warning">

@@ -310,7 +310,10 @@ VERSION_SCHEMES = [
 ]
 MATCH_VIAS = [("platform", "Platform"), ("application", "Application"),
               ("package", "Package"), ("os_build", "OS build")]
-CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial")]
+CONFIDENCES = [("exact", "Exact"), ("range", "Range"), ("partial", "Partial"),
+               # The version is what the program says on its port: the build
+               # may hold the fix already.
+               ("banner", "Banner")]
 PRIORITIES = [
     ("fix_first", "Fix first"),
     ("high", "High"),

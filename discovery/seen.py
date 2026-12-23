@@ -69,17 +69,33 @@ def ports_of(tenant, installs) -> dict:
 
 
 def touch_installs(tenant, run, now) -> None:
-    """Software accepted from a banner was seen again: keep its *Last seen*.
-    Packages keep theirs in ``discovery.software``."""
+    """Software accepted from a banner was seen again: keep its *Last seen*, and
+    its version while it is still the banner's own. Packages keep theirs in
+    ``discovery.software``."""
     from api.models import InstalledSoftware
+    from audit.context import by_the_system
 
+    from .accepting import restamp
+    from .banner_builds import package_url
     from .models import AcceptedFinding, ObservedService
 
-    ids = [f"software:{pk}" for pk in ObservedService.objects.filter(
-        run=run, gone_at__isnull=True).exclude(product="").values_list("pk", flat=True)]
-    made = [m["id"] for rec in AcceptedFinding.objects.filter(
-        tenant=tenant, undone_at__isnull=True, finding__in=ids).values_list("made", flat=True)
-        for m in rec if m["type"] == "api.installedsoftware"]
+    seen = {f"software:{o.pk}": o for o in ObservedService.objects.filter(
+        run=run, gone_at__isnull=True).exclude(product="").only(
+        "version", "banner", "product")}
+    made = {m["id"]: seen[finding] for finding, rec in AcceptedFinding.objects.filter(
+        tenant=tenant, undone_at__isnull=True, finding__in=list(seen)).values_list(
+        "finding", "made") for m in rec if m["type"] == "api.installedsoftware"}
+    with by_the_system("Another version seen by a service scan"):
+        for i in InstalledSoftware.objects.filter(
+                tenant=tenant, pk__in=list(made), source="discovery",
+                version_source="banner").select_related("application"):
+            o = made[str(i.pk)]
+            url = package_url(o.banner)[:255]
+            if o.version and (i.version != o.version[:64] or (url and i.purl != url)):
+                i.version, i.purl = o.version[:64], url
+                i.from_banner = True
+                i.save()
+                restamp(tenant, i)
     # By UPDATE: that a port is still open is no change to log.
-    InstalledSoftware.objects.filter(tenant=tenant, pk__in=made, source="discovery").update(
+    InstalledSoftware.objects.filter(tenant=tenant, pk__in=list(made), source="discovery").update(
         last_seen=now)

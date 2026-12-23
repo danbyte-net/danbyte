@@ -152,15 +152,35 @@ confidence:
 | Medium | a fingerprint named the product without a version, or the protocol was recognised |
 | Low | only the port number |
 
-### Why a banner never makes a CVE match
+<span id="why-a-banner-never-makes-a-cve-match"></span>
 
-A banner shows the **upstream** version (`OpenSSH_9.6p1`), not the
-distribution's patch level, so a Debian or Ubuntu build with backported fixes
-looks vulnerable when it is not. Hidden versions (`server_tokens off`),
-proxies and load balancers hide the real server. Service-scan results
-therefore **never create vulnerability matches**. For CVEs, run a [package
-inventory](discovery-packages.md) on the host. A *Map to CPE* finding you
-accept maps an application, whose installs are then matched like any other.
+### What a banner says about vulnerabilities
+
+An open port alone never makes a vulnerability. Accepted software does, once its
+application is [mapped to a product](vulnerabilities.md#map-your-products): then its
+version is compared with the records.
+
+A banner shows the version the program started from (`OpenSSH_8.4p1`). A distribution
+fixes faults without changing it. So a Debian or Ubuntu host with every update can
+look vulnerable. Danbyte therefore treats such a version differently:
+
+| What is known | What happens |
+|---|---|
+| The banner names the package, as SSH on Debian and Ubuntu does (`Debian-5+deb11u7`) | The distribution's own advisories decide for every record they name. |
+| A package inventory read the package on the host | The package decides. |
+| Only the version | The match has the confidence **Banner**: *By version from a banner, may be patched*. |
+
+- Matches with the confidence **Banner** are in the lists, with their own filter value.
+  They never send a notification.
+- `OpenSSH_for_Windows` is Microsoft's own build. Its matches are **Banner** as well.
+- When someone changes the version of the software, it is theirs and matched like any
+  other.
+- For certainty, run a [package inventory](discovery-packages.md) on the host.
+
+As an example, with NVD's data of December 2026 a Debian 11 host with `OpenSSH_8.4p1
+Debian-5+deb11u7` fits 37 records by its version alone. Debian's advisories name 35 of
+them, and none says that this package on Debian 11 is affected. Two are left, marked
+**Banner**.
 
 ### The Recog data
 
@@ -379,7 +399,7 @@ product and version nmap reports, its first application or OS CPE
 probed match with product and version, *Medium* for a probed match without
 them, *Low* when nmap only went by the port number. nmap results carry no TLS
 certificate facts or SSH host keys. They feed the same **Findings** and, like
-banners, never create vulnerability matches.
+banners, are [not enough for certainty](#what-a-banner-says-about-vulnerabilities).
 
 **Licence.** Nothing of nmap is bundled with Danbyte: no binary, no data
 files, no code. Danbyte runs a binary the administrator installed and reads

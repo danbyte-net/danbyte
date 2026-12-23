@@ -437,7 +437,7 @@ def _filter_matches(request, qs, *, status_default="open", excepted=True,
     if sites is not None:
         qs = qs.filter(Q(device__site_id__in=sites) | Q(virtual_machine__site_id__in=sites))
     for name, field, allowed in (
-            ("confidence", "confidence", ("exact", "range", "partial")),
+            ("confidence", "confidence", ("exact", "range", "partial", "banner")),
             ("via", "via", ("platform", "application", "package", "os_build"))):
         vals = _values(request, name)
         if vals:

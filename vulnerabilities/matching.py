@@ -44,6 +44,13 @@ application's own mapping never both report one record on one host: where
 an advisory for the host's package names the record, the package decides
 and the application match is dropped (``_drop_covered``).
 
+A version a service scan read from a banner (``InstalledSoftware.
+version_source``) is the upstream one: a distribution's fixes do not show in
+it. Such a match has the confidence ``banner``. Where the banner names the
+package's revision (Debian and Ubuntu SSH), the distribution's advisories judge
+every record they name; where a package inventory read that package on the
+host, the package does.
+
 ``objects`` narrows a run to some hosts (a version, platform or install
 changed); ``cves`` to some records. Either way only the rows inside the scope
 are diffed.
@@ -60,6 +67,7 @@ from django.db import connection, transaction
 from django.db.models import Exists, F, OuterRef, Q, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
+from django.utils.text import slugify
 
 from api.package_ids import render_purl
 
@@ -67,11 +75,13 @@ from . import evaluate, priority, record_stats
 from .exceptions import Resolver
 from .identifiers import (
     DISTRO_TYPES,
+    cve_named,
     distro_release,
     ecosystem_release,
     platform_release,
     purl_key,
     purl_qualifiers,
+    purl_version,
 )
 from .models import (
     Cve,
@@ -292,7 +302,63 @@ def package_target(m, host, purl: str, version: str) -> tuple[str, str, tuple | 
     return product, version, release
 
 
-def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None):
+class _Stand:
+    """A mapping as one install is tested: as mapped with the version of a
+    banner, or as the distribution's package. ``decided``: the package whose
+    advisories decide for the records they name."""
+
+    def __init__(self, m, *, purl_key=None, decided=None):
+        self.decided = decided
+        self.pk, self.platform_id, self.application_id = m.pk, m.platform_id, m.application_id
+        if purl_key is None:
+            self.kind, self.part, self.vendor, self.product = (
+                m.kind, m.part, m.vendor, m.product)
+            self.scheme = m.scheme
+        else:
+            self.kind, self.part = "purl", ""
+            self.vendor, self.product = purl_key
+            self.scheme = resolve_scheme("auto", "purl", "", *purl_key)
+        self.banner = purl_key is None
+
+
+class _Banners:
+    """How installs whose version is a banner's are tested."""
+
+    def __init__(self, tenant):
+        from api.models import InstalledSoftware
+        from discovery.gate import active
+        from discovery.models import HostPackage
+
+        rows = InstalledSoftware.objects.filter(tenant=tenant, version_source="banner")
+        keys = {purl_key(p) for p in rows.exclude(purl="").values_list(
+            "purl", flat=True).distinct()} - {None}
+        #: Packages the store has advisories of.
+        self.known = {(v, p) for v, p in keys if CveProduct.objects.filter(
+            kind="purl", vendor=v, product=p).exists()}
+        #: ``(device, VM, name)`` of the packages an inventory read.
+        self.read = set()
+        names = {slugify(n) for n in rows.values_list("application__name", flat=True).distinct()}
+        if names and active(tenant):
+            q = Q()
+            for n in names:
+                q |= Q(match_name=n) | Q(match_name__endswith=f"/{n}")
+            self.read = {(d, v, name.rpartition("/")[2]) for d, v, name in
+                         HostPackage.objects.filter(q, tenant=tenant, removed_at__isnull=True)
+                         .values_list("device_id", "virtual_machine_id", "match_name")}
+
+    def of(self, inst, host_key, ms) -> list:
+        """The mappings to test ``inst`` by, in place of ``ms``."""
+        if (*host_key, slugify(inst.application.name)) in self.read:
+            return []
+        key = purl_key(inst.purl) if inst.purl else None
+        if key not in self.known:
+            return [_Stand(m) for m in ms]
+        return [_Stand(ms[0], purl_key=key),
+                *(_Stand(m, decided=("purl", "", *key)) for m in ms)]
+
+
+def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None,
+             banners=None):
     """``(mapping, host key, install id, version, hardware, platforms, via,
     package, release)`` for every mapping on every host in scope."""
     devices, vms = _hosts(tenant, set(by_platform), set(by_app), objects)
@@ -322,6 +388,15 @@ def _targets(tenant, by_platform, by_app, hardware, os_of, objects, counts=None)
                     continue
                 purl = render_purl(inst.purl or inst.application.purl_template,
                                    version=inst.version, os_version=own)
+                if banners is not None and inst.version_source == "banner" \
+                        and not inst.observed_version:
+                    ms = banners.of(inst, host_key, ms)
+                    if ms and not ms[0].banner:
+                        package, *ms = ms
+                        product, version, release = package_target(
+                            package, host, inst.purl, purl_version(inst.purl))
+                        yield (package, host_key, inst.pk, version, hw, plats, "application",
+                               product, release)
                 for m in ms:
                     product, version, release = package_target(
                         m, host, purl, inst.version.strip()[:128])
@@ -377,6 +452,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
         resolver = Resolver(tenant.pk)
         stats: dict = defaultdict(lambda: defaultdict(set))
         cache: dict = {}
+        #: The records a distribution's advisories name, by package.
+        named: dict = {}
         levels: dict = {}
 
         def consider(m, host_key, install_id, version, hw, plats, via, product, release):
@@ -384,7 +461,12 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                 kind=m.kind, part=m.part, vendor=m.vendor, product=product,
                 scheme=m.scheme, version=version, hardware=hw,
                 platforms=plats or None, release=release)
+            decided = getattr(m, "decided", None)
+            if decided is not None and decided not in named:
+                named[decided] = {cve_named(c.vuln_id) for c in candidates.get(decided, ())}
             for cve in candidates.get((m.kind, m.part, m.vendor, product), ()):
+                if decided is not None and cve.vuln_id in named[decided]:
+                    continue
                 ck = (cve.pk, target)
                 if ck not in cache:
                     cache[ck] = evaluate.match(cve.configurations, cve.osv, target)
@@ -393,6 +475,8 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                     stats[m.pk][f].add(cve.pk)
                 if conf is None:
                     continue
+                if getattr(m, "banner", False):
+                    conf = "banner"
                 if cve.pk not in levels:
                     levels[cve.pk] = priority.of_cve(cve, policy)
                 excepted = resolver.covering(cve.pk, *host_key, m.platform_id,
@@ -422,9 +506,9 @@ def recompute(tenant, *, cves: Iterable[str] | None = None,
                     target.version, conf, levels[cve.pk], "package", excepted,
                     cve.cvss_score)
 
-        items = list(_targets(tenant, by_platform, by_app, hardware, os_of, objects, counts))
-        source_keys = {(item[0].kind, item[0].part, item[0].vendor, item[7]) for item in items
-                       if item[7] != item[0].product}
+        items = list(_targets(tenant, by_platform, by_app, hardware, os_of, objects, counts,
+                              _Banners(tenant)))
+        source_keys = {(item[0].kind, item[0].part, item[0].vendor, item[7]) for item in items}
         candidates = _candidates({*(m.product_key for m in matching), *source_keys}, cves)
         for item in items:
             consider(*item)
@@ -507,7 +591,7 @@ def _drop_covered(tenant, desired: dict, pkg_rows, pkg_candidates) -> int:
             continue
         for cve in pkg_candidates.get(("purl", "", ptype, name), ()):
             for app_id in apps:
-                covered.add((cve.pk, device_id, vm_id, app_id))
+                covered.add((cve_named(cve.vuln_id), device_id, vm_id, app_id))
     if not covered:
         return 0
     from api.models import InstalledSoftware
@@ -515,8 +599,10 @@ def _drop_covered(tenant, desired: dict, pkg_rows, pkg_candidates) -> int:
     install_ids = {k[4] for k, v in desired.items() if v[3] == "application"}
     app_of = dict(InstalledSoftware.objects.filter(pk__in=install_ids).values_list(
         "pk", "application_id"))
+    name_of = dict(Cve.objects.filter(pk__in={
+        k[0] for k, v in desired.items() if v[3] == "application"}).values_list("pk", "vuln_id"))
     drop = [k for k, v in desired.items() if v[3] == "application"
-            and (k[0], k[1], k[2], app_of.get(k[4])) in covered]
+            and (name_of.get(k[0]), k[1], k[2], app_of.get(k[4])) in covered]
     for k in drop:
         del desired[k]
     return len(drop)
