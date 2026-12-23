@@ -95,6 +95,9 @@ export function ServicesPane({
   const q = useQuery({
     queryKey: ["services", parent.kind, parent.id],
     queryFn: () => apiAll<Service>(`/api/services/?${queryParam}=${parent.id}`),
+    // The status is live while something here is monitored.
+    refetchInterval: (query) =>
+      query.state.data?.results.some((s) => s.monitored) ? 60_000 : false,
   })
   const rows = q.data?.results ?? []
 
@@ -167,7 +170,7 @@ export function ServicesPane({
                 onClick={() => toggle.mutate(svc)}
               >
                 <Radar className="h-3.5 w-3.5" />
-                {svc.monitored ? "Monitoring" : "Monitor"}
+                {svc.monitored ? "Stop monitoring" : "Monitor"}
               </Button>
               <Button
                 variant="ghost"

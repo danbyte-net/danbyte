@@ -456,6 +456,38 @@ class RunnerTests(Base):
         at = timezone.make_aware(timezone.datetime(2026, 11, 10, 12, 0))
         self.assertFalse(runner.in_window(p, at))
 
+    def test_the_next_run(self):
+        def at(day, hour, minute, second=0):
+            return timezone.make_aware(timezone.datetime(2026, 11, day, hour, minute, second))
+
+        now = at(10, 12, 1)
+        p = self.p
+        p.interval_hours, p.last_run_at = 24, None
+        self.assertEqual(runner.next_run_at(p, now), at(10, 12, 15))
+        self.assertEqual(runner.next_run_at(p, at(10, 12, 15)), at(10, 12, 15))
+        p.last_run_at = at(10, 11, 22, 58)
+        self.assertEqual(runner.next_run_at(p, now), at(11, 11, 30))
+        p.last_run_at = at(1, 11, 0)  # overdue: the next look
+        self.assertEqual(runner.next_run_at(p, now), at(10, 12, 15))
+        p.window_start, p.window_end = time(22, 0), time(2, 0)
+        self.assertEqual(runner.next_run_at(p, now), at(10, 22, 0))
+        self.assertEqual(runner.next_run_at(p, at(10, 23, 50)), at(11, 0, 0))
+        for name, value in (("interval_hours", 0), ("enabled", False), ("authorisation", "")):
+            with self.subTest(name), mock.patch.object(p, name, value):
+                self.assertIsNone(runner.next_run_at(p, now))
+
+    def test_the_api_says_the_next_run_unless_the_job_is_off(self):
+        self.client.force_login(self.su)
+        session = self.client.session
+        session["current_tenant_id"] = str(self.tenant.pk)
+        session.save()
+        url = f"/api/discovery/profiles/{self.p.pk}/"
+        on, off = mock.Mock(on=True), mock.Mock(on=False)
+        with mock.patch("discovery.api.job_state", return_value=on):
+            self.assertIsNotNone(self.client.get(url).json()["next_run_at"])
+        with mock.patch("discovery.api.job_state", return_value=off):
+            self.assertIsNone(self.client.get(url).json()["next_run_at"])
+
     def test_dispatch_queues_due_profiles(self):
         with mock.patch.object(runner, "enqueue") as enq, \
                 self.captureOnCommitCallbacks(execute=True):

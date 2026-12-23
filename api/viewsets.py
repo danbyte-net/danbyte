@@ -9780,7 +9780,7 @@ class ServiceViewSet(TenantScopedViewSet):
     def get_queryset(self):
         qs = (
             super().get_queryset()
-            .select_related("device", "virtual_machine", "ip_address")
+            .select_related("device__primary_ip", "virtual_machine__primary_ip", "ip_address")
             .prefetch_related(TAGS, "check_assignments")
         )
         if self.request:

@@ -1,13 +1,20 @@
+import { Fragment } from "react"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type { Service } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { AddressStateBadge } from "@/components/monitoring/address-state"
 import { SortHeader, selectionColumn } from "@/components/data-table"
 import { PlannedChangeMarker } from "@/components/planning/planned-change-badge"
 import { dash } from "@/components/cells/dash"
 import { numidColumn } from "@/components/cells/numid"
-import { timeAgoColumn } from "@/components/cells/time-ago"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 
@@ -23,6 +30,45 @@ import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 /** "TCP 443, 8443" - protocol uppercase + comma-joined ports. */
 function formatProtocolPorts(svc: Service): string {
   return `${svc.protocol.toUpperCase()} ${svc.ports.join(", ")}`
+}
+
+/** The worst of its ports; each port, since when and how fast on hover. */
+function ServiceState({
+  state,
+}: {
+  state: NonNullable<Service["check_state"]>
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <AddressStateBadge state={state.status} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent variant="panel">
+        <div className="grid grid-cols-[auto_auto_1fr] items-center gap-x-3 gap-y-1">
+          {state.ports.map((p) => (
+            <Fragment key={`${p.protocol}/${p.port}`}>
+              <span className="font-mono text-xs">
+                {p.protocol}/{p.port}
+              </span>
+              <AddressStateBadge state={p.status} />
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                {p.since && (
+                  <span>
+                    since <TimeCell iso={p.since} />
+                  </span>
+                )}
+                {p.latency_ms != null && (
+                  <span>{p.latency_ms.toFixed(1)} ms</span>
+                )}
+              </span>
+            </Fragment>
+          ))}
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 export type ServiceColumnId =
@@ -170,6 +216,7 @@ export function buildServiceColumns<T extends Service = Service>(
         const svc = row.original
         if (!svc.monitored)
           return <span className="text-muted-foreground">Off</span>
+        if (svc.check_state) return <ServiceState state={svc.check_state} />
         return svc.check_count > 0 ? (
           <Badge variant="success" title={`${svc.check_count} port check(s)`}>
             Monitored

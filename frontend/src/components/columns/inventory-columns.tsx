@@ -13,7 +13,7 @@ import { SortHeader, selectionColumn } from "@/components/data-table"
 import { actionsColumn } from "@/components/columns/actions-column"
 import type { ActionsColumnOpts } from "@/components/columns/actions-column"
 import { dash } from "@/components/cells/dash"
-import { TimeCell } from "@/components/cells/time-ago"
+import { TimeCell, timeAgoColumn } from "@/components/cells/time-ago"
 import { Badge } from "@/components/ui/badge"
 import {
   HOST_STATUS_LABELS,
@@ -215,6 +215,11 @@ export function buildInventoryProfileColumns(
       },
       meta: { label: "Last run" },
     },
+    timeAgoColumn<InventoryProfile>({
+      id: "next_run",
+      header: "Next run",
+      get: (p) => p.next_run_at,
+    }),
     {
       id: "description",
       accessorKey: "description",
