@@ -85,7 +85,7 @@ function Person({ person: p }: { person: PersonPage }) {
       actions={
         p.is_you && (
           <Button variant="outline" size="sm" asChild>
-            <Link to="/settings/preferences">
+            <Link to="/preferences">
               <SlidersHorizontal className="h-3.5 w-3.5" /> Preferences
             </Link>
           </Button>

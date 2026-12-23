@@ -61,8 +61,7 @@ holds a private key (`-----BEGIN … PRIVATE KEY-----`) is refused, and key
 stores (`key`, `p12`, `pfx`, `jks`) are not built in: a document is readable
 by everyone who can view its object, which is the wrong place for a key.
 
-A tenant admin can allow more under **Settings → Tenant policy → Document
-file types** (`document_extra_extensions` on the tenant settings, a list of
+A tenant admin can allow more under **Settings → General → Document file types** (`document_extra_extensions` on the tenant settings, a list of
 lowercase letters and digits, at most 50). Some types are **never allowed**,
 listed there or not, because an operating system, a shell, an interpreter or a
 browser runs them: executables and installers (`exe`, `dll`, `msi`, `com`,

@@ -735,7 +735,7 @@ export function ProfileDialog({
                   (o) => o.value === "builtin" || nmapOn || engine === "nmap"
                 )}
                 error={fieldErrors.scan_engine}
-                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Monitoring → Settings → Host discovery."
+                info="Built-in needs nothing installed. nmap recognises more services and versions; it is offered once a tenant admin switches it on under Monitoring → Settings → Monitoring → Host discovery."
               />
               {engine === "nmap" && (
                 <FormSelect
@@ -800,7 +800,7 @@ export function ProfileDialog({
                   : []),
               ]}
               error={fieldErrors.shared_credential_id}
-              info="A shared credential tried for every host right after the host's own device credential, before the shared credentials whose scope matches."
+              info="Tried on every host after the host's own login, before the other shared logins."
             />
           )}
           <FormCheckbox

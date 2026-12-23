@@ -108,7 +108,7 @@ function Body({ role: r }: { role: DeviceRole }) {
 
           <section className="border-b border-border px-6 py-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-sm font-semibold">SNMP credentials</h2>
+              <h2 className="text-sm font-semibold">SNMP profile</h2>
               <SnmpBindingControl
                 scope="device_role"
                 objectId={r.id}

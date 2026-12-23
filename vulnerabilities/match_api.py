@@ -1056,7 +1056,7 @@ def vulnerability_policy(request):
     if request.method == "GET":
         return Response(policy_dict(policy, can_change=admin))
     if not admin:
-        raise PermissionDenied("Tenant admin required.")
+        raise PermissionDenied("Only tenant administrators can do this.")
     data = _mutation(request)
     errors = {}
     for f, (lo, hi, places) in _POLICY_DECIMALS.items():

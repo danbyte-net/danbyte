@@ -30,7 +30,7 @@ export const OUTBOUND: OutboundCall[] = [
     label: "Map tiles",
     host: "openstreetmap.org",
     offline: false,
-    info: "Each browser loads base map tiles while a map is open. Point the maps at your own tile server under Settings → Maps.",
+    info: "Each browser loads base map tiles while a map is open. Point the maps at your own tile server under Settings → Devices & maps → Site map.",
   },
   {
     label: "Document link check",
@@ -60,6 +60,6 @@ export const OUTBOUND: OutboundCall[] = [
     label: "Assistant model",
     host: "the configured provider",
     offline: false,
-    info: "Off until a deployment admin picks a provider under Settings → Security.",
+    info: "Off until an administrator picks a provider under Settings → Security.",
   },
 ]

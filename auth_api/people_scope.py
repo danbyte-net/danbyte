@@ -1,6 +1,6 @@
 """Whose names a person sees.
 
-``people_visibility`` (Settings → Separation) decides. ``tenant``, the
+``people_visibility`` (Settings → Sites & people) decides. ``tenant``, the
 default: everyone in the tenant sees every colleague. ``site``: a person kept
 to some sites sees the names of
 

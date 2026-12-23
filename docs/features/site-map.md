@@ -587,7 +587,7 @@ layers). Boundary data © OpenStreetMap contributors, ODbL.
 The header's **Satellite** button swaps the basemap to imagery -
 **Esri World Imagery** by default (their attribution shown as required).
 The choice is remembered per browser. A deployment can point the satellite
-basemap elsewhere in **Settings → Site map → Map tiles** (satellite URL +
+basemap elsewhere in **Settings → Devices & maps → Site map → Raster tiles** (satellite URL +
 attribution), same rules as the street tiles: https-only, `{z}`/`{x}`/`{y}`
 placeholders, and the tile host must be allowed in the nginx CSP `img-src`
 (the shipped config already allows `server.arcgisonline.com`).
@@ -610,8 +610,7 @@ Danbyte follows it:
 
 The default is fine for **light internal use** - a handful of operators
 looking at a map. If your deployment is large, busy, or public-facing, the
-policy expects you to use your own tile source: set **Settings → Site map →
-Map tiles** to any raster tile server (an `https://…/{z}/{x}/{y}.png`
+policy expects you to use your own tile source: set **Settings → Devices & maps → Site map → Raster tiles** to any raster tile server (an `https://…/{z}/{x}/{y}.png`
 template) - a commercial provider, or self-hosted tiles. Set the matching
 attribution string; nearly every provider requires one.
 
@@ -656,7 +655,7 @@ language - a site in Dubai shows Arabic street names only. A **vector
 basemap** sends the map data instead, and the browser draws it, so it can
 pick the language of the labels.
 
-**Settings → Site map → Basemap**:
+**Settings → Devices & maps → Site map → Street map**:
 
 | Setting | Meaning |
 |---|---|

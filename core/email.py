@@ -334,8 +334,8 @@ class Off:
 
 
 #: The switches everybody has for their own mails.
-OWN_MAILS = Off("/settings/preferences#task-emails", "Choose which mails you get",
-                "Settings, Preferences, Task emails")
+OWN_MAILS = Off("/preferences#task-emails", "Choose which emails you get",
+                "Preferences, Task emails")
 
 
 @dataclass(frozen=True)
@@ -662,16 +662,16 @@ def relay_test(what: str) -> Composed:
     from core.public_url import MISSING, WHERE, public_url
 
     base = public_url()
-    lead = f"This mail was sent through {what}."
+    lead = f"This email was sent through {what}."
     if base:
         return compose(
-            "Test: mail works", lead, facts([("Links lead to", base)]), path="/settings/email",
+            "Test: email works", lead, facts([("Links lead to", base)]), path="/settings/email",
             action="Open the email settings", kicker="Test",
-            why="Somebody sent a test to this address.")
+            why="Someone sent a test to this address.")
     return compose(
-        "Test: mail works, but links are missing", lead,
+        "Test: email works, but links are missing", lead,
         quoted(f"{MISSING} Set it under {WHERE}.", "Links are missing"),
-        kicker="Test", why="Somebody sent a test to this address.")
+        kicker="Test", why="Someone sent a test to this address.")
 
 
 def send_test_mail(connection, from_email: str, to: str, what: str) -> None:
@@ -812,7 +812,7 @@ def describe_smtp_error(exc: Exception) -> str:
         return (
             "The mail server refused the connection (421 Service not "
             "available). This usually means the server has temporarily "
-            "blocked this machine's IP - often after repeated failed logins. "
+            "blocked the IP address of the Danbyte server, often after repeated failed logins. "
             "Wait a while before retrying; more attempts extend the block."
         )
     if code in (534, 535):
@@ -828,7 +828,7 @@ def describe_smtp_error(exc: Exception) -> str:
     if isinstance(exc, (TimeoutError, OSError)) and code is None:
         return (
             f"Couldn't reach the mail server: {text}. Check the SMTP host and "
-            "port, and that this machine can reach it."
+            "port, and that the Danbyte server can reach it."
         )
     return f"Sending failed: {text}"
 

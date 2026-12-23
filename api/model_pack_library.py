@@ -1,4 +1,4 @@
-"""Browsing the public device library from the app: Settings → Device library
+"""Browsing the public device library from the app: DCIM → Device library
 → Browse library (docs/dcim/model-packs.md#browse-the-library).
 
 The library publishes ``packs.json`` (``MODEL_PACK_CATALOG_URL``: every pack

@@ -91,24 +91,23 @@ has no Critical: 7.0 and up is High). OSV advisories carry only a vector, so a
 ## Turn it on
 
 A deployment admin (`users.manage` without tenant narrowing) opens
-**Settings → General → Vulnerability data** (or uses
+**Settings → Vulnerabilities & lifecycle → Vulnerability data** (or uses
 `PATCH /api/vulnerabilities/settings/`). The card has:
 
-- **Enabled** and the **Update source**. Under the source, one line says
+- **Enabled** and the **Source**. Under the source, one line says
   what it needs: *Upload* - nothing reaches the internet; *Server* - the
   server reaches NVD, OSV, FIRST and CISA; *Browser* - an admin's browser
   fetches NVD, EPSS and OSV on **Sync now** and the server stays offline.
 - In server mode: the **NVD API key** (a password field; it shows *Set*
-  when one is stored, never the key, and **Clear key** removes it),
-  **Fetch EPSS scores**, **Fetch the CISA KEV catalog**, **Fetch Microsoft's
-  Windows data** and the five mirror URLs.
-- In browser mode: **Fetch EPSS scores**, the NVD, EPSS and OSV mirror URLs
-  and **Sync now from this browser**, which opens the
+  when one is stored, never the key, and **Delete key** removes it),
+  **Get EPSS scores**, **Get CISA KEV**, **Get Microsoft updates** and the five mirror URLs.
+- In browser mode: **Get EPSS scores**, the NVD, EPSS and OSV mirror URLs
+  and **Sync in this browser**, which opens the
   [sync page](#browser-mode).
 - How many records are stored, how many of Microsoft's months (the newest,
   when one was last read), the last run (status, who started it, what it
   stored, its error) and **Refresh now** in server mode.
-- **Import file** with the **File kind** (NVD records, OSV advisories,
+- **Import file** with the **What is in the file** (NVD records, OSV advisories,
   Microsoft month, CISA KEV, EPSS scores). The run is followed until it ends. In upload mode the
   card lists the `curl` commands from [Upload](#upload-airgapped-installs).
 
@@ -331,7 +330,7 @@ under NVD's limit, so the picker cannot starve a running fetch.
 
 For a server without internet that should still stay current: with the
 feature on and `update_source` set to `browser`, a deployment admin opens
-**Settings → General → Vulnerability data → Sync now from this browser**
+**Settings → Vulnerabilities & lifecycle → Vulnerability data → Sync in this browser**
 (`/settings/vulnerabilities/sync`). *Their* browser fetches the public data
 and posts each answer to Danbyte; the Danbyte server contacts nothing.
 Nothing updates by itself: run it after mapping new products, and every week
@@ -342,7 +341,7 @@ or so.
 | Service | Request | Cross-origin |
 |---|---|---|
 | NVD (`services.nvd.nist.gov`) | `GET /rest/json/cves/2.0?virtualMatchString=…&resultsPerPage=500&startIndex=…` (plus the date window), one per 500 CVEs of a mapped CPE product | `Access-Control-Allow-Origin: *` |
-| FIRST (`api.first.org`) | `GET /data/v1/epss?cve=…`, 100 CVEs per request, when **Fetch EPSS scores** is on | `Access-Control-Allow-Origin: *` |
+| FIRST (`api.first.org`) | `GET /data/v1/epss?cve=…`, 100 CVEs per request, when **Get EPSS scores** is on | `Access-Control-Allow-Origin: *` |
 | OSV (`api.osv.dev`) | `POST /v1/querybatch` for the mapped packages, then `GET /v1/vulns/<id>` per new or changed advisory | answers with the page's origin, allows `POST` with JSON |
 | CISA KEV | - | the catalog sends no CORS header, so a browser cannot read it |
 | Microsoft | - | `api.msrc.microsoft.com` sends no CORS header (checked 2026-11-11 with a preflight and a plain `GET` from two origins: no `Access-Control-Allow-Origin` either time), so a browser cannot read it. Microsoft's data is not part of browser mode: [upload](#upload-airgapped-installs) the months as `msrc`. |
@@ -771,8 +770,7 @@ entry, with thresholds per tenant:
 | Medium | CVSS ≥ 4.0 |
 | Low | everything else, including a record without a score |
 
-A tenant admin sets them on **Settings → Tenant policy → Vulnerability
-priority** (shown while the feature is on), or with
+A tenant admin sets them on **Settings → Vulnerabilities & lifecycle → Vulnerability priority** (shown while the feature is on), or with
 `GET/PATCH /api/vulnerabilities/policy/`: `kev_is_fix_first`,
 `fix_first_epss`, `fix_first_cvss`, `high_cvss`, `high_epss`,
 `high_epss_cvss`, `medium_cvss` (EPSS 0-1, CVSS 0-10). Anyone who may view
@@ -830,7 +828,7 @@ Priority and severity share one colour scale:
 Lifecycle) lists every record matched in the tenant, as far as you can see
 it. It is in the menu for anyone who may view devices or VMs, while the
 feature is on; while it is off the page says so and points a deployment
-admin to **Settings → General → Vulnerability data**.
+admin to **Settings → Vulnerabilities & lifecycle → Vulnerability data**.
 
 **Records** (the default) is one row per record:
 
@@ -1103,8 +1101,7 @@ resync says nothing more. Matches an exception covers are never named.
 `notify_enabled: false` in the policy sends nothing; matches found while it
 was off are told about in the next message after it is turned on.
 
-A tenant admin sets both on **Settings → Tenant policy → Vulnerability
-notifications**: **Send notifications** (`notify_enabled`) and which new
+A tenant admin sets both on **Settings → Vulnerabilities & lifecycle → Vulnerability notifications**: **Send notifications** (`notify_enabled`) and which new
 matches count - *Fix first*, *Critical CVSS*, *CISA KEV* (`notify_on`).
 
 ## API

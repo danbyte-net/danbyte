@@ -61,8 +61,8 @@ MAX_KEY = 16 * 1024
 MAX_PER_PERSON = 50
 
 STORE_AWAY = "The secret store can't be reached right now. Try again later."
-STORE_OFF = "No secret store is switched on, so logins can't be saved."
-WONT_OPEN = "This login can't be opened any more. Type its password or key again."
+STORE_OFF = "No secret store is set up, so logins can't be saved."
+WONT_OPEN = "This login can't be read any more. Enter the password or key again."
 
 
 class LoginProblem(Exception):
@@ -90,16 +90,16 @@ def problem(login, settings=None) -> str:
     """"" or why this login can't be used now."""
     settings = settings or rules()
     if settings.personal_logins == "off":
-        return "Personal logins are switched off here."
+        return "An administrator turned off personal logins."
     if settings.personal_logins == "keys" and login.kind != PersonalLogin.Kind.SSH_KEY:
-        return "Only SSH keys are allowed here."
+        return "Only SSH keys are allowed."
     if not login.secret_ref:
-        return "No password or key is saved for it."
+        return "This login has no password or key."
     if login.locked_at is not None:
-        return "Your account's sign-in was changed by somebody else. Type this login again."
+        return "Someone else changed how you sign in. Enter the password or key again."
     until = expires_at(login, settings)
     if until is not None and until <= timezone.now():
-        return "It is too old to be used here. Type its password or key again."
+        return "This login is too old. Enter the password or key again."
     return ""
 
 

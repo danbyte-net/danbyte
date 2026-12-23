@@ -327,7 +327,7 @@ export function InstallOutcomes({
         >
           {o.record ? (
             <Link
-              to="/settings/device-library/packs/$id"
+              to="/device-library/packs/$id"
               params={{ id: o.record }}
               className="link font-medium whitespace-nowrap"
               onClick={onOpen}

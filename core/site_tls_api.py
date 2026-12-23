@@ -25,7 +25,7 @@ def _require_superuser(request):
 
 
 def _denied():
-    return Response({"detail": "Superuser required."}, status=403)
+    return Response({"detail": "Only superusers can do this."}, status=403)
 
 
 @extend_schema(

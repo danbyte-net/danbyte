@@ -321,7 +321,7 @@ export function ModelPackInstallDialog({
           {p && done ? (
             <Button size="sm" variant="outline" asChild>
               <Link
-                to="/settings/device-library/packs/$id"
+                to="/device-library/packs/$id"
                 params={{ id: p.id }}
                 onClick={() => onOpenChange(false)}
               >

@@ -1,25 +1,17 @@
 import {
   Bell,
-  Box,
   CalendarClock,
-  Cable,
   Columns3,
   Database,
-  FileCode,
   Gauge,
-  Grid2x2,
+  GitPullRequest,
   KeyRound,
-  LayoutGrid,
   Mail,
-  Map,
+  Network,
   Plug,
-  Puzzle,
-  Radio,
   Server,
-  Share2,
   Shield,
   SlidersHorizontal,
-  SplitSquareHorizontal,
   UserCog,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
@@ -62,7 +54,8 @@ export interface SettingsPage {
   /** One line, shown under the label on the hub tile. */
   description: string
   to: string
-  group: SettingsGroupKey
+  /** None for Preferences: a page of its own, not in this menu. */
+  group?: SettingsGroupKey
   /** The levels its cards have, together: who holds one sees the page. */
   scopes: SettingsScope[]
   /** Extra words search should match, beyond label and description. */
@@ -91,6 +84,9 @@ export interface SettingsCardEntry {
   tab?: string
   /** The levels it can be set at, widest first. */
   scopes: SettingsScope[]
+  /** Whom it is for, where that is not who may change it: the layout presets
+   * are a tenant's, and an administrator of all tenants makes them. */
+  level?: SettingsScope
   /** Only a superuser may change it. */
   who?: "superuser"
   /** Words people use for it that are not on the card. */
@@ -108,10 +104,17 @@ export interface SettingsElsewhere {
   key: string
   label: string
   description: string
-  to: string
+  /** Its page, and the tab there. */
+  to?: string
+  tab?: string
+  /** Or the window it is, from the user menu. */
+  opens?: "whats-new" | "getting-started"
   keywords: string[]
-  /** "admin", or the object type one must be allowed to view. */
+  /** "admin", "nobody" in particular, or the object type one must be allowed
+   * to view. */
   needs: string
+  /** Addresses it had as a settings card. */
+  was?: string[]
 }
 
 /** The levels a person holds (`useSettingsScopes`). */
@@ -123,33 +126,22 @@ export interface HeldScopes {
   superuser?: boolean
 }
 
-/** Page key → its icon. A page with no entry falls back to a neutral one,
- * so adding a row to the JSON never breaks the build. */
+/** Page key → its icon, on the overview. */
 const ICONS: Record<string, LucideIcon> = {
-  directory: Server,
-  sso: KeyRound,
-  security: Shield,
-  separation: SplitSquareHorizontal,
+  general: SlidersHorizontal,
   email: Mail,
+  tables: Columns3,
+  devices: Server,
+  "sign-in": KeyRound,
+  security: Shield,
+  people: UserCog,
+  changes: GitPullRequest,
   monitoring: Gauge,
+  lifecycle: CalendarClock,
   integrations: Plug,
-  "device-fields": SlidersHorizontal,
-  "table-layouts": Columns3,
-  "component-details": Grid2x2,
-  // The Maps menu's icons, so a page reads the same in both places.
-  floorplans: LayoutGrid,
-  topology: Share2,
-  maps: Map,
-  "snmp-profiles": Radio,
-  "snmp-sensors": Cable,
-  "device-library": Box,
-  "connect-protocols": Plug,
-  credentials: KeyRound,
-  branding: Puzzle,
-  "tenant-policy": CalendarClock,
+  network: Network,
   updates: Bell,
   backups: Database,
-  plugins: FileCode,
   preferences: UserCog,
 }
 
@@ -162,11 +154,15 @@ export const SETTINGS_PAGES: SettingsPage[] = catalog.pages.map((page) => ({
 
 export const SETTINGS_CARDS = catalog.cards as SettingsCardEntry[]
 
-export const SETTINGS_ELSEWHERE: SettingsElsewhere[] = catalog.elsewhere
+export const SETTINGS_ELSEWHERE = catalog.elsewhere as SettingsElsewhere[]
 
-/** What a person can reach, given the tiers they hold. */
+/** The pages of the Settings menu for somebody who holds these levels. */
 export function visiblePages(held: HeldScopes): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => p.scopes.some((s) => held[s]))
+  return SETTINGS_PAGES.filter(
+    (p) =>
+      p.group &&
+      SETTINGS_CARDS.some((c) => c.page === p.key && seesCard(c, held))
+  )
 }
 
 /** The pages of each group that survive the gate, in catalog order. */
@@ -183,7 +179,7 @@ export function groupedPages(pages: SettingsPage[]) {
 export function settingsDoor(held: HeldScopes): SettingsPage {
   const key =
     held.deployment || held.tenant
-      ? "branding"
+      ? "general"
       : held.site
         ? "email"
         : "preferences"
@@ -195,6 +191,17 @@ export function pageOf(card: SettingsCardEntry): SettingsPage | undefined {
   return SETTINGS_PAGES.find((p) => p.key === card.page)
 }
 
+/** Whether somebody who holds these levels may change a card. */
+export const seesCard = (card: SettingsCardEntry, held: HeldScopes) =>
+  levelsOf(card, held).length > 0
+
+/** The tab of a page that a card is under, by the anchor links name it with. */
+export function tabOfCard(page: string, hash: string): string | undefined {
+  return SETTINGS_CARDS.find(
+    (c) => c.page === page && cardAnchor(c.label) === hash
+  )?.tab
+}
+
 /** The levels a card is shown at to somebody who holds these. */
 function levelsOf(card: SettingsCardEntry, held: HeldScopes): SettingsScope[] {
   if (card.who === "superuser" && !held.superuser) return []
@@ -204,7 +211,7 @@ function levelsOf(card: SettingsCardEntry, held: HeldScopes): SettingsScope[] {
 export interface SettingsTarget {
   to: string
   hash?: string
-  search?: { scope: SettingsScope }
+  search?: { scope?: SettingsScope; tab?: string }
 }
 
 const targetOf = (
@@ -221,7 +228,7 @@ const targetOf = (
       }
 
 /**
- * The link to a card, by its key: `<Link {...toSetting("branding.eol")}>`.
+ * The link to a card, by its key: `<Link {...toSetting("lifecycle.eol")}>`.
  * By the key and not by its address, so a card that moves takes every link
  * along. A card opens on the level that counts; `level` asks for another.
  */
@@ -237,12 +244,27 @@ export function movedTo(
   pathname: string,
   hash: string
 ): SettingsTarget | undefined {
-  const card = SETTINGS_CARDS.find((c) =>
-    c.was?.includes(`${pathname}#${hash}`)
-  )
+  const address = `${pathname}#${hash}`
+  const card = SETTINGS_CARDS.find((c) => c.was?.includes(address))
   const page = card && pageOf(card)
-  return page && targetOf(card, page)
+  if (page) return targetOf(card, page)
+  const left = SETTINGS_ELSEWHERE.find((e) => e.was?.includes(address))
+  return left?.to ? elsewhereTarget(left.to, left.tab) : undefined
 }
+
+/** The window an old address of a card stands for. */
+export function opensAt(
+  pathname: string,
+  hash: string
+): SettingsElsewhere["opens"] {
+  return SETTINGS_ELSEWHERE.find((e) => e.was?.includes(`${pathname}#${hash}`))
+    ?.opens
+}
+
+const elsewhereTarget = (to: string, tab?: string): SettingsTarget => ({
+  to,
+  ...(tab ? { search: { tab } } : {}),
+})
 
 /* ── search ──────────────────────────────────────────────────────────────
  *
@@ -330,7 +352,9 @@ export interface SettingsHit {
   description: string
   /** The page a card is on; for a page, what it is about. */
   where: string
-  target: SettingsTarget
+  /** Where it is; absent for a window. */
+  target?: SettingsTarget
+  opens?: SettingsElsewhere["opens"]
 }
 
 /**
@@ -364,7 +388,8 @@ export function searchSettings(
         },
       })
   }
-  for (const page of visiblePages(held)) {
+  for (const page of SETTINGS_PAGES) {
+    if (!page.scopes.some((s) => held[s])) continue
     const score = scoreOf(page, query)
     if (score)
       found.push({
@@ -379,12 +404,22 @@ export function searchSettings(
       })
   }
   for (const e of SETTINGS_ELSEWHERE) {
-    if (e.needs === "admin" ? !held.tenant : !views(e.needs)) continue
+    const may =
+      e.needs === "nobody" ||
+      (e.needs === "admin" ? held.tenant : views(e.needs))
+    if (!may) continue
     const score = scoreOf(e, query)
     if (score)
       found.push({
         score,
-        hit: { ...e, where: e.description, target: { to: e.to } },
+        hit: {
+          key: e.key,
+          label: e.label,
+          description: e.description,
+          where: e.description,
+          target: e.to ? elsewhereTarget(e.to, e.tab) : undefined,
+          opens: e.opens,
+        },
       })
   }
   return found.sort((a, b) => b.score - a.score).map((f) => f.hit)

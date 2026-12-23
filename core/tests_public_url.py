@@ -146,7 +146,7 @@ class SettingsPageTests(APITestCase):
     def test_the_test_mail_says_it(self):
         r = self.client.post("/api/deployment/email/test/", {"to": "a@acme.com"}, format="json")
         self.assertEqual((r.status_code, r.json()["links"]), (200, False), r.content)
-        self.assertEqual(mail.outbox[0].subject, "Test: mail works, but links are missing")
+        self.assertEqual(mail.outbox[0].subject, "Test: email works, but links are missing")
         self.assertIn(pu.MISSING, mail.outbox[0].body)
         _set("https://danbyte.acme.com")
         self.client.post("/api/deployment/email/test/", {"to": "a@acme.com"}, format="json",

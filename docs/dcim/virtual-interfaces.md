@@ -24,8 +24,7 @@ Virtual.
 A virtual interface stays off the faceplate, offers no **Connect** or
 **Reserve**, and is not counted in
 [port utilization](devices.md#what-counts-as-a-port) unless the deployment turns
-on **Count virtual interfaces** (Settings → Component details → Port
-counting). The Port utilization card names how many it left out.
+on **Count virtual interfaces as ports** (Settings → Devices & maps → Devices → Port counting). The Port utilization card names how many it left out.
 
 !!! note "Changed in 0.17"
     Only LAGs were made virtual automatically before 0.17, and port

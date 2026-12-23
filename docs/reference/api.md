@@ -26,7 +26,7 @@ so the interactive docs work on **airgapped** installs with no CDN access.
 
 ## Authenticating
 
-- **API token** - create one under **Settings → Preferences → Sign-in & keys → API tokens**, then
+- **API token** - create one under **Preferences → Sign-in & keys → API tokens**, then
   send it as a header: `Authorization: Token <key>`. In Swagger UI, click
   **Authorize** and paste the token. Every token is scoped to exactly one
   tenant and acts only there: it ignores the session's tenant switch and the
@@ -473,7 +473,7 @@ hard-code a list that can go stale:
   long taxonomies, airflow, cooling - is named by its key in `choices` instead
   of inlined as `options`. `related` is the
   `app.model` an object points at. `setting` names the device-field switch
-  (Settings → Device fields) that hides the field. `custom_fields` are the
+  (Settings → Devices & maps → Devices → Device fields) that hides the field. `custom_fields` are the
   model's visible custom-field definitions.
 
   Everything is derived from the list's own serializer: the catalog never

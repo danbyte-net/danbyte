@@ -13,7 +13,7 @@ from . import settings_catalog as cat
 
 ROOT = Path(settings.BASE_DIR)
 ROUTES = ROOT / "frontend" / "src" / "routes"
-LINK = re.compile(r'"(/settings(?:/[a-z-]+)*(?:\?[a-z=&]+)?(?:#[a-z0-9-]+)?)"')
+LINK = re.compile(r'"((?:/settings|/preferences|/device-library)(?:/[a-z-]+)*(?:\?[a-z=&]+)?(?:#[a-z0-9-]+)?)"')
 
 
 class FindTests(SimpleTestCase):
@@ -24,7 +24,7 @@ class FindTests(SimpleTestCase):
         for query, setting in (
                 ("logo", "Identity"), ("proxy", "Notification channels"),
                 ("where do I change the logo", "Identity"),
-                ("who may approve change sets", "Change sets"),
+                ("who may approve change sets", "Approval rules"),
                 ("change log", "Change log"), ("warranty", "Support coverage"),
                 ("datalix", "Datalix sync"), ("Default check interval", "Schedule"),
                 ("users", "Users")):
@@ -75,5 +75,5 @@ class LinkTests(SimpleTestCase):
                     self.assertIsNotNone(card, "no such card")
                     if level:
                         self.assertIn(level, card["scopes"])
-        self.assertIn("/settings/monitoring#summary-email", seen)
+        self.assertIn("/settings/email#summary-email", seen)
         self.assertGreater(len(seen), 10)

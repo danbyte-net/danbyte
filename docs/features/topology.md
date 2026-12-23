@@ -218,7 +218,7 @@ Hierarchy card's header - is a short list of **card lines**,
 top to bottom - by default the monitoring pill, **IP**, **Loopback** and
 **Serial**. A device drawn as its [photo](#photo-nodes) shows the same
 lines after its name in the caption. Admins choose them under
-**Settings → Topology → Card lines**:
+**Settings → Devices & maps → Topology → Card lines**:
 
 - **All devices** - the list every device starts from.
 - **A device role** - pick the role on the left (each is drawn as its
@@ -291,7 +291,7 @@ stays in this browser.
   view is not known on the form.
 
 Admins also get **Role card lines** in the card's menu, which opens
-**Settings → Topology** on that device's role.
+**Settings → Devices & maps → Topology** on that device's role.
 
 ### Line types
 
@@ -2882,7 +2882,7 @@ levels, most specific first: the device, the saved view, the device role,
 then the tenant or deployment global list, else the built-in default
 (monitoring pill, IP, Loopback, Serial). An empty list means name only.
 The global and per-role lists are edited in
-[Settings → Topology](#card-lines).
+[Settings → Devices & maps → Topology](#card-lines).
 
 - `GET /api/topology-card/` - the effective config for the active tenant,
   readable by any member: `{fields, role_overrides, source, available, pills,
@@ -2925,7 +2925,7 @@ value could be taken for another line:
 | `cf_<key>` | `Label: value` |
 
 Lines without a value are skipped, and at most six show. `cluster` has no
-value while the device's cluster field is hidden (Settings → Device fields),
+value while the device's cluster field is hidden (Settings → Devices & maps → Devices → Device fields),
 and the picker does not offer it then. `status` and
 `monitor` are pills, not lines, and at most one shows, inside the card's
 top-left corner: `monitor` shows the monitoring pill while the device is

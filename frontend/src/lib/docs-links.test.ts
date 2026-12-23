@@ -7,7 +7,7 @@ describe("docsUrlFor", () => {
     expect(docsUrlFor("/devices")).toBe("/docs/dcim/devices/")
     expect(docsUrlFor("/devices/123/edit")).toBe("/docs/dcim/devices/")
     expect(docsUrlFor("/devices/compliance")).toBe("/docs/features/compliance/")
-    expect(docsUrlFor("/settings/sso")).toBe("/docs/features/sso/")
+    expect(docsUrlFor("/settings/sign-in")).toBe("/docs/features/permissions/")
     expect(docsUrlFor("/settings/whatever")).toBe("/docs/access/")
   })
 

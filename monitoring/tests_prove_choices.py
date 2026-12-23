@@ -245,7 +245,7 @@ class SettingTests(APITestCase):
         self.assertEqual(self.now(), ("off", 5))
         told = Notification.objects.get()
         self.assertEqual((told.user, told.actor_name), (self.other, "root"))
-        self.assertIn("It was Always, and a proof counts 5 minutes.", told.body)
+        self.assertIn("It was Always, again after 5 minutes.", told.body)
         entry = ChangeLogEntry.objects.filter(object_type="core.deploymentsettings").first()
         self.assertEqual((entry.user_name, entry.changes["prove_ask"]["new"]), ("root", "off"))
         self.assertTrue(entry.access)

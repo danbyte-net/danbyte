@@ -90,7 +90,7 @@ def enrich_card(ctx: EnrichContext) -> None:
     ``status``, ``monitor``, ``device_type``, ``role``, ``site`` and
     ``location`` have none. A ``cf_<key>`` for a hidden or undefined device
     custom field is dropped from ``fields``; ``cluster`` is null while the
-    cluster device field is hidden (Settings → Device fields).
+    cluster device field is hidden (Settings → Devices & maps → Devices → Device fields).
 
     The cost is flat in the node count: the effective settings (two
     queries), one IP query, one custom-field query, a prefetch per

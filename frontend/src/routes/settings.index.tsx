@@ -1,6 +1,10 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router"
 
-import { groupedPages, visiblePages } from "@/lib/settings-catalog"
+import {
+  groupedPages,
+  settingsDoor,
+  visiblePages,
+} from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 import { Loading } from "@/components/loading"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
@@ -16,9 +20,10 @@ export const Route = createFileRoute("/settings/")({ component: SettingsIndex })
  * scope switch. */
 function SettingsIndex() {
   const { isLoading } = useMe()
-  const pages = visiblePages(useSettingsScopes())
+  const held = useSettingsScopes()
+  const pages = visiblePages(held)
   if (isLoading) return <Loading />
-  if (pages.length < 2) return <Navigate to={pages[0].to} replace />
+  if (pages.length < 2) return <Navigate to={settingsDoor(held).to} replace />
   const groups = groupedPages(pages)
 
   return (

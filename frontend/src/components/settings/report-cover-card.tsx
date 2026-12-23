@@ -8,6 +8,9 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { Field } from "@/components/forms"
 import { FormColor } from "@/components/forms/color"
 import { SegmentedTabs } from "@/components/segmented-tabs"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { useTenantSettings } from "@/components/settings/levels"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { Button } from "@/components/ui/button"
 import { COLOR_PRESETS } from "@/components/ui/color-picker"
@@ -160,7 +163,13 @@ const lookOf = (s: TenantSettings): Look => ({
   report_cover_crest: s.report_cover_crest,
 })
 
-export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
+export function ReportCoverCard() {
+  const q = useTenantSettings()
+  if (q.isError) return <QueryError error={q.error} />
+  return q.data ? <Cover settings={q.data} /> : <Loading />
+}
+
+function Cover({ settings }: { settings: TenantSettings }) {
   const qc = useQueryClient()
   const [look, setLook] = useState<Look>(() => lookOf(settings))
   const [busy, setBusy] = useState<null | "upload" | "remove">(null)
@@ -172,7 +181,7 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
     qc.invalidateQueries({ queryKey: ["object-report-schema"] })
   }
   const save = useMutation({
-    mutationFn: (patch: Look) =>
+    mutationFn: (patch: Partial<Look>) =>
       api<TenantSettings>("/api/tenant-settings/", {
         method: "PUT",
         body: JSON.stringify(patch),
@@ -232,7 +241,15 @@ export function ReportCoverCard({ settings }: { settings: TenantSettings }) {
       title="Report cover"
       description="For the PDF reports of this tenant."
       layout="plain"
-      onSave={() => save.mutate(look)}
+      onSave={() =>
+        save.mutate(
+          Object.fromEntries(
+            Object.entries(look).filter(
+              ([k, v]) => v !== settings[k as keyof Look]
+            )
+          )
+        )
+      }
       dirty={dirty}
       saving={save.isPending}
     >

@@ -35,7 +35,7 @@ export const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "api.interface", label: "Interface" },
   { value: "api.portreservation", label: "Port reservation" },
   { value: "monitoring.devicecredential", label: "Credential" },
-  { value: "monitoring.sharedcredential", label: "Shared credential" },
+  { value: "monitoring.sharedcredential", label: "Shared login" },
   { value: "api.wirelesslan", label: "Wireless LAN" },
   { value: "api.ipsecprofile", label: "IPsec profile" },
   { value: "api.fhrpgroup", label: "FHRP group" },

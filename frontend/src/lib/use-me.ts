@@ -78,7 +78,7 @@ export function useMe() {
      * without it the server silently strips the flag anyway. */
     canGrantSuperuser: !!me.can_grant_superuser,
     /** The install's display name - shown in the sidebar header, browser title,
-     * and login pages. Set under Settings → Deployment; blank falls back to the
+     * and login pages. Set under Settings → General; blank falls back to the
      * product name. */
     brandName: me.deployment_name?.trim() || "Danbyte",
     /** Whether to surface per-tenant human-readable numbers (numid). Defaults

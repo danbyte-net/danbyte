@@ -347,7 +347,7 @@ class ChecklistTests(_Base):
         self.assertFalse(self.done("email"))
         # Deployment admins are sent to the deployment page, tenant admins to theirs.
         self.assertEqual(self.items()["email"]["to"], "/settings/email")
-        self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/tenant-email")
+        self.assertEqual(self.items(self.tadmin)["email"]["to"], "/settings/email")
 
     def test_address(self):
         self.assertFalse(self.done("address"))

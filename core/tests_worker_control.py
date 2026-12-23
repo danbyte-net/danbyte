@@ -1,4 +1,4 @@
-"""Worker-pool size control (Settings → Services, superuser)."""
+"""Worker-pool size control (Settings → Updates → Services, superuser)."""
 from __future__ import annotations
 
 from django.contrib.auth.models import User

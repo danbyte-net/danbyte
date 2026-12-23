@@ -87,7 +87,7 @@ const toEntries = (items: PanelLayoutItem[]): Entry[] =>
   items.map((item) => ({ uid: `e${++uidSeq}`, item }))
 
 /**
- * Settings → Floor plans → Detail panels: which fields a floor plan's
+ * Settings → Devices & maps → Floor plans → Detail panels: which fields a floor plan's
  * device, rack or cabinet panel shows, and in what order - for the
  * tenant's default, or for one device type, role or profile (a rack or
  * cabinet: its type or role). The most specific layout wins.

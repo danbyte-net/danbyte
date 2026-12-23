@@ -17,14 +17,18 @@ describe("docsUrl", () => {
 
   it("points the Vite dev server at Zensical on :8001", () => {
     vi.stubEnv("DEV", true)
-    vi.stubGlobal("window", { location: new URL("http://localhost:3000/devices") })
+    vi.stubGlobal("window", {
+      location: new URL("http://localhost:3000/devices"),
+    })
     expect(docsUrl("dcim/devices/")).toBe("http://localhost:8001/dcim/devices/")
   })
 
   it("adds the directory slash, keeping anchors and files", () => {
     vi.stubEnv("DEV", false)
     expect(docsUrl("/features/iac-runner")).toBe("/docs/features/iac-runner/")
-    expect(docsUrl("features/scripts#sandbox")).toBe("/docs/features/scripts/#sandbox")
+    expect(docsUrl("features/scripts#sandbox")).toBe(
+      "/docs/features/scripts/#sandbox"
+    )
     expect(docsUrl("stylesheets/extra.css")).toBe("/docs/stylesheets/extra.css")
   })
 })

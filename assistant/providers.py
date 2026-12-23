@@ -93,7 +93,7 @@ def connection_from(dep) -> Connection:
     if provider not in PROVIDERS:
         raise ProviderError(
             "No model is configured. A deployment admin sets one under "
-            "Settings → Security → Assistant."
+            "Settings → Integrations → Assistant → Assistant model."
         )
     base = (dep.ai_base_url or "").strip() or DEFAULT_BASE_URLS[provider]
     key = (dep.secrets or {}).get("ai_api_key", "")

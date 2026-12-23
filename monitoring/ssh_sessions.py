@@ -92,7 +92,7 @@ WINDOW = 256 * 1024
 #: Tells a page that comes back after a restart why its session is gone.
 BOOT = secrets.token_hex(4)
 
-GONE = "This session is no longer there."
+GONE = "This terminal is closed."
 
 
 @dataclass(frozen=True)
@@ -131,10 +131,10 @@ class Registry:
         and the taking, so two at once can't both have the last one."""
         mine = sum(1 for u in self._places.values() if u == user_id)
         if mine >= limits.per_person:
-            return None, (f"You have {mine} open sessions, the most this Danbyte allows. "
-                          "End one first.")
+            return None, (f"You have {mine} open terminals, the most allowed. "
+                          "Close one first.")
         if len(self._places) >= limits.total:
-            return None, "Too many sessions are open on this Danbyte. Try again later."
+            return None, "Too many terminals are open. Try again later."
         place = object()
         self._places[place] = user_id
         return place, ""
@@ -389,16 +389,16 @@ class SshSession:
                 await self._look()
             except Exception:  # noqa: BLE001 - never leave a shell without its guard
                 log.exception("ssh session: the check failed")
-                self.end("Danbyte could not check your rights.", "rights")
+                self.end("Danbyte could not check your permissions.", "rights")
 
     async def _look(self) -> None:
         now, lim = _now(), self.limits
         if self._alone_since is not None and now - self._alone_since >= lim.keep:
-            return self.end("Nobody came back to the session.", "alone")
+            return self.end("The page did not come back in time.", "alone")
         if now - self._start >= lim.life:
-            return self.end("The session reached its longest time.", "life")
+            return self.end("The terminal reached its longest time open.", "life")
         if now - self._last_input >= lim.idle:
-            return self.end("Nothing was typed for a while.", "idle")
+            return self.end("There was no input for too long.", "idle")
         if now - self._checked >= RECHECK_SECONDS:
             self._checked = now
             await self.ask_rights()
@@ -415,7 +415,7 @@ class SshSession:
                         exc_info=True)
             if self._unsure < MAX_UNSURE:
                 return not self.ended
-            why, code, limits = "Danbyte could not check your rights.", "rights", None
+            why, code, limits = "Danbyte could not check your permissions.", "rights", None
         if why:
             self.end(why, code)
             return False
@@ -605,7 +605,7 @@ def why_not(user_id, session_key, about, login_ok=None):
 
     settings = DeploymentSettings.load()
     if not settings.ssh_terminal_enabled:
-        return "The browser terminal was switched off.", "off", None
+        return "An administrator turned off the SSH terminal.", "off", None
     user = signed_in_user(user_id, session_key)
     if user is None:
         return "You were signed out.", "signed_out", None

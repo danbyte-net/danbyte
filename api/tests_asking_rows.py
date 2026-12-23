@@ -85,7 +85,7 @@ class ImportTests(_Rows):
     def test_a_token_gets_an_error_by_row_in_plain_words(self):
         r = self.file(self.rows(1), client=self.token()).json()
         self.assertEqual(r["created"], 0)
-        self.assertIn("may not read stored secrets", r["errors"][0]["error"])
+        self.assertIn("may not read saved passwords", r["errors"][0]["error"])
         self.assertNotIn("token_no_secrets", r["errors"][0]["error"])
         r = self.file(self.rows(1), client=self.token(reads_secrets=True)).json()
         self.assertEqual((r["created"], r["errors"]), (1, []))

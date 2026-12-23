@@ -68,7 +68,7 @@ A contract's start date does not affect the status: a renewal that starts the
 day the old one ends keeps the device covered.
 
 The **warning window** is 90 days unless a tenant administrator changes it
-under **Settings → Tenant policy → Support coverage** (1-730 days).
+under **Settings → Vulnerabilities & lifecycle → Support coverage** (1-730 days).
 
 ## Where it shows
 

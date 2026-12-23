@@ -63,7 +63,7 @@ class ApprovalMailTests(_Mails):
         self.assertIn(f'href="{url}"', html)
         self.assertIn("Review the change", html)
         self.assertIn(f"Review the change: {url}", m.body)
-        self.assertIn("https://d.example/settings/preferences#task-emails", m.body)
+        self.assertIn("https://d.example/preferences#task-emails", m.body)
         self.assertNotIn("notification list", said)
 
     def test_what_nobody_filled_in_is_said(self):
@@ -137,7 +137,7 @@ class NoAddressTests(_Mails):
         self.assertIn("Risk: Medium", m.body)
         self.assertNotIn("href", m.alternatives[0][0])
         self.assertNotIn("://", m.body)
-        self.assertIn("Settings, Preferences, Task emails", m.body)
+        self.assertIn("Preferences, Task emails", m.body)
 
 
 class AnswerMailTests(_Mails):

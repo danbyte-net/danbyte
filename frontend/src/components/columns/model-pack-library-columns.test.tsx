@@ -14,7 +14,7 @@ import {
 } from "./model-pack-library-columns"
 import type { LibraryTypeColumnOpts } from "./model-pack-library-columns"
 
-// The device library page (Settings → Device library → Browse library):
+// The device library page (DCIM → Device library → Browse library):
 // a pack's status reads as a badge (never a dot), its button says what an
 // install would do, and a type's "Get pack" installs the pack it ships in.
 

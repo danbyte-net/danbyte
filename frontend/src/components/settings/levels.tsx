@@ -122,7 +122,9 @@ export function CatalogLevel({ title }: { title: string }) {
   const card = SETTINGS_CARDS.find(
     (c) => c.page === page && cardAnchor(c.label) === cardAnchor(title)
   )
-  const levels = (card?.scopes ?? []).filter((s) => s !== "user")
+  const levels = (card?.level ? [card.level] : (card?.scopes ?? [])).filter(
+    (s) => s !== "user"
+  )
   return levels.length === 1 ? <LevelMark level={levels[0]} /> : null
 }
 

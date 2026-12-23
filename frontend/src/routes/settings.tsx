@@ -5,6 +5,10 @@ import {
   useRouterState,
 } from "@tanstack/react-router"
 
+import type { ReactNode } from "react"
+
+import { OPEN_SETTING } from "@/lib/open-setting"
+import type { SettingsHit } from "@/lib/settings-catalog"
 import { usePageTitle } from "@/lib/page-title"
 import {
   groupedPages,
@@ -52,14 +56,14 @@ function SettingsLayout() {
 
   const pages = visiblePages(held)
   const groups = groupedPages(pages)
-  // Somebody with preferences only gets no menu of one page around them.
+  // A site's own IT has one page: no menu of one around it.
   const alone = pages.length < 2
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 [scrollbar-width:none] items-center gap-3 overflow-x-auto border-b border-border px-4 lg:px-6 [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
         {alone ? (
-          <span className="text-base font-semibold">Preferences</span>
+          <span className="text-base font-semibold">Settings</span>
         ) : (
           <Link to="/settings" className="text-base font-semibold">
             Settings
@@ -141,18 +145,44 @@ function SettingsHits({ onPick }: { onPick: () => void }) {
     <ul aria-label="Found settings" className="space-y-0.5">
       {hits.map((hit) => (
         <li key={hit.key}>
-          <Link
-            {...hit.target}
-            onClick={onPick}
-            className="block rounded px-2 py-1 hover:bg-muted/50"
-          >
+          <HitLink hit={hit} onPick={onPick}>
             <span className="block text-sm">{hit.label}</span>
             <span className="block truncate text-[11px] text-muted-foreground">
               {hit.where}
             </span>
-          </Link>
+          </HitLink>
         </li>
       ))}
     </ul>
+  )
+}
+
+/** A found setting: a link, or the window it opens. */
+function HitLink({
+  hit,
+  onPick,
+  children,
+}: {
+  hit: SettingsHit
+  onPick: () => void
+  children: ReactNode
+}) {
+  const cls = "block w-full rounded px-2 py-1 text-left hover:bg-muted/50"
+  const { target, opens } = hit
+  return target ? (
+    <Link {...target} onClick={onPick} className={cls}>
+      {children}
+    </Link>
+  ) : (
+    <button
+      type="button"
+      className={cls}
+      onClick={() => {
+        onPick()
+        if (opens) OPEN_SETTING[opens]()
+      }}
+    >
+      {children}
+    </button>
   )
 }

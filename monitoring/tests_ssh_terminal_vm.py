@@ -216,7 +216,7 @@ class SshTerminalVmGateTests(TransactionTestCase):
         dep.save(update_fields=["ssh_terminal_enabled"])
         accepted, frames = self._connect(user=self._user("root", superuser=True))
         self.assertTrue(accepted)
-        self.assertIn("disabled", self._first(frames)["m"].lower())
+        self.assertIn("turned off", self._first(frames)["m"].lower())
 
     def test_no_connect_verb_is_denied(self):
         u = self._user("viewer")

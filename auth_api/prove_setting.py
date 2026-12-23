@@ -1,4 +1,4 @@
-"""Settings → Security → *Prove it's you*: how often a person is asked, and how
+"""Settings → Security → *Confirm it's you*: how often a person is asked, and how
 long the answer counts (:func:`auth_api.prove.needed`).
 
 A page of its own and not a field among the deployment's others: only a
@@ -25,6 +25,9 @@ from . import prove
 PAGE = "/settings/security"
 #: The strictest first.
 ORDER = ("always", "secrets", "off")
+#: As the card names them.
+WORDS = {"always": "Always", "secrets": "Only before showing or sending a password or key",
+         "off": "Never"}
 
 
 class _In(serializers.Serializer):
@@ -54,22 +57,20 @@ def change(ask: str, minutes: int, by=None, check=None) -> bool:
         row.prove_ask, row.prove_minutes = new
         row.save(update_fields=["prove_ask", "prove_minutes", "updated_at"])
         if is_less(old, new):
-            who = by.get_username() if by else "Somebody on the server"
+            who = by.get_username() if by else "Someone on the server"
             Notification.push(
                 get_user_model().objects.filter(is_active=True, is_superuser=True).exclude(
                     pk=getattr(by, "pk", None)),
-                kind="prove_setting", title="Prove it's you asks less now",
+                kind="prove_setting", title="Danbyte asks less often who is there",
                 body=f"{who} set it to {in_words(*new)}. It was {in_words(*old)}.", url=PAGE,
                 actor=by)
     return True
 
 
 def in_words(ask: str, minutes: int) -> str:
-    from core.models import DeploymentSettings
-
-    name = dict(DeploymentSettings.PROVE_ASK_CHOICES)[ask]
+    name = WORDS[ask]
     return name if ask == "off" else (
-        f"{name}, and a proof counts {minutes} minute{'' if minutes == 1 else 's'}")
+        f"{name}, again after {minutes} minute{'' if minutes == 1 else 's'}")
 
 
 class ProveSetting(APIView):

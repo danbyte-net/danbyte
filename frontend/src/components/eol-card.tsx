@@ -371,7 +371,7 @@ export function ApplicationEolCard({
       value: d.custom ? (
         <Badge variant="secondary">Custom</Badge>
       ) : canManageDeployment ? (
-        <Link {...toSetting("branding.eol")} className="link">
+        <Link {...toSetting("lifecycle.eol")} className="link">
           {d.source_label ?? d.source}
         </Link>
       ) : (

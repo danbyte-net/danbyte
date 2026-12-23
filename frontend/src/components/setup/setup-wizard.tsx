@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import type { Me, SetupStep } from "@/lib/api"
+import { SETUP_EVENT } from "@/lib/setup-events"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,15 +25,6 @@ import { AccessStep } from "./step-access"
 import { LibraryStep } from "./step-library"
 import { IntegrationsStep } from "./step-integrations"
 import { DoneStep } from "./step-done"
-
-const OPEN_EVENT = "danbyte:open-setup"
-
-/** Open the setup wizard from anywhere (Settings → Tenant, the Guides card),
- * whatever the auto-open rules say. It shows the steps the user may edit,
- * filled with the current values. */
-export function openSetupWizard() {
-  window.dispatchEvent(new Event(OPEN_EVENT))
-}
 
 /** Whether the app shell should ask the server if the wizard opens: a
  * deployment admin on an install never set up, or a tenant not yet
@@ -68,8 +60,8 @@ export function SetupWizard({ me }: { me: Me }) {
   }, [autoOpen])
   useEffect(() => {
     const h = () => setOpen(true)
-    window.addEventListener(OPEN_EVENT, h)
-    return () => window.removeEventListener(OPEN_EVENT, h)
+    window.addEventListener(SETUP_EVENT, h)
+    return () => window.removeEventListener(SETUP_EVENT, h)
   }, [])
   return <WizardDialog open={open} onClose={() => setOpen(false)} />
 }

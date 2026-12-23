@@ -248,7 +248,7 @@ register_storage(
     fields=(
         {"name": "host", "label": "Host", "type": "text", "placeholder": "backup.example.com",
          "info": "Follows the outbound connection rules. A private address must be allowed "
-                 "under Settings → Security → Outbound connections."},
+                 "under Settings → Network → Allowed internal addresses."},
         {"name": "port", "label": "Port", "type": "number", "placeholder": "22"},
         {"name": "username", "label": "Username", "type": "text"},
         {"name": "path", "label": "Remote directory", "type": "text", "placeholder": "/srv/danbyte-backups",

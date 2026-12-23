@@ -78,7 +78,7 @@ The list is built from what the list's rows actually contain (see
 added to a list later appears here on its own - nobody maintains a list of
 columns per table. It never adds data: you only see fields the list already
 sends to you. Device fields an administrator has switched off (**Settings →
-Device fields**, e.g. airflow and cluster) are not offered, and neither are
+Devices & maps → Devices → Device fields**, e.g. airflow and cluster) are not offered, and neither are
 fields with nothing to show in a cell - internal flags, sets of figures, and
 counts the detail page computes for one object only.
 
@@ -113,7 +113,7 @@ takes the space and keeps its scroll position.
 - **One choice for every list**, tabs with a table and the
   [prefix tree](prefix-crud.md#browse-by-tree) included. It holds for this
   browser tab.
-- **Show filters by default** under **Preferences → Display → Tables** decides how a new
+- **Show filters when a list opens** under **Preferences → Display → Tables** decides how a new
   tab starts. It is on until you change it, and saved to your account.
 - In a window too narrow for the rail, the button opens it over the list.
 
@@ -121,14 +121,14 @@ takes the space and keeps its scroll position.
 
 ### Floating filters
 
-**Floating filters** under **Preferences → Display → Tables** opens the filters over the
+**Show filters over the table** under **Preferences → Display → Tables** opens the filters over the
 table instead of beside it, so the table always has its full width. The
 **Filters** button and ++shift+f++ open them under the row of controls; the
 same button or key, ++escape++ or a click elsewhere closes them. Rows follow
 each tick at once and the filters stay open, so you can tick several values.
 The number on the button and **Clear** work as above.
 
-A floating rail starts closed on every page, so *Show filters by default* is
+A floating rail starts closed on every page, so *Show filters when a list opens* is
 not used and is greyed out. In a narrow window nothing changes.
 
 ### Where hidden facets are kept
@@ -258,44 +258,42 @@ anything runs.
 
 ## Where your settings live
 
-Manage all your saved table layouts in one place under **User → Preferences →
-Table layouts**,
-where each table shows its current state with a **Reset** option. Tabs on
-detail pages remember their layout too, but are left out of that list.
+**Preferences → Display → Table layouts** lists the tables whose columns you
+changed, each with **Reset**. Tabs on detail pages remember their layout too, but
+are left out of that list.
 
 ## Shared defaults (administrators)
 
 If you can manage users, you can also publish a single table's starting
-layout for your whole tenant under **Settings → Table layouts → Tenant
-defaults**. These defaults from before presets keep working: they apply
+layout for your whole tenant under **Settings → Tables & menu → Table layouts**. These defaults from before presets keep working: they apply
 after every preset (and a locked one still wins over everything).
 
 | Action | Effect |
 |---|---|
-| **Publish** | Makes your current layout of that table the tenant default. |
-| **Lock** | Forces that default - everyone uses it and can't change their own. |
-| **Unlock** | Lets people customize again, starting from the default. |
-| **Clear** | Removes the tenant default entirely. |
+| **Publish my columns** | Gives everyone the columns you have in that table now. |
+| **Lock** | Everyone uses the published columns and can't change them. |
+| **Unlock** | Users can choose their own again, starting from the published ones. |
+| **Remove** | The table has the columns it came with again. |
+
+The card lists only the tables with published columns; choose another at its foot.
 
 ## Layout presets (administrators)
 
 A **layout preset** is a named set of table layouts - columns, order,
 hidden and pinned - that you share as the default for other people. Make
-one under **Settings → Table layouts → Layout presets** with **New preset
-from my layouts**: it copies your own saved layout of every table (or only
+one under **Settings → Tables & menu → Layout presets** with **Add preset**: it copies your own saved layout of every table (or only
 the tables you tick), so set your tables up the way you want first.
 
 In the preset you choose who gets it: **Everyone** in the tenant, any
 **groups**, and any **users**. **Weight** settles a tie between two presets
 that reach someone at the same level - the lower weight wins, then the name.
 The preset lists its tables with what each shows (*8 shown · 3 hidden · 1
-pinned*); remove a table there, or **Re-capture from my layouts** to copy in
+pinned*); remove a table there, or **Copy my layouts again** to copy in
 your current layouts again. Saving a preset, editing it and deleting it are
 recorded in the change log.
 
 A preset is a default. Someone who has saved their own layout of a table
-keeps it. To bring people onto the preset anyway, use **Reset personal
-layouts** in the preset: it first says how many saved layouts of how many
+keeps it. To bring people onto the preset anyway, use **Delete the users' own layouts** in the preset: it first says how many saved layouts of how many
 users across how many tables it would drop, and only then drops them - for
 the preset's tables and the people it reaches, nothing else. The reset is
 recorded in the change log on the preset.
@@ -306,7 +304,7 @@ default that applies to them; the menu names the preset that supplies it
 
 Only deployment administrators can create, change, assign or reset presets, and
 see the card; everyone else only receives them. The two other cards on
-**Settings → Table layouts**, *Tenant defaults* and *Sidebar default*, are for
+**Settings → Tables & menu**, *Table layouts* and *Menu*, are for
 tenant administrators too. A preset belongs to its tenant: it can only be given to
 that tenant's users, and it never applies in another tenant.
 

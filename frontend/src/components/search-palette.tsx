@@ -15,7 +15,8 @@ import {
   rememberQuery,
 } from "@/lib/search-recents"
 import { searchSettings } from "@/lib/settings-catalog"
-import type { SettingsHit, SettingsTarget } from "@/lib/settings-catalog"
+import type { SettingsHit } from "@/lib/settings-catalog"
+import { OPEN_SETTING } from "@/lib/open-setting"
 import { useMe } from "@/lib/use-me"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { Badge } from "@/components/ui/badge"
@@ -132,10 +133,11 @@ export function SearchPalette() {
 
   // A card links to the page plus its anchor, so the page scrolls to the
   // setting rather than dropping someone at the top of a long one.
-  const openSetting = (target: SettingsTarget) => {
+  const openSetting = ({ target, opens }: SettingsHit) => {
     if (debounced) rememberQuery(debounced)
     close()
-    nav(target)
+    if (target) void nav(target)
+    else if (opens) OPEN_SETTING[opens]()
   }
 
   const seeAll = () => {
@@ -303,7 +305,7 @@ export function SearchPalette() {
                   <CommandItem
                     key={hit.key}
                     value={hit.key}
-                    onSelect={() => openSetting(hit.target)}
+                    onSelect={() => openSetting(hit)}
                     className={rowCls(i)}
                     data-row=""
                   >

@@ -15,7 +15,8 @@ function withDirSlash(path: string): string {
 
 export function docsUrl(path = ""): string {
   const clean = withDirSlash(path.replace(/^\/+/, ""))
-  if (!import.meta.env.DEV || typeof window === "undefined") return `/docs/${clean}`
+  if (!import.meta.env.DEV || typeof window === "undefined")
+    return `/docs/${clean}`
   const { protocol, hostname } = window.location
   return `${protocol}//${hostname}:8001/${clean}`
 }

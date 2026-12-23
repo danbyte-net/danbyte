@@ -417,7 +417,7 @@ def execute(run_id: str, *, collect=None, observe=None, collect_winrm=None,
             if cred is not None:
                 creds.append((login, cred))
         if not creds:
-            t.skip, t.message = "no_credential", "The credential's secret cannot be read."
+            t.skip, t.message = "no_credential", "The password or key of the login can't be read."
             continue
         t.extra["creds"] = creds
         read.append((t, "read"))

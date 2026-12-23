@@ -67,7 +67,7 @@ KIND_TRANSPORT = {k: t for t, k in TRANSPORT_KINDS}
 TRANSPORT_LABELS = {"ssh_key": "SSH key", "ssh_password": "SSH password",
                     "winrm": "WinRM HTTPS"}
 OUTPOST_NO_WINRM = "Outposts read over SSH only"
-NO_USER_NAME = "The credential has no user name."
+NO_USER_NAME = "The login has no username."
 LINK_LOCAL = "Link-local (cloud metadata) addresses are never discovered."
 #: Never a Discovery target, whatever the target policy or its allowlist
 #: says: the cloud metadata endpoint lives here.
@@ -311,7 +311,7 @@ def resolve(profile, *, user=None, now=None, outpost: bool = False) -> list[Targ
         skipped += [{"transport": KIND_TRANSPORT[x.kind], "outcome": "skipped",
                      "reason": NO_USER_NAME} for x in nameless[:MAX_TRIES]]
         have = {KIND_TRANSPORT.get(x.kind) for x in [*logins, *nameless]}
-        skipped += [{"transport": tr, "outcome": "skipped", "reason": "No credential"}
+        skipped += [{"transport": tr, "outcome": "skipped", "reason": "No login"}
                     for tr in on if tr not in have]
         t.extra["server_name"] = (getattr(ip, "dns_name", "") or "").strip()
         if not logins:

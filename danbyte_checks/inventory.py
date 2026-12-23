@@ -528,7 +528,7 @@ async def collect(host: str, *, port: int = 22, timeout: float = 60.0,
         return done(InventoryResult(HOST_KEY_REFUSED,
                                     "The host key does not match an accepted key."))
     except asyncssh.PermissionDenied:
-        return done(InventoryResult(AUTH_FAILED, "The host refused the credential."))
+        return done(InventoryResult(AUTH_FAILED, "The host refused the login."))
     except TimeoutError:
         return done(InventoryResult(TIMEOUT, f"No answer within {int(timeout)} s."))
     except (OSError, asyncssh.Error) as exc:
@@ -634,7 +634,7 @@ async def read_with_logins(address: str, logins: list[dict], *, known_hosts: byt
         if transport != "winrm" and not str(cred.get("username") or "").strip():
             # Never a guessed user (root, or the local account).
             tried.append({"transport": transport, "outcome": "skipped",
-                          "reason": "The credential has no user name."})
+                          "reason": "The login has no username."})
             continue
         if transport == "winrm":
             if collect_winrm is None:

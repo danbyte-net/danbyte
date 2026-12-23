@@ -78,15 +78,6 @@ export function notifyPatch(
   return out
 }
 
-export function VulnerabilityPolicyCard() {
-  return (
-    <>
-      <PriorityCard />
-      <NotificationsCard />
-    </>
-  )
-}
-
 function usePolicy() {
   const settings = useVulnSettings()
   const q = useQuery({
@@ -97,7 +88,7 @@ function usePolicy() {
   return { settings, q }
 }
 
-function NotificationsCard() {
+export function VulnerabilityNotificationsCard() {
   const { settings, q } = usePolicy()
   const qc = useQueryClient()
   const [form, setForm] = useState<NotifyForm | null>(null)
@@ -169,7 +160,7 @@ function NotificationsCard() {
   )
 }
 
-function PriorityCard() {
+export function VulnerabilityPriorityCard() {
   const { settings, q } = usePolicy()
   const qc = useQueryClient()
   const [form, setForm] = useState<Form | null>(null)

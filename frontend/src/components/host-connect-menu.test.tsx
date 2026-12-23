@@ -240,7 +240,7 @@ describe("HostTerminalDialog on a VM", () => {
   it("asks for a typed login when none is kept", () => {
     open()
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>("User name").value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe(
       "alice"
     )
     // Not a password field: the browser would fill in the Danbyte password.
@@ -248,7 +248,7 @@ describe("HostTerminalDialog on a VM", () => {
       "text"
     )
     expect(
-      screen.getByRole("button", { name: "Save a login of my own" })
+      screen.getByRole("button", { name: "Save as a personal login" })
     ).toBeTruthy()
   })
 

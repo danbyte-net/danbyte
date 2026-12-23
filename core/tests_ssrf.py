@@ -205,7 +205,7 @@ class SiteSettingsSmtpGuardTests(TestCase):
 
 
 class DbAllowlistTests(TestCase):
-    """The deployment-admin-managed allowlist (Settings → Deployment) permits
+    """The deployment-admin-managed allowlist (Settings → Network) permits
     specific internal hosts without touching the env var."""
 
     def test_db_allowlist_permits_internal(self):

@@ -335,7 +335,7 @@ Type **@** to name somebody. The list has people who can see the set. A new
 comment reaches, by bell and mail, whoever wrote or was named in one before,
 worked on the set or decided on it, and while it waits, those who can approve it.
 It mails the same person at most once in ten minutes; the bell has the rest. The
-mails follow the change-set preference under **Settings → Preferences → Profile**. Somebody
+mails follow the change-set preference under **Preferences → Profile**. Somebody
 named in an edit is told then; nobody else hears of an edit.
 
 Names follow [whose names people see](../access/local-it.md#whose-names-they-see),
@@ -344,7 +344,7 @@ and an email address shows only to people who may view users. A set from before
 
 ### Approval rules
 
-**Settings → Tenant policy → Change sets** lists the rules. Each has a condition,
+**Settings → Changes → Approval rules** lists the rules. Each has a condition,
 and how many people of each kind have to approve, from anybody with the right or
 from one group.
 
@@ -448,7 +448,7 @@ time and the expected impact.
 | Who | Hears of |
 | --- | --- |
 | People who may change devices at an affected site, by a grant limited to it | Sets that change something there |
-| People who may change devices everywhere, such as head office | Sets nobody local hears of: what every site shares, a VRF for example, or a new site. With **At every site I can change** also the others |
+| People who may change devices everywhere, such as head office | Sets nobody local hears of: what every site shares, a VRF for example, or a new site. With **Sites I can change** also the others |
 | Whom the author picks under **Also tell**, in **Edit** | This set |
 
 Each is told once, and again only when it gets another time, when it is live and
@@ -458,8 +458,8 @@ is told.
 
 They may have no right to see change sets. Then the message and the calendar show
 its name, the sites they may see, the time and the expected impact, and no more:
-keep names of what is secret out of the set's name. **Settings → Preferences →
-Profile → Changes at sites** turns it off or widens it.
+keep names of what is secret out of the set's name. **Preferences →
+Profile → Site changes** turns it off or widens it.
 
 ### Planned time
 
@@ -499,7 +499,7 @@ mode:
 Pick it when you make the token, or under **API access** on the script. Tokens
 and scripts that existed before keep what they had.
 
-**Settings → Tenant policy → Tokens, scripts and assistants** sets the most each
+**Settings → Changes → Changes by tokens, scripts and assistants** sets the most each
 of the three may do in the tenant. It wins over what a single token or script is
 set to, from the next request on. A signed-in person is not limited by it, also
 not the one whose token it is.

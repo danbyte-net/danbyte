@@ -22,8 +22,7 @@ someone picks its product and cycle.
 
 ## Turn it on
 
-A deployment admin (`users.manage`) opens **Settings → General → End-of-life
-data**:
+A deployment admin (`users.manage`) opens **Settings → Vulnerabilities & lifecycle → End-of-life data**:
 
 | Setting | Meaning |
 |---|---|

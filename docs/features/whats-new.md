@@ -33,8 +33,7 @@ releases it showed count as seen, and it does not open by itself for them
 again.
 
 **User menu → What's new** opens it at any time: with what is new to you,
-or with the latest release when nothing is. **Settings → Updates → Past
-highlights** lists every release's highlights.
+or with the latest release when nothing is. **Settings → Updates → Past highlights** lists every release's highlights.
 
 ## Who sees which releases
 
@@ -64,7 +63,7 @@ instead.
 
 | Where | Switch | Effect |
 |---|---|---|
-| Preferences → What's new | **Show what's new after updates** | Off, the dialog never opens by itself for you. The user menu still opens it. **Don't show after updates** in the dialog is the same switch. |
+| In the dialog | **Don't show after updates** | The dialog never opens by itself for you. The user menu still opens it. |
 | Settings → Updates → What's new | **Show what's new after updates** | Deployment-wide, on by default. Off, it opens by itself for nobody; the user menu still works. Needs the right to change update settings. |
 
 ## Writing a release's highlights

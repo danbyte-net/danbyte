@@ -704,7 +704,7 @@ def _checks_waiting() -> str:
     from monitoring.host_key_trust import waiting_checks
 
     n = len(waiting_checks())
-    return f"{n} check{' does' if n == 1 else 's do'} not sign in now."
+    return f"{n} check{'' if n == 1 else 's'} can't sign in now."
 
 
 def _oidc_people():
@@ -723,7 +723,7 @@ def _no_oidc() -> bool:
 
 def _who_signs_in_with_sso() -> str:
     n = _oidc_people().count()
-    return f"{n} {'person signs' if n == 1 else 'people sign'} in that way here."
+    return f"{n} user{' signs' if n == 1 else 's sign'} in with OpenID Connect."
 
 
 def _no_schedules() -> bool:
@@ -739,7 +739,7 @@ def _no_token_reads() -> bool:
 def _tokens_that_read() -> str:
     rows = list(_reading_tokens()[:21])
     said = [f"{t.name} ({t.user.get_username()}, {t.tenant.name})" for t in rows[:20]]
-    return "Allowed now: " + ", ".join(said) + (" and more." if len(rows) > 20 else ".")
+    return "On for: " + ", ".join(said) + (" and more." if len(rows) > 20 else ".")
 
 
 def _without_key():
@@ -765,7 +765,7 @@ def _no_machine_without_key() -> bool:
 
 def _machines_without_key() -> str:
     n = sum(rows.count() for rows in _without_key())
-    return f"{n} machine{' has' if n == 1 else 's have'} an SSH login and no accepted key."
+    return f"{n} host{' has' if n == 1 else 's have'} an SSH login but no accepted host key."
 
 
 def _no_plan_secrets_cleaned() -> bool:
@@ -785,26 +785,26 @@ def _whose_timezone() -> str:
     dep = DeploymentSettings.load()
     said = []
     if dep.one_timezone:
-        said.append(f"Here everybody still sees times in {dep.display_timezone or 'UTC'}, "
-                    "because that zone was saved in the settings.")
+        said.append(f"Everyone still sees times in {dep.display_timezone or 'UTC'}, "
+                    "because this time zone was set before the upgrade.")
     tenants = list(TenantSettings.objects.filter(override_datetime=True, one_timezone=True)
                    .select_related("tenant").order_by("tenant__name")[:5])
     if tenants:
-        said.append("Tenants with one zone for everybody: " + ", ".join(
+        said.append("Tenants with one time zone for everyone: " + ", ".join(
             f"{t.tenant.name} ({t.display_timezone or 'UTC'})" for t in tenants) + ".")
-    return " ".join(said) or "Here nobody had saved a zone, so this is what people see now."
+    return " ".join(said) or "No time zone was set before, so each user now sees their own."
 
 
 NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-switched-off-lost",
         version="0.22.0",
-        title="People who may have lost a tenant",
+        title="Users who may have lost access to a tenant",
         body=(
-            "A permission that was switched off went on opening its tenants while anybody "
-            "else had one there that was on. It doesn't any more. These people reached a "
-            "tenant only that way. If one still needs it, switch the permission on again or "
-            "add the tenant to the person."
+            "Before 0.22, a permission that was turned off still gave access to its "
+            "tenants in some cases. This is fixed. The users below had access to a "
+            "tenant only because of this. If a user still needs it, turn the "
+            "permission on again or add the tenant to the user."
         ),
         docs="features/permissions/#which-tenants",
         check=lambda: not _lost_a_tenant(),
@@ -813,12 +813,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-switched-off-kept",
         version="0.22.0",
-        title="Look at these people's tenants",
+        title="Check the tenants of these users",
         body=(
-            "They have a tenant on their profile, and every permission of theirs there is "
-            "switched off. A sign-in through a directory or an identity provider may have "
-            "added it by mistake, or somebody did by hand: Danbyte can't tell, so it removed "
-            "nothing. Take away the ones that shouldn't be there."
+            "These users have a tenant in their profile, but all their permissions "
+            "there are turned off. Danbyte does not know if someone added the tenant "
+            "on purpose, so nothing was removed. Remove the tenant if the user should "
+            "not have it."
         ),
         docs="features/permissions/#which-tenants",
         check=lambda: not _kept_a_tenant(),
@@ -827,11 +827,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-own-timezone",
         version="0.22.0",
-        title="Check whose time zone people see",
+        title="Check the time zone",
         body=(
-            "Each person now sees times in the zone of their own computer, unless "
-            "you show one zone to everybody. Change it under Settings → "
-            "General → Date & time, for all tenants or for one."
+            "Each user now sees times in the time zone of their computer. To show one "
+            "time zone to everyone, go to Settings → General → Date & time, for all "
+            "tenants or for one."
         ),
         says=_whose_timezone,
         docs="getting-started/upgrading/#time-zones-022",
@@ -839,13 +839,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-planned-secrets",
         version="0.22.0",
-        title="Decide whether to change keys that were in planned changes",
+        title="Check passwords and keys in planned changes",
         body=(
-            "Some planned changes held a password or key, such as a Wi-Fi or "
-            "IPsec pre-shared key, that people who could see the plan may have "
-            "been able to read. The upgrade removed them from the plans and the "
-            "change log; change a key if somebody saw it who shouldn't have. "
-            "Text in assistant conversations is left as it was."
+            "Some planned changes contained a password or key, for example a Wi-Fi or "
+            "IPsec pre-shared key. Users who could open the plan may have seen it. The "
+            "upgrade removed these from the plans and the change log, but not from old "
+            "assistant chats. Change the password or key if the wrong user saw it."
         ),
         docs="getting-started/upgrading/#keys-in-planned-changes-022",
         check=_no_plan_secrets_cleaned,
@@ -853,15 +852,14 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-tokens-and-secrets",
         version="0.22.0",
-        title="Check which API tokens read stored secrets",
+        title="Check which API tokens can read saved passwords",
         body=(
-            "An API token now reads a stored password or key, or the private key of a "
-            "certificate request, only when it was allowed to. The same goes for "
-            "accepting SSH host keys and moving stored logins. "
-            "Tokens that may have read one in the last 90 days, by the change log, were "
-            "allowed, so push tools keep working. Each person changes their own under "
-            "Preferences → API tokens. To forbid it for the whole install: Settings → "
-            "Security → API tokens and secrets."
+            "An API token can now read a saved password or key only if this is turned "
+            "on for the token. The same goes for accepting SSH host keys and moving "
+            "saved logins. The upgrade turned it on for tokens that may have read one "
+            "in the last 90 days, so your tools keep working. Users change their own "
+            "tokens under Preferences → API tokens. To forbid it for all tokens, go to "
+            "Settings → Security → API tokens and saved passwords."
         ),
         says=_tokens_that_read,
         docs="access/prove-its-you/#api-tokens",
@@ -870,13 +868,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-accepted-host-keys",
         version="0.22.0",
-        title="Accept the SSH host keys of your machines",
+        title="Accept the SSH host keys of your devices and VMs",
         body=(
-            "The browser terminal now sends a stored login only to a machine whose SSH "
-            "host key somebody accepted, at the address it was accepted for. Keys "
-            "accepted before now count for the address each machine has today. A key "
-            "that was only observed is no longer enough. Whoever may change SSH host "
-            "keys can accept it while connecting; others are refused until then."
+            "The SSH terminal now uses a saved login only if someone accepted the SSH "
+            "host key of the device or VM, for its current address. Keys you accepted "
+            "before still count. Users who can change SSH host keys can accept a key "
+            "when they connect. Other users can't connect until then."
         ),
         says=_machines_without_key,
         docs="features/device-access/#which-machine-a-login-goes-to",
@@ -885,12 +882,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-ssh-checks",
         version="0.22.0",
-        title="Accept the host keys your SSH checks sign in to",
+        title="Accept the SSH host keys for your SSH checks",
         body=(
-            "An SSH check now sends its password or key only where somebody accepted the "
-            "host key. Checks that signed in before go on wherever Danbyte had noted the "
-            "key. The others don't sign in and show as degraded until a key is accepted, "
-            "on the machine's page or that of the address."
+            "An SSH check now signs in only if the host key is accepted. Checks that "
+            "signed in before keep working if Danbyte already knew the key. The other "
+            "checks do not sign in and show Degraded until you accept the key on the "
+            "page of the device, VM or IP address."
         ),
         says=_checks_waiting,
         docs="monitoring/ssh-host-keys/#accepted-for-an-address",
@@ -901,12 +898,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-auth-time",
         version="0.22.0",
-        title="Let people prove who they are with single sign-on",
+        title="Send auth_time from your identity provider",
         body=(
-            "Reading a stored secret, accepting a host key and using a login of one's own "
-            "now ask who is there. Somebody who signs in through OpenID Connect can only "
-            "answer when the provider sends the auth_time claim. Entra ID leaves it out "
-            "until you add it under Token configuration."
+            "Danbyte now asks users to sign in again before they see a saved password, "
+            "accept a host key or use a personal login. With OpenID Connect this works "
+            "only if the identity provider sends the auth_time claim. In Entra ID, add "
+            "it under Token configuration."
         ),
         says=_who_signs_in_with_sso,
         docs="access/prove-its-you/#identity-providers",
@@ -915,10 +912,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-schedules-need-scan",
         version="0.22.0",
-        title="Give scan to who sets up discovery schedules",
+        title="Give the scan permission to users who plan discovery",
         body=(
-            "Authorising a discovery profile or starting its schedule now takes the scan "
-            "permission, as Run now does. Schedules that run already go on."
+            "To authorize a discovery profile or start its schedule, a user now needs "
+            "the scan permission. Schedules that already run keep running."
         ),
         docs="features/discovery-safety/#permissions",
         check=_no_schedules,
@@ -926,27 +923,23 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.22.0-changelog-detail",
         version="0.22.0",
-        title="The change log no longer records every sync",
+        title="The change log no longer saves every sync",
         body=(
-            "Each read of a source used to be logged as an edit of its connection. "
-            "From this version the change log holds what people change and what a sync "
-            "changes on an object. To log every sync and poll as well, set Change log "
-            "detail to Everything under Settings → General. The entries "
-            "from before stay until a superuser removes them."
+            "Before 0.22, every sync was saved in the change log. Now it has only what "
+            "users change and what a sync changes on an object. To save every sync "
+            "again, go to Settings → Backups & retention → Retention → Change log and choose "
+            "Changes and all syncs. A superuser can delete the old entries there."
         ),
         docs="features/change-log/#syncs-and-polls",
     ),
     UpgradeNote(
         id="0.22.0-nginx-library-csp",
         version="0.22.0",
-        title="Let the browser read the device library",
+        title="Allow the browser to open the device library",
         body=(
-            "When the server can't reach the device library, Browse library can "
-            "read it through your browser instead. The nginx "
-            "Content-Security-Policy needs the library's host in connect-src; "
-            "until then an offline server only offers the file upload. Not "
-            "needed when the server has internet. Root runs this from the bundle "
-            "of this release, never from the app directory."
+            "Only needed if the Danbyte server has no internet access. Browse library "
+            "then uses your browser instead, and nginx must allow the host of the "
+            "library in connect-src. Until then you can only upload files."
         ),
         snippet=_NGINX_LIBRARY_CSP,
         docs="dcim/model-packs/#without-internet",
@@ -957,17 +950,16 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id=PREFIX_CLEANUP_NOTE,
         version="0.19.2",
-        title="Check whether the 0.19 upgrade deleted prefixes",
+        title="Check if the upgrade to 0.19 deleted prefixes",
         body=(
-            "The upgrade to 0.19.0 or 0.19.1 deleted every prefix whose CIDR was "
-            "not an address (a space, a netmask such as /255.255.255.0, or other "
-            "text), and every IP address in those prefixes. Its log said only: "
-            "deleted N prefix(es) whose cidr is not an address. Most installs had "
-            "none. If yours did, or the log is gone, compare the backup taken "
-            "before that upgrade with this one; the command changes nothing. "
-            "Protect that backup first: only the newest pre-upgrade backups are "
-            "kept. To get the rows back, restore it (that loses what changed "
-            "since) or re-create them from the listing."
+            "The upgrade to 0.19.0 or 0.19.1 deleted every prefix with an invalid "
+            "CIDR, for example with a space or with /255.255.255.0, and all IP "
+            "addresses in it. Most installations had none. To check, compare the "
+            "backup from before that upgrade with the current data. The command below "
+            "changes nothing. First protect that backup, because Danbyte deletes old "
+            "upgrade backups. To get the data back, add the prefixes from the list "
+            "again, or restore the backup. A restore loses all changes made since "
+            "then."
         ),
         snippet=_PREFIX_LOSS,
         docs="getting-started/upgrading/#prefixes-the-019-upgrade-deleted",
@@ -975,14 +967,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-unit-sandbox",
         version="0.20.0",
-        title="Let the sandboxed units write to your backup directory",
+        title="Allow Danbyte to write to your backup folder",
         body=(
-            "The app units now run under systemd sandboxing drop-ins, which the "
-            "upgrade placed. Where the host gives user units a mount namespace "
-            "(Debian 13, for one), the web unit writes only to Danbyte's own "
-            "folders, so testing a local backup target elsewhere fails with "
-            "\"Read-only file system\". List such directories in .env and apply "
-            "the drop-ins again. DANBYTE_UNIT_HARDENING=off removes them."
+            "The Danbyte services can now write only to their own folders. On some "
+            "systems, such as Debian 13, the test of a local backup target in another "
+            "folder fails with \"Read-only file system\". Add the folder to .env and run "
+            "the commands below. DANBYTE_UNIT_HARDENING=off turns the limit off."
         ),
         snippet=_UNIT_PATHS,
         docs="getting-started/hardening/#systemd-sandboxing",
@@ -992,15 +982,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-redis-password",
         version="0.20.0",
-        title="Optional: give Redis a password",
+        title="Optional: set a password for Redis",
         body=(
-            "Redis takes no password on this install, so any account on the host "
-            "can reach the cache, the job queue and the WebSocket layer. Danbyte "
-            "can now send one (REDIS_PASSWORD, or a unix socket) to all of them. "
-            "The upgrade changed nothing: set it in Redis and in .env, then "
-            "restart Redis and every Danbyte unit together. A job running at "
-            "that moment fails and can be re-queued; queued jobs are kept. Skip "
-            "this on a host that runs nothing else."
+            "Every account on this server can read the cache and the job queue in "
+            "Redis. A password stops that. You don't need it if nothing else runs on "
+            "this server. Set the same password in Redis and in .env, then restart "
+            "both. A job that runs at that moment fails. Jobs that wait are kept."
         ),
         snippet=_REDIS_AUTH,
         docs="getting-started/hardening/#redis-authentication",
@@ -1009,14 +996,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-secret-orphans",
         version="0.20.0",
-        title="Optional: remove secrets left by deleted credentials",
+        title="Optional: delete passwords of deleted logins",
         body=(
-            "Deleting a managed device or shared credential used to leave its "
-            "password or key in the secret store, readable to anyone with the "
-            "store's own access. Deletes now take the secret along. Secrets "
-            "left by earlier deletes are still there: list them, then remove "
-            "them. Nothing is removed without --delete, and nothing from Vault "
-            "or Key Vault without --remote."
+            "Before 0.20, deleting a login left its password or key in the secret "
+            "store. The first command lists these. Add --delete to delete them, and "
+            "--remote to also delete them in Vault or Key Vault."
         ),
         snippet=_SECRET_CLEANUP,
         docs="monitoring/certificates/#removing-orphaned-secrets",
@@ -1025,14 +1009,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-maintenance-csp",
         version="0.20.0",
-        title="Give the maintenance page its own CSP",
+        title="Protect the maintenance page",
         body=(
-            "Every page now carries a script policy with a fresh nonce from the "
-            "frontend server; that needs no step (DANBYTE_CSP_MODE in .env "
-            "steps it back). The maintenance page nginx shows while Danbyte "
-            "restarts sends its own headers and so had no policy at all; it now "
-            "allows no script, only its inline style. Root runs this from the "
-            "bundle of this release, never from the app directory."
+            "Adds a Content-Security-Policy to the page that nginx shows while Danbyte "
+            "restarts."
         ),
         snippet=_NGINX_MAINTENANCE_CSP,
         docs="getting-started/hardening/#content-security-policy",
@@ -1043,15 +1023,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-rate-limits",
         version="0.20.0",
-        title="Rate-limit sign-in at nginx",
+        title="Limit sign-in attempts in nginx",
         body=(
-            "nginx now holds each client address to about one sign-in attempt a "
-            "second (a burst of five), across login, the second factor and "
-            "password reset, and limits the CSP report sink. A flood from one "
-            "address no longer ties up the web workers. An office behind one "
-            "NAT address shares the budget; behind another proxy, nginx needs "
-            "real_ip so it sees the client. Root runs this from the bundle of "
-            "this release, never from the app directory."
+            "nginx then allows about one sign-in attempt per second from each IP "
+            "address, with a burst of 5. Users behind one NAT address share this "
+            "limit. If nginx is behind another proxy, set real_ip first."
         ),
         snippet=_NGINX_RATE_LIMITS,
         docs="getting-started/hardening/#edge-rate-limits",
@@ -1062,14 +1038,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-tls",
         version="0.20.0",
-        title="Pin modern TLS in nginx",
+        title="Allow only TLS 1.2 and 1.3 in nginx",
         body=(
-            "The nginx site now takes TLS 1.2 and 1.3 only, and on TLS 1.2 only "
-            "forward-secret AEAD suites, instead of whatever the distro's "
-            "nginx.conf offers. Browsers from the last eight years or so are "
-            "unaffected; a very old client or script that only speaks TLS 1.0 "
-            "or 1.1, or has no ECDHE, stops connecting. Root runs this from the "
-            "bundle of this release, never from the app directory."
+            "Browsers from the last eight years work. Very old clients and scripts "
+            "that need TLS 1.0 or 1.1 can no longer connect."
         ),
         snippet=_NGINX_TLS,
         docs="getting-started/hardening/#tls",
@@ -1080,18 +1052,14 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-outpost-discovery",
         version="0.20.0",
-        title="Update the Outposts that should run discovery",
+        title="Update Outposts that should run discovery",
         body=(
-            "A discovery profile can now run on an Outpost, for hosts the "
-            "server cannot reach. That needs Outpost agent 0.10.0 or later: an "
-            "older agent is handed no discovery work, and its hosts show "
-            "\"Outpost cannot run it\" with the version it needs. Upload the new "
-            "agent under Monitoring, Engines, Outpost versions and roll "
-            "it out to those sites. Checks keep working on older agents. An "
-            "Outpost installed before 0.10.0 runs as root and keeps nmap off "
-            "(the Outposts list shows a root badge): on that host run sudo "
-            "/opt/danbyte-outpost/danbyte-outpost migrate-service-user, or re-run "
-            "the installer."
+            "A discovery profile can now run on an Outpost with agent 0.10.0 or later. "
+            "Upload the new agent under Monitoring → Engines → Outpost versions and "
+            "install it on those Outposts. Checks keep working on older agents. An "
+            "Outpost that was installed before 0.10.0 runs as root and does not use "
+            "nmap. On that server, run sudo /opt/danbyte-outpost/danbyte-outpost "
+            "migrate-service-user, or run the installer again."
         ),
         docs="monitoring/outposts/#discovery-on-an-outpost",
         check=_outposts_run_discovery,
@@ -1099,14 +1067,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-vuln-csp",
         version="0.20.0",
-        title="Let the browser sync vulnerability data",
+        title="Allow the browser to download vulnerability data",
         body=(
-            "Browser mode for vulnerability data has the admin's browser fetch "
-            "NVD, FIRST EPSS and OSV and hand the answers to Danbyte. The nginx "
-            "Content-Security-Policy needs those hosts in connect-src; until "
-            "then the sync page says the policy blocks them. Only needed for "
-            "the Browser update source. Root runs this from the bundle of this "
-            "release, never from the app directory."
+            "Only needed if the source of the vulnerability data is Browser. nginx "
+            "must allow the hosts of NVD, EPSS and OSV in connect-src."
         ),
         snippet=_NGINX_VULN_CSP,
         docs="features/vulnerabilities/#browser-mode",
@@ -1117,15 +1081,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-wasm-csp",
         version="0.20.0",
-        title="Let the 3D room decode compressed models",
+        title="Allow compressed 3D models",
         body=(
-            "A 3D model packed with gltfpack -c (meshopt compression) is "
-            "decoded in the browser by WebAssembly, as are Simplify and STEP or "
-            "IGES uploads. The nginx Content-Security-Policy needs "
-            "'wasm-unsafe-eval' in script-src, which lets WebAssembly compile "
-            "and nothing else; until then such a model does not load. Root "
-            "runs this from the bundle of this release, never from the app "
-            "directory."
+            "The browser needs WebAssembly to open compressed 3D models and STEP or "
+            "IGES files. nginx must allow 'wasm-unsafe-eval' in script-src. Until then "
+            "these models do not load."
         ),
         snippet=_NGINX_WASM_CSP,
         docs="getting-started/hardening/#content-security-policy",
@@ -1136,14 +1096,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.20.0-nginx-map-csp",
         version="0.20.0",
-        title="Let the Site map load vector tiles",
+        title="Allow vector tiles on the site map",
         body=(
-            "The vector basemap fetches its tiles in the browser and draws them "
-            "in a web worker. The nginx Content-Security-Policy needs the tile "
-            "host in connect-src and worker-src 'self' blob:. Until then an "
-            "install set to vector tiles falls back to the raster ones. Root "
-            "runs this from the bundle of this release, never from the app "
-            "directory."
+            "nginx must allow the host of the tiles in connect-src, and worker-src "
+            "'self' blob:. Until then the site map shows raster tiles."
         ),
         snippet=_NGINX_MAP_CSP,
         docs="features/site-map/#vector-basemap-and-label-language",
@@ -1154,13 +1110,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.19.0-nginx-assets",
         version="0.19.0",
-        title="Let nginx serve the frontend's build files",
+        title="Let nginx send the files of the web app",
         body=(
-            "nginx now serves the hashed files under /assets/ from disk, cached "
-            "for a year, with the compressed copies the build writes. Until "
-            "the site is re-rendered they still come from the frontend server, "
-            "revalidated on every page load. Root runs this from the bundle "
-            "of this release, never from the app directory."
+            "Pages then load faster, because nginx sends these files itself and the "
+            "browser keeps them for a year."
         ),
         docs="getting-started/upgrading/#after-an-upgrade",
         platforms=("systemd",),
@@ -1170,14 +1123,12 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.17.0-host-files",
         version="0.17.0",
-        title="Apply this release's nginx, logrotate and certificate-unit files",
+        title="Update the nginx, logrotate and certificate files of this server",
         body=(
-            "They come with the release and need root. install.sh applies them "
-            "after its upgrade; an upgrade from the app cannot, and this host "
-            "has not had this release's files yet. The nginx site is replaced "
-            "only while it is still what Danbyte rendered. Root runs them from "
-            "the bundle of this release, on a git install too, and never from "
-            "the app directory: the service account owns it."
+            "An upgrade from the web app can't change files that belong to root. If you "
+            "changed the nginx site yourself, it is not replaced. Run the commands from "
+            "the release bundle, never from the app directory, because the Danbyte "
+            "account can change the files there."
         ),
         docs="getting-started/upgrading/#after-an-upgrade",
         platforms=("systemd",),
@@ -1187,14 +1138,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.17.0-tls-unit-root-script",
         version="0.17.0",
-        title="Let the certificate unit run a script root owns",
+        title="Update the certificate service",
         body=(
-            "The root unit that puts a dropped certificate in front of nginx ran "
-            "its script from the Danbyte directory, which the service account "
-            "owns - so that account could have changed what root runs. It now "
-            "runs a copy in /usr/local/libexec/danbyte/ and answers outside "
-            "the Danbyte directory. The installer's root steps install it, "
-            "from the bundle."
+            "The service that installs certificates runs as root, but its script was "
+            "in a folder that the Danbyte account can change. The script is now in "
+            "/usr/local/libexec/danbyte/, which only root can change."
         ),
         snippet=_TLS_UNIT,
         docs="getting-started/upgrading/#after-an-upgrade",
@@ -1205,16 +1153,13 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.17.0-wildcard-access",
         version="0.17.0",
-        title="Name an administrator, then delete the grant that kept access",
+        title="Choose your administrators",
         body=(
-            "All object types no longer covers users, groups and permissions, "
-            "so only the Administrator group and grants that name those types "
-            "manage access. This install had no other account that could "
-            "manage users, so the upgrade gave the accounts that did grants "
-            f"of their own, named \"{KEPT_ACCESS_GRANT}\" (one per set of "
-            "verbs). Put your administrators in the Administrator group, then "
-            "delete those grants. Locked out? "
-            "Create an administrator on the server."
+            "\"All object types\" no longer includes users, groups and permissions. No "
+            "other account could manage users, so the upgrade created permissions "
+            f"named \"{KEPT_ACCESS_GRANT}\" to keep the access. Add your administrators "
+            "to the Administrator group and then delete these permissions. If you "
+            "can't sign in, create an administrator on the server."
         ),
         snippet="scripts/danbyte-admin users create",
         docs="features/permissions/#all-object-types-leaves-out-access-management",
@@ -1223,11 +1168,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.13-nginx-temp-size",
         version="0.16.13",
-        title="Fix the backup temp-file size in nginx",
+        title="Correct the size of backup files in nginx",
         body=(
-            "0.16.12 wrote the backup block's temp-file size as 10g, which "
-            "nginx does not accept, so nginx -t failed after the change. The "
-            "same size in megabytes works."
+            "0.16.12 wrote the size as 10g. nginx does not accept that, so nginx -t "
+            "fails. 10240m is the same size."
         ),
         snippet=_NGINX_TEMP_SIZE,
         docs="getting-started/backup-restore/",
@@ -1238,11 +1182,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.13-nginx-media-proto",
         version="0.16.13",
-        title="Pass the HTTPS scheme on /media/ and /static/",
+        title="Fix images and documents that do not load",
         body=(
-            "A config from make proxy-install sent /media/ to Danbyte without "
-            "saying the request came in over HTTPS, so Danbyte redirected it "
-            "to itself and no document or image loaded."
+            "Only for nginx sites made with make proxy-install. nginx did not tell "
+            "Danbyte that the request used HTTPS, so documents and images did not "
+            "load."
         ),
         snippet=_NGINX_PROTO,
         docs="getting-started/upgrading/",
@@ -1253,13 +1197,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.12-logrotate",
         version="0.16.12",
-        title="Install the logrotate config for /var/log/danbyte",
+        title="Install logrotate for the Danbyte logs",
         body=(
-            "danbyte.log is written by every web and background process, and "
-            "the handler that rotated it was not safe across processes: lines "
-            "were lost to rotated files. With the shipped logrotate config the "
-            "processes just append, rotation happens outside them, and the "
-            "gunicorn access and error logs appear next to danbyte.log."
+            "Before 0.16.12, lines could get lost when a log file was rotated. "
+            "logrotate now does this. The gunicorn logs are then in the same folder as "
+            "danbyte.log."
         ),
         snippet=_LOGROTATE,
         docs="getting-started/upgrading/",
@@ -1270,14 +1212,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.12-nginx-backups-buffer",
         version="0.16.12",
-        title="Let nginx buffer backup uploads and downloads",
+        title="Fix uploads of large backups",
         body=(
-            "Only for a /api/backups/ block added before 0.16.12, which has "
-            "proxy_request_buffering off: an upload streamed to Danbyte at the "
-            "browser's speed, and the web worker was stopped after a minute, so "
-            "any archive that took longer to upload failed with a 500. With "
-            "buffering on, nginx takes the whole file first. It needs free "
-            "space for one archive in its temporary directory."
+            "Only if you added the /api/backups/ block before 0.16.12. Uploads that "
+            "took longer than a minute failed. nginx now receives the whole file "
+            "first. It needs free disk space for one backup."
         ),
         snippet=_NGINX_BACKUPS_BUFFER,
         docs="getting-started/backup-restore/",
@@ -1288,14 +1227,11 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.12-nginx-media",
         version="0.16.12",
-        title="Send /media/ through Danbyte instead of serving it from disk",
+        title="Protect uploaded files",
         body=(
-            "Uploaded documents, image attachments and floor plans are now "
-            "served only to users who can view their object. An nginx config "
-            "rendered before this release serves the folder straight from disk; "
-            "the upgrade already closed the private folders to it, so until you "
-            "change the block those files answer 403 rather than leaking - and "
-            "images on object pages stay broken."
+            "Uploaded documents, images and floor plans are now shown only to users "
+            "who can see the object. Change the /media/ block in nginx. Until then "
+            "these files do not load."
         ),
         snippet=_NGINX_MEDIA,
         docs="getting-started/upgrading/",
@@ -1306,13 +1242,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.0-tls-unit",
         version="0.16.0",
-        title="Install the site-certificate apply unit",
+        title="Install the certificate service",
         body=(
-            "Settings → Updates → Site certificate drops a certificate pair "
-            "in a folder Danbyte owns; a root systemd path unit puts it in "
-            "front of nginx. Fresh installs get the unit from the installer; "
-            "an upgraded host gets it from the installer's root steps, run "
-            "from the bundle."
+            "Needed to change the certificate of this website under Settings → Updates "
+            "→ Site certificate. New installations already have it."
         ),
         snippet=_TLS_UNIT,
         docs="monitoring/certificates/#the-sites-own-certificate",
@@ -1323,12 +1256,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.0-nginx-acme",
         version="0.16.0",
-        title="Hand ACME challenges to Danbyte in nginx",
+        title="Allow Let's Encrypt in nginx",
         body=(
-            "Getting the site's own certificate from Let's Encrypt over HTTP-01 "
-            "needs /.well-known/acme-challenge/ proxied to Danbyte on port 80. "
-            "The installer's templates carry it; a hand-managed config does not. "
-            "Skip this if you will not use HTTP-01."
+            "Only needed if you want a certificate from Let's Encrypt with HTTP-01. "
+            "nginx must send /.well-known/acme-challenge/ on port 80 to Danbyte."
         ),
         snippet=_NGINX_ACME,
         docs="monitoring/certificates/#the-sites-own-certificate",
@@ -1339,12 +1270,10 @@ NOTES: tuple[UpgradeNote, ...] = (
     UpgradeNote(
         id="0.16.0-nginx-backups",
         version="0.16.0",
-        title="Add the backup upload location to nginx",
+        title="Allow large backup uploads in nginx",
         body=(
-            "Backup archives stream through /api/backups/ and can be several "
-            "gigabytes. The installer's nginx templates carry the location; a "
-            "hand-managed config does not, and uploads over the default body "
-            "limit fail. Add this block before the existing /api/ location."
+            "Only needed if you manage the nginx site yourself. Add this block above "
+            "the /api/ block. Without it, uploads of large backups fail."
         ),
         snippet=_NGINX_BACKUPS,
         docs="getting-started/backup-restore/#reverse-proxy",
@@ -1418,11 +1347,12 @@ def _host_card(notes: list[UpgradeNote]) -> dict:
     return {
         "id": HOST_STEPS_ID,
         "version": notes[0].version,
-        "title": "Run this release's root steps",
+        "title": "Update this server as root",
         "body": (
-            "These need root, so an upgrade from the app cannot run them. One "
-            "command applies them all from this release's bundle. An upgrade "
-            "from the app deletes its bundle, so fetch it again as root."
+            "An upgrade from the web app can't do these steps, because they need "
+            "root. The commands below download the release bundle again and do "
+            "all of them. Never run install.sh from the app directory, because "
+            "the Danbyte account can change the files there."
         ),
         "snippet": host_sync_command(),
         "docs": "getting-started/upgrading/#after-an-upgrade",

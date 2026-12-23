@@ -15,7 +15,7 @@ Linux hosts ([Package inventory](discovery-packages.md)).
       HTTPS** in the **Host discovery** section of **Monitoring → Settings**
       (`/monitoring/settings`).
     - A host's own WinRM certificate: kind **WinRM certificate** on the
-      **Logins** tab of the device or VM. Shared ones: **Settings → Devices & polling → Credentials**.
+      **Logins** tab of the device or VM. Shared ones: **DCIM → Device access**.
     - What was read: the host's **Packages** tab. Its CVEs: the
       **Vulnerabilities** tab, **Via: OS build**.
     - Microsoft's data: the **Vulnerability data** card ([Known
@@ -249,8 +249,8 @@ servicing stack installs.
 
 | Update source | What it takes |
 |---|---|
-| Server | **Fetch Microsoft's Windows data** on (the default). Nothing is fetched until Discovery has read a Windows host. When a run reads a Windows release no month was fetched for yet, one fetch for that release starts right after the run; the daily refresh does the rest. |
-| Upload | Import Microsoft's monthly documents as **Microsoft month** files (`2026-Nov.json`), one per month; refused until Discovery has read a Windows host. |
+| Server | **Get Microsoft updates** on (the default). Nothing is fetched until Discovery has read a Windows host. When a run reads a Windows release no month was fetched for yet, one fetch for that release starts right after the run; the daily refresh does the rest. |
+| Upload | Import Microsoft's monthly documents as **Microsoft updates** files (`2026-Nov.json`), one per month; refused until Discovery has read a Windows host. |
 | Browser | Not available: Microsoft's API sends no cross-origin header, so a browser cannot read it. Upload the months instead. |
 
 The window is the newest 12 months, `DANBYTE_VULN_MSRC_MONTHS` (1 to 36)

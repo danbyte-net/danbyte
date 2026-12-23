@@ -4,7 +4,7 @@ icon: lucide/archive
 
 # Backup and restore
 
-Danbyte backs itself up and restores itself from **Settings → Backups**. A
+Danbyte backs itself up and restores itself from **Settings → Backups & retention**. A
 backup is one encrypted archive that holds the database, the uploaded media
 and the non-secret deployment configuration. A restore replaces the live
 data with an archive while the site shows the maintenance page.
@@ -66,7 +66,7 @@ last error on the Backups page, and so does a backup whose upload or
 read-back fails; the next good backup clears it. One target is the
 **default**; *Back up now* and uploads use it.
 
-**Scan for archives** adopts `.dbk` files on the target that have no row:
+**Find existing backups** adopts `.dbk` files on the target that have no row:
 archives copied into the directory by hand, or a whole directory carried
 over from another host. Each is opened for its manifest; one made under
 another key is skipped.
@@ -91,7 +91,7 @@ the stored ones.
 
 **Host key.** Nothing logs in until the server's host key matches the
 fingerprint on the target. The first **Test** on a target without one reads
-the key without logging in and shows its fingerprint; **Trust and test** saves
+the key without logging in and shows its fingerprint; **Accept and test** saves
 it and runs the marker test. To enter it by hand instead, run this on the
 server:
 
@@ -107,8 +107,7 @@ again if it signs in with one, and Test again.
 
 **Outbound rules.** The host follows the same outbound connection rules as
 webhooks and the other integrations: an address on a private network (the
-usual place for a NAS) must be allowed under **Settings → Security →
-Outbound connections** first. Danbyte connects to the address it checked.
+usual place for a NAS) must be allowed under **Settings → Network → Allowed internal addresses** first. Danbyte connects to the address it checked.
 Nothing from the worker user's `~/.ssh` (config, agent, keys, known_hosts) is
 used.
 
@@ -165,14 +164,14 @@ never starts means the workers are down - see [Jobs](../features/jobs.md).
 ## Housekeeping
 
 An install collects files nothing else removes. The **Housekeeping** card on
-**Settings → Backups** shows what is stale, how much space it takes, and the
+**Settings → Backups & retention** shows what is stale, how much space it takes, and the
 size of the backups, log, wheel and media folders; **Clean up now** removes it.
 The same pass runs every night (the `danbyte-prune` timer) and at the end of
 every upgrade.
 
 | What | Kept |
 |---|---|
-| Before-upgrade backups | the newest **Upgrade backups kept** (default 3) |
+| Before-upgrade backups | the newest **Upgrade backups to keep** (default 3) |
 | Code rollback archives (`code-pre-<version>-<time>.tgz`, from bundle upgrades) | the same number, newest first |
 | Wheels in `vendor/wheels` that no installed package came from | none - a bundle brings its own |
 | The downloaded upgrade bundle, after a failed attempt | an hour, for a retry |

@@ -430,7 +430,7 @@ by default (most new accounts there are local IT).
 ### Letting site editors invite their own viewers
 
 By default only an administrator can grant site access. If you turn on
-**Settings → General → Let site editors invite their own viewers**, a local site
+**Settings → Sites & people → Site access → Site administrators can give others read access to their site**, a local site
 editor gains an **Invite viewer** button on the **Access** tab of the site(s)
 they edit. They can grant **read-only** access to **their own site only** -
 nothing wider:
@@ -647,7 +647,7 @@ one to their own.
 ## Company directory (LDAP / Active Directory)
 
 Optional and off by default. When an administrator connects your directory under
-**Settings → Directory**, people can sign in with their existing company
+**Settings → Sign-in → LDAP**, people can sign in with their existing company
 credentials. Their Danbyte group membership is kept in sync from their directory
 groups every time they sign in, so the directory decides *who's in what* and
 Danbyte groups decide *what that means*. Only directory groups you've explicitly
@@ -662,7 +662,7 @@ mapped directory groups, and then:
   are added to the account's profile at login and the first one becomes the
   home tenant, so the account lands in the right place and appears in that
   tenant's user list without an admin editing the record.
-- **Superuser.** Tick **Grants superuser** on a deployment-directory mapping
+- **Superuser.** Tick **Make members superusers** on a deployment-directory mapping
   and members of that directory group become superusers when they sign in -
   the same switch an SSO mapping has. Arming it needs the grant-superuser
   permission, it is not offered on a tenant directory, and a login never
@@ -679,7 +679,7 @@ for the accounts that should be superusers themselves.
 ## Single sign-on (SSO)
 
 Optional and off by default. An administrator adds an identity provider under
-**Settings → Identity providers (SSO)** - an OpenID Connect (OIDC) or SAML 2.0
+**Settings → Sign-in → Single sign-on (SSO)** - an OpenID Connect (OIDC) or SAML 2.0
 provider such as Entra ID, Okta, or Google Workspace. Each enabled provider
 appears as a **Sign in with…** button on the login page. When someone signs in
 through it, Danbyte reads their email, username, and name from the provider's

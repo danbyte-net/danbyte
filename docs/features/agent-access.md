@@ -33,7 +33,7 @@ and the **Agent access** page is hidden; opened by link, it says agent
 access is off. Both are per tenant, and both
 need a tenant admin.
 
-With writes on, **Settings → Tenant policy → Tokens, scripts and assistants →
+With writes on, **Settings → Changes → Changes by tokens, scripts and assistants →
 Assistants** can keep them to **Propose only**: what an assistant changes goes into
 a [change set](change-sets.md#propose-only) for a person to review and merge.
 
@@ -42,7 +42,7 @@ connect a client, set limits and read the call log.
 
 ## Connecting a client
 
-Make an API token first, under **Settings → Preferences → Sign-in & keys → API
+Make an API token first, under **Preferences → Sign-in & keys → API
 tokens**. A
 **read-only** token is the right default: it cannot write even if writes
 are on and the assistant is asked to. A **propose-only** token writes into a change
@@ -240,5 +240,5 @@ Most clients store the token in plain text in their own config, which is
 readable by anything running as you. Two things make that survivable: give
 the assistant a **read-only** token, and give it a narrow account rather
 than your own. Then a leaked token reads a subset of your inventory
-instead of changing it. Revoke it under Settings → Preferences →
+instead of changing it. Revoke it under Preferences →
 Sign-in & keys → API tokens the moment you suspect it.

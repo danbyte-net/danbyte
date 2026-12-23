@@ -10,7 +10,7 @@ import { InfoTip } from "@/components/ui/info-tip"
 import { dash } from "@/components/cells/dash"
 import { SortHeader } from "@/components/data-table"
 
-// The public device library (Settings → Device library → Browse library): the
+// The public device library (DCIM → Device library → Browse library): the
 // one column factory for its packs and the one for its types.
 
 export function LibraryStatusBadge({ status }: { status: LibraryPackStatus }) {

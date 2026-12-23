@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { changedOnly } from "@/lib/changed-only"
 import { api, type DeploymentSettings } from "@/lib/api"
 import { useFieldErrors } from "@/components/forms/use-field-errors"
 
@@ -25,7 +26,7 @@ export function useDeploymentSettings() {
     mutationFn: (v: { key: string; patch: Partial<DeploymentSettings> }) =>
       api<DeploymentSettings>("/api/deployment/email/", {
         method: "PUT",
-        body: JSON.stringify(v.patch),
+        body: JSON.stringify(changedOnly(v.patch, data)),
       }),
     onMutate: (v) => setSavingKey(v.key),
     onSettled: () => setSavingKey(null),

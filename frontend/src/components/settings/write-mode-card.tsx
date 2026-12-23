@@ -1,6 +1,6 @@
-import type { TenantSettings, WriteMode } from "@/lib/api"
+import type { WriteMode } from "@/lib/api"
 import { FormSelect } from "@/components/forms"
-import { SettingsCard } from "@/components/settings/settings-card"
+import { LevelCard, useTenantOnly } from "@/components/settings/levels"
 import { WRITE_MODES } from "@/components/write-mode"
 
 const MOST = [
@@ -21,51 +21,35 @@ const MOST = [
   ],
 ] as const
 
-type Fields = Pick<TenantSettings, (typeof MOST)[number][0]>
+type Modes = Record<(typeof MOST)[number][0], WriteMode> &
+  Record<string, unknown>
 
 /** The most a token, a script and an assistant may write in this tenant. */
-export function WriteModeCard({
-  form,
-  server,
-  onChange,
-  onSave,
-  saving,
-}: {
-  form: Fields
-  server: Fields | undefined
-  onChange: (key: keyof Fields, v: WriteMode) => void
-  onSave: (patch: Fields) => void
-  saving: boolean
-}) {
+export function WriteModeCard() {
+  const stores = useTenantOnly<Modes>(MOST.map(([key]) => key))
   return (
-    <SettingsCard
+    <LevelCard<Modes>
       title="Changes by tokens, scripts and assistants"
       description="The most they can do in this tenant. A single token, script or assistant can have less, not more."
-      onSave={() =>
-        onSave(Object.fromEntries(MOST.map(([k]) => [k, form[k] ?? "full"])))
-      }
-      dirty={
-        !!server &&
-        MOST.some(([k]) => (form[k] ?? "full") !== (server[k] ?? "full"))
-      }
-      saving={saving}
-      saveLabel="Save"
+      stores={stores}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
-        {MOST.map(([k, label, info]) => (
-          <FormSelect
-            key={k}
-            label={label}
-            info={info}
-            value={form[k] ?? "full"}
-            onChange={(v) => onChange(k, (v ?? "full") as WriteMode)}
-            options={WRITE_MODES.map((m) => ({
-              value: m.value,
-              label: m.label,
-            }))}
-          />
-        ))}
-      </div>
-    </SettingsCard>
+      {(f) => (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {MOST.map(([key, label, info]) => (
+            <FormSelect
+              key={key}
+              label={label}
+              info={info}
+              value={f.value[key]}
+              onChange={(v) => f.set(key, (v ?? "full") as WriteMode)}
+              options={WRITE_MODES.map((m) => ({
+                value: m.value,
+                label: m.label,
+              }))}
+            />
+          ))}
+        </div>
+      )}
+    </LevelCard>
   )
 }

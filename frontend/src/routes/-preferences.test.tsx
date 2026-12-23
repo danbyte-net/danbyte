@@ -16,10 +16,9 @@ import {
   createRouter,
 } from "@tanstack/react-router"
 
-import { Route } from "./settings.preferences"
+import { Route } from "./preferences"
 import { SettingsCard, cardAnchor } from "@/components/settings/settings-card"
-import { PREFERENCE_TABS, tabOfCard } from "@/lib/preference-tabs"
-import { SETTINGS_CARDS } from "@/lib/settings-catalog"
+import { SETTINGS_CARDS, tabOfCard } from "@/lib/settings-catalog"
 
 // The cards that read the server, as their titles: what is under test is where
 // each one is.
@@ -31,12 +30,6 @@ vi.mock("@/components/settings/picture-card", () => ({
 }))
 vi.mock("@/components/settings/working-hours-card", () => ({
   WorkingHoursCard: card("Working hours"),
-}))
-vi.mock("@/components/settings/whats-new-cards", () => ({
-  WhatsNewPrefCard: card("What's new"),
-}))
-vi.mock("@/components/setup/guides-card", () => ({
-  GuidesCard: card("Guides"),
 }))
 vi.mock("@/components/settings/sidebar-card", () => ({
   SidebarCard: card("Sidebar"),
@@ -97,7 +90,7 @@ async function open(url: string) {
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
-        path: "/settings/preferences",
+        path: "/preferences",
         component: Route.options.component,
       }),
       createRoute({
@@ -130,29 +123,38 @@ const inView = (title: string) => {
 const searchOf = (r: Awaited<ReturnType<typeof open>>) =>
   r.state.location.search as { tab?: string }
 
+const TABS: Record<string, string> = {
+  display: "Display",
+  profile: "Profile",
+  menu: "Menu",
+  "sign-in": "Sign-in & keys",
+}
 const MINE = SETTINGS_CARDS.filter((c) => c.page === "preferences")
 
 describe("preferences in tabs", () => {
   it("has every card of the catalog under a tab", () => {
     for (const c of MINE)
-      expect([c.key, tabOfCard(cardAnchor(c.label))]).toEqual([c.key, c.tab])
+      expect([c.key, tabOfCard("preferences", cardAnchor(c.label))]).toEqual([
+        c.key,
+        c.tab,
+      ])
   })
 
   // Search results, mails, notices and the menu link by the card alone.
   it.each(MINE.map((c) => [c.label, c.tab]))(
     "opens a link to %s on its tab",
     async (label, t) => {
-      const router = await open(`/settings/preferences#${cardAnchor(label)}`)
+      const router = await open(`/preferences#${cardAnchor(label)}`)
       expect(inView(label)).toBe(true)
-      expect(current()).toBe(PREFERENCE_TABS.find((x) => x.value === t)!.label)
+      expect(current()).toBe(TABS[t!])
       await waitFor(() => expect(searchOf(router).tab).toBe(t))
       expect(router.state.location.hash).toBe(cardAnchor(label))
     }
   )
 
-  it("opens on Profile, and keeps the tab in the address", async () => {
-    const router = await open("/settings/preferences?tab=nonsense")
-    expect(current()).toBe("Profile")
+  it("opens on Display, and keeps the tab in the address", async () => {
+    const router = await open("/preferences?tab=nonsense")
+    expect(current()).toBe("Display")
     fireEvent.click(tab("Menu"))
     await waitFor(() => expect(searchOf(router).tab).toBe("menu"))
     expect(inView("Sidebar")).toBe(true)
@@ -160,14 +162,14 @@ describe("preferences in tabs", () => {
   })
 
   it("leaves a linked card's tab when another is picked", async () => {
-    const router = await open("/settings/preferences#sidebar")
+    const router = await open("/preferences#sidebar")
     fireEvent.click(tab("Display"))
     await waitFor(() => expect(current()).toBe("Display"))
     expect(router.state.location.hash).toBe("")
   })
 
   it("keeps what was changed in a tab, and says where it is", async () => {
-    await open("/settings/preferences?tab=display")
+    await open("/preferences?tab=display")
     const stripes = () => screen.getByLabelText("Striped table rows")
     fireEvent.click(stripes())
     expect(tab(/Display/).textContent).toContain("Unsaved")
@@ -180,7 +182,7 @@ describe("preferences in tabs", () => {
   })
 
   it("asks before the page is left with changes in any tab", async () => {
-    const router = await open("/settings/preferences?tab=display")
+    const router = await open("/preferences?tab=display")
     fireEvent.click(screen.getByLabelText("Striped table rows"))
     fireEvent.click(tab("Profile"))
     await waitFor(() => expect(inView("Picture")).toBe(true))

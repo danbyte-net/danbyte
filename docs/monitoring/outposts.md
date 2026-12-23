@@ -463,8 +463,9 @@ the tenant's SSH Outposts. Reactivating the tenant lets the same token back in.
   `danbyte_checks.snmp_facts.fetch_snmp` the core runs, and posts back to
   `POST /api/outpost/snmp` → persisted through `persist_snmp_result`, the same
   path as a local poll. Runs on a slower cadence (default 900 s) than checks.
-- **Subnet discovery over the Outpost (shipped)** - the agent pulls
-  `GET /api/outpost/sweep-work` (its site's due prefixes, and any that *Discover now* was pressed on),
+- **Find new addresses over the Outpost (shipped)** - the agent pulls
+  `GET /api/outpost/sweep-work` (its site's due prefixes, and any where a user
+  pressed *Discover now*),
   ICMP-sweeps each locally with the shared `danbyte_checks.sweep.sweep_cidr`, and
   posts live IPs to `POST /api/outpost/discovered` → `_create_for_alive`, the same
   path a local sweep uses (default 600 s). The core's `run_discovery` leaves

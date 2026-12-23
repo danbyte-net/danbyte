@@ -19,7 +19,7 @@ manage in Danbyte.
 | GitHub release | `danbyte-<version>.cdx.json`, attached next to the bundle tarball |
 | Offline bundle | `sbom.cdx.json` at the top of the bundle; the installer and in-app upgrades copy it to the app directory (`/opt/danbyte/sbom.cdx.json`) |
 | Container image | `/app/sbom.cdx.json` in `danbyte-app` |
-| In the app | **Settings → Updates → This install → Download SBOM** |
+| In the app | **Settings → Updates → Versions → Download SBOM** |
 
 The in-app download is `GET /api/system/sbom/`. It needs the same permission
 as the rest of **Settings → Updates**: a superuser or a global

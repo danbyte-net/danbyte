@@ -108,7 +108,7 @@ Download and *Select all* over every match - at 50,000 devices the page used
 to load every row (31 MB) before it showed one.
 
 With no dated rows at all, the page says where the dates come from: device
-types, platforms and **Settings → General → End-of-life data**.
+types, platforms and **Settings → Vulnerabilities & lifecycle → End-of-life data**.
 
 ## Versions view
 

@@ -242,7 +242,7 @@ class HostKeyTests(_Logins):
 
         first, insists, secrets = self.run_(scene, accept=False)
         self.assertEqual((first["code"], insists["code"]), ("hostkey_nobody",) * 2)
-        self.assertIn("Kim Key can accept it.", first["m"])
+        self.assertIn("Kim Key can accept the key.", first["m"])
         self.assertEqual(secrets, [])
         # What it showed is on the list for whoever may accept it.
         row = SSHHostKey.objects.get()

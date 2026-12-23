@@ -169,7 +169,7 @@ pixels. The 3D room hands the GPU a picture no larger than it can hold.
 
 Pick **Map** or **Satellite** and **Capture**. The browser renders the box
 from the deployment's tile server (the Site map's own, or the self-hosted
-one in [Settings → Site map](site-map.md#tile-server)) and uploads it; the
+one in [Settings → Devices & maps → Site map](site-map.md#tile-server)) and uploads it; the
 server never fetches tiles. When the browser can't read the tiles the
 dialog says so and nothing changes.
 
@@ -870,7 +870,7 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   the ring derived from member order when none is recorded. Kept in this
   browser and shared with the rack's 3D view. See
   [Virtual chassis → In 3D](../dcim/virtual-chassis.md#in-3d).
-- **Cable ways** (View menu, 3D, under Stacks): **Show**, **Ghost** or
+- **Cable routes** (View menu, 3D, under Stacks): **Show**, **Ghost** or
   **Hide** for the cables drawn along their [ways](../dcim/racks.md#cable-ways-3d)
   inside each rack, and **Fill** marks the racks' managers with a strip coloured by how
   full they are (indicative). A cable with a way leaves its rack by its roof or floor
@@ -1026,7 +1026,7 @@ ceiling, underfloor runs sit beneath the slab) and zones tint the floor.
   it stands still (none with reduced motion). The **Trace** card at the
   bottom left has **Fit**, which frames the whole path facing its ports,
   and **‹ ›** to step the camera from panel to panel. See
-  [Racks → Cable ways in 3D](../dcim/racks.md#cable-ways-3d).
+  [Racks → Cable routes in 3D](../dcim/racks.md#cable-ways-3d).
 - **Cables are real geometry**: each run renders as a lit tube whose jacket
   thickness follows its kind (power fatter than copper, copper fatter than
   fibre), leaves its port with a rounded bend into a corner channel just
@@ -2813,8 +2813,7 @@ its own preview.
 
 #### Panel layouts
 
-What these panels show is configurable in **Settings → Floor plans →
-Detail panels**, per kind (Devices, Racks, Cabinets). A layout is an ordered
+What these panels show is configurable in **Settings → Devices & maps → Floor plans → Detail panels**, per kind (Devices, Racks, Cabinets). A layout is an ordered
 list of sections and fields - drag a row to move it, **+ Section** adds a
 heading (click its label to rename it), and the chips add a field:
 
@@ -3567,15 +3566,14 @@ length = run along the path (cells × cell size)
        then + slack %, rounded up to the step
 ```
 
-The rules are this tenant's, under **Settings → Floor plans → Cable
-lengths**:
+The rules are this tenant's, under **Settings → Devices & maps → Floor plans → Cable lengths**:
 
 | Setting | Default | |
 |---|---|---|
 | **Slack** | 10 % | Added for dressing and termination. |
 | **Service loop** | 0 mm | Left coiled at each end. |
 | **Round up to** | 500 mm | Lengths round up to a multiple of this; 0 rounds to the millimetre. |
-| **Standalone port height** | 0 mm | Ports of a device on its own tile or in a cabinet. |
+| **Port height without a rack** | 0 mm | Ports of a device on its own tile or in a cabinet. |
 
 A run with no tray stays at the ports' height and climbs only between them.
 An end in a rack with a recorded [cable way](../dcim/racks.md#cable-way-lengths)
@@ -4567,7 +4565,7 @@ view's cells; a copy snapshot or a clone copies no routes.
 The detail panel a click opens has its own layouts - see
 [Panel layouts](#panel-layouts).
 
-**Settings → Floor plans → Tile popover** picks which rows the tile popover
+**Settings → Devices & maps → Floor plans → Tile pop-up** picks which rows the tile popover
 shows, and in what order. A field with nothing to say for a given tile is skipped
 automatically - no rack utilization on a wall tile - so turning one on is safe
 everywhere. A cabinet has no units to fill, so on its tile **Utilization**

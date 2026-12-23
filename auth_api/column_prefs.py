@@ -69,6 +69,8 @@ def column_prefs_bulk(request):
         elif d is not None:
             out[tid] = {"source": "default", "is_forced": False,
                         "has_user_row": False, "preset": None}
+    for tid, row in out.items():
+        row["has_tenant_default"] = tid in defaults
     return JsonResponse(out)
 from .permissions import can_manage_admin
 
@@ -317,7 +319,10 @@ def column_pref_default(request, table_id):
         raw = json.loads(request.body or b"{}")
         if not isinstance(raw, dict):
             raise ValueError("body must be a JSON object")
-        payload = _validate_payload(request.body)
+        # ``{"forced": …}`` alone locks or unlocks what is published.
+        lock_only = set(raw) == {"forced"} and UserPreference.objects.filter(
+            user__isnull=True, tenant=tenant, table_id=table_id).first()
+        payload = lock_only.data if lock_only else _validate_payload(request.body)
         forced = bool(raw.get("forced", False))
     except (ValueError, json.JSONDecodeError) as e:
         return HttpResponseBadRequest(str(e))

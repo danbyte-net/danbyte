@@ -1,3 +1,4 @@
+import { toSetting } from "@/lib/settings-catalog"
 import { Link } from "@tanstack/react-router"
 import {
   AlignHorizontalJustifyCenter,
@@ -188,7 +189,10 @@ export function DeviceMenuItems({
           )}
           {d.roleSlug && (
             <DropdownMenuItem inset asChild>
-              <Link to="/settings/topology" search={{ role: d.roleSlug }}>
+              <Link
+                {...toSetting("devices.card-lines")}
+                search={{ tab: "topology", role: d.roleSlug }}
+              >
                 Role card lines
               </Link>
             </DropdownMenuItem>

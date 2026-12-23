@@ -141,7 +141,7 @@ class SshTerminalGateTests(TransactionTestCase):
         accepted, msg = self._connect(user=self._user("root", superuser=True))
         self.assertTrue(accepted)
         self.assertEqual(msg["t"], "error")
-        self.assertIn("disabled", msg["m"].lower())
+        self.assertIn("turned off", msg["m"].lower())
 
     def test_no_connect_verb_is_denied(self):
         u = self._user("viewer")

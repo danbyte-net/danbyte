@@ -352,7 +352,7 @@ class LockTests(_Base):
         with self.assertRaises(own.LoginProblem):
             own.read(self.login, self.user)
         client = self.signed_in(User.objects.get(pk=self.user.pk))
-        self.assertIn("Type this login again", client.get(URL).json()["logins"][0]["problem"])
+        self.assertIn("Enter the password or key again", client.get(URL).json()["logins"][0]["problem"])
         # Typing it again opens it again.
         self.assertEqual(client.patch(f"{URL}{self.login.pk}/", {"password": "p"},
                                       format="json").status_code, 200)

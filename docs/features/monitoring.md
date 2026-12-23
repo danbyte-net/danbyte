@@ -245,13 +245,13 @@ What reaches the database is what matters:
   IP](#on-an-ip)).
 
 Rise and fall mean what they always meant; they simply add up faster.
-*Stale after N scans* counts scans at the check's normal cadence rather
+*Stale after failed checks* counts scans at the check's normal cadence rather
 than probes, so ten failed one-second probes is not "stale" - ten failed
 minutes is.
 
 The floors are 200 ms for ICMP and 1 s for anything that opens a
 connection; a timeout longer than the interval is brought down to it.
-**Sub-minute checks** in the monitoring settings caps how many the lane runs
+**Checks** in the monitoring settings caps how many the lane runs
 for the tenant (500 by default; 0 turns it off) - the rest, and every fast
 check whenever the lane is not running, run on the minute beat at the
 check's ordinary interval, which is why a fast check still carries one. The
@@ -1026,7 +1026,7 @@ page opens it, on the deployment half of **Settings → Monitoring**.
 | **Address discovery** | The ping sweep that finds live addresses in prefixes, and stale-IP cleanup (see [below](#auto-discovery-and-cleanup)). |
 | **Host discovery** | [Discovery](discovery.md)'s switches, transports, nmap and deny subnets ([Discovery: settings](discovery-settings.md#switches-in-danbyte)). They save as they change and are changed only here. |
 | **MAC tracking** | How learned MACs are shown, which ports count as uplinks, and how long they are kept (see below). |
-| **Root-cause alerting** | Explain alerts behind a down upstream, the **Hold** in seconds (default 60, at most 600) and **Hold when** (see [Root causes](#root-causes)). |
+| **Find the root cause** | Explain alerts behind a down upstream, the **Hold** in seconds (default 60, at most 600) and **Hold when** (see [Root causes](#root-causes)). |
 
 ### MAC tracking {#mac-tracking}
 
@@ -1036,18 +1036,18 @@ re-poll is needed.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **MACs shown per port** | 4 | How many learned MACs a port lists before *+N more*. 0 lists them all. (`mac_port_display_limit`, 0-64) |
-| **Uplink above** | 4 | A port that learns more distinct MACs than this counts as an [uplink](snmp-discovery.md#uplinks). 0 turns the count rule off. (`mac_uplink_threshold`, 0-4096) |
-| **LLDP switch neighbours mark uplinks** | On | A port whose LLDP neighbour is a switch - not a phone - counts as an uplink. (`mac_uplink_lldp`) |
-| **Forget MACs unseen for** | 30 days | Learned MACs and ARP entries nobody has seen for this long are dropped by the daily prune. (`mac_retention_days`, 1-365) |
+| **MAC addresses shown per port** | 4 | How many learned MACs a port lists before *+N more*. 0 lists them all. (`mac_port_display_limit`, 0-64) |
+| **Uplink if more than** | 4 | A port that learns more distinct MACs than this counts as an [uplink](snmp-discovery.md#uplinks). 0 turns the count rule off. (`mac_uplink_threshold`, 0-4096) |
+| **Ports with a switch as LLDP neighbour are uplinks** | On | A port whose LLDP neighbour is a switch - not a phone - counts as an uplink. (`mac_uplink_lldp`) |
+| **Delete MACs not seen for** | 30 days | Learned MACs and ARP entries nobody has seen for this long are dropped by the daily prune. (`mac_retention_days`, 1-365) |
 | **Poll devices every** | Off | [Scheduled SNMP polls](snmp-discovery.md#scheduled-polling) from the core: Off, 15 minutes, 30 minutes or 1 hour. Devices and VMs an Outpost polls are left to it. (`snmp_poll_interval_minutes`, 0/15/30/60) |
 
-"Uplink above" replaces the fixed limit of four MACs that switch-link
+"Uplink if more than" replaces the fixed limit of four MACs that switch-link
 suggestions used before 0.17, with the same default.
 
 ### Flapping {#flapping}
 
-A check that goes bad **Flap threshold** times (5) within the **Flap window**
+A check that goes bad **Flapping after (failures)** times (5) within the **Flap window**
 (30 minutes) is **flapping** - and that is something the check *is*, not a
 list you have to ask for. The state shows as a **Flapping** pill beside the
 status badge wherever the status is: the prefix, device and VM lists, the
@@ -1068,7 +1068,7 @@ change log, and only bad transitions *after* that moment count towards
 flagging it again - a confirmation means something, and the flag re-arms
 only on new evidence. Confirming needs `ipaddress.change` on the address.
 
-A tenant that would rather not be asked turns on **Auto-clear flapping** in
+A tenant that would rather not be asked turns on **End flapping automatically** in
 the monitoring settings: a flagged check then clears itself once it has been
 quiet for **Quiet for** minutes (30) and is under the threshold. Off by
 default.
@@ -1104,7 +1104,7 @@ confirms, as do `…/ips/<id>/flapping/clear/` and
 
 ### Reverse-DNS enrichment
 
-With **Sync reverse DNS** turned on, each time an IP is checked Danbyte looks up
+With **Get DNS names from reverse DNS** turned on, each time an IP is checked Danbyte looks up
 its PTR record and writes the hostname to the IP's DNS name field. Two options
 handle the no-result case: keep the existing name when a lookup fails but the host
 is up (so a transient DNS blip doesn't wipe a name off a live host), or clear the
@@ -1169,8 +1169,8 @@ alerts. Counting matches the device page's
 [Port utilization card](../dcim/devices.md#what-counts-as-a-port): connected
 (including ports *marked connected* without a documented cable) or
 *Planned*-reserved ports over the counted ports - physical interfaces and
-front ports, plus virtual interfaces when **Count virtual interfaces** is on
-(Settings → Component details). Rear ports never count. A device with no
+front ports, plus virtual interfaces when **Count virtual interfaces as ports** is on
+(Settings → Devices & maps → Devices → Port pop-up). Rear ports never count. A device with no
 counted port has no fill level, so threshold rules skip it, while **no ports
 at all** still means no interface, front port or rear port of any kind. When
 virtual interfaces are left out and the device has some, the message says
@@ -1321,7 +1321,7 @@ core-1* chip. A device's overview says *Explained by core-1* while it is.
 The dashboard's *Firing alerts* and the email digest count unexplained
 alerts and add *+N explained*; the API counts every alert.
 
-**The switch.** **Root-cause alerting** (Settings → Monitoring → Alerting)
+**The switch.** **Find the root cause** (Settings → Monitoring → Alerting)
 is on by default and does nothing until dependencies exist. Off, or with no
 dependencies, alerts go out exactly as before. Anything that goes wrong
 while classifying sends the alert as usual.
@@ -1495,19 +1495,18 @@ permission). Email channels all deliver through this one server.
 | Setting | What it controls |
 |---|---|
 | **Email enabled** | Master switch for email channels. |
-| **SMTP host / port / security** | The mail server and `none` / `starttls` / `ssl`. |
+| **Mail server / port / security** | The mail server and `none` / `starttls` / `ssl`. |
 | **SMTP username / password** | Auth (the password is encrypted at rest and write-only). |
-| **From address** | The From header on alert emails. |
-| **Webhook timeout** | How long to wait for outbound webhook POSTs. |
-| **Outbound proxy** | Optional HTTP(S) proxy for outbound webhooks. |
+| **Sender** | The From header on alert emails. |
+| **Timeout** | How long to wait for outbound webhook POSTs. |
+| **HTTP proxy** | Optional HTTP(S) proxy for outbound webhooks. |
 
-The webhook timeout and the proxy are under **Settings → Security → Outbound
-delivery**.
+The webhook timeout and the proxy are under **Settings → Network → Notification channels**.
 
-#### Danbyte's address {#danbytes-address}
+#### Address of Danbyte {#danbytes-address}
 
 Links in mails, chat messages and webhooks start with one address, set under
-**Settings → Email → Danbyte's address**. While it is not set, messages go out
+**Settings → Network → Address of Danbyte**. While it is not set, messages go out
 **without links and buttons**, and Danbyte says so in three places: a *Links are
 missing* badge on that card (tenant and site administrators see it on theirs),
 an open item in [Getting started](onboarding.md#getting-started), and the test
@@ -1536,9 +1535,9 @@ hanging the request.
 
 **Templates.** A **Templates** card on Settings → Email shows every email
 Danbyte sends, over fifty of them, rendered with example data exactly as a
-recipient sees it: without buttons while [Danbyte's address](#danbytes-address)
+recipient sees it: without buttons while [Address of Danbyte](#danbytes-address)
 is not set. Pick one to see
-it in the page; **Send this one** (or **Send all**) mails it to an address you
+it in the page; **Send this email** (or **Send all**) mails it to an address you
 choose, subject prefixed with `[Preview]`, through the same SMTP config, so
 you can check it in a real mail client before it goes out for real.
 
@@ -1724,14 +1723,14 @@ glance. Down and stale are red, everything else is black, and a heavily-flapping
 network is capped so the mail stays a
 reasonable size.
 
-Configure it under **Settings → Monitoring → Email digest**
+Configure it under **Settings → Email → Delivery → Summary email**
 (deployment-wide default) - enable it, choose **daily** or **weekly** (with a
 weekday), and set the **recipients** (comma/newline-separated). The subject says
 what is wrong first: *3 down, 5 alerts: monitoring digest for Acme*. Times are in
 the tenant's timezone. A tenant can
 have its own schedule and recipients (`override_digest` in
 `/api/tenant-settings/`), so an MSP sends each customer their own digest. The
-API is the only way to set this today. **Send test digest** sends the digest of
+API is the only way to set this today. **Send test** sends the digest of
 the active tenant to your own email address, or to the recipients when your
 account has no address.
 
@@ -1769,11 +1768,11 @@ Each certificate digest covers, per tenant:
   expiry.
 - **Recent changes** - endpoints now serving a different certificate than before.
 
-Enable it under **Settings → Monitoring → Email digest → Certificate
+Enable it under **Settings → Email → Delivery → Summary email → Certificate
 digest**. It runs on the same cadence as the monitoring digest (the scheduler's daily
 `digest` job) but is gated by its own flag and tracked separately, so a
 tenant can run one, both, or neither. Recipients default to the digest
-recipients; set **Certificate-digest recipients** to send it elsewhere (e.g. a
+recipients; set **Recipients for certificates** to send it elsewhere (e.g. a
 security team). A scheduled certificate digest with nothing to report is skipped;
 `--force` sends it anyway:
 

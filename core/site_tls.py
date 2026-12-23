@@ -1,5 +1,4 @@
-"""The certificate Danbyte itself is served on (Settings → Updates → Site
-certificate, issue #126).
+"""The certificate Danbyte itself is served on (Settings → Network → Site certificate, issue #126).
 
 The app never touches nginx and never holds root. It writes a pair into
 ``deploy/nginx/certs/`` - a folder it owns, the same one the installer

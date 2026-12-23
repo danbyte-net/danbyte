@@ -34,8 +34,7 @@ airgapped install can use the feature.
 
 Two steps, deliberately at different levels.
 
-**1. Connect a model** (deployment admin, Settings → Security → Assistant
-model):
+**1. Connect a model** (deployment admin, Settings → Integrations → Assistant → Assistant model):
 
 | Provider | For |
 |---|---|

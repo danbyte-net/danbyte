@@ -13,7 +13,7 @@ import { dash } from "@/components/cells/dash"
 import { TimeCell } from "@/components/cells/time-ago"
 import { SortHeader } from "@/components/data-table"
 
-// 3D model packs (Settings → Device library): the one column factory for the
+// 3D model packs (DCIM → Device library): the one column factory for the
 // pack list, and the two for a pack's page - the types it changed and the
 // checker's findings.
 
@@ -51,7 +51,7 @@ export function buildModelPackColumns(): ColumnDef<ModelPack, unknown>[] {
       header: ({ column }) => <SortHeader column={column} label="Name" />,
       cell: ({ row }) => (
         <Link
-          to="/settings/device-library/packs/$id"
+          to="/device-library/packs/$id"
           params={{ id: row.original.id }}
           className="link font-medium"
         >
@@ -73,7 +73,7 @@ export function buildModelPackColumns(): ColumnDef<ModelPack, unknown>[] {
         const label = `${b.name || b.slug} ${b.version}`.trim()
         return b.id ? (
           <Link
-            to="/settings/device-library/packs/$id"
+            to="/device-library/packs/$id"
             params={{ id: b.id }}
             className="link whitespace-nowrap"
           >

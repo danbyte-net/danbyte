@@ -556,7 +556,9 @@ counts, names the tenants with their own settings, and has the switch back to th
 default. Any other card gets its level from its `scopes`. Never build a second
 way to show or choose a level. A card saves only what was changed.
 
-Cards go in `SettingsGrid`, which measures them and fills one to three columns
+A page is a `SettingsPage` with its catalog key, and `tabs` when it has them; the
+catalog says who sees the page and each tab. A card that not everybody on the page
+may change goes in `<Shown card="…">`. Cards go in `SettingsGrid`, which measures them and fills one to three columns
 that end at about the same height (`lib/card-columns.ts`): never a hole beside a
 tall card, never a form wider than about 1000 px. It keeps the cards where they
 are once somebody works in them. A wide editor or a long list goes under the

@@ -149,7 +149,7 @@ def comment_words(title: str, who: str, said: str, *, named: bool) -> dict:
     out = {"quote": (f"Comment from {who}", said), "action": "Read and answer"}
     if named:
         return {**out, "subject": f"{who} mentioned you: {title}",
-                "lead": f"{who} named you in a comment.", "why": "Somebody wrote your name."}
+                "lead": f"{who} named you in a comment.", "why": "Someone wrote your name."}
     return {**out, "subject": f"New comment on: {title}",
             "lead": f"{who} commented on a task you are part of.",
             "why": "You made this task, work on it, or commented on it."}

@@ -169,7 +169,7 @@ interface DataTableProps<T> {
    * honours an admin "forced" lock. Omit to keep the table stateless. */
   tableId?: string
   /** Force zebra striping on/off. Omit to follow the user's `table_stripes`
-   * display preference (Settings → Preferences). */
+   * display preference (Preferences). */
   striped?: boolean
   /** Hide the Export menu (CSV / HTML / Print). Export is on by default for
    * every table; opt out for trivial/embedded tables. */
@@ -391,7 +391,7 @@ export function DataTable<T>({
 
   // ─── Pagination ────────────────────────────────────────────────────────
   // Client-side paging driven by the user's "Default page size" preference
-  // (Settings → Preferences). Grouped views page too, unless the table opts
+  // (Preferences). Grouped views page too, unless the table opts
   // out with `pagedWhenGrouped={false}`: an unpaged grouped list of
   // thousands of rows froze the Prefixes page (#479). `0` means "show all".
   const prefPageSize = Number(displayPrefs.page_size) || 25
@@ -1503,7 +1503,7 @@ export function DataTable<T>({
 
       {/* Pager - shown on every flat (non-grouped) list, even single-page ones,
           so the row count + rows-per-page control are always available (the
-          selector persists to Settings → Preferences). In `serverPagination`
+          selector persists to Preferences). In `serverPagination`
           mode the same row drives the server's page instead, and the
           rows-per-page control is dropped (the caller owns the page size). */}
       {/* An embedded, server-paged table with one page has nothing to

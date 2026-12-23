@@ -2,24 +2,25 @@
 icon: lucide/fingerprint
 ---
 
-# Prove it's you
+# Confirm it's you {#prove-its-you}
 
-Before Danbyte shows a stored secret it asks who is there. A signed-in browser
-is not enough: somebody else may be sitting at it.
+Danbyte asks for your password, a code or a new sign-in before it shows a saved
+password or key, or sends it to a new host. A signed-in browser is not enough:
+someone else may be using it.
 
-It is asked for every stored secret:
+It asks before it shows:
 
-- the password or key of a [device credential or shared credential](../features/device-access.md),
+- the password or key of a [login of a device or a shared login](../features/device-access.md),
 - the pre-shared key of an SSID, the pre-shared key and PPK of an IPsec
   profile, the key of an FHRP group, a routing keychain and an RPKI cache,
 - the private key kept with a certificate request.
 
-And for what sends a kept secret somewhere new:
+And before anything that sends a saved password or key to a new place:
 
-- agreeing to a machine, or accepting its
+- connecting to a host for the first time, or accepting its
   [SSH host key](../monitoring/ssh-host-keys.md#accepted-for-an-address),
-- moving a credential to another machine, kind or port, changing which machines a
-  shared one covers, and **Set login**. Not when you type its secret again,
+- moving a login to another host, kind or port, changing which hosts a
+  shared login covers, and **Set login**. Not when you enter the password or key again,
 - choosing a shared login for a [discovery profile](../features/discovery-credentials.md),
   or changing the profile's hosts while it has one,
 - **Run now** with **Accept new host keys**,
@@ -30,26 +31,26 @@ And for what sends a kept secret somewhere new:
   putting a site, a location, a prefix, a device, a discovery profile or the whole
   tenant behind another Outpost,
 - another secret store,
-- pointing a credential at an external path,
-- turning a credential Danbyte keeps into an external one. For an external
-  credential typing a password changes nothing, so moving it always asks.
+- pointing a login at an external path,
+- turning a login that Danbyte saves into an external login. For an external
+  login, entering a password changes nothing, so moving it always asks.
 
 And for adding, replacing or removing your authenticator, and about once in
-twelve hours for using a [login of your own](../features/personal-logins.md).
+twelve hours for using a [personal login](../features/personal-logins.md).
 
 A superuser can have it [ask less](#how-often), or not at all.
 
-After proving it, what you were doing goes on by itself.
+After that, what you were doing continues by itself.
 
 ## How
 
-| Your account | You prove it with |
+| Your account | You confirm with |
 |---|---|
 | Signed in with an authenticator | A new code from it |
-| A Danbyte password, or a directory (LDAP) account | Your password |
+| A Danbyte password, or an LDAP account | Your password |
 | An identity provider (SSO) | Signing in there again, in a new window |
 
-It counts for **five minutes**, unless the install says otherwise, in that browser session only: not in another
+It counts for **five minutes**, unless the setting below says otherwise, in that browser session only: not in another
 browser, and not after signing out. Using it does not make it last longer. The
 question names what it is for.
 
@@ -73,47 +74,46 @@ Your authenticator is asked in a session that signed in with it, or in which you
 added it. Lost it? An administrator clears it with
 `danbyte-admin users clear-mfa <name>`.
 
-Every time a secret is shown, the change log records who saw which one.
+Every time a password or key is shown, the change log saves who saw it.
 
 ## How often it asks {#how-often}
 
-**Settings → Security → Prove it's you**, for the whole install:
+**Settings → Security → Confirm it's you**, for the whole installation:
 
-| Ask | |
+| When | |
 |---|---|
 | **Always** | The default: all of the above |
-| **Only for secrets** | The same, except for using a login of your own on a machine you agreed to before. The first time on a machine, at an address or with a host key still asks |
-| **Off** | Never, except for changing your authenticator and for this setting |
+| **Only before showing or sending a password or key** | The same, except for using a personal login on a host you used before. The first time on a host, at an address or with a host key still asks |
+| **Never** | Never, except for changing your authenticator and for this setting |
 
-**How long a proof counts** is 5 minutes, or 1 to 60. For your authenticator and
+**Ask again after (minutes)** is 5, or 1 to 60. For your authenticator and
 for this setting it is never more than five.
 
-What it changes is what a person is asked, and nothing else. Also when it is off:
+The setting changes only how often users are asked. Also with **Never**:
 
 - it takes the permission to reveal, use, connect or change,
 - an API token needs [to be allowed](#api-tokens),
-- a stored login goes only to a machine whose
+- a saved login goes only to a host whose
   [host key was accepted](../monitoring/ssh-host-keys.md#accepted-for-an-address) for
   its address,
-- a login of your own is yours alone, and locks when somebody else changes how you
-  sign in,
-- PRTG and Zabbix get no logins after somebody without *reveal* changed the server,
+- a personal login can be used only by its owner, and locks when someone else
+  changes how the owner signs in,
+- PRTG and Zabbix get no logins after someone without *reveal* changed the server,
 - every reveal and every connection is in the change log.
 
 !!! danger "What less means"
-    Somebody at a browser you left signed in, or with a copy of its cookie, can then
-    see and use the stored passwords you may, without knowing yours.
+    Someone who uses a browser you left signed in, or has a copy of its cookie, can
+    then see and use every saved password you may, without knowing your password.
 
 Only a superuser changes it, in the browser: not a token, a script, the assistant
 or a change set. Asking less, or a longer time, asks for a proof one last time. The
-other superusers get a notification, and it is in the access log. An install that had
-**Ask who it is before one is used** switched off starts at *Only for secrets*.
+other superusers get a notification, and it is in the access log. An installation that had the question for personal logins turned off starts at *Only before showing or sending a password or key*.
 
 **Restoring a backup** brings back the setting of the day the backup was made, with
 everything else in it. Look at it after a restore.
 
-If no superuser can prove it any more, because the identity provider doesn't say
-[when somebody signed in](#identity-providers), set it on the server:
+If no superuser can confirm any more, because the identity provider doesn't say
+[when someone signed in](#identity-providers), set it on the server:
 
 ```bash
 python manage.py prove_its_you                      # what it is now
@@ -122,15 +122,15 @@ python manage.py prove_its_you --ask secrets --minutes 10
 
 ## API tokens
 
-A token can't prove it. A push tool that has to place a key still needs one, so a
-token can be **allowed to read stored secrets**: a switch on the token under
+A token can't confirm who uses it. A tool that has to place a key still needs the
+key, so a token can be allowed to **read saved passwords and keys**: a switch on the token under
 **Preferences → Sign-in & keys → API tokens**, off when it is made.
 
-- You can switch it on where you may *reveal* secrets yourself, after proving
-  it's you. Switching it off asks nothing.
+- You can turn it on where you may *reveal* passwords yourself, after you confirm
+  it's you. Turning it off asks nothing.
 - It counts only for a token that writes live. A read-only or propose-only
   token, or a script's own, never reads one.
-- It reads what you may reveal: device and shared credentials, pre-shared
+- It reads what you may reveal: logins of devices and shared logins, pre-shared
   keys, PPKs and keychains, and the private key of a certificate request you may
   change. Never a personal login.
 - Without the switch a token can't have a kept secret **sent** either: it can't
@@ -140,8 +140,8 @@ token can be **allowed to read stored secrets**: a switch on the token under
   a community or SNMPv3 login goes to whatever address is on record**, so whoever
   may change addresses, a token included, decides where it goes.
 - Each read is in the change log, with the token's name.
-- **Settings → Security → API tokens and secrets** forbids it for the whole
-  install.
+- **Settings → Security → API tokens and saved passwords** forbids it for the whole
+  installation.
 
 An administrator sees on a person's **Access** tab which of their tokens can.
 The assistant, agents and scripts can't read a stored secret in any way.
@@ -180,5 +180,5 @@ one that asked for it.
 confirmed nothing. `POST` it a `password` or a `code`. Only a browser
 session can call it. An endpoint that needs the proof answers `403` with the
 code `proof_required`; `to` says what for, `counts` how long.
-`GET` and `PUT /api/deployment/prove/` read and set how often: `ask` (`always`,
+`GET` and `PUT /api/deployment/prove/` read and set how often it asks: `ask` (`always`,
 `secrets`, `off`) and `minutes`.

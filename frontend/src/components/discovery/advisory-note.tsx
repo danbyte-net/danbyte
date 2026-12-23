@@ -50,7 +50,7 @@ export function AdvisoryNote({
     text = "Vulnerability data for these packages has not been imported"
     if (value.can_sync)
       action = (
-        <Link {...toSetting("branding.vulnerabilities")} className="link">
+        <Link {...toSetting("lifecycle.vulnerabilities")} className="link">
           Import OSV file
         </Link>
       )
@@ -73,9 +73,9 @@ export function AdvisoryNote({
         <InfoTip>
           Packages read after the last advisory fetch have no CVE data yet.
           {value.mode === "upload"
-            ? " Upload an OSV export under Settings → Vulnerability data."
+            ? " Upload an OSV export under Settings → Vulnerabilities & lifecycle → Vulnerability data."
             : value.mode === "browser"
-              ? " A deployment admin runs Sync now from their browser."
+              ? " An administrator runs Sync now from their browser."
               : " The server fetches new packages after each read and daily."}
         </InfoTip>
       </span>

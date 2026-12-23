@@ -168,7 +168,7 @@ takes `tell_user_ids` and `tell_group_ids` on send.
 When nobody would be told, the Send dialog says so.
 
 Everybody told gets the [bell](planning.md#personal-emails-the-bell-mentions),
-and a mail unless *Deliveries* is off under **Settings → Preferences → Profile**. Nobody
+and a mail unless *Deliveries* is off under **Preferences → Profile**. Nobody
 is told about a delivery they may not view. The shared mailbox gets the facts
 only: sites, contents, date and carrier, with no serial numbers, tracking or
 link.
@@ -204,8 +204,8 @@ running.
 | Delete | Delete on deliveries at the sending site; never while on its way. |
 
 No rights are needed at the destination to send there. This is the one way a
-device or part leaves the sender's own sites. With **Settings → Separation →
-Sites may send to any site** off, sending also needs change on devices at the
+device or part leaves the sender's own sites. With **Settings → Sites & people →
+Every site can send to every other site** off, sending also needs change on devices at the
 destination.
 
 The site roles include deliveries: existing site editors can send and confirm

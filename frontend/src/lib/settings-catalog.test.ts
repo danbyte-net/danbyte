@@ -7,6 +7,7 @@ import { cardAnchor } from "@/components/settings/settings-card"
 import { INTEGRATION_CARDS } from "@/components/settings/integration-catalog"
 import {
   SETTINGS_CARDS,
+  SETTINGS_ELSEWHERE,
   SETTINGS_GROUPS,
   SETTINGS_PAGES,
   movedTo,
@@ -21,11 +22,13 @@ import type { HeldScopes } from "./settings-catalog"
 import before from "./settings-before.fixture.json"
 import { sourceCards, strayRoutes } from "./settings-sources"
 
+const routes = import.meta.glob("../routes/*.tsx")
+
 describe("settings catalog", () => {
   it("gives every page a group that exists", () => {
     const keys = new Set(SETTINGS_GROUPS.map((g) => g.key))
     for (const page of SETTINGS_PAGES) {
-      expect(keys, `${page.key} group`).toContain(page.group)
+      if (page.group) expect(keys, `${page.key} group`).toContain(page.group)
     }
   })
 
@@ -66,8 +69,21 @@ describe("settings catalog", () => {
       ...INTEGRATION_CARDS.map((c) => `integrations: ${c.label}`),
       "integrations: Plugins",
     ]
-    expect(inSource.length).toBeGreaterThan(110)
+    expect(inSource.length).toBeGreaterThan(100)
     expect(inCatalog.sort()).toEqual([...new Set(inSource)].sort())
+  })
+
+  it("has each card under the tab the catalog says", () => {
+    const wrong = sourceCards()
+      .map((c) => ({
+        ...c,
+        says: SETTINGS_CARDS.find(
+          (e) => e.page === c.page && e.label === c.title
+        )?.tab,
+      }))
+      .filter((c) => c.says !== c.tab)
+      .map((c) => `${c.page} › ${c.title}: ${c.says}, drawn in ${c.tab}`)
+    expect(wrong).toEqual([])
   })
 
   it("finds every field by its label, on its own card", () => {
@@ -114,22 +130,22 @@ const keys = (q: string, held = ALL) =>
 
 describe("settings search", () => {
   it.each([
-    ["logo", "branding.identity"],
-    ["proxy", "security.delivery"],
-    ["syslog", "branding.change-log"],
-    ["clock", "branding.datetime"],
-    ["certificate", "install.certificate"],
-    ["change log", "branding.change-log"],
-    ["where do I change the logo", "branding.identity"],
+    ["logo", "general.identity"],
+    ["proxy", "network.proxy"],
+    ["syslog", "backups.change-log"],
+    ["clock", "general.datetime"],
+    ["certificate", "network.certificate"],
+    ["change log", "backups.change-log"],
+    ["where do I change the logo", "general.identity"],
     ["email not sent", "email.server"],
-    ["approve", "tenant.change-sets"],
+    ["approve", "changes.approval-rules"],
     ["reveal", "security.personal-logins"],
     ["datalix", "integrations.datalix"],
-    ["warranty", "tenant.support-coverage"],
-    ["hide field", "data.device-fields"],
-    ["terminal closes", "security.ssh"],
+    ["warranty", "lifecycle.coverage"],
+    ["hide field", "devices.fields"],
+    ["terminal closes", "security.terminal"],
     ["idle timeout", "security.sessions"],
-    ["bind dn", "directory.connection"],
+    ["bind dn", "sign-in.ldap"],
     ["Default check interval", "monitoring.schedule"],
     ["email", "email"],
   ])("%s", (query, key) => {
@@ -137,19 +153,19 @@ describe("settings search", () => {
   })
 
   it("matches whole beginnings of words", () => {
-    expect(first("logo")).toBe("branding.identity")
+    expect(first("logo")).toBe("general.identity")
     expect(keys("logo")).not.toContain("security.sessions")
-    expect(keys("port")).not.toContain("tenant.report-cover")
+    expect(keys("port")).not.toContain("general.report-cover")
     // The global search shows six.
     expect(keys("reveal", TENANT)).toContain("permissions")
   })
 
   it("offers nobody a card they can't open", () => {
-    expect(keys("digest", TENANT)).not.toContain("monitoring.digest")
+    expect(keys("digest", TENANT)).not.toContain("email.digest")
     expect(keys("last seen", { ...ALL, superuser: false })).not.toContain(
-      "separation.last-seen"
+      "people.last-seen"
     )
-    expect(keys("hide field", TENANT)).toContain("data.device-fields")
+    expect(keys("hide field", TENANT)).toContain("devices.fields")
     expect(keys("mail server", SITE)).toContain("email.server")
     expect(keys("clock", PERSON)).toEqual(["prefs.dates"])
     // Tags only for who may see them.
@@ -176,30 +192,61 @@ describe("what was there before", () => {
     const lost = Object.entries(before.words).filter(
       ([word, cards]) =>
         !cards.some((key) =>
-          searchSettings(ALL, word).some((h) => h.key === key)
+          searchSettings(ALL, word, () => true).some((h) => h.key === key)
         )
     )
     expect(lost).toEqual([])
   })
 
-  it("is reached at its old address", () => {
-    const at = (address: string) => {
-      const [path, hash] = address.split("#")
-      const now = SETTINGS_CARDS.find(
-        (c) => pageOf(c)?.to === path && cardAnchor(c.label) === hash
-      )
-      const to = movedTo(path, hash)
-      return (
-        now ??
-        SETTINGS_CARDS.find(
-          (c) => pageOf(c)?.to === to?.to && cardAnchor(c.label) === to?.hash
-        )
-      )?.key
+  /** Follows an address the way the router does: the redirects of its route,
+   * then the card link of the page (`use-card-link.ts`). */
+  const follow = async (address: string): Promise<string> => {
+    const [path, hash = ""] = address.split("#")
+    const route = routes[`../routes/${path.slice(1).replaceAll("/", ".")}.tsx`]
+    const { Route } = (await route()) as {
+      Route: { options: { beforeLoad?: (at: unknown) => void } }
     }
-    const wrong = Object.entries(before.addresses)
-      .map(([address, key]) => ({ address, key, leads: at(address) }))
-      .filter((x) => x.leads !== x.key)
+    try {
+      Route.options.beforeLoad?.({ location: { hash, search: {} } })
+    } catch (e) {
+      const { to, hash: at } = (e as { options: { to: string; hash?: string } })
+        .options
+      return at ? follow(`${to}#${at}`) : to
+    }
+    const moved = hash ? movedTo(path, hash) : undefined
+    return moved
+      ? follow(moved.hash ? `${moved.to}#${moved.hash}` : moved.to)
+      : address
+  }
+
+  it("is reached at its old address", async () => {
+    const wrong: string[] = []
+    for (const [address, key] of Object.entries(before.addresses)) {
+      const now = await follow(address)
+      const card = SETTINGS_CARDS.find((c) => c.key === key)
+      const left = SETTINGS_ELSEWHERE.find((e) => e.key === key)
+      const right = card
+        ? now === `${pageOf(card)?.to}#${cardAnchor(card.label)}`
+        : left?.to === now || !!left?.opens
+      if (!right) wrong.push(`${address} → ${now} (${key})`)
+    }
     expect(wrong).toEqual([])
+  })
+
+  it("is for the same users as before", () => {
+    const now = Object.fromEntries(
+      SETTINGS_CARDS.map((c) => [
+        c.key,
+        [...c.scopes, ...(c.who ? [c.who] : [])],
+      ])
+    )
+    for (const [key, rights] of Object.entries(before.rights))
+      expect(now[key], key).toEqual(rights)
+  })
+
+  it("has a page at every old address", async () => {
+    for (const path of before.pages)
+      expect(await follow(path), path).toMatch(/^\/[a-z]/)
   })
 })
 
@@ -207,19 +254,19 @@ describe("the way into Settings", () => {
   it("is a page the person may use", () => {
     const door = (held: HeldScopes) => {
       const page = settingsDoor(held)
-      expect(visiblePages(held)).toContain(page)
+      if (page.group) expect(visiblePages(held)).toContain(page)
       return page.key
     }
-    expect(door(ALL)).toBe("branding")
-    expect(door(TENANT)).toBe("branding")
+    expect(door(ALL)).toBe("general")
+    expect(door(TENANT)).toBe("general")
     expect(door(SITE)).toBe("email")
     expect(door(PERSON)).toBe("preferences")
-    expect(visiblePages(PERSON)).toHaveLength(1)
+    expect(visiblePages(PERSON)).toHaveLength(0)
   })
 
   it("lets a tenant administrator to the table layouts, not the presets", () => {
-    expect(visiblePages(TENANT).map((p) => p.key)).toContain("table-layouts")
-    expect(keys("layout presets", TENANT)).not.toContain("data.layout-presets")
+    expect(visiblePages(TENANT).map((p) => p.key)).toContain("tables")
+    expect(keys("layout presets", TENANT)).not.toContain("tables.presets")
   })
 })
 

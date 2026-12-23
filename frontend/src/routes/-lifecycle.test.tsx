@@ -327,7 +327,9 @@ describe("the Lifecycle page", () => {
     mount("/lifecycle")
     await screen.findByText("No end dates yet.")
     expect(
-      screen.getByText("Settings → General → End-of-life data")
+      screen.getByText(
+        "Settings → Vulnerabilities & lifecycle → End-of-life data"
+      )
     ).toBeTruthy()
   })
 

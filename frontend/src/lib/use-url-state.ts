@@ -51,8 +51,7 @@ function useUrlParam<T>(spec: ParamSpec<T>): [T, (value: T) => void] {
   // declares the param in its own validateSearch.
   const search = useSearch({ strict: false }) as Record<string, unknown>
   const raw = search[spec.key]
-  const parsed =
-    raw === undefined || raw === null ? undefined : spec.parse(raw)
+  const parsed = raw === undefined || raw === null ? undefined : spec.parse(raw)
   const value = parsed === undefined ? spec.fallback : parsed
 
   const set = (next: T) => {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ChevronDown, ChevronRight, Download } from "lucide-react"
 
+import { changedOnly } from "@/lib/changed-only"
 import { api } from "@/lib/api"
 import type {
   DeploymentSettings,
@@ -24,7 +25,6 @@ import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
 import { Markdown } from "@/components/markdown"
 import { ServicesSection } from "@/components/settings/services-section"
-import { SiteCertificateCard } from "@/components/settings/site-certificate-card"
 import {
   PastHighlightsCard,
   WhatsNewDeploymentCard,
@@ -96,28 +96,32 @@ function UpdatesSettingsPage() {
     setWinEnd(settings.data.update_window_end)
   }, [settings.data])
 
+  const patch = changedOnly(
+    {
+      release_repo_url: repoUrl.trim(),
+      ...(token.trim() ? { release_repo_token: token.trim() } : {}),
+      disable_update_check: airgapped,
+      hide_update_badge: hideBadge,
+      // Airgapped ⇒ auto-update can't run; force it off so the two flags
+      // never disagree.
+      auto_update_enabled: airgapped ? false : auto,
+      update_channel: channel,
+      // Hidden while automatic updates are off, so left as they are.
+      ...(auto && !airgapped
+        ? {
+            update_window_days: winDays.trim(),
+            update_window_start: winStart.trim(),
+            update_window_end: winEnd.trim(),
+          }
+        : {}),
+    },
+    settings.data
+  )
   const save = useMutation({
     mutationFn: () =>
       api<DeploymentSettings>("/api/deployment/email/", {
         method: "PUT",
-        body: JSON.stringify({
-          release_repo_url: repoUrl.trim(),
-          ...(token.trim() ? { release_repo_token: token.trim() } : {}),
-          disable_update_check: airgapped,
-          hide_update_badge: hideBadge,
-          // Airgapped ⇒ auto-update can't run; force it off so the two flags
-          // never disagree.
-          auto_update_enabled: airgapped ? false : auto,
-          update_channel: channel,
-          // Hidden while automatic updates are off, so left as they are.
-          ...(auto && !airgapped
-            ? {
-                update_window_days: winDays.trim(),
-                update_window_start: winStart.trim(),
-                update_window_end: winEnd.trim(),
-              }
-            : {}),
-        }),
+        body: JSON.stringify(patch),
       }),
     onSuccess: () => {
       setToken("")
@@ -395,18 +399,9 @@ docker compose -f docker-compose.prod.yml up -d`}
           <SettingsCard
             title="Release source"
             description="Where Danbyte looks for new versions. Empty uses the official source on GitHub."
-            footer={
-              <Button
-                writes="PUT /api/deployment/email/"
-                size="sm"
-                variant="outline"
-                disabled={save.isPending || halfWindow}
-                aria-label={save.isPending ? undefined : "Save Release source"}
-                onClick={() => save.mutate()}
-              >
-                {save.isPending ? "Saving…" : "Save"}
-              </Button>
-            }
+            onSave={halfWindow ? undefined : () => save.mutate()}
+            dirty={!!settings.data && Object.keys(patch).length > 0}
+            saving={save.isPending}
           >
             <Field label="GitHub address">
               <Input
@@ -677,9 +672,6 @@ docker compose -f docker-compose.prod.yml up -d`}
           {/* Restarting a service is not a switch, so it sits with the rest of
               "this install" rather than on the page that holds the switches. */}
           <ServicesSection />
-          {/* The certificate the host serves Danbyte on - the app drops a pair,
-              the root path unit applies it (#126). */}
-          <SiteCertificateCard />
         </div>
       </div>
 

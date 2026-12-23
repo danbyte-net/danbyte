@@ -141,7 +141,7 @@ class HousekeepingTests(TestCase):
         _touch(self.backups / "code-pre-b-1.tgz", age_days=2)
         _touch(self.backups / "code-pre-c-1.tgz", age_days=1)
         rep = housekeeping.report()
-        row = next(r for r in rep["stale"] if r["label"].startswith("Code rollback"))
+        row = next(r for r in rep["stale"] if r["label"].startswith("Old copies of the code"))
         self.assertEqual(row["count"], 1)
         self.assertTrue(a.exists())
 

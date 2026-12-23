@@ -7,7 +7,9 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { trademarkNotice, VENDORS } from "@/lib/vendors"
 import { Button } from "@/components/ui/button"
-import { SettingsHeader } from "@/components/settings/settings-card"
+import { ChatModelCard } from "@/components/settings/chat-model-card"
+import { SettingsGrid } from "@/components/settings/settings-card"
+import { SettingsPage, Shown } from "@/components/settings/settings-page"
 import { ToggleCard, ToggleCardGrid } from "@/components/settings/toggle-card"
 import { VendorLogo } from "@/components/settings/vendor-logo"
 import { PluginsSection } from "@/components/settings/plugins-section"
@@ -24,8 +26,40 @@ import {
 } from "@/components/settings/integration-catalog"
 
 export const Route = createFileRoute("/settings/integrations")({
-  component: IntegrationsSettingsPage,
+  component: () => (
+    <SettingsPage
+      page="integrations"
+      tabs={[
+        {
+          value: "integrations",
+          label: "Integrations",
+          cards: <IntegrationCards assistant={false} />,
+        },
+        {
+          value: "assistant",
+          label: "Assistant",
+          cards: (
+            <>
+              <IntegrationCards assistant />
+              <SettingsGrid>
+                <Shown card="integrations.model">
+                  <ChatModelCard />
+                </Shown>
+              </SettingsGrid>
+            </>
+          ),
+        },
+        { value: "plugins", label: "Plugins", cards: <PluginsSection /> },
+      ]}
+    />
+  ),
 })
+
+const ASSISTANT = new Set([
+  "ai_access_enabled",
+  "ai_writes_enabled",
+  "ai_chat_enabled",
+])
 
 /** The Discovery card's one button: the feature under Monitoring while it
  * is on, else the monitoring settings where its other switch lives. */
@@ -49,8 +83,11 @@ function DiscoveryLink({ home }: { home: boolean }) {
  * configured on a different page in the main nav with nothing linking the
  * two. Now the card carries both, plus the vendor's name written the way its
  * owner asks for it. */
-function IntegrationsSettingsPage() {
-  const { canManage, isLoading } = useMe()
+function IntegrationCards({ assistant }: { assistant: boolean }) {
+  const { canManage } = useMe()
+  const cards = INTEGRATION_CARDS.filter(
+    (c) => ASSISTANT.has(c.key) === assistant
+  )
   const qc = useQueryClient()
   const query = useQuery({
     queryKey: INTEGRATION_SETTINGS_KEY,
@@ -78,32 +115,16 @@ function IntegrationsSettingsPage() {
   deploymentOffRef.current =
     !!discovery.data && !discovery.data.deployment_enabled
 
-  if (isLoading)
-    return <p className="text-sm text-muted-foreground">Loading…</p>
-  if (!canManage)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only tenant administrators can open this page.
-      </p>
-    )
-
   const settings = query.data
   // Discovery also needs the deployment switch, stored or set by
   // DANBYTE_DISCOVERY_ENABLED. It is changed under Monitoring → Settings
   // with the rest of discovery's settings; the card only says when it is off.
   const deploymentOff = discovery.data && !discovery.data.deployment_enabled
   const deploymentLocked = discovery.data?.deployment.source === "env"
-  const notice = trademarkNotice(
-    INTEGRATION_CARDS.flatMap((c) => c.names ?? [])
-  )
+  const notice = trademarkNotice(cards.flatMap((c) => c.names ?? []))
 
   return (
     <div className="max-w-5xl space-y-4">
-      <SettingsHeader title="Integrations">
-        Turning an integration off hides its pages and stops its syncs for this
-        tenant.
-      </SettingsHeader>
-
       {query.isLoading && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
@@ -111,7 +132,7 @@ function IntegrationsSettingsPage() {
       {settings && (
         <>
           <ToggleCardGrid>
-            {INTEGRATION_CARDS.map((card) => (
+            {cards.map((card) => (
               <ToggleCard
                 key={card.key}
                 title={card.label}
@@ -169,12 +190,6 @@ function IntegrationsSettingsPage() {
           )}
         </>
       )}
-
-      {/* Plugins are the same thing to an operator: something Danbyte can do
-          that is off until you turn it on. They used to live on a page of
-          their own, which meant looking in two places to answer "what is
-          switched on here?". */}
-      <PluginsSection />
     </div>
   )
 }

@@ -9,19 +9,11 @@ import {
   within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type * as Api from "@/lib/api"
 import type { TopologyCardSettings } from "@/lib/api"
-import { Route } from "./settings.topology"
+import { CardLinesCard } from "./card-lines-card"
 
 // The page's URL state and identity are mocked (vi.mock is hoisted above
 // the imports) so it renders without a router: `url` stands in for the
@@ -108,11 +100,10 @@ function puts() {
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidate = vi.spyOn(qc, "invalidateQueries")
-  const Page = Route.options.component as React.ComponentType
   render(
     <QueryClientProvider client={qc}>
       <Suspense fallback={null}>
-        <Page />
+        <CardLinesCard />
       </Suspense>
     </QueryClientProvider>
   )
@@ -121,13 +112,6 @@ function renderPage() {
 
 /** The scope list beside the editor. */
 const scopes = () => screen.getByText("Applies to").parentElement as HTMLElement
-
-// The route's component is code-split: load it once up front, so no test
-// spends its wait on the import.
-beforeAll(async () => {
-  const lazy = Route.options.component as { preload?: () => Promise<void> }
-  await lazy.preload?.()
-})
 
 beforeEach(() => {
   for (const k of Object.keys(url)) delete url[k]

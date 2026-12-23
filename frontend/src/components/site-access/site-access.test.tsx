@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { SetupState, SiteAccessRequest } from "@/lib/api"
 import { mountWithRouter } from "@/components/prtg/prtg-test-utils"
-import { SetupWizard, openSetupWizard } from "@/components/setup/setup-wizard"
+import { openSetupWizard } from "@/lib/setup-events"
+import { SetupWizard } from "@/components/setup/setup-wizard"
 import { SiteForm } from "@/components/site-form"
 
 import { SiteAccessDialog } from "./site-access-dialog"

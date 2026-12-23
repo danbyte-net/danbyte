@@ -157,7 +157,7 @@ def _call_tool(request_id, params: dict, ctx: Context) -> dict:
         # is exactly what an admin wants to see in the log.
         refusal = (
             "This Danbyte allows agents to read only. An administrator can turn on "
-            "writes under Settings → Integrations → Agent access."
+            "writes under Settings → Integrations → Assistant."
         )
         _log(ctx, name, arguments, rows=0, ms=0, wrote=False, error=refusal)
         return protocol.result(request_id, protocol.tool_error(refusal))

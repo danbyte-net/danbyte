@@ -90,7 +90,9 @@ const UNMIGRATED_FORMS = new Set<string>([
   // tells the destination, a workflow step with no planned change.
   "routes/deliveries.$id.tsx",
   // Deployment settings, not a domain object.
-  "routes/settings.sso.tsx",
+  "components/settings/single-sign-on.tsx",
+  // Rules on change sets, not objects a change set can hold.
+  "components/change-sets/approval-rules.tsx",
   "routes/settings.email.tsx",
   "routes/settings.backups.tsx",
   // External-sync writes: saving pushes to a live Windows server over WinRM

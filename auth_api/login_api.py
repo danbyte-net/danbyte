@@ -331,10 +331,10 @@ def code_mail(code: str, *, name: str = ""):
     return ek.compose(
         f"{name} sign-in code: {code}", "Enter this code to finish signing in:",
         ek.Part(ek.code_line(code), code),
-        ek.small(f"It works for {EMAIL_CODE_TTL // 60} minutes. If you didn't try to sign in, "
-                 "somebody knows your password: change it."),
+        ek.small(f"The code works for {EMAIL_CODE_TTL // 60} minutes. If you did not try to "
+                 "sign in, someone knows your password. Change your password."),
         title="Your sign-in code", kicker="Sign-in", name=name,
-        why="Somebody signed in to your account with the right password.")
+        why="Someone signed in to your account with the right password.")
 
 
 def _begin_email_challenge(request, user) -> None:

@@ -210,7 +210,7 @@ seen. From those, a MAC page answers three questions - the **Location**,
   host names for its IPs, each with its source.
 
 A MAC that moved shows as two sightings, one gone and one present; gone
-sightings stay for the tenant's **Forget MACs unseen for** window (30 days by
+sightings stay for the tenant's **Delete MACs not seen for** window (30 days by
 default) and are the MAC's history. Nothing here writes: learned MACs never
 become MAC objects or change an IP address on their own.
 
@@ -258,11 +258,10 @@ theirs. The Learned list needs view on MAC addresses as well.
 
 Every MAC shows its **vendor**, resolved from the address prefix:
 
-- The **IEEE OUI registry** - loaded under **Settings → General →
-  MAC vendors** from a CSV: the
+- The **IEEE OUI registry** - loaded under **Settings → Monitoring → MAC vendors** from a CSV: the
   [maclookup.app database](https://maclookup.app/downloads/csv-database) or the
   IEEE `oui.csv` / `mam.csv` / `oui36.csv`. Fetch it by URL or upload the
-  file. **Fetch through the browser** (on by default for an airgapped
+  file. **Download with my browser** (on by default for an airgapped
   install) makes your browser download the CSV and post it, so the server
   never needs internet; when the source refuses cross-origin downloads,
   save the file and use Upload CSV. The import runs in the background and

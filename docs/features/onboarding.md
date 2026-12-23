@@ -47,7 +47,7 @@ it and moves on. A save that fails stays on the step and marks the field.
 2. **Connectivity** (deployment) - **Online** or **Offline**.
     - Offline turns on the airgap switch (*Disable update check* on
       Settings → Updates) and turns automatic updates off.
-    - Online turns the update check on and offers **Automatic updates**.
+    - Online turns the update check on and offers **Install updates automatically**.
     - The step lists what Danbyte contacts by itself. See
       [Connectivity](#connectivity) below for which of those Offline stops.
 3. **Use** (tenant) - what you will use Danbyte for: IP address management,
@@ -91,7 +91,7 @@ host, and whether **Offline** stops it:
 |---|---|---|
 | Release check, automatic updates and upgrades | `api.github.com` and the release assets | Yes |
 | Device library and pack downloads | `danbyte-net.github.io`, `github.com` | Yes |
-| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under Settings → Maps |
+| Map tiles, loaded by each browser while a map is open | `openstreetmap.org`; satellite: Esri | No: set your own tile server under Settings → Devices & maps → Site map |
 | Daily check of stored document links | The linked sites (imported device types bring vendor datasheet links) | No |
 | Site address and region boundary lookup, on request | `nominatim.openstreetmap.org` | No |
 | Device type YAML import from a GitHub URL, with its elevation images | `github.com`, `raw.githubusercontent.com` | No |
@@ -133,7 +133,7 @@ from a click: the item is done once what it asks for exists in the tenant.
 | Monitor a prefix | Add on check assignments | A check is assigned to a prefix. |
 | Check your data quality | Add on compliance rules | The tenant has a [compliance rule](compliance.md#rule-packs). |
 | Set up email delivery | Tenant admins | The effective email settings are on, with a server. |
-| Set Danbyte's address | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
+| Set Address of Danbyte | Deployment admins | [The address](monitoring.md#danbytes-address) links in mails start with is set. |
 | Schedule backups | Deployment admins | An enabled backup schedule exists. |
 | Invite people or connect a directory | Tenant admins | Another user has the tenant, or LDAP or single sign-on is set up. |
 | Add people to your site groups | Deployment admins who may add groups | Not listed unless a group made by [Local IT per site](../access/local-it.md) has no members. |
@@ -148,9 +148,8 @@ with the same rights its page needs.
 
 ## Showing them again
 
-- **Settings → Preferences → Display → Guides**: **Run setup again** and **Show getting
-  started**.
-- **Settings → Tenant → First-time setup**: **Re-run setup**.
+- **User menu → Getting started** opens the list, also after you dismissed it.
+- **Run setup again**, at the foot of that list, opens the setup.
 
 Running setup again shows the steps you may edit, filled with the current
 values. It is also how to look at the wizard on an install long past its

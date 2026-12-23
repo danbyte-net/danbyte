@@ -11,7 +11,7 @@
     {
       "title": "Device library",
       "body": "Install model packs for your hardware from Settings.",
-      "to": "/settings/device-library/browse"
+      "to": "/device-library/browse"
     },
     {
       "title": "Cable ways",
@@ -41,7 +41,7 @@
     {
       "title": "Setup and getting started",
       "body": "A first-time setup and a list of next steps.",
-      "to": "/settings/preferences#guides"
+      "to": "/preferences#guides"
     }
   ]
 }

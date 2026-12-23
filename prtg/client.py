@@ -16,7 +16,7 @@ redacted.
 Everything goes through :func:`core.ssrf.safe_request`, so a tenant-configured
 URL is never a way to reach an internal service. A PRTG on RFC1918 - most of
 them - is reached by a deployment admin allow-listing it under Settings →
-Security → Outbound connections. Redirects are never followed.
+Network → Allowed internal addresses. Redirects are never followed.
 
 PRTG's JSON has quirks, handled here in one place:
 

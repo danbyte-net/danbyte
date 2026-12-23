@@ -127,11 +127,31 @@ local to a site. See [Prefixes → Prefix roles](prefix-crud.md#prefix-roles).
 ## Finding a setting
 
 **Settings** in the user menu opens the first page you may use: **General** for
-an administrator, **Email** for the local IT of a site. Everybody else has only
-[**Preferences**](#display-preferences).
+an administrator, **Email** for the local IT of a site. Everybody else has no Settings, only their
+own [**Preferences**](#display-preferences).
 
-The pages are grouped by what a setting is *about*, not by which administrator
-owns it.
+The pages are ordered by what a setting is *about*, not by who may change it.
+You see the pages and cards that you may change.
+
+| Group | Page | Tabs and cards |
+|---|---|---|
+| | **General** | *Identity*, *Date & time*, *Object numbers*, *Report cover*, *Document file types* |
+| | **Email** | **Delivery**: *Mail server*, *Summary email*. **Preview** |
+| | **Tables & menu** | *Table layouts*, *Layout presets*, *Menu* |
+| | **Devices & maps** | **Devices**, **Floor plans**, **Topology**, **Site map** |
+| Access | **Sign-in** | **LDAP**, **Single sign-on** |
+| | **Security** | *Sessions*, *Confirm it's you*, *SSH terminal*, *Personal logins*, *API tokens and saved passwords*, *Secret store* |
+| | **Sites & people** | *Site separation*, *Site access*, *Deliveries*, *Last seen* |
+| | **Changes** | *Approval rules*, *Changes by tokens, scripts and assistants* |
+| Operations | **Monitoring** | *Schedule*, *Alerting*, *Address discovery*, *SNMP discovery* and more |
+| | **Vulnerabilities & lifecycle** | *Vulnerability data*, *priority* and *notifications*, *End-of-life data*, *Support coverage* |
+| | **Integrations** | **Integrations**, **Assistant**, **Plugins** |
+| This installation | **Network** | *Address of Danbyte*, *Site certificate*, *Notification channels*, *Allowed internal addresses* |
+| | **Updates** | *Release source*, *Releases*, *Versions*, *Services* and more |
+| | **Backups & retention** | **Backups**, **Retention**: *Change log*, *Disk cleanup* |
+
+Until 0.22 many of these were on other pages. Their old addresses and names still
+lead to them. A page asks before you leave it with changes you did not save.
 
 ### Levels: whom a setting is for {#levels}
 
@@ -161,7 +181,8 @@ or a field, and by the words people use for it. "logo" gives **Identity**,
 "warranty" gives **Support coverage**. Picking a result opens the page at the
 right tab and level, brings the card into view and marks it for a moment. Only
 what you may change is found. Users, groups, permissions, tags, statuses, custom
-fields and webhooks are found too, though they are in the main menu.
+fields, webhooks, SNMP profiles and sensors, shared logins, connect protocols and
+the device library are found too, though they are in the main menu.
 
 The [global search](search-and-macs.md) reaches the same list, so you can type
 "session timeout" from anywhere without opening Settings first.
@@ -185,16 +206,15 @@ in use, Danbyte warns you how many addresses reference it first.
 
 ## Display preferences
 
-Separately, your own **Preferences** page controls how Danbyte looks and
+**Preferences** in the user menu is a page of its own, for how Danbyte looks and
 behaves for you. Its cards are in tabs:
 
 | Tab | What is there |
 |---|---|
+| **Display** | *Appearance*, *Tables*, *Dates and times*, *Maps*, *Table layouts* |
 | **Profile** | *Picture*, *Working hours*, *Task emails* |
-| **Display** | *Appearance*, *Tables*, *Dates and times*, *Space map*, *Site map*, *What's new*, *Guides* |
 | **Menu** | *Navigation*, and *Sidebar*, which arranges your menu (see [below](#sidebar)) |
 | **Sign-in & keys** | *Password*, *Two-factor authentication*, *My logins*, *API tokens* |
-| **Table layouts** | Your column layout of every table |
 
 The settings search finds a card by name and opens its tab. Each card has its
 own **Save** button and shows *Unsaved changes* until you press it. What you
@@ -202,11 +222,10 @@ changed stays when you look at another tab, whose name then reads *Unsaved*, and
 leaving the page asks first. Only *Appearance* applies as you change it: theme
 and link styling live in the browser, not on your profile.
 
-*Table layouts* lists every table grouped by area, with a filter, where each table's layout comes from
-(*Customised*, *Preset: <name>* for a [layout preset](table-preferences.md#layout-presets-administrators)
-assigned to you, *Tenant default*, *Locked by admin* or *Default*), and a
-**Reset** per table to drop your own column layout back to the preset or
-tenant default.
+*Table layouts* lists the tables whose columns you changed, each with **Reset**: it
+goes back to the [preset](table-preferences.md#layout-presets-administrators) or
+default that applies to you. The columns themselves are changed in the **Columns**
+menu of the table.
 
 | Setting | What it does |
 |---|---|
@@ -217,17 +236,14 @@ tenant default.
 | **Date format** | How calendar dates render: ISO (`2026-01-31`), `31.01.2026`, `01/31/2026`, `31 Jan 2026`, … |
 | **Clock** | 24-hour (`14:30`) or 12-hour (`2:30 PM`). Chart axes, time pickers and service hours follow it too, whatever the browser's language. |
 | **Time zone** | Left alone, times are shown in the zone of your own computer, also when you travel. Pick a zone (e.g. `Europe/Copenhagen`) to see them in that one instead. The list comes from the server's own time zone database; renamed zones (`Europe/Kiev` → `Europe/Kyiv`) are converted on save. |
-| **Landing page** | Where Danbyte opens right after you log in. |
+| **Start page** | Where Danbyte opens right after you log in. |
 | **Menu style** | *Standard*, one scrolling list, or [*Side panel*](#side-panel): the sections in one column and the pages of one section in a second. The menu follows the pick at once; **Save** keeps it. |
 | **Menu spacing** | *Comfortable*, or *Compact* to bring the entries of the menu closer together, so more of a long section fits. The menu follows the pick at once; **Save** keeps it. The text stays the same size, and the menu folded to icons is the same in both. |
-| **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
+| **Keep only one menu section open** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
-| **Floating filters** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
-| **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
-| **Confirm before deleting** | Whether delete actions ask for confirmation. |
-
-*Guides* has **Run setup again** and **Show getting started**: the
-[setup wizard and the getting-started list](onboarding.md), on demand.
+| **Show filters over the table** | Opens the filters [over the table](table-preferences.md#floating-filters) instead of beside it; off by default. |
+| **Show filters when a list opens** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
+| **Ask before deleting** | Whether delete actions ask for confirmation. |
 
 These are saved to your own profile, so they follow you and don't affect other
 users. Each acts as a personal override on top of the tenant default.
@@ -246,10 +262,10 @@ Everybody sees times where they are. A person's time zone is, in this order:
 1. the one they picked under **Preferences**;
 2. the one of their computer, unless an administrator shows one zone to
    everybody;
-3. the install's or tenant's.
+3. the installation's or tenant's.
 
 **Display time zone** on the *Date & time* card (**Settings → General**) is **Each
-person's own** or **One zone for everybody**. The zone beside it is what
+user's own** or **One for everyone**. The zone beside it is what
 everybody gets, or, with each person's own, what is used where no one person
 reads: scheduled reports, digests and mails to a channel.
 
@@ -295,8 +311,7 @@ up**; the toast offers **Undo**. **Customize sidebar** in the same menu opens th
   section added in a later release shows up in its usual place.
 
 Administrators can publish their own layout as the starting sidebar for
-everyone in the tenant who has not saved one: **Settings → Table layouts →
-Sidebar default**, **Publish** or **Clear**. Your own layout always wins over
+everyone in the tenant who has not saved one: **Settings → Tables & menu → Menu**, **Publish** or **Clear**. Your own layout always wins over
 it, and **Reset to default** returns to it.
 
 API: the layout is the `sidebar` key of `GET/PUT /api/me/prefs/` -
@@ -323,8 +338,7 @@ the pages of the one you pick under their headings.
   the mouse moved.
 - The pin beside a section's name, **Keep open**, leaves its pages there when
   you pick another section, for work in several at once. It is filled while it is
-  on; **Stop keeping open** undoes it. Not with *One menu category open at a
-  time*.
+  on; **Stop keeping open** undoes it. Not with *Keep only one menu section open*.
 - The sidebar button, or ++ctrl+b++, shrinks the first column to icons, with
   the pages beside it or folded.
 - ++arrow-up++ / ++arrow-down++ move in a column, ++arrow-right++ goes into the

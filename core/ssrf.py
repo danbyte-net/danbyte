@@ -64,7 +64,7 @@ def _allowlist() -> tuple:
 
 
 def _db_allowlist() -> tuple:
-    """Deployment-admin-managed allowlist (Settings → Deployment → General).
+    """Deployment-admin-managed allowlist (Settings → Network).
 
     Read fresh per check - guards run rarely and the singleton read is one
     indexed query, while caching would make the setting appear to "not work"

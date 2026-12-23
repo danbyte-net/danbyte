@@ -1,7 +1,8 @@
 import { useEffect } from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
-import { movedTo } from "@/lib/settings-catalog"
+import { OPEN_SETTING } from "@/lib/open-setting"
+import { movedTo, opensAt } from "@/lib/settings-catalog"
 
 /** How long a card may take to load before the link gives up on it. */
 const WAIT_MS = 10_000
@@ -24,6 +25,14 @@ export function useCardLink() {
 
   // A card that moved: go where it is now.
   const moved = hash ? movedTo(pathname, hash) : undefined
+  // One that is a window now opens it.
+  const opens = hash ? opensAt(pathname, hash) : undefined
+  useEffect(() => {
+    if (!opens) return
+    // After the app shell, which holds the window, is there to listen.
+    const t = setTimeout(OPEN_SETTING[opens])
+    return () => clearTimeout(t)
+  }, [opens])
   useEffect(() => {
     if (moved)
       void navigate({

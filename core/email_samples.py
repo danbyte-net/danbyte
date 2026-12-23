@@ -1,4 +1,4 @@
-"""Sample renders of every email Danbyte sends, for Settings, Email, Templates.
+"""Sample renders of every email Danbyte sends, for Settings, Email, Preview.
 
 An administrator sees what each mail looks like without waiting for an alert to
 fire or a digest to run. Each builder calls the **real** one with example data,
@@ -643,8 +643,8 @@ SAMPLES = [
     Sample("status_change", "Status changes", _MO, _status_change),
     Sample("status_digest", "Status changes, collected", _MO, _status_digest),
     Sample("flapping", "Flapping", _MO, _flapping),
-    Sample("monitoring_digest", "Monitoring digest", _MO, _digest),
-    Sample("cert_digest", "Certificate digest", _MO, _cert_digest),
+    Sample("monitoring_digest", "Monitoring summary", _MO, _digest),
+    Sample("cert_digest", "Certificate summary", _MO, _cert_digest),
     Sample("engine_away", "Monitoring engine doesn't answer", _MO, _engine(stalled=212)),
     Sample("engine_back", "Monitoring engine answers again", _MO, _engine(minutes=74)),
     Sample("sla_breached", "SLA alert", _SL, _sla_breached),

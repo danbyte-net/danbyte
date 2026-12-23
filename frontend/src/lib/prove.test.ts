@@ -4,7 +4,7 @@ import { ApiError, api } from "@/lib/api"
 import { ProofCancelled, proven, setProofAsker } from "@/lib/prove"
 
 const refused = () =>
-  new ApiError(403, { detail: "Prove it's you", code: "proof_required" })
+  new ApiError(403, { detail: "Confirm it's you", code: "proof_required" })
 
 afterEach(() => setProofAsker(null))
 

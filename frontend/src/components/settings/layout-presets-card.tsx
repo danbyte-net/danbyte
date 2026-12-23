@@ -51,7 +51,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
-/** Settings → Table layouts: shared layout presets. A preset is a set of
+/** Settings → Tables & menu: shared layout presets. A preset is a set of
  * table layouts captured from your own, given as the default to users,
  * groups or everyone in the tenant. */
 export function LayoutPresetsCard() {

@@ -206,7 +206,7 @@ optional.
     **Install pack…** on the Device types page installs a Danbyte
     [model pack](model-packs.md#installing-in-the-app): types with their 3D
     models, photos, photo ports and LEDs. It opens the same dialog as
-    **Settings → Device library**, and shows for users who may install packs.
+    **DCIM → Device library**, and shows for users who may install packs.
 
 ### Importing from the device library {#importing-from-the-netbox-devicetype-library}
 
@@ -314,8 +314,7 @@ Library files that already write the stack member as NetBox's
 (`{vc_position:N}` as `{position:N}`).
 
 **Server without internet access?** [Browse library](model-packs.md#without-internet)
-works through your browser or from a file. For links, tick **Fetch with my
-browser** in the dialog. The links
+works through your browser or from a file. For links, tick **Download with my browser** in the dialog. The links
 you pasted - single files or a whole `/tree/` folder - are downloaded by your
 browser (GitHub allows that cross-origin) and the YAML text is sent to Danbyte,
 exactly as if you had pasted it; the server never contacts GitHub. The tick is
@@ -631,7 +630,7 @@ can `PATCH`. The spreadsheet export carries the three settings; the file
 itself is never imported or exported. Library bundles and the NetBox
 library import don't carry models; a library YAML with a `model3d:` block
 imports without it, and a [model pack](model-packs.md) brings the files:
-installed under **Settings → Device library → 3D model packs**
+installed under **DCIM → Device library**
 ([installing in the app](model-packs.md#installing-in-the-app)) or with
 [`import_model_pack`](model-packs.md#importing-a-pack).
 
@@ -1015,7 +1014,7 @@ Bulk place on a fully placed side seeds the grid from where the run sits now,
 and the header counts how many markers a placement would overwrite.
 
 What the **port hover card** shows is configurable deployment-wide under
-**Settings → Component details**: an ordered field list (name, type, state,
+**Settings → Devices & maps → Devices → Port pop-up**: an ordered field list (name, type, state,
 far end, VLAN, live SNMP facts, IPs, description, MAC, MTU, LAG, tags -
 defaults to the first seven). **Far end** names the device and port at the
 other end of the port's cable (`→ sw-2:Gi1/0/1`); on a rack's elevation it
@@ -1033,8 +1032,7 @@ SNMP dot, hover card and link), and the markers also render **on the device's
 face in the [3D room view](../features/floor-plans.md#the-3d-room-view)**.
 **Hover.** A photo port's hover card shows the same rows as the drawn
 faceplate's - name and printed label, type, state, far end, VLAN (native /
-trunk), live SNMP state, IPs - in the order set under **Settings → Component
-details**. A power, console, aux or panel-port marker shows its kind and
+trunk), live SNMP state, IPs - in the order set under **Settings → Devices & maps → Devices → Port pop-up**. A power, console, aux or panel-port marker shows its kind and
 type, whether it is cabled, and - when that list includes Far end - what its
 cable reaches.
 

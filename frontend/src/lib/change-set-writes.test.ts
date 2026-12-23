@@ -32,7 +32,7 @@ const ABOVE: [RegExp, string][] = [
     "A form page: its links and its Save go by the page",
   ],
   [
-    /\/api\/(discovery\/deployment|eol\/settings|vulnerabilities\/policy|agent\/settings|assistant\/connection|deployment\/(device-fields|prove)|integrations\/settings|sites\/\{\}\/settings|plugins\/\{\}|system\/upgrade\/upload|model-packs\/library\/install|tenant-settings|deployment\/email|scripts\/\{\})/,
+    /\/api\/(discovery\/deployment|eol\/settings|vulnerabilities\/policy|agent\/settings|assistant\/connection|deployment\/(component-popover|device-fields|prove)|integrations\/settings|sites\/\{\}\/settings|plugins\/\{\}|system\/upgrade\/upload|model-packs\/library\/install|tenant-settings|deployment\/email|scripts\/\{\})/,
     "A settings card, off with its page",
   ],
   [/\/api\/(setup|rbac\/site-access)\//, "The setup wizard, off with its page"],

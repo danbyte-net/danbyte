@@ -72,15 +72,15 @@ SAID_KEY = "prove_said"
 #: Clock difference allowed between here and the identity provider.
 SKEW = 60
 
-BROWSER_ONLY = "This is only for a person in the browser, who just proved who they are."
+BROWSER_ONLY = "This works only in a browser, after you confirm it's you."
 TOKEN_MAY_NOT = (
-    "This API token may not read stored secrets. Somebody who may reveal them can allow it "
+    "This API token may not read saved passwords and keys. A user who may reveal them can allow it "
     "under Preferences, API tokens."
 )
 
 
 # ─── when it asks ────────────────────────────────────────────────────────────
-# The one place that decides (Settings → Security → Prove it's you). What asks says
+# The one place that decides (Settings → Security → Confirm it's you). What asks says
 # what for; nothing else reads the setting (monitoring.tests_prove_choices).
 
 #: A stored secret is shown, or sent somewhere new.
@@ -183,7 +183,7 @@ def asks(to: str = "", what: str = SECRET, keys: bool = False) -> PermissionDeni
     """The refusal the browser answers with its dialog. ``to`` ends the line
     that says what it is for ("To …")."""
     return PermissionDenied({
-        "detail": "Prove it's you first.", "code": "proof_required", "to": to,
+        "detail": "Confirm it's you first.", "code": "proof_required", "to": to,
         "counts": counts(what, keys)})
 
 
@@ -256,7 +256,7 @@ def refusal(request, user):
     ``user`` proved it in this session, else the answer the browser asks at."""
     if passes(request.session, user.pk, ACCOUNT):
         return None
-    return JsonResponse({"detail": "Prove it's you to change this.", "code": "proof_required",
+    return JsonResponse({"detail": "Confirm it's you to change this.", "code": "proof_required",
                          "to": "change your authenticator", "counts": counts(ACCOUNT)},
                         status=403)
 
@@ -333,8 +333,8 @@ class ProveView(APIView):
             raise ValidationError({"detail": "Sign in again at your identity provider."})
         else:
             raise PermissionDenied({
-                "detail": "This account has nothing to prove it's you with. Ask an "
-                          "administrator.", "code": "no_method"})
+                "detail": "This account has no password or authenticator to confirm it's you. "
+                          "Ask an administrator to add one.", "code": "no_method"})
         mark(request.session, request.user)
         return Response(self._state(request))
 
@@ -384,7 +384,7 @@ SAID = {
     "no_auth_time": "The identity provider doesn't say when you signed in, so this can't be "
                     "confirmed. Ask an administrator to add the auth_time claim.",
     "not_fresh": "The identity provider didn't ask you to sign in again.",
-    "somebody_else": "You signed in there as somebody else.",
+    "somebody_else": "You signed in there as another user.",
 }
 NOT_HERE = SAID["not_here"]
 

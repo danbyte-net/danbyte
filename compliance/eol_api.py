@@ -119,7 +119,7 @@ def eol_settings(request):
     if request.method == "GET":
         return Response(_settings_dict(row, full=admin))
     if not admin:
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     result = _validate_settings(request.data or {}, row)
     if "errors" in result:
         return Response(result["errors"], status=400)
@@ -152,7 +152,7 @@ def run_refresh_job() -> None:
 @permission_classes([IsAuthenticated])
 def eol_refresh(request):
     if not can_manage_deployment(request.user):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     row = EolSettings.load()
     if not row.enabled:
         return Response(_OFF, status=409)
@@ -187,7 +187,7 @@ def eol_import(request):
     """Multipart ``file`` (+ optional ``source``, default the first source):
     the JSON the source's API serves, saved on a machine that can reach it."""
     if not can_manage_deployment(request.user):
-        return Response({"detail": "users.manage required."}, status=403)
+        return Response({"detail": "Only administrators can do this."}, status=403)
     row = EolSettings.load()
     if not row.enabled:
         return Response(_OFF, status=409)
