@@ -78,6 +78,7 @@ const CUSTOM_FIELDS = {
 }
 
 function answer(path: string): Promise<unknown> {
+  if (path === "/api/me/") return Promise.resolve({ perms: [] })
   if (path.endsWith("bulk-edit-fields/")) return Promise.resolve(FIELDS)
   if (path.endsWith("bulk-update/")) return Promise.resolve({ updated: 2 })
   if (path.startsWith("/api/custom-fields/"))

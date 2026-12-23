@@ -295,9 +295,7 @@ class TerminalLogins(_Own):
 # ─── for administrators ──────────────────────────────────────────────────────
 
 
-class PersonLogins(APIView):
-    """That somebody has logins of their own: name, kind and last use."""
-
+class _Person(APIView):
     permission_classes = [IsAuthenticated]
 
     def person(self, request, who):
@@ -308,6 +306,10 @@ class PersonLogins(APIView):
         if not can_manage_admin(request.user, tenant):
             raise PermissionDenied("Only an administrator sees this.")
         return tenant, person
+
+
+class PersonLogins(_Person):
+    """That somebody has logins of their own: name, kind and last use."""
 
     @extend_schema(tags=["people"], request=None, responses=OpenApiTypes.OBJECT,
                    summary="A person's own logins, for an administrator: never what is in them")
@@ -320,7 +322,7 @@ class PersonLogins(APIView):
             "locked": r.locked_at is not None} for r in rows]})
 
 
-class PersonLogin(PersonLogins):
+class PersonLogin(_Person):
     @extend_schema(tags=["people"], request=None, responses={204: None},
                    summary="Remove a person's own login")
     def delete(self, request, who, pk):
@@ -332,5 +334,3 @@ class PersonLogin(PersonLogins):
             own.record(login, {"personal_login": {"old": own.describe(login), "new": None}})
             login.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-    get = None
