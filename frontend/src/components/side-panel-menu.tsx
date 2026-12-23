@@ -1,12 +1,6 @@
 import * as React from "react"
 import { Link, useRouterState } from "@tanstack/react-router"
-import {
-  Bookmark,
-  ChevronsLeft,
-  ChevronsRight,
-  Pin,
-  PinOff,
-} from "lucide-react"
+import { Bookmark, ChevronsLeft, ChevronsRight, Pin } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -290,7 +284,7 @@ export function SidePanelMenu(props: React.ComponentProps<typeof Sidebar>) {
           onKeyDown={onKeyDown}
         >
           <SidebarHeader className="menu-compact:gap-0.5 menu-compact:py-1">
-            <TenantSwitcher />
+            <TenantSwitcher narrow />
             <SiteSwitcher />
           </SidebarHeader>
           <nav
@@ -366,7 +360,7 @@ export function SidePanelMenu(props: React.ComponentProps<typeof Sidebar>) {
             {/* One place for the button, whichever section scrolls under it. */}
             <div className="sticky top-0 z-20 h-0">
               <PanelButton
-                label={folded ? "Keep pages open" : "Fold pages away"}
+                label={folded ? "Unfold pages" : "Fold pages away"}
                 onClick={() => {
                   setSidePanel({ folded: !folded })
                   setOver(false)
@@ -398,14 +392,19 @@ export function SidePanelMenu(props: React.ComponentProps<typeof Sidebar>) {
                     <PanelButton
                       label={
                         stored.includes(s.id)
-                          ? "Close with the others"
-                          : "Keep beside others"
+                          ? "Stop keeping open"
+                          : "Keep open"
                       }
                       pressed={stored.includes(s.id)}
                       onClick={() => keep(s.id, !stored.includes(s.id))}
                       className="ml-auto"
                     >
-                      {stored.includes(s.id) ? <PinOff /> : <Pin />}
+                      <Pin
+                        className={cn(
+                          stored.includes(s.id) &&
+                            "fill-current text-foreground"
+                        )}
+                      />
                     </PanelButton>
                   )}
                 </div>

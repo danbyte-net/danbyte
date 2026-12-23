@@ -194,7 +194,8 @@ describe("side panel menu (#589)", () => {
 
   it("keeps sections beside each other, but not with one open at a time", async () => {
     await open()
-    fireEvent.click(row("Keep beside others"))
+    fireEvent.click(row("Keep open"))
+    expect(row("Stop keeping open").getAttribute("aria-pressed")).toBe("true")
     fireEvent.click(row("IPAM"))
     expect(pages("DCIM")).toBeTruthy()
     expect(pages("IPAM")).toBeTruthy()
@@ -203,9 +204,7 @@ describe("side panel menu (#589)", () => {
     await open("/vrfs")
     expect(pages("IPAM")).toBeTruthy()
     expect(pages("DCIM")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Keep beside others" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Keep open" })).toBeNull()
   })
 
   it("puts the bottom where it ships or was put, and hides what is hidden", async () => {
