@@ -1575,6 +1575,36 @@ access to the site. SVG logos are skipped - mail clients do not draw them;
 upload a PNG. Everything is table-based inline-styled HTML with a plain-text
 alternative, the only markup every mail client agrees on.
 
+## The Monitoring tab of a prefix {#prefix-tab}
+
+From top to bottom:
+
+- **Problems**: the addresses in trouble, the worst first and of those the newest.
+- **Discovery**: when new addresses are looked for next, and what the last scan found.
+- **By address**: a square for each address, sixteen to a line, in address order, in
+  the colour of its status. An outline is an address that nothing checks; a fainter
+  one is free. Point at a square, or move over them with the arrow keys, to read it;
+  click it to go to its row. A `/23` and a `/22` have a board for each `/24`. A
+  larger prefix, up to a `/16`, has a square per `/24` with the worst status in it,
+  and an even larger one or IPv6 a square per child prefix, up to 256. The button
+  beside the search box hides the squares, for you and on every prefix.
+- **Addresses**: every address with its status, name, device, since when, checks, the
+  last 7 days, latency and when it was last checked. The numbers beside the title are
+  filters. An address with one check down and another degraded is counted under both.
+  Each check is a badge with its name: an outline when it is fine, in the colour of its
+  status when it isn't. With more than three, the failing ones are shown and the others
+  counted. Point at a badge for since when, and the last answer.
+- **Checks**: what runs in the prefix, how often, and where each check is set: on this
+  prefix, on a prefix around it, by a monitoring policy or on the address.
+- **SLAs**: the agreements that count the prefix.
+
+A device's tab has the same table for its addresses, then what Zabbix and PRTG say, the
+history and the SLAs. A VM with more than one address has the table too, above the checks
+of its primary address.
+
+`GET /api/monitoring/addresses/?prefix=<id>` (or `device`, `virtual_machine`) returns the
+table: `state`, `search`, `ordering`, `page` and `page_size`.
+
 ## Auto-discovery and cleanup
 
 Two **opt-in** background jobs manage the IP lifecycle of monitored subnets. Both
@@ -1599,11 +1629,39 @@ records the responders it finds as new IPs.
   silently marks hosts active. In keeping with zero-pre-filled-data, that status
   isn't seeded at install; it's created the first time a responder is found, as a
   normal editable status you own.
+- **Deny subnets:** an address in a monitoring deny subnet is never scanned. An
+  Outpost leaves out the whole prefix when a deny subnet touches it.
 - **Guards:** IPv4 only, and prefixes larger than a configurable minimum length
   (default /22) are skipped, so nobody accidentally sweeps a huge range.
 
-**Controls:** each prefix has an **Auto-discover** toggle and a **Discover now**
-button (on its detail header and Monitoring tab). Small prefixes scan instantly;
+**When it runs next:** the button on a prefix's page says so while it is on:
+*Auto-discover · in 12 min*, *Discovering…* while it scans, *waiting* when it is
+due and other prefixes go first. Point at it for the last run, how long it took,
+how many addresses answered, and what changed: *2 new, 1 gone*. **Gone** counts the
+addresses that answered the scan before this one and not this one.
+
+The Danbyte server looks for due prefixes every five minutes, on the clock. An
+Outpost asks for its prefixes every ten minutes. So a prefix with an interval of 30
+minutes is scanned in the first round after those 30 minutes.
+
+When it is on but can't run, the button says why instead of a time, and the
+**Discovery** section of the Monitoring tab links to where it is fixed:
+
+| The button says | What to do |
+|---|---|
+| off in settings | Switch on address discovery in **Monitoring → Settings** |
+| prefix too large | Raise the largest prefix allowed there, or discover its child prefixes |
+| not allowed | A deny subnet covers the prefix |
+| Outpost not connected | Look at the Outpost under **Monitoring engines** |
+| not on this Outpost | An Outpost reached over SSH runs checks but can't discover |
+| scheduler not running | Start the scheduler on the Danbyte server |
+| job is off | The discovery job is switched off on the Danbyte server |
+| last run failed | Its message is on the **Jobs** page |
+
+`GET /api/monitoring/prefixes/<id>/discovery/` returns the same.
+
+**Controls:** the bar of each prefix's page has an **Auto-discover** switch and
+**Discover now**. Small prefixes scan instantly;
 large ones run in the background with a live progress bar, and discovered IPs
 appear in the table as they're found. The Prefixes list bulk bar also offers
 **Auto-discover on/off**, **Discover now**, and **Check now** over the selection.

@@ -684,7 +684,7 @@ def prefix_checks_view(request, prefix_id):
             }
             for e in by_ip.values()
         ),
-        key=lambda r: r["ip_address"],
+        key=lambda r: _ip.ip_address(r["ip_address"]),
     )
     # The roll-up is over monitored addresses: an excluded one is not.
     counted = [g for g in grid if not g.get("excluded")]
@@ -694,6 +694,7 @@ def prefix_checks_view(request, prefix_id):
     from .engines import engine_for_prefix
 
     engine = engine_for_prefix(prefix)
+    from .address_rows import inherited_checks
 
     return Response(
         {
@@ -706,6 +707,8 @@ def prefix_checks_view(request, prefix_id):
             },
             "last_discovered_at": prefix.last_discovered_at,
             "assignments": assignment_rows,
+            "inherited": inherited_checks(
+                request, tenant, [a.id for a in assignments], child_ids),
             "rollup": {
                 "status": rollup_status,
                 "counts": status_counts([g["status"] for g in counted]),
@@ -923,6 +926,34 @@ def prefix_discover_view(request, prefix_id):
         )
 
     return Response(discover_prefix(prefix, msettings))
+
+
+@extend_schema(
+    summary="When discovery sweeps a prefix next, or why it doesn't",
+    tags=["monitoring"], request=None,
+    responses=OpenApiResponse(
+        response=OpenApiTypes.OBJECT,
+        description="``state``: off, blocked (with ``why``), running, waiting or planned "
+        "(with ``next_at``), and what the ``last`` sweep found."),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def prefix_discovery_view(request, prefix_id):
+    """What the prefix's Auto-discover button says (monitoring.next_discovery)."""
+    from . import next_discovery
+
+    prefix, tenant = _scoped_get(request, Prefix, "prefix", "view", prefix_id)
+    if tenant is None:
+        return Response({"detail": "No active tenant."}, status=403)
+    if prefix is None:
+        return Response({"detail": "Not found."}, status=404)
+    said = next_discovery.describe(prefix)
+    around = said["through"]
+    if around and around["by"] == "parent" and not rbac.restrict_queryset(
+            Prefix.objects.filter(pk=around["id"]), request.user, tenant, "prefix",
+            "view").exists():
+        said["through"] = {"by": "parent"}
+    return Response(said)
 
 
 @extend_schema(

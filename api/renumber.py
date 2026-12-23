@@ -819,10 +819,11 @@ def _linked(plan, tree_ids, moved_ip_ids, moved_range_ids) -> list[dict]:
         DnsDrift,
         DnsRecord,
     )
+    from monitoring.models import PrefixSweep
 
     handled = {type(c.obj) for c in plan.changes}
     handled |= {IPAddress, IPRange, Prefix, DhcpLease, DnsDrift, DnsRecord,
-                DhcpScope, DhcpReservation}
+                DhcpScope, DhcpReservation, PrefixSweep}
     counts: dict[str, dict] = {}
     for model, ids in ((Prefix, tree_ids), (IPAddress, moved_ip_ids),
                        (IPRange, moved_range_ids)):

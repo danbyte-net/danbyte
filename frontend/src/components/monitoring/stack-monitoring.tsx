@@ -9,13 +9,13 @@ import { DeviceChecksPanel } from "./device-checks-panel"
 import { ObjectSlaPanel } from "./sla-add"
 
 /**
- * A stack's Monitoring tab: the agreements it is in, then the checks of the
- * member that stands for it - the master when it has a primary IP, else the
+ * A stack's Monitoring tab: the checks of the member that stands for
+ * it, then the agreements the stack is in. That is the master when it has a primary IP, else the
  * first member by position that does. The other members are measured
  * through it; their own checks are on their device pages.
  */
 export function StackMonitoring({ vcId }: { vcId: string }) {
-  // The same request (and cache entry) as the SLA panel above it.
+  // The same request (and cache entry) as the SLA panel under it.
   const q = useQuery({
     queryKey: ["sla-status", "vc", [vcId], "object"],
     queryFn: () =>
@@ -28,7 +28,6 @@ export function StackMonitoring({ vcId }: { vcId: string }) {
   const measured = entry?.measured
   return (
     <div className="space-y-6">
-      <ObjectSlaPanel objectType="api.virtualchassis" objectId={vcId} />
       {q.isLoading ? (
         <Loading />
       ) : !entry ? null : measured ? (
@@ -63,6 +62,7 @@ export function StackMonitoring({ vcId }: { vcId: string }) {
           member&apos;s that has one.
         </EmptyState>
       )}
+      <ObjectSlaPanel objectType="api.virtualchassis" objectId={vcId} />
     </div>
   )
 }

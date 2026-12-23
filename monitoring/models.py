@@ -519,6 +519,35 @@ class MonitoringPolicy(TimestampedModel):
         return f"{self.scope} policy"
 
 
+class PrefixSweep(models.Model):
+    """The last discovery sweep of a prefix (``monitoring.sweeps``): when, how
+    long, and what it found. Derived from the network and written by the sweep
+    alone: never edited, not in the change log."""
+
+    prefix = models.OneToOneField(
+        "api.Prefix", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    #: One sweep; a second one that starts meanwhile takes the row over.
+    run = models.UUIDField(default=uuid.uuid4)
+    started_at = models.DateTimeField()
+    #: Null while it runs.
+    finished_at = models.DateTimeField(null=True, blank=True)
+    #: A large prefix is swept by several jobs: how many are still to report.
+    parts_left = models.PositiveIntegerField(default=1)
+    hosts = models.PositiveIntegerField(default=0)
+    responders = models.PositiveIntegerField(default=0)
+    #: Addresses that were not in Danbyte yet.
+    created = models.PositiveIntegerField(default=0)
+    #: Addresses that answered the sweep before this one and not this one.
+    gone = models.PositiveIntegerField(default=0)
+    #: Who answered: one bit per address, counted from the network address of
+    #: ``cidr``. Of another network it says nothing.
+    cidr = models.CharField(max_length=64, blank=True, default="")
+    answered = models.BinaryField(default=bytes, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.cidr} @ {self.started_at:%Y-%m-%d %H:%M}"
+
+
 class MonitoringDenySubnet(TimestampedModel):
     """VRF-scoped CIDR block excluded from monitoring policy materialisation and
     discovery surfaces."""
@@ -1210,6 +1239,9 @@ class MonitoringEngine(TimestampedModel):
     # its *next* poll instead of waiting for the periodic cycle; cleared when it
     # pulls sweep-work.
     sweep_requested_at = models.DateTimeField(null=True, blank=True)
+    #: When it last asked for prefixes to sweep, or reported them: it asks
+    #: again SWEEP_INTERVAL_SECONDS later (monitoring.outpost_views).
+    sweep_polled_at = models.DateTimeField(null=True, blank=True)
     # Set by a device's "Poll now" when this engine owns it (#128), so the
     # Outpost runs its SNMP discovery cycle on the next poll instead of
     # waiting for the periodic one; cleared when it pulls snmp-work.

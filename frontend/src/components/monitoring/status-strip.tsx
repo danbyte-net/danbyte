@@ -10,11 +10,7 @@ import type {
 } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "@/components/ui/popover"
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import {
   Tooltip,
   TooltipContent,
@@ -53,6 +49,7 @@ export function StatusStrip({
   height = 8,
   className,
   scope,
+  quiet,
 }: {
   segments: StatusSegment[]
   since: string
@@ -60,6 +57,9 @@ export function StatusStrip({
   height?: number
   className?: string
   scope?: StripScope
+  /** In a table of many: time that was fine is drawn muted, so that the
+   * colour left is what was not. */
+  quiet?: boolean
 }) {
   const labels = useStatusLabels()
   const { formatDateTime } = useDateFormat()
@@ -136,7 +136,10 @@ export function StatusStrip({
                 style={{
                   left: `${b.left * 100}%`,
                   width: `max(1px, ${b.width * 100}%)`,
-                  background: statusColor(b.s.status, labels),
+                  background:
+                    quiet && b.s.status === "up"
+                      ? "color-mix(in oklab, var(--muted-foreground) 30%, transparent)"
+                      : statusColor(b.s.status, labels),
                   opacity:
                     b.s.status === "unknown" || b.s.status === "skipped"
                       ? 0.45
@@ -170,7 +173,11 @@ export function StatusStrip({
       </Tooltip>
       {seg && open != null && (
         <PopoverContent side="top" align="center" className="w-96 p-3">
-          <SegmentCard segment={seg.s} clippedMs={seg.b - seg.a} scope={scope} />
+          <SegmentCard
+            segment={seg.s}
+            clippedMs={seg.b - seg.a}
+            scope={scope}
+          />
         </PopoverContent>
       )}
     </Popover>
@@ -222,7 +229,14 @@ function SegmentCard({
     staleTime: 60_000,
   })
   const alerts = useQuery({
-    queryKey: ["strip-alerts", scope?.ip, scope?.device, scope?.template, segment.start, segment.end],
+    queryKey: [
+      "strip-alerts",
+      scope?.ip,
+      scope?.device,
+      scope?.template,
+      segment.start,
+      segment.end,
+    ],
     queryFn: () => {
       const p = new URLSearchParams({
         status: "all",
@@ -237,7 +251,9 @@ function SegmentCard({
     enabled: !!(scope?.ip || scope?.device),
     staleTime: 60_000,
   })
-  const opened = change.data?.results.find((r) => r.to_status === segment.status)
+  const opened = change.data?.results.find(
+    (r) => r.to_status === segment.status
+  )
   const rows = alerts.data?.results ?? []
 
   return (
@@ -245,7 +261,9 @@ function SegmentCard({
       <div className="flex items-center gap-2">
         <SegmentBadge segment={segment} />
         <span className="num font-medium">{fmtSpan(clippedMs)}</span>
-        {clippedMs < new Date(segment.end).getTime() - new Date(segment.start).getTime() && (
+        {clippedMs <
+          new Date(segment.end).getTime() -
+            new Date(segment.start).getTime() && (
           <span className="text-xs text-muted-foreground">in this window</span>
         )}
       </div>
@@ -296,7 +314,9 @@ function SegmentCard({
                   </span>
                   <span className="num ml-auto shrink-0 text-muted-foreground">
                     {formatDateTime(a.opened_at)}
-                    {a.resolved_at ? ` → ${formatDateTime(a.resolved_at)}` : " · firing"}
+                    {a.resolved_at
+                      ? ` → ${formatDateTime(a.resolved_at)}`
+                      : " · firing"}
                   </span>
                 </li>
               ))}

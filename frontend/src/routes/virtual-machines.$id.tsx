@@ -53,6 +53,7 @@ import { ServicesPane } from "@/components/services-pane"
 import { InstalledSoftwarePane } from "@/components/installed-software-pane"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
 import { IpMonitoring } from "@/components/monitoring/ip-monitoring"
+import { MonitoredAddressSection } from "@/components/monitoring/monitored-addresses"
 import {
   MonitoringBar,
   MonitoringHeaderBadge,
@@ -99,6 +100,8 @@ import {
 import { HostConnectMenu } from "@/components/host-connect-menu"
 import { vmConnectHost } from "@/lib/connect-host"
 import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
+
+const OMIT_DEVICE = ["device" as const]
 
 export const Route = createFileRoute("/virtual-machines/$id")({
   component: VmDetail,
@@ -446,8 +449,13 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
         <ApplicationFlowPane scope={{ kind: "vm", id: vm.id }} />
       </DetailTab>
       <DetailTab value="monitoring">
-        <div className="mb-6">
-          <ObjectSlaPanel objectType="api.virtualmachine" objectId={vm.id} />
+        <div className="mb-6 empty:hidden">
+          <MonitoredAddressSection
+            scope={{ virtual_machine: vm.id }}
+            omit={OMIT_DEVICE}
+            atLeast={2}
+            empty=""
+          />
         </div>
         {vm.primary_ip ? (
           <IpMonitoring
@@ -455,6 +463,7 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               id: vm.primary_ip.id,
               ip_address: vm.primary_ip.ip_address,
             }}
+            named
             state={search.state}
             onState={setStateFilter}
           />
@@ -485,6 +494,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
               </Link>
             )}
           />
+        </div>
+        <div className="mt-6">
+          <ObjectSlaPanel objectType="api.virtualmachine" objectId={vm.id} />
         </div>
       </DetailTab>
       <DetailTab value="sensors">

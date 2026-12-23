@@ -10081,6 +10081,154 @@ export interface PrefixIpStatus extends ExternalRollup {
   excluded?: boolean
 }
 
+/** A check's state, or why an address has none. */
+export type AddressState =
+  CheckStatus | "excluded" | "not_monitored" | "flapping"
+
+/** One address of a prefix, device or VM with what its checks say. */
+export interface MonitoredAddress extends ExternalRollup {
+  id: string
+  ip_address: string
+  dns_name: string
+  description: string
+  device: { id: string; name: string } | null
+  virtual_machine: { id: string; name: string } | null
+  /** The worst of its checks. */
+  status: AddressState
+  excluded: boolean
+  /** Of the check that decides the status. */
+  since: string | null
+  last_latency_ms: number | null
+  last_checked: string | null
+  /** By name, as in every other row. */
+  checks: (Pick<
+    CheckListRow,
+    | "id"
+    | "template"
+    | "kind"
+    | "status"
+    | "last_latency_ms"
+    | "last_checked"
+    | "since"
+  > & { last_detail: Record<string, unknown> })[]
+  segments: StatusSegment[]
+}
+
+export interface MonitoredAddresses {
+  /** Over every address, whatever the filter. One with two troubles is in
+   * both. */
+  counts: Partial<Record<AddressState, number>>
+  total: number
+  /** Matching the filter. */
+  count: number
+  page: number
+  since: string
+  until: string
+  results: MonitoredAddress[]
+}
+
+/** What is wrong in a prefix, for the band over its table. */
+export interface AddressProblems {
+  /** The worst first, and of those the newest: five at most. */
+  problems: {
+    id: string
+    ip_address: string
+    name: string
+    status: AddressState
+    since: string | null
+  }[]
+  problem_count: number
+  /** Addresses that have a check. */
+  checked: number
+  /** With no problem: when the last change was. */
+  fine_since: string | null
+}
+
+/** The squares over the table: each address of a small prefix, each /24 or
+ * child prefix of a larger one, or none when neither fits. */
+export type MonitoringBoard = AddressProblems &
+  (
+    | { kind: "none" }
+    | {
+        kind: "addresses"
+        network: string
+        size: number
+        /** The recorded ones: place, id, status, name, since, and every state
+         * it is counted under. */
+        cells: [
+          number,
+          string,
+          AddressState,
+          string,
+          string | null,
+          AddressState[],
+        ][]
+      }
+    | {
+        kind: "blocks"
+        cells: {
+          cidr: string
+          id: string | null
+          status: AddressState | null
+          counts: Partial<Record<AddressState, number>>
+        }[]
+      }
+  )
+
+/** A check that runs in a prefix and is not the prefix's own. */
+export interface InheritedCheck {
+  id: string
+  template: { id: string; name: string; kind: CheckKind }
+  interval_seconds: number
+  interval_ms: number | null
+  schedule_mode: ScheduleMode | null
+  source: "prefix" | "policy" | "address"
+  prefix: { id: string; cidr: string } | null
+  addresses: number
+}
+
+/** When discovery sweeps a prefix next, or why it doesn't. */
+export interface PrefixDiscovery {
+  /** The server's clock, to count down on ours. */
+  now: string
+  /** The prefix's own switch. */
+  on: boolean
+  /** What has discovery on for it; null: nothing. */
+  through: {
+    by: "prefix" | "all" | "parent"
+    id?: string
+    cidr?: string
+  } | null
+  state: "off" | "blocked" | "running" | "waiting" | "planned"
+  next_at: string | null
+  why: {
+    code:
+      | "off"
+      | "no_addresses"
+      | "too_large"
+      | "denied"
+      | "outpost_down"
+      | "outpost_ssh"
+      | "scheduler_down"
+      | "job_off"
+      | "failing"
+    at?: string | null
+    length?: number
+    limit?: number
+  } | null
+  every_minutes: number
+  /** The Outpost that scans it. */
+  engine?: string
+  last: {
+    at: string
+    took?: number
+    hosts?: number
+    responders?: number
+    new?: number
+    gone?: number
+  } | null
+}
+
 export interface PrefixChecksResponse {
   prefix_id: string
   cidr: string
@@ -10089,6 +10237,7 @@ export interface PrefixChecksResponse {
   /** Last time this prefix was ICMP-swept (ISO), or null. */
   last_discovered_at: string | null
   assignments: PrefixCheckAssignment[]
+  inherited: InheritedCheck[]
   rollup: PrefixRollup
   ips: PrefixIpStatus[]
   truncated: boolean

@@ -39,7 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { CheckStatusBadge } from "./status-badge"
-import { MixedStatusBadge } from "./mixed-status-badge"
+import { mixedEntries } from "./mixed-status-badge"
 import { Section } from "@/components/ui/section"
 import { EmptyState } from "@/components/empty-state"
 import { TimeCell } from "@/components/cells/time-ago"
@@ -94,6 +94,7 @@ function invalidateMonitoring(qc: QueryClient, ipId: string) {
 export function IpMonitoring({
   ip,
   canChange = false,
+  named = false,
   state,
   onState,
 }: {
@@ -104,6 +105,8 @@ export function IpMonitoring({
   /** May exclude the address and reset its availability (ipaddress.change;
    * the server also asks for the SLA grant when an agreement counts it). */
   canChange?: boolean
+  /** Say which address this is: on a page about something else. */
+  named?: boolean
 }) {
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
@@ -215,14 +218,10 @@ export function IpMonitoring({
   const shownChecks = checks.filter((c) =>
     matchesState(state, c.state?.status ?? "unknown")
   )
-  const counts = checks.reduce<Partial<Record<CheckStatus, number>>>(
-    (acc, c) => {
-      const s = c.state?.status ?? "unknown"
-      acc[s] = (acc[s] ?? 0) + 1
-      return acc
-    },
-    {}
-  )
+  // The worst of them. How many of each is in the rows.
+  const worst = mixedEntries(
+    Object.fromEntries(checks.map((c) => [c.state?.status ?? "unknown", 1]))
+  ).at(-1)?.[0] as CheckStatus | undefined
 
   const flapping = q.data?.flapping ?? 0
   const mon = q.data?.monitoring
@@ -236,12 +235,13 @@ export function IpMonitoring({
       <Section
         title="Checks"
         count={checks.length || undefined}
+        description={named ? `on ${ip.ip_address}` : undefined}
         badge={
           <>
             {excluded ? (
               <ExcludedPill />
             ) : (
-              checks.length > 0 && <MixedStatusBadge counts={counts} />
+              worst && <CheckStatusBadge status={worst} />
             )}
             {flapping > 0 && <FlappingPill count={flapping} />}
             {live && (
@@ -314,6 +314,7 @@ export function IpMonitoring({
             <OutsideGate type="monitoring.checkassignment">
               <Button
                 writes="POST /api/monitoring/templates/"
+                variant="outline"
                 size="sm"
                 onClick={() => setAdding(true)}
               >

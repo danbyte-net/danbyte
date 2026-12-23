@@ -307,6 +307,7 @@ const ROWS: Row[] = [
   ["root-causes", "Root causes", "Monitoring", null],
   ["monitoring-history", "Monitoring history", "Monitoring", null],
   ["monitoring-checks", "Monitoring checks", "Monitoring", null],
+  ["monitored-addresses", "Monitored addresses", "Monitoring", null, sub],
   ["monitoring-engines", "Monitoring engines", "Monitoring", "/api/monitoring/engines/"],
   ["alert-rules", "Alert rules", "Monitoring", "/api/monitoring/alert-rules/", { ioType: "alertrule" }],
   ["channels", "Channels", "Monitoring", "/api/monitoring/channels/", { ioType: "notificationchannel" }],
