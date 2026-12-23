@@ -394,7 +394,7 @@ def sites_of(request, cs, rows) -> dict:
     for pc in rows:
         if pc.object_type == "api.site":
             names[str(pc.object_id)] = pc.title
-    return {"names": sorted(names.values(), key=str.lower),
+    return {"names": sorted(names.values(), key=str.lower), "by_id": names,
             "shared": bool(facts.get("anywhere"))}
 
 
@@ -434,6 +434,8 @@ def approval_json(request, cs, hidden: int) -> dict:
         "blocked": blocked(TECHNICAL),
         "business": wants[BUSINESS],
         "business_blocked": blocked(BUSINESS) if wants[BUSINESS] else "",
+        # Working on it, they need the rest of the buttons at hand.
+        "worked": user.pk in approval.workers_of(cs),
         "may_send_back": live and not hidden and approval.may_send_back(user, cs),
         # What the reader looked at besides the changes; sent back with the
         # business approval.

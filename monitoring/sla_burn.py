@@ -159,6 +159,28 @@ def _json_burn(b):
     return None if b is None else 1e9 if b == float("inf") else b
 
 
+def burn_about(agreement, rule, entry, text: str, since, event: str):
+    """What a mail about a fast-spent budget shows besides the sentence."""
+    from datetime import datetime
+
+    from .notify import About
+
+    def when(clock):
+        try:
+            return clock.at(datetime.fromisoformat(since))
+        except (TypeError, ValueError):
+            return ""
+
+    return About(
+        lead=text,
+        facts=[("Agreement", agreement.name),
+               (f"Last {_fmt_window(rule['long_min'])}", _fmt_burn(entry["long"])),
+               (f"Last {_fmt_window(rule['short_min'])}", _fmt_burn(entry["short"])),
+               ("Told at", f"{rule['burn']:g}x"),
+               ("Since" if event == "firing" else "It began", when)],
+        path=f"/monitoring/sla/{agreement.pk}", action="Open the agreement", kicker="SLA")
+
+
 def _send(agreement, rule, entry, prev, event, channels, now) -> None:
     from .notify import notify_plain
 
@@ -186,7 +208,7 @@ def _send(agreement, rule, entry, prev, event, channels, now) -> None:
             "burn": {"long": entry["long"], "short": entry["short"],
                      "long_min": rule["long_min"], "short_min": rule["short_min"],
                      "threshold": rule["burn"]},
-        })
+        }, about=burn_about(agreement, rule, entry, text, since, event))
 
 
 def run(now=None) -> dict:

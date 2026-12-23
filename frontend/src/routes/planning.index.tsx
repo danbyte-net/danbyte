@@ -19,7 +19,7 @@ import {
   type FacetOption,
 } from "@/components/filter-rail"
 import { Combobox } from "@/components/ui/combobox"
-import { DatePicker } from "@/components/ui/date-picker"
+import { FromTo } from "@/components/ui/from-to"
 import { Switch } from "@/components/ui/switch"
 import { PersonPicker } from "@/components/person-picker"
 import { PlannedTable } from "@/components/planning/planned-list"
@@ -163,14 +163,20 @@ function PlannedPage() {
                   : undefined
               }
             />
-            <div className="grid gap-1.5">
-              <DatePicker
-                value={start}
-                onChange={setStart}
-                placeholder="From"
-              />
-              <DatePicker value={end} onChange={setEnd} placeholder="To" />
-            </div>
+            <FromTo
+              kind="date"
+              label="Date"
+              keepLength={false}
+              stacked
+              from={start}
+              to={end}
+              onChange={(from, to) => {
+                if (from !== start) setStart(from)
+                if (to !== end) setEnd(to)
+              }}
+              fromPlaceholder="From"
+              toPlaceholder="To"
+            />
           </div>
         </FilterRail>
       }

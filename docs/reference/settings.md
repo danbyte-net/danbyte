@@ -750,7 +750,7 @@ Suitable for `journalctl --user -fu danbyte-backend`.
 [Forgot password?](../features/permissions.md#forgot-password-reset-by-email)
 by email. Default: off. Even when on, it is offered only while deployment
 email is enabled, the deployment has a mail server of its own (an SMTP host,
-or a delivering `EMAIL_BACKEND`) and the public base URL is set: the link is
+or a delivering `EMAIL_BACKEND`) and [Danbyte's address](../features/monitoring.md#danbytes-address) is set: the link is
 built from that URL, never from the request's `Host` header.
 
 `PASSWORD_RESET_LINK_TIMEOUT` is how long a reset link works, in seconds

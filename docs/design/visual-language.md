@@ -130,14 +130,47 @@ browser's own widget, ignores the theme, and drifts the moment tokens change.
 | Long / searchable option list, and any field whose options are rows of another table (site, location, VRF, role, tenant, interface) | `FormCombobox` / `Combobox`; `FormStatusSelect` for a status | `FormSelect` or `<select>` fed with query rows |
 | Searchable picker in a popover | `Popover` + `Command` (see `ui/combobox.tsx`) | a hand-built input + `<button>` list |
 | Free text with common values | `FormText` with `suggestions` (or `SuggestInput` directly) | `<datalist>`, or a `<select>` that locks out other values |
+| A day, a time of day, a moment | `FormDate`, `FormTime`, `FormDateTime`; `FormFromTo` for a start and an end (see **Dates and times** below) | `<input type="date">`, `"time"` or `"datetime-local"` - a test fails on one |
 | Object reference | `ObjectPicker` or an existing domain picker preset (`onPickMany` when a list collects several at once) | a bespoke fetch + list |
 | A long read-only text: a rendered config, JSON, a log, a diff | `FileViewer` (`components/file-viewer/`): read-only CodeMirror on the semantic tokens, line numbers, search (`hotkey` for ++slash++), wrap, copy, download, syntax colours on the `--syntax-*` tokens (`language`: `json`, `xml`, `yaml`, `ini`, `netconf`, `log`, `text`; the default `config`, or `auto`, picks from the file name then the first lines), outline and folding for config and JSON, a diff view (unified or side by side), resizable with the height kept per user (`storageKey`), full screen | a `<pre className="max-h-96 overflow-auto">` |
 | PRTG sensor kind | `SensorKindPicker` (button + dialog) or `SensorKindBrowser` (inline) from `components/prtg/sensor-kind-picker.tsx`: search, category rail, sortable columns, Standard kinds pinned | a `FormSelect` of kinds, or another kind list |
 
+**Dates and times.** The browser's own fields follow the browser's language,
+not the person's *Date & time* settings, so Danbyte has three of its own, made
+from the same parts (`ui/picker-field.tsx`):
+
+| For | In a form | On its own | Value |
+| --- | --- | --- | --- |
+| A day: a due date, an expiry | `FormDate` | `DatePicker` | `YYYY-MM-DD` |
+| A time of day, on any day: working hours, a daily window | `FormTime` | `TimePicker` | 24-hour `HH:MM` |
+| A moment: when a change starts, when a silence ends | `FormDateTime` | `DateTimePicker` | ISO, in UTC |
+| A start and an end of any of these | `FormFromTo kind="…"` | `FromTo kind="…"` | two of the above |
+
+![The date and time picker, light on a 24-hour clock and dark on a 12-hour one in another time zone](../assets/design/pickers.webp)
+
+They take the same props: `value` and `onChange` ("" for none), `min`, `max`,
+`step` (minutes to pick from, 5; any minute can be typed), `clearable`,
+`disabled`, `error`. They read and write the person's date format, clock and
+time zone (`lib/date-input.ts`), and name the zone under the box when it is not
+the browser's. Weeks start on Monday, as in the calendar. A time of day has no
+zone; say whose it is beside it.
+
+Typing works as well as picking: `23:00`, `2300`, `11pm`, `tomorrow 22:00`, a
+pasted ISO moment. Text that can't be read stays in the box with a message
+under it and holds the form; nothing is guessed or moved. A time the clocks
+skip in spring is refused, and one they say twice in autumn offers both. Up and
+Down step the part the caret is in, Alt+Down opens the popover, Escape closes
+it and leaves the dialog open.
+
+In a pair, picking the start moves the end along by the same length
+(`keepLength`, on for days and moments) and an end before the start is said at
+once; `overnight` allows 22:00 to 06:00. A filter over a period passes
+`keepLength={false}`.
+
 **Labels name their control.** `Field` (and every `Form*` built on it) gives
 its `<label>` an id and hands it to the control through context: `Input`,
 `Textarea`, `SelectTrigger`, `Combobox`, `MultiCombobox`, `Checkbox`,
-`Switch`, `DatePicker`, `TimePicker`, `IdMultiSelect` and `TagMultiSelect`
+`Switch`, `DatePicker`, `TimePicker`, `DateTimePicker`, `IdMultiSelect` and `TagMultiSelect`
 take the id, `aria-labelledby`, `aria-describedby` for the hint and error,
 and `aria-invalid` on an error. A child of `<Field>` built from these needs no
 wiring. A field that sits in a page header beside the other filters (a

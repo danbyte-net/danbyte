@@ -185,7 +185,7 @@ class InstantSpacingTests(Base):
         with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=90)):
             notify.run_due_status_change_digests()
         self.assertEqual(len(mail.outbox), 2)
-        self.assertIn("2 monitoring status change(s)", mail.outbox[1].subject)
+        self.assertIn("2 status changes", mail.outbox[1].subject)
         with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=200)):
             notify.run_due_status_change_digests()
         self.assertEqual(len(mail.outbox), 2)
@@ -198,4 +198,4 @@ class InstantSpacingTests(Base):
         later = now + timedelta(seconds=70)
         notify.dispatch_status_changes([self._tr("down", at=later)], later)
         self.assertEqual(len(mail.outbox), 2)
-        self.assertIn("2 monitoring status change(s)", mail.outbox[1].subject)
+        self.assertIn("2 status changes", mail.outbox[1].subject)

@@ -45,6 +45,7 @@ import {
   monthCells,
 } from "@/components/planning/calendar-month"
 import { CalendarTimeGrid } from "@/components/planning/calendar-timegrid"
+import { ChangePanel } from "@/components/planning/change-panel"
 import { AddTaskButton } from "@/components/planning/add-task"
 import { usePageTitle } from "@/lib/page-title"
 
@@ -56,7 +57,15 @@ export const Route = createFileRoute("/planning/calendar")({
   // linked and reloaded: ?view=week&day=2026-08-17&board=…
   validateSearch: (
     s: Record<string, unknown>
-  ): { month?: string; day?: string; view?: CalView; board?: string } => ({
+  ): {
+    month?: string
+    day?: string
+    view?: CalView
+    board?: string
+    set?: string
+  } => ({
+    // The change set whose panel is open, linked from a mail.
+    ...(typeof s.set === "string" ? { set: s.set } : {}),
     ...(typeof s.month === "string" ? { month: s.month } : {}),
     ...(typeof s.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.day)
       ? { day: s.day }
@@ -101,6 +110,7 @@ function CalendarPage() {
     day: dayParam,
     view = "month",
     board,
+    set: opened,
   } = Route.useSearch()
   const navigate = Route.useNavigate()
   const { today, settings, formatDate } = useDateFormat()
@@ -156,6 +166,7 @@ function CalendarPage() {
     queryKey: ["planning-boards"],
     queryFn: () =>
       api<Paginated<PlanningBoard>>("/api/planning/boards/?page_size=100"),
+    enabled: canDo("board", "view"),
   })
 
   const dataQ = useQuery({
@@ -298,27 +309,29 @@ function CalendarPage() {
               )}
             </span>
           )}
-          <Select
-            value={board ?? ALL_BOARDS}
-            onValueChange={(v) =>
-              setSearch({ board: v === ALL_BOARDS ? undefined : v })
-            }
-          >
-            <SelectTrigger
-              aria-label="Board"
-              className="h-8 w-44 text-xs max-sm:h-11 max-sm:min-w-0 max-sm:flex-1"
+          {canDo("board", "view") && (
+            <Select
+              value={board ?? ALL_BOARDS}
+              onValueChange={(v) =>
+                setSearch({ board: v === ALL_BOARDS ? undefined : v })
+              }
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_BOARDS}>All boards</SelectItem>
-              {boards.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                aria-label="Board"
+                className="h-8 w-44 text-xs max-sm:h-11 max-sm:min-w-0 max-sm:flex-1"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_BOARDS}>All boards</SelectItem>
+                {boards.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {/* A new task lands on the day in view and the board filtered to. */}
           <AddTaskButton
             defaultBoard={board ?? null}
@@ -423,6 +436,10 @@ function CalendarPage() {
           />
         )}
       </div>
+      <ChangePanel
+        event={dataQ.data?.change_sets?.find((e) => e.id === opened)}
+        onClose={() => setSearch({ set: undefined })}
+      />
     </div>
   )
 }

@@ -19,7 +19,7 @@ import { useDateFormat } from "@/lib/datetime"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Field, FormCheckbox, FormSelect } from "@/components/forms"
+import { Field, FormCheckbox, FormFromTo, FormSelect } from "@/components/forms"
 import { QueryError } from "@/components/query-error"
 import { Loading } from "@/components/loading"
 import { Markdown } from "@/components/markdown"
@@ -502,22 +502,16 @@ docker compose -f docker-compose.prod.yml up -d`}
                         className="h-8 text-xs"
                       />
                     </Field>
-                    <Field label="From">
-                      <Input
-                        type="time"
-                        value={winStart}
-                        onChange={(e) => setWinStart(e.target.value)}
-                        className="h-8 text-xs"
-                      />
-                    </Field>
-                    <Field label="To">
-                      <Input
-                        type="time"
-                        value={winEnd}
-                        onChange={(e) => setWinEnd(e.target.value)}
-                        className="h-8 text-xs"
-                      />
-                    </Field>
+                    <FormFromTo
+                      kind="time"
+                      overnight
+                      from={winStart}
+                      to={winEnd}
+                      onChange={(from, to) => {
+                        setWinStart(from)
+                        setWinEnd(to)
+                      }}
+                    />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     Window is your server’s local time. Blank days/times =

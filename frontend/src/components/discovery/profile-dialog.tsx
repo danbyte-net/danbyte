@@ -20,9 +20,10 @@ import { useMe } from "@/lib/use-me"
 import {
   Field,
   FormCheckbox,
-  FormFooter,
-  FormRow,
   FormCombobox,
+  FormFooter,
+  FormFromTo,
+  FormRow,
   FormSelect,
   FormText,
   FormTextarea,
@@ -45,7 +46,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { TimePicker } from "@/components/ui/time-picker"
 import { DevicePicker } from "@/components/device-picker"
 import { VMPicker } from "@/components/vm-picker"
 import { PrefixPicker } from "@/components/prefix-picker"
@@ -300,8 +300,8 @@ export function ProfileDialog({
   /** Global waits for this confirm before it is ticked. */
   const [confirmGlobal, setConfirmGlobal] = useState(false)
   const [interval, setInterval] = useState("24")
-  const [windowStart, setWindowStart] = useState<string | null>(null)
-  const [windowEnd, setWindowEnd] = useState<string | null>(null)
+  const [windowStart, setWindowStart] = useState("")
+  const [windowEnd, setWindowEnd] = useState("")
   const [concurrency, setConcurrency] = useState("4")
   const [timeout, setTimeoutSecs] = useState("60")
   const [authorisation, setAuthorisation] = useState("")
@@ -350,8 +350,8 @@ export function ProfileDialog({
     setScope(initialScope(profile))
     setScopeGlobal(profile?.scope_global ?? false)
     setInterval(String(profile?.interval_hours ?? 24))
-    setWindowStart(profile?.window_start?.slice(0, 5) ?? null)
-    setWindowEnd(profile?.window_end?.slice(0, 5) ?? null)
+    setWindowStart(profile?.window_start?.slice(0, 5) ?? "")
+    setWindowEnd(profile?.window_end?.slice(0, 5) ?? "")
     setConcurrency(String(profile?.max_concurrency ?? 4))
     setTimeoutSecs(String(profile?.timeout_seconds ?? 60))
     setAuthorisation(profile?.authorisation ?? "")
@@ -420,8 +420,8 @@ export function ProfileDialog({
         description,
         enabled,
         interval_hours: Number(interval),
-        window_start: windowStart,
-        window_end: windowEnd,
+        window_start: windowStart || null,
+        window_end: windowEnd || null,
         max_concurrency: Number(concurrency),
         runs_on: runsOn,
         follow_neighbours: follow,
@@ -687,16 +687,21 @@ export function ProfileDialog({
               info="Hours between scheduled runs. 0 runs only when someone presses Run now."
               error={fieldErrors.interval_hours}
             />
-            <Field
-              label="Window from"
-              error={fieldErrors.window_start}
-              info="Runs start only inside this daily window, server time. Leave both empty for any time."
-            >
-              <TimePicker value={windowStart} onChange={setWindowStart} />
-            </Field>
-            <Field label="Window to" error={fieldErrors.window_end}>
-              <TimePicker value={windowEnd} onChange={setWindowEnd} />
-            </Field>
+            <FormFromTo
+              kind="time"
+              overnight
+              fromLabel="Window from"
+              toLabel="Window to"
+              from={windowStart}
+              to={windowEnd}
+              onChange={(from, to) => {
+                setWindowStart(from)
+                setWindowEnd(to)
+              }}
+              fromError={fieldErrors.window_start}
+              toError={fieldErrors.window_end}
+              fromInfo="Runs start only inside this daily window, server time. Leave both empty for any time."
+            />
           </FormRow>
           {scan && (
             <FormRow>

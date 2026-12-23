@@ -445,7 +445,8 @@ export const sections: NavSection[] = [
             title: "Calendar",
             url: "/planning/calendar",
             icon: CalendarDays,
-            objectType: "task",
+            // Also the changes at the sites one looks after.
+            anyOf: ["task", "changeset", "plannedchange"],
           },
           {
             title: "Maintenance",

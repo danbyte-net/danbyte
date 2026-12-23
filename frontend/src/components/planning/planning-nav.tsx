@@ -18,14 +18,14 @@ const TO: Record<PlanningView, string> = {
 export function PlanningNav({ value }: { value: PlanningView }) {
   const nav = useNavigate()
   const { canDo } = useMe()
-  // Boards and the calendar are task views: a site role without tasks has
-  // only the Planned list.
+  // Boards are a task view. The calendar has more than tasks on it: a site
+  // role without them finds the changes at its sites there.
   const items = [
     { value: "planned" as const, label: "Planned" },
     ...(canDo("board", "view")
       ? [{ value: "boards" as const, label: "Boards" }]
       : []),
-    ...(canDo("task", "view")
+    ...(["task", "changeset", "plannedchange"].some((t) => canDo(t, "view"))
       ? [{ value: "calendar" as const, label: "Calendar" }]
       : []),
     ...(canDo("changeset", "view")

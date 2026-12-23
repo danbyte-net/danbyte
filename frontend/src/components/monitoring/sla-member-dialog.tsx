@@ -14,8 +14,8 @@ import type {
 import { apiErrorToast } from "@/lib/api-toast"
 import { SLA_MEMBERS_PER_CALL } from "@/lib/bulk-batches"
 import {
-  Field,
   FormCombobox,
+  FormFromTo,
   FormSelect,
   FormText,
   FormTextarea,
@@ -36,7 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import { fromNow } from "@/lib/date-input"
 import { selectorFieldsSet, selectorShrinks } from "./sla-members"
 
 /** A member kind: an object, or a role or type the group's selector joins. */
@@ -361,13 +361,6 @@ export function SlaMemberDialog({
   )
 }
 
-function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16)
-}
-
 /** Excuse a stretch of time - for the whole agreement or one member - with
  * a reason. Refused once the period it touches is frozen. */
 export function SlaExclusionDialog({
@@ -384,9 +377,8 @@ export function SlaExclusionDialog({
   onSaved: () => void
 }) {
   const { fieldErrors, handleApiError, reset } = useFieldErrors()
-  const now = new Date().toISOString()
-  const [start, setStart] = useState(toLocalInput(now))
-  const [end, setEnd] = useState(toLocalInput(now))
+  const [start, setStart] = useState(() => fromNow(-60))
+  const [end, setEnd] = useState(() => fromNow(0))
   const [member, setMember] = useState<string | null>(null)
   const [reason, setReason] = useState("")
   const save = useMutation({
@@ -397,8 +389,8 @@ export function SlaExclusionDialog({
         body: JSON.stringify({
           agreement: agreementId,
           member,
-          starts_at: new Date(start).toISOString(),
-          ends_at: new Date(end).toISOString(),
+          starts_at: start,
+          ends_at: end,
           reason: reason.trim(),
         }),
       })
@@ -428,20 +420,18 @@ export function SlaExclusionDialog({
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="From" required error={fieldErrors.starts_at}>
-              <Input
-                type="datetime-local"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            </Field>
-            <Field label="To" required error={fieldErrors.ends_at}>
-              <Input
-                type="datetime-local"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            </Field>
+            <FormFromTo
+              kind="datetime"
+              from={start}
+              to={end}
+              onChange={(from, to) => {
+                setStart(from)
+                setEnd(to)
+              }}
+              required
+              fromError={fieldErrors.starts_at}
+              toError={fieldErrors.ends_at}
+            />
           </div>
           <FormCombobox
             label="Member"

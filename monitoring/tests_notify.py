@@ -150,7 +150,7 @@ class StatusChangeBatchedTests(Base):
         sent = notify.run_due_status_change_digests()
         self.assertEqual(sent, 1)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("status change", mail.outbox[0].subject.lower())
+        self.assertEqual("Down: 127.0.0.1, ping", mail.outbox[0].subject)
         ch.refresh_from_db()
         self.assertIsNotNone(ch.status_change_last_run)
         # Second run inside the interval → nothing (last_run gates it).

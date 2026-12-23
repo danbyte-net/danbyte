@@ -40,6 +40,7 @@ from django.utils.http import base36_to_int, urlsafe_base64_decode, urlsafe_base
 from django.views.decorators.http import require_POST
 
 from audit.context import by_the_owner, cause
+from core.public_url import public_url
 
 from . import login_api
 from .login_api import (
@@ -95,14 +96,9 @@ def reset_available() -> bool:
     from core.models import DeploymentSettings
 
     dep = DeploymentSettings.load()
-    if not dep.email_enabled or not _public_base(dep):
+    if not dep.email_enabled or not public_url():
         return False
     return login_api.deployment_relay_configured()
-
-
-def _public_base(dep) -> str:
-    base = (dep.public_base_url or "").strip().rstrip("/")
-    return base if base.startswith(("https://", "http://")) else ""
 
 
 # ─── sessions + audit ────────────────────────────────────────────────────────
@@ -298,6 +294,20 @@ def build_reset_url(user, base: str) -> str:
     return f"{base}/reset-password?uid={uid}&token={token}"
 
 
+def reset_mail(username: str, url: str, name: str) -> tuple[str, str]:
+    """``(subject, text)``. Plain text on purpose: the link is there to read."""
+    minutes = max(1, settings.PASSWORD_RESET_LINK_TIMEOUT // 60)
+    return f"Reset your {name} password", (
+        f"Someone asked to reset the password of the {name} account "
+        f"{username}.\n\n"
+        f"Choose a new password here:\n{url}\n\n"
+        f"The link works once and expires in {minutes} minutes. Signing in "
+        f"also cancels it.\n\n"
+        f"If you didn't ask for this, ignore this email. Your password stays "
+        f"as it is.\n"
+    )
+
+
 def send_reset_job(identifier: str) -> int:
     """RQ job: mail a reset link to each local, active account the identifier
     names. Silent for anything else. Returns how many mails went out."""
@@ -307,29 +317,18 @@ def send_reset_job(identifier: str) -> int:
     from core.models import DeploymentSettings
 
     dep = DeploymentSettings.load()
-    base = _public_base(dep)
+    base = public_url()
     name = dep.deployment_name or "Danbyte"
-    minutes = max(1, settings.PASSWORD_RESET_LINK_TIMEOUT // 60)
     sent = 0
     for user in _reset_accounts(identifier):
         if not cache.add(f"pwreset-mail:{user.pk}", 1, RESET_MAIL_COOLDOWN):
             continue
-        text = (
-            f"Someone asked to reset the password of the {name} account "
-            f"{user.get_username()}.\n\n"
-            f"Choose a new password here:\n{build_reset_url(user, base)}\n\n"
-            f"The link works once and expires in {minutes} minutes. Signing in "
-            f"also cancels it.\n\n"
-            f"If you didn't ask for this, ignore this email. Your password stays "
-            f"as it is.\n"
-        )
+        subject, text = reset_mail(user.get_username(), build_reset_url(user, base), name)
         profile = getattr(user, "profile", None)
         tenant = login_api.mail_tenant_for(
             user, profile.current_tenant_id if profile else None
         )
-        if ek.send_text_email(
-            f"Reset your {name} password", [user.email], text_body=text, tenant=tenant
-        ):
+        if ek.send_text_email(subject, [user.email], text_body=text, tenant=tenant):
             sent += 1
     return sent
 

@@ -291,9 +291,9 @@ export function DateCell({
       {onTime && value && (
         <TimePicker
           value={time ?? null}
-          onChange={onTime}
+          onChange={(v) => onTime(v || null)}
           placeholder="+ time"
-          className="h-7 shrink-0 border-0 bg-transparent px-1.5 text-[12px] shadow-none hover:bg-accent"
+          className="h-7 w-24 shrink-0 border-0 bg-transparent px-1.5 text-[12px] shadow-none hover:bg-accent"
         />
       )}
     </span>

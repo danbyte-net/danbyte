@@ -7,6 +7,7 @@ import { ChevronRight, Download } from "lucide-react"
 import { apiAll } from "@/lib/api-all"
 import type { ChangeAction, ChangeLogEntry, FieldChange } from "@/lib/api"
 import { downloadBlob, toCsv } from "@/lib/table-export"
+import { DIFF_NEW, DIFF_OLD } from "@/components/diff-value"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTable, SortHeader } from "@/components/data-table"
@@ -209,7 +210,7 @@ function ChangesCell({ e }: { e: ChangeLogEntry }) {
                 <td className="py-0.5 pr-4 align-top font-mono text-muted-foreground">
                   {f}
                 </td>
-                <td className="py-0.5 pr-2 align-top font-mono text-red-600 line-through dark:text-red-400">
+                <td className={`py-0.5 pr-2 align-top font-mono ${DIFF_OLD}`}>
                   <FieldVal
                     value={c.old}
                     label={c.old_label}
@@ -219,7 +220,7 @@ function ChangesCell({ e }: { e: ChangeLogEntry }) {
                 <td className="py-0.5 pr-2 align-top text-muted-foreground">
                   →
                 </td>
-                <td className="py-0.5 align-top font-mono text-emerald-600 dark:text-emerald-400">
+                <td className={`py-0.5 align-top font-mono ${DIFF_NEW}`}>
                   <FieldVal
                     value={c.new}
                     label={c.new_label}

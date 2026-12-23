@@ -16,7 +16,6 @@ password is write-only, Fernet-encrypted, exposed as ``smtp_password_set``.
 """
 from __future__ import annotations
 
-from django.core import mail
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import serializers
@@ -27,7 +26,9 @@ from rest_framework.response import Response
 from auth_api.permissions import can_manage_admin
 
 from .effective_settings import effective_email, effective_separation
+from .email import send_test_mail
 from .models import SiteSettings
+from .public_url import public_url
 from .stored_secret import require_smtp_password
 
 
@@ -130,6 +131,7 @@ def _parent_defaults(tenant) -> dict:
         "smtp_security": eff.smtp_security,
         "smtp_username": eff.smtp_username,
         "email_from": eff.email_from,
+        "links_to": public_url(),
     }
 
 
@@ -210,13 +212,8 @@ def site_test_email(request, site_id):
         return Response({"ok": False, "error": "No recipient address."}, status=400)
     try:
         conn = build_email_connection(eff)
-        mail.EmailMessage(
-            subject="[Danbyte] Test email",
-            body=f"This is a test from the email settings of site {site.name}.",
-            from_email=eff.email_from or None,
-            to=[to],
-            connection=conn,
-        ).send(fail_silently=False)
+        send_test_mail(
+            conn, eff.email_from, to, f"the email settings of site {site.name}")
     except Exception as exc:  # noqa: BLE001 - surface the SMTP error to the admin
         from core.email import describe_smtp_error, smtp_error_text
 

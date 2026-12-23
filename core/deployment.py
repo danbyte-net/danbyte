@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 
-from django.core import mail
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiResponse,
@@ -23,7 +22,9 @@ from rest_framework.response import Response
 
 from auth_api.permissions import can_manage_deployment
 
+from .email import send_test_mail
 from .models import DeploymentSettings
+from .public_url import public_url
 from .stored_secret import require_again, require_smtp_password
 
 
@@ -113,6 +114,11 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
     favicon_url = serializers.SerializerMethodField()
     # Same shape for the login-page logo.
     login_logo_url = serializers.SerializerMethodField()
+    # Where links in messages lead now; "" = they go out without links.
+    links_to = serializers.SerializerMethodField()
+    # The address the asking administrator's browser uses, to confirm with one
+    # press; "" once one is set or when it can't be trusted (core.public_url).
+    address_proposed = serializers.SerializerMethodField()
 
     class Meta:
         model = DeploymentSettings
@@ -127,6 +133,8 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "smtp_password_set",
             "email_from",
             "public_base_url",
+            "links_to",
+            "address_proposed",
             "webhook_timeout",
             "outbound_proxy",
             "deployment_name",
@@ -199,7 +207,28 @@ class DeploymentSettingsSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["updated_at", "config_drift_last_run", "favicon_url",
+                        "links_to", "address_proposed",
                         "login_logo_url", "upgrade_notes_done"]
+
+    def get_links_to(self, obj) -> str:
+        return public_url()
+
+    def get_address_proposed(self, obj) -> str:
+        from .public_url import proposed
+
+        return proposed(self.context.get("request"))
+
+    def validate_public_base_url(self, value):
+        """Refuse what no link can be put on. The page sends the whole form
+        back, so one stored before this rule stays until somebody edits it."""
+        from .public_url import clean
+
+        if self.instance is not None and value == self.instance.public_base_url:
+            return value
+        try:
+            return clean(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from None
 
     # Same-origin paths: an absolute URL built from the request loses a
     # non-443 port behind nginx (#557).
@@ -1446,13 +1475,7 @@ def deployment_test_email(request):
         return Response({"ok": False, "error": "No recipient address."}, status=400)
     try:
         conn = build_email_connection(settings_obj)
-        mail.EmailMessage(
-            subject="[Danbyte] Test email",
-            body="This is a test from Danbyte's Email & Delivery settings.",
-            from_email=settings_obj.email_from or None,
-            to=[to],
-            connection=conn,
-        ).send(fail_silently=False)
+        send_test_mail(conn, settings_obj.email_from, to, "Danbyte's email settings")
     except Exception as exc:  # noqa: BLE001 - surface the SMTP error to the admin
         from core.email import describe_smtp_error, smtp_error_text
 
@@ -1460,7 +1483,7 @@ def deployment_test_email(request):
             {"ok": False, "detail": describe_smtp_error(exc), "error": smtp_error_text(exc)},
             status=502,
         )
-    return Response({"ok": True, "to": to})
+    return Response({"ok": True, "to": to, "links": bool(public_url())})
 
 
 @extend_schema(
@@ -1475,9 +1498,10 @@ def email_templates(request):
     """The templates a user can send a sample of, for the preview UI."""
     if not _require_manage(request):
         return Response({"detail": "users.manage required."}, status=403)
-    from core.email_samples import TEMPLATES
+    from core.email_samples import SAMPLES
 
-    return Response({"templates": [{"key": k, "label": lbl} for k, lbl in TEMPLATES]})
+    return Response({"templates": [
+        {"key": s.key, "label": s.label, "group": s.group} for s in SAMPLES]})
 
 
 @extend_schema(

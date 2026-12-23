@@ -104,6 +104,9 @@ and other services are untouched. The default is **8**. On installs where the
 worker unit isn't managed by systemd, the value is saved but must be applied by
 hand.
 
+How many your server can take, and what one worker needs, is under
+[Installation → Background workers](../getting-started/installation.md#background-workers).
+
 ### Which work goes where
 
 | Queue | What it carries |

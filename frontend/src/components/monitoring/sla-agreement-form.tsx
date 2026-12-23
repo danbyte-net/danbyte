@@ -31,7 +31,7 @@ import {
 } from "@/components/forms"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { TimePicker } from "@/components/ui/time-picker"
+import { FromTo } from "@/components/ui/from-to"
 import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
@@ -487,18 +487,15 @@ export function SlaAgreementForm({
                       />
                       {label}
                     </label>
-                    <TimePicker
-                      className="h-8 w-28"
-                      value={hours[d].from}
+                    <FromTo
+                      kind="time"
+                      label={label}
+                      from={hours[d].from}
+                      to={hours[d].to}
                       disabled={!hours[d].on}
-                      onChange={(v) => v && setDay(d, { from: v })}
-                    />
-                    <span className="text-muted-foreground">to</span>
-                    <TimePicker
-                      className="h-8 w-28"
-                      value={hours[d].to}
-                      disabled={!hours[d].on}
-                      onChange={(v) => v && setDay(d, { to: v })}
+                      onChange={(from, to) => setDay(d, { from, to })}
+                      clearable={false}
+                      pickerClassName="h-8 w-28"
                     />
                   </div>
                 ))}

@@ -492,8 +492,11 @@ re-enables an account. Enable the account before sending an invite or reset
 link; one isn't sent to a disabled account.
 
 !!! note
-    Inviting requires an email address on the account and working email settings
-    for your deployment. People who sign in through your company directory don't
+    Inviting requires an email address on the account, working email settings
+    for your deployment, and [Danbyte's address](monitoring.md#danbytes-address)
+    for the link. Without that address the link uses the one your browser is at,
+    if `ALLOWED_HOSTS` names it; otherwise the invite is refused and no account is
+    made. People who sign in through your company directory don't
     need a Danbyte password at all.
 
 Invite and reset links, and emailed sign-in codes, go through a tenant's own
@@ -566,7 +569,8 @@ Off by default. An administrator turns it on with `PASSWORD_RESET_ENABLED`
 (see [Settings](../reference/settings.md#password-reset-password_reset_enabled)).
 **Forgot password?** then shows on the sign-in page, as long as deployment
 email is enabled with a mail server of its own (**Settings → Email**) and the
-**Public base URL** is set (**Settings → Security → Outbound delivery**).
+[address of Danbyte](monitoring.md#danbytes-address) is set (**Settings →
+Email**).
 
 - Enter your username or email address. The answer is always the same,
   whether or not the account exists, and the mail goes out in the background.

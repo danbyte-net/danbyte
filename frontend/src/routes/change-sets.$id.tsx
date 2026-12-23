@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import type { ComponentType } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Eye, Pencil, Undo2, X } from "lucide-react"
@@ -25,6 +26,7 @@ import { proposerText } from "@/components/write-mode"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
+import { DIFF_NEW, DIFF_OLD } from "@/components/diff-value"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -117,6 +119,27 @@ const isProblem = (c: ChangeSetChange) =>
   !!c.status && c.status !== "ok" && c.status !== "kept"
 
 type Show = "all" | "kept" | ChangeSetChange["kind"] | "problems"
+
+interface ToolProps {
+  label: string
+  icon?: ComponentType<{ className?: string }>
+  primary?: boolean
+  disabled?: boolean
+  onClick: () => void
+}
+
+function Tool({ label, icon: Icon, primary, disabled, onClick }: ToolProps) {
+  return (
+    <Button
+      variant={primary ? "default" : "outline"}
+      size="sm"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {Icon && <Icon className="h-3.5 w-3.5" />} {label}
+    </Button>
+  )
+}
 
 function ChangeSetPage() {
   const { id } = Route.useParams()
@@ -343,7 +366,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   const { canDo } = useMe()
   const search = Route.useSearch()
   // Somebody decides on the whole of it, or it says more than its name.
-  const overview = data.approval.business || hasPlan(set)
+  const overview =
+    data.approval.required || data.approval.business || hasPlan(set)
   const [tab, setTab] = useUrlTab<"overview" | "changes" | "steps" | "history">(
     overview && !search.change ? "overview" : "changes",
     "tab",
@@ -554,6 +578,19 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
     if (show === "problems" && !problems.length) setShow("all")
   }, [show, problems.length])
 
+  // Asked to decide, somebody needs two buttons; the rest is under More. Not
+  // while it has to be reviewed again, or for who works on it themselves.
+  const deciding =
+    set.state !== "open" &&
+    open &&
+    waits &&
+    !approval.worked &&
+    !!review &&
+    !review.stale &&
+    ((approves && !approval.blocked) || (decides && !approval.business_blocked))
+  // Taking a change out would make an approver one who worked on it.
+  const mayTake = open && may && !deciding
+
   const columns = useMemo<SimpleColumn<ChangeSetChange>[]>(
     () => [
       {
@@ -602,7 +639,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
             },
           ]
         : []),
-      ...(open && may
+      ...(mayTake
         ? [
             {
               id: "remove",
@@ -629,7 +666,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
           ]
         : []),
     ],
-    [review, open, may, here, live, set.origin, set.redo, settling]
+    [review, open, mayTake, here, live, set.origin, set.redo, settling]
   )
 
   const items: { value: Show; label: string; count: number }[] = [
@@ -655,6 +692,48 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
   // "All" and one kind say the same thing twice.
   const filters = items.filter((i) => i.value === "all" || i.count > 0)
 
+  const look = (on: boolean) => {
+    lookAt(on ? { id: set.id, name: set.name } : null)
+    fresh()
+  }
+  const canLook = open && !here && total > 0 && !!review
+  const tools: ToolProps[] = [
+    ...(open && may && !here && !set.origin
+      ? [{ label: "Work in this set", onClick: () => work(set) }]
+      : []),
+    // Beside what changes, where there is an overview.
+    ...(canLook && !overview
+      ? [
+          {
+            label: looking ? "Back to live" : "Preview",
+            icon: Eye,
+            onClick: () => look(!looking),
+          },
+        ]
+      : []),
+    ...(open && may && total > 0
+      ? [
+          {
+            label:
+              reviewing.isPending || (going && !going.approves)
+                ? progress("Reviewing…")
+                : review
+                  ? "Review again"
+                  : "Review",
+            primary: !review || review.stale,
+            disabled: reviewing.isPending || !!going,
+            onClick: () => reviewing.mutate(),
+          },
+        ]
+      : []),
+    ...(!live && may && (!set.origin || approval.business)
+      ? [{ label: "Edit", icon: Pencil, onClick: () => setEditing(true) }]
+      : []),
+    ...(open && may
+      ? [{ label: "Close", onClick: () => setAsking("close") }]
+      : []),
+  ]
+
   return (
     <DetailShell
       backTo="/change-sets"
@@ -663,38 +742,7 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       actions={
         <>
           <UndoButton set={set} hidden={data.hidden > 0} />
-          {open && may && !here && !set.origin && (
-            <Button variant="outline" size="sm" onClick={() => work(set)}>
-              Work in this set
-            </Button>
-          )}
-          {open && !here && total > 0 && !!review && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                lookAt(looking ? null : { id: set.id, name: set.name })
-                fresh()
-              }}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {looking ? "Back to live" : "Preview"}
-            </Button>
-          )}
-          {open && may && total > 0 && (
-            <Button
-              variant={review && !review.stale ? "outline" : "default"}
-              size="sm"
-              disabled={reviewing.isPending || !!going}
-              onClick={() => reviewing.mutate()}
-            >
-              {reviewing.isPending || (going && !going.approves)
-                ? progress("Reviewing…")
-                : review
-                  ? "Review again"
-                  : "Review"}
-            </Button>
-          )}
+          {!deciding && tools.map((t) => <Tool key={t.label} {...t} />)}
           {set.state === "open" && may && waits && review?.ok && (
             <Button
               size="sm"
@@ -759,24 +807,6 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               onClick={() => setAsking(approval.outside ? "outside" : "merge")}
             />
           )}
-          {!live && may && (!set.origin || approval.business) && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditing(true)}
-            >
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </Button>
-          )}
-          {open && may && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setAsking("close")}
-            >
-              Close
-            </Button>
-          )}
           {set.state === "closed" && may && (
             <Button
               variant="outline"
@@ -791,6 +821,16 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       }
       more={
         <>
+          {deciding &&
+            tools.map((t) => (
+              <DropdownMenuItem
+                key={t.label}
+                disabled={t.disabled}
+                onSelect={t.onClick}
+              >
+                {t.label}
+              </DropdownMenuItem>
+            ))}
           {open && merges && review?.ok && mayPast && (
             <DropdownMenuItem onSelect={() => setAsking("past-rule")}>
               {waits
@@ -887,7 +927,12 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
       {overview && (
         <DetailTab value="overview">
           <LastWord set={set} event={events.at(0)} />
-          <ChangeSetOverview set={set} data={data} />
+          <ChangeSetOverview
+            set={set}
+            data={data}
+            looking={looking}
+            onLook={canLook ? look : undefined}
+          />
         </DetailTab>
       )}
       <DetailTab value="changes">
@@ -944,9 +989,8 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
               renderExpanded={(c) => (
                 <ChangeDetail
                   c={c}
-                  merged={live}
                   settle={
-                    open && may
+                    mayTake
                       ? (field, keep) =>
                           settling.mutate({ change: c.id, field, keep })
                       : undefined
@@ -1100,12 +1144,10 @@ function Body({ set, data }: { set: ChangeSet; data: ChangeSetChanges }) {
  * from. */
 function ChangeDetail({
   c,
-  merged,
   settle,
   pending,
 }: {
   c: ChangeSetChange
-  merged: boolean
   settle?: Settle
   pending: boolean
 }) {
@@ -1117,8 +1159,12 @@ function ChangeDetail({
     )
   const conflict = new Map(c.conflicts.map((x) => [x.field, x]))
   const isNew = isBorn(c)
-  const value = (v: string) =>
-    v || <span className="text-muted-foreground">Empty</span>
+  const value = (v: string, className: string) =>
+    v ? (
+      <span className={className}>{v}</span>
+    ) : (
+      <span className="text-muted-foreground">Empty</span>
+    )
   const columns: SimpleColumn<PlanningChangeLine>[] = [
     { id: "field", header: "Field", cell: (d) => d.label },
     ...(isNew
@@ -1126,12 +1172,12 @@ function ChangeDetail({
       : [
           {
             id: "live",
-            header: merged ? "Before" : "Live",
+            header: "Before",
             cell: (d: PlanningChangeLine) => {
               const x: ChangeSetConflict | undefined = conflict.get(d.field)
               return (
                 <span className="flex items-center gap-2">
-                  {value(x ? x.live : d.from)}
+                  {value(x ? x.live : d.from, DIFF_OLD)}
                   {x && <Badge variant="warning">Was {x.was || "empty"}</Badge>}
                 </span>
               )
@@ -1140,9 +1186,9 @@ function ChangeDetail({
         ]),
     {
       id: "to",
-      header: isNew ? "Value" : merged ? "After" : "In this set",
+      header: "After",
       flex: true,
-      cell: (d) => value(d.to),
+      cell: (d) => value(d.to, DIFF_NEW),
     },
     ...(!isNew && settle
       ? [
