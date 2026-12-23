@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { SettingsCard } from "@/components/settings/settings-card"
-import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 
 // Two-factor authentication: authenticator (TOTP) enrolment for the current
 // user. A confirmed authenticator is asked at every password (local or LDAP)
@@ -25,45 +25,34 @@ export function TwoFactorSection() {
 
   const [setup, setSetup] = useState<TotpSetup | null>(null)
   const [code, setCode] = useState("")
-  // Removing the authenticator asks for the password or a current code.
-  const [removing, setRemoving] = useState(false)
-  const [proof, setProof] = useState("")
 
   const begin = useMutation({
-    mutationFn: () => auth.totpSetup(),
+    mutationFn: () => proven(() => auth.totpSetup()),
     onSuccess: (s) => {
       setSetup(s)
       setCode("")
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   const confirm = useMutation({
-    mutationFn: () => auth.totpConfirm(code.trim()),
+    mutationFn: () => proven(() => auth.totpConfirm(code.trim())),
     onSuccess: async () => {
       toast.success("Authenticator enabled")
       setSetup(null)
       setCode("")
       await qc.invalidateQueries({ queryKey: ["me"] })
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   const disable = useMutation({
-    mutationFn: () => {
-      const v = proof.trim()
-      // Six digits may be a code or a numeric password - the server tries both.
-      return auth.totpDisable(
-        /^\d{6}$/.test(v) ? { code: v, password: proof } : { password: proof }
-      )
-    },
+    mutationFn: () => proven(() => auth.totpDisable()),
     onSuccess: async () => {
       toast.success("Authenticator removed")
-      setRemoving(false)
-      setProof("")
       await qc.invalidateQueries({ queryKey: ["me"] })
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   return (
@@ -87,47 +76,7 @@ export function TwoFactorSection() {
       }
     >
       <div className="rounded-lg border border-border p-4">
-        {confirmed && removing ? (
-          <form
-            className="grid gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault()
-              disable.mutate()
-            }}
-          >
-            <Label htmlFor="totp-remove" className="text-xs whitespace-nowrap">
-              Password or authenticator code
-            </Label>
-            <div className="flex gap-2">
-              <Input
-                id="totp-remove"
-                type="password"
-                autoFocus
-                autoComplete="current-password"
-                value={proof}
-                onChange={(e) => setProof(e.target.value)}
-                className="w-64"
-              />
-              <Button
-                type="submit"
-                variant="destructive"
-                disabled={!proof || disable.isPending}
-              >
-                {disable.isPending ? "Removing…" : "Remove"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setRemoving(false)
-                  setProof("")
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
-        ) : confirmed ? (
+        {confirmed ? (
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm">
               <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -136,9 +85,11 @@ export function TwoFactorSection() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setRemoving(true)}
+              disabled={disable.isPending}
+              onClick={() => disable.mutate()}
             >
-              <ShieldOff className="size-4" /> Remove
+              <ShieldOff className="size-4" />{" "}
+              {disable.isPending ? "Removing…" : "Remove"}
             </Button>
           </div>
         ) : setup ? (

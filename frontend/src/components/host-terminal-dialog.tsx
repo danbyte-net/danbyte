@@ -6,6 +6,7 @@ import { TerminalSquare, TriangleAlert } from "lucide-react"
 import type { ConnectHost } from "@/lib/connect-host"
 import { useLoginChoices, whose } from "@/lib/logins"
 import type { HostKeyQuestion as Question } from "@/lib/logins"
+import { ProofCancelled, askForProof } from "@/lib/prove"
 import { TerminalClient } from "@/lib/terminal-client"
 import { useMe } from "@/lib/use-me"
 import { Loading } from "@/components/loading"
@@ -133,16 +134,18 @@ function TerminalOpener({
 
   // The one being opened, until it is there. Closing the dialog stops it.
   const opening = useRef<TerminalClient | null>(null)
-  useEffect(
-    () => () => {
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
       opening.current?.dispose()
       opening.current = null
-    },
-    []
-  )
+    }
+  }, [])
 
   const connect = useCallback(
-    async (who: string, accept: string) => {
+    async (who: string, accept: string, proved = false): Promise<void> => {
       setPhase("connecting")
       const client = new TerminalClient()
       opening.current?.dispose()
@@ -162,6 +165,19 @@ function TerminalOpener({
       opening.current = null
       if (got.ok) {
         onClose()
+        return
+      }
+      if (got.code === "proof_required" && !proved) {
+        // Once, and then on with what was asked for.
+        try {
+          await askForProof("You can type a login instead.")
+        } catch (err) {
+          if (!alive.current) return
+          setMessage(err instanceof ProofCancelled ? "" : got.message)
+          setPhase(err instanceof ProofCancelled ? "picking" : "error")
+          return
+        }
+        if (alive.current) await connect(who, accept, true)
         return
       }
       setCode(got.code)
@@ -237,7 +253,10 @@ function TerminalOpener({
         options={[
           ...logins.map((l) => ({
             value: l.choice,
-            label: l.name === l.username ? l.name : `${l.name} (${l.username})`,
+            label:
+              !l.username || l.name === l.username
+                ? l.name
+                : `${l.name} (${l.username})`,
             group: whose(l, host),
           })),
           { value: TYPED, label: "Type a login", group: "Not kept" },

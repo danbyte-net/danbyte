@@ -6,7 +6,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { InventoryProfile, InventoryRun, Paginated } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { objCan, useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { Badge } from "@/components/ui/badge"
@@ -118,10 +118,12 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
 
   const run = useMutation({
     mutationFn: (acceptNewHostKeys: boolean) =>
-      api<InventoryRun>(`/api/discovery/profiles/${p.id}/run/`, {
-        method: "POST",
-        body: JSON.stringify({ accept_new_host_keys: acceptNewHostKeys }),
-      }),
+      proven(() =>
+        api<InventoryRun>(`/api/discovery/profiles/${p.id}/run/`, {
+          method: "POST",
+          body: JSON.stringify({ accept_new_host_keys: acceptNewHostKeys }),
+        })
+      ),
     onSuccess: () => {
       toast.success("Run queued")
       setConfirming(false)
@@ -129,7 +131,7 @@ function Body({ profile: p }: { profile: InventoryProfile }) {
       qc.invalidateQueries({ queryKey: ["discovery", "profile", p.id] })
       setTab("runs")
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   return (

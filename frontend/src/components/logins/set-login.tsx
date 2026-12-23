@@ -8,6 +8,7 @@ import type { SharedCredential } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import type { ConnectHost } from "@/lib/connect-host"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { FormCombobox, FormFooter } from "@/components/forms"
 import { Button } from "@/components/ui/button"
@@ -87,10 +88,12 @@ function SetLoginDialog({
   })
   const save = useMutation({
     mutationFn: () =>
-      api<{ changed: number }>(`${URL}${picked}/hosts/`, {
-        method: "POST",
-        body: JSON.stringify({ [FIELD[kind]]: ids }),
-      }),
+      proven(() =>
+        api<{ changed: number }>(`${URL}${picked}/hosts/`, {
+          method: "POST",
+          body: JSON.stringify({ [FIELD[kind]]: ids }),
+        })
+      ),
     onSuccess: ({ changed }) => {
       void qc.invalidateQueries({ queryKey: ["shared-credentials"] })
       void qc.invalidateQueries({ queryKey: ["login-choices"] })
@@ -102,7 +105,7 @@ function SetLoginDialog({
       onClose()
       onDone()
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

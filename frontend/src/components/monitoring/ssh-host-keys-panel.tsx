@@ -7,6 +7,7 @@ import { api, apiStatus } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import type { SSHHostKey } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
 import { OutsideGate } from "@/components/change-sets/outside-set"
@@ -73,6 +74,7 @@ export function SSHHostKeysPanel({
   const qc = useQueryClient()
   const { canDo } = useMe()
   const canManage = canDo("sshhostkey", "add")
+  const canAccept = canDo("sshhostkey", "change")
   const [uploadOpen, setUploadOpen] = useState(false)
 
   const keys = useQuery({
@@ -99,15 +101,17 @@ export function SSHHostKeysPanel({
 
   const accept = useMutation({
     mutationFn: (id: string) =>
-      api(`/api/monitoring/ssh-host-keys/${id}/accept-observed/`, {
-        method: "POST",
-      }),
+      proven(() =>
+        api(`/api/monitoring/ssh-host-keys/${id}/accept-observed/`, {
+          method: "POST",
+        })
+      ),
     onSuccess: () => {
-      toast.success("Accepted as the expected host key")
+      toast.success("Host key accepted")
       qc.invalidateQueries({ queryKey: ["ssh-host-keys", deviceId] })
       qc.invalidateQueries({ queryKey: ["ssh-host-key-alerts", deviceId] })
     },
-    onError: apiErrorToast,
+    onError: toastUnlessCancelled,
   })
 
   const remove = useMutation({
@@ -151,6 +155,25 @@ export function SSHHostKeysPanel({
       ),
     },
     {
+      id: "accepted_for",
+      header: "Accepted for",
+      cell: (k) =>
+        !k.uploaded ? (
+          dash
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <span className="font-mono text-xs">
+              {k.accepted_for.join(", ") || "No address"}
+            </span>
+            {!k.accepted_here && (
+              <Badge variant="warning" className="whitespace-nowrap">
+                Not where it is now
+              </Badge>
+            )}
+          </span>
+        ),
+    },
+    {
       id: "last_seen",
       header: "Last seen",
       cell: (k) => (k.last_seen ? <TimeCell iso={k.last_seen} /> : dash),
@@ -161,7 +184,7 @@ export function SSHHostKeysPanel({
       cell: (k) =>
         canManage ? (
           <div className="flex justify-end gap-1">
-            {k.observed && !k.uploaded && (
+            {canAccept && !k.accepted_here && (k.observed || k.uploaded) && (
               <Button
                 writes="POST /api/monitoring/ssh-host-keys/{}/accept-observed/"
                 size="sm"
@@ -270,13 +293,15 @@ function UploadSSHHostKeyDialog({
 
   const upload = useMutation({
     mutationFn: () =>
-      apiStatus<SSHHostKey>("/api/monitoring/ssh-host-keys/", {
-        method: "POST",
-        body: JSON.stringify({
-          [hostField]: deviceId,
-          public_key_line: line.trim(),
-        }),
-      }),
+      proven(() =>
+        apiStatus<SSHHostKey>("/api/monitoring/ssh-host-keys/", {
+          method: "POST",
+          body: JSON.stringify({
+            [hostField]: deviceId,
+            public_key_line: line.trim(),
+          }),
+        })
+      ),
     onSuccess: ({ status }) => {
       toast.success(
         status === 200
@@ -287,7 +312,7 @@ function UploadSSHHostKeyDialog({
       reset()
       onOpenChange(false)
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   const onFile = (file: File | undefined) => {

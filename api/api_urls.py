@@ -752,7 +752,7 @@ urlpatterns = [
     path("me/logins/", my_logins.MyLogins.as_view(), name="me-logins"),
     path("me/logins/<uuid:pk>/", my_logins.MyLogin.as_view(), name="me-login"),
     path("me/logins/<uuid:pk>/show/", my_logins.ShowMyLogin.as_view(), name="me-login-show"),
-    path("personal-logins/would-lock/", my_logins.WouldLock.as_view(),
+    path("personal-logins/locks/preview/", my_logins.WouldLock.as_view(),
          name="personal-logins-would-lock"),
     path("monitoring/terminal-logins/", my_logins.TerminalLogins.as_view(),
          name="terminal-logins"),

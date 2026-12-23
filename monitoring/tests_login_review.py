@@ -456,7 +456,7 @@ class GrantTests(_Review):
 class DirectoryTests(_Review):
     """Finding 11 and decision 8."""
 
-    URL = "/api/personal-logins/would-lock/"
+    URL = "/api/personal-logins/locks/preview/"
 
     def setUp(self):
         super().setUp()

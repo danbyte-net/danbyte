@@ -22,6 +22,8 @@ interface ProveState {
   method: "password" | "totp" | "sso" | ""
   provider: string
   seconds_left: number
+  /** Why the last sign-in at the identity provider confirmed nothing. */
+  said: string
 }
 
 const URL = "/api/auth/prove/"
@@ -51,16 +53,22 @@ export function ProveDialogHost() {
             It counts for five minutes, in this browser only.
           </DialogDescription>
         </DialogHeader>
-        <ProveBody onDone={() => end("done")} onCancel={() => end("cancel")} />
+        <ProveBody
+          hint={q.hint}
+          onDone={() => end("done")}
+          onCancel={() => end("cancel")}
+        />
       </DialogContent>
     </Dialog>
   )
 }
 
 function ProveBody({
+  hint,
   onDone,
   onCancel,
 }: {
+  hint?: string
   onDone: () => void
   onCancel: () => void
 }) {
@@ -83,6 +91,12 @@ function ProveBody({
     // Once, when the answer arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proved])
+
+  // The provider answered, and that wasn't enough.
+  const refused = state.data?.said ?? ""
+  useEffect(() => {
+    if (refused) setAway(false)
+  }, [refused])
 
   const prove = useMutation({
     mutationFn: (body: Record<string, string>) =>
@@ -111,12 +125,17 @@ function ProveBody({
     return (
       <p className="text-sm">
         This account has no password, authenticator or identity provider to
-        prove it's you with. Ask an administrator.
+        prove it's you with. Ask an administrator. {hint}
       </p>
     )
   if (how === "sso")
     return (
       <>
+        {refused && !away && (
+          <p className="text-sm text-destructive">
+            {refused} {hint}
+          </p>
+        )}
         <p className="text-sm">
           {away
             ? "Waiting for the other window…"

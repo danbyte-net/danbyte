@@ -20,20 +20,25 @@ export function HostKeyQuestion({
   onAgree: () => void
   onBack: () => void
 }) {
-  const said = q.whole
-    ? `Nobody has accepted the SSH host key of ${machine} yet.`
-    : q.changed === "key"
-      ? `${machine} has another SSH host key than last time.`
-      : q.changed === "address"
-        ? `${machine} has another address than last time.`
-        : login
-          ? `First time ${login} goes to ${machine}.`
-          : `First time you sign in to ${machine} with this key.`
-  const known = q.accepted
-    ? "This key was accepted for the machine."
-    : q.seen
-      ? "Danbyte has seen this key here before, but nobody has accepted it."
-      : "Compare its host key with the one the machine shows on its console."
+  const moved = q.whole && q.changed === "address"
+  const said = moved
+    ? `The SSH host key of ${machine} was accepted for another address or port.`
+    : q.whole
+      ? `Nobody has accepted the SSH host key of ${machine} yet.`
+      : q.changed === "key"
+        ? `${machine} has another SSH host key than last time.`
+        : q.changed === "address"
+          ? `${machine} has another address than last time.`
+          : login
+            ? `First time ${login} goes to ${machine}.`
+            : `First time you sign in to ${machine} with this key.`
+  const known = moved
+    ? "Accept it only when you know the machine moved here."
+    : q.accepted
+      ? "This key was accepted for the machine."
+      : q.seen
+        ? "Danbyte has seen this key here before, but nobody has accepted it."
+        : "Compare its host key with the one the machine shows on its console."
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm">

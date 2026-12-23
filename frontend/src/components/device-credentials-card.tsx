@@ -330,7 +330,7 @@ function CredentialForm({
       }
       const base = "/api/monitoring/device-credentials/"
       return isEdit
-        ? // Turning a kept secret external asks who is there.
+        ? // Sending a kept secret somewhere else asks who is there.
           proven(() =>
             api(`${base}${credential.id}/`, {
               method: "PATCH",

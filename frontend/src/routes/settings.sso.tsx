@@ -22,6 +22,7 @@ import {
   SettingsCard,
   SettingsHeader,
 } from "@/components/settings/settings-card"
+import { useLocksLogins } from "@/components/settings/locks-logins"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -366,30 +367,32 @@ function ProviderDialog({
     label: g.name,
   }))
 
+  const values = (): IdentityProviderWritePayload => ({
+    name: name.trim(),
+    slug: slug.trim(),
+    protocol,
+    enabled,
+    tenant,
+    default_tenant: defaultTenant,
+    default_group: defaultGroup,
+    oidc_issuer: oidcIssuer.trim(),
+    oidc_client_id: oidcClientId.trim(),
+    oidc_scopes: oidcScopes.trim(),
+    saml_idp_entity_id: samlEntityId.trim(),
+    saml_idp_sso_url: samlSsoUrl.trim(),
+    saml_idp_x509: samlX509.trim(),
+    saml_idp_metadata_url: samlMetadataUrl.trim(),
+    claim_email: claimEmail.trim(),
+    claim_username: claimUsername.trim(),
+    claim_first_name: claimFirstName.trim(),
+    claim_last_name: claimLastName.trim(),
+    claim_groups: claimGroups.trim(),
+    jit_provisioning: jit,
+  })
+  const locks = useLocksLogins("provider", provider?.id)
   const mutation = useMutation({
     mutationFn: () => {
-      const payload: IdentityProviderWritePayload = {
-        name: name.trim(),
-        slug: slug.trim(),
-        protocol,
-        enabled,
-        tenant,
-        default_tenant: defaultTenant,
-        default_group: defaultGroup,
-        oidc_issuer: oidcIssuer.trim(),
-        oidc_client_id: oidcClientId.trim(),
-        oidc_scopes: oidcScopes.trim(),
-        saml_idp_entity_id: samlEntityId.trim(),
-        saml_idp_sso_url: samlSsoUrl.trim(),
-        saml_idp_x509: samlX509.trim(),
-        saml_idp_metadata_url: samlMetadataUrl.trim(),
-        claim_email: claimEmail.trim(),
-        claim_username: claimUsername.trim(),
-        claim_first_name: claimFirstName.trim(),
-        claim_last_name: claimLastName.trim(),
-        claim_groups: claimGroups.trim(),
-        jit_provisioning: jit,
-      }
+      const payload = values()
       // Only send the secret when the admin actually typed one - a blank field
       // on edit means "keep the stored secret".
       if (clientSecret) payload.client_secret = clientSecret
@@ -417,6 +420,7 @@ function ProviderDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="3xl">
+        {locks.dialog}
         <DialogHeader>
           <DialogTitle>
             {isEdit ? `Edit ${provider.name}` : "Add identity provider"}
@@ -425,7 +429,8 @@ function ProviderDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            mutation.mutate()
+            if (isEdit) void locks.ask(values(), () => mutation.mutate())
+            else mutation.mutate()
           }}
           className="grid gap-4"
         >

@@ -15,6 +15,7 @@ import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { NamedHosts } from "@/components/logins/set-login"
 import { RevealSecret, secretParts } from "@/components/reveal-secret"
+import { ProofCancelled, proven } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { Button } from "@/components/ui/button"
 import {
@@ -318,10 +319,12 @@ function CredentialDialog({
         if (passphrase) body.passphrase = passphrase
         if (kind === "winrm_cert" && certificate) body.certificate = certificate
       } else if (password) body.password = password
-      return api<SharedCredential>(isEdit ? `${URL}${credential.id}/` : URL, {
-        method: isEdit ? "PATCH" : "POST",
-        body: JSON.stringify(body),
-      })
+      return proven(() =>
+        api<SharedCredential>(isEdit ? `${URL}${credential.id}/` : URL, {
+          method: isEdit ? "PATCH" : "POST",
+          body: JSON.stringify(body),
+        })
+      )
     },
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ["shared-credentials"] })
@@ -329,6 +332,7 @@ function CredentialDialog({
       onOpenChange(false)
     },
     onError: (err) => {
+      if (err instanceof ProofCancelled) return
       if (handleApiError(err) !== null) apiErrorToast(err)
     },
   })
