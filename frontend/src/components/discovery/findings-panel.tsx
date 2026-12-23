@@ -5,6 +5,9 @@ import type { DiscoveryFinding, FindingsPage, ObservedService } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { FilterPanelScope } from "@/components/filter-panel"
 import { Switch } from "@/components/ui/switch"
+import { SegmentedTabs } from "@/components/segmented-tabs"
+import { useUrlTab } from "@/lib/use-url-tab"
+import { AcceptedPanel } from "@/components/discovery/accepted-panel"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
@@ -37,13 +40,33 @@ function qs(scope: Scope, extra: Record<string, string> = {}) {
   return p.toString()
 }
 
-export function FindingsPanel({
-  scope = {},
-  tableId = "discovery-findings",
-}: {
-  scope?: Scope
-  tableId?: string
-}) {
+type View = "review" | "accepted"
+const VIEWS: readonly View[] = ["review", "accepted"]
+
+/** What waits for a decision, and what was accepted, to take back. */
+export function FindingsPanel({ scope = {} }: { scope?: Scope }) {
+  const [view, setView] = useUrlTab<View>("review", "view", VIEWS)
+  return (
+    <div className="space-y-3">
+      <SegmentedTabs
+        label="Findings"
+        items={[
+          { value: "review", label: "To review" },
+          { value: "accepted", label: "Accepted" },
+        ]}
+        value={view}
+        onValueChange={setView}
+      />
+      {view === "accepted" ? (
+        <AcceptedPanel query={qs(scope)} />
+      ) : (
+        <ReviewPanel scope={scope} />
+      )}
+    </div>
+  )
+}
+
+function ReviewPanel({ scope }: { scope: Scope }) {
   const [showIgnored, setShowIgnored] = useState(false)
   const q = useQuery({
     queryKey: ["discovery", "findings", scope, showIgnored],
@@ -155,7 +178,7 @@ export function FindingsPanel({
               data={filteredRows}
               columns={wired}
               flexColumn="evidence"
-              tableId={tableId}
+              tableId="discovery-findings"
               searchable
               searchPlaceholder="Search findings…"
               autoColumns={false}

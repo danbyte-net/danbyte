@@ -17,7 +17,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Button } from "@/components/ui/button"
-import { FormTextarea, useFieldErrors } from "@/components/forms"
+import {
+  AUTO_ACCEPT_INFO,
+  AUTO_ACCEPT_MEANS,
+  AUTO_ACCEPT_OPTIONS,
+} from "@/components/discovery/auto-accept"
+import { FormSelect, FormTextarea, useFieldErrors } from "@/components/forms"
 import { TimeCell } from "@/components/cells/time-ago"
 import { Loading } from "@/components/loading"
 import { useDiscoveryStatus } from "./status"
@@ -269,6 +274,45 @@ export function NmapRow({ active }: { active: boolean }) {
   )
 }
 
+/** What profiles accept without a person, unless they have their own setting. */
+export function AutoAcceptRow({ active }: { active: boolean }) {
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ["discovery", "settings"],
+    queryFn: () => api<DiscoverySettings>("/api/discovery/settings/"),
+    enabled: active,
+  })
+  const save = useMutation({
+    mutationFn: (auto_accept: string) =>
+      api<DiscoverySettings>("/api/discovery/settings/", {
+        method: "PATCH",
+        body: JSON.stringify({ auto_accept }),
+      }),
+    onSuccess: (d) => {
+      qc.setQueryData(["discovery", "settings"], d)
+      void qc.invalidateQueries({ queryKey: ["discovery", "profiles"] })
+      void qc.invalidateQueries({ queryKey: ["discovery", "profile"] })
+      toast.success("Saved")
+    },
+    onError: (err) => apiErrorToast(err),
+  })
+  if (!active || !q.data?.auto_accept) return null
+  const s = q.data
+  return (
+    <div className="border-t border-border pt-2">
+      <FormSelect
+        label="Accept findings automatically"
+        value={s.auto_accept}
+        onChange={(v) => v && save.mutate(v)}
+        options={AUTO_ACCEPT_OPTIONS}
+        disabled={!s.can_change || save.isPending}
+        hint={AUTO_ACCEPT_MEANS[s.auto_accept]}
+        info={`${AUTO_ACCEPT_INFO} For profiles without a setting of their own. After a wider choice, authorise each profile again.`}
+      />
+    </div>
+  )
+}
+
 /** Deny subnets: CIDRs, any VRF, nothing in discovery ever contacts. */
 export function DenySubnetsField({ active }: { active: boolean }) {
   const qc = useQueryClient()
@@ -374,6 +418,7 @@ export function HostDiscoveryBody({ status }: { status: DiscoveryStatus }) {
         <>
           <TransportRows active />
           <NmapRow active />
+          <AutoAcceptRow active />
           <DenySubnetsField active />
         </>
       ) : (

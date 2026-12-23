@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Link } from "@tanstack/react-router"
 
 import type {
+  AcceptedFinding,
   DiscoveryFinding,
   FindingEvidence,
   FindingKind,
@@ -104,10 +105,33 @@ function Host({
   return dash
 }
 
+function HostLink({ host }: { host: NonNullable<DiscoveryFinding["host"]> }) {
+  if (host.kind === "ip_address")
+    return (
+      <Link
+        to="/ips/$id"
+        params={{ id: host.id }}
+        className="link font-mono text-xs"
+      >
+        {host.name}
+      </Link>
+    )
+  return (
+    <span className="text-xs">
+      <Host
+        device={host.kind === "device" ? host : null}
+        vm={host.kind === "virtual_machine" ? host : null}
+      />
+    </span>
+  )
+}
+
 /** Why software has no service: a scan sees it on several. */
 export const severalPorts = (n: number) => `On ${n} ports: choose the service`
 
-const confidenceFacet = <T extends { confidence: ServiceConfidence }>() => ({
+const confidenceFacet = <
+  T extends { confidence: ServiceConfidence | "" },
+>() => ({
   kind: "enum" as const,
   label: "Confidence",
   get: (r: T) => r.confidence,
@@ -316,6 +340,85 @@ function inventoryNote(f: DiscoveryFinding): string {
   if (f.kind === "platform") return f.proposal.platform ? "" : " · new platform"
   if (f.kind === "application") return " · new application"
   return ""
+}
+
+/** Accepted findings: what, where, and who or which profile accepted it. */
+export function buildAcceptedColumns(): ColumnDef<AcceptedFinding, unknown>[] {
+  return [
+    selectionColumn<AcceptedFinding>(),
+    {
+      id: "host",
+      accessorFn: (r) => r.host?.name ?? "",
+      header: ({ column }) => <SortHeader column={column} label="Host" />,
+      cell: ({ row }) =>
+        row.original.host ? <HostLink host={row.original.host} /> : dash,
+      meta: { label: "Host" },
+    },
+    {
+      id: "title",
+      accessorKey: "title",
+      header: ({ column }) => <SortHeader column={column} label="Accepted" />,
+      cell: ({ row }) => (
+        <TruncatedText className="text-sm">{row.original.title}</TruncatedText>
+      ),
+      meta: {
+        label: "Accepted",
+        facet: {
+          kind: "enum",
+          label: "Proposal",
+          get: (r: AcceptedFinding) => r.kind,
+          formatValue: (v) => ({ label: labelOf(FINDING_KIND_LABELS, v) }),
+        },
+      },
+    },
+    {
+      id: "confidence",
+      accessorKey: "confidence",
+      header: ({ column }) => <SortHeader column={column} label="Confidence" />,
+      cell: ({ row }) =>
+        row.original.confidence ? (
+          <ConfidenceBadge value={row.original.confidence} />
+        ) : (
+          dash
+        ),
+      meta: { label: "Confidence", facet: confidenceFacet<AcceptedFinding>() },
+    },
+    {
+      id: "by",
+      accessorFn: (r) => (r.automatic ? r.profile : r.accepted_by),
+      header: ({ column }) => (
+        <SortHeader column={column} label="Accepted by" />
+      ),
+      cell: ({ row }) =>
+        row.original.automatic ? (
+          <span className="flex flex-col text-xs leading-tight whitespace-nowrap">
+            {row.original.profile}
+            <span className="text-muted-foreground">Automatically</span>
+          </span>
+        ) : (
+          <span className="text-xs whitespace-nowrap">
+            {row.original.accepted_by || dash}
+          </span>
+        ),
+      meta: {
+        label: "Accepted by",
+        facet: {
+          kind: "enum",
+          label: "Accepted by",
+          get: (r: AcceptedFinding) =>
+            r.automatic ? `Profile ${r.profile}` : r.accepted_by || "Unknown",
+          formatValue: (v) => ({ label: v }),
+        },
+      },
+    },
+    {
+      id: "accepted_at",
+      accessorKey: "accepted_at",
+      header: ({ column }) => <SortHeader column={column} label="When" />,
+      cell: ({ row }) => <TimeCell iso={row.original.accepted_at} />,
+      meta: { label: "When" },
+    },
+  ]
 }
 
 /** What to know before accepting. */

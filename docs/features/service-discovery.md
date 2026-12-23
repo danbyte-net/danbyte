@@ -243,6 +243,41 @@ described on [Package inventory](discovery-packages.md#what-a-read-feeds).
 
 *Nothing to review* means there is no open proposal you may see.
 
+### Accept automatically
+
+A profile can accept findings without a person, after each run. Choose it in the
+profile as **Accept automatically**, or for the tenant under **Settings → Monitoring →
+Discovery**. It is off until someone turns it on.
+
+| Choice | Accepts |
+|---|---|
+| **Off** | nothing: every finding waits for a person |
+| **High confidence** | what named its product and version |
+| **High and medium confidence** | also what gave no version |
+| **All** | also services guessed from the port number alone. Port 53 is then recorded as `domain`, whatever answers there |
+
+- It only adds: services, software, the applications of known packages, and the link
+  between software and its service. It never changes or removes what is recorded.
+- It never sets a platform, accepts an SSH host key, or creates a device or VM. Nothing
+  that decides which login a host gets changes without a person.
+- What someone ignored, took back or deleted is not added again.
+- It uses the rights of the user who authorised the profile, as they are at that
+  moment. What they may not add waits, and the profile says so.
+- Accepting more than before needs a new authorisation of the profile. When the
+  tenant's choice gets wider, each profile says *Authorise the profile again to use
+  it*. Tick **Authorise again with this statement** in the profile and save. Until then
+  it goes on with what was authorised.
+
+The run says how many findings it accepted. The change log names the profile and who
+authorised it: *Accepted by discovery profile Office ports, authorised by maja*.
+
+### Take back what was accepted
+
+**Accepted**, beside **To review**, lists what people and profiles accepted. The
+findings of a profile or a run have it as well, so all of one run can be selected at
+once. **Take back** deletes what accepting added and leaves the findings ignored. What
+was changed since, or is used by something else, stays.
+
 ### On the page of the device or VM
 
 What was found on a device or VM also waits on its own page, for users who may

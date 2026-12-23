@@ -223,6 +223,23 @@ function Body({ run: r }: { run: InventoryRun }) {
               ]
             : []),
         ]
+  // What its profile accepted without a person, to look through and take back.
+  if (r.counts.accepted != null)
+    counts.push({
+      label: "Accepted automatically",
+      value: r.counts.accepted ? (
+        <Link
+          to="/discovery/runs/$runId"
+          params={{ runId: r.id }}
+          search={{ tab: "findings", view: "accepted" }}
+          className="link num"
+        >
+          {r.counts.accepted.toLocaleString()}
+        </Link>
+      ) : (
+        <span className="num">0</span>
+      ),
+    })
   const errors: KvRow[] = r.errors.map((e, i) => ({
     label: `${i + 1}`,
     value: <span className="text-sm">{e}</span>,
@@ -246,12 +263,8 @@ function Body({ run: r }: { run: InventoryRun }) {
           label: scan ? "Addresses" : follow ? "Devices" : "Hosts",
           count: hosts.data?.count,
         },
-        ...(scan
-          ? [
-              { value: "findings" as const, label: "Findings" },
-              { value: "services" as const, label: "Open ports" },
-            ]
-          : []),
+        ...(follow ? [] : [{ value: "findings" as const, label: "Findings" }]),
+        ...(scan ? [{ value: "services" as const, label: "Open ports" }] : []),
         ...(follow ? [] : [{ value: "keys" as const, label: "Host keys" }]),
       ]}
       actions={
@@ -301,15 +314,15 @@ function Body({ run: r }: { run: InventoryRun }) {
           <Hosts query={hosts} scan={scan} follow={follow} />
         </div>
       </DetailTab>
+      {!follow && (
+        <DetailTab value="findings">
+          <FindingsPanel scope={{ run: r.id }} />
+        </DetailTab>
+      )}
       {scan && (
-        <>
-          <DetailTab value="findings">
-            <FindingsPanel scope={{ run: r.id }} />
-          </DetailTab>
-          <DetailTab value="services">
-            <ObservedServicesPanel scope={{ run: r.id }} />
-          </DetailTab>
-        </>
+        <DetailTab value="services">
+          <ObservedServicesPanel scope={{ run: r.id }} />
+        </DetailTab>
       )}
       <DetailTab value="keys">
         <HostKeysPanel

@@ -22252,7 +22252,12 @@ export interface DiscoveryStatus {
   first_use_keys_allowed: boolean
 }
 
+/** Which findings are accepted without a person, by their confidence. */
+export type AutoAccept = "off" | "high" | "medium" | "all"
+
 export interface DiscoverySettings {
+  /** For profiles without a setting of their own. */
+  auto_accept: AutoAccept
   deny_subnets: string[]
   /** The transports discovery may log in with, tried in this order. */
   transports: { ssh_key: boolean; ssh_password: boolean; winrm: boolean }
@@ -22377,6 +22382,12 @@ export interface InventoryProfile {
   /** Neighbours may be followed into its ranges (#581); switching it on
    * clears the authorisation unless a new statement comes with it. */
   follow_neighbours: boolean
+  /** Its own setting; "" = the tenant's. */
+  auto_accept: AutoAccept | ""
+  /** What the next run accepts: never more than was authorised. */
+  accepts: AutoAccept
+  /** What stands in the way of accepting; "" when nothing does. */
+  accept_note: string
   outpost_id: string | null
   outpost: DiscoveryOutpost | null
   site_ids: string[]
@@ -22682,6 +22693,20 @@ export interface FindingsPage extends Paginated<DiscoveryFinding> {
   totals: Record<FindingKind, number>
   /** Open ports on addresses that no device or VM has. */
   without_host: { ports: number; addresses: number }
+}
+
+/** A finding that was accepted and not taken back. */
+export interface AcceptedFinding {
+  id: string
+  kind: FindingKind
+  title: string
+  confidence: ServiceConfidence | ""
+  host: DiscoveryFinding["host"]
+  /** By a profile, without a person; `accepted_by` authorised it. */
+  automatic: boolean
+  profile: string
+  accepted_by: string
+  accepted_at: string
 }
 
 /** What a new device or VM for an address starts from. */

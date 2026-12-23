@@ -38,6 +38,7 @@ tenant narrowing.
 | **Per-host timeout** | package inventory: seconds per host, 10 to 600 | 60 |
 | **Credential** | package inventory: a shared credential to pin ([which login](discovery-credentials.md#which-login-a-host-gets)) | *Host's own, then matching shared* |
 | **Follow neighbours** | whether neighbours may be [followed](neighbours.md#follow) into its ranges, by hand and from the server | off |
+| **Accept automatically** | which findings it [accepts without a person](service-discovery.md#accept-automatically) | the tenant's setting, off |
 | **Authorisation** | who authorised it, at most 2,000 characters ([below](#authorisation)) | empty: never runs |
 
 ## Scope
@@ -111,7 +112,11 @@ unless someone with the authority said yes. A profile therefore records it:
     - changes **Runs on**, or the Outpost it names: another vantage point
       reaches other networks;
     - turns **Follow neighbours** on (turning it off does not clear it);
+    - makes **Accept automatically** accept more (accepting less does not
+      clear it);
     - empties the statement.
+- To authorise again with the same words, tick **Authorise again with this
+  statement**.
 - A profile without an authorisation never runs, on schedule or by hand.
 
 Changing the schedule, the rate, **Hosts at once**, the timeout or the

@@ -1291,7 +1291,8 @@
         "nmap",
         "Deny subnets",
         "All tenants",
-        "Never scan these prefixes"
+        "Never scan these prefixes",
+        "Accept findings automatically"
       ],
       "tab": "discovery"
     },
