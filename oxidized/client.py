@@ -34,6 +34,7 @@ import json
 from urllib.parse import quote, urlencode
 
 from core.ssrf import SafeSession, SSRFError
+from core.storable import loads
 
 #: The most a single response may carry. Network configs are kilobytes, a
 #: large chassis a few megabytes; past this something is wrong, and holding
@@ -134,7 +135,7 @@ class OxidizedClient:
     def _json(self, path: str):
         raw = self._request("GET", path)
         try:
-            return json.loads(raw)
+            return loads(raw)
         except ValueError as exc:
             raise OxidizedError(NOT_OXIDIZED) from exc
 

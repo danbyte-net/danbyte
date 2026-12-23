@@ -25,6 +25,7 @@ import requests
 
 from core.redaction import redact_secrets
 from core.ssrf import SafeSession, SSRFError
+from core.storable import loads
 
 #: Rows per page. ServiceNow discourages large limits.
 PAGE_SIZE = 500
@@ -268,7 +269,7 @@ class ServiceNowClient:
                 "that sleeps does this: sign in to it to wake it, then try again.",
             )
         try:
-            return json.loads(raw)
+            return loads(raw)
         except ValueError:
             raise ServiceNowError(
                 "not_json", "ServiceNow's answer could not be read as data."

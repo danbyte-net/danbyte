@@ -37,6 +37,7 @@ from api import models as m
 from api.status_registry import resolve_status, seed_builtin_statuses
 from core import numbers
 from core.models import Tag, Tenant
+from core.storable import storable
 from core.tags import find_visible_tag
 from customization.models import CustomField
 
@@ -221,7 +222,7 @@ class NetBoxClient:
     @staticmethod
     def _object(r) -> dict:
         try:
-            data = r.json()
+            data = storable(r.json())
         except ValueError as exc:
             raise NetBoxAnswerError from exc
         if not isinstance(data, dict):

@@ -19,6 +19,7 @@ import json
 from api.natural import natural_key
 from core.redaction import redact_secrets
 from core.ssrf import safe_post
+from core.storable import storable
 
 
 class ZabbixError(RuntimeError):
@@ -95,7 +96,7 @@ class ZabbixClient:
                 redact_secrets(f"HTTP {resp.status_code}: {resp.text}", self.token)[:200]
             )
         try:
-            payload = resp.json()
+            payload = storable(resp.json())
         except ValueError as exc:
             raise ZabbixError(NOT_ZABBIX) from exc
         if not isinstance(payload, dict):

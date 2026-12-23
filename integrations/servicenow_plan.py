@@ -29,6 +29,7 @@ from django.db.models.functions import Lower
 
 from api.models import Device, DeviceRole, IPAddress, Site
 from api.vrf_placement import Placement, existing_row, load_prefixes, place
+from core.storable import UNSTORABLE, storable
 
 from .models import ServiceNowChange, ServiceNowLink
 from .servicenow_client import ServiceNowError, TableScan, cell, valid_sys_id
@@ -440,6 +441,12 @@ class Planner:
         if len(self.skip_samples) < 200:
             self.skip_samples.append(f"{r.name or r.sys_id}: {text}")
 
+    def unstorable(self, r: Record) -> None:
+        """The database can't hold what this record says: it is left out and
+        named, and the run goes on."""
+        self._note(r, UNSTORABLE)
+        self.counts["skipped"] += 1
+
     def _skip(self, r: Record, reason: str, **kw) -> Outcome:
         self._note(r, reason)
         return Outcome(r, "skipped", reason=reason, **kw)
@@ -475,14 +482,16 @@ class Planner:
                 if name:
                     tag = self.tags.get(name)
                     values[spec.key] = tag_side(
-                        tag, tag.name if tag else name, raw=value, field=spec.title)
+                        tag, tag.name if tag else name, raw=storable(value),
+                        field=spec.title)
                     self.tags.count(spec.column, name)
                 elif why:
                     notes.append(f"{spec.title}: {why}")
                 continue
             text, why, choice = convert(spec.field, value, shown, self.tenant)
             if text:
-                values[spec.key] = side(text, raw=value, field=spec.field.label)
+                values[spec.key] = side(
+                    text, raw=storable(value), field=spec.field.label)
             elif why:
                 notes.append(f"{spec.field.label}: {why}")
             if choice and len(self.new_choices.setdefault(spec.column, set())) < 50:

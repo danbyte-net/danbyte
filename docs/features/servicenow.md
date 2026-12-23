@@ -535,6 +535,7 @@ sites sees and accepts only what belongs to those sites.
 | ServiceNow refused the client ID or client secret | Step 4; the secret may have been replaced. |
 | ServiceNow does not allow client credentials | The system property in step 3. |
 | The sign-in worked, but the Table API answered 401 | Step 5. |
+| *holds a value Danbyte can't store, so it was left out* | One record, named under Skipped. The rest of the run is done. Correct the value in ServiceNow and sync again. |
 | ServiceNow answered with a web page instead of data | A sleeping developer instance: sign in to wake it. |
 | ServiceNow answered with a redirect | The address. Redirects are never followed. |
 | ServiceNow's request limit is reached | Wait; the message gives the time when ServiceNow does. |

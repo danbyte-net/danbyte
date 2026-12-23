@@ -33,7 +33,6 @@ PRTG's JSON has quirks, handled here in one place:
 from __future__ import annotations
 
 import html
-import json
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -42,6 +41,7 @@ from datetime import UTC, datetime, timedelta
 
 from core.redaction import redact_secrets
 from core.ssrf import SSRFError, safe_request
+from core.storable import loads
 
 from . import status as st
 
@@ -108,10 +108,10 @@ def loads_lenient(text: str):
     """``json.loads`` that survives PRTG's stray backslashes and raw control
     characters in messages."""
     try:
-        return json.loads(text, strict=False)
+        return loads(text, strict=False)
     except ValueError:
         fixed = _ESCAPE.sub(lambda m: m.group(0) if m.group(1) else "\\\\", text)
-        return json.loads(fixed, strict=False)
+        return loads(fixed, strict=False)
 
 
 def _loads_pairs(text: str):
@@ -119,10 +119,10 @@ def _loads_pairs(text: str):
     the only way to read a JSON object whose keys repeat."""
     hook = {"object_pairs_hook": list}
     try:
-        return json.loads(text, strict=False, **hook)
+        return loads(text, strict=False, **hook)
     except ValueError:
         fixed = _ESCAPE.sub(lambda m: m.group(0) if m.group(1) else "\\\\", text)
-        return json.loads(fixed, strict=False, **hook)
+        return loads(fixed, strict=False, **hook)
 
 
 def _is_pairs(value) -> bool:

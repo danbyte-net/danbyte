@@ -25,6 +25,7 @@ import re
 import requests
 
 from core.ssrf import SafeSession, SSRFError, assert_public_host
+from core.storable import storable
 
 from .virt_client import VirtAPIError, flat_rows, not_from, refuse_redirect
 
@@ -367,7 +368,7 @@ class VCloudClient:
     def _object(r) -> dict:
         """The answer as an object; every read here answers with one."""
         try:
-            data = r.json()
+            data = storable(r.json())
         except ValueError as exc:
             raise not_from("Cloud Director") from exc
         if not isinstance(data, dict):

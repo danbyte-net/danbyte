@@ -21,6 +21,7 @@ from __future__ import annotations
 import requests
 
 from core.ssrf import SafeSession, SSRFError, assert_public_host, safe_get
+from core.storable import storable
 
 
 class VirtAPIError(RuntimeError):
@@ -135,7 +136,7 @@ def proxmox_get(source, path: str):
     if not r.ok:
         raise VirtAPIError(f"Proxmox API returned {r.status_code} for {path}.")
     try:
-        payload = r.json()
+        payload = storable(r.json())
     except ValueError as exc:
         raise not_from("Proxmox") from exc
     if not isinstance(payload, dict) or "data" not in payload:
@@ -290,7 +291,7 @@ class VCenterClient:
         if not r.ok:
             raise VirtAPIError(f"vCenter API returned {r.status_code} for {path}.")
         try:
-            return _vcenter_data(path, r.json())
+            return _vcenter_data(path, storable(r.json()))
         except ValueError as exc:
             raise not_from("vCenter") from exc
 
