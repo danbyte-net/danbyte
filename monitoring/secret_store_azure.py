@@ -255,7 +255,7 @@ class AzureKeyVaultSecretStore:
             # The body names the AADSTS code, which is what an operator needs
             # to tell a wrong secret from a missing role assignment.
             raise SecretStoreError(
-                f"Key Vault sign-in failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault sign-in failed ({r.status_code}): {self._said(r)}"
             )
         body = _object(r, "Entra ID")
         token = body.get("access_token")
@@ -289,6 +289,17 @@ class AzureKeyVaultSecretStore:
         except requests.RequestException as exc:
             raise SecretStoreError(f"Key Vault unreachable: {exc}") from exc
 
+    def _said(self, r) -> str:
+        """The start of an answer, for an error people read. Something in
+        between that echoes the request must not hand out what it signs in
+        with."""
+        text = r.text or ""
+        # Not under the lock: the sign-in calls this while it holds it.
+        for secret in (self.client_secret, *(token for token, _ in list(_TOKENS.values()))):
+            if secret:
+                text = text.replace(secret, "•••")
+        return text[:200]
+
     # ─── the SecretStore protocol ───────────────────────────────────────
     def put(self, tenant_id, ref: str, value: dict) -> None:
         """Write ``value`` under the ref's name.
@@ -314,7 +325,7 @@ class AzureKeyVaultSecretStore:
                 recovered = True
             _sleep(min(WRITE_BACKOFF * (attempt + 1), 2.0))
         raise SecretStoreError(
-            f"Key Vault write failed ({r.status_code}): {r.text[:200]}"
+            f"Key Vault write failed ({r.status_code}): {self._said(r)}"
         )
 
     def _recover(self, name: str) -> None:
@@ -325,7 +336,7 @@ class AzureKeyVaultSecretStore:
         r = self._req("POST", f"deletedsecrets/{name}/recover")
         if r.status_code not in (200, 404, 409):
             raise SecretStoreError(
-                f"Key Vault recover failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault recover failed ({r.status_code}): {self._said(r)}"
             )
 
     def get(self, tenant_id, ref: str) -> dict | None:
@@ -363,7 +374,7 @@ class AzureKeyVaultSecretStore:
             return None
         if r.status_code != 200:
             raise SecretStoreError(
-                f"Key Vault read failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault read failed ({r.status_code}): {self._said(r)}"
             )
         raw = _object(r).get("value")
         if raw is None:
@@ -388,7 +399,7 @@ class AzureKeyVaultSecretStore:
             r = self._req("GET", path)
             if r.status_code != 200:
                 raise SecretStoreError(
-                    f"Key Vault list failed ({r.status_code}): {r.text[:200]}"
+                    f"Key Vault list failed ({r.status_code}): {self._said(r)}"
                 )
             body = _object(r)
             items = body.get("value") or []
@@ -449,7 +460,7 @@ class AzureKeyVaultSecretStore:
         r = self._req("DELETE", f"secrets/{name}")
         if r.status_code not in (200, 404):
             raise SecretStoreError(
-                f"Key Vault delete failed ({r.status_code}): {r.text[:200]}"
+                f"Key Vault delete failed ({r.status_code}): {self._said(r)}"
             )
         # Key Vault soft-deletes, so the key would still be recoverable. Purge
         # it - but a vault with purge protection on refuses (403/409), and that
@@ -457,5 +468,5 @@ class AzureKeyVaultSecretStore:
         purge = self._req("DELETE", f"deletedsecrets/{name}")
         if purge.status_code not in (200, 204, 403, 404, 409):
             raise SecretStoreError(
-                f"Key Vault purge failed ({purge.status_code}): {purge.text[:200]}"
+                f"Key Vault purge failed ({purge.status_code}): {self._said(purge)}"
             )

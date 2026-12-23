@@ -37,3 +37,8 @@ class MonitoringConfig(AppConfig):
         from . import login_log
 
         login_log.connect()
+
+        # A sign-in changed by somebody else locks a person's own logins.
+        from . import personal_logins
+
+        personal_logins.connect()

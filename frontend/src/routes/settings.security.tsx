@@ -28,6 +28,7 @@ import {
   SettingsRow,
   SettingsHeader,
 } from "@/components/settings/settings-card"
+import { PersonalLoginsRules } from "@/components/settings/personal-logins-rules"
 import { useDeploymentSettings } from "@/components/settings/use-deployment-settings"
 
 export const Route = createFileRoute("/settings/security")({
@@ -57,6 +58,7 @@ function SecurityPage() {
         <OutboundCard />
         <DeliveryCard />
         <SshTerminalCard />
+        <PersonalLoginsRules />
         <ChatModelCard />
       </SettingsGrid>
     </div>

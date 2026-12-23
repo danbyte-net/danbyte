@@ -54,6 +54,7 @@ class SecretPathError(SecretStoreError):
 MANAGED_REF_PREFIXES = (
     "device-credentials/",
     "shared-credentials/",
+    "personal-logins/",
     "wireless-lans/",
     "ipsec-profiles/",
     "ipsec-ppks/",

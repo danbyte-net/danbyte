@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { SimpleTable } from "@/components/ui/simple-table"
 import type { SimpleColumn } from "@/components/ui/simple-table"
 import { TimeCell } from "@/components/cells/time-ago"
+import { PersonLogins } from "@/components/logins/person-logins"
 import { KvCard, dash } from "@/components/kv-card"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -69,6 +70,7 @@ export function PersonAccessTab({ person }: { person: PersonPage }) {
           empty="No tokens."
         />
       </Section>
+      <PersonLogins person={person} />
     </div>
   )
 }

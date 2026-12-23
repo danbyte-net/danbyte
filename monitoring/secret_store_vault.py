@@ -112,19 +112,24 @@ class VaultSecretStore:
         except requests.RequestException as exc:
             raise SecretStoreError(f"Vault unreachable: {exc}") from exc
 
+    def _said(self, r) -> str:
+        """The start of an answer, for an error people read. Something in
+        between that echoes the request must not hand out the token."""
+        return (r.text or "").replace(self.token, "•••")[:200]
+
     def put(self, tenant_id, ref: str, value: dict) -> None:
         r = self._req(
             "POST", self._url("data", tenant_id, ref), json={"data": value or {}}
         )
         if r.status_code not in (200, 204):
-            raise SecretStoreError(f"Vault write failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault write failed ({r.status_code}): {self._said(r)}")
 
     def get(self, tenant_id, ref: str) -> dict | None:
         r = self._req("GET", self._url("data", tenant_id, ref))
         if r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault read failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault read failed ({r.status_code}): {self._said(r)}")
         # KV v2 nests the value under data.data.
         value = _data(r).get("data")
         if value is not None and not isinstance(value, dict):
@@ -165,7 +170,7 @@ class VaultSecretStore:
         if r.status_code == 404:
             return None
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault read failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault read failed ({r.status_code}): {self._said(r)}")
         data = _data(r)
         inner = data.get("data")
         # KV v2 → {"data": {...}, "metadata": {...}}; KV v1 → the values flat.
@@ -178,7 +183,7 @@ class VaultSecretStore:
         if r.status_code == 404:
             return []
         if r.status_code != 200:
-            raise SecretStoreError(f"Vault list failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault list failed ({r.status_code}): {self._said(r)}")
         keys = _data(r).get("keys")
         if not isinstance(keys, list):
             raise SecretStoreError(NOT_VAULT)
@@ -216,4 +221,4 @@ class VaultSecretStore:
         # gone for good, which is what deleting the request should mean.
         r = self._req("DELETE", self._url("metadata", tenant_id, ref))
         if r.status_code not in (200, 204, 404):
-            raise SecretStoreError(f"Vault delete failed ({r.status_code}): {r.text[:200]}")
+            raise SecretStoreError(f"Vault delete failed ({r.status_code}): {self._said(r)}")

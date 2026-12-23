@@ -693,6 +693,7 @@ export type RBACAction =
   | "delete"
   | "connect"
   | "reveal"
+  | "use"
   | "subscribe"
   | "grant_superuser"
   | "run"
@@ -11887,7 +11888,13 @@ export interface JournalEntry {
 }
 
 export type ChangeAction =
-  "create" | "update" | "delete" | "reveal" | "connect" | "provision"
+  | "create"
+  | "update"
+  | "delete"
+  | "reveal"
+  | "connect"
+  | "disconnect"
+  | "provision"
 /** Something an entry says that is no before and after: the host of a
  * terminal session, which key was shown. */
 export interface ChangeFact {
@@ -12566,6 +12573,9 @@ export interface DeploymentSettings {
   config_drift_interval_minutes: number
   config_drift_last_run: string | null
   ssh_terminal_enabled: boolean
+  personal_logins: "on" | "keys" | "off"
+  personal_login_max_age_days: number | null
+  personal_login_show_own: boolean
   hide_local_login: boolean
   digest_enabled: boolean
   digest_frequency: "daily" | "weekly"
@@ -22387,6 +22397,8 @@ export interface SharedCredential {
     sites: { id: string; name: string }[]
     tags: { id: string; name: string; color: string }[]
   }
+  /** Machines given this login one by one, besides the scope. */
+  named_hosts: number
   created_at: string
   updated_at: string
 }

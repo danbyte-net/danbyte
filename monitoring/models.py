@@ -3559,6 +3559,11 @@ class SharedCredential(TimestampedModel):
     platforms = models.ManyToManyField("api.Platform", blank=True, related_name="+")
     sites = models.ManyToManyField("api.Site", blank=True, related_name="+")
     tags = models.ManyToManyField("core.Tag", blank=True, related_name="+")
+    #: Hosts named one by one (Set login on a list). They match besides the
+    #: scope above, whatever it says.
+    devices = models.ManyToManyField("api.Device", blank=True, related_name="+")
+    virtual_machines = models.ManyToManyField("api.VirtualMachine", blank=True,
+                                              related_name="+")
 
     MANAGED_REF_PREFIX = "shared-credentials"
 
@@ -3579,6 +3584,112 @@ class SharedCredential(TimestampedModel):
     # only tenant_id, secret_managed, secret_path and secret_provider.
     resolve_secret = DeviceCredential.resolve_secret
     store_managed_secret = DeviceCredential.store_managed_secret
+
+
+class PersonalLogin(TimestampedModel):
+    """A login that belongs to one person: their directory admin account, their
+    own SSH key. They pick it in Connect; nobody else uses or reads it, an
+    administrator and a superuser included.
+
+    Everything that touches the secret is in :mod:`monitoring.personal_logins`,
+    nothing here: the row says how it is sealed and where it is filed. It is
+    deliberately no RBAC object type and has no viewset on a router, so no
+    grant, search, export, import, template or change set reaches it, and the
+    relations have no reverse name to walk back along. One per person and
+    tenant: a login saved in one tenant does not exist in another.
+    """
+
+    class Kind(models.TextChoices):
+        SSH_PASSWORD = "ssh_password", "Password"
+        SSH_KEY = "ssh_key", "SSH key"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    username = models.CharField(max_length=255)
+    port = models.PositiveIntegerField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default="")
+    #: Where the sealed value is filed: ``personal-logins/<a new id>`` for every
+    #: value, so a replaced one can be removed whole from any store.
+    secret_ref = models.CharField(max_length=200, blank=True, default="")
+    secret_provider = models.CharField(max_length=8, blank=True, default="")
+    #: The key this row's value is sealed with, new for every value.
+    row_key = EncryptedJSONField(default=dict, blank=True)
+    secret_set_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    #: Set when somebody else gave the account a new password or identity:
+    #: the login can't be used or shown until its owner types it again.
+    locked_at = models.DateTimeField(null=True, blank=True)
+    #: Offered first on machines at these sites, of these roles, with these tags.
+    default_sites = models.ManyToManyField("api.Site", blank=True, related_name="+")
+    default_roles = models.ManyToManyField("api.DeviceRole", blank=True, related_name="+")
+    default_tags = models.ManyToManyField("core.Tag", blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "tenant", "name"],
+                                    name="uniq_personal_login_owner_tenant_name"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TrustedHost(models.Model):
+    """A person let a login of their own go to one machine: this address with
+    this host key. Asked once; asked again when either is another one.
+
+    ``login`` is None for a login typed into the dialog and not kept."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    login = models.ForeignKey(PersonalLogin, on_delete=models.CASCADE, null=True, blank=True,
+                              related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    address = models.GenericIPAddressField()
+    port = models.PositiveIntegerField()
+    fingerprint = models.CharField(max_length=128)
+    trusted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "login", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_trusted_host_owner_login_host"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.address} {self.fingerprint}"
+
+
+class LoginChoice(models.Model):
+    """The login a person last connected to a machine with, offered first."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="+")
+    device = models.ForeignKey("api.Device", on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="+")
+    virtual_machine = models.ForeignKey(
+        "api.VirtualMachine", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    #: ``personal:<id>``, ``device:<id>``, ``shared:<id>`` or ``typed``.
+    choice = models.CharField(max_length=60)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "device", "virtual_machine"], nulls_distinct=False,
+                name="uniq_login_choice_owner_host"),
+        ]
+
+    def __str__(self) -> str:
+        return self.choice
 
 
 class ConnectProtocol(TimestampedModel):

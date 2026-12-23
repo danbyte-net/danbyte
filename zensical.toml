@@ -121,6 +121,7 @@ nav = [
     { "Certificate inventory" = "monitoring/certificates.md" },
     { "SSH host keys"     = "monitoring/ssh-host-keys.md" },
     { "Device access (Connect & terminal)" = "features/device-access.md" },
+    { "My logins" = "features/personal-logins.md" },
     { "Compliance"        = "features/compliance.md" },
     { "End-of-life data"  = "features/end-of-life-data.md" },
     { "Known vulnerabilities" = "features/vulnerabilities.md" },

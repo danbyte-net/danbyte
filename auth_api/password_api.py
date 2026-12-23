@@ -217,6 +217,9 @@ def password_change_api(request):
         return JsonResponse({"new_password": errors}, status=400)
 
     user.set_password(new)
+    # They knew the old one, so their own saved logins stay open to them
+    # (monitoring.personal_logins).
+    user.own_password_change = True
     user.save(update_fields=["password"])
     # Keeps this session signed in (and gives it a new key) ...
     update_session_auth_hash(request, user)

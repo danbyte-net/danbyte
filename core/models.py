@@ -723,6 +723,27 @@ class DeploymentSettings(TimestampedModel):
         default=2, db_default=2, validators=[MaxValueValidator(10)],
         help_text="Keep a session this many minutes for its page to come back. 0 = end it.")
 
+    # ─── personal logins (monitoring.personal_logins) ─────────────────────
+    PERSONAL_LOGIN_CHOICES = [
+        ("on", "Passwords and SSH keys"),
+        ("keys", "SSH keys only"),
+        ("off", "Off"),
+    ]
+    personal_logins = models.CharField(
+        max_length=8, choices=PERSONAL_LOGIN_CHOICES, default="on", db_default="on",
+        help_text="Whether people may keep logins of their own for the SSH terminal.",
+    )
+    personal_login_max_age_days = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="A personal login has to be typed again after this many days. "
+        "Empty: never.",
+    )
+    personal_login_show_own = models.BooleanField(
+        default=False, db_default=False,
+        help_text="A person may read their own saved password again, after proving "
+        "it's them. Off: it can only be replaced.",
+    )
+
     # ─── built-in discovery (#451) ─────────────────────────────────────────
     # The deployment switch while DANBYTE_DISCOVERY_ENABLED is unset; the
     # environment wins when it is set (discovery.gate). Off by default; each

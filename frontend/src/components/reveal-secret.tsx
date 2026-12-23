@@ -59,8 +59,9 @@ export function RevealSecret({
   title: string
   /** What the button is called for a screen reader and its tooltip. */
   label?: string
-  /** Where the entry lands, for the link. */
-  objectType: string
+  /** Where the entry lands, for the link. Left out for a login of one's own:
+   * those entries are for administrators. */
+  objectType?: string
   load: () => Promise<SecretPart[]>
   /** The request a change set would refuse, for the button's gate. */
   writes?: string
@@ -111,13 +112,17 @@ export function RevealSecret({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
               {parts ? "Recorded in the " : "Showing it is recorded in the "}
-              <Link
-                to="/audit-log"
-                search={{ action: "reveal", type: objectType }}
-                className="link"
-              >
-                change log
-              </Link>
+              {objectType ? (
+                <Link
+                  to="/audit-log"
+                  search={{ action: "reveal", type: objectType }}
+                  className="link"
+                >
+                  change log
+                </Link>
+              ) : (
+                "change log"
+              )}
               {parts ? "." : ", with your name."}
             </DialogDescription>
           </DialogHeader>

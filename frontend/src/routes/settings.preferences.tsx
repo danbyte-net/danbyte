@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TwoFactorSection } from "@/components/two-factor-section"
+import { MyLoginsCard } from "@/components/logins/my-logins-card"
 import { PasswordSection } from "@/components/password-section"
 import { ApiTokensSection } from "@/components/api-tokens-section"
 import { SidebarCard } from "@/components/settings/sidebar-card"
@@ -61,6 +62,7 @@ function PreferencesPage() {
         <SpaceMapCard />
         <WhatsNewPrefCard />
         <PasswordSection />
+        <MyLoginsCard />
         <SiteMapCard />
         <TwoFactorSection />
         <ApiTokensSection />
