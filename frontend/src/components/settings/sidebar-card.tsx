@@ -245,6 +245,7 @@ export function SidebarCard() {
 
   return (
     <SettingsCard
+      className="max-w-5xl"
       title="Sidebar"
       description={
         bottom
@@ -265,7 +266,7 @@ export function SidebarCard() {
         </Button>
       }
     >
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_15rem] xl:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_16rem]">
         <DndContext
           sensors={sensors}
           collisionDetection={collide}
@@ -621,16 +622,12 @@ function SidebarPreview({
         tabIndex={0}
         className="grid max-h-[42rem] content-start gap-1 overflow-y-auto rounded-lg border border-border bg-sidebar p-2 text-sidebar-foreground"
       >
-        {/* Beside the list on a wide page the menu runs on in columns, so all
-            of it shows. */}
-        <div className="gap-2 xl:columns-[11rem] [&>*]:mb-1 [&>*]:break-inside-avoid">
-          <PreviewBand label="Dashboard">
-            <LayoutDashboard className="size-3.5 shrink-0 opacity-80" />
-          </PreviewBand>
-          {menu.main.map((s) => (
-            <PreviewSection key={s.id} section={s} />
-          ))}
-        </div>
+        <PreviewBand label="Dashboard">
+          <LayoutDashboard className="size-3.5 shrink-0 opacity-80" />
+        </PreviewBand>
+        {menu.main.map((s) => (
+          <PreviewSection key={s.id} section={s} />
+        ))}
         {menu.bottom.length > 0 && (
           <div className="grid gap-1 border-t border-sidebar-border pt-1">
             {menu.bottom.map((r) =>
