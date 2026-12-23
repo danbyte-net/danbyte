@@ -4,7 +4,7 @@ import { Download } from "lucide-react"
 import { useCallback, useState } from "react"
 import { toast } from "sonner"
 
-import { api } from "@/lib/api"
+import { fetchWithRetry, api } from "@/lib/api"
 import type { ExportTemplate } from "@/lib/api"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { useMe } from "@/lib/use-me"
@@ -61,9 +61,12 @@ function ExportTemplateDetail() {
 function RenderButton({ template }: { template: ExportTemplate }) {
   const m = useMutation({
     mutationFn: async () => {
-      const res = await fetch(`/api/export-templates/${template.id}/render/`, {
-        credentials: "include",
-      })
+      const res = await fetchWithRetry(
+        `/api/export-templates/${template.id}/render/`,
+        {
+          credentials: "include",
+        }
+      )
       if (!res.ok) {
         let detail = `HTTP ${res.status}`
         try {

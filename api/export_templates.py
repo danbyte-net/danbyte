@@ -383,8 +383,18 @@ def _guard_filter(env, fn, pre):
 
 def _template_environment_class():
     from django.db.models import Manager, Q, QuerySet
-    from jinja2 import pass_environment
+    from jinja2 import Template, pass_environment
     from jinja2.sandbox import SandboxedEnvironment, SecurityError
+
+    class _Counted(Template):
+        """A template whose render counts as one in progress
+        (core.render_slots); checking its text does not."""
+
+        def render(self, *args, **kwargs):
+            from core import render_slots
+
+            render_slots.take()
+            return super().render(*args, **kwargs)
 
     class _Environment(SandboxedEnvironment):
         """The sandbox plus what a template must never reach on a model row
@@ -421,6 +431,7 @@ def _template_environment_class():
             self._install_limits()
 
         # ── render limits ──────────────────────────────────────────────
+        template_class = _Counted
         intercepted_binops = frozenset({"*", "**", "+", "%"})
         code_generator_class = _guarded_code_generator()
 

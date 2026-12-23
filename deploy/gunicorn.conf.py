@@ -26,6 +26,9 @@ bind = os.getenv("GUNICORN_BIND", "127.0.0.1:8000")
 workers = int(os.getenv(
     "WEB_CONCURRENCY", str(min(multiprocessing.cpu_count() * 2 + 1, 8))
 ))
+# The app keeps one worker free of slow renders (core/render_slots.py), so it has
+# to know how many there are.
+os.environ["WEB_CONCURRENCY"] = str(workers)
 timeout = int(os.getenv("GUNICORN_TIMEOUT", "60"))
 # Long GET URLs (bulk id lists, deep filters) exceed the 4094 default and get
 # a bare 400 before Django ever sees them. 8190 is gunicorn's maximum.

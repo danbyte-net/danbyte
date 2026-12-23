@@ -280,6 +280,9 @@ def _cause_cell(fu) -> str:
 def report_pdf(agreement, result, view=None) -> bytes:
     import weasyprint
 
+    from core import render_slots
+
+    render_slots.take()
     return weasyprint.HTML(string=report_html(agreement, result, view)).write_pdf()
 
 
@@ -359,6 +362,9 @@ def _credit_cell(c) -> str:
 def overview_pdf(rows, period_label: str) -> bytes:
     import weasyprint
 
+    from core import render_slots
+
+    render_slots.take()
     data = overview_rows(rows)
     priced = any(r["credit"] for r in data)
     trs = "".join(

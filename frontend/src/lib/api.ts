@@ -162,7 +162,7 @@ export async function apiStatus<T>(
   const view = viewFor(path, !!isMutation)
   if (view) headers.set(VIEW_HEADER, view)
   const res = isMutation
-    ? await fetch(path, { credentials: "include", ...init, headers })
+    ? await fetchWithRetry(path, { credentials: "include", ...init, headers })
     : await fetchRead(path, { credentials: "include", ...init, headers })
   noteView((res.headers as Headers | undefined)?.get(VIEW_HEADER))
   // Skip the global handler ONLY for the /api/me/ auth probe - a 401 there is
@@ -236,14 +236,33 @@ function retryAfterMs(res: Response): number | null {
   return Math.min(Math.max(s, 1), 30) * 1000
 }
 
-async function fetchWithRetry(
+// Two documents a person may have rendering at once (core/render_slots.py).
+// Whoever prints a third waits for one to finish, up to a render's time limit.
+const RENDER_RETRIES = 15
+
+async function isRenderBusy(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.clone().json()) as { code?: unknown }
+    return body.code === "render_busy"
+  } catch {
+    return false
+  }
+}
+
+/** `fetch`, sent again after the wait when the server is busy: a read always,
+ * a write only when all it met was too many renders. */
+export async function fetchWithRetry(
   path: string,
-  init: RequestInit
+  init: RequestInit = {}
 ): Promise<Response> {
+  const write = !["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase())
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(path, init)
     const wait = res.status === 429 ? retryAfterMs(res) : null
-    if (wait === null || attempt >= READ_RETRIES) return res
+    if (wait === null) return res
+    const busy = await isRenderBusy(res)
+    const most = busy ? RENDER_RETRIES : write ? 0 : READ_RETRIES
+    if (attempt >= most) return res
     await new Promise((r) => setTimeout(r, wait))
   }
 }
@@ -280,7 +299,7 @@ async function apiErrorOf(res: Response, path: string): Promise<ApiError> {
  * download (a script run's CSV, say). `api()` always parses JSON. */
 export async function apiText(path: string): Promise<string> {
   assertLiveFile()
-  const res = await fetch(path, {
+  const res = await fetchWithRetry(path, {
     credentials: "include",
     headers: { Accept: "text/plain, */*" },
   })

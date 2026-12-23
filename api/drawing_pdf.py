@@ -447,6 +447,9 @@ def run_with_deadline(
     Linux) it renders in place."""
     import weasyprint  # noqa: F401 - loaded once per worker, not per child
 
+    from core import render_slots
+
+    render_slots.take()
     for path in font_files():
         font_bytes(path)
     if "fork" not in multiprocessing.get_all_start_methods():

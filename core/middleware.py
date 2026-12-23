@@ -59,6 +59,29 @@ class PatternBudgetMiddleware:
             return self.get_response(request)
 
 
+class RenderSlotMiddleware:
+    """Counts the slow renders in progress (:mod:`core.render_slots`, #608).
+    The answer is 429 also when the view caught the refusal and made something
+    else of it."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from core import render_slots
+
+        with render_slots.counting(request) as state:
+            response = self.get_response(request)
+            if state.refused and state.request is request:
+                from django.http import JsonResponse
+
+                # Not close(): that ends the request, and with it the connection.
+                response = JsonResponse(
+                    {"detail": state.refused, "code": render_slots.CODE}, status=429)
+                response["Retry-After"] = str(render_slots.RETRY_AFTER)
+            return response
+
+
 class SessionIdleTimeoutMiddleware:
     """Rolling idle timeout for browser sessions. When an admin has configured a
     timeout, an authenticated request moves that session's expiry to "now +

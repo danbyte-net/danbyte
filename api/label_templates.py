@@ -345,6 +345,9 @@ def render_sheet_pdf(
     """
     import weasyprint
 
+    from core import render_slots
+
+    render_slots.take()
     cells = []
     for obj in objects:
         rendered = render_label(template, obj, base_url=base_url, tenant=tenant, user=user)

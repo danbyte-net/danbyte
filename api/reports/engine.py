@@ -150,8 +150,11 @@ def render(html: str, url_fetcher=None) -> bytes:
     :class:`api.drawing_pdf.PdfUrlFetcher` with no drawing) allows."""
     import weasyprint
 
+    from core import render_slots
+
     from ..drawing_pdf import BASE_URL, PdfUrlFetcher
 
+    render_slots.take()
     return weasyprint.HTML(
         string=html, base_url=BASE_URL, url_fetcher=url_fetcher or PdfUrlFetcher(b"")
     ).write_pdf()
