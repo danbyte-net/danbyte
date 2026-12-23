@@ -10,8 +10,8 @@ makes sure it sends it to the right host. A service scan sends no credential
 and uses none of this.
 
 !!! info "Where to find it"
-    - A host's own credentials: the **Credentials** card on a device's
-      **Logins** tab or a VM's **Checks** tab.
+    - A host's own credentials: the **Credentials** card on the
+      **Logins** tab of a device or a VM.
     - Shared credentials: **Settings → Devices & polling → Credentials**.
     - Pinning one on a profile: **Credential** in the profile dialog.
     - Keys to review: the **Host keys** tab of a profile or a run.

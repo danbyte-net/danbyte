@@ -80,7 +80,7 @@ function HostTabLink({
     <Link
       to="/virtual-machines/$id"
       params={{ id: host.id }}
-      search={{ tab: tab === "credentials" ? "monitoring" : "certificates" }}
+      search={{ tab: tab === "credentials" ? "access" : "certificates" }}
       className="link font-medium"
       onClick={onNavigate}
     >
