@@ -297,7 +297,7 @@ reference, and the key lives in the deployment's
 
 In the API, `auth_key` is write-only (`null` clears it) and `auth_key_set`
 says whether one is stored. `POST /api/fhrp-groups/<id>/reveal-psk/` returns
-`{"psk": "…"}`.
+`{"psk": "…"}` to [a person who proves it's them](../access/prove-its-you.md).
 
 !!! note "Upgrading from 0.17"
     Keys stored before 0.18 move out of the database row on upgrade: into

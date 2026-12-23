@@ -10121,8 +10121,10 @@ class SecretPSKViewSetMixin:
         return self._reveal_key("psk", self.psk_field)
 
     def _reveal_key(self, name, field):
+        from auth_api.prove import require_proof
         from monitoring.secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_proof(self.request)
         obj = self.get_object()
         try:
             value = getattr(obj, f"resolve_{name}")()

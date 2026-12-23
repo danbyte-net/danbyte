@@ -651,6 +651,12 @@ class SamlLoginState(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
+    # A request that only confirms it is still the same person (auth_api.prove):
+    # its answer never signs anybody in. ``proof_at`` is when it did confirm.
+    proof_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="+")
+    proof_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["created_at"])]

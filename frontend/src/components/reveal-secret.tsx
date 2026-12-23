@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { Download, Eye } from "lucide-react"
 
 import { apiErrorToast } from "@/lib/api-toast"
+import { proven } from "@/lib/prove"
 import { downloadBlob } from "@/lib/table-export"
 import { IconTip } from "@/components/icon-tip"
 import { CopyButton } from "@/components/kv-card"
@@ -76,7 +77,7 @@ export function RevealSecret({
     controlled ? onOpenChange?.(o) : setOpenHere(o)
   const [parts, setParts] = useState<SecretPart[] | null>(null)
   const show = useMutation({
-    mutationFn: load,
+    mutationFn: () => proven(load),
     // Never left in the query client: the mutation forgets it at once.
     gcTime: 0,
     onSuccess: setParts,

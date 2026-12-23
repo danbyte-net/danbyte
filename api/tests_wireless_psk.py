@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
 from audit.models import ChangeAction, ChangeLogEntry
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from .models import WirelessLAN
@@ -30,6 +31,8 @@ def _disable_store() -> None:
 
 
 class WirelessPSKTests(APITestCase):
+    client_class = ProvedClient
+
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")

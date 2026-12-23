@@ -623,6 +623,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
                 "Only a deployment administrator can point a credential at an "
                 "external secret path."
             )
+        if inst is not None and inst.secret_managed:
+            # From here on somebody else's store path answers for this login.
+            from auth_api.prove import require_proof
+
+            require_proof(self.request)
 
     def _pop_secret(self, serializer):
         """Pull the write-only secret material out of validated_data (it is not
@@ -714,8 +719,11 @@ class DeviceCredentialViewSet(TenantScopedViewSet):
         (enforced by ``rbac_action_map`` at both the type and row gates) plus
         view access to the credential's device; audited; fail-closed when no
         secret store is enabled."""
+        from auth_api.prove import require_proof
+
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_proof(request)
         cred = self.get_object()  # tenant- + reveal-row-scoped already
         tenant = self._tenant_or_403()
         if cred.virtual_machine_id:
@@ -836,8 +844,11 @@ class SharedCredentialViewSet(DeviceCredentialViewSet):
     def reveal(self, request, pk=None):
         """As a device credential's, without the host check: a shared
         credential has no host. Needs ``reveal`` on it; audited."""
+        from auth_api.prove import require_proof
+
         from .secret_store import SecretStoreDisabled, SecretStoreError
 
+        require_proof(request)
         cred = self.get_object()
         try:
             secret = cred.resolve_secret()
@@ -1229,9 +1240,13 @@ class CertificateRequestViewSet(BulkEditMixin, TenantScopedViewSet):
 
     @action(detail=True, methods=["get"], url_path="private-key")
     def private_key(self, request, pk=None):
+        """The stored key, to a person who just proved it's them (audited)."""
+        from auth_api.prove import require_proof
+
         from .csr import get_private_key
         from .secret_store import SecretStoreDisabled
 
+        require_proof(request)
         req = self.get_object()
         try:
             key = get_private_key(req)

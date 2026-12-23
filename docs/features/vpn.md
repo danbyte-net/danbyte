@@ -115,7 +115,8 @@ A PPK doesn't replace the key or certificate the ends sign in with.
 | `ppk_set` | read-only |
 
 `POST /api/ipsec-profiles/<id>/reveal-ppk/` returns the key under the
-**reveal** permission, with an entry in the change log.
+**reveal** permission to a person who just
+[proved it's them](../access/prove-its-you.md), with an entry in the change log.
 
 In a CSV import `additional_key_exchanges` may be written as
 `ml-kem-768, ml-kem-1024`. A file without the new columns imports as before.
@@ -176,7 +177,8 @@ deployment's [secret store](../architecture/tenant-settings.md).
   typing a new one rotates it.
 - The profile page shows `••••••••` when a key is set, with an **eye** button
   to reveal it. Revealing is a separate request, needs the **reveal**
-  permission on IPSec profiles, and is written to the change log.
+  permission on IPSec profiles and [proving it's you](../access/prove-its-you.md),
+  and is written to the change log.
 - Deleting the profile, or clearing the field, removes the key from the store.
 - Without a secret store, saving a key is **refused** with a message pointing
   at **Settings → Security → Secret store**; the rest of the profile still
@@ -258,8 +260,7 @@ own key (`wg genkey`), the push tool writes the public key back
 (`PATCH /api/tunnel-terminations/<id>/` with `public_key`), and the far ends
 re-render. A value pasted into **Private key reference** that decodes as a
 32-byte key is refused. A deployment that wants Danbyte to hold the key puts
-it in a routing keychain (the secret store, read through the audited
-`reveal-psk`) and references it as `<keychain:NAME>`; the push tool replaces
+it in a routing keychain (the secret store) and references it as `<keychain:NAME>`; the push tool replaces
 the placeholder as it does for BGP passwords. See
 [Secrets in a render](export-templates.md#secrets-in-a-render).
 

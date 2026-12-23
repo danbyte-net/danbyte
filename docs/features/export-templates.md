@@ -595,13 +595,14 @@ on the device.
 A render never contains a key. Where a template needs one it prints
 `<keychain:NAME>`, exactly that shape, with `NAME` the keychain's name - a
 [contract](routing-templates.md#nx-os-style) a push tool can rely on: replace
-every match of `<keychain:([^<>\s]+)>` with the key from
-`POST /api/routing/keychains/<id>/reveal-psk/` (an audited read behind the
-`reveal` permission) or from its own store.
+every match of `<keychain:([^<>\s]+)>` with the key from the secret store
+(`routing-keychains/<id>` in the tenant's folder) or from its own. The API's
+`reveal-psk` answers [a person in a browser](../access/prove-its-you.md) only,
+not a token.
 
 An FHRP group's authentication key follows the same contract by group id:
 `<fhrp-key:ID>` (a `by_interface` row's `fhrp[].key_placeholder`), resolved
-from `POST /api/fhrp-groups/<ID>/reveal-psk/`.
+from `fhrp-groups/<ID>` in the same folder.
 
 A WireGuard private key is never stored. A termination's
 `private_key_ref` (`tunnels[].wireguard.private_key_ref`) is printed as

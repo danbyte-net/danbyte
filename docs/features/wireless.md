@@ -81,7 +81,8 @@ deployment's [secret store](../architecture/tenant-settings.md) - the same
   new one rotates it.
 - The SSID page shows `••••••••` when a key is set, with an **eye** button to
   reveal it. Revealing is a separate request, needs the **reveal** permission
-  on wireless LANs, and is written to the change log - so who looked, and when,
+  on wireless LANs and [proving it's you](../access/prove-its-you.md), and is
+  written to the change log - so who looked, and when,
   is on the record.
 - Deleting the SSID, or clearing the field, removes the key from the store too.
 

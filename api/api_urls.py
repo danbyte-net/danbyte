@@ -55,6 +55,7 @@ from auth_api.password_api import (
     password_reset_confirm_api,
     password_reset_request_api,
 )
+from auth_api import prove
 from auth_api.people_pages import person_access, person_page
 from auth_api.working_hours import my_working_hours
 from auth_api.people_api import (
@@ -914,6 +915,9 @@ urlpatterns = [
     # Session login + MFA for the React SPA (two-step: password → code).
     path("auth/login/", login_api, name="auth-login"),
     path("auth/logout/", logout_api, name="auth-logout"),
+    # Prove it's you before a stored secret is shown (auth_api.prove).
+    path("auth/prove/", prove.ProveView.as_view(), name="auth-prove"),
+    path("auth/prove/sso/", prove.start_sso, name="auth-prove-sso"),
     # Single sign-on (OIDC): public provider list + login/callback per provider.
     path("auth/sso/providers/", sso_providers, name="sso-providers"),
     path("auth/sso/<slug:slug>/login/", sso_login, name="sso-login"),

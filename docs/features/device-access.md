@@ -71,7 +71,8 @@ Either way the value is never returned in the API.
   **reveal** permission (independent of *change* - being able to edit a
   credential does not let you read its secret) and is written to the change log
   of the credential and of its device or VM. The dialog says so, and links to
-  the log, before anything is shown.
+  the log, before anything is shown, and you
+  [prove it's you](../access/prove-its-you.md) first.
 - SSH credentials (password or key) are what the in-browser terminal
   authenticates with; the secret is fetched at connect time and never sent to
   the browser.

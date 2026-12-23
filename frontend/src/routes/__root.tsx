@@ -44,6 +44,7 @@ import { pageTitle, setTitleSuffix } from "@/lib/page-title"
 import { setUnauthorizedHandler } from "@/lib/api"
 import { PlanDetailsHost } from "@/components/planning/plan-details"
 import { EditConflictHost } from "@/components/edit-conflict-dialog"
+import { ProveDialogHost } from "@/components/prove-dialog"
 import { setObjectReloader } from "@/lib/edit-conflict"
 import { mayRefetch } from "@/lib/edit-hold"
 import { isAbout } from "@/lib/save-object"
@@ -149,6 +150,8 @@ const PUBLIC_ROUTES = new Set([
   "/set-password",
   "/forgot-password",
   "/reset-password",
+  // The identity provider's window after "Sign in again".
+  "/confirmed",
 ])
 
 // AppLayout - every page hangs off this. Sidebar + header + outlet.
@@ -328,6 +331,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                 <Toaster richColors closeButton />
                 <PlanDetailsHost />
                 <EditConflictHost />
+                <ProveDialogHost />
                 <UpdatePrompt />
               </TooltipProvider>
             </QueryClientProvider>

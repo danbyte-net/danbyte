@@ -160,11 +160,19 @@ def sso_acs(request, slug):
                 "again from Danbyte's sign-in page."
             )
 
+    details: dict = {}
     try:
         claims = parse_and_validate(
             provider, saml_response, _acs_uri(request, slug),
-            _base_url(request), consume_request_id=_consume,
+            _base_url(request), consume_request_id=_consume, details=details,
         )
+        asked = SamlLoginState.objects.select_related("proof_user__profile").filter(
+            request_id=details.get("in_response_to"), proof_user__isnull=False).first()
+        if asked is not None:
+            # Asked to confirm somebody already signed in: signs nobody in.
+            from . import prove
+
+            return prove.finish_saml(asked, provider, claims, details["authn_at"])
         user = resolve_user(provider, claims)
     except (SamlError, SsoError) as exc:
         return _login_redirect(str(exc))
@@ -184,6 +192,11 @@ def sso_callback(request, slug):
     ).first()
     if provider is None:
         return _login_redirect("Unknown or disabled SSO provider.")
+
+    from . import prove
+
+    if prove.is_oidc_answer(request):
+        return prove.finish_oidc(request, provider)
 
     if request.GET.get("error"):
         return _login_redirect(

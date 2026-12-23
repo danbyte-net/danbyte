@@ -32,6 +32,7 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_POST
 
+from . import prove
 from .models import UserProfile
 
 EMAIL_CODE_TTL = 600  # seconds an emailed code stays valid
@@ -464,6 +465,8 @@ def mfa_verify_api(request):
     backend = pending.get("backend") or "django.contrib.auth.backends.ModelBackend"
     request.session.pop(SESSION_KEY, None)
     auth_login(request, user, backend=backend)
+    if method == "totp":
+        prove.signed_in_with_totp(request, user)
     return JsonResponse({"ok": True})
 
 
@@ -691,6 +694,7 @@ def totp_confirm_api(request):
         backend = pending_login.get("backend") or "django.contrib.auth.backends.ModelBackend"
         request.session.pop(SESSION_KEY, None)
         auth_login(request, user, backend=backend)
+        prove.signed_in_with_totp(request, user)
     return JsonResponse({"ok": True})
 
 

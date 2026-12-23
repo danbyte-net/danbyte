@@ -6,6 +6,7 @@ import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react"
 import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
+import { ProofCancelled, proven } from "@/lib/prove"
 import { useMe } from "@/lib/use-me"
 import { OutsideGate } from "@/components/change-sets/outside-set"
 import { Button } from "@/components/ui/button"
@@ -295,10 +296,13 @@ function CredentialForm({
       }
       const base = "/api/monitoring/device-credentials/"
       return isEdit
-        ? api(`${base}${credential.id}/`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          })
+        ? // Turning a kept secret external asks who is there.
+          proven(() =>
+            api(`${base}${credential.id}/`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          )
         : api(base, { method: "POST", body: JSON.stringify(payload) })
     },
     onSuccess: () => {
@@ -307,6 +311,7 @@ function CredentialForm({
       onClose()
     },
     onError: (err) => {
+      if (err instanceof ProofCancelled) return
       const msg = handleApiError(err)
       if (msg) toast.error(msg)
     },

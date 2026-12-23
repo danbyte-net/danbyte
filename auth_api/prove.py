@@ -1,0 +1,335 @@
+"""Prove it's you: a fresh sign of life before a stored secret is shown.
+
+A signed-in browser is not enough to read a password: somebody may have sat
+down at it, or hold a copy of its cookie. So every endpoint that shows a
+stored secret calls :func:`require_proof`, which passes only in the five
+minutes after the person proved it in this same browser session:
+
+* with a code, when this session signed in with an authenticator;
+* else with the password, checked wherever the account's password lives (here
+  or in the directory);
+* else, for an account of an identity provider, with a fresh sign-in there.
+
+Wrong tries feed the sign-in's own counters. A proof belongs to a session of
+the browser: an API token, the assistant, a script and a scheduled job have
+none and can get none, whoever they act for.
+
+The authenticator counts only when this session signed in with it. Enrolling
+one takes no more than the session itself, so a stranger at the keyboard could
+otherwise enrol their own and prove it's them.
+"""
+from __future__ import annotations
+
+import secrets
+import time
+
+from django.contrib.auth import authenticate
+from django.http import HttpResponseRedirect
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+SECONDS = 300
+#: The proof in the session: ``{"user", "at"}``.
+KEY = "proved"
+#: Which authenticator this session signed in with (a fingerprint).
+TOTP_KEY = "signed_in_with_totp"
+#: A sign-in at the identity provider that was started as a proof.
+SSO_KEY = "prove_sso"
+#: Clock difference allowed between here and the identity provider.
+SKEW = 60
+
+BROWSER_ONLY = (
+    "Secrets are shown only in the browser, to a person who just proved who they are. "
+    "A script, a token or the assistant reads the secret store itself."
+)
+
+
+# ─── the check ───────────────────────────────────────────────────────────────
+
+
+def in_browser(request) -> bool:
+    """Whether a person is asking from a signed-in browser. ``via`` tells the
+    assistant's in-process calls apart, which act for a person too."""
+    from audit.context import current_via
+
+    return (
+        isinstance(getattr(request, "successful_authenticator", None), SessionAuthentication)
+        and request.auth is None
+        and current_via() in ("", "ui")
+        and not request.META.get("HTTP_AUTHORIZATION")
+    )
+
+
+def require_browser(request) -> None:
+    if not in_browser(request):
+        raise PermissionDenied({"detail": BROWSER_ONLY, "code": "browser_only"})
+
+
+def seconds_left(request) -> int:
+    proof = request.session.get(KEY)
+    if not isinstance(proof, dict) or proof.get("user") != request.user.pk:
+        return 0
+    age = time.time() - float(proof.get("at") or 0)
+    return int(SECONDS - age) if 0 <= age < SECONDS else 0
+
+
+def require_proof(request) -> None:
+    """Pass, or refuse with a code the browser answers with its dialog."""
+    require_browser(request)
+    if not seconds_left(request):
+        raise PermissionDenied({
+            "detail": "Prove it's you to see this.", "code": "proof_required"})
+
+
+def mark(session, user) -> None:
+    session[KEY] = {"user": user.pk, "at": time.time()}
+
+
+# ─── how ─────────────────────────────────────────────────────────────────────
+
+
+def _totp_print(user, secret: str) -> str:
+    return salted_hmac("danbyte.prove.totp", f"{user.pk}:{secret}").hexdigest()
+
+
+def signed_in_with_totp(request, user) -> None:
+    """Called by the sign-in once a code was accepted for this session."""
+    from .login_api import _profile
+
+    secret = (_profile(user).secrets or {}).get("totp")
+    if secret:
+        request.session[TOTP_KEY] = _totp_print(user, secret)
+
+
+def method(request) -> tuple[str, object | None]:
+    """``(how, identity provider)`` this person proves it: ``totp``,
+    ``password``, ``sso`` or "" when nothing is left to prove it with."""
+    from .login_api import _profile
+
+    user, profile = request.user, _profile(request.user)
+    secret = (profile.secrets or {}).get("totp") if profile.mfa_totp_confirmed else ""
+    if secret and constant_time_compare(
+            str(request.session.get(TOTP_KEY) or ""), _totp_print(user, secret)):
+        return "totp", None
+    if profile.auth_source == "sso" and profile.sso_subject:
+        provider = profile.sso_provider
+        return ("sso", provider) if provider is not None and provider.enabled else ("", None)
+    if profile.auth_source == "ldap" or user.has_usable_password():
+        return "password", None
+    return "", None
+
+
+class ProveView(APIView):
+    """``GET``: how to prove it and how long the last proof still counts.
+    ``POST {password}`` or ``{code}``: prove it."""
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def _state(self, request):
+        _finish_saml(request)
+        how, provider = method(request)
+        return {"method": how, "provider": provider.name if provider else "",
+                "seconds_left": seconds_left(request)}
+
+    @extend_schema(tags=["auth"], request=None, responses=OpenApiTypes.OBJECT,
+                   summary="How the signed-in person proves it's them")
+    def get(self, request):
+        require_browser(request)
+        return Response(self._state(request))
+
+    @extend_schema(tags=["auth"], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary="Prove it's you, for five minutes in this browser session")
+    def post(self, request):
+        require_browser(request)
+        how, _provider = method(request)
+        data = request.data if isinstance(request.data, dict) else {}
+        if how == "password":
+            self._password(request, data.get("password"))
+        elif how == "totp":
+            self._code(request, data.get("code"))
+        elif how == "sso":
+            raise ValidationError({"detail": "Sign in again at your identity provider."})
+        else:
+            raise PermissionDenied({
+                "detail": "This account has nothing to prove it's you with. Ask an "
+                          "administrator.", "code": "no_method"})
+        mark(request.session, request.user)
+        return Response(self._state(request))
+
+    @staticmethod
+    def _password(request, password) -> None:
+        from . import login_api
+
+        name = request.user.get_username()
+        if not isinstance(password, str) or not password:
+            raise ValidationError({"password": ["Type your password."]})
+        if not login_api._reserve_login_attempt(request, name):
+            raise Throttled(detail="Too many wrong tries. Try again later.")
+        who = authenticate(request._request, username=name, password=password)
+        if who is None or who.pk != request.user.pk or not who.is_active:
+            raise ValidationError({"password": ["That's not your password."]})
+        login_api._release_login_attempt(request, name)
+        login_api._clear_login_failures(request, name)
+
+    @staticmethod
+    def _code(request, code) -> None:
+        from . import login_api
+
+        code = str(code or "").replace(" ", "")
+        if not code:
+            raise ValidationError({"code": ["Type the code."]})
+        if not login_api._reserve_mfa_attempt(request.user):
+            raise Throttled(detail="Too many wrong tries. Try again later.")
+        profile = login_api._profile(request.user)
+        if not login_api._totp_consume(profile, (profile.secrets or {}).get("totp"), code):
+            raise ValidationError({"code": ["That code isn't right, or was used already."]})
+        login_api._clear_mfa_failures(request.user)
+
+
+# ─── a fresh sign-in at the identity provider ────────────────────────────────
+# Opened in a window of its own. It never signs anybody in: it only confirms
+# that the account this session belongs to signed in there just now.
+
+
+def _done(error: str = "") -> HttpResponseRedirect:
+    from urllib.parse import quote
+
+    return HttpResponseRedirect("/confirmed" + (f"?error={quote(error)}" if error else ""))
+
+
+def start_sso(request):
+    """``GET /api/auth/prove/sso/``: off to the identity provider, asking for
+    a sign-in even when it still knows the browser."""
+    from .models import IdentityProvider, SamlLoginState
+    from .saml import SamlError, build_authn_request_redirect
+    from .sso import SsoError, build_authorize_url, new_pkce_pair
+    from .sso_api import _acs_uri, _base_url, _callback_uri
+
+    if request.method != "GET" or not request.user.is_authenticated:
+        return _done("Sign in to Danbyte first.")
+    how, provider = method(request)
+    if how != "sso":
+        return _done("This account doesn't sign in through an identity provider.")
+    started = {"user": request.user.pk, "provider": str(provider.pk), "at": time.time()}
+    try:
+        if provider.protocol == IdentityProvider.Protocol.SAML:
+            url, request_id = build_authn_request_redirect(
+                provider, _acs_uri(request, provider.slug), _base_url(request),
+                relay_state=provider.slug, force=True)
+            SamlLoginState.objects.create(
+                request_id=request_id, provider=provider, proof_user=request.user)
+            started["request_id"] = request_id
+        else:
+            state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+            verifier, challenge = new_pkce_pair()
+            started.update(state=state, nonce=nonce, verifier=verifier)
+            url = build_authorize_url(
+                provider, _callback_uri(request, provider.slug), state, nonce, challenge,
+                fresh=True)
+    except (SamlError, SsoError) as exc:
+        return _done(str(exc))
+    request.session[SSO_KEY] = started
+    return HttpResponseRedirect(url)
+
+
+def _started(request, provider) -> dict | None:
+    """What this session started at ``provider`` for the person it still
+    belongs to, not too long ago."""
+    kept = request.session.get(SSO_KEY)
+    if (not isinstance(kept, dict) or not request.user.is_authenticated
+            or kept.get("user") != request.user.pk
+            or kept.get("provider") != str(provider.pk)
+            or time.time() - float(kept.get("at") or 0) > SECONDS):
+        return None
+    return kept
+
+
+def is_oidc_answer(request) -> bool:
+    kept = request.session.get(SSO_KEY)
+    state = request.GET.get("state") or ""
+    return bool(isinstance(kept, dict) and kept.get("state") and state
+                and constant_time_compare(str(kept["state"]), state))
+
+
+def finish_oidc(request, provider):
+    """The provider's answer to a proof (``sso_callback`` hands it over)."""
+    from .sso import SsoError, _subject, exchange_code
+    from .sso_api import _callback_uri
+
+    kept = _started(request, provider)
+    request.session.pop(SSO_KEY, None)
+    if kept is None:
+        return _done("That took too long. Try again.")
+    if request.GET.get("error"):
+        return _done("The identity provider didn't confirm it.")
+    try:
+        claims = exchange_code(provider, request.GET.get("code") or "",
+                               _callback_uri(request, provider.slug),
+                               kept["nonce"], kept["verifier"])
+    except SsoError as exc:
+        return _done(str(exc))
+    problem = _same_person(request.user, provider, _subject(claims))
+    if not problem:
+        at = claims.get("auth_time")
+        if isinstance(at, bool) or not isinstance(at, int | float):
+            problem = ("The identity provider doesn't say when you signed in, so this can't be "
+                       "confirmed. Ask an administrator to add the auth_time claim.")
+        elif not kept["at"] - SKEW <= at <= time.time() + SKEW:
+            problem = "The identity provider didn't ask you to sign in again."
+    if problem:
+        return _done(problem)
+    mark(request.session, request.user)
+    return _done()
+
+
+def _same_person(user, provider, subject: str) -> str:
+    profile = user.profile
+    if (not subject or not profile.sso_subject or profile.sso_provider_id != provider.pk
+            or not constant_time_compare(profile.sso_subject, subject)):
+        return "You signed in there as somebody else."
+    return ""
+
+
+def finish_saml(row, provider, claims: dict, authn_at):
+    """The provider's answer to a SAML proof. It arrives without this
+    browser's session (a cross-site POST), so it is only noted here; the
+    session that asked for it picks it up (:func:`_finish_saml`)."""
+    from .sso import _subject
+
+    problem = _same_person(row.proof_user, provider, _subject(claims))
+    if not problem and (authn_at is None or not (
+            row.created_at.timestamp() - SKEW <= authn_at.timestamp() <= time.time() + SKEW)):
+        problem = "The identity provider didn't ask you to sign in again."
+    if problem:
+        return _done(problem)
+    row.proof_at = timezone.now()
+    row.save(update_fields=["proof_at"])
+    return _done()
+
+
+def _finish_saml(request) -> None:
+    from .models import SamlLoginState
+
+    kept = request.session.get(SSO_KEY)
+    if not isinstance(kept, dict) or not kept.get("request_id"):
+        return
+    if kept.get("user") != request.user.pk:
+        request.session.pop(SSO_KEY, None)
+        return
+    row = SamlLoginState.objects.filter(
+        request_id=kept["request_id"], proof_user=request.user, proof_at__isnull=False).first()
+    if row is None:
+        return
+    at = row.proof_at.timestamp()
+    row.delete()
+    request.session.pop(SSO_KEY, None)
+    if time.time() - at < SECONDS:
+        request.session[KEY] = {"user": request.user.pk, "at": at}

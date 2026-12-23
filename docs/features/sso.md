@@ -71,6 +71,9 @@ provider (never a tenant-scoped one).
   provider's edit screen - `https://<your-danbyte>/api/auth/sso/<slug>/callback/`.
 - After registering, note the **Application (client) ID** and **Directory
   (tenant) ID**, then create a **client secret** under *Certificates & secrets*.
+- Under *Token configuration*, add the optional **auth_time** claim to the ID
+  token. People need it to [prove it's them](../access/prove-its-you.md) before
+  a stored secret is shown.
 - *(Optional, for group mapping)* under *Token configuration*, add the **groups**
   claim. Entra emits group **object IDs**.
 

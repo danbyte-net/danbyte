@@ -9,6 +9,7 @@ from rest_framework.test import APITestCase
 
 from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
+from auth_api.proof_testing import ProvedClient
 from core.models import DeploymentSettings, Organization, Tenant
 
 from . import key_exchange as kx
@@ -197,6 +198,8 @@ class ProfileApiTests(_Api):
 
 
 class PpkTests(_Api):
+    client_class = ProvedClient
+
     def test_the_key_goes_to_the_store_beside_the_psk(self):
         from monitoring.secret_store import active_secret_store
 
