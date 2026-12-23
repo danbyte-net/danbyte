@@ -10216,6 +10216,7 @@ export interface DiscoveryWhy {
     | "outpost_old"
     | "scheduler_down"
     | "job_off"
+    | "job_switched"
     | "failing"
   at?: string | null
   length?: number

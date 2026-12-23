@@ -47,6 +47,7 @@ export function whyShort({ code }: Why): string {
     case "scheduler_down":
       return "scheduler not running"
     case "job_off":
+    case "job_switched":
       return "job is off"
     default:
       return "last run failed"
@@ -81,6 +82,8 @@ export function whyLong(
       }`
     case "job_off":
       return "The discovery job is off on the Danbyte server."
+    case "job_switched":
+      return "The job Discover addresses is off."
     default:
       return "The last discovery run failed. It tries again every 5 minutes."
   }

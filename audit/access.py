@@ -84,7 +84,7 @@ SETTINGS = frozenset({
 })
 _SETTINGS_ROWS = frozenset({"core.tenantsettings", "core.deploymentsettings"})
 #: Rows that are about access whatever changes on them.
-_ALWAYS = frozenset({"planning.approvalrule", "auth_api.siteaccessgroup"})
+_ALWAYS = frozenset({"planning.approvalrule", "auth_api.siteaccessgroup", "core.scheduledjob"})
 
 
 # ─── What an object is, in words ─────────────────────────────────────────────

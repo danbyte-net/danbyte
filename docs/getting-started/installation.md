@@ -619,10 +619,15 @@ systemctl --user restart danbyte-scheduler
 With Docker it is the `scheduler` service: `docker compose -f
 docker-compose.prod.yml --env-file .env up -d`.
 
-### Switching a job off
+#### Switch a job off {#switch-a-job-off}
 
-To switch one job off, name it in `DANBYTE_SCHEDULER_OFF` in `.env`
-(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler` and
-`danbyte-web`.
-That replaces switching off its timer; an upgrade from a release with the
-timers carries a timer you had switched off over to this list.
+Use the switch on **Jobs → [Scheduled](../features/jobs.md#switch-a-job-on-or-off)**.
+The scheduler follows within a minute.
+
+If you manage the server by files, name the jobs in `DANBYTE_SCHEDULER_OFF` in `.env`
+(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler`
+and `danbyte-web`. This wins:
+the switch then says **Off on the server (.env)** and can't be changed. To give the
+switch back, remove the name and restart. An upgrade from a release with one timer
+per job adds a timer you had switched off to this list. The four jobs with a timer of
+their own don't read it.

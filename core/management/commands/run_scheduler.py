@@ -16,7 +16,8 @@ late, still runs each occurrence once and never twice. Slots live in Redis, so a
 restart does not re-send this morning's digest, and two replicas do not send it
 twice - the claim is a single atomic GETSET.
 
-``DANBYTE_SCHEDULER_OFF`` (``.env``) names jobs the beat leaves alone.
+``DANBYTE_SCHEDULER_OFF`` (``.env``) names jobs the beat leaves alone. So does the
+switch on the Jobs page, which it reads again while it runs (``core.job_switch``).
 """
 from __future__ import annotations
 
@@ -27,8 +28,11 @@ import time
 from django.conf import settings
 from django.core.management import get_commands, load_command_class
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError
+from django.utils import timezone
 
 from core.beat import REQUESTS_KEY, Beat, run_commands
+from core.job_switch import job_states, switched_off
 from core.schedule import SCHEDULE, find, scheduler_tasks
 
 log = logging.getLogger("danbyte.scheduler")
@@ -74,12 +78,14 @@ class Command(BaseCommand):
         if redis is None:
             log.warning("scheduler: no Redis - slots kept in memory, so a restart may "
                         "repeat a daily task")
-        beat = Beat(tasks, redis=redis, off=off)
+        beat = Beat(tasks, redis=redis, off=off, read_off=_switched_off,
+                    connect=_redis_or_none, about={"bare_metal": opts["bare_metal"]})
         _preload(tasks)
 
         if opts["once"]:
             beat.tick()
             beat.drain(lambda: False)
+            beat.say_stopped()
             return
 
         self._signals = 0
@@ -103,12 +109,19 @@ class Command(BaseCommand):
             elif beat.running:
                 beat.reap()
             time.sleep(REAP_SECONDS if beat.running else TICK_SECONDS)
+        beat.say_stopped()
         # A first signal lets running jobs finish (systemd's stop timeout and
         # docker's grace period are the cap); a second one ends them.
         beat.drain(lambda: self._signals > 1)
         self.stdout.write("scheduler: stopped")
 
     def _list(self, bare_metal: bool) -> None:
+        try:
+            states = job_states()
+        except DatabaseError:
+            self.stderr.write("The database does not answer, so jobs that are off on the "
+                              "Jobs page are not marked.")
+            states = {}
         for task in SCHEDULE:
             if not task.in_container and not bare_metal:
                 where = "bare metal only, own timer"
@@ -116,7 +129,13 @@ class Command(BaseCommand):
                 where = "own timer on bare metal"
             else:
                 where = "scheduler"
-            off = "  (off)" if task.name in settings.SCHEDULER_OFF else ""
+            state, off = states.get(task.name), ""
+            if state is None:
+                off = "  (off)" if task.name in settings.SCHEDULER_OFF else ""
+            elif not state.on and not (bare_metal and task.own_timer):
+                off = "  (off on the server, .env)" if state.off_by == "server" else (
+                    f"  (off on the Jobs page{', by ' + state.by if state.by else ''}, "
+                    f"{timezone.localtime(state.at):%Y-%m-%d %H:%M})")
             self.stdout.write(
                 f"{task.name:<22} {task.cadence:<26} {where:<26} "
                 f"{', '.join(task.commands)}{off}"
@@ -148,6 +167,17 @@ class Command(BaseCommand):
             raise CommandError(f"no Redis to reach the scheduler; run it here with --run {name}")
         redis.sadd(REQUESTS_KEY, task.name)
         self.stdout.write(f"asked the scheduler to run {task.name}")
+
+
+def _switched_off():
+    """Read on a connection of its own: the beat keeps none between runs, since a
+    fork would share it."""
+    from django.db import connection
+
+    try:
+        return switched_off()
+    finally:
+        connection.close()
 
 
 def _preload(tasks) -> None:

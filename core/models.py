@@ -2,6 +2,7 @@ import copy
 import re
 import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
@@ -283,6 +284,28 @@ class Organization(TimestampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+
+class ScheduledJob(TimestampedModel):
+    """Whether a periodic job (``core.schedule``) is on. Only a job somebody has
+    switched has a row; ``DANBYTE_SCHEDULER_OFF`` on the server wins over it. Asked
+    through ``core.job_switch``."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.SlugField(max_length=64, unique=True)
+    on = models.BooleanField(default=True, db_default=True)
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                           blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "scheduled job"
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        from .schedule import find
+
+        task = find(self.name)
+        return task.title if task else self.name
 
 
 class SiteCertificate(TimestampedModel):
