@@ -1014,7 +1014,7 @@ Bulk place on a fully placed side seeds the grid from where the run sits now,
 and the header counts how many markers a placement would overwrite.
 
 What the **port hover card** shows is configurable deployment-wide under
-**Settings → Devices & maps → Devices → Port pop-up**: an ordered field list (name, type, state,
+[**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup): an ordered field list (name, type, state,
 far end, VLAN, live SNMP facts, IPs, description, MAC, MTU, LAG, tags -
 defaults to the first seven). **Far end** names the device and port at the
 other end of the port's cable (`→ sw-2:Gi1/0/1`); on a rack's elevation it
@@ -1032,7 +1032,7 @@ SNMP dot, hover card and link), and the markers also render **on the device's
 face in the [3D room view](../features/floor-plans/3d.md)**.
 **Hover.** A photo port's hover card shows the same rows as the drawn
 faceplate's - name and printed label, type, state, far end, VLAN (native /
-trunk), live SNMP state, IPs - in the order set under **Settings → Devices & maps → Devices → Port pop-up**. A power, console, aux or panel-port marker shows its kind and
+trunk), live SNMP state, IPs - in the order set under [**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup). A power, console, aux or panel-port marker shows its kind and
 type, whether it is cabled, and - when that list includes Far end - what its
 cable reaches.
 

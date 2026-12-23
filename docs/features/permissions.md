@@ -578,7 +578,7 @@ shown under the field.
   the account is signed out**, including a sign-in waiting for its second
   factor.
 - **API tokens keep working.** They are separate credentials: revoke them
-  under **Preferences → Sign-in & keys → API tokens** if you think they leaked too.
+  under [**Preferences → Sign-in & keys → API tokens**](../reference/app-settings.md#prefs-api-tokens) if you think they leaked too.
 - A wrong current password counts toward the same lockout as a failed
   sign-in (10 per address and account, 30 per account, for 15 minutes).
 - The change is in the change log as an update to the user, without the
@@ -593,9 +593,10 @@ shown under the field.
 Off by default. An administrator turns it on with `PASSWORD_RESET_ENABLED`
 (see [Settings](../reference/settings.md#password-reset-password_reset_enabled)).
 **Forgot password?** then shows on the sign-in page, as long as deployment
-email is enabled with a mail server of its own (**Settings → Email**) and the
-[address of Danbyte](email.md#address-of-danbyte) is set (**Settings →
-Email**).
+email is enabled with a mail server of its own ([**Settings →
+Email → Delivery → Mail server**](../reference/app-settings.md#email-server)) and the
+[address of Danbyte](email.md#address-of-danbyte) is set ([**Settings →
+Network → Address of Danbyte**](../reference/app-settings.md#network-address)).
 
 - Enter your username or email address. The answer is always the same,
   whether or not the account exists, and the mail goes out in the background.
@@ -647,7 +648,7 @@ one to their own.
 ## Company directory (LDAP / Active Directory)
 
 Optional and off by default. When an administrator connects your directory under
-**Settings → Sign-in → LDAP**, people can sign in with their existing company
+**Settings → Sign-in → LDAP → LDAP server**, people can sign in with their existing company
 credentials. Their Danbyte group membership is kept in sync from their directory
 groups every time they sign in, so the directory decides *who's in what* and
 Danbyte groups decide *what that means*. Only directory groups you've explicitly
@@ -679,7 +680,7 @@ for the accounts that should be superusers themselves.
 ## Single sign-on (SSO)
 
 Optional and off by default. An administrator adds an identity provider under
-**Settings → Sign-in → Single sign-on (SSO)** - an OpenID Connect (OIDC) or SAML 2.0
+[**Settings → Sign-in → Single sign-on → Identity providers**](../reference/app-settings.md#sign-in-providers) - an OpenID Connect (OIDC) or SAML 2.0
 provider such as Entra ID, Okta, or Google Workspace. Each enabled provider
 appears as a **Sign in with…** button on the login page. When someone signs in
 through it, Danbyte reads their email, username, and name from the provider's

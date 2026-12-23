@@ -181,7 +181,7 @@ deployment's [secret store](../architecture/tenant-settings.md).
   and is written to the change log.
 - Deleting the profile, or clearing the field, removes the key from the store.
 - Without a secret store, saving a key is **refused** with a message pointing
-  at **Settings → Security → Secret store**; the rest of the profile still
+  at [**Settings → Security → Secret store**](../reference/app-settings.md#security-secrets); the rest of the profile still
   saves. Danbyte never keeps a key in the database in the clear.
 
 !!! note "Nothing is pre-filled"

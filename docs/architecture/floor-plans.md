@@ -238,7 +238,7 @@ a rack.
 
 ```text
 length = run + drop A + drop B + level changes + service loop × 2
-then + slack %, rounded up
+then + extra length %, rounded up
 ```
 
 A racked device's port is at the middle of its units: 100 mm of plinth plus U × 44.45 mm. A rack without a position uses its top. A device that isn't in a rack uses the

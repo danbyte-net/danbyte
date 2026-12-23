@@ -226,6 +226,7 @@ nav = [
       { "Floor plans" = "reference/api/floor-plans.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
     ] },
+    { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
     { "danbyte-admin" = "reference/danbyte-admin.md" },
     { "Script SDK" = "reference/scripts-sdk.md" },

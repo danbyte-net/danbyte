@@ -16,11 +16,8 @@ after someone has written down who authorised it.
       the sidebar (`/discovery`), with the tabs **Profiles**, **Findings**
       (`/discovery/findings`) and **Open ports** (`/discovery/services`).
       Profile and run pages are under `/discovery/…`.
-    - **Switches, transports, nmap, deny subnets**: the **Host discovery**
-      section of **Settings → Monitoring → Discovery** (under
-      *Setup*; also **Settings → Monitoring**).
-    - **The tenant switch**: the **Discovery** card under **Settings →
-      Integrations**.
+    - **Switches, transports, nmap, deny subnets**: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
+    - **The tenant switch**: **Settings → Integrations → Integrations → Discovery**.
     - **Results on a host**: the **Packages** and **Vulnerabilities** tabs of
       a device or VM.
 

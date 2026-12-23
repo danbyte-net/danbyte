@@ -223,7 +223,7 @@ plans new direct cables between placed objects: it proposes free,
 compatible port pairs (same media and speed, uplinks first), shows their
 routes and lengths on the plan, and makes them on the plan's Save in a
 status marked **Planned** - all or nothing, through the same checks as
-**Many at once**. Mark a cable status *Planned* (Settings → Statuses) to
+**Many at once**. Mark a cable status *Planned* (**Customize → Statuses**) to
 use it; none is created for you.
 
 A cable with an end in a rack gets a **Way** card on its page: the rack's

@@ -83,8 +83,7 @@ Either way the value is never returned in the API.
 ## Shared logins {#shared-credentials}
 
 A **shared login** is one login for many hosts: "the ops account on
-every Linux VM at HQ". Manage them under **Settings → Devices & polling →
-Logins**. Each has a kind, username (required for the SSH kinds)
+every Linux VM at HQ". Manage them under **DCIM → Device access → Logins**. Each has a kind, username (required for the SSH kinds)
 and port like a device login, and its secret is held exactly the same way - managed or
 external, write-only, in the secret store under
 `shared-credentials/<credential id>`, readable only through **reveal** with
@@ -295,11 +294,11 @@ counts when one is opened.
 
 | Setting | Default | |
 | --- | --- | --- |
-| Open sessions per person | 5 | |
-| Open sessions in all | 50 | |
-| End without input after (minutes) | 30 | Warned of a minute before; **Stay connected** starts it again. Output is not input |
-| Longest session (minutes) | 480 | Warned of five minutes before |
-| Keep after a reload (minutes) | 2 | At most 10. 0 ends a session with its page |
+| Terminals per user | 5 | |
+| Terminals in total | 50 | |
+| Close after (minutes without input) | 30 | Warned of a minute before; **Stay connected** starts it again. Output is not input |
+| Longest time open (minutes) | 480 | Warned of five minutes before |
+| Wait after page reload (minutes) | 2 | At most 10. 0 ends a session with its page |
 
 Every ten seconds an open session is checked again, and ended when you signed
 out or changed your password, your account was deactivated, you may no longer

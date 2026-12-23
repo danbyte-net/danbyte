@@ -61,11 +61,11 @@ lengths. For older ones, choose **More → Update out-of-date routes…**.
 ## Lengths {#lengths}
 
 The length is the run on the floor, the drop at each end, the climb between trays and the service
-loops. The slack is added last, and the result is rounded up.
+loops. The extra length is added last, and the result is rounded up.
 
 | Under **Settings → Devices & maps → Floor plans → Cable lengths** | Default |
 |---|---|
-| **Slack** | 10 % |
+| **Extra length** | 10 % |
 | **Service loop**, at each end | 0 mm |
 | **Round up to** | 500 mm. 0 rounds to the millimetre |
 | **Port height without a rack** | 0 mm |

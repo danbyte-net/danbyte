@@ -617,7 +617,7 @@ tenant, site, change set, Outpost, faceplate, stale, flapping, trunk, SVI, LAG.
 5. **Say what happens.** No images, no "X, not Y", no "whatever the …".
    "Entries here punch specific holes" → "Everyone who can add a webhook or import can then reach these addresses."
 6. **Use the word list,** and page names exactly as on the screen.
-   "Settings → This site section" → "Settings → Email → This site"
+   "the mail card in the settings" → "Settings → Email → Delivery → Mail server"
 7. **A number shows its unit, and the help says what 0 or empty means.**
    "Stale after N scans" → "Stale after failed checks", with "0 = never."
 8. **Say what "off" does, or what goes wrong,** when a user can't guess it. The danger first.

@@ -25,15 +25,14 @@ current `/opt` layout.
 ## Upgrade to a new version
 
 !!! info "The Updates page loads instantly"
-    **Settings → Updates** is two columns on a wide screen. **Update** holds
+    [**Settings → Updates**](../reference/app-settings.md#updates) is two columns on a wide screen. **Update** holds
     everything that changes the version: the after-upgrade steps, the
     release source, the bundle upload, and at the bottom the releases with
     their notes - rendered as GitHub Markdown, `#123` linking to the issue
     in the release repo - and the upgrade button. **Versions** holds the host it runs on: the
     environment table (Python, Django, PostgreSQL, Redis, platform) with
     **Download SBOM** when the release shipped one ([Danbyte's
-    SBOM](sbom.md)), the services and their restart buttons, and the site
-    certificate. The
+    SBOM](sbom.md)), and the services with their restart buttons. The
     running version and the environment come from a local, network-free
     check - so the page renders immediately even on an airgapped or offline
     box. The list of available versions never comes from the release repo
@@ -48,17 +47,17 @@ current `/opt` layout.
 !!! info "The top-bar update badge"
     When a newer release exists, a blue **Update available** badge appears
     beside the product name in the top bar - only for users who can manage
-    deployment settings (it links to **Settings → Updates**). It reads the
+    deployment settings (it links to [**Settings → Updates**](../reference/app-settings.md#updates)). It reads the
     cached release list once per browser session. The running
     Danbyte version also shows at the bottom of the account menu. To hide the
-    badge while still checking for updates, tick **Settings → Updates → Hide the
-    "update available" badge** (airgapped mode hides it too, since no check
+    badge while still checking for updates, tick **Settings → Updates → Release source →
+    Hide "Update available" in the top bar** (airgapped mode hides it too, since no check
     runs).
 
 !!! info "What's new after an upgrade"
     After an upgrade everyone gets the highlights of the releases they
     missed, once, in a dialog ([What's new](../features/whats-new.md)).
-    **Settings → Updates → What's new → Show what's new after updates**
+    [**Settings → Updates → What's new → Show what's new after updates**](../reference/app-settings.md#install-whats-new)
     (on by default, same right as the other update settings) turns that off
     for the whole installation; the user menu still opens it. **Past
     highlights** on the same page lists every release's highlights. The
@@ -82,7 +81,7 @@ current `/opt` layout.
 
 === "In-app (recommended, systemd installs)"
 
-    **Settings → Updates → Upgrade** (or **Upgrade with a release bundle**, or the
+    **Upgrade** under **Settings → Updates → Releases** (or **Upgrade with a release bundle**, or the
     automatic-update timer, or `danbyte-admin upgrade`). The release you are
     running fetches the new one and hands over to **the new release's own
     upgrade** (`scripts/upgrade/stage.sh`), so a fix to the upgrade reaches
@@ -91,7 +90,7 @@ current `/opt` layout.
     restart it causes. See [What an upgrade does](#what-an-upgrade-does).
 
     - A **Before upgrade** backup (database, media, config) is taken first,
-      with the code that is running, and listed under **Settings → Backups & retention**;
+      with the code that is running, and listed under [**Settings → Backups & retention**](../reference/app-settings.md#backups);
       the newest three are kept. A missing `pg_dump` stops the upgrade;
       `DANBYTE_SKIP_BACKUP=1` skips the backup on purpose (never for an
       automatic update).
@@ -124,7 +123,8 @@ current `/opt` layout.
       could not be rolled back (the role does not own it, or `pg_restore` is
       missing) - a person can still upgrade from the Updates page, with a
       warning. Automatic updates are skipped on container deployments.
-    - **Airgapped install?** Tick **Settings → Updates → This server has no internet access**. Danbyte then never contacts the release repo -
+    - **Airgapped install?** Tick **Settings → Updates → Release source → This
+      server has no internet access**. Danbyte then never contacts the release repo -
       no version check, no auto-update - and you upgrade only by uploading a
       bundle (below). Turning it on forces automatic updates off.
 
@@ -531,7 +531,7 @@ version and lost nothing; its **After upgrade** card does not show this step.
 before the 0.19 upgrade still holds the rows, but only the newest three
 before-upgrade backups are kept ([Housekeeping](backup-restore.md#housekeeping)),
 and each upgrade and the nightly pass prune the rest. **Protect** it on
-**Settings → Backups & retention** (kind *Before upgrade*, taken just before the 0.19
+[**Settings → Backups & retention**](../reference/app-settings.md#backups) (kind *Before upgrade*, taken just before the 0.19
 upgrade) before anything else. A Docker install has no pre-upgrade backup;
 only a dump of your own taken before the upgrade holds the rows.
 
@@ -593,8 +593,8 @@ be recovered. What the upgrade itself changes in groups and permissions is the
 first entry.
 
 These entries are kept for five years, longer than the rest of the log. Change
-**Keep user and permission changes for** under **Settings → General** if your rules on personal
-data ask for less.
+**Keep user and permission changes for** under [**Settings → Backups &
+retention → Retention → Change log**](../reference/app-settings.md#backups-change-log) if your rules on personal data ask for less.
 
 ## Syncs in the change log (0.22)
 
@@ -602,7 +602,8 @@ Up to 0.21 every read of a PRTG, Zabbix, Windows, hypervisor or other source was
 logged as an edit of its connection, which could make the change log most of the
 database. From 0.22 only what people change, and what a sync changes on an
 object, is logged. To keep logging each sync, set **What to save** to
-**Everything** under **Settings → General**.
+**Changes and all syncs** under [**Settings → Backups & retention → Retention →
+Change log**](../reference/app-settings.md#backups-change-log).
 
 Nothing old is removed by itself. See
 [Entries of syncs from before 0.22](../features/change-log.md#entries-of-syncs-from-before-022)
@@ -620,7 +621,7 @@ zone of their own computer, or the one they picked under **Preferences**.
 - **None was saved**: people see their own from now on. Reports, digests and
   mails to a channel stay in UTC.
 
-Check it under **Settings → General → Date & time**, for all tenants and for
+Check it under [**Settings → General → Date & time**](../reference/app-settings.md#general-datetime), for all tenants and for
 a tenant with its own settings. **Display time zone** is **Each user's own** or
 **One for everyone**. See
 [Whose time zone](../features/catalogs-and-settings.md#time-zones).
@@ -809,7 +810,7 @@ tiles come over `fetch` and it runs a web worker, so the CSP gains
 `worker-src 'self' blob:`. The step *Let the Site map load vector tiles*
 stays up until the site's CSP has `worker-src`. Until then a deployment set
 to vector tiles shows the raster tiles. An upgraded install stays on raster
-tiles until an admin picks vector under **Settings → Devices & maps → Site map → Street map**.
+tiles until an admin picks vector under [**Settings → Devices & maps → Site map → Street map**](../reference/app-settings.md#devices-street-map).
 
 Also from 0.20, vulnerability data has a [browser
 mode](../features/vulnerabilities.md#browser-mode): an admin's browser

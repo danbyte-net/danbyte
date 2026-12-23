@@ -156,7 +156,7 @@ the start the same way.
 The **End of life** card on the application's Overview shows:
 
 - **Source** - *endoflife.date*; for a deployment admin it links to
-  Settings → Vulnerabilities & lifecycle → End-of-life data. A
+  [Settings → Vulnerabilities & lifecycle → End-of-life data](../reference/app-settings.md#lifecycle-eol). A
   [custom product](end-of-life-data.md#custom-products) reads *Custom*.
 - **Product** - its name, linked to the product's page on endoflife.date
   (a custom product links to its own page).

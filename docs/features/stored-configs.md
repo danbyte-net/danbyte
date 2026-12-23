@@ -98,8 +98,8 @@ stored version replaces the runner's.
 By default every version is kept. A tenant admin can set retention under
 **Settings → Devices & maps → Devices → Saved device configs**:
 
-- **Keep for** - delete versions older than this many days (1-36500).
-- **Keep at most** - keep this many versions per device, newest first
+- **Delete after** - delete versions older than this many days (1-36500).
+- **Versions per device** - keep this many versions per device, newest first
   (1-10000).
 
 Either, both or neither may be set; empty keeps everything. With both set a

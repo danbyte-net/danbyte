@@ -534,7 +534,9 @@ export function CableLengthsCard() {
       onSave={() =>
         save.mutate(
           Object.fromEntries(
-            LENGTH_KEYS.map((k) => [k, Number(form[k]) || 0])
+            LENGTH_KEYS.map((k) => [k, Number(form[k]) || 0] as const).filter(
+              ([k, v]) => v !== server[k]
+            )
           ) as Partial<TenantSettings>
         )
       }

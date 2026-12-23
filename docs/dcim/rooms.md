@@ -28,7 +28,7 @@ building cannot have two. The slug is made from the name and only gets a
 
 The status catalog offers rooms the location vocabulary - *Active*, *Planned*,
 *Decommissioning* and *Retired* - with *Active* the default. Edit or replace
-them under **Settings → Statuses** like any other status.
+them under **Customize → Statuses** like any other status.
 
 A room renders as a badge in its own colour (a neutral badge without one) on
 every list and page that names it.

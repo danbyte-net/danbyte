@@ -659,12 +659,12 @@ pick the language of the labels.
 
 | Setting | Meaning |
 |---|---|
-| **Basemap** | **Vector tiles** or **Raster tiles** (the Map tiles card below). A new install starts on vector; an upgraded install keeps raster until you switch. |
-| **Vector source** | A TileJSON in the [Shortbread](https://shortbread-tiles.org/) schema, or a full MapLibre style URL, https only. Blank uses the OpenStreetMap Foundation's Shortbread vector tiles (`https://vector.openstreetmap.org/shortbread_v1/tilejson.json`). |
+| **Map type** | **Vector tiles** or **Raster tiles** (the Raster tiles card below). A new install starts on vector; an upgraded install keeps raster until you switch. |
+| **Vector tile URL** | A TileJSON in the [Shortbread](https://shortbread-tiles.org/) schema, or a full MapLibre style URL, https only. Blank uses the OpenStreetMap Foundation's Shortbread vector tiles (`https://vector.openstreetmap.org/shortbread_v1/tilejson.json`). |
 | **Attribution** | Shown on the map. Blank uses the OpenStreetMap credit. |
 | **Label language** | The default: **English**, **Local**, **Browser language**, or English / browser language **and local** - e.g. *Sheikh Zayed Rd (شارع الشيخ زايد)*. |
 
-Each user can change the label language under **Preferences → Display → Site map**
+Each user can change the label language under **Preferences → Display → Maps → Site map language**
 (*Auto* follows the deployment default). A label takes the feature's
 `name_<language>` and falls back to its local `name` when it has none;
 *Browser language* tries each of the browser's languages in order.
@@ -693,7 +693,7 @@ a style URL for it instead.
 The OpenStreetMap Foundation's vector tiles have their own
 [usage policy](https://operations.osmfoundation.org/policies/vector/):
 the attribution stays on the map, and the browser only fetches the tiles it
-shows. For heavy, public or offline use, point **Vector source** at your own
+shows. For heavy, public or offline use, point **Vector tile URL** at your own
 Shortbread tile server (for example tiles made with
 [Tilemaker](https://github.com/systemed/tilemaker) and served over https).
 

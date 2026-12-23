@@ -9,9 +9,9 @@ and a **service scan** of a prefix. Both start with the same two switches.
 What each field means in full is in [Scope and safety](discovery-safety.md#profile-fields).
 
 !!! info "Where to find it"
-    - **Host discovery** settings: **Settings → Monitoring → Discovery**
-      (`/monitoring/settings`), section **Host discovery**.
-    - **Discovery** card: **Settings → Integrations**.
+    - The settings: [**Settings → Monitoring → Discovery → Host discovery**](../reference/app-settings.md#monitoring-host-discovery).
+    - The switch of the tenant: [**Settings → Integrations → Integrations →
+      Discovery**](../reference/app-settings.md#integrations-discovery).
     - Profiles: **Monitoring → Discovery** (`/discovery`), tab **Profiles**.
     - A device's own credentials: its **Logins** tab, under **This device**. A
       VM's: its **Checks** tab, **Credentials** card.

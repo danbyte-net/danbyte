@@ -120,7 +120,8 @@ ergonomics on top:
 
 A [delivery](../features/deliveries.md) is the one way a device or part leaves
 the sender's own sites: local IT may send to any site of the tenant without
-rights there. **Settings → Sites & people → Every site can send to every other site** turns this
+rights there. [**Settings → Sites & people → Deliveries → Every site can send to every other
+site**](../reference/app-settings.md#people-deliveries) turns this
 off, so sending then also needs change on devices at the destination. A
 delivery is a row of both its sites, so people at either side see it.
 
@@ -393,7 +394,7 @@ Not covered, because Danbyte cannot know who is meant or who reads it:
 - Flipping the switch off restores the default behaviour exactly; nothing is
   migrated either way.
 - The companion switch **"Site administrators can change settings of their site"**
-  unlocks the **This site** scope on **Settings → Email**: local IT overrides
+  unlocks the level of the site on [**Settings → Email → Delivery → Mail server**](../reference/app-settings.md#email-server): local IT overrides
   their site's mail relay (more groups later). A *site admin* is a site editor of that site, or
   anyone holding a `sitesettings` permission scoped to it - grantable to
   users or groups, so you can build a "Site X admins" group. Tenant admins

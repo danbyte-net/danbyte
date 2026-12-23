@@ -7,6 +7,8 @@
 // "index.md" → its directory), optionally with a section's "#anchor". Adding a page? Add its mapping here - the
 // repo's docs-link hook reminds you when a new route ships without one.
 
+import { SETTINGS_PAGES } from "./settings-catalog"
+
 export const DOCS_LINKS: Record<string, string> = {
   "/": "features/dashboard/",
   "/dashboards": "features/dashboard/",
@@ -140,11 +142,10 @@ export const DOCS_LINKS: Record<string, string> = {
   "/eigrp-instances": "features/routing/",
   "/vteps": "features/routing/",
   "/ethernet-segments": "features/routing/",
-  "/monitoring": "features/monitoring/#status",
-  "/monitoring/checks": "features/monitoring/#checks",
-  "/monitoring/performance": "features/monitoring/#performance",
+  "/monitoring": "features/monitoring/#the-monitoring-dashboard",
+  "/monitoring/checks": "features/monitoring/#the-monitoring-dashboard",
+  "/monitoring/performance": "features/monitoring/#the-monitoring-dashboard",
   "/monitoring/policies": "monitoring/checks/#where-checks-apply",
-  "/monitoring/settings": "features/monitoring/#the-settings-tab",
   "/monitoring/sla": "features/sla/",
   "/monitoring-engines": "monitoring/outposts/",
   "/watched-endpoints": "monitoring/certificates/",
@@ -177,22 +178,6 @@ export const DOCS_LINKS: Record<string, string> = {
   "/servicenow": "features/servicenow/",
   "/catalyst": "features/catalyst-center/",
   "/discovery": "features/discovery/",
-  // The pages the settings merges left standing. Without these they fall
-  // through to "/settings" and the book button opens the access page, which
-  // is the right doc for almost none of them.
-  "/settings/general": "features/catalogs-and-settings/",
-  "/settings/email": "features/email/",
-  "/settings/tables": "features/table-preferences/",
-  "/settings/devices": "dcim/devices/",
-  "/settings/sign-in": "features/permissions/",
-  "/settings/people": "access/site-separation/",
-  "/settings/changes": "features/change-sets/",
-  "/settings/lifecycle": "features/vulnerabilities/",
-  "/settings/network": "reference/settings/",
-  "/settings/backups": "getting-started/backup-restore/",
-  "/settings/security": "reference/settings/",
-  "/preferences": "features/catalogs-and-settings/",
-  "/settings/integrations": "features/external-sync/",
   "/tags": "features/tags-and-custom-fields/",
   "/custom-fields": "features/tags-and-custom-fields/",
   "/custom-field-groups": "features/tags-and-custom-fields/",
@@ -200,14 +185,21 @@ export const DOCS_LINKS: Record<string, string> = {
   "/users": "features/permissions/",
   "/groups": "features/permissions/",
   "/permissions": "features/permissions/",
-  "/settings/monitoring": "features/monitoring/#the-settings-tab",
   "/monitoring/snmp": "features/snmp-discovery/",
   "/device-library": "dcim/model-packs/",
   "/device-access": "features/device-access/",
-  "/settings/updates": "getting-started/upgrading/",
   "/scripts": "features/scripts/",
   "/agent-access": "features/agent-access/",
-  "/settings": "access/",
+  "/settings/vulnerabilities/sync": "features/vulnerabilities/#browser-mode",
+  "/settings": "reference/app-settings/",
+  // Every page of Settings, and Preferences: its section in the list of all
+  // settings. Its cards link to more (`CardDocs`).
+  ...Object.fromEntries(
+    SETTINGS_PAGES.map((page) => [
+      page.to,
+      `reference/app-settings/#${page.key}`,
+    ])
+  ),
 }
 
 /** The docs URL for an app pathname - longest-prefix match, or the docs home. */

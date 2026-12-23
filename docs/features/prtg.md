@@ -27,12 +27,12 @@ devices and sensors in PRTG (see [Writing to PRTG](#writing-to-prtg)).
 
 ## Turning it on
 
-1. **Settings → Integrations → PRTG monitoring**. Off by default, per tenant,
+1. **Settings → Integrations → Integrations → PRTG monitoring**. Off by default, per tenant,
    like every other integration. On, it adds **PRTG** under *Integrations* in
    the sidebar; off, the page is hidden and the API answers 404. Opened by
    link, the page says PRTG is off. Device, VM, address and service pages
    then ask no PRTG endpoint at all.
-2. In PRTG, create an **API key** for the user Danbyte should act as (*Setup →
+2. In PRTG, create an **API key** for the user Danbyte should act as (in PRTG: *Setup →
    Account Settings → API Keys*). Reading needs read access. Acknowledging
    alarms and pausing devices for maintenance need a user that may do both
    on the devices Danbyte links; with a read-only key, leave those two
@@ -51,7 +51,7 @@ The key is encrypted at rest and left out of the change log.
     A tenant-configured URL is never a way to reach internal services, so every
     request goes through the outbound guard and redirects are never followed.
     Most PRTG servers are on RFC1918: a deployment admin adds the address under
-    **Settings → Network → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`).
+    [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) (or `DANBYTE_SSRF_ALLOWLIST`).
 
 PRTG installs with a self-signed certificate. Keep **Verify TLS certificate**
 on and give PRTG a certificate your deployment trusts, rather than switching

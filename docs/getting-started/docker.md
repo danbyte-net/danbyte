@@ -366,7 +366,7 @@ layers apart.
 ## Upgrading
 
 !!! warning "A container can't upgrade itself - do it from the host"
-    The in-app upgrade (**Settings → Updates**) is **disabled on Docker/Podman
+    The in-app upgrade ([**Settings → Updates**](../reference/app-settings.md#updates)) is **disabled on Docker/Podman
     deployments**, and the page shows the commands below instead. A process
     inside a container can't rebuild its own image or recreate the container it
     runs in, so a self-upgrade can only ever *half*-apply: it may migrate the
@@ -419,7 +419,8 @@ docker compose -f docker-compose.prod.yml ps ws workers fastlane scheduler
 docker compose -f docker-compose.prod.yml --env-file .env up -d
 ```
 
-Take a backup first: **Settings → Backups & retention → Back up now** writes an encrypted
+Take a backup first: **Back up now** under [**Settings → Backups & retention →
+Backups → Backups**](../reference/app-settings.md#backups-list) writes an encrypted
 archive to the `backups` volume (`/app/backup-archives` in `backend` and `workers`).
 A restore later runs inside `workers` without restarting any container - see
 [Backup and restore](backup-restore.md). The backend migrates without taking

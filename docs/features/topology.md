@@ -291,7 +291,7 @@ stays in this browser.
   view is not known on the form.
 
 Admins also get **Role card lines** in the card's menu, which opens
-**Settings → Devices & maps → Topology** on that device's role.
+**Settings → Devices & maps → Topology → Card lines** on that device's role.
 
 ### Line types
 
@@ -1510,7 +1510,7 @@ rows' edges. Side bands can stand side by side.
   where they are. **Arrange ▸ Clear bands** removes every band (after a
   question when some were drawn by hand).
 
-**Cards per row.** Right-click a row → **Cards per row** sets how many cards
+<span id="cards-per-row"></span>**Cards per row.** Right-click a row → **Cards per row** sets how many cards
 stand on one line before the band wraps onto another:
 
 - **Auto** (the default) wraps past 12 cards, or sooner when the line gets
@@ -2882,7 +2882,7 @@ levels, most specific first: the device, the saved view, the device role,
 then the tenant or deployment global list, else the built-in default
 (monitoring pill, IP, Loopback, Serial). An empty list means name only.
 The global and per-role lists are edited in
-[Settings → Devices & maps → Topology](#card-lines).
+[Settings → Devices & maps → Topology → Card lines](#card-lines).
 
 - `GET /api/topology-card/` - the effective config for the active tenant,
   readable by any member: `{fields, role_overrides, source, available, pills,
@@ -2925,7 +2925,7 @@ value could be taken for another line:
 | `cf_<key>` | `Label: value` |
 
 Lines without a value are skipped, and at most six show. `cluster` has no
-value while the device's cluster field is hidden (Settings → Devices & maps → Devices → Device fields),
+value while the device's cluster field is hidden ([Settings → Devices & maps → Devices → Device fields](../reference/app-settings.md#devices-fields)),
 and the picker does not offer it then. `status` and
 `monitor` are pills, not lines, and at most one shows, inside the card's
 top-left corner: `monitor` shows the monitoring pill while the device is

@@ -19,7 +19,7 @@ between any two versions.
 
 ## Turning it on
 
-1. **Settings → Integrations → Oxidized config backups**. Off by default, per
+1. **Settings → Integrations → Integrations → Oxidized config backups**. Off by default, per
    tenant. On, it adds **Oxidized** under *Integrations* in the sidebar; off,
    the page is hidden and the API answers 404. Opened by link, the page says
    Oxidized is off.
@@ -38,7 +38,7 @@ between any two versions.
 !!! warning "An internal Oxidized has to be allow-listed"
     Outbound goes through the SSRF guard, so a tenant-configured URL is never
     a way to reach internal services. Most Oxidized servers are on RFC1918: a
-    deployment admin adds the address under **Settings → Network → Allowed internal addresses** (or `DANBYTE_SSRF_ALLOWLIST`). Redirects are never followed.
+    deployment admin adds the address under [**Settings → Network → Allowed internal addresses**](../reference/app-settings.md#network-allowed) (or `DANBYTE_SSRF_ALLOWLIST`). Redirects are never followed.
 
 The password is write-only: the API says whether one is set, never what it is.
 It is dropped when the URL moves to another host or the username changes, so a

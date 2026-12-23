@@ -89,6 +89,9 @@ export interface SettingsCardEntry {
   level?: SettingsScope
   /** Only a superuser may change it. */
   who?: "superuser"
+  /** What the docs say about it, beyond the list of settings
+   * (`docs/reference/app-settings.md`), which has every card. */
+  docs?: string
   /** Words people use for it that are not on the card. */
   keywords: string[]
   /** Its fields, by their labels. */
