@@ -260,7 +260,7 @@ legend shows how many are *undocumented*, and the flag clears itself the
 moment a real cable is attached to the port. The cable dialog lists such a
 port as *marked connected* and lets you pick it, so documenting the cable
 needs no unmarking first. Faceplates and photo panels draw
-such a port dimmed by default; **Settings → Admin → Faceplates → Light up
+such a port dimmed by default; **Settings → General → Faceplates → Light up
 ports marked connected** makes them draw it lit, like a cabled one. The same
 card's **Show interface prefixes on rendered faceplates** prints the derived
 prefix (`Ethernet1/`) in front of each port group; it is off by default

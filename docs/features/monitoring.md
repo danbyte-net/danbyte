@@ -1568,7 +1568,7 @@ Every email shares one layout: a document, not a marketing card. White,
 black ink, hairlines, bold for emphasis, and colour only where something
 needs acting on - a red critical count, a red *Down*; a warning is bold, an
 *Up* is plain. The header carries the deployment's logo: the **login logo**
-uploaded under Settings → Branding & identity when there is one, else
+uploaded under Settings → General when there is one, else
 Danbyte's own. It is embedded in the mail itself as an inline image (not a
 `data:` URI, which Gmail and Outlook strip), so it shows on a laptop with no
 access to the site. SVG logos are skipped - mail clients do not draw them;

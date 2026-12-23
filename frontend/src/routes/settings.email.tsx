@@ -114,10 +114,11 @@ function DeploymentEmail() {
   ] as const
 
   return (
-    <>
+    <div className="space-y-4">
       <SettingsGrid>
         <SettingsCard
           title="Mail server"
+          own="email"
           description="The default relay for the whole deployment. A tenant or site may point at its own instead."
           onSave={() =>
             save.mutate({
@@ -159,7 +160,7 @@ function DeploymentEmail() {
       </SettingsGrid>
       {/* Full width: the mail itself is 600px wide and wants the room. */}
       <TemplatesCard enabled={data.email_enabled} />
-    </>
+    </div>
   )
 }
 
@@ -318,7 +319,6 @@ function TenantEmail() {
                 enabled={dep.email_enabled}
                 host={dep.smtp_host}
                 from={dep.email_from}
-                what="Deployment"
               />
             ),
           }}
@@ -448,10 +448,10 @@ function SiteEmail() {
                   enabled={!!parent?.email_enabled}
                   host={parent?.smtp_host}
                   from={parent?.email_from}
-                  what="Tenant"
                 />
               ),
               labels: { on: "Overriding", off: "Using the tenant relay" },
+              from: "Tenant",
             }}
             onSave={() => save.mutate()}
             dirty={
@@ -488,17 +488,14 @@ function RelaySummary({
   enabled,
   host,
   from,
-  what,
 }: {
   enabled: boolean
   host?: string
   from?: string
-  what: string
 }) {
-  if (!enabled) return <span>{what} email delivery is currently off.</span>
+  if (!enabled) return <span>Email delivery is off.</span>
   return (
     <span>
-      {what} relay{" "}
       <span className="font-mono text-[13px]">{host || "(env backend)"}</span>
       {from && (
         <>

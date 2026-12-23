@@ -24,7 +24,7 @@ export const Route = createFileRoute("/settings/table-defaults")({
 })
 
 function TableDefaultsPage() {
-  const { canManageDeployment, isLoading } = useMe()
+  const { canManage, canManageDeployment, isLoading } = useMe()
   const [q, setQ] = useState("")
   // One summary for every table (lock state), not one request per row - the
   // full layout is only fetched when a row is published.
@@ -33,7 +33,7 @@ function TableDefaultsPage() {
     queryFn: () =>
       api<Record<string, ColumnPrefSummary>>("/api/prefs/columns/"),
     staleTime: 60_000,
-    enabled: canManageDeployment,
+    enabled: canManage,
   })
 
   // Fifty tables in one flat list, each repeating its area underneath the
@@ -57,7 +57,7 @@ function TableDefaultsPage() {
 
   if (isLoading)
     return <p className="text-sm text-muted-foreground">Loading…</p>
-  if (!canManageDeployment) {
+  if (!canManage) {
     return (
       <p className="text-sm text-muted-foreground">
         You need the <span className="font-mono">users.manage</span> permission
@@ -73,7 +73,7 @@ function TableDefaultsPage() {
         The starting column layout everyone in this tenant gets, per table.
       </SettingsHeader>
 
-      <LayoutPresetsCard />
+      {canManageDeployment && <LayoutPresetsCard />}
 
       <SettingsCard
         title="Tenant defaults"

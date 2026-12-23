@@ -267,6 +267,7 @@ function CardLines({ tier }: { tier: Tier }) {
   return (
     <SettingsCard
       title="Card lines"
+      own={editingTenant ? undefined : "topology_card"}
       layout="flush"
       inherit={
         editingTenant

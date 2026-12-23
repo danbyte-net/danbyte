@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   LifecycleOverview,
@@ -170,7 +171,7 @@ function LifecycleObjects({ viewSwitch }: { viewSwitch: ReactNode }) {
             platforms
           </Link>
           , or turn on{" "}
-          <Link to="/settings/admin" className="link">
+          <Link {...toSetting("branding.eol")} className="link">
             Settings → General → End-of-life data
           </Link>
           .

@@ -594,7 +594,7 @@ be recovered. What the upgrade itself changes in groups and permissions is the
 first entry.
 
 These entries are kept for five years, longer than the rest of the log. Change
-**Keep access changes for** under **Settings → Branding & identity** if your rules on personal
+**Keep access changes for** under **Settings → General** if your rules on personal
 data ask for less.
 
 ## Syncs in the change log (0.22)
@@ -603,7 +603,7 @@ Up to 0.21 every read of a PRTG, Zabbix, Windows, hypervisor or other source was
 logged as an edit of its connection, which could make the change log most of the
 database. From 0.22 only what people change, and what a sync changes on an
 object, is logged. To keep logging each sync, set **Change log detail** to
-**Everything** under **Settings → Branding & identity**.
+**Everything** under **Settings → General**.
 
 Nothing old is removed by itself. See
 [Entries of syncs from before 0.22](../features/change-log.md#entries-of-syncs-from-before-022)
@@ -621,7 +621,7 @@ zone of their own computer, or the one they picked under **Preferences**.
 - **None was saved**: people see their own from now on. Reports, digests and
   mails to a channel stay in UTC.
 
-Check it under **Settings → Branding & identity → Date & time**, and per tenant
+Check it under **Settings → General → Date & time**, and per tenant
 under **Settings → Tenant policy**. **Display time zone** is **Each person's
 own** or **One zone for everybody**. See
 [Whose time zone](../features/catalogs-and-settings.md#time-zones).

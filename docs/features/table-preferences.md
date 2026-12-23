@@ -304,9 +304,10 @@ Everyone keeps **Reset** in the **Columns** menu, which goes back to the
 default that applies to them; the menu names the preset that supplies it
 (*Default: NOC view*).
 
-Only deployment administrators (the same people who can open **Settings →
-Table layouts**) can create, change, assign or reset presets; everyone else
-only receives them. A preset belongs to its tenant: it can only be given to
+Only deployment administrators can create, change, assign or reset presets, and
+see the card; everyone else only receives them. The two other cards on
+**Settings → Table layouts**, *Tenant defaults* and *Sidebar default*, are for
+tenant administrators too. A preset belongs to its tenant: it can only be given to
 that tenant's users, and it never applies in another tenant.
 
 For scripts: `GET /api/prefs/presets/` lists the tenant's presets and `POST`

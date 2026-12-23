@@ -82,7 +82,6 @@ function PreferencesPage() {
       replace: true,
     })
   }, [hash, asked, tab, navigate])
-  useCardInView(hash)
 
   // A tab stays mounted once opened, so what was typed in it is still there;
   // its name says so.
@@ -140,7 +139,7 @@ function PreferencesPage() {
   }
 
   return (
-    <div data-settings-page className="space-y-6">
+    <div className="space-y-6">
       <SettingsHeader title="Preferences">
         Your account - how Danbyte looks for you, your sign-in, and your keys.
         These apply to you only, not the whole tenant.
@@ -193,29 +192,6 @@ function useLeaveGuard(dirty: boolean) {
     withResolver: true,
   })
 }
-
-/** Keeps the card a link names in view while the cards around it load and
- * find their places, until somebody scrolls or clicks. */
-function useCardInView(hash: string) {
-  useEffect(() => {
-    const card = hash ? document.getElementById(hash) : null
-    if (!card || typeof ResizeObserver === "undefined") return
-    const show = () => card.scrollIntoView({ block: "start" })
-    const page = card.closest("[data-settings-page]")
-    const ro = new ResizeObserver(show)
-    if (page) ro.observe(page)
-    show()
-    const stop = () => {
-      ro.disconnect()
-      clearTimeout(timer)
-      for (const e of EVENTS) window.removeEventListener(e, stop, true)
-    }
-    const timer = setTimeout(stop, 3000)
-    for (const e of EVENTS) window.addEventListener(e, stop, true)
-    return stop
-  }, [hash])
-}
-const EVENTS = ["wheel", "pointerdown", "keydown", "touchstart"] as const
 
 /** A card's unsaved edits over the server values: `get` reads the draft
  * first, `dirty` is true once a touched key differs, `save` sends the

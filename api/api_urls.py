@@ -977,6 +977,8 @@ urlpatterns = [
     # Optional built-in device fields - admin-controlled visibility.
     path("deployment/secret-stores/", deployment.secret_store_providers_view,
          name="deployment-secret-stores"),
+    path("deployment/own-values/", deployment.tenants_with_own_values,
+         name="deployment-own-values"),
     path("deployment/device-fields/", deployment.device_field_visibility,
          name="deployment-device-fields"),
     # Floor-plan tile popover - deployment default (the tenant override rides

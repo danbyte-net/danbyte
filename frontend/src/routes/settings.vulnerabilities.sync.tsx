@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { CircleStop, Pause, Play } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import { docsUrl } from "@/lib/docs"
 import { useMe } from "@/lib/use-me"
@@ -262,8 +263,8 @@ function VulnerabilitySyncPage() {
         <SettingsHeader title="Browser sync" />
         <p className="text-sm text-muted-foreground">
           Turn vulnerability data on and set the update source to Browser in{" "}
-          <Link to="/settings/admin" className="link">
-            Settings · Admin
+          <Link {...toSetting("branding.vulnerabilities")} className="link">
+            Settings → General
           </Link>{" "}
           first.
         </p>
@@ -409,8 +410,8 @@ function VulnerabilitySyncPage() {
       <p className="text-xs text-muted-foreground">
         KEV dates come inside the NVD records. The KEV ransomware flag and notes
         need the catalog file, imported in{" "}
-        <Link to="/settings/admin" className="link">
-          Settings · Admin
+        <Link {...toSetting("branding.vulnerabilities")} className="link">
+          Settings → General
         </Link>
         .
       </p>

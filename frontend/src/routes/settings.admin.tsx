@@ -154,6 +154,7 @@ function DateTimeCard() {
   return (
     <SettingsCard
       title="Date & time"
+      own="datetime"
       description="Default date format and clock for the whole install, and whose time zone people see. Tenants can override under Settings → This tenant; users under Preferences."
       onSave={() =>
         save.mutate({
@@ -211,6 +212,7 @@ function HumanIdsCard() {
   return (
     <SettingsCard
       title="Human-readable IDs"
+      own="ui"
       description={
         <>
           Show a short per-tenant number (e.g. <span className="num">#27</span>)

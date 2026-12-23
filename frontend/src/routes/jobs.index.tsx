@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router"
 import { useQuery, keepPreviousData } from "@tanstack/react-query"
 import { AlertTriangle, Cpu, Clock, RefreshCw } from "lucide-react"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api } from "@/lib/api"
 import type {
   JobsResponse,
@@ -416,7 +417,7 @@ function JobsPage() {
               {workerReadout}
               {me?.is_superuser && (
                 <Button size="sm" variant="outline" asChild>
-                  <Link to="/settings/updates">Change number</Link>
+                  <Link {...toSetting("install.services")}>Change number</Link>
                 </Button>
               )}
             </>

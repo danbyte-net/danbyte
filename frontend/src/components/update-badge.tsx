@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { api, type SystemUpdates } from "@/lib/api"
 import { useMe } from "@/lib/use-me"
 import { Badge } from "@/components/ui/badge"
@@ -26,7 +27,7 @@ export function UpdateBadge() {
     return null
   return (
     <Link
-      to="/settings/updates"
+      {...toSetting("install.releases")}
       title={`Update available - you're on ${d.current.version}`}
     >
       <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">

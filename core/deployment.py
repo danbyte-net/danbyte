@@ -837,6 +837,46 @@ class DeviceFieldVisibilitySerializer(serializers.Serializer):
         return instance
 
 
+#: The groups a tenant can hold values of its own for: name in the answer →
+#: the switch on TenantSettings.
+OWN_VALUES = {
+    "email": "override_email",
+    "ui": "override_ui",
+    "sharing": "override_sharing",
+    "separation": "override_separation",
+    "datetime": "override_datetime",
+    "floorplan_popover": "override_floorplan_popover",
+    "topology_card": "override_topology_card",
+}
+
+
+@extend_schema(
+    summary="Which tenants have values of their own",
+    description="Per group of settings, the names of the tenants that do not "
+                "follow the deployment's value.",
+    tags=["deployment"],
+    request=None,
+    responses=inline_serializer(
+        name="TenantsWithOwnValues",
+        fields={k: serializers.ListField(child=serializers.CharField()) for k in OWN_VALUES},
+    ),
+)
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def tenants_with_own_values(request):
+    if not _require_manage(request):
+        return Response({"detail": "users.manage required."}, status=403)
+    from .models import TenantSettings
+
+    out: dict[str, list[str]] = {k: [] for k in OWN_VALUES}
+    for row in TenantSettings.objects.order_by("tenant__name").values(
+            "tenant__name", *OWN_VALUES.values()):
+        for group, switch in OWN_VALUES.items():
+            if row[switch]:
+                out[group].append(row["tenant__name"])
+    return Response(out)
+
+
 @extend_schema(
     methods=["GET"],
     summary="Read optional device-field visibility toggles",

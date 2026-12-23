@@ -22,7 +22,7 @@ REQUEST = "of one request or task; planning.looking starts its own"
 
 KEPT = {
     "auth_api/last_seen.py": "when a person was last written down, by account id",
-    "agents/dispatch.py": CODE, "agents/settings_catalog.py": CODE,
+    "agents/dispatch.py": CODE, "agents/settings_catalog.py": CODE, "api/local_use.py": CODE,
     "api/cable_ways.py": WRITES, "api/community_library.py":
         "keyed by the file it was read from; records are compared per request",
     "api/drawing_pdf.py": CODE, "api/edit_version.py": CODE,

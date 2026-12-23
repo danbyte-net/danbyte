@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { toSetting } from "@/lib/settings-catalog"
 import { docsUrl } from "@/lib/docs"
 import { cn } from "@/lib/utils"
 
@@ -72,8 +73,8 @@ const WHERE = [
   },
   {
     do: "Schedule the drift check",
-    to: "/settings/admin" as const,
-    where: "Admin → Settings",
+    ...toSetting("monitoring.drift"),
+    where: "Settings → Monitoring → Config drift",
   },
 ]
 

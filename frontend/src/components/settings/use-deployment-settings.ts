@@ -9,9 +9,9 @@ import { useFieldErrors } from "@/components/forms/use-field-errors"
  * Shared access to the single deployment-settings object for the split
  * deployment pages (General, Security, Sites, Maps, …). Every page reads the
  * same cached `["deployment-email"]` query (one fetch) and writes through the
- * same per-card mutation: `save.mutate({ key, patch })` sends `{...server data,
- * ...patch}`, so saving one card never persists another page's unsaved edits,
- * and `savingKey` drives the per-card "Saving…" state.
+ * same per-card mutation: `save.mutate({ key, patch })` sends the patch alone,
+ * so a save never puts back what somebody else changed since the page was
+ * read, and `savingKey` drives the per-card "Saving…" state.
  */
 export function useDeploymentSettings() {
   const qc = useQueryClient()
@@ -25,7 +25,7 @@ export function useDeploymentSettings() {
     mutationFn: (v: { key: string; patch: Partial<DeploymentSettings> }) =>
       api<DeploymentSettings>("/api/deployment/email/", {
         method: "PUT",
-        body: JSON.stringify({ ...data, ...v.patch }),
+        body: JSON.stringify(v.patch),
       }),
     onMutate: (v) => setSavingKey(v.key),
     onSettled: () => setSavingKey(null),

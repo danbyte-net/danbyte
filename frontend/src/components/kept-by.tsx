@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router"
 
+import { toSetting } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 
 /** Where the secret a form takes is kept: the store in use, by name, from the
@@ -36,7 +37,7 @@ export function KeptBy({
         ) : canManageDeployment ? (
           <>
             No secret store is set up.{" "}
-            <Link to="/settings/security" className="link">
+            <Link {...toSetting("security.secrets")} className="link">
               Set one up
             </Link>
           </>

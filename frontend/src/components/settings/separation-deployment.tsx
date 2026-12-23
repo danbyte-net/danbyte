@@ -43,6 +43,7 @@ function SeparationCard() {
   return (
     <SettingsCard
       title="Site separation"
+      own="separation"
       description="The default every tenant inherits until it overrides."
       onSave={() =>
         save.mutate({
@@ -94,6 +95,7 @@ function DelegationCard() {
   return (
     <SettingsCard
       title="Delegation"
+      own="sharing"
       description="Opt-in features, off by default."
       onSave={() =>
         save.mutate({

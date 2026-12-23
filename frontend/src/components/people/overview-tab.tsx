@@ -1,6 +1,7 @@
 import { Fragment } from "react"
 import { Link } from "@tanstack/react-router"
 
+import { toSetting } from "@/lib/settings-catalog"
 import type { PersonPage } from "@/lib/api"
 import { useDateFormat } from "@/lib/datetime"
 import { changesText, lastSeenText } from "@/lib/person-times"
@@ -81,7 +82,7 @@ function useContactRows(p: PersonPage): KvRow[] {
           </span>
         </span>
       ) : p.is_you ? (
-        <Link to="/settings/preferences" className="link">
+        <Link {...toSetting("prefs.working-hours")} className="link">
           State yours
         </Link>
       ) : (

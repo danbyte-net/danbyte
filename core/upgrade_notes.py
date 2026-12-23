@@ -830,8 +830,8 @@ NOTES: tuple[UpgradeNote, ...] = (
         title="Check whose time zone people see",
         body=(
             "Each person now sees times in the zone of their own computer, unless "
-            "you show one zone to everybody. Change it under Settings → Branding & "
-            "identity → Date & time, or per tenant under Settings → Tenant policy."
+            "you show one zone to everybody. Change it under Settings → "
+            "General → Date & time, or per tenant under Settings → Tenant policy."
         ),
         says=_whose_timezone,
         docs="getting-started/upgrading/#time-zones-022",
@@ -931,7 +931,7 @@ NOTES: tuple[UpgradeNote, ...] = (
             "Each read of a source used to be logged as an edit of its connection. "
             "From this version the change log holds what people change and what a sync "
             "changes on an object. To log every sync and poll as well, set Change log "
-            "detail to Everything under Settings → Branding & identity. The entries "
+            "detail to Everything under Settings → General. The entries "
             "from before stay until a superuser removes them."
         ),
         docs="features/change-log/#syncs-and-polls",

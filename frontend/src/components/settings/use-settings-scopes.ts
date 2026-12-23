@@ -1,3 +1,4 @@
+import type { HeldScopes } from "@/lib/settings-catalog"
 import { useMe } from "@/lib/use-me"
 
 /** Which settings tiers this person holds.
@@ -6,7 +7,7 @@ import { useMe } from "@/lib/use-me"
  * question - and the site rule is not obvious: a tenant admin manages every
  * site anyway, so `settings_sites: "all"` only means something for someone
  * who is not one. */
-export function useSettingsScopes() {
+export function useSettingsScopes(): HeldScopes {
   const { me, canManage, canManageDeployment } = useMe()
   const sites = me.settings_sites ?? []
   return {
@@ -14,5 +15,6 @@ export function useSettingsScopes() {
     site: sites === "all" ? canManage : sites.length > 0,
     tenant: canManage,
     deployment: canManageDeployment,
+    superuser: !!me.is_superuser,
   }
 }

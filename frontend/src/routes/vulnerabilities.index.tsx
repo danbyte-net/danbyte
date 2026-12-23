@@ -4,6 +4,7 @@ import { useMemo } from "react"
 
 import { useQuery } from "@tanstack/react-query"
 
+import { toSetting } from "@/lib/settings-catalog"
 import type { VulnException, VulnMatch, VulnRecordRow } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useListSearch, useSearchWriter, useUrlSearch } from "@/lib/url-filters"
@@ -114,7 +115,7 @@ function FeatureOff({ canManage }: { canManage: boolean }) {
         {canManage ? (
           <>
             Turn it on in{" "}
-            <Link to="/settings/admin" className="link">
+            <Link {...toSetting("branding.vulnerabilities")} className="link">
               Settings → General → Vulnerability data
             </Link>
             .

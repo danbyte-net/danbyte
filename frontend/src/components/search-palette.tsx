@@ -14,9 +14,9 @@ import {
   rememberHit,
   rememberQuery,
 } from "@/lib/search-recents"
-import { matchCards, matchPages, visiblePages } from "@/lib/settings-catalog"
-import type { SettingsPage } from "@/lib/settings-catalog"
-import { cardAnchor } from "@/components/settings/settings-card"
+import { searchSettings } from "@/lib/settings-catalog"
+import type { SettingsHit, SettingsTarget } from "@/lib/settings-catalog"
+import { useMe } from "@/lib/use-me"
 import { useSettingsScopes } from "@/components/settings/use-settings-scopes"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -132,10 +132,10 @@ export function SearchPalette() {
 
   // A card links to the page plus its anchor, so the page scrolls to the
   // setting rather than dropping someone at the top of a long one.
-  const openSetting = (to: string, hash?: string) => {
+  const openSetting = (target: SettingsTarget) => {
     if (debounced) rememberQuery(debounced)
     close()
-    nav({ to: to as never, hash })
+    nav(target)
   }
 
   const seeAll = () => {
@@ -303,7 +303,7 @@ export function SearchPalette() {
                   <CommandItem
                     key={hit.key}
                     value={hit.key}
-                    onSelect={() => openSetting(hit.to, hit.hash)}
+                    onSelect={() => openSetting(hit.target)}
                     className={rowCls(i)}
                     data-row=""
                   >
@@ -345,48 +345,20 @@ export function SearchPalette() {
   )
 }
 
-interface SettingHit {
-  key: string
-  label: string
-  /** The page it sits on, or the group it belongs to. */
-  where: string
-  to: string
-  hash?: string
-}
-
 /**
- * Settings the query matches, cards first (#51).
+ * Settings the query matches, best first (#51).
  *
  * The settings section has its own search box, but nobody looking for
- * "session timeout" thinks to open Settings first - they type it here. The
- * catalog is the same one that builds the hub, so a result is a page that
- * exists and the scopes gate it exactly as the section does.
+ * "session timeout" thinks to open Settings first - they type it here. It is
+ * the same search, so what one finds the other does too.
  */
-function useSettingsHits(query: string): SettingHit[] {
+function useSettingsHits(query: string): SettingsHit[] {
   const held = useSettingsScopes()
-  const pages = visiblePages(held)
-  if (!query) return []
-
-  const cards: SettingHit[] = matchCards(pages, query).map(
-    ({ card, page }) => ({
-      key: `setting-card-${card.key}`,
-      label: card.label,
-      where: page.label,
-      to: page.to,
-      hash: cardAnchor(card.label),
-    })
+  const { canDo } = useMe()
+  return searchSettings(held, query, (type) => canDo(type, "view")).slice(
+    0,
+    SETTINGS_LIMIT
   )
-  const seen = new Set(cards.map((c) => c.to))
-  const rest: SettingHit[] = matchPages(pages, query)
-    .filter((p: SettingsPage) => !seen.has(p.to))
-    .map((p: SettingsPage) => ({
-      key: `setting-page-${p.key}`,
-      label: p.label,
-      where: p.description,
-      to: p.to,
-    }))
-
-  return [...cards, ...rest].slice(0, SETTINGS_LIMIT)
 }
 
 function SettingRow({ label, where }: { label: string; where: string }) {
