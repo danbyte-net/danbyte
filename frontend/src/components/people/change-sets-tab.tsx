@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { apiAll } from "@/lib/api-all"
 import type { ChangeSet, PersonPage } from "@/lib/api"
 import { useUrlTab } from "@/lib/use-url-tab"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
@@ -42,19 +43,22 @@ export function PersonChangeSetsTab({ person }: { person: PersonPage }) {
   } = useUrlTableFilters(columns, rows, { params: PARAMS })
 
   return (
-    <>
+    <FilterPanelScope rail={rail}>
       {rail}
       <div className="min-w-0 flex-1 space-y-3 overflow-auto p-4 lg:p-6">
-        <SegmentedTabs<By>
-          label="Change sets shown"
-          value={by}
-          onValueChange={setBy}
-          items={[
-            { value: "author", label: "Author" },
-            { value: "submitted_by", label: "Submitted by" },
-            { value: "approver", label: "Approved by" },
-          ]}
-        />
+        <div className="flex items-center gap-2">
+          <FiltersButton />
+          <SegmentedTabs<By>
+            label="Change sets shown"
+            value={by}
+            onValueChange={setBy}
+            items={[
+              { value: "author", label: "Author" },
+              { value: "submitted_by", label: "Submitted by" },
+              { value: "approver", label: "Approved by" },
+            ]}
+          />
+        </div>
         {q.isLoading ? (
           <Loading />
         ) : q.isError ? (
@@ -72,6 +76,6 @@ export function PersonChangeSetsTab({ person }: { person: PersonPage }) {
           />
         )}
       </div>
-    </>
+    </FilterPanelScope>
   )
 }

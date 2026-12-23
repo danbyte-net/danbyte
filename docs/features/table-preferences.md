@@ -100,6 +100,27 @@ manufacturer, tags - each counting the rows in every value.
   filters** at the foot of the rail; click one to bring it back. A hidden
   facet with a selection keeps showing, so no filter applies out of sight.
 
+### Hiding the rail {#hide-filters}
+
+The **Filters** button, first in the row above every list, hides the rail and
+shows it again; so do the « at the top of the rail and ++shift+f++. The table
+takes the space and keeps its scroll position.
+
+- **A number on the button** says how many filters are on. While the rail is
+  hidden, **Clear** next to it switches them all off, so a link or a
+  [saved view](saved-views.md) never filters a list without saying so. With the
+  rail shown, **clear** beside its heading does the same.
+- **One choice for every list**, tabs with a table and the
+  [prefix tree](prefix-crud.md#browse-by-tree) included. It holds for this
+  browser tab.
+- **Show filters by default** under **Preferences → Tables** decides how a new
+  tab starts. It is on until you change it, and saved to your account.
+- In a window too narrow for the rail, the button opens it over the list.
+
+++shift+f++ does nothing while you type, or with a menu or dialog open.
+
+### Where hidden facets are kept
+
 Hidden facets are saved per list for you, like a column layout (stored as the
 `facets-<list>` layout, e.g. `facets-devices`), and do not affect anyone else.
 
@@ -141,7 +162,7 @@ they open with shows in the rail and can be cleared there. A
 
 ## Searching a table
 
-A list page searches with the box in its header. A table on a detail tab - a
+A list page searches with the box above its table. A table on a detail tab - a
 rack's devices, a device's interfaces, a site's prefixes, a virtualization
 source's VMs, an object's change log - has its own search box above the rows
 when it can run long. It matches the words a row shows in its shown columns,

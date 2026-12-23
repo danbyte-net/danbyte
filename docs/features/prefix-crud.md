@@ -284,8 +284,11 @@ Y*, and the prefix's journal records *Renumbered from X to Y.* The API is
 The left rail of the prefix list shows either **Filters** (the facets) or a
 **Tree** - switch at the top of the rail. The choice is remembered per user
 for this list and kept in the URL (`?rail=tree`), so a link opens the same
-rail. On a narrow window the rail opens from the **Filters** / **Tree**
-button in the header.
+rail. The button above the table - **Filters** or **Tree**, whichever is on -
+[hides and shows it](table-preferences.md#hide-filters), and opens it over the
+list in a narrow window. With the tree hidden and no prefix selected, the
+button counts the tree's VRF as a filter, and its **Clear** goes back to the
+whole list.
 
 The tree shows one VRF at a time: pick **Global** or a VRF at the top. Below
 it, the VRF's top-level prefixes; a chevron opens a prefix to its direct
@@ -336,8 +339,8 @@ scope them, and a `?within=` in a prefix page's link is ignored.
 The mode is `?rail=tree`, beside the tab's `?tab=`, so a link opens the
 same view; both tabs share it. Tree or Filters is remembered per user for
 prefix pages, apart from the two lists - a tree you browse the lists by
-doesn't change how a prefix page opens. On a narrow window the rail opens
-from the **Filters** / **Tree** button beside the row count.
+doesn't change how a prefix page opens. The **Filters** / **Tree** button
+beside the row count hides and shows the rail.
 
 ### On a VRF's page
 
@@ -353,8 +356,8 @@ below it. A pick from another VRF scopes nothing (the chip reads **unknown
 prefix**). The pick (`?within=`) and the mode (`?rail=tree`) sit beside
 `?tab=` and are shared by both tabs, with the **Within …** chip and
 **clear** as above. Tree or Filters is remembered per user for VRF pages,
-apart from the lists and prefix pages. On a narrow window the rail opens
-from the button beside the row count.
+apart from the lists and prefix pages. The button beside the row count hides
+and shows the rail.
 
 ### Hidden prefixes
 

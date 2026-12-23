@@ -13,6 +13,7 @@ import type { InventoryHostResult, InventoryRun, Paginated } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { TimeCell } from "@/components/cells/time-ago"
 import { DataTable } from "@/components/data-table"
@@ -372,20 +373,22 @@ function Hosts({
   if (query.isLoading) return <Loading />
   if (query.isError) return <QueryError error={query.error} />
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <DataTable
-          data={filteredRows}
-          total={query.data?.count}
-          columns={wired}
-          flexColumn="message"
-          tableId="inventory-run-hosts"
-          searchable
-          searchPlaceholder={follow ? "Search devices…" : "Search hosts…"}
-          autoColumns={false}
-        />
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <DataTable
+            data={filteredRows}
+            total={query.data?.count}
+            columns={wired}
+            flexColumn="message"
+            tableId="inventory-run-hosts"
+            searchable
+            searchPlaceholder={follow ? "Search devices…" : "Search hosts…"}
+            autoColumns={false}
+          />
+        </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

@@ -6,10 +6,7 @@ import type { LinkProps } from "@tanstack/react-router"
 import { AlertTriangle, ChevronLeft, ChevronRight, Search } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
-import {
-  NarrowRailSheet,
-  type NarrowRail,
-} from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { EmptyState } from "@/components/empty-state"
@@ -72,7 +69,6 @@ export function ListPageShell({
   query,
   page,
   summary,
-  narrowRail,
   children,
 }: {
   title: string
@@ -86,7 +82,10 @@ export function ListPageShell({
   backLabel?: string
   /** Row-count chip next to the title. Omit to hide it. */
   count?: number
-  /** Filter rail (typically `useTableFilters().rail`) rendered to the left. */
+  /** Filter rail (typically `useTableFilters().rail`) rendered to the left;
+   * the Filters button in the toolbar row shows and hides it. Pass null, not
+   * undefined, for a rail that comes with the rows: the button then keeps its
+   * place while they load. */
   rail?: ReactNode
   /** Search box in the toolbar row over the table - the shell renders the
    * icon + input. */
@@ -120,10 +119,6 @@ export function ListPageShell({
   /** A row above the table once data is ready - e.g. count chips that apply
    * a facet (the Lifecycle page's windows). */
   summary?: ReactNode
-  /** The rail for a window too narrow to show it: a toolbar-row button
-   * (below `lg`) opening it in a sheet from the left. `content` gets a
-   * `close`. */
-  narrowRail?: NarrowRail
   /** The table (and any dialogs/bulk bars) - rendered once data is ready. */
   children: ReactNode
 }) {
@@ -153,7 +148,7 @@ export function ListPageShell({
     },
     [bodyId]
   )
-  const hasToolbar = !!(search || narrowRail)
+  const hasToolbar = !!(search || rail)
   const toolbar = useMemo<ListToolbar | null>(
     () => (hasToolbar ? { slot, owner, claim } : null),
     [hasToolbar, slot, owner, claim]
@@ -163,9 +158,7 @@ export function ListPageShell({
   const shell = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1">
-        <FacetVisibilityProvider value={facetPrefs}>
-          {rail}
-        </FacetVisibilityProvider>
+        {rail}
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* The controls wrap under the title when they don't fit beside it,
@@ -212,7 +205,9 @@ export function ListPageShell({
               // up here by the table) on the right. It sits outside the
               // loading switch, so the search box never remounts mid-typing.
               <div className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5">
-                {narrowRail && <NarrowRailSheet rail={narrowRail} />}
+                <FiltersButton
+                  pending={rail !== undefined && !!query?.isLoading}
+                />
                 {savedViews && search && (
                   <SavedViews
                     objectType={savedViews.objectType}
@@ -273,7 +268,9 @@ export function ListPageShell({
   return (
     <ListCapContext.Provider value={cap}>
       <ListToolbarContext.Provider value={toolbar}>
-        {shell}
+        <FacetVisibilityProvider value={facetPrefs}>
+          <FilterPanelScope rail={rail}>{shell}</FilterPanelScope>
+        </FacetVisibilityProvider>
       </ListToolbarContext.Provider>
     </ListCapContext.Provider>
   )

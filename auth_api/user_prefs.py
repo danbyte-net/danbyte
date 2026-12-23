@@ -28,6 +28,8 @@ DEFAULTS: dict[str, Any] = {
     "page_size":      25,          # Pagination default across list pages.
     "table_density":  "comfortable",  # comfortable | compact
     "table_stripes":  True,        # Striped rows on by default.
+    "show_filters":   True,        # Lists open with their filter panel; the
+                                   # Filters button overrides it per browser tab.
 
     # ─── Visual ──────────────────────────────────────────────────────────
     "theme":          "system",    # system | light | dark - initial render.

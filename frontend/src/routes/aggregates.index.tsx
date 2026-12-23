@@ -11,6 +11,7 @@ import { DataTable } from "@/components/data-table"
 import { buildAggregateColumns } from "@/components/columns/aggregate-columns"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -135,7 +136,9 @@ function AggregatesPage() {
       title="Aggregates"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets([rirFilter, setRirFilter], [tagFilter, setTagFilter])}
+        >
           <FacetGroup
             label="RIR"
             options={facets.rirs}

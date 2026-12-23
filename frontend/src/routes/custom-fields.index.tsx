@@ -16,6 +16,7 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { buildCustomFieldColumns } from "@/components/columns/custom-field-columns"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -95,7 +96,9 @@ function CustomFieldsPage() {
   )
 
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets([typeFilter, setTypeFilter], [modelFilter, setModelFilter])}
+    >
       <FacetGroup
         label="Type"
         options={facets.type}

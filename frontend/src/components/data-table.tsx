@@ -85,6 +85,7 @@ import {
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { coerce, exportTable, type ExportFormat } from "@/lib/table-export"
 import { listCapExportNote, useListCap } from "@/lib/list-cap"
+import { useTablePanelButton } from "@/components/filter-panel"
 import { useListToolbar } from "@/lib/list-toolbar"
 import { naturalSortingFn } from "@/lib/natural-sort"
 import { Button } from "@/components/ui/button"
@@ -370,6 +371,9 @@ export function DataTable<T>({
   // moves its selection, Download and Columns up beside the search box
   // rather than drawing a second row of controls under it.
   const listToolbar = useListToolbar()
+  // Beside a filter panel without a toolbar of its own, the table draws the
+  // button that shows and hides it: next to its search box, else in its bar.
+  const panelButton = useTablePanelButton()
   const tableKey = useId()
   const rootRef = useRef<HTMLDivElement>(null)
   const claim = listToolbar?.claim
@@ -1059,17 +1063,20 @@ export function DataTable<T>({
       )}
     >
       {searchable && (
-        <Input
-          value={globalFilter}
-          onChange={(e) => {
-            setGlobalFilter(e.target.value)
-            // Matches start on page one, not past the end of a shorter list.
-            table.setPageIndex(0)
-          }}
-          placeholder={searchPlaceholder ?? "Search…"}
-          className="h-8 max-w-xs text-[13px]"
-          aria-label="Filter rows"
-        />
+        <div className="flex items-center gap-2">
+          {panelButton}
+          <Input
+            value={globalFilter}
+            onChange={(e) => {
+              setGlobalFilter(e.target.value)
+              // Matches start on page one, not past the end of a shorter list.
+              table.setPageIndex(0)
+            }}
+            placeholder={searchPlaceholder ?? "Search…"}
+            className="h-8 max-w-xs text-[13px]"
+            aria-label="Filter rows"
+          />
+        </div>
       )}
       {/* Compact bar above the table - only shows up at all if there's
           something to say. Selection count on the left when rows are
@@ -1078,8 +1085,9 @@ export function DataTable<T>({
           drop the Export + Columns controls (they belong on list pages), so
           the bar only appears there when rows are selected. It wraps rather
           than overflowing, so a narrow pane never cuts Download / Columns off. */}
-      {(!embedded || selectedCount > 0) && (
+      {(!embedded || selectedCount > 0 || (panelButton && !searchable)) && (
         <ToolbarBar slot={toolbarSlot}>
+          {!searchable && panelButton}
           <span className="flex items-center gap-2 text-xs text-muted-foreground empty:hidden">
             {selectedCount > 0 && (
               <span className="font-medium text-foreground">

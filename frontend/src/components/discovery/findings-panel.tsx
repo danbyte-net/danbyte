@@ -14,6 +14,7 @@ import type {
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -227,59 +228,61 @@ export function FindingsPanel({
   const n = selected.length
   const openRows = selected.filter((f) => !f.ignored)
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            writes="POST /api/discovery/findings/accept/"
-            size="sm"
-            disabled={!sameKind || !openRows.length || busy || !may(sameKind)}
-            onClick={() => accept.mutate(openRows)}
-          >
-            {accept.isPending
-              ? "Accepting…"
-              : sameKind && n
-                ? `Accept ${openRows.length} · ${FINDING_KIND_LABELS[sameKind]}`
-                : "Accept"}
-          </Button>
-          <Button
-            writes="POST /api/discovery/findings/ignore/"
-            size="sm"
-            variant="outline"
-            disabled={!n || busy || [...kinds].some((k) => !may(k))}
-            onClick={() => ignore.mutate({ rows: selected, on: true })}
-          >
-            {ignore.isPending ? "Saving…" : `Ignore ${n || ""}`.trim()}
-          </Button>
-          <label className="ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
-            <Switch
-              checked={showIgnored}
-              onCheckedChange={setShowIgnored}
-              aria-label="Show ignored"
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              writes="POST /api/discovery/findings/accept/"
+              size="sm"
+              disabled={!sameKind || !openRows.length || busy || !may(sameKind)}
+              onClick={() => accept.mutate(openRows)}
+            >
+              {accept.isPending
+                ? "Accepting…"
+                : sameKind && n
+                  ? `Accept ${openRows.length} · ${FINDING_KIND_LABELS[sameKind]}`
+                  : "Accept"}
+            </Button>
+            <Button
+              writes="POST /api/discovery/findings/ignore/"
+              size="sm"
+              variant="outline"
+              disabled={!n || busy || [...kinds].some((k) => !may(k))}
+              onClick={() => ignore.mutate({ rows: selected, on: true })}
+            >
+              {ignore.isPending ? "Saving…" : `Ignore ${n || ""}`.trim()}
+            </Button>
+            <label className="ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
+              <Switch
+                checked={showIgnored}
+                onCheckedChange={setShowIgnored}
+                aria-label="Show ignored"
+              />
+              Show ignored
+            </label>
+          </div>
+          {rows.length === 0 ? (
+            <EmptyState title="Nothing to review">
+              Proposals show here after a service scan or a package inventory.
+            </EmptyState>
+          ) : (
+            <DataTable
+              data={filteredRows}
+              columns={wired}
+              flexColumn="evidence"
+              tableId={tableId}
+              searchable
+              searchPlaceholder="Search findings…"
+              autoColumns={false}
+              selectedRows={selected}
+              onSelectedRowsChange={setSelected}
             />
-            Show ignored
-          </label>
+          )}
         </div>
-        {rows.length === 0 ? (
-          <EmptyState title="Nothing to review">
-            Proposals show here after a service scan or a package inventory.
-          </EmptyState>
-        ) : (
-          <DataTable
-            data={filteredRows}
-            columns={wired}
-            flexColumn="evidence"
-            tableId={tableId}
-            searchable
-            searchPlaceholder="Search findings…"
-            autoColumns={false}
-            selectedRows={selected}
-            onSelectedRowsChange={setSelected}
-          />
-        )}
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }
 
@@ -313,19 +316,21 @@ export function ObservedServicesPanel({
       </EmptyState>
     )
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        <DataTable
-          data={filteredRows}
-          columns={wired}
-          flexColumn="banner"
-          tableId="discovery-services"
-          searchable
-          searchPlaceholder="Search ports…"
-          autoColumns={false}
-        />
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <DataTable
+            data={filteredRows}
+            columns={wired}
+            flexColumn="banner"
+            tableId="discovery-services"
+            searchable
+            searchPlaceholder="Search ports…"
+            autoColumns={false}
+          />
+        </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

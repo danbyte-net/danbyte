@@ -12,6 +12,7 @@ import { ListPageShell } from "@/components/list-page-shell"
 import { buildContactColumns } from "@/components/columns/contact-columns"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -132,7 +133,12 @@ function ContactsPage() {
       title="Contacts"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets(
+            [groupFilter, setGroupFilter],
+            [tagFilter, setTagFilter]
+          )}
+        >
           <FacetGroup
             label="Group"
             options={facets.groups}

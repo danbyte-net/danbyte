@@ -32,12 +32,11 @@ import { DataTable } from "@/components/data-table"
 import { buildPrefixColumns } from "@/components/columns/prefix-columns"
 import { buildIpColumns } from "@/components/columns/ip-columns"
 import { Loading } from "@/components/loading"
-import { NarrowRailSheet } from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import {
   RailModeSwitch,
   TreeOrFilterRail,
   WithinChip,
-  narrowTreeRail,
   usePrefixTreeRail,
 } from "@/components/prefix-tree-rail"
 import type { PrefixTreeRail } from "@/components/prefix-tree-rail"
@@ -304,26 +303,31 @@ function TreeTab({
   tree,
   filterRail,
   activeFilters,
+  onClear,
   count,
   children,
 }: {
   tree: PrefixTreeRail
   filterRail: ReactNode
   activeFilters: number
+  onClear: () => void
   count: ReactNode
   children: ReactNode
 }) {
-  const narrow = narrowTreeRail({ rail: tree, filterRail, activeFilters })
+  const panel = (
+    <TreeOrFilterRail
+      rail={tree}
+      filterRail={filterRail}
+      activeFilters={activeFilters}
+      onClear={onClear}
+    />
+  )
   return (
-    <>
-      <TreeOrFilterRail
-        rail={tree}
-        filterRail={filterRail}
-        activeFilters={activeFilters}
-      />
+    <FilterPanelScope rail={panel}>
+      {panel}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-          <NarrowRailSheet rail={narrow} className="h-7" />
+          <FiltersButton className="h-7" />
           <span className="num text-[11px] whitespace-nowrap text-muted-foreground">
             {count}
           </span>
@@ -333,7 +337,7 @@ function TreeTab({
           {children}
         </div>
       </div>
-    </>
+    </FilterPanelScope>
   )
 }
 
@@ -375,10 +379,16 @@ function VrfPrefixesPane({
     () => buildPrefixColumns<Prefix>({ omit: ["vrf"], cfDefs }),
     [cfDefs]
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
   const tagSelection = selectedValues("tags")
   // Built without the rail's selection, so a facet ticked leaves the rows be.
   const built = useMemo<ColumnDef<Prefix>[]>(
@@ -403,6 +413,7 @@ function VrfPrefixesPane({
       tree={tree}
       filterRail={rail}
       activeFilters={activeCount}
+      onClear={() => restore(null)}
       count={rowCount(filteredRows.length, q.data)}
     >
       {q.isLoading ? (
@@ -439,10 +450,16 @@ function VrfIpsPane({ vrfId, tree }: { vrfId: string; tree: PrefixTreeRail }) {
     () => buildIpColumns<IPAddress>(),
     []
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
   // Built without the rail's selection, so a facet ticked leaves the rows be.
   const built = useMemo<ColumnDef<IPAddress>[]>(
     () =>
@@ -462,6 +479,7 @@ function VrfIpsPane({ vrfId, tree }: { vrfId: string; tree: PrefixTreeRail }) {
       tree={tree}
       filterRail={rail}
       activeFilters={activeCount}
+      onClear={() => restore(null)}
       count={rowCount(filteredRows.length, q.data)}
     >
       {q.isLoading ? (

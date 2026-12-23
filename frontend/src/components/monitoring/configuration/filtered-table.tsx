@@ -1,5 +1,7 @@
 import { type ReactNode } from "react"
 
+import { FilterPanelScope } from "@/components/filter-panel"
+import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 
 // Facet rail + scrollable table, side by side. Shared by every config panel.
@@ -27,15 +29,13 @@ export function FilteredTable({
   // (only its static groups) and then "spawn" the rest - hold it back so
   // rail + table appear together.
   return (
-    <div className="flex min-h-0 flex-1">
-      {!loading && rail}
-      <div className="min-w-0 flex-1 overflow-auto p-4 lg:p-6">
-        {loading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : (
-          children
-        )}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-h-0 flex-1">
+        {!loading && rail}
+        <div className="min-w-0 flex-1 overflow-auto p-4 lg:p-6">
+          {loading ? <Loading /> : children}
+        </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

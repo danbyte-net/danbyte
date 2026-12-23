@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { TABLES, type TableMeta } from "@/lib/tables"
 import { api, type ColumnPrefSummary } from "@/lib/api"
+import { setFilterPanel } from "@/lib/filter-panel"
 import { useUserPrefs } from "@/lib/use-user-prefs"
 import { useTheme } from "@/components/theme-provider"
 import { useLinkPrefs } from "@/components/link-prefs-provider"
@@ -142,11 +143,18 @@ function AppearanceCard() {
 
 function TablesCard() {
   const d = usePrefDraft()
+  const { values } = useUserPrefs()
+  const showFilters = d.get("show_filters") !== false
+  const filtersTouched = showFilters !== (values.show_filters !== false)
   return (
     <SettingsCard
       title="Tables"
-      description="Rows, paging and shading on every list."
-      onSave={d.save}
+      description="Rows, paging, shading and filters on every list."
+      onSave={() => {
+        // This tab may show the opposite: it follows the new choice from here.
+        if (filtersTouched) setFilterPanel(null)
+        d.save()
+      }}
       dirty={d.dirty}
       saving={d.saving}
     >
@@ -174,6 +182,12 @@ function TablesCard() {
         label="Striped table rows"
         checked={d.get("table_stripes") === true}
         onChange={(v) => d.set("table_stripes", v)}
+      />
+      <FormCheckbox
+        label="Show filters by default"
+        info="The Filters button on a list, or Shift+F, shows and hides them for all lists in that browser tab."
+        checked={showFilters}
+        onChange={(v) => d.set("show_filters", v)}
       />
     </SettingsCard>
   )

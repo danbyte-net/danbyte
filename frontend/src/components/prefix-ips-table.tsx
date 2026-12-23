@@ -39,8 +39,7 @@ import { Loading } from "@/components/loading"
 import { RoleChip } from "@/components/role-chip"
 import { Button } from "@/components/ui/button"
 import { RowActions } from "@/components/row-actions"
-import type { NarrowRail } from "@/components/narrow-rail-sheet"
-import { NarrowRailSheet } from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 
 // Synthetic row union - real registered IPs interleaved with placeholders
 // for free addresses when "Show available" is on.
@@ -57,11 +56,15 @@ interface PrefixIpsTableProps {
   /** Non-facet controls for the rail (Show available, Compact, DHCP pool);
    * the facets themselves derive from the columns. */
   railExtras?: ReactNode
+  /** Heads the filter rail in place of its name (a Filters / Tree switch). */
+  railHead?: ReactNode
   /** Wraps the filter rail - a prefix page swaps in its tree here. Gets the
-   * rail and the number of facets on. */
-  renderRail?: (rail: ReactNode, activeCount: number) => ReactNode
-  /** The rail in a sheet for a narrow window (built from the same rail). */
-  narrowRail?: (rail: ReactNode, activeCount: number) => NarrowRail | null
+   * rail, the number of facets on and what clears them. */
+  renderRail?: (
+    rail: ReactNode,
+    activeCount: number,
+    onClear: () => void
+  ) => ReactNode
   /** Beside the row count - e.g. the tree selection's chip. */
   toolbar?: ReactNode
   showAvailable: boolean
@@ -92,8 +95,8 @@ interface PrefixIpsTableProps {
 function PrefixIpsTableImpl({
   prefixId,
   railExtras,
+  railHead,
   renderRail,
-  narrowRail,
   toolbar,
   showAvailable,
   showDhcpPool,
@@ -282,7 +285,8 @@ function PrefixIpsTableImpl({
     columns: wiredColumns,
     filteredRows,
     activeCount,
-  } = useTableFilters(columns, registered, undefined, { railExtras })
+    restore,
+  } = useTableFilters(columns, registered, undefined, { railHead, railExtras })
   const [search, setSearch] = useState("")
 
   const rows = useMemo<IpRow[]>(() => {
@@ -429,62 +433,66 @@ function PrefixIpsTableImpl({
       </div>
     )
   }
-  const narrow = narrowRail?.(rail, activeCount) ?? null
+  const panel = renderRail
+    ? renderRail(rail, activeCount, () => restore(null))
+    : rail
 
   return (
-    // min-w-0: this row sits in a flex row (the bare IPs tab); without it the
-    // pane grows to the table's full width and the page clips the right edge
-    // - Updated, the row actions and the Columns menu - instead of the table
-    // scrolling sideways in its own frame.
-    <div className="flex min-h-0 min-w-0 flex-1">
-      {renderRail ? renderRail(rail, activeCount) : rail}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-          {narrow && <NarrowRailSheet rail={narrow} className="h-7" />}
-          <span className="num shrink-0 text-[11px] text-muted-foreground">
-            {rows.length} row{rows.length === 1 ? "" : "s"}
-          </span>
-          {toolbar}
-          <div className="relative ml-auto min-w-0">
-            <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Filter IPs…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 w-64 max-w-full pl-8 text-xs"
-            />
+    <FilterPanelScope rail={panel}>
+      // min-w-0: this row sits in a flex row (the bare IPs tab); without it the
+      // pane grows to the table's full width and the page clips the right edge
+      // - Updated, the row actions and the Columns menu - instead of the table
+      // scrolling sideways in its own frame.
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {panel}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
+            <FiltersButton className="h-7" />
+            <span className="num shrink-0 text-[11px] text-muted-foreground">
+              {rows.length} row{rows.length === 1 ? "" : "s"}
+            </span>
+            {toolbar}
+            <div className="relative ml-auto min-w-0">
+              <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Filter IPs…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-8 w-64 max-w-full pl-8 text-xs"
+              />
+            </div>
           </div>
-        </div>
-        {/* A flex column that bounds the table's height: with stickyHeader
+          {/* A flex column that bounds the table's height: with stickyHeader
             the table's own frame scrolls both ways, so the header stays in
             view and the sideways scrollbar sits at the pane's bottom edge. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
-          {/* A rail that stays put (the prefix tree) keeps its place while
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3">
+            {/* A rail that stays put (the prefix tree) keeps its place while
               the next selection's addresses load. */}
-          {pending ? (
-            <Loading />
-          ) : failed ? (
-            <QueryError error={query.error} />
-          ) : (
-            <DataTable
-              data={rows}
-              columns={wiredColumns}
-              flexColumn="description"
-              stickyHeader
-              onSelectedRowsChange={handleSelected}
-              initialColumnVisibility={initialVisibility}
-              tableId="prefix-ips"
-              // Registered rows carry the address list's row; the free
-              // addresses and range rows between them carry none.
-              autoColumns={{
-                api: "/api/ips/",
-                get: (r) => (r.kind === "registered" ? r.ip : undefined),
-              }}
-            />
-          )}
+            {pending ? (
+              <Loading />
+            ) : failed ? (
+              <QueryError error={query.error} />
+            ) : (
+              <DataTable
+                data={rows}
+                columns={wiredColumns}
+                flexColumn="description"
+                stickyHeader
+                onSelectedRowsChange={handleSelected}
+                initialColumnVisibility={initialVisibility}
+                tableId="prefix-ips"
+                // Registered rows carry the address list's row; the free
+                // addresses and range rows between them carry none.
+                autoColumns={{
+                  api: "/api/ips/",
+                  get: (r) => (r.kind === "registered" ? r.ip : undefined),
+                }}
+              />
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }
 

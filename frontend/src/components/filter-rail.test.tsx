@@ -86,7 +86,7 @@ function HideableRail({ initial = [] as string[], selected = [] as string[] }) {
   const [hidden, setHidden] = useState(initial)
   return (
     <FacetVisibilityProvider value={{ hidden, setHidden }}>
-      <FilterRail>
+      <FilterRail active={0} onClear={() => {}}>
         <Facet options={many.slice(0, 3)} initial={selected} />
       </FilterRail>
     </FacetVisibilityProvider>

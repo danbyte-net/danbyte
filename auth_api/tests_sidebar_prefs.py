@@ -33,6 +33,17 @@ class CleanLayoutTests(APITestCase):
             {"v": 1, "order": [], "hidden": [], "items": {}},
         )
 
+    def test_bottom_and_main_are_kept_when_given(self):
+        out = clean_layout({**LAYOUT, "bottom": ["admin", "/change-sets", "admin"],
+                            "main": ["governance"]})
+        self.assertEqual(out["bottom"], ["admin", "/change-sets"])
+        self.assertEqual(out["main"], ["governance"])
+
+    def test_a_layout_without_a_bottom_stays_without(self):
+        # Saved before #589: the client then uses the bottom that ships.
+        out = clean_layout({**LAYOUT, "bottom": [], "main": []})
+        self.assertEqual(out, LAYOUT)
+
     def test_drops_unknown_keys_and_duplicate_ids(self):
         out = clean_layout({
             "v": 1, "hidden": ["power", "power"], "snapshot": [{"x": 1}],
@@ -52,6 +63,9 @@ class CleanLayoutTests(APITestCase):
             {"v": 1, "hidden": ["x" * 201]},       # id too long
             {"v": 1, "hidden": [f"i{n}" for n in range(501)]},  # too many
             {"v": 1, "items": ["ipam"]},           # not an object
+            {"v": 1, "bottom": "admin"},           # not a list
+            {"v": 1, "main": [{"id": "admin"}]},   # not strings
+            {"v": 1, "bottom": ["admin"], "main": ["admin"]},  # in both parts
             {"v": 1, "items": {"ipam": "/ips"}},   # entry order not a list
         ]
         for value in bad:
@@ -126,6 +140,28 @@ class SidebarPrefEndpointTests(APITestCase):
             user.profile.prefs["sidebar"],
             {"v": 1, "order": [], "hidden": ["vpn"], "items": {}},
         )
+
+    def test_the_tenant_default_carries_the_bottom(self):
+        layout = {**LAYOUT, "bottom": ["/change-sets", "admin"], "main": ["governance"]}
+        self._login(self._tenant_admin("a"))
+        r = self.client.put("/api/prefs/sidebar/default/", layout, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self._login(self._member("m"))
+        r = self.client.get("/api/me/prefs/")
+        self.assertEqual(r.json()["values"]["sidebar"], layout)
+
+    def test_show_filters_is_on_or_off(self):
+        user = self._member("m")
+        self._login(user)
+        self.assertIs(self.client.get("/api/me/prefs/").json()["values"]["show_filters"], True)
+        for bad in ("false", 1, 0, [], {}):
+            with self.subTest(value=bad):
+                r = self.client.put("/api/me/prefs/", {"show_filters": bad}, format="json")
+                self.assertEqual(r.status_code, 400)
+        r = self.client.put("/api/me/prefs/", {"show_filters": False}, format="json")
+        self.assertIs(r.json()["values"]["show_filters"], False)
+        r = self.client.put("/api/me/prefs/", {"show_filters": None}, format="json")
+        self.assertIs(r.json()["values"]["show_filters"], True)
 
     def test_rejects_a_malformed_layout(self):
         user = self._member("m")

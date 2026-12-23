@@ -100,7 +100,15 @@ export function useFacetRail<T>(
 
   const hasAny = specs.some((s) => (options[s.key] ?? []).length > 0)
   const rail = hasAny ? (
-    <FilterRail>
+    <FilterRail
+      active={specs.filter((s) => selected[s.key]?.size).length}
+      onClear={() =>
+        write((prev) => ({
+          ...prev,
+          ...Object.fromEntries(specs.map((s) => [s.key, undefined])),
+        }))
+      }
+    >
       {specs.map((spec) =>
         (options[spec.key] ?? []).length > 0 ? (
           <FacetGroup

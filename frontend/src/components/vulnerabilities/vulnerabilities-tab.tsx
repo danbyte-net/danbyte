@@ -5,6 +5,7 @@ import { ShieldOff } from "lucide-react"
 import { api } from "@/lib/api"
 import type { Paginated, VulnMatch } from "@/lib/api"
 import { useUrlSet } from "@/lib/url-filters"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable, selectionColumn } from "@/components/data-table"
 import { Button } from "@/components/ui/button"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -222,6 +223,13 @@ export function VulnerabilitiesTab({
         {packageFacet}
       </>
     ),
+    extrasOn: {
+      active: [statusParam, pkgParam].filter((s) => s.size > 0).length,
+      onClear: () => {
+        setStatusParam(new Set())
+        setPkgParam(new Set())
+      },
+    },
   })
 
   if (q.isLoading) return <Loading />
@@ -242,44 +250,46 @@ export function VulnerabilitiesTab({
     )
 
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        {canAdd && openSelected.length > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              {openSelected.length} selected
-            </span>
-            <Button
-              writes="POST /api/vulnerability-exceptions/"
-              size="sm"
-              onClick={() => setExcepting(openSelected)}
-            >
-              Add exception
-            </Button>
-          </div>
-        )}
-        <DataTable
-          onSelectedRowsChange={setSelected}
-          selectedRows={selected}
-          tableId={TABLE_ID[kind]}
-          data={filteredRows}
-          columns={wired}
-          flexColumn={kind === "record" ? "host" : "summary"}
-          searchable
-          searchPlaceholder={
-            kind === "record" ? "Search hosts…" : "Search records…"
-          }
-          exportName={TABLE_ID[kind]}
-          autoColumns={false}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {canAdd && openSelected.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {openSelected.length} selected
+              </span>
+              <Button
+                writes="POST /api/vulnerability-exceptions/"
+                size="sm"
+                onClick={() => setExcepting(openSelected)}
+              >
+                Add exception
+              </Button>
+            </div>
+          )}
+          <DataTable
+            onSelectedRowsChange={setSelected}
+            selectedRows={selected}
+            tableId={TABLE_ID[kind]}
+            data={filteredRows}
+            columns={wired}
+            flexColumn={kind === "record" ? "host" : "summary"}
+            searchable
+            searchPlaceholder={
+              kind === "record" ? "Search hosts…" : "Search records…"
+            }
+            exportName={TABLE_ID[kind]}
+            autoColumns={false}
+          />
+        </div>
+        <ExceptionDialog
+          open={!!excepting}
+          onOpenChange={(o) => !o && setExcepting(null)}
+          matches={excepting ?? []}
+          kind={kind}
         />
       </div>
-      <ExceptionDialog
-        open={!!excepting}
-        onOpenChange={(o) => !o && setExcepting(null)}
-        matches={excepting ?? []}
-        kind={kind}
-      />
-    </div>
+    </FilterPanelScope>
   )
 }

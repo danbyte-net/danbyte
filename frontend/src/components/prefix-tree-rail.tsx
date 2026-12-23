@@ -1,16 +1,8 @@
-import {
-  cloneElement,
-  isValidElement,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
-import type { ReactElement, ReactNode } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { ChevronRight, ListFilter, ListTree, Search, X } from "lucide-react"
+import { ChevronRight, Search, X } from "lucide-react"
 
 import { api } from "@/lib/api"
 import { atWorkingSite } from "@/lib/use-working-site"
@@ -43,8 +35,8 @@ import type {
   TreeSearch,
 } from "@/lib/prefix-tree-nav"
 import { cn } from "@/lib/utils"
-import type { NarrowRail } from "@/components/narrow-rail-sheet"
-import { FacetHeading } from "@/components/filter-rail"
+import { useFilterPanelSide } from "@/components/filter-panel"
+import { FacetHeading, RailHead } from "@/components/filter-rail"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -470,17 +462,13 @@ export function RailModeSwitch({
   mode: RailMode
   onChange: (m: RailMode) => void
 }) {
-  // shrink-0: a filter rail is a flex column, and once its facets overflow
-  // it would squeeze the scrolling tab row to nothing.
   return (
-    <div className="shrink-0">
-      <SegmentedTabs
-        label="Rail"
-        items={RAIL_ITEMS}
-        value={mode}
-        onValueChange={onChange}
-      />
-    </div>
+    <SegmentedTabs
+      label="Rail"
+      items={RAIL_ITEMS}
+      value={mode}
+      onValueChange={onChange}
+    />
   )
 }
 
@@ -508,14 +496,11 @@ export function WithinChip({ rail }: { rail: PrefixTreeRail }) {
 export function PrefixTreePane({
   rail,
   header,
-  activeFilters = 0,
   onPicked,
 }: {
   rail: PrefixTreeRail
   /** The Filters / Tree switch, on top. */
   header?: ReactNode
-  /** Filters still applied while the tree shows. */
-  activeFilters?: number
   /** After a node is picked (the narrow sheet closes). */
   onPicked?: () => void
 }) {
@@ -570,11 +555,6 @@ export function PrefixTreePane({
             className="h-8 pl-8 font-mono text-xs placeholder:font-sans"
           />
         </div>
-        {activeFilters > 0 && (
-          <p className="text-[11px] whitespace-nowrap text-muted-foreground">
-            {activeFilters} {activeFilters === 1 ? "filter" : "filters"} on
-          </p>
-        )}
       </div>
       <div className="shrink-0 px-4">
         <FacetHeading
@@ -834,89 +814,82 @@ export function PrefixTree({
 
 // ─── The rail itself ─────────────────────────────────────────────────────
 
-const RAIL_ASIDE =
-  "hidden h-full w-64 shrink-0 flex-col border-r border-border bg-background lg:flex"
-
-/** The tree pane's head: the switch, then any controls the table keeps in
- * both modes (a prefix page's Show available / Show DHCP pool). */
-function treeHeader(rail: PrefixTreeRail, treeExtras?: ReactNode) {
-  return (
-    <>
-      <RailModeSwitch mode={rail.mode} onChange={rail.setMode} />
-      {treeExtras}
-    </>
-  )
-}
-
-/** The left rail: the page's filter rail (the switch rides on top of it as a
- * rail extra) or the tree pane. */
+/** The left rail: the page's filter rail (the switch is its head,
+ * `railHead`) or the tree pane - beside the table, or in the narrow window's
+ * sheet (`FilterPanelScope` draws it there). */
 export function TreeOrFilterRail({
   rail,
   filterRail,
-  activeFilters,
+  activeFilters = 0,
+  onClear,
   treeExtras,
 }: {
   rail: PrefixTreeRail
   filterRail: ReactNode
+  /** Filters still applied while the tree shows, and clearing them. */
   activeFilters?: number
-  /** Shown under the switch in Tree mode too. */
+  onClear: () => void
+  /** Controls the table keeps in both modes (a prefix page's Show available
+   * / Show DHCP pool), under the switch in Tree mode too. */
   treeExtras?: ReactNode
 }) {
   if (rail.mode === "filters") return <>{filterRail}</>
   return (
-    <aside aria-label="Prefix tree" className={RAIL_ASIDE}>
-      <PrefixTreePane
-        rail={rail}
-        activeFilters={activeFilters}
-        header={treeHeader(rail, treeExtras)}
-      />
-    </aside>
+    <TreePanel
+      rail={rail}
+      activeFilters={activeFilters}
+      onClear={onClear}
+      treeExtras={treeExtras}
+    />
   )
 }
 
-/** A filter rail in the narrow window's sheet, full width. */
-function sheetFilterRail(filterRail: ReactNode) {
-  return isValidElement(filterRail)
-    ? cloneElement(filterRail as ReactElement<{ className?: string }>, {
-        className: "flex h-full w-full border-r-0",
-      })
-    : null
-}
-
-/** The same rail for a narrow window, in the shell's sheet. */
-export function narrowTreeRail({
+function TreePanel({
   rail,
-  filterRail,
   activeFilters,
+  onClear,
   treeExtras,
 }: {
   rail: PrefixTreeRail
-  filterRail: ReactNode
-  activeFilters?: number
+  activeFilters: number
+  onClear: () => void
   treeExtras?: ReactNode
-}): NarrowRail {
-  return {
-    label: rail.mode === "tree" ? "Tree" : "Filters",
-    icon:
-      rail.mode === "tree" ? (
-        <ListTree className="h-3.5 w-3.5" />
-      ) : (
-        <ListFilter className="h-3.5 w-3.5" />
-      ),
-    content: (close: () => void) =>
-      rail.mode === "tree" ? (
-        <PrefixTreePane
-          rail={rail}
-          activeFilters={activeFilters}
-          onPicked={close}
-          header={treeHeader(rail, treeExtras)}
-        />
-      ) : (
-        (sheetFilterRail(filterRail) ?? (
-          <div className="p-4">
-            <RailModeSwitch mode={rail.mode} onChange={rail.setMode} />
-          </div>
-        ))
-      ),
-  }
+}) {
+  // With no prefix picked the open tree holds the table to its VRF. The VRF
+  // reads in the pane; out of sight it counts as a filter, and Clear goes
+  // back to the whole list. (A picked prefix is the chip over the table.)
+  const byVrf = "vrf" in rail.scopeParams
+  const { hidden, close } = useFilterPanelSide({
+    kind: "tree",
+    active: activeFilters,
+    hiddenActive: activeFilters + (byVrf ? 1 : 0),
+    onClear: () => {
+      if (activeFilters > 0) onClear()
+      if (byVrf) rail.setMode("filters")
+    },
+  })
+  return (
+    <aside
+      aria-label="Prefix tree"
+      className={cn(
+        "h-full shrink-0 flex-col bg-background",
+        close
+          ? "flex w-full"
+          : cn("hidden w-64 border-r border-border", !hidden && "lg:flex")
+      )}
+    >
+      <PrefixTreePane
+        rail={rail}
+        onPicked={close ?? undefined}
+        header={
+          <>
+            <RailHead kind="tree" active={activeFilters} onClear={onClear}>
+              <RailModeSwitch mode={rail.mode} onChange={rail.setMode} />
+            </RailHead>
+            {treeExtras}
+          </>
+        }
+      />
+    </aside>
+  )
 }

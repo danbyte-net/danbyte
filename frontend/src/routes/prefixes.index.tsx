@@ -56,7 +56,6 @@ import {
   RailModeSwitch,
   TreeOrFilterRail,
   WithinChip,
-  narrowTreeRail,
   usePrefixTreeRail,
 } from "@/components/prefix-tree-rail"
 
@@ -193,7 +192,6 @@ function PrefixesPage() {
   const bySite = manySites && prefs.prefix_group === "site"
   const railExtras = (
     <>
-      <RailModeSwitch mode={treeRail.mode} onChange={treeRail.setMode} />
       {manySites && (
         <div className="shrink-0">
           <FacetHeading label="Group by" />
@@ -283,6 +281,9 @@ function PrefixesPage() {
       ...(bySite ? { ordering: "by_site" } : {}),
     },
     savedViews: "prefix",
+    railHead: (
+      <RailModeSwitch mode={treeRail.mode} onChange={treeRail.setMode} />
+    ),
     railExtras,
     viewExtras,
   })
@@ -505,13 +506,9 @@ function PrefixesPage() {
             rail={treeRail}
             filterRail={list.rail}
             activeFilters={list.activeCount}
+            onClear={() => list.restore(null)}
           />
         }
-        narrowRail={narrowTreeRail({
-          rail: treeRail,
-          filterRail: list.rail,
-          activeFilters: list.activeCount,
-        })}
         summary={treeRail.within ? <WithinChip rail={treeRail} /> : undefined}
         savedViews={list.savedViews}
         search={{

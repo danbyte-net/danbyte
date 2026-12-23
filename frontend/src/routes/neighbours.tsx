@@ -230,7 +230,21 @@ function NeighboursPage() {
       title="Neighbours"
       count={query.data?.count}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={
+            [state !== "unknown", kind !== "any", !!site, !!device].filter(
+              Boolean
+            ).length
+          }
+          onClear={() =>
+            filter({
+              state: undefined,
+              kind: undefined,
+              site: undefined,
+              device: undefined,
+            })
+          }
+        >
           <RailSelect
             label="State"
             value={state}

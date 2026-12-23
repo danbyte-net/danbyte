@@ -14,6 +14,7 @@ import { timeAgoColumn } from "@/components/cells/time-ago"
 import { numidColumn } from "@/components/cells/numid"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -127,7 +128,9 @@ function AsnsPage() {
       title="ASNs"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          {...facetSets([rirFilter, setRirFilter], [tagFilter, setTagFilter])}
+        >
           <FacetGroup
             label="RIR"
             options={facets.rirs}

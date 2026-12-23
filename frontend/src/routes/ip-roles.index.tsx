@@ -13,6 +13,7 @@ import { ColorBadge } from "@/components/cells/color-badge"
 import { timeAgoColumn } from "@/components/cells/time-ago"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -80,7 +81,7 @@ function IpRolesPage() {
       title="IP roles"
       count={query.data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail {...facetSets([flagFilter, setFlagFilter])}>
           <FacetGroup
             label="Flags"
             options={facets}

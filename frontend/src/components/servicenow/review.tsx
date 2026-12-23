@@ -6,6 +6,7 @@ import { apiAll } from "@/lib/api-all"
 import type { ServiceNowChange } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { batches } from "@/lib/bulk-batches"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -177,27 +178,29 @@ export function ServiceNowReview({
           }
         />
       ) : (
-        <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-          {rail}
-          <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-            <DataTable
-              data={filteredRows}
-              total={filteredRows.length}
-              columns={wiredColumns}
-              flexColumn="what"
-              tableId="servicenow-changes"
-              embedded
-              searchable
-              searchPlaceholder="Filter changes…"
-              selectedRows={selected}
-              onSelectedRowsChange={canChange ? setSelected : undefined}
-              onRowClick={(r) => setOpenId(r.id)}
-              rowClassName={(r) =>
-                pending.has(r.id) ? "text-muted-foreground" : undefined
-              }
-            />
+        <FilterPanelScope rail={rail} inTable>
+          <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+            {rail}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+              <DataTable
+                data={filteredRows}
+                total={filteredRows.length}
+                columns={wiredColumns}
+                flexColumn="what"
+                tableId="servicenow-changes"
+                embedded
+                searchable
+                searchPlaceholder="Filter changes…"
+                selectedRows={selected}
+                onSelectedRowsChange={canChange ? setSelected : undefined}
+                onRowClick={(r) => setOpenId(r.id)}
+                rowClassName={(r) =>
+                  pending.has(r.id) ? "text-muted-foreground" : undefined
+                }
+              />
+            </div>
           </div>
-        </div>
+        </FilterPanelScope>
       )}
       {openId && (
         <ServiceNowChangeDialog

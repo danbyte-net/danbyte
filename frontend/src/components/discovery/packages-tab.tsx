@@ -5,6 +5,7 @@ import { api } from "@/lib/api"
 import type { HostPackagePage } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { useMe } from "@/lib/use-me"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable } from "@/components/data-table"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -116,67 +117,71 @@ export function PackagesTab({ kind, id }: { kind: PackageHost; id: string }) {
   if (q.isLoading) return <Loading />
   if (q.isError) return <QueryError error={q.error} />
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        {os && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="text-foreground">
-              {os.pretty_name || os.os_id}
-            </span>
-            {os.ecosystem && <span className="font-mono">{os.ecosystem}</span>}
-            {os.build && (
-              <span>
-                Build{" "}
-                <span className="font-mono text-foreground">
-                  {os.build}
-                  {os.ubr != null ? `.${os.ubr}` : ""}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {os && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="text-foreground">
+                {os.pretty_name || os.os_id}
+              </span>
+              {os.ecosystem && (
+                <span className="font-mono">{os.ecosystem}</span>
+              )}
+              {os.build && (
+                <span>
+                  Build{" "}
+                  <span className="font-mono text-foreground">
+                    {os.build}
+                    {os.ubr != null ? `.${os.ubr}` : ""}
+                  </span>
                 </span>
-              </span>
-            )}
-            {os.display_version && <span>{os.display_version}</span>}
-            {installationLabel(os.installation_type) && (
-              <span>{installationLabel(os.installation_type)}</span>
-            )}
-            {os.architecture && (
-              <span className="font-mono">{os.architecture}</span>
-            )}
-            {os.os_id === "windows" && (
+              )}
+              {os.display_version && <span>{os.display_version}</span>}
+              {installationLabel(os.installation_type) && (
+                <span>{installationLabel(os.installation_type)}</span>
+              )}
+              {os.architecture && (
+                <span className="font-mono">{os.architecture}</span>
+              )}
+              {os.os_id === "windows" && (
+                <span className="flex items-center gap-1">
+                  {os.hotfixes.length}{" "}
+                  {os.hotfixes.length === 1 ? "hotfix" : "hotfixes"}
+                  {os.hotfixes.length > 0 && (
+                    <InfoTip>
+                      <span className="font-mono">
+                        {os.hotfixes.map((h) => h.id).join(", ")}
+                      </span>
+                    </InfoTip>
+                  )}
+                </span>
+              )}
+              {os.transport && (
+                <span>{TRANSPORT_LABELS[os.transport] ?? os.transport}</span>
+              )}
               <span className="flex items-center gap-1">
-                {os.hotfixes.length}{" "}
-                {os.hotfixes.length === 1 ? "hotfix" : "hotfixes"}
-                {os.hotfixes.length > 0 && (
-                  <InfoTip>
-                    <span className="font-mono">
-                      {os.hotfixes.map((h) => h.id).join(", ")}
-                    </span>
-                  </InfoTip>
-                )}
+                Read <TimeCell iso={os.collected_at} />
               </span>
-            )}
-            {os.transport && (
-              <span>{TRANSPORT_LABELS[os.transport] ?? os.transport}</span>
-            )}
-            <span className="flex items-center gap-1">
-              Read <TimeCell iso={os.collected_at} />
-            </span>
-            <OsBuildNote value={head.data?.os_build} />
-          </p>
-        )}
-        <AdvisoryNote value={head.data?.advisories} />
+              <OsBuildNote value={head.data?.os_build} />
+            </p>
+          )}
+          <AdvisoryNote value={head.data?.advisories} />
 
-        <DataTable
-          tableId={TABLE_ID[kind]}
-          data={filteredRows}
-          total={q.data?.count}
-          columns={wired}
-          flexColumn="name"
-          searchable
-          searchPlaceholder="Search packages…"
-          exportName={TABLE_ID[kind]}
-          autoColumns={false}
-        />
+          <DataTable
+            tableId={TABLE_ID[kind]}
+            data={filteredRows}
+            total={q.data?.count}
+            columns={wired}
+            flexColumn="name"
+            searchable
+            searchPlaceholder="Search packages…"
+            exportName={TABLE_ID[kind]}
+            autoColumns={false}
+          />
+        </div>
       </div>
-    </div>
+    </FilterPanelScope>
   )
 }

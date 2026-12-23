@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { apiAll } from "@/lib/api-all"
 import type { PrtgConnection, PrtgSensor } from "@/lib/api"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
@@ -96,35 +97,37 @@ export function PrtgSensorTable({
 
   const tableId = variant === "alarms" ? "prtg-alarms" : "prtg-sensors"
   return (
-    <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
-      {rail}
-      <div className="flex min-w-0 flex-col gap-2 p-3">
-        {(toolbar || target) && (
-          <div className="flex items-center justify-end gap-1.5">
-            {target && <AddSensorButtons target={target} />}
-            {toolbar}
-          </div>
-        )}
-        <DataTable
-          tableId={tableId}
-          data={filteredRows}
-          total={q.data?.count}
-          columns={wiredColumns}
-          flexColumn="message"
-          searchable
-          searchPlaceholder="Search sensors…"
-          exportName={tableId}
-          onSelectedRowsChange={canAct ? setSelected : undefined}
-          selectedRows={selected}
-          exportTitle={
-            variant === "alarms"
-              ? `PRTG alarms · ${connection.name}`
-              : `PRTG sensors · ${connection.name}`
-          }
-        />
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {(toolbar || target) && (
+            <div className="flex items-center justify-end gap-1.5">
+              {target && <AddSensorButtons target={target} />}
+              {toolbar}
+            </div>
+          )}
+          <DataTable
+            tableId={tableId}
+            data={filteredRows}
+            total={q.data?.count}
+            columns={wiredColumns}
+            flexColumn="message"
+            searchable
+            searchPlaceholder="Search sensors…"
+            exportName={tableId}
+            onSelectedRowsChange={canAct ? setSelected : undefined}
+            selectedRows={selected}
+            exportTitle={
+              variant === "alarms"
+                ? `PRTG alarms · ${connection.name}`
+                : `PRTG sensors · ${connection.name}`
+            }
+          />
+        </div>
+        <SensorBulkBar selected={selected} onCleared={() => setSelected([])} />
       </div>
-      <SensorBulkBar selected={selected} onCleared={() => setSelected([])} />
-    </div>
+    </FilterPanelScope>
   )
 }
 

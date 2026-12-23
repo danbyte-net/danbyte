@@ -444,7 +444,14 @@ function JobsPage() {
              aggregates rather than the visible page; clearing a group is what
              widens it back to "any". */
           rail={
-            <FilterRail>
+            <FilterRail
+              active={[state, queue].filter((v) => v !== "all").length}
+              onClear={() => {
+                setState("all")
+                setQueue("all")
+                setOffset(0)
+              }}
+            >
               <FacetGroup
                 label="Status"
                 options={statusFacets}

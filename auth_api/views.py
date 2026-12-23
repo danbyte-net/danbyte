@@ -371,6 +371,12 @@ def me_prefs(request):
                      + ", ".join(sorted(allowed))},
                     status=400,
                 )
+        # Only on or off (None = the tenant's); the client hides a panel by it.
+        show = body.get("show_filters")
+        if show is not None and not isinstance(show, bool):
+            return JsonResponse(
+                {"error": "show_filters must be true or false."}, status=400
+            )
         # The sidebar layout is a structured value - store only its cleaned
         # form (#285). None resets it to the tenant default.
         if body.get("sidebar") is not None:

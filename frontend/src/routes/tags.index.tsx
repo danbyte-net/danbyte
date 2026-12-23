@@ -19,6 +19,7 @@ import { ColorBadge } from "@/components/cells/color-badge"
 import { GlobalTagChip } from "@/components/cells/global-tag-chip"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   type FacetOption,
 } from "@/components/filter-rail"
@@ -155,7 +156,13 @@ function TagsPage() {
   )
 
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets(
+        [namesFilter, setNamesFilter],
+        [usageFilter, setUsageFilter],
+        [colorFilter, setColorFilter]
+      )}
+    >
       <FacetGroup
         label="Names"
         options={facets.names}

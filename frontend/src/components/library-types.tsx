@@ -9,6 +9,7 @@ import type {
 } from "@/lib/api"
 import { useServerList } from "@/lib/server-list"
 import { useUrlText } from "@/lib/use-url-state"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/data-table"
@@ -78,81 +79,90 @@ export function LibraryTypes({
   const { serverPagination, ...table } = list.tableProps
 
   return (
-    <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
-      {list.rail}
-      <div className="flex min-w-0 flex-col gap-2 p-3">
-        <Input
-          value={find}
-          onChange={(e) => setFind(e.target.value)}
-          placeholder="Search part number, model, vendor…"
-          aria-label="Search the library"
-          className="h-8 max-w-xs text-[13px]"
-        />
-        {searched && list.total > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Nothing for {list.search}. Showing {searched}.
-          </p>
-        )}
-        {list.query.isError ? (
-          <QueryError error={list.query.error} />
-        ) : list.query.isLoading ? (
-          <Loading />
-        ) : list.total === 0 ? (
-          <EmptyState
-            title={
-              list.search ? `Nothing for ${list.search}` : "Nothing matches"
-            }
-          >
-            <p>
-              {list.activeCount
-                ? "Some filters are on."
-                : "Try a shorter part number, without its ending."}
-            </p>
-          </EmptyState>
-        ) : (
-          <DataTable
-            data={list.rows}
-            columns={list.columns}
-            tableId="model-pack-library-devices"
-            flexColumn="model"
-            {...table}
-            // A tick adds a type: too many at once is a download, not a pick.
-            serverPagination={{ ...serverPagination, selectAll: undefined }}
-            autoColumns={false}
-            enableExport={false}
-            selectedRows={ticked}
-            onSelectedRowsChange={setTicked}
-          />
-        )}
-      </div>
-      {picked.length > 0 && !adding && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg">
-            <span className="pl-2 text-xs font-medium">
-              {picked.length} selected
-            </span>
-            <Button size="sm" className="h-7" onClick={() => setAdding(picked)}>
-              Add
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 w-7 p-0"
-              onClick={() => setTicked([])}
-              aria-label="Clear selection"
-            >
-              <X className="h-3 w-3" />
-            </Button>
+    <FilterPanelScope rail={list.rail}>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {list.rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex items-center gap-2">
+            <FiltersButton />
+            <Input
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              placeholder="Search part number, model, vendor…"
+              aria-label="Search the library"
+              className="h-8 max-w-xs text-[13px]"
+            />
           </div>
+          {searched && list.total > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Nothing for {list.search}. Showing {searched}.
+            </p>
+          )}
+          {list.query.isError ? (
+            <QueryError error={list.query.error} />
+          ) : list.query.isLoading ? (
+            <Loading />
+          ) : list.total === 0 ? (
+            <EmptyState
+              title={
+                list.search ? `Nothing for ${list.search}` : "Nothing matches"
+              }
+            >
+              <p>
+                {list.activeCount
+                  ? "Some filters are on."
+                  : "Try a shorter part number, without its ending."}
+              </p>
+            </EmptyState>
+          ) : (
+            <DataTable
+              data={list.rows}
+              columns={list.columns}
+              tableId="model-pack-library-devices"
+              flexColumn="model"
+              {...table}
+              // A tick adds a type: too many at once is a download, not a pick.
+              serverPagination={{ ...serverPagination, selectAll: undefined }}
+              autoColumns={false}
+              enableExport={false}
+              selectedRows={ticked}
+              onSelectedRowsChange={setTicked}
+            />
+          )}
         </div>
-      )}
-      <LibraryAddDialog
-        types={adding}
-        source={source}
-        catalogUrl={catalogUrl}
-        onClose={() => setAdding(null)}
-        onAdded={() => setTicked([])}
-      />
-    </div>
+        {picked.length > 0 && !adding && (
+          <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg">
+              <span className="pl-2 text-xs font-medium">
+                {picked.length} selected
+              </span>
+              <Button
+                size="sm"
+                className="h-7"
+                onClick={() => setAdding(picked)}
+              >
+                Add
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                onClick={() => setTicked([])}
+                aria-label="Clear selection"
+              >
+                <X className="h-3 w-3" />
+              </Button>
+            </div>
+          </div>
+        )}
+        <LibraryAddDialog
+          types={adding}
+          source={source}
+          catalogUrl={catalogUrl}
+          onClose={() => setAdding(null)}
+          onAdded={() => setTicked([])}
+        />
+      </div>
+    </FilterPanelScope>
   )
 }

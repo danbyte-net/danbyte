@@ -86,7 +86,7 @@ function IssuersPage() {
     <ListPageShell
       title="Certificate authorities"
       count={query.data ? filteredRows.length : undefined}
-      rail={rows.length > 0 ? rail : undefined}
+      rail={rows.length > 0 ? rail : null}
       actions={
         canDo("issuer", "add") ? (
           <Button

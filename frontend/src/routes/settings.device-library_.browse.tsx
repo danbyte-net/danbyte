@@ -17,6 +17,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { fetchPackZip, handOverLibrary } from "@/lib/library-browser"
 import { useMe } from "@/lib/use-me"
 import { useUrlTab } from "@/lib/use-url-tab"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { DeviceTypeImportDialog } from "@/components/device-type-import-dialog"
@@ -323,20 +324,22 @@ function BrowseLibraryPage() {
             />
           )}
           {shown === "packs" ? (
-            <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[auto_minmax(0,1fr)]">
-              {packFilters.rail}
-              <div className="flex min-w-0 flex-col gap-2 p-3">
-                <DataTable
-                  tableId="model-pack-library"
-                  data={packFilters.filteredRows}
-                  columns={packFilters.columns}
-                  flexColumn="description"
-                  autoColumns={false}
-                  searchable
-                  searchPlaceholder="Search packs…"
-                />
+            <FilterPanelScope rail={packFilters.rail} inTable>
+              <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+                {packFilters.rail}
+                <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+                  <DataTable
+                    tableId="model-pack-library"
+                    data={packFilters.filteredRows}
+                    columns={packFilters.columns}
+                    flexColumn="description"
+                    autoColumns={false}
+                    searchable
+                    searchPlaceholder="Search packs…"
+                  />
+                </div>
               </div>
-            </div>
+            </FilterPanelScope>
           ) : (
             <LibraryTypes
               source={source}

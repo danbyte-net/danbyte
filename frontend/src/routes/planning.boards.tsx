@@ -13,6 +13,7 @@ import { DataTable, SortHeader, selectionColumn } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
 import {
   FilterRail,
+  facetSets,
   FacetGroup,
   tagObjectsLink,
   type FacetOption,
@@ -171,7 +172,7 @@ function BoardListPage() {
       query={query}
       rail={
         tagFacets.length > 0 ? (
-          <FilterRail>
+          <FilterRail {...facetSets([tagFilter, setTagFilter])}>
             <FacetGroup
               label="Tags"
               options={tagFacets}
@@ -179,7 +180,7 @@ function BoardListPage() {
               onToggle={(v) => setTagFilter((s) => toggled(s, v))}
             />
           </FilterRail>
-        ) : undefined
+        ) : null
       }
       search={{ value: q, onChange: setQ, placeholder: "Filter…" }}
       add={

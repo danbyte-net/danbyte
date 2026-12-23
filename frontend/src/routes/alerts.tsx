@@ -149,7 +149,10 @@ function AlertsPage() {
   const acked = counts.acknowledged ?? 0
   const firing = counts.firing ?? 0
   const rail = (
-    <FilterRail>
+    <FilterRail
+      active={[severity, ack].filter((v) => v !== "all").length}
+      onClear={() => go({ severity: "all", ack: "all" })}
+    >
       <FacetGroup
         label="Severity"
         options={(["critical", "warning", "info"] as const).map((sv) => ({

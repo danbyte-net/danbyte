@@ -351,9 +351,13 @@ export interface UseTableFiltersResult<TRow> {
 export type FilterSnapshot = Record<string, string[] | RangeState | string>
 
 interface RailOpts {
+  /** Replaces the rail's "Filters" heading (a Filters / Tree switch). */
+  railHead?: React.ReactNode
   /** Extra controls at the top of the rail, above the facets - toggles
    * that belong to this table but are not facets (Show available…). */
   railExtras?: React.ReactNode
+  /** Extras that do filter, for the rail's count and its Clear. */
+  extrasOn?: { active: number; onClear: () => void }
 }
 
 /**
@@ -578,23 +582,29 @@ function useFilterEngine<TRow>(
     }
   }
 
+  const { snapshot, restore } = useSnapshot(
+    selection,
+    exprText,
+    store.replaceAll
+  )
   const rail = renderFacetRail({
+    active: activeCount + (railOpts?.extrasOn?.active ?? 0),
+    onClear: () => {
+      restore(null)
+      railOpts?.extrasOn?.onClear()
+    },
     facets,
     options,
     selection,
     exprText,
     setExprText,
     rows,
+    railHead: railOpts?.railHead,
     railExtras: railOpts?.railExtras,
     selectedValues,
     toggleValue,
     setRange,
   })
-  const { snapshot, restore } = useSnapshot(
-    selection,
-    exprText,
-    store.replaceAll
-  )
 
   // Facet columns get the rail's selection + toggle wired into their cells:
   // a tag chip toggles its tag, and an enum badge (status, role, family…)
@@ -632,6 +642,9 @@ function renderFacetRail<TRow>({
   toggleValue,
   setRange,
   noExpression = false,
+  active,
+  onClear,
+  railHead,
 }: {
   facets: FacetEntry<TRow>[]
   options: Record<string, FacetOption[]>
@@ -644,10 +657,13 @@ function renderFacetRail<TRow>({
   toggleValue: (id: string, value: string) => void
   setRange: (id: string, next: RangeState) => void
   noExpression?: boolean
+  active: number
+  onClear: () => void
+  railHead?: React.ReactNode
 }): React.ReactNode {
-  if (facets.length === 0 && !railExtras) return null
+  if (facets.length === 0 && !railExtras && !railHead) return undefined
   return (
-    <FilterRail>
+    <FilterRail active={active} onClear={onClear} head={railHead}>
       {railExtras}
       {!noExpression && (
         <HideableFacet
@@ -932,24 +948,30 @@ export function useServerTableFilters<TRow>(
       activeCount++
   }
 
+  const { snapshot, restore } = useSnapshot(
+    selection,
+    exprText,
+    store.replaceAll
+  )
   const rail = renderFacetRail({
+    active: activeCount + (opts.extrasOn?.active ?? 0),
+    onClear: () => {
+      restore(null)
+      opts.extrasOn?.onClear()
+    },
     facets,
     options,
     selection,
     exprText,
     setExprText,
     rows,
+    railHead: opts.railHead,
     railExtras: opts.railExtras,
     selectedValues,
     toggleValue,
     setRange,
     noExpression: opts.noExpression,
   })
-  const { snapshot, restore } = useSnapshot(
-    selection,
-    exprText,
-    store.replaceAll
-  )
   const wiredColumns = useMemo(
     () => wireFacetColumns(columns, selectedValues, toggleValue),
     [columns, selectedValues, toggleValue]

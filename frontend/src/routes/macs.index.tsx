@@ -178,7 +178,20 @@ function LearnedMacs() {
       title="MAC addresses"
       count={query.data?.count}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={
+            [!!site, !!device, !!vlan, state !== "present"].filter(Boolean)
+              .length
+          }
+          onClear={() =>
+            filter({
+              site: undefined,
+              device: undefined,
+              vlan: undefined,
+              state: undefined,
+            })
+          }
+        >
           <RailFilter label="Site">
             <Combobox
               value={site || null}

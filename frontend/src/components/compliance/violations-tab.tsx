@@ -35,6 +35,9 @@ type Row = ComplianceViolation & { id: string }
 
 const STATE_RANK = { open: 0, snoozed: 1, acknowledged: 2 } as const
 
+/** The facets the rail lists; `device` is a deep link's, shown as a chip. */
+const RAIL_FACETS = VIOLATION_FILTER_KEYS.filter((k) => k !== "device")
+
 /** Worst first: severity, open before triaged, then rule and object. */
 export function sortViolations<T extends ComplianceViolation>(rows: T[]): T[] {
   return [...rows].sort(
@@ -141,6 +144,7 @@ export function ViolationsTab({
             patch({ [key]: next.size ? [...next].join(",") : undefined })
           )
         }}
+        onClear={() => patch({ [key]: undefined })}
       />
     )
   }
@@ -180,7 +184,12 @@ export function ViolationsTab({
       embedded
       count={data ? rows.length : undefined}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={RAIL_FACETS.filter((k) => search[k]).length}
+          onClear={() =>
+            patch(Object.fromEntries(RAIL_FACETS.map((k) => [k, undefined])))
+          }
+        >
           {facet("state", "State", facets?.state)}
           {facet("severity", "Severity", facets?.severity)}
           {facet("rule", "Rule", facets?.rule)}

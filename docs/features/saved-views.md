@@ -61,6 +61,8 @@ too, and the Advanced filter reaches their fields.
 
 The menu then shows your views and the shared ones, with who owns each. Picking
 one applies its search and filters; **Clear** puts the list back to everything.
+With the [filter rail hidden](table-preferences.md#hide-filters) it stays
+hidden, and the **Filters** button counts what the view set.
 
 If you change the filters after applying a view, the button says **Edited** -
 what you're looking at is no longer what the view describes. **Update** writes

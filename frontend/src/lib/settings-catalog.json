@@ -813,9 +813,17 @@
     {
       "key": "prefs.tables",
       "label": "Tables",
-      "description": "Row density, page size and striped rows",
+      "description": "Row density, page size, striped rows and the filter panel",
       "page": "preferences",
-      "keywords": ["density", "compact", "page size", "rows", "stripes"]
+      "keywords": [
+        "density",
+        "compact",
+        "page size",
+        "rows",
+        "stripes",
+        "filters",
+        "hide filters"
+      ]
     },
     {
       "key": "prefs.dates",
@@ -876,6 +884,7 @@
         "menu",
         "hide",
         "reorder",
+        "bottom",
         "sections",
         "navigation"
       ]
@@ -884,7 +893,6 @@
       "key": "prefs.table-layouts",
       "label": "Table layouts",
       "description": "Your saved column layouts, and resetting one",
-        "bottom",
       "page": "preferences",
       "keywords": ["columns", "reset", "layout"]
     },

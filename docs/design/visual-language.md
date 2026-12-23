@@ -308,13 +308,25 @@ can't drift page to page (source of truth:
   `actions` - `TableActions` (Import / Export) and any view controls - then
   `Add X` (the shell's `add` prop, solid primary) at the right end.
 - **Search sits in the toolbar row over the table, not the header** (#507).
-  The shell draws one row at the top of the body - the narrow-window
-  rail button, Saved views, then the search box - and the page's
+  The shell draws one row at the top of the body - the Filters button, Saved
+  views, then the search box - and the page's
   `DataTable` moves its own controls (selection count, Download, Columns) up
   into the same row, right-aligned, instead of drawing a second row. The row
   sits outside the loading switch, so the search box never remounts while
   someone types. A page whose list is not a `DataTable` still gets the row,
-  with search alone.
+  with search alone, and a list without a search box still gets it for the
+  Filters button.
+- **The rail can be hidden** (#589), for all lists at once
+  (`lib/filter-panel.ts`), so filters must never act out of sight: `FilterRail`
+  takes `active` (how many are on) and `onClear` (all of them, in one write)
+  as required props, and the Filters button shows both. `facetSets` builds the
+  two for a page with one `useUrlSet` per facet. A rail outside `ListPageShell`
+  sits in a `FilterPanelScope` (`components/filter-panel.tsx`) with a
+  `FiltersButton`, or with `inTable` so its `DataTable` draws the button beside
+  its search box; a rail with neither always shows. A page's own toggle that
+  narrows the rows and lives in `railExtras` is counted through `extrasOn`.
+  Hidden, the rail stays mounted. Pass `rail={null}`, not `undefined`, while a
+  rail waits for its rows: the button then keeps its place.
 - The header is one h-14 row when everything fits; the toolbar row wraps too -
   the search box narrows (18rem down to 10rem) before Download and Columns
   move to a second line, so a 320 px window shows every control. Nothing in a
@@ -504,18 +516,6 @@ dims the old rows while the server answers. Never put a `has-*` class on an
 element that wraps the page: the browser then restyles everything in it for
 any change anywhere.
 
-## The action ribbon
-
-A page header's buttons follow one order everywhere (#507) - source of truth
-`frontend/src/components/action-ribbon.tsx`, laid out by `DetailShell` and
-`ListPageShell` from their slot props, so a page never orders them by hand:
-
-| Slot | What goes there | Look |
-| --- | --- | --- |
-| `add` | Creating something: *Add IP*, *Add device*, *Add object* | `Button` default - solid primary |
-| `edit` | `EditButton` (a link to the edit route, or `onClick` for a dialog) | `tinted` - the primary hue, softened; the only tinted button in a header |
-| `actions` | The few verbs an operator uses daily: Connect, Show on, Topology, Run, Check now, Test | `outline` |
-| `exports` | `DropdownMenuItem`s for the **Export** menu: spec sheet, PDF report, Print label, SBOM, CSR. The route's Import / Export joins them | `outline` menu |
 ## The menu
 
 The sidebar has two parts (#589): the sections that scroll, and the bottom -
@@ -530,6 +530,18 @@ layout on top. Anything that draws the menu starts from `useSidebarModel()` and
 plugins are settled there. A new section belongs at the bottom only when it is
 set up once and seldom opened.
 
+## The action ribbon
+
+A page header's buttons follow one order everywhere (#507) - source of truth
+`frontend/src/components/action-ribbon.tsx`, laid out by `DetailShell` and
+`ListPageShell` from their slot props, so a page never orders them by hand:
+
+| Slot | What goes there | Look |
+| --- | --- | --- |
+| `add` | Creating something: *Add IP*, *Add device*, *Add object* | `Button` default - solid primary |
+| `edit` | `EditButton` (a link to the edit route, or `onClick` for a dialog) | `tinted` - the primary hue, softened; the only tinted button in a header |
+| `actions` | The few verbs an operator uses daily: Connect, Show on, Topology, Run, Check now, Test | `outline` |
+| `exports` | `DropdownMenuItem`s for the **Export** menu: spec sheet, PDF report, Print label, SBOM, CSR. The route's Import / Export joins them | `outline` menu |
 | `more` | `DropdownMenuItem`s for the **More** menu: Clone (`CloneMenuItem`), Sync from type, Move to site…, Renumber…, Add child prefix. *Plan a change* joins them | `outline` menu |
 | `remove` | `DeleteButton` | ghost, destructive text - always last |
 

@@ -88,7 +88,21 @@ function PlannedPage() {
       count={data?.count}
       actions={<PlanningNav value="planned" />}
       rail={
-        <FilterRail>
+        <FilterRail
+          active={
+            [kinds.size > 0, !!late, !!site, !!person, !!(start || end)].filter(
+              Boolean
+            ).length
+          }
+          onClear={() => {
+            setKinds(new Set())
+            setLate("")
+            setSite("")
+            setPerson("")
+            setStart("")
+            setEnd("")
+          }}
+        >
           <FacetGroup
             label="Kind"
             options={kindOptions}

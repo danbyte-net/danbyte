@@ -187,6 +187,7 @@ tenant default.
 | **Landing page** | Where Danbyte opens right after you log in. |
 | **One menu category open at a time** | Opening a sidebar category (or landing on one of its pages) closes the others, so only the section you are in is unfolded. Off by default: categories stay as you left them, and *Collapse all* / *Expand all* at the top of the menu still work either way. |
 | **Striped rows** | Alternating row shading; on by default. |
+| **Show filters by default** | Whether lists open with their [filter rail](table-preferences.md#hide-filters); on by default. The **Filters** button on a list overrides it for that browser tab. |
 | **Confirm before deleting** | Whether delete actions ask for confirmation. |
 
 *Guides* has **Run setup again** and **Show getting started**: the
@@ -239,7 +240,6 @@ to switch single pages off. Drag sections by their grip to reorder them, and
 pages within their group. The preview beside the list shows the menu as it
 will read. **Save** keeps it; **Reset to default** drops your layout.
 
-For a quick tidy, right-click a section header in the sidebar (or use the
 The menu has two parts. The network sections scroll; **Governance**,
 **Customize**, **Integrations** and **Admin** stay at the **bottom**, above
 your name. Decide for yourself what is kept there: drag a section or a single
@@ -254,6 +254,7 @@ anywhere in the upper list, it returns to it.
 - A layout saved before the menu had a bottom keeps everything it had; the
   four sections move to the bottom, and one that was hidden stays hidden.
 
+For a quick tidy, right-click a section header in the sidebar (or use the
 **⋯** that appears on hover) and pick **Hide section**, **Keep at the bottom**
 or **Move up**; the toast offers **Undo**. **Customize sidebar** in the same menu opens this card.
 

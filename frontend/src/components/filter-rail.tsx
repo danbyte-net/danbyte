@@ -10,12 +10,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { ColorBadge } from "@/components/cells/color-badge"
+import { HidePanelButton, useFilterPanelSide } from "@/components/filter-panel"
 import { listCapFacetNote, useListCap } from "@/lib/list-cap"
 import { cn } from "@/lib/utils"
 
 // Shared filter-rail building blocks. Every list page uses these:
 //
-//   <FilterRail>
+//   <FilterRail active={count} onClear={clearAll}>
 //     <FacetGroup label="Status" options={...} selected={...} onToggle={...} />
 //     ...children
 //   </FilterRail>
@@ -195,13 +196,42 @@ export function HideableFacet({
   return <>{children(onHide)}</>
 }
 
+/** `active` and `onClear` for a page that keeps one `Set` per facet
+ * (`useUrlSet`): how many hold something, and emptying them all. */
+export function facetSets(
+  ...facets: [selected: Set<string>, set: (next: Set<string>) => void][]
+): { active: number; onClear: () => void } {
+  const on = facets.filter(([selected]) => selected.size > 0)
+  return {
+    active: on.length,
+    onClear: () => on.forEach(([, set]) => set(new Set())),
+  }
+}
+
+/**
+ * The filter panel beside a table. `active` and `onClear` are not optional:
+ * the panel can be hidden (#589), and the Filters button then has to say how
+ * many filters are on and offer to clear them.
+ */
 export function FilterRail({
+  active,
+  onClear,
+  head,
   children,
-  className,
 }: {
+  /** How many filters are on. */
+  active: number
+  /** Clear them all, in one step. */
+  onClear: () => void
+  /** Replaces the "Filters" heading (the prefix list's Filters / Tree). */
+  head?: React.ReactNode
   children: React.ReactNode
-  className?: string
 }) {
+  const { hidden, close, headed } = useFilterPanelSide({
+    kind: "filters",
+    active,
+    onClear,
+  })
   const vis = useContext(FacetVisibilityContext)
   // A capped list page: the counts below are over the rows that arrived.
   const cap = useListCap()
@@ -216,11 +246,19 @@ export function FilterRail({
   const hiddenHere = (vis?.hidden ?? []).filter((id) => id in labels)
   return (
     <aside
+      aria-label="Filters"
       className={cn(
-        "hidden h-full w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border bg-background p-4 lg:flex",
-        className
+        "h-full shrink-0 flex-col gap-4 overflow-y-auto bg-background p-4",
+        close
+          ? "flex w-full"
+          : cn("hidden w-64 border-r border-border", !hidden && "lg:flex")
       )}
     >
+      {(headed || head) && (
+        <RailHead kind="filters" active={active} onClear={onClear}>
+          {head ?? <h2 className="text-xs font-medium">Filters</h2>}
+        </RailHead>
+      )}
       {cap && (
         <p className="num text-[11px] text-amber-800 dark:text-amber-300">
           {listCapFacetNote(cap)}
@@ -254,6 +292,39 @@ export function FilterRail({
   )
 }
 
+/** A panel's head: its name or its mode switch, a clear while filters are on,
+ * and the « that hides it. */
+export function RailHead({
+  kind,
+  active,
+  onClear,
+  children,
+}: {
+  kind: "filters" | "tree"
+  active: number
+  onClear: () => void
+  children: React.ReactNode
+}) {
+  // shrink-0: the panel is a flex column, and once its facets overflow it
+  // would squeeze the head to nothing.
+  return (
+    <div className="flex min-h-6 shrink-0 items-center gap-2">
+      {children}
+      {active > 0 && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Clear all filters"
+          className="text-[10px] text-muted-foreground hover:text-foreground"
+        >
+          clear
+        </button>
+      )}
+      <HidePanelButton kind={kind} />
+    </div>
+  )
+}
+
 /** Above this many options a facet gets a search box and shows only the
  * first {@link FACET_TOP} until "Show all". */
 export const FACET_SEARCH_MIN = 10
@@ -264,6 +335,9 @@ export interface FacetGroupProps {
   options: FacetOption[]
   selected: Set<string>
   onToggle: (v: string) => void
+  /** Empties the facet at once, where toggling each value would not (a page
+   * whose setter writes the whole list). */
+  onClear?: () => void
   /** Stable id for hiding this facet; defaults to the label. */
   facetId?: string
 }
@@ -273,6 +347,7 @@ export function FacetGroup({
   options,
   selected,
   onToggle,
+  onClear,
   facetId,
 }: FacetGroupProps) {
   if (options.length === 0) return null
@@ -288,6 +363,7 @@ export function FacetGroup({
           options={options}
           selected={selected}
           onToggle={onToggle}
+          onClear={onClear}
           onHide={onHide}
         />
       )}
@@ -300,6 +376,7 @@ function FacetList({
   options,
   selected,
   onToggle,
+  onClear,
   onHide,
 }: FacetGroupProps & { onHide?: () => void }) {
   const [q, setQ] = useState("")
@@ -337,7 +414,7 @@ function FacetList({
         onHide={onHide}
         onClear={
           selected.size > 0
-            ? () => selected.forEach((v) => onToggle(v))
+            ? (onClear ?? (() => selected.forEach((v) => onToggle(v))))
             : undefined
         }
       />

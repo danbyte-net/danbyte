@@ -21,6 +21,7 @@ import type {
 import { apiErrorToast } from "@/lib/api-toast"
 import { useMe } from "@/lib/use-me"
 import { useUrlSet } from "@/lib/url-filters"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -476,43 +477,51 @@ export function PrtgChanges({
           Every match was clear and PRTG has what Danbyte plans.
         </EmptyState>
       ) : (
-        <div
-          className={cn(
-            "relative flex min-w-0 overflow-hidden rounded-lg border border-border",
-            // Room for the side panel: a short queue must not squeeze it
-            // into a scrolling strip.
-            open && "min-h-[28rem]"
-          )}
-        >
-          {rail}
-          <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-            {rows.length === 0 ? (
-              <EmptyState title="Nothing to review">
-                Every match was clear and PRTG has what Danbyte plans.
-              </EmptyState>
-            ) : (
-              <DataTable
-                tableId="prtg-changes"
-                data={filteredRows}
-                total={filteredRows.length}
-                columns={wiredColumns}
-                flexColumn="detail"
-                searchable
-                searchPlaceholder="Search changes…"
-                onSelectedRowsChange={canApply ? setSelected : undefined}
-                selectedRows={selected}
-                onRowClick={(r) => setOpenId(r.id === openId ? null : r.id)}
+        <FilterPanelScope rail={rail} inTable>
+          <div
+            className={cn(
+              "relative flex min-w-0 overflow-hidden rounded-lg border border-border",
+              // Room for the side panel: a short queue must not squeeze it
+              // into a scrolling strip.
+              open && "min-h-[28rem]"
+            )}
+          >
+            {rail}
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+              {rows.length === 0 ? (
+                <>
+                  {/* No table to draw it: Handled is in the panel. */}
+                  <div className="flex">
+                    <FiltersButton />
+                  </div>
+                  <EmptyState title="Nothing to review">
+                    Every match was clear and PRTG has what Danbyte plans.
+                  </EmptyState>
+                </>
+              ) : (
+                <DataTable
+                  tableId="prtg-changes"
+                  data={filteredRows}
+                  total={filteredRows.length}
+                  columns={wiredColumns}
+                  flexColumn="detail"
+                  searchable
+                  searchPlaceholder="Search changes…"
+                  onSelectedRowsChange={canApply ? setSelected : undefined}
+                  selectedRows={selected}
+                  onRowClick={(r) => setOpenId(r.id === openId ? null : r.id)}
+                />
+              )}
+            </div>
+            {open && (
+              <ChangePanel
+                change={open}
+                connection={connection}
+                onClose={() => setOpenId(null)}
               />
             )}
           </div>
-          {open && (
-            <ChangePanel
-              change={open}
-              connection={connection}
-              onClose={() => setOpenId(null)}
-            />
-          )}
-        </div>
+        </FilterPanelScope>
       )}
       {canApply && selected.length > 0 && (
         <SelectionBar

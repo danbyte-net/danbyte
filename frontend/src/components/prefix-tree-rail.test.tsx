@@ -120,7 +120,11 @@ function Page() {
   const rail = usePrefixTreeRail("prefixes")
   return (
     <div>
-      <TreeOrFilterRail rail={rail} filterRail={<div>filter facets</div>} />
+      <TreeOrFilterRail
+        rail={rail}
+        filterRail={<div>filter facets</div>}
+        onClear={() => {}}
+      />
       <WithinChip rail={rail} />
       <output data-testid="scope">{JSON.stringify(rail.scopeParams)}</output>
     </div>

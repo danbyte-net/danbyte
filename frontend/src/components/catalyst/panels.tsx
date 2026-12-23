@@ -16,6 +16,7 @@ import {
   buildCatalystModelColumns,
   buildCatalystRunColumns,
 } from "@/components/columns/catalyst-columns"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -91,21 +92,23 @@ export function CatalystLinksPanel({ id }: { id: string }) {
     return <EmptyState title="No linked devices yet." />
   return (
     <>
-      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-        {rail}
-        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-          <DataTable
-            data={filteredRows}
-            total={filteredRows.length}
-            columns={wiredColumns}
-            flexColumn="name"
-            tableId="catalyst-links"
-            embedded
-            searchable
-            searchPlaceholder="Filter devices…"
-          />
+      <FilterPanelScope rail={rail} inTable>
+        <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+          {rail}
+          <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+            <DataTable
+              data={filteredRows}
+              total={filteredRows.length}
+              columns={wiredColumns}
+              flexColumn="name"
+              tableId="catalyst-links"
+              embedded
+              searchable
+              searchPlaceholder="Filter devices…"
+            />
+          </div>
         </div>
-      </div>
+      </FilterPanelScope>
       <ConfirmDialog
         writes="DELETE /api/catalyst-links/{}/"
         open={removing !== null}

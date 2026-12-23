@@ -103,11 +103,10 @@ import { ObjectSlaPanel } from "@/components/monitoring/sla-add"
 import { ApplicationFlowPane } from "@/components/application-flow-pane"
 import { Loading } from "@/components/loading"
 import { EmptyState } from "@/components/empty-state"
-import { NarrowRailSheet } from "@/components/narrow-rail-sheet"
+import { FiltersButton, FilterPanelScope } from "@/components/filter-panel"
 import {
   RailModeSwitch,
   TreeOrFilterRail,
-  narrowTreeRail,
   usePrefixTreeRail,
   type PrefixTreeRail,
 } from "@/components/prefix-tree-rail"
@@ -593,31 +592,21 @@ function showsAvailable(p: Prefix): boolean {
   )
 }
 
-/** The IPs tab's rail props: the Filters / Tree switch over its filter
- * rail, the tree in its place in Tree mode, and the narrow window's sheet. */
+/** The IPs tab's rail props: the Filters / Tree switch heading its filter
+ * rail, and the tree in its place in Tree mode. */
 function ipTreeRail(tree: PrefixTreeRail, toggles: ReactNode) {
   return {
-    railExtras: (
-      <>
-        <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />
-        {toggles}
-      </>
-    ),
-    renderRail: (rail: ReactNode, active: number) => (
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+    railExtras: toggles,
+    renderRail: (rail: ReactNode, active: number, onClear: () => void) => (
       <TreeOrFilterRail
         rail={tree}
         filterRail={rail}
         activeFilters={active}
+        onClear={onClear}
         treeExtras={toggles}
       />
     ),
-    narrowRail: (rail: ReactNode, active: number) =>
-      narrowTreeRail({
-        rail: tree,
-        filterRail: rail,
-        activeFilters: active,
-        treeExtras: toggles,
-      }),
   }
 }
 
@@ -1083,10 +1072,16 @@ function ChildPrefixesPane({
       }),
     [includeCols, cfDefs]
   )
-  const { rail, filteredRows, toggleValue, selectedValues, activeCount } =
-    useTableFilters(facetColumns, rows, undefined, {
-      railExtras: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
-    })
+  const {
+    rail,
+    filteredRows,
+    toggleValue,
+    selectedValues,
+    activeCount,
+    restore,
+  } = useTableFilters(facetColumns, rows, undefined, {
+    railHead: <RailModeSwitch mode={tree.mode} onChange={tree.setMode} />,
+  })
   const tagSelection = selectedValues("tags")
 
   // Shared factory - a child-prefix row reads exactly like /prefixes,
@@ -1117,21 +1112,20 @@ function ChildPrefixesPane({
     [built, selectedValues, toggleValue]
   )
 
-  const narrow = narrowTreeRail({
-    rail: tree,
-    filterRail: rail,
-    activeFilters: activeCount,
-  })
+  const panel = (
+    <TreeOrFilterRail
+      rail={tree}
+      filterRail={rail}
+      activeFilters={activeCount}
+      onClear={() => restore(null)}
+    />
+  )
   return (
-    <>
-      <TreeOrFilterRail
-        rail={tree}
-        filterRail={rail}
-        activeFilters={activeCount}
-      />
+    <FilterPanelScope rail={panel}>
+      {panel}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-          <NarrowRailSheet rail={narrow} className="h-7" />
+          <FiltersButton className="h-7" />
           <span className="num text-[11px] text-muted-foreground">
             {filteredRows.length} row{filteredRows.length === 1 ? "" : "s"}
           </span>
@@ -1156,6 +1150,6 @@ function ChildPrefixesPane({
           )}
         </div>
       </div>
-    </>
+    </FilterPanelScope>
   )
 }

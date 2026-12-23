@@ -64,6 +64,8 @@ export interface ServerListOpts<T> {
   savedViews?: string
   /** The endpoint takes no advanced filter: the rail leaves it off. */
   noExpression?: boolean
+  /** Replaces the rail's "Filters" heading (a Filters / Tree switch). */
+  railHead?: React.ReactNode
   /** Controls the rail shows under its facets (a page's own toggle). */
   railExtras?: React.ReactNode
   /** Custom fields the rail facets, by key: their `cf_<key>` facets are
@@ -140,6 +142,7 @@ export function useServerList<T extends { id: string }>(
     extra: opts.extraFacets,
     params: opts.facetParams,
     counts: counts?.facets,
+    railHead: opts.railHead,
     railExtras: opts.railExtras,
     noExpression: opts.noExpression,
   })

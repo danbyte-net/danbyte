@@ -105,6 +105,7 @@ export function MonitoringRail({
     onChange({ [key]: value, page: undefined })
   const toggle = (key: keyof RailFilters) => (v: string) =>
     patch(key, toggled(filters[key], v))
+  const clear = (key: keyof RailFilters) => () => patch(key, undefined)
 
   const statusOptions = (buckets: FacetBucket[] | undefined): FacetOption[] =>
     (buckets ?? [])
@@ -142,12 +143,21 @@ export function MonitoringRail({
   })
 
   return (
-    <FilterRail>
+    <FilterRail
+      active={railActiveCount(filters)}
+      onClear={() =>
+        onChange({
+          ...Object.fromEntries(RAIL_KEYS.map((k) => [k, undefined])),
+          page: undefined,
+        })
+      }
+    >
       <FacetGroup
         label="Status"
         options={statusOptions(facets[statusKey])}
         selected={csv(filters[statusKey])}
         onToggle={toggle(statusKey)}
+        onClear={clear(statusKey)}
       />
       {showFlapping && (
         <FacetGroup
@@ -171,6 +181,7 @@ export function MonitoringRail({
           options={statusOptions(facets.from_status)}
           selected={csv(filters.from_status)}
           onToggle={toggle("from_status")}
+          onClear={clear("from_status")}
         />
       )}
       <FacetGroup
@@ -183,48 +194,56 @@ export function MonitoringRail({
         )}
         selected={csv(filters.source)}
         onToggle={toggle("source")}
+        onClear={clear("source")}
       />
       <FacetGroup
         label="Type"
         options={plain(facets.kind, (b) => b.value.toUpperCase())}
         selected={csv(filters.kind)}
         onToggle={toggle("kind")}
+        onClear={clear("kind")}
       />
       <FacetGroup
         label="Site"
         options={plain(facets.site)}
         selected={csv(filters.site)}
         onToggle={toggle("site")}
+        onClear={clear("site")}
       />
       <FacetGroup
         label="Device type"
         options={plain(facets.device_type)}
         selected={csv(filters.device_type)}
         onToggle={toggle("device_type")}
+        onClear={clear("device_type")}
       />
       <FacetGroup
         label="Role"
         options={plain(facets.role)}
         selected={csv(filters.role)}
         onToggle={toggle("role")}
+        onClear={clear("role")}
       />
       <FacetGroup
         label="Platform"
         options={plain(facets.platform)}
         selected={csv(filters.platform)}
         onToggle={toggle("platform")}
+        onClear={clear("platform")}
       />
       <FacetGroup
         label="Check"
         options={plain(facets.template)}
         selected={csv(filters.template)}
         onToggle={toggle("template")}
+        onClear={clear("template")}
       />
       <FacetGroup
         label="Engine"
         options={plain(facets.engine)}
         selected={csv(filters.engine)}
         onToggle={toggle("engine")}
+        onClear={clear("engine")}
       />
 
       <div className="space-y-3 border-t border-border pt-3">

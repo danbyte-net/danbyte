@@ -98,7 +98,7 @@ function List({ data }: { data: { count: number; results: Row[] } }) {
       count={data.results.length}
       page={data}
       rail={
-        <FilterRail>
+        <FilterRail active={0} onClear={() => {}}>
           <p>facets</p>
         </FilterRail>
       }

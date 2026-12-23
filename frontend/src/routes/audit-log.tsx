@@ -166,7 +166,20 @@ function AuditLogPage() {
         title="Change log"
         count={q.data ? total : undefined}
         rail={
-          <FilterRail>
+          <FilterRail
+            active={
+              [type !== "all", !!user.trim(), via !== "all"].filter(Boolean)
+                .length
+            }
+            onClear={() =>
+              patch({
+                type: undefined,
+                user: undefined,
+                via: undefined,
+                page: undefined,
+              })
+            }
+          >
             {/* Single-select and server-side (`object_type=`), over the full
                 fixed type list - so it stays a Select rather than a FacetGroup,
                 whose per-option counts the changelog API doesn't report. */}

@@ -25,7 +25,6 @@ import {
   RailModeSwitch,
   TreeOrFilterRail,
   WithinChip,
-  narrowTreeRail,
   usePrefixTreeRail,
 } from "@/components/prefix-tree-rail"
 
@@ -111,7 +110,7 @@ function IpsPage() {
     activeCount,
     columns: wiredColumns,
   } = useUrlTableFilters(columns, allRows, {
-    railExtras: (
+    railHead: (
       <RailModeSwitch mode={treeRail.mode} onChange={treeRail.setMode} />
     ),
   })
@@ -144,13 +143,9 @@ function IpsPage() {
             rail={treeRail}
             filterRail={rail}
             activeFilters={activeCount}
+            onClear={() => restore(null)}
           />
         }
-        narrowRail={narrowTreeRail({
-          rail: treeRail,
-          filterRail: rail,
-          activeFilters: activeCount,
-        })}
         summary={treeRail.within ? <WithinChip rail={treeRail} /> : undefined}
         savedViews={{
           objectType: "ipaddress",

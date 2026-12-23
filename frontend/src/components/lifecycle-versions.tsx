@@ -9,7 +9,7 @@ import type { SoftwareVersionFacet, SoftwareVersionSummary } from "@/lib/api"
 import { encodeList, useUrlSearch, useUrlSet } from "@/lib/url-filters"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
-import { FacetGroup, FilterRail } from "@/components/filter-rail"
+import { FacetGroup, FilterRail, facetSets } from "@/components/filter-rail"
 import { ListPageShell } from "@/components/list-page-shell"
 import { buildSoftwareVersionColumns } from "@/components/columns/software-version-columns"
 import type { VersionLinkScope } from "@/components/columns/software-version-columns"
@@ -99,7 +99,13 @@ export function LifecycleVersions({ viewSwitch }: { viewSwitch: ReactNode }) {
 
   const facets = q.data?.facets
   const rail = (
-    <FilterRail>
+    <FilterRail
+      {...facetSets(
+        [sites, setSites],
+        [platforms, setPlatforms],
+        [roles, setRoles]
+      )}
+    >
       <FacetGroup
         label="Site"
         facetId="versions-site"

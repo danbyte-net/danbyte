@@ -12,6 +12,7 @@ import {
   sumOf,
 } from "@/lib/bulk-batches"
 import { useMe } from "@/lib/use-me"
+import { FilterPanelScope } from "@/components/filter-panel"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { EmptyState } from "@/components/empty-state"
@@ -98,45 +99,47 @@ export function ScopeHostsPanel({ id }: { id: string }) {
     )
   const clear = () => setSelected([])
   return (
-    <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
-      {rail}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
-        {q.data?.truncated && (
-          <p className="text-xs text-muted-foreground">
-            Only the first 4,096 hosts are read.
-          </p>
-        )}
-        <DataTable
-          data={filteredRows}
-          columns={wired}
-          flexColumn="host"
-          tableId="inventory-scope-hosts"
-          searchable
-          searchPlaceholder="Search hosts…"
-          autoColumns={false}
-          selectedRows={selected}
-          onSelectedRowsChange={setSelected}
+    <FilterPanelScope rail={rail} inTable>
+      <div className="flex min-w-0 overflow-hidden rounded-lg border border-border">
+        {rail}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+          {q.data?.truncated && (
+            <p className="text-xs text-muted-foreground">
+              Only the first 4,096 hosts are read.
+            </p>
+          )}
+          <DataTable
+            data={filteredRows}
+            columns={wired}
+            flexColumn="host"
+            tableId="inventory-scope-hosts"
+            searchable
+            searchPlaceholder="Search hosts…"
+            autoColumns={false}
+            selectedRows={selected}
+            onSelectedRowsChange={setSelected}
+          />
+        </div>
+        <SafeBulkDeleteBar
+          selected={selected}
+          endpoint="/api/discovery/exempt/"
+          noun={["host", "hosts"]}
+          invalidate={[queryKey]}
+          onCleared={clear}
+          canDelete={false}
+          actions={
+            <ExemptActions
+              selected={selected}
+              canChange={canChange}
+              onDone={() => {
+                clear()
+                qc.invalidateQueries({ queryKey })
+              }}
+            />
+          }
         />
       </div>
-      <SafeBulkDeleteBar
-        selected={selected}
-        endpoint="/api/discovery/exempt/"
-        noun={["host", "hosts"]}
-        invalidate={[queryKey]}
-        onCleared={clear}
-        canDelete={false}
-        actions={
-          <ExemptActions
-            selected={selected}
-            canChange={canChange}
-            onDone={() => {
-              clear()
-              qc.invalidateQueries({ queryKey })
-            }}
-          />
-        }
-      />
-    </div>
+    </FilterPanelScope>
   )
 }
 
