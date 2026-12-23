@@ -656,6 +656,8 @@ export interface Me {
   /** Text colour of those labels (#rrggbb). */
   faceplate_port_label_color?: string
   /** Whether the in-browser SSH terminal is enabled deployment-wide. */
+  /** Whether anything is monitored in the active tenant. */
+  monitoring_used?: boolean
   ssh_terminal_enabled?: boolean
   /** Where typed secrets are kept: the store in use ("" when none is set up)
    * and every store's name by kind. */
@@ -10061,6 +10063,8 @@ export interface PrefixCheckAssignment {
   schedule_mode: ScheduleMode
   overrides: AssignmentOverrides
   interval_seconds: number
+  /** Seconds between two runs as they are; null: it doesn't run. */
+  runs_every: number | null
   exclusions: string[]
 }
 
@@ -10140,10 +10144,16 @@ export interface AddressProblems {
     since: string | null
   }[]
   problem_count: number
-  /** Addresses that have a check. */
+  /** Addresses that have a check, how many of them are up, and all there are. */
   checked: number
+  up: number
+  total: number
   /** With no problem: when the last change was. */
   fine_since: string | null
+  /** Per state, as over the table. */
+  counts: Partial<Record<AddressState, number>>
+  /** Asked for at a glance: why auto-discovery is on and can't run. */
+  discovery?: { why: DiscoveryWhy; engine: string | null } | null
 }
 
 /** The squares over the table: each address of a small prefix, each /24 or
@@ -10181,12 +10191,17 @@ export type MonitoringBoard = AddressProblems &
 export interface InheritedCheck {
   id: string
   template: { id: string; name: string; kind: CheckKind }
-  interval_seconds: number
+  /** Seconds between two runs; null: it doesn't run, or see `varies`. */
+  runs_every: number | null
   interval_ms: number | null
   schedule_mode: ScheduleMode | null
+  /** What differs between the addresses it is set on. */
+  varies: ("interval" | "schedule")[]
   source: "prefix" | "policy" | "address"
   prefix: { id: string; cidr: string } | null
   addresses: number
+  /** The one address it is set on. */
+  address: string | null
 }
 
 /** Why a prefix can't be discovered. */
@@ -10205,8 +10220,14 @@ export interface DiscoveryWhy {
   at?: string | null
   length?: number
   limit?: number
+  /** Whether the limit is a setting. IPv6 has a fixed one. */
+  limit_is_set?: boolean
   /** Of the Outpost that is too old. */
   release?: string
+  /** For what is mended on the server, and only to its administrators: the
+   * command, and whether Settings can restart the services too. */
+  restart?: string
+  services?: boolean
 }
 
 /** When discovery sweeps a prefix next, or why it doesn't. */
@@ -10251,6 +10272,8 @@ export interface PrefixChecksResponse {
   engine: { id: string; name: string; is_local: boolean }
   /** Last time this prefix was ICMP-swept (ISO), or null. */
   last_discovered_at: string | null
+  /** For checks that follow the tenant. */
+  tenant_interval: number
   assignments: PrefixCheckAssignment[]
   inherited: InheritedCheck[]
   rollup: PrefixRollup

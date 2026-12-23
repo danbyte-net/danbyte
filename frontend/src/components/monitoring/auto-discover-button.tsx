@@ -10,6 +10,7 @@ import { api } from "@/lib/api"
 import type { CheckRun, DiscoverRun, DiscoveryWhy } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { useDateFormat } from "@/lib/datetime"
+import { wayOut } from "@/lib/discovery-way-out"
 import { foundText, whyLong } from "@/lib/next-discovery"
 import {
   Tooltip,
@@ -17,6 +18,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { contactText, useDiscovery } from "./auto-discover-toggle"
+import { DiscoveryWayOut, useHands } from "./discovery-way-out"
 
 export type ScanResult = {
   scanned?: number
@@ -284,6 +286,7 @@ export function PrefixScanGroup({
   })
 
   const { formatDateTime, formatTime } = useDateFormat()
+  const hands = useHands()
   const { data: said } = useDiscovery(prefixId)
   const asked = !!said?.by_hand.asked
   const cannot = said?.by_hand.why
@@ -311,7 +314,7 @@ export function PrefixScanGroup({
       if (r.skipped) {
         toast.warning(
           r.why
-            ? whyLong(r.why, r.engine?.name, formatDateTime)
+            ? `${whyLong(r.why, r.engine?.name, formatDateTime)} ${wayOut(r.why, hands).text}`
             : describeScan(r)
         )
         return
@@ -387,11 +390,17 @@ export function PrefixScanGroup({
               </span>
             </TooltipTrigger>
             <TooltipContent variant="panel" side="bottom">
-              {cannot
-                ? whyLong(cannot, said?.engine, formatDateTime)
-                : asked
-                  ? `Starts ${contactText(said, formatTime)}.`
-                  : `${said?.engine ? `The Outpost ${said.engine} pings` : "Pings"} every address in this prefix now and adds the ones that answer.`}
+              {cannot ? (
+                <DiscoveryWayOut
+                  why={cannot}
+                  engine={said?.engine}
+                  prefixId={prefixId}
+                />
+              ) : asked ? (
+                `Starts ${contactText(said, formatTime)}.`
+              ) : (
+                `${said?.engine ? `The Outpost ${said.engine} pings` : "Pings"} every address in this prefix now and adds the ones that answer.`
+              )}
             </TooltipContent>
           </Tooltip>
         </WriteGate>

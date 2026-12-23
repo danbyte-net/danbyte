@@ -1574,11 +1574,21 @@ access to the site. SVG logos are skipped - mail clients do not draw them;
 upload a PNG. Everything is table-based inline-styled HTML with a plain-text
 alternative, the only markup every mail client agrees on.
 
+## Monitoring on a prefix's Overview {#prefix-overview}
+
+A prefix with at least one monitored address has a **Monitoring** section on its
+**Overview**, under the details: how many addresses have each status, up to three
+problems, and the squares of the Monitoring tab. The numbers are those of the tab,
+child prefixes included, and each opens the tab with that filter. When auto-discovery
+is on and can't run, it says why and what to do. Who hides the squares on the tab
+doesn't see them here either.
+
 ## The Monitoring tab of a prefix {#prefix-tab}
 
 From top to bottom:
 
 - **Problems**: the addresses in trouble, the worst first and of those the newest.
+  When there are none it says how many addresses are monitored, and that they are up.
 - **Discovery**: when new addresses are looked for next, and what the last scan found.
 - **By address**: a square for each address, sixteen to a line, in address order, in
   the colour of its status. An outline is an address that nothing checks; a fainter
@@ -1588,14 +1598,16 @@ From top to bottom:
   and an even larger one or IPv6 a square per child prefix, up to 256. The button
   beside the search box hides the squares, for you and on every prefix.
 - **Addresses**: every address with its status, name, device, since when, checks, the
-  last 7 days, latency and when it was last checked. The numbers beside the title are
-  filters. An address with one check down and another degraded is counted under both.
+  last 7 days, latency and when it was last checked. The numbers per status, beside the
+  title or under **Problems** when there are none, are filters. An address with one check down and another degraded is counted under both.
   Each check is a badge with its name: an outline when it is fine, in the colour of its
   status when it isn't. With more than three, the failing ones are shown and the others
   counted. Point at a badge for since when, and the last answer. On a narrow window
   names and check names are cut, and show whole when you point at them.
 - **Checks**: what runs in the prefix, how often, and where each check is set: on this
-  prefix, on a prefix around it, by a monitoring policy or on the address.
+  prefix, on a prefix around it, by a monitoring policy or on the address. The interval
+  is the one it runs at: a check that follows the tenant's schedule has the tenant's.
+  **Varies** means that it differs between the addresses.
 - **SLAs**: the agreements that count the prefix.
 
 A device's tab has the same table for its addresses, then what Zabbix and PRTG say, the
@@ -1644,19 +1656,21 @@ The Danbyte server looks for due prefixes every five minutes, on the clock. An
 Outpost asks for its prefixes every ten minutes. So a prefix with an interval of 30
 minutes is scanned in the first round after those 30 minutes.
 
-When it is on but can't run, the button says why instead of a time, and the
-**Discovery** section of the Monitoring tab links to where it is fixed:
+When it is on but can't run, the button says why instead of a time. Its tooltip and
+the **Discovery** section of the Monitoring tab say what to do and link to the place.
+Without the right to change it, they say what to ask your administrator for:
 
 | The button says | What to do |
 |---|---|
-| off in settings | Switch on address discovery in **Monitoring → Settings** |
+| off in settings | Turn on **Find new addresses** under **Address discovery** |
+| no addresses | Turn auto-discover off for the prefix |
 | prefix too large | Raise the largest prefix allowed there, or discover its child prefixes |
-| not allowed | A deny subnet covers the prefix |
+| not allowed | Change the deny subnet that covers it, under **Monitoring → Policies → Prefix deny** |
 | Outpost not connected | Look at the Outpost under **Monitoring engines** |
 | not on this Outpost | An Outpost reached over SSH runs checks but can't discover |
 | Outpost too old | Outposts discover since release 0.3. Update it |
-| scheduler not running | Start the scheduler on the Danbyte server |
-| job is off | The discovery job is switched off on the Danbyte server |
+| scheduler not running | [Start it](../getting-started/installation.md#scheduler-not-running) on the Danbyte server |
+| job is off | [Turn the job on](../reference/settings.md#periodic-jobs) on the Danbyte server |
 | last run failed | Its message is on the **Jobs** page |
 
 `GET /api/monitoring/prefixes/<id>/discovery/` returns the same.

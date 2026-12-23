@@ -606,7 +606,23 @@ The log names each job: the scheduler logs `dispatch started (pid …)` and
 starts with `[dispatch]`. The **Jobs** page shows each job's last runs as
 before.
 
+### The scheduler is not running {#scheduler-not-running}
+
+Look at what it says, and start it as the service user:
+
+```bash
+systemctl --user status danbyte-scheduler
+journalctl --user -u danbyte-scheduler -n 50
+systemctl --user restart danbyte-scheduler
+```
+
+With Docker it is the `scheduler` service: `docker compose -f
+docker-compose.prod.yml --env-file .env up -d`.
+
+### Switching a job off
+
 To switch one job off, name it in `DANBYTE_SCHEDULER_OFF` in `.env`
-(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler`.
+(`DANBYTE_SCHEDULER_OFF=digest,discover`) and restart `danbyte-scheduler` and
+`danbyte-web`.
 That replaces switching off its timer; an upgrade from a release with the
 timers carries a timer you had switched off over to this list.

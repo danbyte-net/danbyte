@@ -619,8 +619,10 @@ def prefix_checks_view(request, prefix_id):
     if prefix is None:
         return Response({"detail": "Not found."}, status=404)
 
-    from .models import CheckAssignment
+    from .address_rows import inherited_checks, runs_every
+    from .models import CheckAssignment, MonitoringSettings
 
+    every_of = runs_every(tenant)
     assignments = (
         CheckAssignment.objects.filter(tenant=tenant, prefix=prefix)
         .select_related("template")
@@ -646,6 +648,8 @@ def prefix_checks_view(request, prefix_id):
             "interval_seconds": (a.overrides or {}).get(
                 "interval_seconds", a.template.interval_seconds
             ),
+            # What it comes to: a check that follows the tenant ignores that.
+            "runs_every": every_of(a.template, a),
             "exclusions": _viewable_exclusion_ids(request, tenant, a),
         }
         for a in assignments
@@ -694,7 +698,6 @@ def prefix_checks_view(request, prefix_id):
     from .engines import engine_for_prefix
 
     engine = engine_for_prefix(prefix)
-    from .address_rows import inherited_checks
 
     return Response(
         {
@@ -706,6 +709,7 @@ def prefix_checks_view(request, prefix_id):
                 "is_local": engine.is_local,
             },
             "last_discovered_at": prefix.last_discovered_at,
+            "tenant_interval": MonitoringSettings.for_tenant(tenant).default_interval_seconds,
             "assignments": assignment_rows,
             "inherited": inherited_checks(
                 request, tenant, [a.id for a in assignments], child_ids),
@@ -955,6 +959,7 @@ def prefix_discovery_view(request, prefix_id):
             Prefix.objects.filter(pk=around["id"]), request.user, tenant, "prefix",
             "view").exists():
         said["through"] = {"by": "parent"}
+    said["why"] = next_discovery.for_reader(said["why"], request.user)
     return Response(said)
 
 

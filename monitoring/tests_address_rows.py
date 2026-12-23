@@ -20,7 +20,7 @@ from api.models import (
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import Organization, Tenant
 
-from .models import CheckAssignment, CheckState, CheckTemplate
+from .models import CheckAssignment, CheckState, CheckTemplate, MonitoringSettings
 
 ROWS = "/api/monitoring/addresses/"
 
@@ -236,6 +236,37 @@ class BoardTests(_Base):
         self.assertEqual(cells[0]["id"], str(one.pk))
 
 
+class GlanceTests(_Base):
+    """The board as the prefix's Overview asks for it."""
+
+    def glance(self):
+        return self.ask(f"{ROWS}board/", prefix=self.prefix.pk, glance=1)
+
+    def test_nothing_when_no_address_is_monitored(self):
+        self.ip(1)
+        self.assertEqual((self.glance()["checked"], self.glance()["kind"]), (0, "none"))
+        self.assertFalse(self.client.get("/api/me/").json()["monitoring_used"])
+
+    def test_the_same_counts_as_the_table_child_prefixes_included(self):
+        inside = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.128/25")
+        self.ip(1, "up", "down")
+        self.ip(2)
+        self.ip(130, "degraded", prefix=inside)
+        got = self.glance()
+        self.assertEqual(got["counts"], self.ask()["counts"])
+        self.assertEqual((got["checked"], got["problem_count"]), (2, 2))
+        self.assertIsNone(got["discovery"])
+        self.assertTrue(self.client.get("/api/me/").json()["monitoring_used"])
+
+    def test_why_discovery_cannot_run(self):
+        self.ip(1, "up")
+        Prefix.objects.filter(pk=self.prefix.pk).update(auto_discover=True)
+        settings = MonitoringSettings.for_tenant(self.tenant)
+        settings.discovery_enabled = False
+        settings.save()
+        self.assertEqual(self.glance()["discovery"]["why"]["code"], "off")
+
+
 class InheritedTests(_Base):
     def checks(self):
         r = self.client.get(f"/api/monitoring/prefixes/{self.prefix.pk}/checks/")
@@ -258,6 +289,39 @@ class InheritedTests(_Base):
                          [("Ping", "prefix", {"id": str(around.pk), "cidr": "10.0.0.0/8"}, 2)])
         CheckState.objects.filter(template=self.ping).update(assignment=None)
         self.assertEqual(self.checks()["inherited"][0]["source"], "policy")
+
+    def test_how_often_a_check_set_on_an_address_runs(self):
+        """The state itself has no interval: it follows its assignment."""
+        ip = self.ip(1, "up")
+        a = CheckAssignment.objects.create(
+            tenant=self.tenant, template=self.ping, ip_address=ip, schedule_mode="custom_on")
+        CheckState.objects.update(assignment=a, interval_seconds=None)
+        self.ping.interval_seconds = 120
+        self.ping.save()
+
+        def row():
+            got = self.checks()["inherited"]
+            self.assertEqual(len(got), 1, got)
+            return tuple(got[0][k] for k in (
+                "source", "runs_every", "schedule_mode", "varies", "address"))
+
+        self.assertEqual(row(), ("address", 120, "custom_on", [], "10.0.0.1"))
+        CheckAssignment.objects.update(overrides={"interval_seconds": 45})
+        self.assertEqual(row()[1], 45)
+        CheckAssignment.objects.update(schedule_mode="follow_global")
+        settings = MonitoringSettings.for_tenant(self.tenant)
+        settings.default_interval_seconds = 600
+        settings.save()
+        self.assertEqual(row()[1], 600)
+        CheckAssignment.objects.update(schedule_mode="custom_off")
+        self.assertEqual(row()[1:4], (None, "custom_off", []))
+        # Another address has it on another interval: one row, and it says so.
+        other = CheckAssignment.objects.create(
+            tenant=self.tenant, template=self.ping, ip_address=self.ip(2, "up"),
+            schedule_mode="custom_on")
+        CheckState.objects.filter(target_ip=other.ip_address).update(
+            assignment=other, interval_seconds=None)
+        self.assertEqual(row(), ("address", None, None, ["interval", "schedule"], None))
 
     def test_a_prefix_the_reader_may_not_view_is_not_named(self):
         around = Prefix.objects.create(tenant=self.tenant, cidr="10.0.0.0/8")

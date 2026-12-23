@@ -21,7 +21,7 @@ export function StackMonitoring({ vcId }: { vcId: string }) {
     queryFn: () =>
       api<SlaStatusResponse>("/api/monitoring/sla-status/", {
         method: "POST",
-        body: JSON.stringify({ kind: "vc", ids: [vcId] }),
+        body: JSON.stringify({ kind: "vc", ids: [vcId], availability: false }),
       }),
   })
   const entry = q.data?.results[vcId]

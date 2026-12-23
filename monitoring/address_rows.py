@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from api.models import Device, IPAddress, Prefix, VirtualMachine
 
 from .history import PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX
-from .models import CheckState
+from .models import CheckAssignment, CheckState, CheckTemplate
 from .rollup import status_counts, status_rank, worst_status
 from .timeline import merge_worst, segments_for_pairs
 
@@ -208,10 +208,16 @@ BOARD_BLOCKS = 256
 @extend_schema(
     summary="A square per address of a prefix, or per block of a larger one",
     tags=["monitoring"], request=None,
-    parameters=[OpenApiParameter("prefix", OpenApiTypes.UUID, required=True)],
+    parameters=[
+        OpenApiParameter("prefix", OpenApiTypes.UUID, required=True),
+        OpenApiParameter("glance", OpenApiTypes.BOOL, description=(
+            "For the Overview: nothing when no address is monitored, and in ``discovery`` "
+            "why auto-discovery can't run, if it can't.")),
+    ],
     responses=OpenApiResponse(response=OpenApiTypes.OBJECT, description=(
         "``kind``: addresses (known ones as offset, id, status, name, since, everything it has), "
-        "blocks (each /24, or each child prefix, with the worst state in it) or none.")),
+        "blocks (each /24, or each child prefix, with the worst state in it) or none. "
+        "``counts`` per state are those of the table.")),
 )
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
@@ -227,18 +233,35 @@ def board_view(request):
     net = prefix.network
     if net is None:
         return Response({"kind": "none", **_problems([])})
+    extra = {}
+    if request.query_params.get("glance"):
+        ips, _tenant = _scope(request)
+        if not CheckState.objects.filter(target_ip__in=ips.order_by().values("pk")).exists():
+            return Response({"kind": "none", **_problems([])})
+        extra = {"discovery": _discovery_stopped(request, prefix)}
     if net.num_addresses <= BOARD_ADDRESSES:
         ips, _tenant = _scope(request)
         rows = _rows(ips).values()
         return Response({"kind": "addresses", "network": str(net), "size": net.num_addresses,
-                         **_problems(rows), "cells": _address_cells(net, rows)})
+                         **_problems(rows), "cells": _address_cells(net, rows), **extra})
     blocks = _blocks(request, tenant, prefix, net)
     ips, _tenant = _scope(request)
     rows = _rows(ips).values()
     if not blocks:
-        return Response({"kind": "none", **_problems(rows)})
+        return Response({"kind": "none", **_problems(rows), **extra})
     return Response({"kind": "blocks", **_problems(rows),
-                     "cells": _block_cells(blocks, rows)})
+                     "cells": _block_cells(blocks, rows), **extra})
+
+
+def _discovery_stopped(request, prefix) -> dict | None:
+    """Why auto-discovery is on for this prefix and can't run."""
+    from . import next_discovery
+
+    said = next_discovery.describe(prefix)
+    if said["state"] != "blocked":
+        return None
+    return {"why": next_discovery.for_reader(said["why"], request.user),
+            "engine": said.get("engine")}
 
 
 def _problems(rows) -> dict:
@@ -254,7 +277,9 @@ def _problems(rows) -> dict:
         "problems": [{
             "id": str(r.id), "ip_address": str(r.ip), "name": r.name or r.place or "",
             "status": r.status, "since": worst["since"]} for r, worst in bad[:PROBLEMS]],
-        "problem_count": len(bad), "checked": len(checked), "fine_since": since,
+        "problem_count": len(bad), "checked": len(checked),
+        "up": sum(r.status == "up" for r, _w in checked), "total": len(rows),
+        "fine_since": since, "counts": status_counts(s for r in rows for s in r.has),
     }
 
 
@@ -354,42 +379,75 @@ def _named(obj) -> dict | None:
     return {"id": str(obj.pk), "name": obj.name} if obj is not None else None
 
 
+def runs_every(tenant):
+    """``of(template, assignment, interval)``: seconds between two runs as the
+    scheduler has it, None when the check doesn't run. A check that follows the
+    tenant takes the tenant's interval, whatever its template says."""
+    from types import SimpleNamespace
+
+    from .worker import _cfg, _load_settings, effective_interval
+
+    cfg = _cfg(_load_settings([tenant.pk]), tenant.pk)
+
+    def of(template, assignment, interval=None) -> int | None:
+        return effective_interval(SimpleNamespace(
+            assignment=assignment, template=template, interval_seconds=interval), cfg)
+
+    return of
+
+
 def inherited_checks(request, tenant, own_ids, ip_ids) -> list[dict]:
     """The checks that run on these addresses and are not the prefix's own: what
-    they are, where they come from, and on how many. A prefix the caller may
-    not view is not named."""
-    from django.db.models import Count
+    they are, where they come from, and on how many. One row for a check that is
+    set on several addresses; what differs between them is in ``varies``. A
+    prefix the caller may not view is not named."""
+    from django.db.models import Count, Min
 
     from auth_api import rbac
 
-    rows = (CheckState.objects.filter(target_ip_id__in=ip_ids).exclude(assignment_id__in=own_ids)
-            .values("template_id", "template__name", "kind", "interval_seconds", "interval_ms",
-                    "assignment__prefix_id", "assignment__prefix__cidr",
-                    "assignment__schedule_mode", "assignment__ip_address_id")
-            .annotate(addresses=Count("target_ip_id", distinct=True)).order_by("template__name"))
+    groups = list(
+        CheckState.objects.filter(target_ip_id__in=ip_ids).exclude(assignment_id__in=own_ids)
+        .values("template_id", "assignment_id", "interval_seconds", "interval_ms")
+        .annotate(addresses=Count("target_ip_id", distinct=True), one=Min("target_ip__ip_address"))
+        .order_by())
+    templates = CheckTemplate.objects.in_bulk({g["template_id"] for g in groups})
+    set_by = {a.pk: a for a in CheckAssignment.objects.filter(
+        pk__in={g["assignment_id"] for g in groups}).select_related("prefix")}
     out: dict = {}
-    for r in rows:
-        source = ("prefix" if r["assignment__prefix_id"] else
-                  "address" if r["assignment__ip_address_id"] else "policy")
-        key = (r["template_id"], source, r["assignment__prefix_id"], r["interval_seconds"],
-               r["interval_ms"], r["assignment__schedule_mode"])
-        row = out.setdefault(key, {
-            "template": {"id": str(r["template_id"]), "name": r["template__name"],
-                         "kind": r["kind"]},
-            "interval_seconds": r["interval_seconds"], "interval_ms": r["interval_ms"],
-            "schedule_mode": r["assignment__schedule_mode"], "source": source,
-            "prefix": ({"id": str(r["assignment__prefix_id"]),
-                        "cidr": r["assignment__prefix__cidr"]}
-                       if r["assignment__prefix_id"] else None),
-            "addresses": 0,
+    every_of = runs_every(tenant)
+    for g in groups:
+        template, a = templates[g["template_id"]], set_by.get(g["assignment_id"])
+        around = a.prefix if a is not None and a.prefix_id else None
+        source = "policy" if a is None else "prefix" if around else "address"
+        row = out.setdefault((template.pk, source, around and around.pk), {
+            "template": {"id": str(template.pk), "name": template.name, "kind": template.kind},
+            "source": source,
+            "prefix": {"id": str(around.pk), "cidr": around.cidr} if around else None,
+            "addresses": 0, "one": g["one"], "every": set(), "fast": set(), "modes": set(),
         })
-        row["addresses"] += r["addresses"]
+        row["addresses"] += g["addresses"]
+        every = every_of(template, a, g["interval_seconds"])
+        row["every"].add(every)
+        row["fast"].add(g["interval_ms"] if every is not None else None)
+        row["modes"].add(a.schedule_mode if a is not None else None)
     named = {row["prefix"]["id"] for row in out.values() if row["prefix"]}
     seen = {str(pk) for pk in rbac.restrict_queryset(
         Prefix.objects.filter(tenant=tenant, pk__in=named), request.user, tenant, "prefix",
         "view").values_list("pk", flat=True)} if named else set()
-    for n, row in enumerate(out.values()):
-        row["id"] = str(n)
+    rows = sorted(out.values(), key=lambda r: (r["template"]["name"].casefold(), r["source"]))
+    for n, row in enumerate(rows):
+        every, fast, modes = row.pop("every"), row.pop("fast"), row.pop("modes")
+        one = row.pop("one")
+        row |= {
+            "id": str(n),
+            "runs_every": next(iter(every)) if len(every) == 1 else None,
+            "interval_ms": next(iter(fast)) if len(fast) == 1 else None,
+            "schedule_mode": next(iter(modes)) if len(modes) == 1 else None,
+            "varies": [name for name, differs in (
+                ("interval", len(every) > 1 or len(fast) > 1), ("schedule", len(modes) > 1),
+            ) if differs],
+            "address": str(one) if row["source"] == "address" and row["addresses"] == 1 else None,
+        }
         if row["prefix"] and row["prefix"]["id"] not in seen:
             row["prefix"] = None
-    return list(out.values())
+    return rows

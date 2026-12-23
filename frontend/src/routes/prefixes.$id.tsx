@@ -50,6 +50,7 @@ import {
 } from "@/lib/space-map"
 import { PrefixIpsTable } from "@/components/prefix-ips-table"
 import { PrefixMonitoring } from "@/components/monitoring/prefix-monitoring"
+import { PrefixMonitoringGlance } from "@/components/monitoring/prefix-glance"
 import {
   DnsRecordsTable,
   useDnsEnabled,
@@ -704,6 +705,9 @@ function PrefixOverview({
     <div className="grid gap-6 lg:grid-cols-2">
       <KvCard title="Details" rows={details} />
       <KvCard title="Addressing" rows={addressing} />
+      <div className="empty:hidden lg:col-span-2">
+        <PrefixMonitoringGlance prefixId={p.id} />
+      </div>
       {cfRows.length > 0 && <KvCard title="Custom fields" rows={cfRows} />}
     </div>
   )

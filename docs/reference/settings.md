@@ -369,15 +369,32 @@ created on the first backup, mode `0700`.
 **Before upgrade** backup (they stop otherwise when the backup fails or
 `pg_dump` is missing). See [Backup and restore](../getting-started/backup-restore.md).
 
-## Periodic jobs (`DANBYTE_SCHEDULER_OFF`)
+## Periodic jobs (`DANBYTE_SCHEDULER_OFF`) {#periodic-jobs}
 
 `DANBYTE_SCHEDULER_OFF` names jobs the scheduler (`danbyte-scheduler`, or the
 `scheduler` container) leaves alone, by short name, separated by commas or
 spaces: `DANBYTE_SCHEDULER_OFF=digest,discover`. `manage.py run_scheduler
---list` prints the names and marks the ones that are off. Restart the scheduler
-after a change. `run_scheduler --run <name>` still runs a job that is off. An
+--list` prints the names and marks the ones that are off. `run_scheduler --run <name>` still runs a job that is off. An
 upgrade from a release with one timer per job adds a timer you had switched off
 here. See [Periodic jobs](../getting-started/installation.md#periodic-jobs).
+
+**To turn a job on again**, remove its name from the list in `.env`, for example
+`discover` for address discovery, and restart Danbyte. The web service reads the list
+too, so the scheduler alone is not enough:
+
+=== "Bare metal"
+
+    ```bash
+    systemctl --user restart danbyte-scheduler danbyte-web
+    ```
+
+    Or **Restart Danbyte** under **Settings → Updates → Services**.
+
+=== "Docker"
+
+    ```bash
+    docker compose -f docker-compose.prod.yml --env-file .env up -d
+    ```
 
 ## Scripts (`DANBYTE_SCRIPT_SANDBOX`)
 

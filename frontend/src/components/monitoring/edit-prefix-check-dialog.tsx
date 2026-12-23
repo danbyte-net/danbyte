@@ -30,10 +30,13 @@ const NUMBERS = [
 /** How a check runs in one prefix. Its template stays as it is. */
 export function EditPrefixCheckDialog({
   prefixId,
+  tenantInterval,
   check,
   onClose,
 }: {
   prefixId: string
+  /** What a check that follows the tenant runs at. */
+  tenantInterval: number
   check: PrefixCheckAssignment
   onClose: () => void
 }) {
@@ -117,7 +120,15 @@ export function EditPrefixCheckDialog({
                 label={label}
                 type="number"
                 min={1}
-                value={numbers[k]}
+                // Only a schedule of its own has an interval of its own.
+                disabled={k === "interval_seconds" && schedule !== "custom_on"}
+                value={
+                  k === "interval_seconds" && schedule !== "custom_on"
+                    ? schedule === "follow_global"
+                      ? String(tenantInterval)
+                      : ""
+                    : numbers[k]
+                }
                 placeholder={String(check.template[k])}
                 onChange={(v) => setNumbers((n) => ({ ...n, [k]: v }))}
               />
