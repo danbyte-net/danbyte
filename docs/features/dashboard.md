@@ -93,7 +93,7 @@ Over a time frame longer than a week, time axes show the date, not the
 weekday, so every point has its own label.
 
 Availability and Latency read the hourly and daily
-[rollups](monitoring.md#rollups), the same records as Explore and the
+[rollups](monitoring.md#uptime-sla), the same records as Explore and the
 Latency view they open, so the figures agree:
 
 - availability is time up over time measured, with stale counted as
@@ -245,7 +245,7 @@ stays up for `every` seconds, 10 at the least.
 | **Coverage** | How much of the time was measured, overall and per check type. |
 | **Maintenance** | Maintenance and outage events not yet closed, soonest first. |
 
-The figure widgets read the [rollups](monitoring.md#rollups), so they cover
+The figure widgets read the [rollups](monitoring.md#uptime-sla), so they cover
 the whole time frame even beyond the raw results' thirty days.
 
 ### Site widgets

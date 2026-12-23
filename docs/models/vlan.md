@@ -17,11 +17,16 @@ different layers).
 | `name` | char(255) | required | Free-form label |
 | `site` | FK → `Site` | NULL | Optional |
 | `status` | FK → `Status` | NULL | Active, Reserved, Deprecated or the tenant's own; new VLANs get the default |
+| `group` | FK → `VLANGroup` | NULL | |
+| `vrf` | FK → `VRF` | NULL | The VRF its interface is in, for information |
 | `description` | text | `""` | |
 
 ## Constraints
 
-`unique_together = ("tenant", "vlan_id")`
+A VLAN ID is unique in its group, or at its site when it has no group. Two sites can both have VLAN 105, because they are different networks that share a number (#159).
+
+- `uniq_vlan_group_vid`: tenant, group and ID, across all sites of the group.
+- `uniq_vlan_site_vid`: tenant, site and ID, without a group. VLANs with neither are unique in the tenant (`nulls_distinct=False`).
 
 ## Notes
 

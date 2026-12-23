@@ -44,7 +44,7 @@ The other tabs cover building from source and a local dev checkout.
 
     When it finishes it prints the **admin password** - open
     `https://danbyte.example.com/`, sign in as `admin`, and change it under
-    **User → Preferences**.
+    [**Preferences → Sign-in & keys → Password**](../reference/app-settings.md#prefs-password).
 
     ??? note "Manual bundle download (airgapped / offline)"
         Prefer to fetch the bundle yourself - e.g. to carry it onto an airgapped
@@ -112,7 +112,7 @@ The other tabs cover building from source and a local dev checkout.
         3. Deploys the app to `<service-home>/danbyte` and builds the venv from the bundle's vendored CPython 3.13 + wheelhouse (no internet needed).
         4. **Generates secrets** with Python's CSPRNG and writes a `chmod 600`, service-user-owned `.env` - `DJANGO_SECRET_KEY` + `MONITORING_SECRET_KEY` (~400-bit), a 24-char DB password, and a 20-char admin password.
         5. Creates the PostgreSQL role + database, runs migrations, and bootstraps the `admin` superuser.
-        6. Installs the systemd units (web, workers, websocket, docs, the scheduler and four timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops (Settings → Network → Site certificate). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
+        6. Installs the systemd units (web, workers, websocket, docs, the scheduler and four timers), writes logs to `/var/log/danbyte`, and - unless `--no-nginx` - puts nginx + TLS in front, with the root unit that applies a certificate the app drops ([Settings → Network → Site certificate](../reference/app-settings.md#network-certificate)). That unit runs a root-owned copy of its script from `/usr/local/libexec/danbyte/`, never the one in the app directory, and answers in `/var/lib/danbyte-tls/`.
         7. Prints the generated **admin password** at the end.
 
         Run again on a box that already has Danbyte, the installer **upgrades**
@@ -156,10 +156,10 @@ The other tabs cover building from source and a local dev checkout.
         bundle) finds the existing install by the service user's home, **reuses
         the existing `.env`** (secrets and DB password are preserved), and just
         redeploys + migrates + restarts. It never regenerates secrets on an
-        upgrade. (The in-app updater under **Settings → Updates** does the same
+        upgrade. (The in-app updater under [**Settings → Updates**](../reference/app-settings.md#updates) does the same
         thing from the UI.)
 
-        **After first login:** change the admin password (User → Preferences) and
+        **After first login:** change the admin password (**Preferences → Sign-in & keys → Password**) and
         remove `DJANGO_SUPERUSER_PASSWORD` from `.env`. The long machine keys
         (`DJANGO_SECRET_KEY`, `MONITORING_SECRET_KEY`, `DB_PASSWORD`) stay in
         `.env` permanently - don't just replace `MONITORING_SECRET_KEY` once
@@ -274,7 +274,7 @@ The other tabs cover building from source and a local dev checkout.
 
     Open `https://danbyte.example.com/` and sign in as `admin`. The
     certificate is self-signed; for a public host get a real one from
-    **Settings → Network → Site certificate** - Let's Encrypt is one click,
+    [**Settings → Network → Site certificate**](../reference/app-settings.md#network-certificate) - Let's Encrypt is one click,
     or upload a pair (see [the site's own
     certificate](../monitoring/certificates.md#the-sites-own-certificate)).
 
@@ -362,8 +362,8 @@ not enough free space in /opt/.danbyte-upgrade: 4200 MB free, 10920 MB needed
 ```
 
 The database is usually the large part. Free space on that filesystem; older
-upgrade backups go with a lower **Settings → Backups & retention → Retention → Disk cleanup →
-Upgrade backups to keep**. An uploaded bundle also needs about three times its
+upgrade backups go with a lower [**Settings → Backups & retention → Retention → Disk cleanup →
+Upgrade backups to keep**](../reference/app-settings.md#backups-cleanup). An uploaded bundle also needs about three times its
 archive size to unpack.
 
 ### Logs
@@ -430,8 +430,8 @@ These are starting points from [Sizing](sizing.md), not limits. For each worker,
   `max_connections`, 100 by default
   ([sizing](../reference/settings.md#persistent-connections)).
 
-**To change the number,** open **Settings → Updates → Services → Background
-workers** as a superuser, set it (1 to 64) and press **Apply**. Only the workers
+**To change the number,** open [**Settings → Updates → Services → Background
+workers**](../reference/app-settings.md#install-services) as a superuser, set it (1 to 64) and press **Save**. Only the workers
 restart. On Docker set `RQ_WORKERS` in `.env` and run `docker compose up -d`.
 
 **Do you need more?** Look at **Jobs**. When jobs wait on **Queue** while every
@@ -458,7 +458,7 @@ gzip has no such padding, so it stays off for them.
 
 ### DWG converter
 
-[Floor-plan drawings](../features/floor-plans.md#cad-drawings) read DXF
+[Floor-plan drawings](../features/floor-plans/backgrounds.md#cad-drawings) read DXF
 natively; DWG goes through a converter program. The release bundle ships one:
 LibreDWG's `dwg2dxf`, statically linked so it runs on any x86_64 Linux,
 installed at `vendor/cad/bin/dwg2dxf` in the app directory. A fresh install
@@ -510,7 +510,7 @@ uploads even with the bundled converter present. See
 
 Any of these can change later without a reinstall:
 
-- **Admin password** - **User → Preferences** (or `manage.py changepassword`).
+- **Admin password** - **Preferences → Sign-in & keys → Password** (or `manage.py changepassword`).
 - **`DJANGO_SECRET_KEY`** - edit `.env`, `make restart` (signs everyone out).
 - **DB password** - `ALTER ROLE danbyte PASSWORD '…';`, update `.env`, `make restart`.
 

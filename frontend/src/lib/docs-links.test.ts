@@ -7,8 +7,12 @@ describe("docsUrlFor", () => {
     expect(docsUrlFor("/devices")).toBe("/docs/dcim/devices/")
     expect(docsUrlFor("/devices/123/edit")).toBe("/docs/dcim/devices/")
     expect(docsUrlFor("/devices/compliance")).toBe("/docs/features/compliance/")
-    expect(docsUrlFor("/settings/sign-in")).toBe("/docs/features/permissions/")
-    expect(docsUrlFor("/settings/whatever")).toBe("/docs/access/")
+    expect(docsUrlFor("/settings/sign-in")).toBe(
+      "/docs/reference/app-settings/#sign-in"
+    )
+    expect(docsUrlFor("/settings/whatever")).toBe(
+      "/docs/reference/app-settings/"
+    )
   })
 
   it("maps the dashboard root without swallowing other routes", () => {

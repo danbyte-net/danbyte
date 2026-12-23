@@ -141,7 +141,7 @@ card refreshes after a cable, port or reservation change anywhere.
 ## In 3D {#in-3d}
 
 A rack's [3D view](racks.md#the-rack-in-3d) and the floor plan's
-[3D room](../features/floor-plans.md#the-3d-room-view) draw a stack's
+[3D room](../features/floor-plans/3d.md) draw a stack's
 **stack cables** between the members drawn with their 3D model:
 
 - **Stack ports.** An interface of a type in the catalog's **Stacking**
@@ -335,7 +335,7 @@ room and the device page.
 
 ### On the device page {#on-the-device-page}
 
-A member's [3D view](devices.md#3d-model) (the Panel card's **3D**) draws
+A member's [3D view](device-panel.md#3d-model) (the Panel card's **3D**) draws
 the device alone. **Stack**, next to **Pluggables** on its toolbar, draws
 the whole stack instead. The choice is kept in this browser, for every
 member's card:
@@ -361,9 +361,9 @@ member's card:
 - **Front**, **Rear**, **Top**, **3D** and **Fit** frame the whole stack.
   Refreshed data never re-frames it while you move the camera. A click on
   a member also pivots the camera there, as in every
-  [3D view](../features/floor-plans.md#navigate-3d).
+  [3D view](../features/floor-plans/3d.md#navigate-3d).
   When the members' models together pass the room's triangle budget
-  ([3D room](../features/floor-plans.md#the-3d-room-view)), the other
+  ([3D room](../features/floor-plans/3d.md)), the other
   members draw their far copies.
 
 With one visible member, or none other with a model, the card shows the

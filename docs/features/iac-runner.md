@@ -26,7 +26,7 @@ these five spots in the Danbyte UI - the **How automation works** panel on the
 | Connect the system that runs your playbooks | **Integrations → Automation targets** |
 | Fire a deploy for one device | a **device → Config tab → Deploy** |
 | See past dispatches (read-only history) | **Integrations → Deploy runs** |
-| Turn the scheduled drift check on/off | **Admin → Settings** |
+| Turn the scheduled drift check on/off | **Settings → Monitoring → Checks → Config drift** |
 
 !!! tip "Guided setup"
     First time? **Integrations → Automation targets → Guided setup** walks you
@@ -188,7 +188,7 @@ the rendered intent changes with it.
 
 ## Step 2 - authenticate the runner
 
-Mint a token under **Settings → API tokens** (scoped to one tenant):
+Mint a token under [**Preferences → Sign-in & keys → API tokens**](../reference/app-settings.md#prefs-api-tokens) (scoped to one tenant):
 
 ```bash
 export DANBYTE_URL=https://danbyte.example.com

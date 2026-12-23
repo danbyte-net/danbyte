@@ -69,3 +69,9 @@ shadcn default. It gives even lightness steps and predictable
 it natively - so the brand blue, its `/90` hover, and the chart ramp all stay
 perceptually consistent. Swapping to another preset's `oklch()` values keeps that
 property for free.
+
+## Icons
+
+The app uses [Lucide](https://lucide.dev) through `lucide-react`. Use no other set and draw no icon by hand. When none fits exactly, take one that is close. An icon has the text's colour (`currentColor`).
+
+The backend has its own copy in `api/lucide/` for what it renders itself (`api/templatetags/api_extras.py`). Lucide has the ISC licence, and some icons from Feather the MIT licence. Keep `api/lucide/LICENSE` with the files.

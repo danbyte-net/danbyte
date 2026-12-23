@@ -13,6 +13,7 @@ import { useDiscoveryStatus } from "@/components/discovery/status"
 import { Loading } from "@/components/loading"
 import { PreviewBadge } from "@/components/preview-badge"
 import { QueryError } from "@/components/query-error"
+import { CardDocs } from "@/components/settings/card-docs"
 import { ChatModelCard } from "@/components/settings/chat-model-card"
 import {
   INTEGRATION_CARDS,
@@ -153,6 +154,7 @@ function IntegrationTable({ assistant }: { assistant: boolean }) {
                 {card.label}
               </span>
               <InfoTip>{card.info}</InfoTip>
+              <CardDocs title={card.label} />
               {card.preview && <PreviewBadge product={card.label} />}
               {/* The product's name as its owner writes it. */}
               {card.names && (

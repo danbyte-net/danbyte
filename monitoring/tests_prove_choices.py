@@ -34,7 +34,8 @@ SETTING = "/api/deployment/prove/"
 FILES = ("api.tests_asking_rows", "auth_api.tests_prove", "auth_api.tests_mfa",
          "monitoring.tests_login_review", "monitoring.tests_logins_sweep",
          "monitoring.tests_login_picks", "monitoring.tests_personal_logins",
-         "monitoring.tests_secret_sending", "monitoring.tests_terminal_login")
+         "monitoring.tests_secret_sending", "monitoring.tests_shared_credentials",
+         "monitoring.tests_terminal_login")
 #: About the one's own authenticator, which asks under every choice, and about the
 #: twelve hours, which only *Always* has.
 ACCOUNT = ("auth_api.tests_mfa",)

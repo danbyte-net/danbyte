@@ -190,7 +190,7 @@ The on-demand button is a snapshot. To build a **utilisation series** for the
 per-interface sparklines, and to keep the learned MACs and the site map's
 [Utilization](site-map.md#utilization) current, poll on a schedule.
 
-**Poll devices every** (Settings → Monitoring → [MAC tracking](monitoring.md#mac-tracking))
+**Poll devices every** ([**Settings → Monitoring → SNMP → MAC tracking**](snmp-discovery.md#mac-settings))
 does it from the core: Off (the default on fresh installs and upgrades), 15
 minutes, 30 minutes or 1 hour, per tenant. Every five minutes the scheduler
 (its `snmp-poll` job, `manage.py dispatch_snmp_polls`) queues a background
@@ -285,7 +285,7 @@ The differences:
 
 Wherever a component is *drawn*, a difference shows as an **amber outline** next
 to the record rather than replacing it: on the photo faceplate, on the
-[3D room](floor-plans.md#drift-in-the-room)'s port and bay markers, and as a
+[3D room](floor-plans/3d.md#drift-in-the-room)'s port and bay markers, and as a
 drift pill in the component tables. Clicking the marker names the difference
 ("SNMP says failed", "speed: SNMP says 1 Gbps"). The device header carries a
 count badge, and the Components tab and its sub-tabs are dotted when something
@@ -537,7 +537,7 @@ re-claim it from each other on every poll.
 The IP comes from the ARP table of **any** polled device - a router, an L3
 switch, a firewall, a virtual router - with the switch's own table asked
 first, then the others in device-name order; the first answer per MAC wins.
-**ARP sources** (Settings → Monitoring → Switch port suggestions) narrows that
+**Routers for the ARP table** (**Settings → Monitoring → SNMP → Switch port suggestions**) narrows that
 to the devices you name, in name order, exactly as before: on L2-only
 networks list the gateways and firewalls that actually route. The picker takes
 several devices at once; they apply on **Save**. If two sources
@@ -580,6 +580,18 @@ A switch's forwarding table says which MAC addresses it learned on which
 port. Every poll of a bridging device reads it, and Danbyte keeps it as
 **sightings**: one MAC, on one port, in one VLAN, with when it was first and
 last seen and when it went away.
+
+### Settings for MAC tables {#mac-settings}
+
+Under **Monitoring → Settings → SNMP → MAC tracking**. They count from the next read.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **MAC addresses shown per port** | 4 | How many a port lists. 0 to 64, where 0 lists them all |
+| **Uplink if more than** | 4 | A port with more MACs than this is an [uplink](#uplinks). 0 to 4096, where 0 turns the rule off |
+| **Ports with a switch as LLDP neighbour are uplinks** | On | A phone as neighbour doesn't make an uplink |
+| **Delete MACs not seen for** | 30 days | 1 to 365 days. Also for ARP entries |
+| **Poll devices every** | Off | Off, 15, 30 or 60 minutes. Devices behind an Outpost are polled by it |
 
 ### What is read and kept
 
@@ -653,7 +665,7 @@ the error, if any. Credentials never appear in it.
 
 A sighting is open while the MAC is there. A MAC that moves from `Gi1/0/5`
 to `Gi1/0/9` closes one row and opens another, and that pair is its history.
-Rows unseen for longer than **Delete MACs not seen for** (Settings → Monitoring,
+Rows unseen for longer than **Delete MACs not seen for** ([**Settings → Monitoring → SNMP → MAC tracking**](../reference/app-settings.md#monitoring-mac-tracking),
 default 30 days) are closed and then deleted by the daily prune - so a switch
 that stops answering stops locating MACs once its rows age out - and closed
 rows are deleted once they are that old. A row last seen more than a day ago
@@ -714,7 +726,7 @@ On a device that reads a MAC table, the **SNMP** tab's interface table shows
 **Learned MACs** instead of the ports' own hardware addresses:
 
 - Each port lists up to **MAC addresses shown per port** MACs
-  ([Settings → Monitoring](monitoring.md#mac-tracking)), one per line with a
+  ([**Settings → Monitoring → SNMP → MAC tracking**](snmp-discovery.md#mac-settings)), one per line with a
   muted name · IP; a phone seen in its voice and its data VLAN is one line.
   **+N more** opens the port's whole list - MAC, VLAN, IP, name, first seen. A
   MAC the port learned but that sits elsewhere shows where
@@ -1023,7 +1035,7 @@ disk-status column is what you point the sensor at.
 - **Manage profiles & bindings** - gated to users who can change the device /
   manage settings. The MAC-tracking settings are tenant admin settings.
 
-Three more per-tenant policies (Monitoring settings → SNMP discovery, all
+Three more per-tenant policies (**Settings → Monitoring → SNMP → SNMP discovery**, all
 off by default) shape how SNMP meets your source of truth:
 
 - **Never add interfaces** - SNMP never adds ports; drift and sync
@@ -1044,7 +1056,8 @@ is minted.
 
 **Where discovered IPs land (VRF):** an interface's own VRF always wins. When
 it has none, a **default VRF** resolves most-specific first - device → device
-role → device type → site → the tenant default in Monitoring settings. Bind it
+role → device type → site → the tenant default, **Default VRF for
+discovered IPs** under **Settings → Monitoring → SNMP → SNMP discovery**. Bind it
 where it fits: the *Discovered-IP VRF* select on the device's SNMP card, the
 device type's Monitoring card, or the site form's Monitoring section. With a
 policy bound, only prefixes in that VRF are candidates - no containing prefix

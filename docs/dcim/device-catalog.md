@@ -70,7 +70,7 @@ Fields:
 - **Size (mm)** - the body's width, height and depth, in tenths of a
   millimetre. Drawings scale the hardware by it, and it sizes the type's
   devices on floor plans: a free plan places a device at its width × depth
-  ([True size](../features/floor-plans.md#true-size)), and the 3D room
+  ([True size](../features/floor-plans/equipment.md#true-size)), and the 3D room
   stands one with no model as a box of that size. A device can carry its
   own size over the type's ([Size](devices.md#size)). A rack-mounted type
   (Height (U) above 0 and no DIN rail profiles) can't record a body taller
@@ -95,7 +95,7 @@ Fields:
   that devices of the type draw with on floor plans when zoomed out. It wins
   over the role's icon; a device can set its own over it. Blank uses the
   role's. The type's page shows it in the **Hardware** card. See
-  [Icons when zoomed out](../features/floor-plans.md#icon-tiles).
+  [Icons when zoomed out](../features/floor-plans/equipment.md#icon-tiles).
 - **Description**, **tags**, **custom fields**
 
 Device types accept [custom fields](../features/tags-and-custom-fields.md)
@@ -472,9 +472,9 @@ re-upload images per type, or import [bundles](#bundles) exported with
 ### 3D models {#3d-models}
 
 A device type can carry a **3D model** of the hardware. The
-[3D room view](../features/floor-plans.md#the-3d-room-view) draws every
+[3D room view](../features/floor-plans/3d.md) draws every
 device of the type that stands on the floor with it, fitted to the
-hardware's size. A [device](devices.md#3d-model) can have its own model,
+hardware's size. A [device](device-panel.md#3d-model) can have its own model,
 which wins over its type's. A type without one draws a model Danbyte
 [generates](model-packs.md#generated-models) from its size and components;
 the card reads **Model: Generated** and the viewer shows it.
@@ -482,7 +482,7 @@ the card reads **Model: Generated** and the viewer shows it.
 A type with a model shows it on its Overview in a **3D model** viewer at
 the top of the right-hand column. The model stands the way the room stands
 it, front toward you. It moves like every
-[3D view](../features/floor-plans.md#navigate-3d) (click to pivot, drag to
+[3D view](../features/floor-plans/3d.md#navigate-3d) (click to pivot, drag to
 orbit, right-drag to pan, scroll to zoom; **Orbit** / **Pan** on the
 toolbar); the toolbar has
 **Front**, **Rear** and **Top** (straight at that face, no perspective,
@@ -1014,7 +1014,7 @@ Bulk place on a fully placed side seeds the grid from where the run sits now,
 and the header counts how many markers a placement would overwrite.
 
 What the **port hover card** shows is configurable deployment-wide under
-**Settings → Devices & maps → Devices → Port pop-up**: an ordered field list (name, type, state,
+[**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup): an ordered field list (name, type, state,
 far end, VLAN, live SNMP facts, IPs, description, MAC, MTU, LAG, tags -
 defaults to the first seven). **Far end** names the device and port at the
 other end of the port's cable (`→ sw-2:Gi1/0/1`); on a rack's elevation it
@@ -1029,10 +1029,10 @@ Once a type has an image **and** at least one placed marker, its devices show
 the **photo faceplate** in place of the schematic one - each marker matched to
 the device's real interface by name (so it carries the same state colour, live
 SNMP dot, hover card and link), and the markers also render **on the device's
-face in the [3D room view](../features/floor-plans.md#the-3d-room-view)**.
+face in the [3D room view](../features/floor-plans/3d.md)**.
 **Hover.** A photo port's hover card shows the same rows as the drawn
 faceplate's - name and printed label, type, state, far end, VLAN (native /
-trunk), live SNMP state, IPs - in the order set under **Settings → Devices & maps → Devices → Port pop-up**. A power, console, aux or panel-port marker shows its kind and
+trunk), live SNMP state, IPs - in the order set under [**Settings → Devices & maps → Devices → Port pop-up**](../reference/app-settings.md#devices-port-popup). A power, console, aux or panel-port marker shows its kind and
 type, whether it is cabled, and - when that list includes Far end - what its
 cable reaches.
 
@@ -1073,7 +1073,7 @@ photo the same way. Hardware markers resolve to the device's real parts by
 name and are coloured by the **part's status** (a *Failed* disk reads red on
 the faceplate and in 3D); hovering shows the part's media, capacity, speed,
 status and serial. The status can be set right there - see
-[part status](devices.md#part-status). Hardware markers never join the
+[part status](device-panel.md#part-status). Hardware markers never join the
 cable-connect flow.
 
 **[Module bay](#module-types) templates** are placeable too, under *Module bays
@@ -1101,7 +1101,7 @@ slot's real position on the artwork.
 
 A type with a [3D model](#3d-models) can carry its ports on the model the
 way [photo ports](#photo-ports) carry them on a photo. The
-[3D room](../features/floor-plans.md#port-markers-on-3d-models) then draws
+[3D room](../features/floor-plans/3d.md#port-markers-on-3d-models) then draws
 each mapped port on the model, coloured by its state, and cables end at the
 port instead of the middle of the box.
 
@@ -1126,7 +1126,7 @@ count per kind.
   back, each dropped onto the surface, ready to adjust. Ports already mapped
   stay where they are.
 - **Move the camera** as in every
-  [3D view](../features/floor-plans.md#navigate-3d); a click that places a
+  [3D view](../features/floor-plans/3d.md#navigate-3d); a click that places a
   port also pivots there. **Orbit** / **Pan** on the editor's bar sets what
   a drag off a marker does.
 - **Undo / redo** (Ctrl+Z / Ctrl+Shift+Z) work inside the dialog. Nothing is
@@ -1583,7 +1583,7 @@ firewall, load balancer. Roles carry a color so devices group visually in lists,
 and an optional **icon** shown in the role's badge - in the device and role
 lists, on the role's page and on maps. On a floor plan the role's icon is the
 fallback for a device whose type and own record name none (see
-[Icons when zoomed out](../features/floor-plans.md#icon-tiles)).
+[Icons when zoomed out](../features/floor-plans/equipment.md#icon-tiles)).
 Roles also accept [custom fields](../features/tags-and-custom-fields.md) (target
 **Device roles**) - for example a service tier or an escalation team.
 

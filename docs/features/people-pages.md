@@ -47,7 +47,7 @@ right, and every number on it is the length of a list you may read yourself.
 
 ## Working hours
 
-You state them yourself, under **Preferences → Working hours**, with
+You state them yourself, under **Preferences → Profile → Working hours**, with
 the time zone they are in. A night shift is written as it is said, *22:00 to
 06:00*. Your page then says **Available now** and until when, or when you are
 back, on the reader's own clock.
@@ -84,7 +84,7 @@ long as [the change log is kept](change-log.md).
 
 ## Turning the pages off
 
-**Settings → Sites & people → Site separation → User pages**, for the installation
+[**Settings → Sites & people → Site separation → User pages**](../reference/app-settings.md#people-separation), for the installation
 or for one tenant. Off, names are plain text and only administrators open the
 pages; everybody still has their own.
 

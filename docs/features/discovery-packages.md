@@ -53,7 +53,7 @@ SSH works. The format strings are single-quoted so that shell has nothing to
 expand, standard input is closed and standard error is discarded. Nothing the
 host sends is executed or evaluated; it is parsed by strict parsers that skip
 any line that does not fit. Nothing runs on the Danbyte server, so the
-monitoring [exec check](monitoring.md#check-types) switch does not apply.
+monitoring [exec check](../monitoring/checks.md#check-types) switch does not apply.
 
 ### Least privilege
 
