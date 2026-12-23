@@ -82,6 +82,12 @@ class UserProfile(TimestampedModel):
                    "writes here; UI code reads via auth_api.user_prefs.get()."),
     )
 
+    # The time zone their browser had last, as /api/me/ was told: overwritten,
+    # never a history. Mails and bell messages to them are written in it
+    # (auth_api.user_prefs.datetime_prefs).
+    browser_timezone = models.CharField(
+        max_length=64, blank=True, default="", db_default="")
+
     # ─── Auth source + MFA ──────────────────────────────────────────────
     AUTH_SOURCE_CHOICES = [
         ("local", "Local"), ("ldap", "LDAP"), ("sso", "SSO"),

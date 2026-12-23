@@ -381,9 +381,11 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
             ]
           : []),
         { value: "config", label: "Config", group: "Software" },
+        { value: "access", label: "Logins", group: "Access" },
         {
           value: "certificates",
           label: "Certificates",
+          group: "Access",
           count: vm.certificate_count,
         },
         {
@@ -425,6 +427,9 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
       <DetailTab value="routing">
         <RoutingPanel owner={{ kind: "vm", id: vm.id, name: vm.name }} />
       </DetailTab>
+      <DetailTab value="access">
+        <DeviceCredentialsCard deviceId={vm.id} hostField="virtual_machine" />
+      </DetailTab>
       <DetailTab value="config">
         <div className="space-y-6">
           <VmConfigBackups vmId={vm.id} />
@@ -465,9 +470,6 @@ function VmDetailBody({ vm }: { vm: VirtualMachine }) {
             </Link>
           </p>
         )}
-        <div className="mt-6 empty:hidden">
-          <DeviceCredentialsCard deviceId={vm.id} hostField="virtual_machine" />
-        </div>
         <div className="mt-6 empty:hidden">
           <PrtgMonitoringRow
             parent={{ virtual_machine: vm.id }}

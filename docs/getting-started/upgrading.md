@@ -585,6 +585,23 @@ it has nothing to remove.
 
 See [Removing orphaned secrets](../monitoring/certificates.md#removing-orphaned-secrets).
 
+## Time zones (0.22)
+
+Before 0.22 everybody saw times in one zone: the one saved on the *Date &
+time* card, or UTC where nobody had saved one. Now each person sees them in the
+zone of their own computer, or the one they picked under **Preferences**.
+
+- **A zone was saved** on the install or in a tenant: everybody keeps seeing
+  that one. Only an administrator's Save ever stored a zone; the installer and
+  the first-time setup never did.
+- **None was saved**: people see their own from now on. Reports, digests and
+  mails to a channel stay in UTC.
+
+Check it under **Settings → Branding & identity → Date & time**, and per tenant
+under **Settings → Tenant policy**. **Display time zone** is **Each person's
+own** or **One zone for everybody**. See
+[Whose time zone](../features/catalogs-and-settings.md#time-zones).
+
 ## Keys in planned changes (0.22)
 
 Before 0.22 a planned change could hold a key typed into the form it was made

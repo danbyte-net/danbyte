@@ -28,7 +28,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 
 export function SilencesList() {
   const { canDo } = useMe()
-  const { formatDateTime } = useDateFormat()
+  const { formatSpan } = useDateFormat()
   const canAdd = canDo("silence", "add")
   const canEdit = canDo("silence", "change")
   const canDelete = canDo("silence", "delete")
@@ -71,8 +71,7 @@ export function SilencesList() {
       header: "Window",
       cell: ({ row }) => (
         <span className="num text-[11px] text-muted-foreground">
-          {formatDateTime(row.original.starts_at)} →{" "}
-          {formatDateTime(row.original.ends_at)}
+          {formatSpan(row.original.starts_at, row.original.ends_at)}
         </span>
       ),
     },

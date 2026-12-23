@@ -205,7 +205,7 @@ describe("HostTerminalDialog on a VM", () => {
     expect(screen.getByText("Terminal - web1")).toBeTruthy()
     const link = await screen.findByRole("link", { name: "Credentials card" })
     expect(link.getAttribute("href")).toBe(
-      "/virtual-machines/vm1?tab=monitoring"
+      "/virtual-machines/vm1?tab=access"
     )
     expect(
       screen.getByText(/This virtual machine has no stored SSH credential/)

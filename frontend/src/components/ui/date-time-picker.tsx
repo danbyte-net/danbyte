@@ -8,15 +8,15 @@ import { TimeColumns, stepAt } from "@/components/ui/time-picker"
 import type { TimePickerProps } from "@/components/ui/time-picker"
 import {
   fromNow,
-  isOtherZone,
   momentsOf,
   readDateTime,
   wallOf,
   writeDate,
   writeTime,
+  whereYouAre,
   writeWall,
-  zoneName,
 } from "@/lib/date-input"
+import { isOtherZone, zoneName } from "@/lib/zones"
 import type { Wall } from "@/lib/date-input"
 import { addDays, useDateFormat } from "@/lib/datetime"
 
@@ -96,14 +96,10 @@ export function DateTimePicker({
   // Said twice on the night the clocks go back: which one is it.
   const twice = shown ? momentsOf(shown, zone) : []
   const isTwice = twice.length > 1
-  const place = zone.split("/").at(-1)!.replaceAll("_", " ")
   const note = !iso
     ? undefined
-    : isOtherZone(iso, zone)
-      ? `${place} time, ${zoneName(iso, zone)}`
-      : momentsOf(held!, zone).length > 1
-        ? zoneName(iso, zone)
-        : undefined
+    : whereYouAre(iso, settings) ||
+      (momentsOf(held!, zone).length > 1 ? zoneName(iso, zone) : undefined)
 
   return (
     <PickerField

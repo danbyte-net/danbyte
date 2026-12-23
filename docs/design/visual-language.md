@@ -151,8 +151,9 @@ from the same parts (`ui/picker-field.tsx`):
 They take the same props: `value` and `onChange` ("" for none), `min`, `max`,
 `step` (minutes to pick from, 5; any minute can be typed), `clearable`,
 `disabled`, `error`. They read and write the person's date format, clock and
-time zone (`lib/date-input.ts`), and name the zone under the box when it is not
-the browser's. Weeks start on Monday, as in the calendar. A time of day has no
+time zone (`lib/date-input.ts`). When the zone shown isn't the computer's, the
+line under the box says what the time means: *01:30 Kyiv is 00:30 where you
+are.* Weeks start on Monday, as in the calendar. A time of day has no
 zone; say whose it is beside it.
 
 Typing works as well as picking: `23:00`, `2300`, `11pm`, `tomorrow 22:00`, a

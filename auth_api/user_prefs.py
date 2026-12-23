@@ -181,10 +181,13 @@ def datetime_prefs(user, tenant=None) -> dict:
     (:func:`core.effective_settings.effective_datetime_values`, i.e. the
     tenant's override group or the deployment default). Invalid stored values
     degrade instead of erroring, matching :func:`get_page_size`.
+
+    Without a timezone of their own choosing, a person has the one their
+    browser had last, unless the tenant or install shows one to everybody.
     """
     from zoneinfo import ZoneInfo
 
-    from core.effective_settings import effective_datetime_values
+    from core.effective_settings import effective_datetime_values, one_timezone
     from core.models import DeploymentSettings
 
     out = effective_datetime_values(tenant)
@@ -196,6 +199,8 @@ def datetime_prefs(user, tenant=None) -> dict:
     if style in {"24h", "12h"}:
         out["time_style"] = style
     tz = get(user, "timezone", tenant=tenant)
+    if tz in (None, "", "auto") and not one_timezone(tenant):
+        tz = getattr(getattr(user, "profile", None), "browser_timezone", "")
     if isinstance(tz, str) and tz and tz != "auto":
         # resolve_timezone accepts legacy names (Europe/Kiev → Europe/Kyiv),
         # so a pref stored before a zone was renamed still applies.
@@ -210,8 +215,8 @@ def datetime_prefs(user, tenant=None) -> dict:
 class Clock:
     """Days and times the way one reader sees them on the pages: their date
     format, clock and timezone (:func:`datetime_prefs`). Without a user, the
-    tenant's; a message to several people names the zone, as each may read
-    another one on their screen."""
+    tenant's. A moment names its zone: what is written here is read away from
+    the pages, and passed on to people elsewhere."""
 
     def __init__(self, user=None, tenant=None):
         import datetime as dt
@@ -219,7 +224,6 @@ class Clock:
 
         from core.effective_settings import effective_datetime_values
 
-        self.shared = user is None
         self.prefs = (effective_datetime_values(tenant) if user is None
                       else datetime_prefs(user, tenant))
         try:
@@ -245,21 +249,23 @@ class Clock:
         return when.strftime("%H:%M:%S" if seconds else "%H:%M")
 
     def _named(self, said: str, when) -> str:
-        return f"{said} {when.strftime('%Z')}" if self.shared else said
+        zone = when.strftime("%Z")
+        # A zone without letters of its own says its offset: "UTC+0545".
+        return f"{said} {zone if zone[:1].isalpha() else f'UTC{zone}'}"
 
     def time(self, when, *, seconds=False) -> str:
         """The time of day alone, without a zone: for lists of moments."""
         return self._time(when.astimezone(self.zone), seconds)
 
     def at(self, when) -> str:
-        """"2026-12-23 23:00"."""
+        """"2026-12-23 23:00 CET"."""
         if when is None:
             return ""
         when = when.astimezone(self.zone)
         return self._named(f"{format_day(when, self.prefs)} {self._time(when)}", when)
 
     def span(self, start, end=None) -> str:
-        """"2026-12-23 23:00 to 00:00": the day of the end only when it is a
+        """"2026-12-23 23:00 to 00:00 CET": the day of the end only when it is a
         day or more later."""
         if start is None or end is None:
             return self.at(start or end)
@@ -268,6 +274,31 @@ class Clock:
         far = (end - start).total_seconds() >= 86400
         last = f"{format_day(b, self.prefs)} {self._time(b)}" if far else self._time(b)
         return self._named(f"{first} to {last}", b)
+
+
+#: What the pages say their computer's timezone is, with ``/api/me/``.
+TIMEZONE_HEADER = "HTTP_X_DANBYTE_TIMEZONE"
+
+
+def note_browser_timezone(request) -> None:
+    """Keep the timezone the signed-in person's browser says it has. A script
+    with a token has no computer of theirs."""
+    from core.timezones import resolve_timezone
+
+    from .last_seen import _session_user
+    from .models import UserProfile
+
+    said = request.META.get(TIMEZONE_HEADER, "")
+    if not said or len(said) > 64 or "HTTP_AUTHORIZATION" in request.META:
+        return
+    profile = getattr(request.user, "profile", None)
+    zone = resolve_timezone(said)
+    if profile is None or not zone or zone == profile.browser_timezone:
+        return
+    if _session_user(request) is None:
+        return
+    UserProfile.objects.filter(pk=profile.pk).update(browser_timezone=zone)
+    profile.browser_timezone = zone
 
 
 def set_user(user, key: str, value: Any) -> None:

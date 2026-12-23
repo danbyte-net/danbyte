@@ -21,8 +21,8 @@ other.
 ## Device credentials
 
 A **device credential** links a device - or a virtual machine - to a login
-secret. Add and manage them in the **Credentials** card on a device's
-**Logins** tab or a VM's **Checks** tab (SSH password, SSH key, HTTPS
+secret. Add and manage them in the **Credentials** card on the
+**Logins** tab of a device or a VM (SSH password, SSH key, HTTPS
 login, Windows login, Proxmox API token, VMware login or WinRM certificate).
 [Discovery](discovery-credentials.md) logs in with the SSH ones and the
 *WinRM certificate*, a client certificate and its private key (PEM) for

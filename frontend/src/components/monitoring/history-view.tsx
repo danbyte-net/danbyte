@@ -32,7 +32,8 @@ import { TopChanges } from "./top-changes"
 import { MonitoringRail, RAIL_KEYS, railActiveCount } from "./monitoring-rail"
 import type { RailFilters } from "./monitoring-rail"
 import { statusColor, statusLabel, useStatusLabels } from "./status-palette"
-import { useDateFormat } from "@/lib/datetime"
+import { dayStart, wallOf } from "@/lib/date-input"
+import { addDays, useDateFormat } from "@/lib/datetime"
 import { useMonitoringCrumb } from "./monitoring-tabs"
 
 const WINDOWS = ["1", "7", "30", "90"] as const
@@ -50,18 +51,11 @@ const str = (v: unknown): string | undefined =>
   typeof v === "string" && v !== "" ? v : undefined
 
 /** A `YYYY-MM-DD` day to the aware stamp the server insists on: the start of
- * that day for `since`, the end of it for `until`, in the browser's zone. */
-function dayToIso(day: string, end: boolean): string {
-  const [y, m, d] = day.split("-").map(Number)
-  const at = end ? new Date(y, m - 1, d, 23, 59, 59) : new Date(y, m - 1, d)
-  return at.toISOString()
-}
-const isoToDay = (iso: string | undefined): string => {
-  if (!iso) return ""
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  const p = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+ * that day for `since`, the end of it for `until`, in the zone shown. */
+function dayToIso(day: string, end: boolean, zone: string): string {
+  if (!end) return dayStart(day, zone)
+  const next = Date.parse(dayStart(addDays(day, 1), zone))
+  return new Date(next - 1000).toISOString()
 }
 
 /**
@@ -72,7 +66,9 @@ const isoToDay = (iso: string | undefined): string => {
  */
 export function HistoryView() {
   const crumb = useMonitoringCrumb()
-  const { formatCustom } = useDateFormat()
+  const { formatCustom, settings } = useDateFormat()
+  const zone = settings.timezone
+  const isoToDay = (iso?: string) => wallOf(iso, zone)?.date ?? ""
   const search = useSearch({ strict: false })
   const patch = useUrlPatch()
   const labels = useStatusLabels()
@@ -226,7 +222,7 @@ export function HistoryView() {
                 const now = new Date()
                 const from = new Date(now.getTime() - 7 * 86400_000)
                 patch({
-                  since: dayToIso(isoToDay(from.toISOString()), false),
+                  since: dayToIso(isoToDay(from.toISOString()), false, zone),
                   until: undefined,
                   days: undefined,
                   page: undefined,
@@ -257,8 +253,8 @@ export function HistoryView() {
               to={isoToDay(until)}
               onChange={(from, to) =>
                 patch({
-                  since: from ? dayToIso(from, false) : undefined,
-                  until: to ? dayToIso(to, true) : undefined,
+                  since: from ? dayToIso(from, false, zone) : undefined,
+                  until: to ? dayToIso(to, true, zone) : undefined,
                   page: undefined,
                 })
               }

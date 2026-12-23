@@ -104,7 +104,7 @@ one event with a rule rather than an event per night. Set **Repeat** to
 | Field | Meaning |
 |---|---|
 | **From / To** | The time of day each occurrence starts and ends. A **To** at or before **From** is the next morning: 21:55 to 07:00 runs overnight. At most 24 hours, at least 5 minutes. |
-| **Time zone** | The zone those times are read in. Blank takes the tenant's display time zone at save, and the event keeps it. |
+| **Time zone** | The zone those times are read in. Starts as the zone you see times in; the event keeps it. Blank over the API takes the tenant's display time zone. |
 | **Valid from / Until** | The span the rule runs in. **Until** may stay empty: the window repeats until somebody changes it. An occurrence already running when the span starts, or still running when it ends, is cut there. |
 
 The event reads *Every day 21:55-07:00 until 27 Nov* in the list, on its
