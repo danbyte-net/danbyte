@@ -43,8 +43,9 @@ the user needs write access to those devices.
     Most PRTG servers have one. Without step 2 the test fails. The server's own variable `DANBYTE_SSRF_ALLOWLIST` does
     the same.
 
-PRTG comes with a self-signed certificate. Give it one that the Danbyte server trusts, and leave
-**Verify TLS certificate** on.
+PRTG comes with a self-signed certificate. Leave **Verify TLS certificate** on, and give PRTG a certificate from a CA
+that the Danbyte server trusts. For your own CA, install its root on the server with `update-ca-certificates`, set
+`REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt` in `.env` and restart Danbyte.
 
 The API key is stored encrypted and never shown again. Leave the field empty to keep the saved key. If you change the
 URL to another host, the saved key is deleted and you must enter it again.

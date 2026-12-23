@@ -88,6 +88,8 @@ sites or roles:
 3. Check the preview and press **Save group layout**.
 4. In each policy that should use it, tick **Use the group layout**. A policy that names a group goes on using that one.
 
+Danbyte handles the groups like this:
+
 - A group with the right name in the right place is used, not made again. Danbyte never renames or deletes a group it
   didn't create.
 - When you rename a site or role, Danbyte proposes the new name for its group.

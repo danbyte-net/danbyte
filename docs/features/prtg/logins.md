@@ -3,9 +3,10 @@
 SNMP, WMI, SSH, VMware and Proxmox sensors need a login in PRTG. You can set it in PRTG yourself, or let Danbyte send
 it.
 
-!!! warning "Anyone who can read the device's settings in PRTG may get the login"
-    PRTG hides passwords, but its API v2 shows an SNMP community in clear text. Only send logins to a PRTG that you
-    trust with them, over HTTPS and with **Verify TLS certificate** on.
+!!! warning "PRTG shows an SNMP community in readable text"
+    Users of PRTG who may see the device's settings can read it there, through PRTG's API v2. Use a community that can
+    only read. Passwords are hidden, but only send logins to a PRTG you trust, over HTTPS and with **Verify TLS
+    certificate** on.
 
 ## Send what the device has in Danbyte {#credentials}
 
