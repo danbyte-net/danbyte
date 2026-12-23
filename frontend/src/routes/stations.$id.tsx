@@ -137,8 +137,8 @@ function Body({ station: s }: { station: Station }) {
       onTabChange={(v) => setTab(v)}
     >
       <DetailTab value="overview">
-        <div className="grid gap-6">
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid gap-6 max-md:grid-cols-[minmax(0,1fr)]">
+          <div className="grid gap-6 max-md:grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="min-w-0">
               {!s.controller && !s.controller_hidden && (
                 <p className="mb-3 text-sm text-muted-foreground">

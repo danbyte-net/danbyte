@@ -84,8 +84,13 @@ def clean(value) -> list[str]:
 
 
 def _glob(pattern: str) -> str:
-    return "".join(".*" if part == "*" else re.escape(part)
-                   for part in re.split(r"(\*)", pattern) if part)
+    """As a regular expression that never goes back over a star it has passed
+    (as ``fnmatch`` writes them), so ``*a*a*a*a*b`` is as quick as any."""
+    first, *rest = [re.escape(part) for part in re.split(r"\*+", pattern)]
+    if not rest:
+        return first
+    *middle, last = rest
+    return first + "".join(f"(?>.*?{part})" for part in middle) + ".*" + last
 
 
 class Matcher:

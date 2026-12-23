@@ -5,22 +5,17 @@ from contextlib import contextmanager
 from functools import cached_property
 from types import SimpleNamespace
 
-import regex
-
 from auth_api.people_scope import current as people_now
 from core.expressions import compile_q, leaves
 from core.tags import TAGS, tags_of
+from danbyte_checks import patterns
 
 from .models import CONNECTION_CHECKS, OBJECT_TYPES, ComplianceRule
 
 # Cap the string a regex rule is matched against. Compliance patterns are
-# tenant-admin authored and could contain catastrophic-backtracking constructs
-# (e.g. ``(a+)+$``); a huge field value would let that hang the RQ worker for
-# the whole run. A generous cap bounds the worst-case input size cheaply.
-# Follow-up: swap ``re`` for a linear-time engine (google-re2) to remove the
-# backtracking risk entirely, then this cap can go.
+# tenant-admin authored; each match has a deadline as well
+# (danbyte_checks.patterns).
 _REGEX_VALUE_CAP = 10_000
-_REGEX_TIMEOUT = 0.2  # seconds per match
 
 # object_type → (model, detail-route key for the SPA).
 _ROUTES = {
@@ -190,12 +185,9 @@ def _violates(rule: ComplianceRule, obj, tag_slugs, eol_cfg=None,
         if _empty(value):
             return False  # presence is a separate (required) check
         try:
-            # A user pattern under a deadline: a pathological one stops
-            # after the timeout instead of holding the request (#202).
-            return regex.search(
-                rule.pattern, str(value)[:_REGEX_VALUE_CAP], timeout=_REGEX_TIMEOUT
-            ) is None
-        except (regex.error, TimeoutError):
+            return patterns.compile(rule.pattern).search(
+                str(value)[:_REGEX_VALUE_CAP]) is None
+        except patterns.PatternError:
             return False
     return False
 

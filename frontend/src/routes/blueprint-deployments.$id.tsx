@@ -223,7 +223,7 @@ function Body({ d }: { d: BlueprintDeployment }) {
         onOpenChange={setUpgrading}
       />
       <DetailTab value="overview">
-        <div className="grid gap-4">
+        <div className="grid gap-4 max-md:grid-cols-[minmax(0,1fr)]">
           <KvCard
             title="Deployment"
             rows={[
@@ -352,7 +352,14 @@ function Body({ d }: { d: BlueprintDeployment }) {
                     },
                   ]
                 : []),
-              { label: "Change log", value: d.cause || dash },
+              {
+                label: "Change log",
+                value: d.cause ? (
+                  <span className="max-md:whitespace-normal">{d.cause}</span>
+                ) : (
+                  dash
+                ),
+              },
             ]}
           />
           {values.length > 0 && (

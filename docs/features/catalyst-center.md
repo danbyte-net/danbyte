@@ -52,7 +52,8 @@ too: Danbyte then sees only their devices.
 **Integrations → Catalyst Center → Add connection** asks for a name, the
 address, and the username and password. The address is a name or an IP, with a
 port if it is not 443. The password is stored encrypted and never shown again;
-when the address changes, Danbyte asks for it again.
+when the address changes or certificate checks are turned off, Danbyte asks for
+it again.
 
 **Test connection** signs in and tries each kind of data. The overview then
 shows the controller's release and what the account may read, with the

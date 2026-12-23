@@ -6,6 +6,7 @@ from rest_framework import serializers
 from api.models import DeviceRole, DeviceType, Site
 from api.serializers import TenantScopedModelSerializer, TenantScopedPrimaryKeyRelatedField
 from core.stored_secret import require_again
+from danbyte_checks import patterns
 
 from .models import (
     ZabbixAdoptionRule,
@@ -436,14 +437,8 @@ class ZabbixAdoptionRuleSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("A pattern is needed.")
         if value.startswith("regex:"):
-            import re
-
-            try:
-                re.compile(value[6:])
-            except re.error as exc:
-                raise serializers.ValidationError(
-                    f"Not a valid regular expression: {exc}"
-                ) from exc
+            if problem := patterns.check(value[6:], patterns.IGNORECASE):
+                raise serializers.ValidationError(problem)
         return value
 
     class Meta:

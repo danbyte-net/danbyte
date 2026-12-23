@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from auth_api.people_scope import PersonName
 from core.cadence import Cadence, CadenceError, Retention
-from core.stored_secret import MOVED
+from core.stored_secret import KEY_CHANGED, MOVED
 from monitoring.models import NotificationChannel
 
 from .models import COMPONENTS, Backup, BackupSchedule, BackupTarget, RestoreRun
@@ -76,6 +76,10 @@ class BackupTargetSerializer(serializers.ModelSerializer):
                 str(old.get(k) or "") != str(cleaned.get(k) or "") for k in ("host", "port")
             ):
                 raise serializers.ValidationError({"credentials": MOVED})
+            # The key that was confirmed is the check on who answers.
+            pinned = str(old.get("host_key_fingerprint") or "")
+            if pinned and pinned != str(cleaned.get("host_key_fingerprint") or ""):
+                raise serializers.ValidationError({"credentials": KEY_CHANGED})
         for k, v in (creds or {}).items():
             if v not in ("", None):
                 merged[k] = v

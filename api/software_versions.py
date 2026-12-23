@@ -37,9 +37,14 @@ the ``show version`` comments Oxidized puts on top).
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from django.core.exceptions import ValidationError
+
+from danbyte_checks import patterns
+
+log = logging.getLogger(__name__)
 
 #: How much of ``sysDescr`` a pattern reads.
 MAX_TEXT = 512
@@ -77,13 +82,13 @@ def _clean(raw: str) -> str:
     return raw.strip().rstrip(".-,;")[:MAX_VERSION]
 
 
-def compile_pattern(pattern: str) -> re.Pattern | None:
+def compile_pattern(pattern: str) -> patterns.Pattern | None:
     """The compiled platform pattern, or None when blank or broken."""
     if not pattern:
         return None
     try:
-        rx = re.compile(pattern)
-    except re.error:
+        rx = patterns.compile(pattern)
+    except patterns.PatternError:
         return None
     if "version" not in rx.groupindex and rx.groups != 1:
         return None
@@ -95,14 +100,23 @@ def validate_version_pattern(value: str) -> None:
     ``version``, or exactly one capture group."""
     if not value:
         return
-    try:
-        rx = re.compile(value)
-    except re.error as exc:
-        raise ValidationError(f"Not a valid regular expression: {exc}.") from None
+    if problem := patterns.check(value):
+        raise ValidationError(problem)
+    rx = patterns.compile(value)
     if "version" not in rx.groupindex and rx.groups != 1:
         raise ValidationError(
             "Needs one capture group, or a group named version."
         )
+
+
+def _found(rx: patterns.Pattern, text: str):
+    """The match, or None: a pattern that is too slow reads as one that finds
+    nothing, and the built-in ones are tried."""
+    try:
+        return rx.search(text)
+    except patterns.PatternError as exc:
+        log.warning("software version pattern %r: %s", rx.pattern, exc)
+        return None
 
 
 def extract(text: str | None, pattern: str = "") -> tuple[str, str] | None:
@@ -113,7 +127,7 @@ def extract(text: str | None, pattern: str = "") -> tuple[str, str] | None:
         return None
     rx = compile_pattern(pattern)
     if rx is not None:
-        m = rx.search(text)
+        m = _found(rx, text)
         if m:
             raw = m.group("version") if "version" in rx.groupindex else m.group(1)
             version = _clean(raw or "")
