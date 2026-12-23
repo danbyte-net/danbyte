@@ -263,8 +263,8 @@ has. *Found on* in the filters shows them alone. Their services can be accepted 
 the address itself; software needs a device or VM. The page of the address has a
 **Services** tab with both.
 
-**Add as device** and **Add as VM**, on the page of the address and on the finding,
-open the form with what is known: the name from DNS or a certificate, and the site
+**Add as**, on the page of the address and on the finding, adds a device or a virtual
+machine. The form starts with what is known: the name from DNS or a certificate, and the site
 of the address or its prefix. The new device or VM gets the address as its primary
 address.
 

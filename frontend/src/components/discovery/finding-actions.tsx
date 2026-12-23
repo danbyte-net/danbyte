@@ -244,7 +244,7 @@ export function FindingRowActions({
   if (!f.can_accept && !address) return null
   return (
     <span className="flex justify-end gap-0.5">
-      {address && !f.ignored && <AddHostMenu ipId={address} />}
+      {address && !f.ignored && <AddHostMenu ipId={address} icon />}
       {f.can_accept && !f.ignored && (
         <RowAction
           writes="POST /api/discovery/findings/accept/"
