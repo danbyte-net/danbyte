@@ -75,7 +75,7 @@ def claim_and_build_work(engine, now=None, limit: int = WORK_BATCH) -> list[dict
                 "state_id": str(s.id),
                 "kind": rc.kind,
                 "target": s.target_ip.ip_address,
-                "params": rc.params,
+                "params": rc.run_params,
                 "secret_params": rc.secret_params,
                 "timeout_ms": rc.timeout_ms,
             }
@@ -376,7 +376,7 @@ def build_fast_work(engine) -> list[dict]:
                 "state_id": str(s.id),
                 "kind": rc.kind,
                 "target": s.target_ip.ip_address,
-                "params": rc.params,
+                "params": rc.run_params,
                 "secret_params": rc.secret_params,
                 "timeout_ms": rc.timeout_ms,
                 "interval_ms": max(int(s.interval_ms or 1000), min_interval_ms(rc.kind)),

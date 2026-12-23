@@ -466,7 +466,8 @@ the request **issued**. Deleting a request also deletes its stored private key.
 `POST /api/monitoring/certificate-requests/` generates one;
 `…/{id}/csr/`, `…/{id}/private-key/`, and `…/{id}/import-issued/` are the CSR
 download, key re-fetch (change grant, for
-[a person who proves it's them](../access/prove-its-you.md)), and import actions. Without a secret store
+[a person who proves it's them](../access/prove-its-you.md) or an API token that
+may read stored secrets), and import actions. Without a secret store
 the create call is a clean 400 - the feature is fail-closed.
 
 On **Governance → Certificate requests**, tick rows - with the `change` or

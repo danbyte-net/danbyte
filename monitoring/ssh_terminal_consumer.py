@@ -148,7 +148,7 @@ class SshTerminalConsumer(TerminalSocket):
         secret), then start a shell. Raises on any failure."""
         typed, self._typed = self._typed, None
         self._conn = await terminal_login.open_ssh(
-            ctx["pick"], ctx["host"], accept=self._accept, typed=typed)
+            ctx["pick"], ctx["host"], accept=self._accept, typed=typed, proof=ctx["proof"])
         self._proc = await self._conn.create_process(
             term_type="xterm-256color", term_size=(cols, rows), encoding=None,
             window=WINDOW,
@@ -235,6 +235,8 @@ class SshTerminalConsumer(TerminalSocket):
 
         return {
             "pick": pick,
+            # Read when the page connects, which it does again after proving it.
+            "proof": terminal_login.proof_of(session, user.pk),
             "username": pick.username,
             "login": pick.label,
             "login_logged": pick.logged,

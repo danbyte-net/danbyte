@@ -4,7 +4,7 @@ import { toast } from "sonner"
 
 import { api } from "@/lib/api"
 import type { HostKeyAcceptResult, PendingHostKey } from "@/lib/api"
-import { apiErrorToast } from "@/lib/api-toast"
+import { proven, toastUnlessCancelled } from "@/lib/prove"
 import { Button } from "@/components/ui/button"
 import { InfoTip } from "@/components/ui/info-tip"
 import { DataTable } from "@/components/data-table"
@@ -43,10 +43,12 @@ export function HostKeysPanel({
   } = useUrlTableFilters(columns, rows)
   const accept = useMutation({
     mutationFn: () =>
-      api<HostKeyAcceptResult>("/api/discovery/host-keys/accept/", {
-        method: "POST",
-        body: JSON.stringify({ ids: acceptable.map((k) => k.id) }),
-      }),
+      proven(() =>
+        api<HostKeyAcceptResult>("/api/discovery/host-keys/accept/", {
+          method: "POST",
+          body: JSON.stringify({ ids: acceptable.map((k) => k.id) }),
+        })
+      ),
     onSuccess: (r) => {
       const n = r.accepted.length
       toast.success(`${n} ${n === 1 ? "key" : "keys"} accepted`)
@@ -56,7 +58,7 @@ export function HostKeysPanel({
       qc.invalidateQueries({ queryKey })
       qc.invalidateQueries({ queryKey: ["discovery"] })
     },
-    onError: (err) => apiErrorToast(err),
+    onError: toastUnlessCancelled,
   })
 
   if (q.isLoading) return <Loading />

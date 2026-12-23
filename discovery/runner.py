@@ -254,10 +254,11 @@ def _key_sites(user, tenant):
     return rbac.site_scope(user, tenant, "sshhostkey", "change")
 
 
-def _accept_first_use(run, tenant, host, key: dict, user) -> bool:
+def _accept_first_use(run, tenant, host, key: dict, user, address: str, port: int) -> bool:
     """Record ``key`` for ``host`` and mark it accepted, change-logged as
-    the person who started the run, with the run named as the cause. Only
-    while the host still has no accepted key."""
+    the person who started the run, with the run named as the cause: for the
+    address and port it was read at. Only while the host still has no accepted
+    key."""
     from audit import context as audit_context
     from monitoring.models import SSHHostKey
     from monitoring.ssh_host_keys import _host_kwargs, accept_observed, record_host_key
@@ -270,7 +271,7 @@ def _accept_first_use(run, tenant, host, key: dict, user) -> bool:
             row = record_host_key(tenant, host, key)
             if row is None:
                 return False
-            accept_observed(row)
+            accept_observed(row, address=address, ports=[port], by=user)
     finally:
         audit_context.clear_context()
     return True
@@ -483,9 +484,11 @@ def inventory_work(run, profile, *, user=None, now=None, outpost: bool = False):
     work = []
     for t in targets:
         if t.skip == "host_key_refused" and t.extra.get("no_key") and first_use \
+                and not t.extra.get("declared") \
                 and (key_sites is None or getattr(t.host, "site_id", None) in key_sites):
             t.skip, t.message = "", ""
             t.extra["first_use"] = True
+            t.extra["ssh_port"] = t.credential.port or 22
         if t.address and (t.skip == "no_credential" or t.extra.get("no_key")) and t.skip:
             # Every rule before these passed: read the key it presents (a
             # key exchange, no login) so a person can review and accept it.
@@ -525,7 +528,8 @@ def inventory_row(run, t, r, observed, *, user, counts: dict, changed_hosts: dic
         **{t.kind: t.host})
     if r is not None and t.extra.get("first_use") and r.host_key:
         try:
-            row.key_first_use = _accept_first_use(run, tenant, t.host, r.host_key, user)
+            row.key_first_use = _accept_first_use(
+                run, tenant, t.host, r.host_key, user, t.address, t.extra.get("ssh_port") or 22)
         except Exception:  # noqa: BLE001 - bookkeeping never fails the run
             log.exception("discovery: accepting a first-use key failed")
         if row.key_first_use:

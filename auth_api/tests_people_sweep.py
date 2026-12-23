@@ -146,6 +146,9 @@ class Factory:
             kw.update(source_kind="self", destination_kind="any")
         if model._meta.label_lower == "monitoring.slaagreement":
             kw["provided_for"] = "contact"
+        if model._meta.label_lower == "monitoring.sshhostkey":
+            kw.update(device=self.get(apps.get_model("api.Device")), public_key="AAAA",
+                      key_type="ssh-ed25519")
         if model._meta.label_lower == "prtg.prtgsensoroverride":
             kw["device"] = self.get(apps.get_model("api.Device"))
         if model._meta.app_label == "compliance":

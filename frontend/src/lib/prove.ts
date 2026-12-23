@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api"
+import { apiErrorToast } from "@/lib/api-toast"
 
 // Prove it's you (auth_api/prove.py): the server refuses to show a stored
 // secret until the person proved it in this browser session, less than five
@@ -17,6 +18,8 @@ function needsProof(err: unknown): boolean {
 }
 
 export interface ProofQuestion {
+  /** What to do instead, for who has nothing to prove it with. */
+  hint?: string
   done: () => void
   cancel: () => void
 }
@@ -29,12 +32,12 @@ export function setProofAsker(fn: ((q: ProofQuestion) => void) | null) {
   ask = fn
 }
 
-function askForProof(): Promise<void> {
+export function askForProof(hint?: string): Promise<void> {
   if (!ask) return Promise.reject(new Error("Reload the page and try again."))
   const show = ask
   // Two requests refused at once share one question.
   waiting ??= new Promise<void>((resolve, reject) =>
-    show({ done: resolve, cancel: () => reject(new ProofCancelled()) })
+    show({ hint, done: resolve, cancel: () => reject(new ProofCancelled()) })
   ).finally(() => {
     waiting = null
   })
@@ -49,4 +52,9 @@ export async function proven<T>(run: () => Promise<T>): Promise<T> {
   }
   await askForProof()
   return run()
+}
+
+/** For a mutation that may ask: closing the question is no error. */
+export function toastUnlessCancelled(err: unknown) {
+  if (!(err instanceof ProofCancelled)) apiErrorToast(err)
 }

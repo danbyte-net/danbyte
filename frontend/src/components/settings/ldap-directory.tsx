@@ -29,6 +29,7 @@ import {
 } from "@/components/forms"
 import { DataTable, SortHeader } from "@/components/data-table"
 import { QueryError } from "@/components/query-error"
+import { useLocksLogins } from "@/components/settings/locks-logins"
 import { SettingsCard } from "@/components/settings/settings-card"
 import { apiErrorToast } from "@/lib/api-toast"
 
@@ -115,6 +116,8 @@ export function LdapDirectory({
     },
   })
 
+  const locks = useLocksLogins(tenantMode ? "tenant" : "deployment")
+
   const test = useMutation({
     mutationFn: () => api<{ ok: boolean }>(endpoints.test, { method: "POST" }),
     onSuccess: () => toast.success("Connected and bound successfully"),
@@ -129,6 +132,7 @@ export function LdapDirectory({
 
   return (
     <div className="max-w-2xl space-y-4">
+      {locks.dialog}
       {/* The page title already says Directory and carries the scope switch,
           so each card names its group rather than the page. */}
       <SettingsCard
@@ -140,7 +144,10 @@ export function LdapDirectory({
         }
         footer={
           <>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            <Button
+              onClick={() => void locks.ask(form, () => save.mutate())}
+              disabled={save.isPending || locks.checking}
+            >
               {save.isPending && <Spinner className="size-4" />}
               Save connection
             </Button>

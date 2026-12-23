@@ -621,6 +621,8 @@ export function buildInventoryHostResultColumns(
         row.original.message ? (
           <span className="line-clamp-1 text-xs text-muted-foreground">
             {row.original.message}
+            {row.original.can_accept_key &&
+              ` ${row.original.can_accept_key} can accept it.`}
           </span>
         ) : (
           dash
@@ -729,6 +731,9 @@ export function credentialSourceLabel(source: string): string {
   return source
 }
 
+const hostKeyState = (k: PendingHostKey) =>
+  k.mismatch ? "mismatch" : k.accepted_for.length ? "moved" : "new"
+
 export function buildPendingHostKeyColumns(): ColumnDef<
   PendingHostKey,
   unknown
@@ -784,12 +789,16 @@ export function buildPendingHostKeyColumns(): ColumnDef<
     },
     {
       id: "state",
-      accessorFn: (k) => (k.mismatch ? "mismatch" : "new"),
+      accessorFn: hostKeyState,
       header: ({ column }) => <SortHeader column={column} label="State" />,
       cell: ({ row }) =>
         row.original.mismatch ? (
           <Badge variant="destructive" className="whitespace-nowrap">
             Differs from accepted key
+          </Badge>
+        ) : row.original.accepted_for.length ? (
+          <Badge variant="warning" className="whitespace-nowrap">
+            Accepted for {row.original.accepted_for.join(", ")}
           </Badge>
         ) : (
           <Badge variant="secondary">New</Badge>
@@ -799,9 +808,14 @@ export function buildPendingHostKeyColumns(): ColumnDef<
         facet: {
           kind: "enum",
           label: "State",
-          get: (k: PendingHostKey) => (k.mismatch ? "mismatch" : "new"),
+          get: hostKeyState,
           formatValue: (v) => ({
-            label: v === "mismatch" ? "Differs from accepted key" : "New",
+            label:
+              v === "mismatch"
+                ? "Differs from accepted key"
+                : v === "moved"
+                  ? "Accepted for another address"
+                  : "New",
           }),
         },
       },

@@ -333,6 +333,7 @@ def dispatch(run, profile, *, user=None, now=None) -> dict:
                 payload["port"] = t.extra.get("port") or 22
             else:
                 payload.update(logins=_login_refs(t), first_use=bool(t.extra.get("first_use")),
+                               ssh_port=t.extra.get("ssh_port"),
                                known_hosts=(t.known_hosts or b"").decode() or None)
             host_kw = {t.kind: t.host}
         else:
@@ -765,7 +766,8 @@ def _ingest_one(engine, item, r, plans, changed, reads=None) -> bool:
                        address=item.address, skip=p.get("skip") or "",
                        message=p.get("message") or "",
                        extra={"skipped": p.get("skipped") or [],
-                              "first_use": bool(p.get("first_use"))})
+                              "first_use": bool(p.get("first_use")),
+                              "ssh_port": p.get("ssh_port")})
             if bad:
                 t.skip, t.message, result, observed = "failed", bad, None, None
             ref = (p.get("logins") or [])[used] if used is not None else {}

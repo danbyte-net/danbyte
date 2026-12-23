@@ -37,7 +37,7 @@ from audit.models import ChangeAction, ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import DeploymentSettings, Organization, Tenant
 
-from . import terminal_login
+from . import host_key_trust, terminal_login
 from .models import ConnectProtocol, DeviceCredential, SSHHostKey, StoredSecret
 from .ssh_terminal_consumer import SshTerminalConsumer
 from .tests_ssh_fake import signed_in
@@ -153,11 +153,13 @@ class SshTerminalVmGateTests(TransactionTestCase):
 
         self.line = " ".join(line[:2])
         parsed = parse_public_key_line(self.line)
-        return SSHHostKey.objects.create(
+        row = SSHHostKey.objects.create(
             tenant=self.tenant, virtual_machine=vm or self.vm,
             key_type=parsed["key_type"], public_key=parsed["public_key"],
             fingerprint_sha256=parsed["fingerprint"], uploaded=True,
         )
+        host_key_trust.accept(row)
+        return row
 
     def _connect(self, *, user, vm_id=None, credential=None, query=None):
         """Drive the consumer and return (accepted, [frames])."""
@@ -308,6 +310,7 @@ class SshTerminalVmGateTests(TransactionTestCase):
             seen.update(kw)
             # The machine shows a key nobody trusts: nothing is read for it.
             client = kw["client_factory"]()
+            client.connection_made(mock.Mock())
             stranger = asyncssh.generate_private_key("ssh-ed25519").convert_to_public()
             seen["stranger"] = client.validate_host_public_key("", "", 22, stranger)
             seen["for_stranger"] = await client.password()
@@ -316,7 +319,9 @@ class SshTerminalVmGateTests(TransactionTestCase):
             seen["password"] = await kw["password"]()
             return _FakeConn()
 
-        with mock.patch.object(asyncssh, "connect", new=fake_connect):
+        # Without its guard (tests_ssh_line) no connection is used.
+        with mock.patch.object(asyncssh, "connect", new=fake_connect), \
+                mock.patch.object(terminal_login, "Line", return_value=mock.Mock(why="")):
             _, frames = self._connect(user=self._user("root", superuser=True))
 
         kinds = [json.loads(f)["t"] for f in frames]

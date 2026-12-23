@@ -18,6 +18,7 @@ import logging
 
 from django.utils import timezone
 
+from . import host_key_trust
 from .models import Alert, AlertSeverity, AlertStatus, SSHHostKey
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def _evaluate(row) -> None:
         )
 
 
-def upload_host_key(tenant, device, line, *, now=None):
+def upload_host_key(tenant, device, line, *, now=None, by=None):
     """Declare an expected host key for a device (or a VM) from a pasted
     OpenSSH line.
 
@@ -79,11 +80,13 @@ def upload_host_key(tenant, device, line, *, now=None):
             "last_seen": now,
         },
     )
+    again = not created and row.uploaded
     if not created and not row.uploaded:
         row.uploaded = True
         if parsed["comment"] and not row.comment:
             row.comment = parsed["comment"]
         row.save(update_fields=["uploaded", "comment"])
+    host_key_trust.accept(row, by=by, log=again)
     _evaluate(row)
     return row, created
 
@@ -279,11 +282,15 @@ def _device_target_ip_id(device):
 
 # ─── Accept ──────────────────────────────────────────────────────────────────
 
-def accept_observed(key: SSHHostKey) -> SSHHostKey:
-    """Declare an observed host key as expected (mark it ``uploaded``) and
-    re-evaluate so any mismatch for its (device, key_type) clears at once."""
-    if not key.uploaded:
+def accept_observed(key: SSHHostKey, *, address="", ports=None, by=None) -> SSHHostKey:
+    """Declare an observed host key as expected (mark it ``uploaded``), let it
+    count at ``address`` and ``ports`` (where the machine is reached now, on the
+    ports its logins use) and re-evaluate, so any mismatch for its (device,
+    key_type) clears at once."""
+    again = key.uploaded
+    if not again:
         key.uploaded = True
         key.save(update_fields=["uploaded"])
+    host_key_trust.accept(key, address=address, ports=ports, by=by, log=again)
     _evaluate(key)
     return key

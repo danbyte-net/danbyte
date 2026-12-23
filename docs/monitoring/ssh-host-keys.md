@@ -30,6 +30,27 @@ and the not-advised **Accept new host keys** on **Run now** are described
 there: [reviewing host keys](../features/discovery-credentials.md#reviewing-host-keys),
 [accept on first use](../features/discovery-credentials.md#accept-new-host-keys-on-first-use).
 
+## Accepted for an address {#accepted-for-an-address}
+
+An accepted key counts at the **address and port** it was accepted for: the
+machine's primary address (else a device's out-of-band one), on port 22 and the
+ports its SSH logins use, and where an SSH check signs in to it. A kept login goes
+nowhere else: not from the terminal, not from Discovery, not from a check. When
+the machine gets another address, the key is listed as **Not where it is now**
+until somebody accepts it again. Drift is still measured by the key alone.
+
+| To | Needs |
+|---|---|
+| Add the first key of a machine | *add* on SSH host keys |
+| Add a key beside a declared one, accept an observed one, or accept a key again for another address | *change* on SSH host keys |
+
+A person is asked to [prove it's them](../access/prove-its-you.md) when the
+machine has an SSH login of its own or the tenant shares any. An API token has to
+be allowed to read stored secrets, also to delete a key: whoever says which key
+is right decides where the logins go.
+
+The API answers `accepted_here` and `accepted_for`, the places.
+
 ## Recording an expected key
 
 `POST /api/monitoring/ssh-host-keys/` with a device and a pasted OpenSSH
@@ -58,6 +79,13 @@ device.
 
 ## Observation and drift
 
+An SSH check with a password or key signs in only where the key is accepted.
+Elsewhere it sends nothing, is **degraded**, and says why; the key it saw is
+listed here to be accepted. A check without credentials needs no accepted key.
+An Outpost has to run 0.22 to compare the key itself; an older one gets no
+password for an address nobody accepted, but signs in to whatever answers at an
+accepted one.
+
 The SSH check captures the host key the device presents and records it as an
 `observed` key. When a device presents a key that no **uploaded** (expected) key
 of the same type matches, `ssh_host_key_mismatch` fires through the normal alert
@@ -73,5 +101,6 @@ Filters on the list: `?device=<id>`, `?origin=observed|uploaded|both`,
 
 A device's **Certificates & keys** tab has an **SSH host keys** section: the
 expected and observed keys with their type, fingerprint and origin, a drift
-banner when they disagree, an **Add host key** paste dialog, and an **Accept**
-action on an observed key to adopt it as expected.
+banner when they disagree, the addresses each was accepted for, an **Add host
+key** paste dialog, and an **Accept** action on an observed key, or on one that
+isn't accepted where the machine is now.

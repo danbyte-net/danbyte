@@ -56,6 +56,7 @@ function key(over: Partial<PendingHostKey>): PendingHostKey {
     device: { id: "d1", name: "web1" },
     virtual_machine: null,
     address: "10.0.0.1",
+    accepted_for: [],
     key_type: "ssh-ed25519",
     fingerprint: "SHA256:abc",
     first_seen: "2026-11-10T00:00:00Z",

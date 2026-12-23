@@ -19,7 +19,7 @@ from audit.models import ChangeLogEntry
 from auth_api.models import ObjectPermission, UserProfile
 from core.models import DeploymentSettings, Organization, Tenant
 
-from . import ssh_sessions
+from . import host_key_trust, ssh_sessions
 from .models import DeviceCredential, SSHHostKey, StoredSecret
 from .ssh_sessions import registry
 from .tests_ssh_fake import PASSWORD, FakeHost, signed_in
@@ -103,6 +103,14 @@ class _Sessions(TransactionTestCase):
         self.configure(secrets_provider="local", ssh_terminal_enabled=True)
         self.ann = self.person("ann")
         self.key = signed_in(self.ann, self.tenant)
+        # The application read its origins when something first imported it,
+        # which may have been another test, before this class's settings.
+        from danbyte.asgi import application
+
+        origins = mock.patch.object(
+            application.application_mapping["websocket"], "allowed_origins", ["danbyte.test"])
+        origins.start()
+        self.addCleanup(origins.stop)
         registry.__init__()
         self.addCleanup(registry.__init__)
         for name, value in (("RECHECK_SECONDS", 0.2), ("TICK_SECONDS", 0.05)):
@@ -152,9 +160,9 @@ class _Sessions(TransactionTestCase):
         self.cred.port = host.port
         self.cred.save(update_fields=["port"])
         SSHHostKey.objects.filter(device=self.device).delete()
-        SSHHostKey.objects.create(
+        host_key_trust.accept(SSHHostKey.objects.create(
             tenant=self.tenant, device=self.device, key_type=host.key_type,
-            public_key=host.key, fingerprint_sha256=host.fingerprint, uploaded=True)
+            public_key=host.key, fingerprint_sha256=host.fingerprint, uploaded=True))
         connection.close()
 
     def page(self, cookie=None, **kwargs):

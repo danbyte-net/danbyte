@@ -210,13 +210,14 @@ def _gen_code() -> str:
 TOTP_WINDOW = 1
 
 
-def _totp_consume(profile: UserProfile, secret: str, code: str) -> bool:
+def _totp_consume(profile: UserProfile, secret: str, code: str, *, first=False) -> bool:
     """Check ``code`` against ``secret`` and burn its time step.
 
     A code is accepted once: a step at or before the last accepted one is
     refused, so a code seen over a shoulder or kept in a log can't be replayed
     inside its window (#320). The profile row is locked for the check so two
-    concurrent attempts with the same code can't both pass.
+    concurrent attempts with the same code can't both pass. ``first``: a new
+    secret, which the step the old one was last used in says nothing about.
     """
     import pyotp
     from pyotp.utils import strings_equal
@@ -228,7 +229,7 @@ def _totp_consume(profile: UserProfile, secret: str, code: str) -> bool:
     base = totp.timecode(now)
     with transaction.atomic():
         row = UserProfile.objects.select_for_update().get(pk=profile.pk)
-        last = row.totp_last_used_step
+        last = None if first else row.totp_last_used_step
         for offset in range(-TOTP_WINDOW, TOTP_WINDOW + 1):
             step = base + offset
             if last is not None and step <= last:
@@ -638,9 +639,12 @@ def set_password_api(request):
 # ─── TOTP enrolment (preferences page, or a pending login that requires it) ──
 @require_POST
 def totp_setup_api(request):
-    user, _ = _enrolling_user(request)
+    user, pending_login = _enrolling_user(request)
     if user is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
+    # Not in a sign-in that requires one: the password was typed just now.
+    if pending_login is None and (no := prove.refusal(request, user)):
+        return no
     import pyotp
 
     from core.models import DeploymentSettings
@@ -663,6 +667,8 @@ def totp_confirm_api(request):
     user, pending_login = _enrolling_user(request)
     if user is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
+    if pending_login is None and (no := prove.refusal(request, user)):
+        return no
     data = _json(request) or {}
     code = (data.get("code") or "").strip()
     profile = _profile(user)
@@ -676,7 +682,7 @@ def totp_confirm_api(request):
         )
     # The confirming code is consumed too, so it can't be replayed at the
     # sign-in that follows.
-    if not _totp_consume(profile, pending, code):
+    if not _totp_consume(profile, pending, code, first=True):
         if pending_login is not None:
             # Same guess cap as the verify step: the pending login is burnt
             # when it's reached.
@@ -704,22 +710,20 @@ def totp_confirm_api(request):
         backend = pending_login.get("backend") or "django.contrib.auth.backends.ModelBackend"
         request.session.pop(SESSION_KEY, None)
         auth_login(request, user, backend=backend)
-        prove.signed_in_with_totp(request, user)
+    # A signed-in person proved who they are before enrolling it.
+    prove.signed_in_with_totp(request, user)
     return JsonResponse({"ok": True})
 
 
 @require_POST
 def totp_disable_api(request):
-    """Remove the authenticator. Needs the account password or a current code
-    - holding a signed-in session is not enough (#320) - and never removes
-    the only second factor of an account that requires one."""
+    """Remove the authenticator. Needs a fresh proof that it's them - holding a
+    signed-in session is not enough (#320) - and never removes the only second
+    factor of an account that requires one."""
     if not request.user.is_authenticated:
         return JsonResponse({"detail": "Authentication required."}, status=401)
     user = request.user
     profile = _profile(user)
-    data = _json(request) or {}
-    password = data.get("password") or ""
-    code = (data.get("code") or "").strip()
 
     if (
         profile.require_mfa
@@ -732,21 +736,8 @@ def totp_disable_api(request):
                        "address first, or ask an administrator."},
             status=400,
         )
-    if not _reserve_mfa_attempt(user):
-        return JsonResponse(
-            {"detail": "Too many incorrect attempts - try again later."}, status=429
-        )
-
-    ok = bool(code) and _totp_consume(profile, (profile.secrets or {}).get("totp"), code)
-    if not ok and password:
-        who = authenticate(request, username=user.get_username(), password=password)
-        ok = who is not None and who.pk == user.pk
-    if not ok:
-        return JsonResponse(
-            {"detail": "Enter your password or a current authenticator code."},
-            status=400,
-        )
-    _clear_mfa_failures(user)
+    if no := prove.refusal(request, user):
+        return no
 
     sec = dict(profile.secrets or {})
     sec.pop("totp", None)

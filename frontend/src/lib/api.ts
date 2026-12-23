@@ -676,12 +676,8 @@ export const auth = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
-  /** Removing the authenticator needs the password or a current code. */
-  totpDisable: (body: { password?: string; code?: string }) =>
-    api<{ ok: boolean }>("/api/auth/mfa/totp/disable/", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  totpDisable: () =>
+    api<{ ok: boolean }>("/api/auth/mfa/totp/disable/", { method: "POST" }),
 }
 
 // ─── RBAC admin (users / groups / object permissions) ───────────────────────
@@ -11179,6 +11175,9 @@ export interface SSHHostKey {
   origin: SSHKeyOrigin
   observed: boolean
   uploaded: boolean
+  /** Accepted for the address and ports the machine is reached at now. */
+  accepted_here: boolean
+  accepted_for: string[]
   first_seen: string | null
   last_seen: string | null
   created_at: string
@@ -12586,6 +12585,7 @@ export interface DeploymentSettings {
   personal_logins: "on" | "keys" | "off"
   personal_login_max_age_days: number | null
   personal_login_show_own: boolean
+  personal_login_ask: boolean
   ssh_terminal_per_person: number
   ssh_terminal_total: number
   ssh_terminal_idle_minutes: number
@@ -22203,6 +22203,8 @@ export interface InventoryHostResult {
   /** The host's key was accepted on first use by this run. */
   key_first_use: boolean
   message: string
+  /** Who can accept its host key, when that is why no login was sent. */
+  can_accept_key?: string
   packages: number
   added: number
   removed: number
@@ -22371,6 +22373,8 @@ export interface PendingHostKey {
   fingerprint: string
   first_seen: string | null
   last_seen: string | null
+  /** For a key accepted elsewhere: the addresses it was accepted for. */
+  accepted_for: string[]
   /** The host has an accepted key of this type and this one differs. */
   mismatch: boolean
   can_accept: boolean

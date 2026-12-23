@@ -11,6 +11,7 @@ from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 
 from auth_api.models import UserProfile
+from auth_api.proof_testing import proved
 from auth_api.login_api import (
     LOGIN_MAX_FAILURES,
     MAX_MFA_ATTEMPTS,
@@ -19,6 +20,15 @@ from auth_api.login_api import (
 
 def _post(client, url, **body):
     return client.post(url, data=json.dumps(body), content_type="application/json")
+
+
+def with_code(client, user):
+    """As if ``client`` had signed in with the authenticator."""
+    from . import prove
+
+    session = client.session
+    session[prove.TOTP_KEY] = prove._totp_print(user, user.profile.secrets["totp"])
+    session.save()
 
 
 class LoginFlowTests(TestCase):
@@ -67,6 +77,7 @@ class LoginFlowTests(TestCase):
     def test_totp_setup_confirm_and_login(self):
         # enrol (signed in)
         _post(self.c, "/api/auth/login/", username="alice", password="pw12345!")
+        proved(self.c)
         setup = _post(self.c, "/api/auth/mfa/totp/setup/").json()
         secret = setup["secret"]
         self.assertIn("otpauth://", setup["otpauth_uri"])
@@ -100,6 +111,7 @@ class LoginFlowTests(TestCase):
         # Enrolled under Preferences, no admin requirement: the password alone
         # must not sign in any more.
         _post(self.c, "/api/auth/login/", username="alice", password="pw12345!")
+        proved(self.c)
         secret = _post(self.c, "/api/auth/mfa/totp/setup/").json()["secret"]
         conf = _post(self.c, "/api/auth/mfa/totp/confirm/", code=pyotp.TOTP(secret).now())
         self.assertEqual(conf.status_code, 200)
@@ -127,9 +139,10 @@ class LoginFlowTests(TestCase):
 
     def test_removing_self_enrolled_authenticator_restores_password_login(self):
         _post(self.c, "/api/auth/login/", username="alice", password="pw12345!")
+        proved(self.c)
         secret = _post(self.c, "/api/auth/mfa/totp/setup/").json()["secret"]
         _post(self.c, "/api/auth/mfa/totp/confirm/", code=pyotp.TOTP(secret).now())
-        off = _post(self.c, "/api/auth/mfa/totp/disable/", password="pw12345!")
+        off = _post(self.c, "/api/auth/mfa/totp/disable/")
         self.assertEqual(off.status_code, 200)
         _post(self.c, "/api/auth/logout/")
         r = _post(self.c, "/api/auth/login/", username="alice", password="pw12345!")
@@ -278,34 +291,66 @@ class TotpHardeningTests(TestCase):
         c.force_login(self.user)
         return c
 
-    def test_disable_needs_password_or_code(self):
+    def _proved(self):
         c = self._signed_in()
-        for body in ({}, {"password": "wrong"}, {"code": "000000"}):
+        proved(c)
+        return c
+
+    def test_disable_needs_a_fresh_proof(self):
+        c = self._signed_in()
+        for body in ({}, {"password": "pw12345!"}, {"code": self.totp.now()}):
             r = _post(c, "/api/auth/mfa/totp/disable/", **body)
-            self.assertEqual(r.status_code, 400, (body, r.content))
+            self.assertEqual((r.status_code, r.json()["code"]), (403, "proof_required"), body)
             self.profile.refresh_from_db()
             self.assertTrue(self.profile.mfa_totp_confirmed)
             self.assertEqual(self.profile.secrets.get("totp"), self.secret)
 
-    def test_disable_with_password(self):
+    def test_disable_after_proving_it(self):
         c = self._signed_in()
-        r = _post(c, "/api/auth/mfa/totp/disable/", password="pw12345!")
+        self.assertEqual(_post(c, "/api/auth/prove/", password="pw12345!").status_code, 200)
+        r = _post(c, "/api/auth/mfa/totp/disable/")
         self.assertEqual(r.status_code, 200, r.content)
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.mfa_totp_confirmed)
         self.assertNotIn("totp", self.profile.secrets)
 
-    def test_disable_with_current_code(self):
-        c = self._signed_in()
-        r = _post(c, "/api/auth/mfa/totp/disable/", code=self.totp.now())
-        self.assertEqual(r.status_code, 200, r.content)
+    def test_who_lost_theirs_starts_again_after_a_reset(self):
+        """``danbyte-admin users clear-mfa``: the password is enough again."""
+        self.user.email = ""
+        self.user.save()
+        from contextlib import redirect_stdout
+        from importlib.machinery import SourceFileLoader
+        from io import StringIO
+
+        from django.conf import settings
+
+        tool = SourceFileLoader(
+            "danbyte_admin_tool", str(settings.BASE_DIR / "scripts/danbyte-admin")).load_module()
+        with redirect_stdout(StringIO()):
+            exec(tool.CLEAR_MFA % {"name": "carol"}, {})  # noqa: S102 - what the command runs
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.mfa_totp_confirmed)
+        r = _post(self.c, "/api/auth/login/", username="carol", password="pw12345!")
+        self.assertEqual(r.json(), {"ok": True})
+        # And adds a new one under Preferences, or where the administrator
+        # requires two steps again, before the next sign-in is done.
+        self.assertEqual(_post(self.c, "/api/auth/mfa/totp/setup/").status_code, 403)
+        self.assertEqual(
+            _post(self.c, "/api/auth/prove/", password="pw12345!").status_code, 200)
+        self.assertEqual(_post(self.c, "/api/auth/mfa/totp/setup/").status_code, 200)
+        UserProfile.objects.filter(pk=self.profile.pk).update(require_mfa=True)
+        c = Client()
+        r = _post(c, "/api/auth/login/", username="carol", password="pw12345!")
+        self.assertTrue(r.json()["enrol_required"])
+        secret = _post(c, "/api/auth/mfa/totp/setup/").json()["secret"]
+        r = _post(c, "/api/auth/mfa/totp/confirm/", code=pyotp.TOTP(secret).now())
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(self._authed(c))
 
     def test_disable_refused_when_it_is_the_last_required_factor(self):
         self.user.email = ""
         self.user.save()
-        c = self._signed_in()
+        c = self._proved()
         r = _post(c, "/api/auth/mfa/totp/disable/", password="pw12345!")
         self.assertEqual(r.status_code, 400, r.content)
         self.assertIn("required", r.json()["detail"])
@@ -320,7 +365,7 @@ class TotpHardeningTests(TestCase):
     def test_disable_refused_when_email_codes_are_off(self):
         self.profile.mfa_email = False
         self.profile.save()
-        c = self._signed_in()
+        c = self._proved()
         r = _post(c, "/api/auth/mfa/totp/disable/", password="pw12345!")
         self.assertEqual(r.status_code, 400, r.content)
 
@@ -346,7 +391,7 @@ class TotpHardeningTests(TestCase):
         self.profile.mfa_totp_confirmed = False
         self.profile.secrets = {}
         self.profile.save()
-        c = self._signed_in()
+        c = self._proved()
         secret = _post(c, "/api/auth/mfa/totp/setup/").json()["secret"]
         code = pyotp.TOTP(secret).now()
         self.assertEqual(_post(c, "/api/auth/mfa/totp/confirm/", code=code).status_code, 200)
@@ -356,14 +401,6 @@ class TotpHardeningTests(TestCase):
         r = self._login_totp(code)
         self.assertEqual(r.status_code, 400, r.content)
         self.assertFalse(self._authed())
-
-    def test_disable_code_cannot_be_replayed(self):
-        code = self.totp.now()
-        self.assertEqual(self._login_totp(code).status_code, 200)
-        r = _post(self.c, "/api/auth/mfa/totp/disable/", code=code)
-        self.assertEqual(r.status_code, 400, r.content)
-        self.profile.refresh_from_db()
-        self.assertTrue(self.profile.mfa_totp_confirmed)
 
 
 @override_settings(
@@ -524,9 +561,9 @@ class BruteForceGuardTests(TestCase):
         self.assertEqual(again.status_code, 429)
 
     def test_totp_disable_shares_the_account_lockout(self):
-        """Guesses at the disable endpoint count against the same per-account
-        cap as the login step, so it can't be used to brute-force the code or
-        the password from a stolen session (#320)."""
+        """Guesses at the proof removing it takes count against the same
+        per-account cap as the login step, so a stolen session can't be used to
+        brute-force the code (#320)."""
         from auth_api.login_api import MFA_MAX_ACCOUNT_FAILURES
 
         self.profile.mfa_totp_confirmed = True
@@ -534,10 +571,11 @@ class BruteForceGuardTests(TestCase):
         self.profile.save()
         c = Client()
         c.force_login(self.user)
+        with_code(c, self.user)
         for _ in range(MFA_MAX_ACCOUNT_FAILURES):
-            r = _post(c, "/api/auth/mfa/totp/disable/", code="000000")
+            r = _post(c, "/api/auth/prove/", code="000000")
             self.assertEqual(r.status_code, 400)
-        r = _post(c, "/api/auth/mfa/totp/disable/", password="pw12345!")
+        r = _post(c, "/api/auth/prove/", code="000000")
         self.assertEqual(r.status_code, 429)
         self.profile.refresh_from_db()
         self.assertTrue(self.profile.mfa_totp_confirmed)
@@ -643,9 +681,10 @@ class OverlappingAttemptTests(TestCase):
         self.profile.save()
         c = Client()
         c.force_login(self.user)
+        with_code(c, self.user)
 
         def attempt():
-            return _post(c, "/api/auth/mfa/totp/disable/", code="000000")
+            return _post(c, "/api/auth/prove/", code="000000")
 
         checked, statuses = self._overlap("_totp_consume", attempt, 25)
         self.assertEqual(checked, MFA_MAX_ACCOUNT_FAILURES)

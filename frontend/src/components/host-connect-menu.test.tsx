@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Device, VirtualMachine } from "@/lib/api"
 import { deviceConnectHost, vmConnectHost } from "@/lib/connect-host"
+import { setProofAsker } from "@/lib/prove"
+import type { ProofQuestion } from "@/lib/prove"
 import { HostConnectMenu } from "./host-connect-menu"
 import { HostTerminalDialog } from "./host-terminal-dialog"
 
@@ -294,7 +296,31 @@ describe("HostTerminalDialog on a VM", () => {
       fireEvent.click(screen.getByRole("button", { name: "Trust and connect" }))
       await waitFor(() => expect(sockets).toHaveLength(2))
       expect(sockets[1].url).toContain("accept=SHA256%3Aa%2Bb%2Fc")
+
+      // It asks who is there once, then goes on with the same answer.
+      const refuse = (n: number) =>
+        sockets[n].onmessage?.({
+          data: JSON.stringify({
+            t: "error",
+            m: "Prove it's you to use this login.",
+            code: "proof_required",
+          }),
+        })
+      const asked: ProofQuestion[] = []
+      setProofAsker((q) => asked.push(q))
+      refuse(1)
+      await waitFor(() => expect(asked).toHaveLength(1))
+      expect(asked[0].hint).toBe("You can type a login instead.")
+      asked[0].done()
+      await waitFor(() => expect(sockets).toHaveLength(3))
+      expect(sockets[2].url).toBe(sockets[1].url)
+      refuse(2)
+      expect(
+        await screen.findByText("Prove it's you to use this login.")
+      ).toBeTruthy()
+      expect(asked).toHaveLength(1)
     } finally {
+      setProofAsker(null)
       vi.unstubAllGlobals()
     }
   })

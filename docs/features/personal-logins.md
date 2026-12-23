@@ -41,9 +41,12 @@ The first time a login goes to a machine you are
 
 It is locked when somebody else changes how you sign in: a new password set by
 an administrator or through a reset link, another user name, another directory or
-identity provider. Pointing the directory or provider at another server locks the
-logins of everybody who signs in through it. Whoever did that could sign in as you. Type the password or
-key again to unlock it. Changing your own password locks nothing.
+identity provider. Whoever did that could sign in as you. Pointing the directory
+or provider at another server locks the logins of everybody who signs in through
+it, and so does turning off StartTLS or the certificate check. Making it stricter
+locks nothing. Before such a change is saved, the page says how many people it
+locks. Type the password or key again to unlock it. Changing your own password
+locks nothing.
 
 When your account is deactivated, your logins stop working at once and an open
 terminal closes. When it is deleted, they are deleted too.
@@ -56,6 +59,7 @@ terminal closes. When it is deleted, they are deleted too.
 |---|---|
 | **People may keep** | Passwords and SSH keys, SSH keys only, or off |
 | **Longest age in days** | An older one has to be typed again before it is used |
+| **Ask who it is before one is used** | On by default: using one asks its owner to [prove it's them](../access/prove-its-you.md), once every 12 hours in a browser session. Agreeing to a new machine always asks |
 | **People may show their own** | Off by default: a saved password can only be replaced. On: its owner can read it after proving it's them |
 
 People can keep logins once a

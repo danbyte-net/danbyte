@@ -369,6 +369,8 @@ def connect_options(*, username: str, password: str | None = None,
         "known_hosts": pinned,
         "agent_path": None,
         "config": None,
+        # Off: a little can unpack to a lot in the worker's memory.
+        "compression_algs": None,
         "gss_auth": False,
         "host_based_auth": False,
         "kbdint_auth": False,

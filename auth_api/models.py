@@ -663,6 +663,8 @@ class SamlLoginState(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
         related_name="+")
     proof_at = models.DateTimeField(null=True, blank=True)
+    # Hash of the ticket the answering browser got; the one that asked hands it in.
+    proof_ticket = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     class Meta:
         indexes = [models.Index(fields=["created_at"])]
