@@ -829,7 +829,7 @@ server offers the file upload only.
 
 Also from 0.20, `script-src` in the nginx CSP gains `'wasm-unsafe-eval'`,
 which lets WebAssembly compile and allows no `eval`: a [3D
-model](../dcim/device-catalog.md#3d-models) packed with `gltfpack -c` is
+model](../dcim/device-catalog/3d.md#3d-models) packed with `gltfpack -c` is
 decoded by WebAssembly, as are **Simplify** and STEP or IGES uploads
 ([Hardening →
 Content-Security-Policy](hardening.md#content-security-policy)). The step

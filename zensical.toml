@@ -71,7 +71,14 @@ nav = [
       { "Inventory" = "dcim/stock.md" },
     ] },
     { "Catalog" = [
-      { "Device types & roles" = "dcim/device-catalog.md" },
+      { "Device types & roles" = [
+        "dcim/device-catalog.md",
+        { "Import and share" = "dcim/device-catalog/import.md" },
+        { "Ports and parts of a type" = "dcim/device-catalog/components.md" },
+        { "Modules" = "dcim/device-catalog/modules.md" },
+        { "Photos and panels" = "dcim/device-catalog/panel.md" },
+        { "3D models" = "dcim/device-catalog/3d.md" },
+      ] },
       { "Pluggables" = "dcim/pluggables.md" },
       { "Device library" = "dcim/model-packs.md" },
     ] },
@@ -235,6 +242,7 @@ nav = [
       { "Floor plans" = "reference/api/floor-plans.md" },
       { "Monitoring" = "reference/api/monitoring.md" },
       { "Topology" = "reference/api/topology.md" },
+      { "Device catalog" = "reference/api/device-catalog.md" },
     ] },
     { "Settings in Danbyte" = "reference/app-settings.md" },
     { "Settings on the server" = "reference/settings.md" },
@@ -257,6 +265,7 @@ nav = [
       { "Tenants and VRFs" = "architecture/tenant-vrf.md" },
       { "Tenant settings" = "architecture/tenant-settings.md" },
       { "Topology" = "architecture/topology.md" },
+      { "Device catalog" = "architecture/device-catalog.md" },
     ] },
     { "Data model" = [
       { "Data model" = "architecture/data-model.md" },

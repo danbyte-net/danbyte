@@ -64,7 +64,7 @@ Installed modules show in their bays. Click one to see it, or right-click to cha
 
 To give the device a model of its own, press **Upload** on the **3D model** card. It takes GLB, glTF, STEP, IGES, STL and OBJ.
 **Remove** goes back to the type's. **Map ports** places the ports on the model. All three need *change* on the device. See
-[3D models](device-catalog.md#3d-models).
+[3D models](device-catalog/3d.md#3d-models).
 
 ## Find the device in the hall {#locate}
 

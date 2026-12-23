@@ -53,8 +53,11 @@ A card has the color of the device's role. A small badge in its corner says when
 | One line that splits | A breakout cable |
 | Long dashes, `via panel-a` | Cables through one or more patch panels |
 | Long dashes with a circuit ID | A [circuit between two sites](topology/layers.md#circuits-between-sites) |
-| Short dashes | A neighbour that SNMP found, with no cable in Danbyte. Click it to add the cable |
+| Short dashes | A neighbour that SNMP found, with no cable in Danbyte |
 | Dotted | A BGP session |
+
+To make a cable of a line with short dashes, click it, pick the **Cable type** and press **Create cable**. It needs *add* on cables. Between two
+devices with several such links, pick the **Port pair** first.
 
 Point at a line to see its cable, speed and ends. Click a card to fade everything it isn't cabled to, and double-click it
 to open the device.

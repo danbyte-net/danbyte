@@ -774,7 +774,7 @@ refresh: SNMP cannot read one port's MACs without walking the whole table.
 Servers expose their hardware over their BMC's **Redfish** API - the DMTF
 management standard that iDRAC (Dell), iLO (HPE), XClarity (Lenovo),
 Supermicro and Cisco UCS controllers all speak. Danbyte can poll it and keep
-the device's **[inventory items](../dcim/device-catalog.md#inventory-items)**
+the device's **[inventory items](../dcim/device-catalog/components.md#inventory-items)**
 in sync - disks, CPUs, DIMMs, PSUs and fans, with real serials and live
 health.
 
@@ -925,7 +925,7 @@ On a device's **SNMP tab → SNMP sensors** card (or the device type's
   component, e.g. per drive); a **scalar** reads one value.
 - **Measures** - which hardware kind these readings describe (disk, PSU…).
 - **Name of each part** - how each reading names/matches its
-  [inventory item](../dcim/device-catalog.md#inventory-items): `{index}` is
+  [inventory item](../dcim/device-catalog/components.md#inventory-items): `{index}` is
   the walk row, `{kind}` the kind (e.g. `Disk {index}` → `Disk 1`, `Disk 2`).
 - **Status for each value** - map each raw SNMP value to a status slug, e.g.
   `3 → active`, `4 → failed`. Unmapped values leave the item untouched.
@@ -996,7 +996,7 @@ that lands on the names you already have.
 
 ### Empty bays {#absent-bays}
 
-A device type's [inventory templates](../dcim/device-catalog.md#component-templates)
+A device type's [inventory templates](../dcim/device-catalog/components.md)
 stamp every bay a chassis *has* - 16 disk bays on a 16-bay server - while the
 agent only reports the bays that are *populated*. Without help, the nine empty
 bays on a 7-disk machine keep claiming to hold healthy hardware, on the

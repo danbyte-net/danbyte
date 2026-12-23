@@ -430,7 +430,7 @@ the `ALLOWED_HOSTS` you set. The Docker stack sets it to `http://backend:8000`.
 ## Device 3D models (`DEVICE_MODEL_MAX_BYTES`)
 
 `DEVICE_MODEL_MAX_BYTES` is the largest
-[3D model](../dcim/device-catalog.md#3d-models) a device type or device
+[3D model](../dcim/device-catalog/3d.md#3d-models) a device type or device
 takes, in bytes. The default is `26214400` (25 MB); a larger upload is
 refused with the limit in the message. Keep it under the web server's
 `client_max_body_size` (512 MB in the shipped nginx templates).

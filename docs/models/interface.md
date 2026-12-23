@@ -19,7 +19,7 @@ its device.
 
 ### Module
 
-Read-only. The installed [module](../dcim/device-catalog.md#module-types)
+Read-only. The installed [module](../dcim/device-catalog/modules.md)
 that created this interface (`module_id`), or empty for the device's own
 ports. Removing the module removes the interfaces it owns.
 

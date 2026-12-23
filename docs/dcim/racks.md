@@ -728,7 +728,7 @@ searchable list of the rack's devices. Three
 | Mode | Shows |
 |---|---|
 | **Names** | Clean labeled blocks (position, name, height). |
-| **Images** | The device type's [rack-face image](device-catalog.md#rack-face-images) stretched across the block, name overlaid. Gear without ears and with a recorded width or height is drawn at its size instead, centred on its lowest unit ([rack mounting](device-catalog.md#rack-mounting)). |
+| **Images** | The device type's [rack-face image](device-catalog/panel.md#rack-face-images) stretched across the block, name overlaid. Gear without ears and with a recorded width or height is drawn at its size instead, centred on its lowest unit ([rack mounting](device-catalog.md#rack-mounting)). |
 | **Render** | The type's **faceplate drawn as hardware** (the same mm-true port rendering as the device page), whole rack at true proportions. |
 
 **Display ▾**, after the modes, holds the drawing's ticks: **Text** (Images
@@ -810,7 +810,7 @@ one request while the Overview is open (the
 [port state](#api-port-state-and-3d-geometry) below):
 
 - **Render** draws each device as its device page's Panel does. A type with
-  [photo ports](device-catalog.md#photo-ports) shows its photo with the
+  [photo ports](device-catalog/panel.md#photo-ports) shows its photo with the
   ports marked on it; any other draws its faceplate as hardware - its type's
   saved layout with the installed modules composed in, or the automatic one.
   **Images** marks the ports on the photo the same way; a type without photo

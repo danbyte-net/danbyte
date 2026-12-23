@@ -34,7 +34,7 @@ marked *(from type)* when it is not the device's own. The device's own field
 is a [built-in field](../dcim/devices.md#built-in-fields), hidden until an
 administrator turns on **Cooling method** under [**Settings → Devices & maps → Devices → Device fields**](../reference/app-settings.md#devices-fields).
 
-A [module type](../dcim/device-catalog.md#module-types) records its own
+A [module type](../dcim/device-catalog/modules.md) records its own
 cooling method as well, on its form and page. It does not change its host
 device's method, but the rack that cools the host must take it (see
 [Blades and modules](#blades-and-modules)).
@@ -195,7 +195,7 @@ A value outside the lists, or a figure that is no whole number, is a 400.
 Watts are whole numbers. `GET /api/dcim/choices/` serves the two lists as
 `cooling_method` and `cooling_capability`, each option a `value` and a
 `label`. The fields travel with a device-type
-[bundle](../dcim/device-catalog.md#bundles) and through the
+[bundle](../dcim/device-catalog/import.md#bundles) and through the
 [spreadsheet import and export](import-export.md); a rack-type file takes
 `cooling_capability` and `cooling_capacity_w` keys (see
 [Rack types](../dcim/racks.md#rack-types)).
@@ -379,7 +379,7 @@ An intake whose outflow sits on its own device is refused, as is an outflow
 whose intake sits on another device. Tick rows for **Edit** (connector,
 label, description, tags) and **Delete**.
 
-A [device type](../dcim/device-catalog.md#component-templates) carries
+A [device type](../dcim/device-catalog/components.md) carries
 **cooling intake** and **cooling outflow templates**, stamped onto every new
 device of the type and back-filled by **Sync from type** - an outflow
 template's intake resolves to the intake of the same name on the device.

@@ -6,7 +6,7 @@ icon: lucide/boxes
 
 Danbyte keeps one inventory of physical parts across the tenant: every
 [inventory item](inventory.md) - transceivers in ports, disks, PSUs and
-fans on devices - and every installed [module](device-catalog.md#module-types),
+fans on devices - and every installed [module](device-catalog/modules.md),
 plus the **stock pool**: parts that are on no device, kept at a site and
 location ("Spares cabinet", "Transceiver box 3").
 
@@ -97,7 +97,7 @@ device's Hardware tab, or a bay in the 3D viewer) asks where it goes:
 
 Taking a module out removes the interfaces, power, rear and front ports it brought, as
 before; their cables and addresses follow the usual
-[module rules](device-catalog.md#module-types). The stock item keeps the
+[module rules](device-catalog/modules.md). The stock item keeps the
 module's type, serial, asset tag, description and tags, and the custom
 fields whose definition applies to inventory items too.
 

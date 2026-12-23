@@ -125,7 +125,7 @@ must pass each:
 - **WebAssembly.** Both policies carry `'wasm-unsafe-eval'`. It lets
   WebAssembly compile and nothing else: `eval()` and `new Function()` stay
   blocked. Danbyte's WebAssembly is bundled and same-origin: meshopt's
-  decoder, for [3D models](../dcim/device-catalog.md#3d-models) packed with
+  decoder, for [3D models](../dcim/device-catalog/3d.md#3d-models) packed with
   `gltfpack -c` (`EXT_meshopt_compression`), meshopt's simplifier
   (**Simplify** on upload), and OpenCascade, which reads STEP and IGES
   uploads in a worker. Without it a compressed model shows *The model could

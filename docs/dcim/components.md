@@ -1,7 +1,7 @@
 # Ports and parts of a device
 
 The **Components** tab of a device has its interfaces, ports and parts. A new device gets them from its
-[device type](device-catalog.md#component-templates).
+[device type](device-catalog/components.md).
 
 | Under | What it has |
 |---|---|
@@ -24,7 +24,7 @@ same for each.
 - For more than 128 interfaces, use **Bulk add**. See [Add many interfaces at once](interfaces.md#add-many-interfaces-at-once).
 
 To give existing devices the ports that were added to their type, see
-[Sync an existing device to its type](device-catalog.md#sync-an-existing-device-to-its-type).
+[Sync an existing device to its type](device-catalog/components.md#sync-an-existing-device-to-its-type).
 
 ## Edit many at once {#edit-many-at-once}
 

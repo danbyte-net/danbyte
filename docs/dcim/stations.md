@@ -67,7 +67,7 @@ The **Overview** draws the station three ways:
   cut to them, without its door. Any other station is drawn by itself: its
   modules side by side in slot order on a mounting rail, true to size, an
   empty slot as a gap. Each module is its type's
-  [3D model](device-catalog.md#3d-models), or a plain body with its front photo. Drag
+  [3D model](device-catalog/3d.md#3d-models), or a plain body with its front photo. Drag
   to turn it, scroll to zoom; **Front** and **Rear** look straight at it, and
   **PNG** saves the view.
 

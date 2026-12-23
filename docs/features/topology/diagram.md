@@ -59,7 +59,7 @@ A device can have its own choice under **Topology card** on its form. It then wi
 **Display → Draw as → Photo** shows each device as the front photo of its type, with every cable on the port it is
 plugged into. To change one device, right-click it and choose **Show photo** or **Show card**.
 
-You need a front photo on the device type, with its [photo ports](../../dcim/device-catalog.md#photo-ports) marked. Without the
+You need a front photo on the device type, with its [photo ports](../../dcim/device-catalog/panel.md#photo-ports) marked. Without the
 marks, the cables end on the edge of the photo. Without a photo you get the faceplate, or else the card.
 
 | Choice | |

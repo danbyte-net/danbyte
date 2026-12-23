@@ -339,7 +339,7 @@ The same affordance follows every other cable-able port, permissions allowing
   ghosted connect button as interface rows, landing on the cable form with the
   inlet or outlet pre-seeded as side A.
 - **Photo faceplate** - on a device whose type has
-  [photo ports](device-catalog.md#photo-ports), a **free** power / console /
+  [photo ports](device-catalog/panel.md#photo-ports), a **free** power / console /
   console-server / aux / front / rear marker is a button: click it and the
   cable maker opens right there, titled from that port, with it already on the
   A side. Cabled markers keep their hover card.

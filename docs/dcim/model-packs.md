@@ -12,7 +12,7 @@ shows exactly that in the [3D room](../features/floor-plans/3d.md)
 and in the device's 3D viewer.
 
 A pack is the device type and module type YAML of the
-[device library](device-catalog.md#importing-from-the-netbox-devicetype-library)
+[device library](device-catalog/import.md#importing-from-the-netbox-devicetype-library)
 with a `model3d:` block added, plus the `.glb` files those blocks name. It
 may also carry [accessory types](#accessory-types): the plugs,
 transceivers and cord plugs Danbyte seats in cabled ports.
@@ -54,9 +54,9 @@ model3d:
 
 | Key | Meaning |
 |---|---|
-| `file` | The model, a path inside the pack. Checked like any [upload](device-catalog.md#format-rules). |
+| `file` | The model, a path inside the pack. Checked like any [upload](device-catalog/3d.md#format-rules). |
 | `far` | A low-detail copy drawn from a distance. Optional. |
-| `up`, `front`, `fit` | As the [3D model settings](device-catalog.md#3d-models). Packs follow glTF's Y up, front +Z, so these are normally left out. |
+| `up`, `front`, `fit` | As the [3D model settings](device-catalog/3d.md#3d-models). Packs follow glTF's Y up, front +Z, so these are normally left out. |
 | `empty` | What an empty bay shows: its cover (`filler`, the default), the modelled hole (`hole`, also drawn by the cover node), or `nothing`. |
 | `leds` | Which data each status light shows. See [Status LEDs](#status-leds). |
 | `renders` | Device types: rack-face photos rendered in Blender. See [Rendered photos](#rendered-photos). |
@@ -80,7 +80,7 @@ module-bays:
 ```
 
 The list becomes the bay template's
-[suggested modules](device-catalog.md#suggested-modules): the install
+[suggested modules](device-catalog/modules.md#suggested-modules): the install
 picker offers the tenant's module types with these part numbers first.
 Other tools reading the YAML ignore the key. A list, or one comma-separated
 string, of at most 100 part numbers; repeats are dropped, ignoring case.
@@ -320,7 +320,7 @@ A far copy without the node prints nothing.
   port-like template is a marker of that kind: a console port takes a
   console cable, a PSU's inlet a cable to a PDU outlet, through the same
   **Connect cable…** in the room, the viewer and the photos. Hand-mapped ports
-  ([Map ports](device-catalog.md#model-ports)) are for models that name no
+  ([Map ports](device-catalog/3d.md#model-ports)) are for models that name no
   ports.
 - **Distance.** From about 14 m away a model with a far copy draws that
   instead, for the chassis and each part that has one.
@@ -465,7 +465,7 @@ viewer - and shows what it made before anything is stored:
   little above. It shows beside the title on the type's and its devices'
   pages and in spec sheets and PDF reports.
 - **Photo ports**: every `port:` node is placed on the face it points out
-  of, as a [photo port](device-catalog.md#photo-ports). Its box is the
+  of, as a [photo port](device-catalog/panel.md#photo-ports). Its box is the
   opening the model names ([port sizes](#port-sizes)), else sized from the
   component's type: an SFP, QSFP or OSFP cage, an RJ45 jack, a USB port, a
   power inlet and so on. `{module}` in a module's port becomes the
@@ -796,7 +796,7 @@ loaded from the library.
 
 Reading the page takes view on device types; installing a pack takes the
 [install rights](#installing-in-the-app); adding a community type takes what
-the [library import](device-catalog.md#importing-from-the-netbox-devicetype-library)
+the [library import](device-catalog/import.md#importing-from-the-netbox-devicetype-library)
 takes: add on device types, or on module types for a module.
 
 #### Community device types {#community-types}
@@ -869,7 +869,7 @@ of one type may be 512 KB.
 
 **Link or file…** opens the dialog for GitHub links, a whole folder, pasted
 YAML and `.yaml` files
-([Importing from the device library](device-catalog.md#importing-from-the-netbox-devicetype-library)).
+([Importing from the device library](device-catalog/import.md#importing-from-the-netbox-devicetype-library)).
 It takes a zip as well.
 
 ### Installing by itself {#auto-install}
@@ -1671,7 +1671,7 @@ A pack can also be imported with a management command, from a folder or a
   `rear_port` / `rear_port_position` or the `port-mappings` list - and the
   snapshot is the same for both, so a pack moving to `port-mappings` changes
   nothing on re-import. A front port with several mappings keeps its first,
-  with a note ([device catalog](device-catalog.md#importing-from-the-netbox-devicetype-library)).
+  with a note ([device catalog](device-catalog/import.md#importing-from-the-netbox-devicetype-library)).
 - The matched or created type gets the pack's model and far model,
   replacing what it had, with the scan's report per type. A hand-made port
   mapping on the replaced model is cleared.
@@ -1854,7 +1854,7 @@ devices over, in the same transaction:
   have, and nothing is deleted. The report lists them (*kept 4 interfaces
   StackPort1/1, StackPort1/2 on 2 devices, not in use - install a module in
   the bay or delete them*). Installing a kit in the bay can
-  [adopt](device-catalog.md#adopting-existing-components) a port of the
+  [adopt](device-catalog/modules.md#adopting-existing-components) a port of the
   kit's type; **Sync devices** removes it.
 - A bay that already holds a module, or whose module would clash with
   another port of the device, is left alone and reported.
@@ -1966,7 +1966,7 @@ links only there; its next import creates the documents.
   type's description is the plain text of `comments` (empty when they are
   nothing but links); on a matched type whose description still holds the
   YAML's `comments` word for word, the description becomes that plain text.
-  See [Vendor links in comments](device-catalog.md#importing-from-the-netbox-devicetype-library).
+  See [Vendor links in comments](device-catalog/import.md#importing-from-the-netbox-devicetype-library).
 - **Summary.** Becomes the description only while that is empty; a type
   created from a pack already has the plain text of the YAML's `comments`
   there, so the summary fills it when those were only links.

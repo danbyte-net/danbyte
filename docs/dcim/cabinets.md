@@ -100,7 +100,7 @@ the first gap from the left that it fits in.
 
 On the cabinet's Overview the plate draws each device on its rail at its
 type's size - its front photo, else a box in its role's colour - and its name.
-A [calibrated](device-catalog.md#photo-ports) photo is drawn at its true size,
+A [calibrated](device-catalog/panel.md#photo-ports) photo is drawn at its true size,
 its left guide on the device's left edge and its rail line on the rail; an
 uncalibrated one is stretched to the device's size. Hover a device for its
 type and offset; click to open it.
@@ -111,7 +111,7 @@ colour with its name; **Render** lays each device's live faceplate on it - its
 ports coloured by cable, speed and SNMP state, with the device page's hover
 card - at true size when the photo is calibrated. **Images** marks the ports
 on a photo the same way, where the device type has
-[photo ports](device-catalog.md#photo-ports), as a rack's elevation does; a
+[photo ports](device-catalog/panel.md#photo-ports), as a rack's elevation does; a
 device without keeps its plain photo. In both, a click on a cabled port opens
 the trace of its run in a dialog, a free port opens its own page, and the key
 to the colours sits under the plate. Images reads every device's markers in
@@ -177,11 +177,11 @@ its door standing open, the galvanised mounting plate inside, each rail as a
 bar of its profile (its band high; 7.5 mm deep for TS 35, 5.5 for TS 15, 15
 for G 32 and 16 for the S7 rails), and each device on its rail as a box of its type's
 width, height and depth, its front photo on its face - at true size where
-the photo is [calibrated](device-catalog.md#photo-ports), stretched over the
+the photo is [calibrated](device-catalog/panel.md#photo-ports), stretched over the
 face where it is not, the role's colour where there is none. A type with no
 depth recorded is drawn 90 mm deep.
 
-A device with a [3D model](device-catalog.md#3d-models) - its own, else its
+A device with a [3D model](device-catalog/3d.md#3d-models) - its own, else its
 type's, such as a model pack's GLB - draws the model in the same place: fitted
 into its body on the plate (its type's width and height, and its depth where
 the type records one; a pack model authored at its true size is drawn at it),
