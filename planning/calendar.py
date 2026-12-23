@@ -75,8 +75,8 @@ def calendar(request):
     tenant = _get_active_tenant(request)
     if tenant is None:
         raise PermissionDenied("No active tenant selected.")
-    if not rbac.has_action(request.user, tenant, "task", "view"):
-        raise PermissionDenied("task:view required.")
+    if not may_open(request.user, tenant):
+        raise PermissionDenied("Nothing on the calendar is for you to see.")
 
     start, end = _window(request.query_params)
     board = request.query_params.get("board")
@@ -219,23 +219,61 @@ def _delivery_entries(request, start: date, end: date) -> list[dict]:
 
 
 def _change_set_entries(request, start: date, end: date) -> list[dict]:
-    """Change sets planned for a time in the window, shaped like the events."""
+    """Change sets planned for a time in the window, shaped like the events.
+
+    Whoever may see a set finds it here in any state but closed. The people it
+    concerns (``planning.affected``) find it once it is approved, also without
+    that right: then ``readable`` is false, and its name, time, sites and
+    expected impact are all there is."""
+    from api.drawing_pdf import reader_zone
+
+    from . import affected
     from .change_set_access import SLUG, fence
     from .models import ChangeSet, ChangeSetState
 
-    tenant = _get_active_tenant(request)
-    if tenant is None or not rbac.has_action(request.user, tenant, SLUG, "view"):
+    user, tenant = request.user, _get_active_tenant(request)
+    if tenant is None:
         return []
-    sets = fence(ChangeSet.objects.filter(tenant=tenant), request.user, tenant).filter(
-        planned_from__date__lte=end, planned_to__date__gte=start,
-    ).exclude(state=ChangeSetState.CLOSED).order_by("planned_from")
-    return [{
-        "id": str(cs.id), "key": str(cs.id), "kind": "change_set", "name": cs.name,
-        "status_name": cs.get_state_display(), "status_color": "", "provider_name": "",
-        "starts_at": cs.planned_from.isoformat(), "ends_at": cs.planned_to.isoformat(),
-        "etr": None, "is_open": cs.state != ChangeSetState.MERGED, "impact_count": 0,
-        "recurrence_summary": "",
-    } for cs in sets]
+    zone = reader_zone(user, tenant)
+    # A day either side: whose day it is depends on the reader's zone.
+    planned = ChangeSet.objects.filter(
+        tenant=tenant, planned_from__date__lte=end + timedelta(days=1),
+        planned_to__date__gte=start - timedelta(days=1),
+    ).exclude(state=ChangeSetState.CLOSED).select_related("tenant").order_by("planned_from")
+    mine = set(fence(planned, user, tenant).values_list("pk", flat=True)) if rbac.has_action(
+        user, tenant, SLUG, "view") else set()
+    known = (ChangeSetState.APPROVED, ChangeSetState.MERGED)
+    out = []
+    for cs in planned:
+        begins, ends = cs.planned_from.astimezone(zone), cs.planned_to.astimezone(zone)
+        if begins.date() > end or ends.date() < start:
+            continue
+        if cs.pk not in mine and not (
+                cs.state in known and affected.concerns(user, tenant, cs)):
+            continue
+        sites, shared = affected.where(cs)
+        out.append({
+            "id": str(cs.id), "key": str(cs.id), "kind": "change_set", "name": cs.name,
+            "status_name": cs.get_state_display(), "status_color": "", "provider_name": "",
+            "starts_at": begins.isoformat(), "ends_at": ends.isoformat(),
+            "etr": None, "is_open": cs.state != ChangeSetState.MERGED, "impact_count": 0,
+            "recurrence_summary": "", "readable": cs.pk in mine,
+            "approved": cs.state in known, "impact": cs.impact,
+            "sites": affected.site_names(user, tenant, sites), "shared": shared,
+        })
+    return out
+
+
+def may_open(user, tenant) -> bool:
+    """Anybody who has something on the calendar: tasks, change sets, or the
+    changes at the sites they look after. Each part checks its own right."""
+    from .models import ChangeSet
+
+    return any(rbac.has_action(user, tenant, slug, action) for slug, action in (
+        ("task", "view"), ("changeset", "view"), ("plannedchange", "view"),
+        ("device", "change"))) or (
+        ChangeSet.objects.filter(tenant=tenant).filter(
+            Q(tell_users=user) | Q(tell_groups__in=user.groups.values("pk"))).exists())
 
 
 def _event_entries(request, start: date, end: date) -> list[dict]:

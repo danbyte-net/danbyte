@@ -54,7 +54,8 @@ in* the set. A deleted object is not in lists, and its page says so. **Live**
 is one press away; what you save goes into the set either way.
 
 Somebody who isn't working in the set, a reviewer for example, presses
-**Preview** on its page after a review. They see the same, but can't save
+**Preview** on its page after a review, or **See it in Danbyte** where it has an
+Overview. They see the same, but can't save
 anything until **Back to live**.
 
 - You see no more than you could see live. What a set does to an object
@@ -238,7 +239,10 @@ no rules, the default, they are merged without it. Otherwise:
 
 1. After a review without problems, **Submit for approval**. Everybody who can
    approve gets the bell, and a mail unless they turned it off under
-   **Preferences**.
+   **Preferences**: what the set does in plain words, its sites, risk, planned
+   time, impact and rollback, and a button to review it. What nobody filled in is
+   said. Edits while it waits ring the bell again, but mail the same person at
+   most once in ten minutes.
 2. They open the set and pick **Approve**, or **Send back** with what has to
    change. Whoever worked on the set is told.
 3. Once every approval is given, the set can be merged.
@@ -358,6 +362,20 @@ in with **Edit**, or when you submit it. The rollback plan starts as undoing the
 set, which works for 30 days. An undo needs approval like any other set, and a
 risk of its own: it does not take over the risk of what it undoes.
 
+#### What changes {#what-changes}
+
+Under it, **What changes** reads as a comparison: what is added, changed and
+deleted, each by name with two or three things that tell it apart, and for an edit
+every value before and after. More than four of one type at one site are one line,
+"40 cables at Utrecht, between sw-01 and sw-06", which opens. A row in the
+**Changes** tab opens to the same before and after.
+
+**See it in Danbyte** shows the pages as the set will make them, and opens the
+first of them. Nothing can be saved there; **Back to live** ends it.
+
+Somebody who is asked to approve gets two buttons, **Approve** and **Send back**.
+The rest is under **More**, unless they work on the set themselves.
+
 Which of them have to be filled in is up to the tenant, under the rules:
 description, risk and planned time by default.
 
@@ -367,10 +385,34 @@ approvals. It is an ordinary group: edit it, limit it to sites, or delete it. It
 is made when you ask for it, not on every installation, since most have no use
 for it. Only an administrator of the installation can make groups.
 
+### Who hears of it {#who-hears-of-it}
+
+When a set has every approval, the people who need to know are told, by the bell
+and by mail: "Approved change at South: New management network", with the planned
+time and the expected impact.
+
+| Who | Hears of |
+| --- | --- |
+| People who may change devices at an affected site, by a grant limited to it | Sets that change something there |
+| People who may change devices everywhere, such as head office | Sets nobody local hears of: what every site shares, a VRF for example, or a new site. With **At every site I can change** also the others |
+| Whom the author picks under **Also tell**, in **Edit** | This set |
+
+Each is told once, and again only when it gets another time, when it is live and
+when it is called off. Whoever made or approved it is not told this way. A merge
+without approval is told when it is live. Where no rule asks for approval, nobody
+is told.
+
+They may have no right to see change sets. Then the message and the calendar show
+its name, the sites they may see, the time and the expected impact, and no more:
+keep names of what is secret out of the set's name. **Settings → Preferences →
+Changes at sites** turns it off or widens it.
+
 ### Planned time
 
 A set with a planned time is on the [calendar](planning.md), next to the
-maintenance windows, and in its iCal feed. A set that needs approval is approved
+maintenance windows, and in its iCal feed. One that is not approved yet says so,
+and is there only for people who may see the set. An approved one is also there for
+the people it concerns, and opens a small panel for those who may not see it. A set that needs approval is approved
 for that time: merging it earlier or later asks for a reason, which goes in the
 change log, and tells everybody who can approve. Danbyte does not merge it by
 itself when the time comes; somebody presses **Merge**.
@@ -515,6 +557,7 @@ them to the people who should review and decide.
 | `POST /api/change-sets/{id}/changes/{change}/settle/` | `{field, keep}`: `mine` or `live`. In an undo, `field` is `object` for an object that was edited or is used since: `live` keeps it and what it needs, `mine` deletes it, `ask` takes the choice back. A change's `kept` says what stays and why |
 | `POST /api/change-sets/{id}/undo/` | Prepare and review the undo of a merged set, or merging it again once it is `undone`. `201` with that change set, to be merged like any other; its `origin` is the set, and `redo` says which of the two it is. On the set, `undo` has `redo`, `until`, `blocked` with the reason, and `open`, the one being prepared |
 | `POST /api/change-sets/{id}/close/`, `reopen/` | Put it away, open it again |
+| `GET /api/change-sets/people/` | Whom you can pick for `tell_user_ids` and `tell_group_ids` of a set; its `tell` lists them |
 | `GET /api/change-sets/types/` | `types`: the object types a set takes. `refused`: for each other type, why not. `writes`: the rules by which a request is taken or refused, per path |
 
 To add a change, send the ordinary request with the set in a header:

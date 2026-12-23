@@ -17,8 +17,6 @@ from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from auth_api import rbac
-
 
 def _escape(value: str) -> str:
     """RFC 5545 TEXT escaping."""
@@ -111,8 +109,10 @@ def calendar_ics(request):
     request.user = token.user
     request.auth = token
     request.query_params = request.GET
-    if not rbac.has_action(token.user, token.tenant, "task", "view"):
-        return JsonResponse({"detail": "task:view required."}, status=403)
+    from .calendar import may_open
+
+    if not may_open(token.user, token.tenant):
+        return JsonResponse({"detail": "Nothing on the calendar is for you to see."}, status=403)
 
     try:
         days = min(max(int(request.GET.get("days", "60")), 7), 366)
@@ -178,8 +178,8 @@ def calendar_ics(request):
             f"UID:change-set-{e['id']}@danbyte",
             f"DTSTART:{_stamp(e['starts_at'])}",
             f"DTEND:{_stamp(e['ends_at'])}",
-            f"SUMMARY:{_escape('Change set: ' + e['name'])}",
-            f"DESCRIPTION:{_escape(e['status_name'])}",
+            f"SUMMARY:{_escape(('Change: ' if e['approved'] else 'Not approved: ') + e['name'])}",
+            f"DESCRIPTION:{_escape(' · '.join(x for x in (e['status_name'], *e['sites'], e['impact']) if x))}",
             "END:VEVENT",
         ]
     lines.append("END:VCALENDAR")

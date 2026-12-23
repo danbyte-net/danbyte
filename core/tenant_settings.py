@@ -11,7 +11,6 @@ Fernet-encrypted; reads expose ``*_set`` booleans. LDAP overrides live in
 from __future__ import annotations
 
 from django.conf import settings
-from django.core import mail
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
@@ -29,7 +28,9 @@ from auth_api.permissions import can_manage_admin
 
 from .deployment import DEVICE_FIELD_VISIBILITY_DEFAULTS
 from .effective_settings import effective_device_fields, effective_email
+from .email import send_test_mail
 from .models import DeploymentSettings, TenantSettings
+from .public_url import public_url
 from .stored_secret import require_smtp_password
 
 
@@ -274,6 +275,7 @@ def _deployment_defaults() -> dict:
         "smtp_security": dep.smtp_security,
         "smtp_username": dep.smtp_username,
         "email_from": dep.email_from,
+        "links_to": public_url(),
         "device_field_visibility": merged_fields,
         "human_ids_enabled": dep.human_ids_enabled,
         "enhanced_site_separation": dep.enhanced_site_separation,
@@ -448,13 +450,8 @@ def tenant_test_email(request):
         return Response({"ok": False, "error": "No recipient address."}, status=400)
     try:
         conn = build_email_connection(eff)
-        mail.EmailMessage(
-            subject="[Danbyte] Test email",
-            body="This is a test from Danbyte's tenant email settings.",
-            from_email=eff.email_from or None,
-            to=[to],
-            connection=conn,
-        ).send(fail_silently=False)
+        send_test_mail(
+            conn, eff.email_from, to, f"the email settings of {tenant.name}")
     except Exception as exc:  # noqa: BLE001 - surface the SMTP error to the admin
         from core.email import describe_smtp_error, smtp_error_text
 

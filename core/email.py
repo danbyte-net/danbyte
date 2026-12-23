@@ -11,7 +11,9 @@ Design constraints (why it looks the way it does):
 
 * **Tables + inline CSS only.** Outlook/Gmail/Apple Mail ignore ``<style>``
   blocks, flexbox, and CSS variables, so every rule is inline and layout is
-  table-based - the lowest common denominator that renders everywhere.
+  table-based - the lowest common denominator that renders everywhere. The one
+  ``<style>`` rule narrows the margins on a phone, where it is honoured; the
+  mail reads without it.
 * **A hidden preheader.** The one line an inbox shows next to the subject.
 * **One ink.** :data:`PALETTE` is zinc; :data:`STATUS_BG` / :data:`STATUS_TEXT`
   resolve every state to ink except the ones that mean trouble, which are
@@ -20,14 +22,24 @@ Design constraints (why it looks the way it does):
   logo (or Danbyte's own) and :func:`send_html_email` attaches it inline
   under ``cid:logo`` - a ``data:`` URI would be stripped by Gmail.
 
-Build a body from the component helpers (:func:`section`, :func:`stat_grid`,
-:func:`pill`, :func:`kv_table`, :func:`callout`, :func:`email_button`, …), wrap
-it with :func:`render_layout`, and send it with :func:`send_html_email`. All
-values passed to the helpers are escaped here - callers pass plain strings.
+A new mail is written with :func:`compose`: a subject that starts with what
+matters, a first line that says what happened and what the reader is asked for,
+the facts, one button that goes to the exact place, and why they get it. It
+makes the HTML and the plain text from the same :class:`Part` pieces, so the two
+say the same. Links come from :mod:`core.public_url` and are left out while the
+install's address is not known. Send it with :func:`send_mail` (or
+:func:`send_html_email`). Every mail has a sample in :mod:`core.email_samples`;
+a test fails without one.
+
+The component helpers (:func:`section`, :func:`stat_grid`, :func:`pill`,
+:func:`kv_table`, :func:`callout`, :func:`email_button`, …) are for what those
+pieces can't say. Values passed to them are escaped here - callers pass plain
+strings.
 """
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -301,6 +313,166 @@ def code_line(text: str) -> str:
     )
 
 
+# ── one mail, twice: HTML and plain text ─────────────────────────────────────
+
+@dataclass(frozen=True)
+class Part:
+    """A piece of a mail as HTML and as the same words in plain text."""
+
+    html: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Off:
+    """Where a reader stops a mail, or changes who gets it."""
+
+    path: str
+    label: str
+    #: The same place in words, for a mail without links.
+    where: str
+
+
+#: The switches everybody has for their own mails.
+OWN_MAILS = Off("/settings/preferences#task-emails", "Choose which mails you get",
+                "Settings, Preferences, Task emails")
+
+
+@dataclass(frozen=True)
+class Composed:
+    subject: str
+    html: str
+    text: str
+
+    def __iter__(self):
+        return iter((self.subject, self.html, self.text))
+
+
+def _broken(text) -> str:
+    """Escaped, with its line breaks kept."""
+    return "<br>".join(escape(line) for line in str(text).strip().splitlines())
+
+
+_GAP = '<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>'
+
+
+def says(text: str) -> Part:
+    """A paragraph, its line breaks kept."""
+    if not str(text or "").strip():
+        return Part("", "")
+    return Part(f'<p style="margin:0 0 14px;font-size:14px;line-height:1.55;'
+                f'color:{PALETTE["text"]};">{_broken(text)}</p>', str(text).strip())
+
+
+def small(text: str) -> Part:
+    return Part(muted(text), text)
+
+
+def quoted(text: str, label: str) -> Part:
+    """What somebody wrote, under who or what it is."""
+    return Part(
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        f'style="margin:0 0 18px;"><tr><td style="padding:2px 0 2px 14px;'
+        f'border-left:3px solid {PALETTE["rule"]};">'
+        f'<div style="margin:0 0 3px;font-size:12px;color:{PALETTE["muted"]};">'
+        f'{escape(label)}</div>'
+        f'<div style="font-size:14px;line-height:1.5;color:{PALETTE["ink"]};">'
+        f'{_broken(text)}</div></td></tr></table>',
+        f"{label}:\n" + "\n".join(f"  {line}" for line in str(text).strip().splitlines()))
+
+
+def facts(rows: list) -> Part:
+    """``[(label, value)]`` in the key/value table; a row without a value is
+    left out. ``(label, words, kind)`` draws the value as a :func:`pill`."""
+    kept = [(r[0], str(r[1]).strip(), r[2] if len(r) > 2 else "") for r in rows
+            if r[1] not in (None, "") and str(r[1]).strip()]
+    if not kept:
+        return Part("", "")
+    return Part(
+        kv_table([(k, pill(v, kind) if kind else _broken(v)) for k, v, kind in kept])
+        + _GAP,
+        "\n".join(f"{k}: " + "\n  ".join(v.splitlines()) for k, v, _kind in kept))
+
+
+def listing(headers: list, rows: list, *, heading: str = "", more: int = 0) -> Part:
+    """A table of plain strings; a cell ``(words, kind)`` is a pill. ``more``:
+    how many rows were left out."""
+    if not rows:
+        return Part("", "")
+
+    def words(cell):
+        return cell[0] if isinstance(cell, tuple) else str(cell)
+
+    html = (section(heading) if heading else "") + data_table(headers, [
+        [pill(*c) if isinstance(c, tuple) else escape(str(c)) for c in row] for row in rows])
+    text = [f"{heading}:"] if heading else []
+    text += ["- " + " · ".join(w for w in (words(c) for c in row) if w) for row in rows]
+    if more:
+        html += muted(f"And {more} more.")
+        text.append(f"- and {more} more")
+    html += _GAP
+    return Part(html, "\n".join(text))
+
+
+def _button(path: str, action: str, base: str) -> Part:
+    if not (base and path):
+        return Part("", "")
+    return Part(email_button(f"{base}{path}", action), f"{action}: {base}{path}")
+
+
+def _why(why: str, off: Off | None, base: str) -> Part:
+    """The line at the foot: why this person gets the mail and where that is
+    changed."""
+    if not why and off is None:
+        return Part("", "")
+    html, text = escape(why), why
+    if off is not None and base:
+        url = f"{base}{off.path}"
+        html += (f' <a href="{escape(url)}" style="color:{PALETTE["muted"]};">'
+                 f'{escape(off.label)}</a>.')
+        text += f" {off.label}: {url}"
+    elif off is not None:
+        html += escape(f" {off.label} under {off.where}.")
+        text += f" {off.label} under {off.where}."
+    return Part(html.strip(), text.strip())
+
+
+def compose(subject: str, lead: str, *parts: Part, path: str = "", action: str = "",
+            after: tuple = (), why: str = "", off: Off | None = None, kicker: str = "",
+            title: str = "", name: str = "", base: str | None = None,
+            preheader: str = "") -> Composed:
+    """One mail. ``lead``: what happened and what is asked of the reader; it is
+    also the line an inbox shows beside the subject. ``path`` and ``action``:
+    the one button. ``after``: parts below it. ``why`` and ``off``: the foot.
+    ``base``: the install's address; asked for when not given."""
+    from core.models import DeploymentSettings
+    from core.public_url import public_url
+
+    base = public_url() if base is None else base
+    name = name or DeploymentSettings.load().deployment_name or "Danbyte"
+    subject = " ".join(str(subject).split())[:200]
+    title = title or subject
+    foot = _why(why, off, base)
+    button = _button(path, action, base)
+    body = [Part(_lead_html(lead), lead) if lead else Part("", ""), *parts, button, *after]
+    html = render_layout(title, "".join(p.html for p in body), deployment_name=name,
+                         kicker=kicker, preheader=preheader or " ".join(lead.split())[:140], why_html=foot.html)
+    text = "\n\n".join(t for t in [title, *(p.text for p in body), foot.text and
+                                   f"-- \n{foot.text}"] if t)
+    return Composed(subject, html, text + "\n")
+
+
+def _lead_html(text: str) -> str:
+    return (f'<p style="margin:0 0 18px;font-size:15px;line-height:1.55;'
+            f'color:{PALETTE["text"]};">{_broken(text)}</p>')
+
+
+def send_mail(mail: Composed, recipients: list[str], **how) -> bool:
+    """:func:`send_html_email` for what :func:`compose` made."""
+    return send_html_email(mail.subject, recipients, html_body=mail.html, text_body=mail.text,
+                           **how)
+
+
 # ── the logo ─────────────────────────────────────────────────────────────────
 
 LOGO_CID = "logo"
@@ -381,6 +553,7 @@ def render_layout(
     preheader: str = "",
     kicker: str = "",
     logo_src: str = f"cid:{LOGO_CID}",
+    why_html: str = "",
 ) -> str:
     """Wrap ``body_html`` in the email shell: the logo, a kicker on the right,
     the title, the body, a hairline footer.
@@ -390,7 +563,8 @@ def render_layout(
     escaped here. ``preheader`` is the hidden inbox-preview line; ``kicker`` is
     the small label beside the logo (e.g. "Monitoring digest"). ``logo_src``
     is ``cid:logo`` for a sent mail - :func:`send_html_email` attaches the
-    image - or a ``data:`` URI for an in-app preview.
+    image - or a ``data:`` URI for an in-app preview. ``why_html``: why the
+    reader gets it, built by :func:`compose`.
     """
     name = escape(deployment_name or "Danbyte")
     heading = escape(title)
@@ -418,33 +592,34 @@ def render_layout(
     )
     footer = footer_html or (
         f'<p style="margin:0;color:{PALETTE["muted"]};font-size:12px;line-height:1.5;">'
-        f'Sent by <span style="font-weight:600;color:{PALETTE["ink"]};">{name}</span>. '
-        f'You are receiving this because you are on its notification list.</p>'
+        f'Sent by <span style="font-weight:600;color:{PALETTE["ink"]};">{name}</span>.'
+        f'{" " + why_html if why_html else ""}</p>'
     )
     return f"""\
 <!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light only">
-<meta name="supported-color-schemes" content="light"></head>
+<meta name="supported-color-schemes" content="light">
+<style>@media (max-width:480px){{.pad{{padding-left:18px !important;padding-right:18px !important;}}}}</style></head>
 <body style="margin:0;padding:0;background:{PALETTE['page']};
  font-family:{_FONT};color:{PALETTE['text']};-webkit-font-smoothing:antialiased;">
 {preheader_html}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{PALETTE['page']};padding:32px 0;">
 <tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0"
- style="width:600px;max-width:100%;background:{PALETTE['card']};border:1px solid {PALETTE['line']};">
-  <tr><td style="padding:22px 36px 18px;border-bottom:1px solid {PALETTE['rule']};">
+ style="width:100%;max-width:600px;background:{PALETTE['card']};border:1px solid {PALETTE['line']};">
+  <tr><td class="pad" style="padding:22px 36px 18px;border-bottom:1px solid {PALETTE['rule']};">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
       <td style="vertical-align:middle;">{brand_html}</td>
       {kicker_html}
     </tr></table>
   </td></tr>
-  <tr><td style="padding:30px 36px 34px;">
+  <tr><td class="pad" style="padding:30px 36px 34px;">
     <h1 style="margin:0 0 18px;font-size:21px;font-weight:700;line-height:1.3;letter-spacing:-.015em;color:{PALETTE['ink']};">{heading}</h1>
     {body_html}
   </td></tr>
-  <tr><td style="padding:16px 36px 18px;border-top:1px solid {PALETTE['line']};">
+  <tr><td class="pad" style="padding:16px 36px 18px;border-top:1px solid {PALETTE['line']};">
     {footer}
   </td></tr>
 </table>
@@ -453,6 +628,58 @@ def render_layout(
 
 
 # ── send ─────────────────────────────────────────────────────────────────────
+
+def build_message(subject: str, recipients: list[str], *, html_body: str, text_body: str,
+                  from_email: str | None, connection, attachments: list | None = None):
+    """The message itself, with the logo inside it. Sending it is up to the
+    caller."""
+    from email.mime.image import MIMEImage
+
+    from django.core.mail import EmailMultiAlternatives
+
+    msg = EmailMultiAlternatives(subject, text_body, from_email, recipients,
+                                 connection=connection)
+    msg.attach_alternative(html_body, "text/html")
+    # The header's logo rides along as an inline part the HTML refers to
+    # by Content-ID; a data: URI would be stripped by Gmail and Outlook.
+    logo = email_logo() if f"cid:{LOGO_CID}" in html_body else None
+    if logo:
+        data, mime = logo
+        part = MIMEImage(data, _subtype=mime.split("/", 1)[1])
+        part.add_header("Content-ID", f"<{LOGO_CID}>")
+        part.add_header("Content-Disposition", "inline", filename="logo")
+        msg.mixed_subtype = "related"
+        msg.attach(part)
+    # Files, e.g. an SLA report: ``[(filename, bytes, mimetype), ...]``.
+    for name, content, mime in attachments or []:
+        msg.attach(name, content, mime)
+    return msg
+
+
+def relay_test(what: str) -> Composed:
+    """The test mail of the email settings. It says whether links work, since
+    a relay that works doesn't make them."""
+    from core.public_url import MISSING, WHERE, public_url
+
+    base = public_url()
+    lead = f"This mail was sent through {what}."
+    if base:
+        return compose(
+            "Test: mail works", lead, facts([("Links lead to", base)]), path="/settings/email",
+            action="Open the email settings", kicker="Test",
+            why="Somebody sent a test to this address.")
+    return compose(
+        "Test: mail works, but links are missing", lead,
+        quoted(f"{MISSING} Set it under {WHERE}.", "Links are missing"),
+        kicker="Test", why="Somebody sent a test to this address.")
+
+
+def send_test_mail(connection, from_email: str, to: str, what: str) -> None:
+    """Send :func:`relay_test` over ``connection``. Raises what went wrong."""
+    mail = relay_test(what)
+    build_message(mail.subject, [to], html_body=mail.html, text_body=mail.text,
+                  from_email=from_email or None, connection=connection).send(fail_silently=False)
+
 
 def send_html_email(
     subject: str,
@@ -476,10 +703,6 @@ def send_html_email(
     ``reader``: the account a personal mail is for. Colleagues whose names
     they may not see (auth_api.people_scope) read "Another user" in it.
     """
-    from email.mime.image import MIMEImage
-
-    from django.core.mail import EmailMultiAlternatives
-
     from core.effective_settings import effective_email
     from monitoring.notify import build_email_connection
 
@@ -497,23 +720,8 @@ def send_html_email(
     from_email = getattr(eff, "email_from", "") or settings.DEFAULT_FROM_EMAIL
     try:
         conn = build_email_connection(eff)
-        msg = EmailMultiAlternatives(
-            subject, text_body, from_email, recipients, connection=conn
-        )
-        msg.attach_alternative(html_body, "text/html")
-        # The header's logo rides along as an inline part the HTML refers to
-        # by Content-ID; a data: URI would be stripped by Gmail and Outlook.
-        logo = email_logo() if f"cid:{LOGO_CID}" in html_body else None
-        if logo:
-            data, mime = logo
-            part = MIMEImage(data, _subtype=mime.split("/", 1)[1])
-            part.add_header("Content-ID", f"<{LOGO_CID}>")
-            part.add_header("Content-Disposition", "inline", filename="logo")
-            msg.mixed_subtype = "related"
-            msg.attach(part)
-        # Files, e.g. an SLA report: ``[(filename, bytes, mimetype), ...]``.
-        for name, content, mime in attachments or []:
-            msg.attach(name, content, mime)
+        msg = build_message(subject, recipients, html_body=html_body, text_body=text_body,
+                            from_email=from_email, connection=conn, attachments=attachments)
         leaving("a mail server")
         msg.send(fail_silently=False)
         return True

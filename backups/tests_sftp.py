@@ -316,7 +316,7 @@ class EngineTests(_Base):
         self.target.refresh_from_db()
         self.assertIn("disk full", self.target.last_error)
         mail.assert_called_once()
-        self.assertTrue(mail.call_args[0][0].startswith("Backup failed"))
+        self.assertTrue(mail.call_args[0][0].subject.startswith("Backup failed"))
         self.assertEqual(self.target.backend().list(), [])
         # the next good run clears the error
         self.server.fail_writes_after = None

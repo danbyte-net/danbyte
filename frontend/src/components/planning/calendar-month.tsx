@@ -19,6 +19,7 @@ import type {
   PlanningCalendarMilestone,
   PlanningCalendarTask,
 } from "@/lib/api"
+import { changeLink } from "@/components/planning/change-panel"
 import { ColorBadge } from "@/components/cells/color-badge"
 import {
   Tooltip,
@@ -298,10 +299,12 @@ export function CalendarMonth({
                                 )}
                                 {e.kind === "change_set" ? (
                                   <Link
-                                    to="/change-sets/$id"
-                                    params={{ id: e.id }}
+                                    {...changeLink(e)}
                                     className="truncate hover:text-foreground"
+                                    // The day behind it opens on a click too.
+                                    onClick={(ev) => ev.stopPropagation()}
                                   >
+                                    {!e.approved && "Not approved: "}
                                     {e.name}
                                   </Link>
                                 ) : (
@@ -454,7 +457,7 @@ function EventTip({ event }: { event: PlanningCalendarEvent }) {
       <p className="text-muted-foreground">
         {event.kind !== "change_set" &&
           `${event.provider_name || "Internal"} · `}
-        {event.status_name}
+        {[event.status_name, ...(event.sites ?? [])].join(" · ")}
         {event.impact_count
           ? ` · ${event.impact_count} object${event.impact_count === 1 ? "" : "s"} impacted`
           : ""}

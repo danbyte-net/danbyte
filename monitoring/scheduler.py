@@ -193,6 +193,29 @@ def reap_stale_in_flight(now=None) -> dict:
 # ─── engine health (issue #154) ───────────────────────────────────────────
 
 
+def engine_about(eng, *, basis=None, stalled: int = 0, minutes: int | None = None):
+    """The mail that an engine stopped answering, or answers again after
+    ``minutes``."""
+    from .notify import About
+
+    if minutes is not None:
+        hours = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+        return About(
+            subject=f"Answers again: monitoring engine {eng.name}",
+            lead="The engine is back and its checks run again. There is nothing to do.",
+            facts=[("Engine", eng.name), ("Was away for", hours)],
+            path="/monitoring-engines", action="Open the engines", kicker="Monitoring engine")
+    return About(
+        subject=f"No answer: monitoring engine {eng.name}, {stalled} check"
+                f"{'s' if stalled != 1 else ''} not running",
+        lead="Danbyte can't reach this engine, so what it checks is not watched now. See whether "
+             "it runs and reaches Danbyte.",
+        facts=[("Engine", eng.name),
+               ("Last seen" if eng.last_seen_at else "Enrolled", lambda clock: clock.at(basis)),
+               ("Checks not running", str(stalled))],
+        path="/monitoring-engines", action="Open the engines", kicker="Monitoring engine")
+
+
 def check_engine_health(now=None) -> dict:
     """Flag remote engines that stopped polling.
 
@@ -282,6 +305,7 @@ def check_engine_health(now=None) -> dict:
                     "last_seen_at": basis.isoformat() if basis else None,
                     "stalled_checks": stalled,
                 },
+                about=engine_about(eng, basis=basis, stalled=stalled),
             )
         elif not is_stale and eng.stale_since:
             outage = now - eng.stale_since
@@ -300,6 +324,7 @@ def check_engine_health(now=None) -> dict:
                     "engine": eng.name,
                     "outage_seconds": int(outage.total_seconds()),
                 },
+                about=engine_about(eng, minutes=int(outage.total_seconds() // 60)),
             )
     return {"flagged": flagged, "recovered": recovered}
 

@@ -262,10 +262,19 @@ class People:
         return "".join([*out, text[at:]])
 
     def scrub_html(self, html):
-        """:meth:`scrub` for the text of a mail, its markup untouched."""
+        """:meth:`scrub` for the text of a mail, its markup untouched. Read
+        unescaped: "O&#x27;Brien" is a name too."""
+        from html import escape, unescape
+
         if not html or self.everyone:
             return html
-        return "".join(part if part.startswith("<") else self.scrub(part)
+
+        def cut(part):
+            said = unescape(part)
+            shown = self.scrub(said)
+            return part if shown == said else escape(shown)
+
+        return "".join(part if part.startswith("<") else cut(part)
                        for part in re.split(r"(<[^>]*>)", html))
 
     def data(self, value):

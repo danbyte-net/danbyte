@@ -17,7 +17,7 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 
-from .notify import notify_event
+from .notify import About, notify_event
 
 log = logging.getLogger("monitoring.utilization")
 
@@ -28,6 +28,17 @@ _TTL = 7 * 24 * 3600
 
 def _key(prefix_id) -> str:
     return f"monitoring:util_alerted:{prefix_id}"
+
+
+def prefix_about(prefix, pct: int, threshold: int) -> About:
+    """What the mail about a prefix that fills up says."""
+    site = prefix.site.name if prefix.site_id else ""
+    return About(
+        subject=f"Nearly full: {prefix.cidr}, {pct}% used" + (f", {site}" if site else ""),
+        lead="This prefix is running out of addresses. Free some, or plan a larger one.",
+        facts=[("Prefix", prefix.cidr), ("Description", prefix.description), ("Site", site),
+               ("Used", f"{pct}%"), ("Told at", f"{threshold}%")],
+        path=f"/prefixes/{prefix.pk}", action="Open the prefix")
 
 
 def evaluate_utilization(tenant=None) -> dict:
@@ -42,7 +53,7 @@ def evaluate_utilization(tenant=None) -> dict:
 
     fired = 0
     cleared = 0
-    for prefix in qs.select_related("tenant"):
+    for prefix in qs.select_related("tenant", "site"):
         pct = prefix.utilisation_pct
         if pct is None:
             continue
@@ -69,7 +80,7 @@ def evaluate_utilization(tenant=None) -> dict:
                     "threshold": threshold,
                 },
                 # Site-bound event → the site's SMTP override (if any) applies.
-                site_id=prefix.site_id,
+                site_id=prefix.site_id, about=prefix_about(prefix, pct, threshold),
             )
         elif pct <= clear and already:
             cache.delete(key)  # re-arm for the next time it climbs

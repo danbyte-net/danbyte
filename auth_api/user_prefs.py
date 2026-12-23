@@ -87,6 +87,9 @@ DEFAULTS: dict[str, Any] = {
     "notify_task_mentions": True,  # You were @named in a comment.
     "notify_task_due":      True,  # The daily "your work" reminder.
     "notify_change_sets":   True,  # A change set waits for you, or was answered.
+    "notify_site_changes":  None,  # A change at a site is approved, moved, live or
+                                   # called off. None = for the sites you look
+                                   # after, not for who looks after all of them.
     "notify_deliveries":    True,  # Deliveries to your sites, and the ones you sent.
 
     # ─── IPAM defaults (set by admin, used as initial values on create) ──
@@ -202,6 +205,69 @@ def datetime_prefs(user, tenant=None) -> dict:
         if canonical:
             out["timezone"] = canonical
     return out
+
+
+class Clock:
+    """Days and times the way one reader sees them on the pages: their date
+    format, clock and timezone (:func:`datetime_prefs`). Without a user, the
+    tenant's; a message to several people names the zone, as each may read
+    another one on their screen."""
+
+    def __init__(self, user=None, tenant=None):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+
+        from core.effective_settings import effective_datetime_values
+
+        self.shared = user is None
+        self.prefs = (effective_datetime_values(tenant) if user is None
+                      else datetime_prefs(user, tenant))
+        try:
+            self.zone = ZoneInfo(self.prefs.get("timezone") or "UTC")
+        except Exception:  # noqa: BLE001 - a broken setting prints UTC
+            self.zone = dt.UTC
+
+    @property
+    def zone_name(self) -> str:
+        return str(self.zone).replace("_", " ")
+
+    def day(self, value) -> str:
+        """A date, or the day a moment falls on for the reader."""
+        if value is None:
+            return ""
+        if hasattr(value, "astimezone"):
+            value = value.astimezone(self.zone)
+        return format_day(value, self.prefs)
+
+    def _time(self, when, seconds=False) -> str:
+        if self.prefs.get("time_style") == "12h":
+            return when.strftime("%-I:%M:%S %p" if seconds else "%-I:%M %p")
+        return when.strftime("%H:%M:%S" if seconds else "%H:%M")
+
+    def _named(self, said: str, when) -> str:
+        return f"{said} {when.strftime('%Z')}" if self.shared else said
+
+    def time(self, when, *, seconds=False) -> str:
+        """The time of day alone, without a zone: for lists of moments."""
+        return self._time(when.astimezone(self.zone), seconds)
+
+    def at(self, when) -> str:
+        """"2026-12-23 23:00"."""
+        if when is None:
+            return ""
+        when = when.astimezone(self.zone)
+        return self._named(f"{format_day(when, self.prefs)} {self._time(when)}", when)
+
+    def span(self, start, end=None) -> str:
+        """"2026-12-23 23:00 to 00:00": the day of the end only when it is a
+        day or more later."""
+        if start is None or end is None:
+            return self.at(start or end)
+        a, b = start.astimezone(self.zone), end.astimezone(self.zone)
+        first = f"{format_day(a, self.prefs)} {self._time(a)}"
+        far = (end - start).total_seconds() >= 86400
+        last = f"{format_day(b, self.prefs)} {self._time(b)}" if far else self._time(b)
+        return self._named(f"{first} to {last}", b)
 
 
 def set_user(user, key: str, value: Any) -> None:

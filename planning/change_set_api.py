@@ -15,8 +15,10 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from api.io_views import _run_response, truthy
+from api.views import _get_active_tenant
 from api.viewsets import TenantScopedViewSet
 from auth_api import rbac
+from auth_api.people_api import named_members, tenant_groups
 from auth_api.people_scope import PersonId, PersonName
 from auth_api.people_scope import current as people_now
 from compliance import whatif
@@ -24,6 +26,7 @@ from jobs.runs import QueueDown
 
 from . import (
     approval,
+    brief,
     change_set_types,
     change_set_writes,
     comparing,
@@ -57,6 +60,11 @@ class ChangeSetSerializer(serializers.ModelSerializer):
     undo = serializers.SerializerMethodField()
     #: What proposed it, when that was not a person: ``{kind, name}``.
     proposer = serializers.SerializerMethodField()
+    tell = serializers.SerializerMethodField()
+    tell_user_ids = serializers.ListField(
+        child=serializers.IntegerField(), write_only=True, required=False, max_length=200)
+    tell_group_ids = serializers.ListField(
+        child=serializers.IntegerField(), write_only=True, required=False, max_length=200)
     #: The last review still describes the set.
     reviewed = serializers.SerializerMethodField()
 
@@ -73,6 +81,8 @@ class ChangeSetSerializer(serializers.ModelSerializer):
             # What the people who approve go by, besides the changes.
             "risk", "planned_from", "planned_to", "impact", "rollback", "change_number",
             "change_url",
+            # Whom it is told to besides the people at its sites.
+            "tell", "tell_user_ids", "tell_group_ids",
         ]
         read_only_fields = [
             "state", "revision", "reviewed_at", "created_by", "submitted_at", "approved_at",
@@ -85,6 +95,52 @@ class ChangeSetSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Give the change set a name.")
         return value
+
+    def get_tell(self, obj) -> list[dict] | None:
+        """On its own page; a picked person the reader may not see is left out."""
+        if not self._alone():
+            return None
+        people = people_now()
+        return [{"kind": "u", "id": u.pk, "name": people.name(u), "avatar": people.avatar(u)}
+                for u in obj.tell_users.select_related("profile") if people.sees(u.pk)] + [
+            {"kind": "g", "id": g.pk, "name": g.name, "avatar": None}
+            for g in obj.tell_groups.order_by("name")]
+
+    def _picked(self, qs, ids, what, had):
+        """Those who are picked already may have left the tenant since."""
+        found = {o.pk: o for o in qs.filter(pk__in=ids)}
+        if self.instance is not None:
+            found |= {o.pk: o for o in getattr(self.instance, had).filter(pk__in=ids)}
+        if len(found) != len(set(ids)):
+            raise serializers.ValidationError(f"Pick {what} of this tenant.")
+        return list(found.values())
+
+    def validate_tell_user_ids(self, ids):
+        request = self.context["request"]
+        return self._picked(named_members(_get_active_tenant(request), request.user), ids,
+                            "people", "tell_users")
+
+    def validate_tell_group_ids(self, ids):
+        request = self.context["request"]
+        return self._picked(tenant_groups(_get_active_tenant(request), request.user), ids,
+                            "groups", "tell_groups")
+
+    def _told(self, cs, users, groups):
+        if users is not None:
+            sees = people_now().sees
+            # Somebody picked them whom this one doesn't see: they stay.
+            cs.tell_users.set([*users, *(u for u in cs.tell_users.all() if not sees(u.pk))])
+        if groups is not None:
+            cs.tell_groups.set(groups)
+        return cs
+
+    def create(self, validated):
+        tell = validated.pop("tell_user_ids", None), validated.pop("tell_group_ids", None)
+        return self._told(super().create(validated), *tell)
+
+    def update(self, cs, validated):
+        tell = validated.pop("tell_user_ids", None), validated.pop("tell_group_ids", None)
+        return self._told(super().update(cs, validated), *tell)
 
     def validate_change_url(self, value):
         if value and not value.lower().startswith(("http://", "https://")):
@@ -217,7 +273,7 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
     serializer_class = ChangeSetSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
     rbac_action_map = {
-        "changes": "view", "types": "view", "marks": "view", "touched": "view",
+        "changes": "view", "types": "view", "people": "change", "marks": "view", "touched": "view",
         "review": "change", "submit": "change", "approve": "approve",
         # Either approver sends back: approval.may_send_back.
         "send_back": "view", "approve_business": "approve_business", "waiting": "view",
@@ -265,6 +321,19 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
             cs = serializer.save()
             approval.edited(cs, self.request.user, before)
             approval.check_fields(cs, had)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"], url_path="people")
+    def people(self, request):
+        """Whom an author can have told: the people and groups of the tenant."""
+        tenant = self._tenant_or_403()
+        shown = people_now()
+        return Response({
+            "people": [{"id": u.pk, "name": shown.name(u), "avatar": shown.avatar(u)}
+                       for u in named_members(tenant, request.user).select_related("profile")
+                       .order_by("first_name", "last_name", "username")[:1000]],
+            "groups": list(tenant_groups(tenant, request.user).order_by("name")
+                           .values("id", "name"))})
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=["get"], url_path="types")
@@ -317,8 +386,13 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
         checks = (review or {}).get("checks")
         found = {r["change"]: r for r in (review or {}).get("rows", [])}
         where = sites_of(request, cs, rows)
+        facts = brief.facts(rows)
         return Response({
-            "changes": [change_row(pc, found.get(str(pc.pk))) for pc in rows],
+            "changes": [{**(row := change_row(pc, found.get(str(pc.pk)))),
+                         "facts": facts(pc, row["display"]), "between": facts.between(pc),
+                         "type_many": engine.many_of_type(pc.object_type),
+                         "site": where["by_id"].get(str(pc.object_site_id), "")}
+                        for pc in rows],
             "hidden": hidden,
             "review": None if review is None else {
                 "ok": review["ok"], "errors": review["errors"], "counts": review["counts"],
@@ -339,7 +413,7 @@ class ChangeSetViewSet(ApprovalActions, TenantScopedViewSet):
             "approval": approval_json(request, cs, hidden),
             # What it does and where, for whoever doesn't read the changes.
             "plainly": plainly(cs, rows, where),
-            "sites": where,
+            "sites": {"names": where["names"], "shared": where["shared"]},
             # Of an undo or its way back: what merging it does, in sentences.
             "in_words": undoing.in_words(cs, [
                 pc for pc in rows

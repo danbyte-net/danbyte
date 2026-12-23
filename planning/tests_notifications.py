@@ -8,6 +8,7 @@ from django.core import mail
 from django.utils import timezone
 
 from auth_api.models import UserProfile
+from core.models import DeploymentSettings
 
 from . import notifications
 from .models import Task
@@ -97,6 +98,39 @@ class AssignmentEmailTests(_NotifyBase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [rene.email])
         self.assertIn("Replace PSU", mail.outbox[0].subject)
+
+    def test_the_facts_go_to_who_may_view_tasks(self):
+        from datetime import date
+
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        task = self._task(description="In the storage room", due_date=date(2026, 1, 31))
+        sees = self._user("sees", prefs={"date_format": "DD.MM.YYYY"})
+        self._grant_tasks(sees)
+        blind = self._user("blind")
+        notifications.send_assigned(str(task.pk), [sees.pk, blind.pk], self.admin.pk)
+        by = {m.to[0]: m for m in mail.outbox}
+        said = by[sees.email]
+        for part in (said.body, said.alternatives[0][0]):
+            self.assertIn("31.01.2026, late", part)
+            self.assertIn("In the storage room", part)
+            self.assertIn(f"/tasks/{task.pk}", part)
+        self.assertNotIn("storage", by[blind.email].body)
+        self.assertNotIn("/tasks/", by[blind.email].body)
+
+    def test_the_daily_mail_in_the_readers_format_with_one_button(self):
+        task = self._task(due_date=timezone.localdate() - timedelta(days=1))
+        rene = self._user("rene", prefs={"date_format": "MM/DD/YYYY"})
+        task.assignees.add(rene)
+        dep = DeploymentSettings.load()
+        dep.public_base_url = "https://d.example"
+        dep.save()
+        notifications.send_due_reminders()
+        [m] = mail.outbox
+        self.assertIn(task.due_date.strftime("%m/%d/%Y"), m.body)
+        self.assertIn("Open planning: https://d.example/planning", m.body)
+        self.assertIn("#task-emails", m.body)
 
     def test_queue_mail_goes_to_members_not_already_assigned(self):
         noc = self._noc()

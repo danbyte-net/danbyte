@@ -382,6 +382,25 @@ function TaskEmailsCard() {
         checked={on("notify_change_sets")}
         onChange={(v) => d.set("notify_change_sets", v)}
       />
+      <FormSelect
+        label="Changes at sites"
+        info="A change at a site is approved, gets another time, is live or is called off. By mail and the bell."
+        value={
+          d.get("notify_site_changes") === true
+            ? "all"
+            : d.get("notify_site_changes") === false
+              ? "never"
+              : "mine"
+        }
+        onChange={(v) =>
+          d.set("notify_site_changes", v === "mine" ? null : v === "all")
+        }
+        options={[
+          { value: "mine", label: "At the sites I look after" },
+          { value: "all", label: "At every site I can change" },
+          { value: "never", label: "Never" },
+        ]}
+      />
       <FormCheckbox
         label="Deliveries"
         hint="Sent to, late at, or answered by a site you look after"

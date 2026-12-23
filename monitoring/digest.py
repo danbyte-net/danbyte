@@ -35,10 +35,10 @@ _STATUS_TEXT = {
 }
 
 
-def _deployment_name() -> str:
-    from core.models import DeploymentSettings
-
-    return DeploymentSettings.load().deployment_name or "Danbyte"
+def _data_clock(data: dict):
+    """The tenant's timezone and format. Sample data has no real tenant."""
+    tenant = data["tenant"]
+    return _clock(tenant if getattr(tenant, "pk", None) else None)
 
 
 def build_digest(tenant, since) -> dict:
@@ -188,9 +188,9 @@ def _target_label(obj) -> str:
 
 def render_text(data: dict) -> str:
     d = data
+    clock = _data_clock(d)
     lines = [
-        f"Monitoring digest - {d['tenant'].name}",
-        f"Window: {d['since']:%Y-%m-%d} → {d['now']:%Y-%m-%d}",
+        f"Status for {d['tenant'].name} over {clock.day(d['since'])} to {clock.day(d['now'])}.",
         "",
         f"Checks: {d['total']} total"
         + (f", {d['reachable_pct']}% reachable" if d["reachable_pct"] is not None else ""),
@@ -217,7 +217,7 @@ def render_text(data: dict) -> str:
         for r in tasks["rows"]:
             flag = " (OVERDUE)" if r["overdue"] else ""
             lines.append(
-                f"  {r['due']:%Y-%m-%d}{flag}  {r['title']} "
+                f"  {clock.day(r['due'])}{flag}  {r['title']} "
                 f"[{r['board']}] - {r['assignees']}"
             )
     coverage = d.get("coverage")
@@ -231,7 +231,7 @@ def render_text(data: dict) -> str:
         for r in coverage["rows"]:
             flag = " (EXPIRED)" if r["expired"] else ""
             lines.append(
-                f"  {r['end_date']:%Y-%m-%d}{flag}  {r['manufacturer']} "
+                f"  {clock.day(r['end_date'])}{flag}  {r['manufacturer']} "
                 f"{r['contract_number']}"
             )
     if d["top_alerts"]:
@@ -244,7 +244,7 @@ def render_text(data: dict) -> str:
         for pfx, chain_list in d["chains"]:
             lines.append(f"  [{pfx}]")
             for c in chain_list:
-                lines.append(f"    {c['label']}: {_chain_text(c['segments'])}")
+                lines.append(f"    {c['label']}: {_chain_text(c['segments'], clock)}")
     certs = d.get("certs")
     if certs and (certs["expired"] or certs["expiring_critical"]
                   or certs["expiring_warning"] or certs["changes"]):
@@ -254,37 +254,29 @@ def render_text(data: dict) -> str:
             f"{certs['expiring_critical']} critical, "
             f"{certs['expiring_warning']} warning, {certs['changes']} changed",
         ]
-    lines += ["", f"Configuration changes in window: {d['changes']}"]
+    lines += ["", f"Changes to the data in this time: {d['changes']}"]
     return "\n".join(lines)
 
 
-def _chain_text(segments) -> str:
+def _chain_text(segments, clock=None) -> str:
     parts = []
     for seg in segments:
         label = _STATUS_TEXT.get(seg["status"], seg["status"])
         if seg["at"] is not None:
-            parts.append(f"{label} ({seg['at']:%b %d %H:%M})")
+            parts.append(f"{label} ({(clock or _clock()).at(seg['at'])})")
         else:
             parts.append(label)
     return " -> ".join(parts)
 
 
-def _stat(label: str, value: str) -> str:
-    return (
-        f'<td style="padding:8px 12px;border:1px solid #e4e4e7;border-radius:8px;">'
-        f'<div style="font-size:20px;font-weight:600;color:#18181b;">{escape(value)}</div>'
-        f'<div style="font-size:12px;color:#71717a;">{escape(label)}</div></td>'
-    )
-
-
-def _badge(status: str, at) -> str:
+def _badge(status: str, at, clock) -> str:
     """One status in a chain - the kit's pill (red for down/stale, ink
     otherwise) with the transition time beneath it (the leading 'entering'
     segment has no time)."""
     label = _STATUS_TEXT.get(status, status)
     time_html = (
         f'<div style="font-size:10px;color:#71717a;margin-top:3px;'
-        f'white-space:nowrap;">{escape(f"{at:%b %d %H:%M}")}</div>'
+        f'white-space:nowrap;">{escape(clock.day(at))}<br>{escape(clock.time(at))}</div>'
         if at is not None else ""
     )
     return (
@@ -300,14 +292,14 @@ def _arrow() -> str:
     )
 
 
-def _chain_html(segments) -> str:
+def _chain_html(segments, clock) -> str:
     """A horizontal chain of status badges (wraps across rows on narrow screens
     via one inline-block table per pair)."""
     cells = []
     for i, seg in enumerate(segments):
         if i:
             cells.append(_arrow())
-        cells.append(_badge(seg["status"], seg["at"]))
+        cells.append(_badge(seg["status"], seg["at"], clock))
     # A table per chain keeps badge+arrow baselines aligned in every client.
     return (
         '<table role="presentation" cellspacing="0" cellpadding="0" '
@@ -338,22 +330,23 @@ def build_chains_from_rows(rows):
     return [(pfx, list(ch.values())) for pfx, ch in groups.items()]
 
 
-def _chains_html(chains) -> str:
+def _chains_html(chains, clock) -> str:
     """The per-prefix chain tables (no section heading) - shared by the full
     digest and the batched status mini-digest."""
     out = []
     for pfx, chain_list in chains:
-        out.append(
-            f'<div style="margin:14px 0 4px;font-size:12px;font-weight:600;'
-            f'color:#3f3f46;">[{escape(pfx)}]</div>'
-        )
+        if str(pfx) != "-":
+            out.append(
+                f'<div style="margin:14px 0 4px;font-size:12px;font-weight:600;'
+                f'color:#3f3f46;">{escape(str(pfx))}</div>'
+            )
         rows = "".join(
             f'<tr>'
             f'<td style="padding:8px;border-bottom:1px solid #f4f4f5;'
             f'vertical-align:top;white-space:nowrap;font-size:13px;">'
             f'{escape(c["label"])}</td>'
             f'<td style="padding:8px;border-bottom:1px solid #f4f4f5;">'
-            f'{_chain_html(c["segments"])}</td></tr>'
+            f'{_chain_html(c["segments"], clock)}</td></tr>'
             for c in chain_list
         )
         out.append(
@@ -363,49 +356,71 @@ def _chains_html(chains) -> str:
     return "".join(out)
 
 
-def render_status_digest(rows, since, now, deployment_name: str) -> str:
-    """A batched status-change mini-digest email for one notification channel -
-    the recent transitions rendered as the same per-prefix badge chains as the
-    monitoring digest's State-changes section."""
-    from core import email as ek
-
+def status_changes_part(rows, clock) -> ek.Part:
+    """Transitions as badge chains per prefix, for the mail of a channel that
+    hears every status change."""
     chains = build_chains_from_rows(rows)
-    body = (
-        ek.lead(
-            f"{len(rows)} status change(s) between {since:%b %-d %H:%M} and "
-            f"{now:%b %-d %H:%M}."
-        )
-        + _chains_html(chains)
-    )
-    return ek.render_layout(
-        "Status changes", body, deployment_name=deployment_name,
-        kicker="Monitoring", preheader=f"{len(rows)} status change(s)",
-    )
-
-
-def render_status_digest_text(rows, since, now) -> str:
-    lines = [
-        f"Status changes - {len(rows)} between "
-        f"{since:%Y-%m-%d %H:%M} and {now:%Y-%m-%d %H:%M}",
-        "",
-    ]
-    for pfx, chain_list in build_chains_from_rows(rows):
+    lines = []
+    for pfx, chain_list in chains:
         lines.append(f"[{pfx}]")
-        for c in chain_list:
-            lines.append(f"  {c['label']}: {_chain_text(c['segments'])}")
-    return "\n".join(lines) + "\n"
+        lines += [f"  {c['label']}: {_chain_text(c['segments'], clock)}" for c in chain_list]
+    return ek.Part(_chains_html(chains, clock) + ek.muted(f"Times are in {clock.zone_name}."),
+                   "\n".join(lines))
+
+
+def digest_subject(data: dict) -> str:
+    """"3 down, 5 alerts: monitoring digest for Acme"."""
+    bits = []
+    if data["down"]:
+        bits.append(f"{data['down']} down")
+    if data["firing_total"]:
+        bits.append(f"{data['firing_total']} alert{'s' if data['firing_total'] != 1 else ''}")
+    return f"{', '.join(bits) or 'All up'}: monitoring digest for {data['tenant'].name}"
+
+
+def on_the_list(tenant_name: str) -> dict:
+    """The foot of both digests."""
+    return {
+        "why": f"This address is on the digest list of {tenant_name}.",
+        "off": ek.Off("/settings/monitoring", "Change who gets it",
+                      "Settings, Monitoring, Email digest"),
+    }
+
+
+def digest_mail(data: dict, *, name: str = "") -> ek.Composed:
+    """The digest, its text and HTML with the same foot and button."""
+    firing = data["firing_total"]
+    subject = digest_subject(data)
+    return ek.compose(
+        subject, "", ek.Part(_body_html(data), render_text(data)),
+        path="/alerts" if firing else "/monitoring",
+        action="See the open alerts" if firing else "Open monitoring",
+        kicker="Monitoring digest", name=name, preheader=(
+            f"{data['total']} checks · "
+            + (f"{data['reachable_pct']}% reachable · " if data["reachable_pct"] is not None else "")
+            + f"{firing} firing alerts"),
+        title=f"Monitoring digest for {data['tenant'].name}", **on_the_list(data["tenant"].name))
+
+
+def _clock(tenant=None):
+    from auth_api.user_prefs import Clock
+
+    return Clock(None, tenant)
 
 
 def render_html(data: dict, deployment_name: str) -> str:
-    from core import email as ek
+    return digest_mail(data, name=deployment_name).html
 
+
+def _body_html(data: dict) -> str:
     d = data
+    clock = _data_clock(d)
     down_accent = ek.STATUS_BG["down"] if d["down"] else ek.PALETTE["ink"]
     fire_accent = ek.STATUS_BG["warning"] if d["firing_total"] else ek.PALETTE["ink"]
     parts = [
         ek.lead(
             f"Status for {d['tenant'].name} over "
-            f"{d['since']:%b %-d} – {d['now']:%b %-d}."
+            f"{clock.day(d['since'])} to {clock.day(d['now'])}."
         ),
     ]
     if d["reachable_pct"] is not None:
@@ -460,8 +475,8 @@ def render_html(data: dict, deployment_name: str) -> str:
                         escape(r["title"]),
                         escape(r["board"]),
                         escape(r["assignees"]),
-                        (ek.pill(f"{r['due']:%b %-d}", "down")
-                         if r["overdue"] else f"{r['due']:%b %-d}"),
+                        (ek.pill(clock.day(r["due"]), "down")
+                         if r["overdue"] else escape(clock.day(r["due"]))),
                     ]
                     for r in tasks["rows"]
                 ],
@@ -482,8 +497,8 @@ def render_html(data: dict, deployment_name: str) -> str:
                 [
                     escape(r["contract_number"]),
                     escape(r["manufacturer"]),
-                    (ek.pill(f"{r['end_date']:%b %-d}", "down")
-                     if r["expired"] else f"{r['end_date']:%b %-d}"),
+                    (ek.pill(clock.day(r["end_date"]), "down")
+                     if r["expired"] else escape(clock.day(r["end_date"]))),
                 ]
                 for r in coverage["rows"]
             ],
@@ -499,47 +514,20 @@ def render_html(data: dict, deployment_name: str) -> str:
 
     if d["chains"]:
         parts.append(ek.section("State changes"))
-        for pfx, chain_list in d["chains"]:
-            parts.append(
-                f'<div style="margin:14px 0 4px;font-size:12px;font-weight:600;'
-                f'color:#3f3f46;">[{escape(pfx)}]</div>'
-            )
-            rows = "".join(
-                f'<tr>'
-                f'<td style="padding:8px;border-bottom:1px solid #f4f4f5;'
-                f'vertical-align:top;white-space:nowrap;font-size:13px;">'
-                f'{escape(c["label"])}</td>'
-                f'<td style="padding:8px;border-bottom:1px solid #f4f4f5;">'
-                f'{_chain_html(c["segments"])}</td>'
-                f'</tr>'
-                for c in chain_list
-            )
-            parts.append(
-                f'<table role="presentation" width="100%" cellspacing="0" '
-                f'cellpadding="0">{rows}</table>'
-            )
+        parts.append(_chains_html(d["chains"], clock))
+        parts.append(ek.muted(f"Times are in {clock.zone_name}."))
 
     parts.append(ek.muted(
-        f"{d['changes']} configuration change(s) recorded in this window."))
+        f"{d['changes']} change{'s' if d['changes'] != 1 else ''} to the data in this time."))
 
-    title = f"Monitoring digest - {d['tenant'].name}"
-    return ek.render_layout(
-        title, "".join(parts), deployment_name=deployment_name,
-        kicker="Monitoring digest",
-        preheader=(
-            f"{d['total']} checks · "
-            + (f"{d['reachable_pct']}% reachable · "
-               if d["reachable_pct"] is not None else "")
-            + f"{d['firing_total']} firing alerts"
-        ),
-    )
+    return "".join(parts)
 
 
 def send_tenant_digest(tenant, *, force: bool = False, recipients=None) -> bool:
     """Build + email one tenant's digest. ``force`` ignores the enabled flag
     (for the test/send-now path). Returns True if a send was attempted."""
     from core.effective_settings import effective_digest
-    from core.email import parse_recipients, send_html_email
+    from core.email import parse_recipients
 
     cfg = effective_digest(tenant)
     if not force and not cfg.digest_enabled:
@@ -551,15 +539,7 @@ def send_tenant_digest(tenant, *, force: bool = False, recipients=None) -> bool:
     window = WINDOW_DAYS.get(cfg.digest_frequency, 7)
     since = timezone.now() - timedelta(days=window)
     data = build_digest(tenant, since)
-    name = _deployment_name()
-    subject = f"{name} monitoring digest - {tenant.name}"
-    return send_html_email(
-        subject,
-        to,
-        html_body=render_html(data, name),
-        text_body=render_text(data),
-        tenant=tenant,
-    )
+    return ek.send_mail(digest_mail(data), to, tenant=tenant)
 
 
 def run_scheduled_digests(now=None) -> int:

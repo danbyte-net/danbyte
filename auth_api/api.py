@@ -200,6 +200,13 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"password": "Set a password or choose to email an invite."}
                 )
+        if attrs.get("send_invite") and attrs.get("email", getattr(self.instance, "email", "")):
+            from .login_api import NoAddress, link_base
+
+            try:
+                link_base(self.context.get("request"))
+            except NoAddress as exc:
+                raise serializers.ValidationError({"send_invite": str(exc)}) from None
         pwd = attrs.get("password")
         if pwd:
             _check_password(pwd, self.instance, attrs)
@@ -477,9 +484,12 @@ class UserViewSet(_AccessBulkMixin, BulkEditMixin, EditVersionMixin, viewsets.Mo
                            "a link."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        from .login_api import send_invite_email
+        from .login_api import NoAddress, send_invite_email
 
-        send_invite_email(request, user)
+        try:
+            send_invite_email(request, user)
+        except NoAddress as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"ok": True, "email": user.email})
 
 

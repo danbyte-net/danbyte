@@ -21,7 +21,7 @@ import logging
 
 from django.core.cache import cache
 
-from .notify import notify_event
+from .notify import About, notify_event
 
 log = logging.getLogger("monitoring.port_utilization")
 
@@ -71,6 +71,27 @@ def _describe(
     return subject, body
 
 
+def _about(rule, device, pct, row, count_virtual) -> About:
+    """What a mail says: the ports as facts."""
+    site = f", {device.site.name}" if device.site_id else ""
+    facts = [("Device", device.name), ("Site", device.site.name if device.site_id else "")]
+    if rule.condition == "no_ports":
+        subject, lead = f"No ports: {device.name}{site}", "This device has no ports in Danbyte."
+    else:
+        head = "Ports filling up" if rule.condition == "above" else "Ports freed up"
+        subject = f"{head}: {device.name}, {pct}% used{site}"
+        lead = f"{device.name} uses {row['connected'] + row['reserved']} of {row['total']} ports."
+        facts += [("Connected", row["connected"]), ("Reserved", row["reserved"]),
+                  ("Ports", str(row["total"]) + (
+                      ", virtual ones not counted" if not count_virtual and row.get("virtual")
+                      else ""))]
+    return About(subject=subject, lead=lead,
+                 facts=[*facts, ("Rule", f"{rule.name}: {rule.get_condition_display().lower()}"
+                                 + ("" if rule.condition == "no_ports"
+                                    else f" {rule.threshold_pct}%"))],
+                 path=f"/devices/{device.pk}", action="Open the device")
+
+
 def _evaluate_rule(rule, count_virtual: bool) -> tuple[int, int]:
     """Fire and re-arm one rule's devices. Returns (fired, rearmed)."""
     from api.models import Device
@@ -87,7 +108,7 @@ def _evaluate_rule(rule, count_virtual: bool) -> tuple[int, int]:
     fired = 0
     rearmed = 0
     counts = device_port_counts(devices, count_virtual=count_virtual)
-    for device in devices.only("id", "name", "site_id"):
+    for device in devices.select_related("site").only("id", "name", "site__name"):
         row = counts.get(device.id)
         hit, pct = _matches(rule, row)
         key = _key(rule.id, device.id)
@@ -115,6 +136,7 @@ def _evaluate_rule(rule, count_virtual: bool) -> tuple[int, int]:
                     "count_virtual": count_virtual,
                 },
                 site_id=device.site_id,
+                about=_about(rule, device, pct, row, count_virtual),
             )
         elif not hit and already:
             cache.delete(key)  # re-arm for the next crossing

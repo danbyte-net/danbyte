@@ -23,6 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Stuck } from "@/components/change-sets/stuck"
+import { WhatChanges } from "@/components/change-sets/what-changes"
 import { FIELD_LABELS, RISKS } from "@/components/change-sets/plan"
 
 // Which approvals a set needs, who gave them, and what a person who doesn't
@@ -50,6 +51,45 @@ export function usePlannedTime(set: ChangeSet): string {
   if (!from || !to) return ""
   const sameDay = f.formatDate(from) === f.formatDate(to)
   return `${f.formatDateTime(from)} to ${sameDay ? f.formatTime(to) : f.formatDateTime(to)}`
+}
+
+/** How the planned time relates to now: "Starts in 23 h", "Now". */
+export function plannedState(
+  from: string,
+  to: string,
+  now: number = Date.now()
+): { label: string; variant: "secondary" | "success" | "warning" } {
+  const start = new Date(from).getTime()
+  const end = new Date(to).getTime()
+  const minutes = Math.ceil((start - now) / 60_000)
+  if (now < start)
+    return {
+      label:
+        minutes < 60
+          ? `Starts in ${minutes} min`
+          : minutes < 48 * 60
+            ? `Starts in ${Math.round(minutes / 60)} h`
+            : `Starts in ${Math.round(minutes / 1440)} days`,
+      variant: "secondary",
+    }
+  if (now <= end) return { label: "Now", variant: "success" }
+  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+  const days = Math.round((day(now) - day(end)) / 86_400_000)
+  return {
+    label:
+      days === 0
+        ? "Was earlier today"
+        : days === 1
+          ? "Was yesterday"
+          : `Was ${days} days ago`,
+    variant: "warning",
+  }
+}
+
+function PlannedBadge({ set }: { set: ChangeSet }) {
+  if (!set.planned_from || !set.planned_to) return null
+  const s = plannedState(set.planned_from, set.planned_to)
+  return <Badge variant={s.variant}>{s.label}</Badge>
 }
 
 const isAsked = (state: ChangeSet["state"]) =>
@@ -164,11 +204,16 @@ function sitesText(sites: ChangeSetChanges["sites"]): string {
 export function ChangeSetOverview({
   set,
   data,
+  looking,
+  onLook,
 }: {
   set: ChangeSet
   data: ChangeSetChanges
+  looking: boolean
+  onLook?: (on: boolean) => void
 }) {
   const time = usePlannedTime(set)
+  const live = ["open", "submitted", "approved"].includes(set.state)
   const { approval } = data
   // Asked for and empty: named, so the author sees what is still to do.
   const empty = (f: (typeof approval.missing)[number]) =>
@@ -201,15 +246,16 @@ export function ChangeSetOverview({
       label: FIELD_LABELS.description,
       value: empty("description"),
     },
-    { label: "Risk", value: empty("risk") || <RiskBadge risk={set.risk} /> },
-    {
+    (!!set.risk || approval.missing.includes("risk")) && {
+      label: "Risk",
+      value: empty("risk") || <RiskBadge risk={set.risk} />,
+    },
+    (!!time || approval.business) && {
       label: FIELD_LABELS.planned,
       value: empty("planned") || (
         <span className="num inline-flex items-center gap-2">
           {time || "Any time"}
-          {approval.outside && set.state === "approved" && (
-            <Badge variant="secondary">Not now</Badge>
-          )}
+          {live && <PlannedBadge set={set} />}
         </span>
       ),
     },
@@ -245,10 +291,20 @@ export function ChangeSetOverview({
           set.change_number
         )),
     },
+    !!set.tell?.length && {
+      label: "Also told",
+      value: set.tell.map((t) => t.name).join(", "),
+    },
   ]
   return (
     <div className="grid gap-5">
       <KvCard title="The change" rows={rows.filter((r) => r !== false)} />
+      <WhatChanges
+        changes={data.changes}
+        hidden={data.hidden}
+        looking={looking}
+        onLook={onLook}
+      />
       {approval.asks.length > 0 && (
         <section>
           <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">

@@ -315,6 +315,19 @@
       "keywords": ["smtp", "relay", "587", "465", "starttls", "from address"]
     },
     {
+      "key": "email.address",
+      "label": "Danbyte's address",
+      "description": "Where links in mails and messages lead",
+      "page": "email",
+      "keywords": [
+        "public base url",
+        "base url",
+        "deep link",
+        "links",
+        "public url"
+      ]
+    },
+    {
       "key": "email.test",
       "label": "Send a test",
       "description": "Check the relay actually works",
@@ -352,9 +365,9 @@
     {
       "key": "security.delivery",
       "label": "Outbound delivery",
-      "description": "Public base URL, webhook timeout and proxy",
+      "description": "Webhook timeout and proxy",
       "page": "security",
-      "keywords": ["proxy", "webhook timeout", "base url", "deep link"]
+      "keywords": ["proxy", "webhook timeout"]
     },
     {
       "key": "security.ssh",

@@ -88,6 +88,37 @@ def expire_exceptions(today=None, now=None) -> dict:
     return counts
 
 
+def expired_about(rows, per):
+    """The mail about exceptions that ran out."""
+    from core.effective_settings import people_visibility
+
+    # One mail for everybody on the channel: no names where people don't see
+    # everyone's (auth_api.people_scope).
+    return expired_table_about(
+        [(e.cve.vuln_id, _subject_name(e), e.expires_on, e.owner_name or "nobody",
+          per.get(e.pk, 0)) for e in rows[:LINES_MAX]], len(rows),
+        named=people_visibility(rows[0].tenant) == "tenant")
+
+
+def expired_table_about(lines: list, n: int, *, named: bool):
+    """``lines``: ``[(vulnerability, on, until, owner, matches back)]``."""
+    from core import email as ek
+    from monitoring.notify import About
+
+    def table(clock):
+        return ek.listing(
+            ["Vulnerability", "On", "Until", *(["Owner"] if named else []), "Back on the list"],
+            [[vuln, on, clock.day(until), *([owner] if named else []), str(back)]
+             for vuln, on, until, owner, back in lines], more=max(0, n - len(lines)))
+
+    return About(
+        subject=f"Expired: {n} vulnerability exception{'' if n == 1 else 's'}",
+        lead="The time these exceptions were given is over, so what they covered counts again. "
+             "Fix it, or give the exception a new date.",
+        parts=[table], path="/vulnerabilities?view=exceptions", action="Open the exceptions",
+        kicker="Vulnerabilities")
+
+
 def _tell(tenant, rows, per, policy, Notification) -> None:
     lines = []
     for e in rows[:LINES_MAX]:
@@ -113,7 +144,8 @@ def _tell(tenant, rows, per, policy, Notification) -> None:
             } for e in rows[:200]],
         }
         try:
-            notify_event(tenant.pk, subject, "\n".join(lines) + "\n", payload)
+            notify_event(tenant.pk, subject, "\n".join(lines) + "\n", payload,
+                         about=expired_about(rows, per))
         except Exception:  # noqa: BLE001
             log.exception("exception expiry message for tenant %s failed", tenant.pk)
     by_owner = defaultdict(list)

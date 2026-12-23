@@ -12428,6 +12428,11 @@ export interface DeploymentSettings {
   smtp_password?: string
   email_from: string
   public_base_url: string
+  /** Where links lead now; "" = messages go out without links. Read-only. */
+  links_to: string
+  /** The address this browser uses, to confirm; "" when one is set or the
+   * server can't trust it. Read-only. */
+  address_proposed: string
   webhook_timeout: number
   outbound_proxy: string
   deployment_name: string
@@ -12524,6 +12529,8 @@ export interface SiteSettingsPayload {
     smtp_security: SmtpSecurity
     smtp_username: string
     email_from: string
+    /** "" while Danbyte's address is not set: mails have no links. */
+    links_to: string
   }
 }
 
@@ -12536,6 +12543,8 @@ export interface TenantSettingsDefaults {
   smtp_security: SmtpSecurity
   smtp_username: string
   email_from: string
+  /** "" while Danbyte's address is not set: mails have no links. */
+  links_to: string
   device_field_visibility: Record<string, boolean>
   human_ids_enabled: boolean
   enhanced_site_separation: boolean
@@ -12978,6 +12987,13 @@ export interface PlanningCalendarEvent {
   etr: string | null
   is_open: boolean
   impact_count: number
+  /** Of a change set: whether the reader may open it, whether it is
+   * approved, and what those it concerns may know. */
+  readable?: boolean
+  approved?: boolean
+  impact?: string
+  sites?: string[]
+  shared?: boolean
   /** Unique per entry: a repeating event has one entry per occurrence. */
   key: string
   recurrence_summary: string
@@ -13119,6 +13135,16 @@ export interface ChangeSet {
   rollback: string
   change_number: string
   change_url: string
+  /** Whom it is told to when it is approved, besides the people at its
+   * sites; null in a list. */
+  tell:
+    | {
+        kind: "u" | "g"
+        id: number
+        name: string
+        avatar: UserAvatarInfo | null
+      }[]
+    | null
 }
 
 /** Empty: nobody chose one, which a rule counts as high. */
@@ -13224,6 +13250,14 @@ export interface ChangeSetChange {
   notes: string[]
   /** What does not come back with a deleted object. */
   lost: string[]
+  /** Two or three telling things about what is added or deleted, in words. */
+  facts: string[]
+  /** Of a new cable: the devices at its ends. */
+  between: string[]
+  /** Its type, several of them, in a sentence: "cables". */
+  type_many: string
+  /** The site it is at, or "". */
+  site: string
   /** What comes or goes with it: a switch's interfaces. */
   also: { label: string; count: number }[]
 }
@@ -13306,6 +13340,8 @@ export interface ChangeSetChanges {
     business: boolean
     business_blocked: string
     may_send_back: boolean
+    /** The reader made the set or worked on it. */
+    worked: boolean
     /** A mark of the risk, time and texts shown; sent back with a decision. */
     plan: string
     missing: ChangeSetField[]

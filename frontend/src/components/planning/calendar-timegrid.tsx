@@ -18,6 +18,7 @@ import type {
   PlanningCalendarEvent,
   PlanningCalendarTask,
 } from "@/lib/api"
+import { changeLink } from "@/components/planning/change-panel"
 import { cn } from "@/lib/utils"
 import { layOutWeek } from "./calendar-month"
 
@@ -462,8 +463,9 @@ function EventBlock({ seg }: { seg: Segment }) {
   const width = 100 / seg.lanes
   return (
     <Link
-      to={set ? "/change-sets/$id" : "/maintenance/$id/edit"}
-      params={{ id: e.id }}
+      {...(set
+        ? changeLink(e)
+        : { to: "/maintenance/$id/edit", params: { id: e.id } })}
       className={cn(
         "absolute z-[5] overflow-hidden rounded-[4px] border px-1.5 py-0.5 text-[10.5px] leading-tight",
         outage
@@ -490,7 +492,10 @@ function EventBlock({ seg }: { seg: Segment }) {
         ) : (
           <Wrench className="h-2.5 w-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
         )}
-        <span className="truncate">{e.name}</span>
+        <span className="truncate">
+          {set && !e.approved && "Not approved: "}
+          {e.name}
+        </span>
       </span>
       {height > 30 && (
         <span className="num block text-muted-foreground">
