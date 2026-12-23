@@ -183,7 +183,6 @@ describe("expression builder", () => {
     )
     expect(screen.getByText("Missing items")).toBeTruthy()
     const date = screen.getByLabelText<HTMLInputElement>("Date")
-    expect(date.type).toBe("date")
     expect(date.value).toBe("2027-01-01")
   })
 

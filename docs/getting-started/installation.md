@@ -405,6 +405,42 @@ A stalled or restarting Redis no longer takes the web tier down: the one
 cache read every request makes falls back to the database, and Redis calls
 give up after two seconds.
 
+### Background workers
+
+Workers do the jobs that run beside the pages: checks, syncs, imports, discovery,
+webhooks. The default is **8** (Docker: **4**).
+
+One worker is one process. It does one job at a time and uses at most one CPU core
+while it does. Most jobs mainly wait for another system to answer, so a few more
+workers than cores is fine.
+
+| Server | Workers to start with |
+|---|---|
+| 2 cores, 4 GB | 4 |
+| 4 cores, 8 GB | 8 |
+| 8 cores, 16 GB | 12 |
+| 16 cores, 32 GB | 16 to 24 |
+
+These are starting points, not limits. For each worker, count on:
+
+- **CPU:** nearly nothing while idle, up to one core while it works something out
+  (vulnerability matching, a large import, a PDF).
+- **Memory:** around 25 MB while idle, 100 to 200 MB at work, more for a very large
+  import. A pool of 12 took about 300 MB idle.
+- **PostgreSQL:** one connection. Workers and web workers together must stay below
+  `max_connections`, 100 by default
+  ([sizing](../reference/settings.md#persistent-connections)).
+
+**To change the number,** open **Settings → Updates → Services → Background
+workers** as a superuser, set it (1 to 64) and press **Apply**. Only the workers
+restart. On Docker set `RQ_WORKERS` in `.env` and run `docker compose up -d`.
+
+**Do you need more?** Look at **Jobs**. When jobs wait on **Queue** while every
+worker on **Workers** is busy, and the server has CPU to spare, add some. When the CPU
+is already full, more workers make everything slower. A quarter of them is
+[kept free](../features/jobs.md#workers-that-are-kept-free) for checks and for what
+people start.
+
 ### Frontend files and compression
 
 The frontend server (`danbyte-frontend-prod`, `vite preview`) renders each

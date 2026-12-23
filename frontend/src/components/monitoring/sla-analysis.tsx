@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { DatePicker } from "@/components/ui/date-picker"
+import { FromTo } from "@/components/ui/from-to"
 import {
   Card,
   CardContent,
@@ -344,18 +344,17 @@ export function SlaAnalysisView({
             </button>
           </div>
           {useRange && (
-            <div className="grid gap-1.5">
-              <DatePicker
-                value={range.since}
-                onChange={(v) => setRange((r) => ({ ...r, since: v }))}
-                placeholder="From"
-              />
-              <DatePicker
-                value={range.until}
-                onChange={(v) => setRange((r) => ({ ...r, until: v }))}
-                placeholder="To"
-              />
-            </div>
+            <FromTo
+              kind="date"
+              label="Period"
+              keepLength={false}
+              stacked
+              from={range.since}
+              to={range.until}
+              onChange={(since, until) => setRange({ since, until })}
+              fromPlaceholder="From"
+              toPlaceholder="To"
+            />
           )}
         </div>
         <div className="space-y-1.5">
